@@ -538,7 +538,7 @@ License source: https://licenses.nuget.org/MIT
 Project:        https://dot.net/
 
 ------------------------------------------------------------------------
-Package:        Scalar.AspNetCore 3.0.2
+Package:        Scalar.AspNetCore 3.2.1
 Authors:        Scalar
 License:        MIT
 License source: https://licenses.nuget.org/MIT
@@ -725,7 +725,7 @@ License source: https://licenses.nuget.org/MIT
 Project:        https://github.com/novotnyllc/Zeroconf
 
 ------------------------------------------------------------------------
-Package:        ZstdSharp.Port 0.8.8
+Package:        ZstdSharp.Port 0.9.1
 Authors:        Oleg Stepanischev
 Copyright:      Copyright Oleg Stepanischev 2026
 License:        MIT
