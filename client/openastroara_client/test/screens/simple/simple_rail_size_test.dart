@@ -1,7 +1,7 @@
 import 'dart:io' show File, Platform;
 import 'dart:typed_data' show ByteData;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -384,6 +384,8 @@ void main() {
   final fonts =
       '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
   final hasFonts = File('$fonts/Roboto-Regular.ttf').existsSync();
+  // Loaded once, not inside each test: under Flutter 3.50 a font load in a
+  // test body leaves a system-fonts frame callback pending at teardown.
   Future<void> roboto() =>
       (FontLoader('Roboto')..addFont(
             Future.value(
@@ -393,6 +395,9 @@ void main() {
             ),
           ))
           .load();
+  setUpAll(() async {
+    if (hasFonts) await roboto();
+  });
 
   for (final text in const [1.0, 1.3]) {
     testWidgets(
@@ -400,7 +405,6 @@ void main() {
       'rail at ${text}x (#2038)',
       skip: !hasFonts,
       (tester) async {
-        await roboto();
         await _pump(tester, _ready, size: const Size(1280, 900), text: text);
         await _open(tester, 'preview');
         final preview = _rail(tester);
@@ -433,7 +437,6 @@ void main() {
       'tooltip, not a shrunk caption (#2038)',
       skip: !hasFonts,
       (tester) async {
-        await roboto();
         await _pump(tester, _longJob, size: const Size(1280, 900), text: text);
         await _open(tester, 'preview');
         final preview = _rail(tester);
