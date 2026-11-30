@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Flutter's licenses page over LicenseRegistry: every bundled package's
 /// LICENSE is registered by the build tooling automatically.

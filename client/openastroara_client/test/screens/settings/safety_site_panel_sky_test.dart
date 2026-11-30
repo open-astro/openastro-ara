@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/settings/panels/safety_site_panel.dart';
 import 'package:openastroara/services/saved_server_service.dart';
@@ -57,7 +58,7 @@ Future<ProviderContainer> _pumpPanel(
         builder: (context, ref, _) {
           container = ProviderScope.containerOf(context);
           return MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context)

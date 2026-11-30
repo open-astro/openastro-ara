@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -869,20 +869,22 @@ void main() {
   final fonts =
       '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
   final hasFonts = File('$fonts/Roboto-Regular.ttf').existsSync();
+  // Loaded once, not inside each test: under Flutter 3.50 a font load in a
+  // test body leaves a system-fonts frame callback pending at teardown.
+  setUpAll(() async {
+    if (!hasFonts) return;
+    await (FontLoader('Roboto')..addFont(
+          Future.value(
+            ByteData.view(File('$fonts/Roboto-Regular.ttf').readAsBytesSync().buffer),
+          ),
+        ))
+        .load();
+  });
   for (final scale in [1.0, 1.3]) {
     testWidgets(
       'every row label fits on one line at ${scale}x text',
       skip: !hasFonts,
       (tester) async {
-        final roboto = FontLoader('Roboto')
-          ..addFont(
-            Future.value(
-              ByteData.view(
-                File('$fonts/Roboto-Regular.ttf').readAsBytesSync().buffer,
-              ),
-            ),
-          );
-        await roboto.load();
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         // The window's inner width: 360 pt grown with the text, less its padding.

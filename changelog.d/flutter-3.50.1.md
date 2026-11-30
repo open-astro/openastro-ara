@@ -1,0 +1,3 @@
+### Changed
+
+- **Client toolchain moved to Flutter 3.50.1.** Flutter 3.50 moves the Material and Cupertino widgets into the `material_ui` and `cupertino_ui` packages and deprecates `package:flutter/material.dart`, so the weekly Flutter check had failed since 3.50.0 shipped. Every client import now uses the new packages, and the app supplies the new packages' translation delegates itself, because Flutter's generated localization file still lists the old ones and Material widgets would otherwise find no translations. The new packages' licences (BSD-3-Clause, The Flutter Authors) join the shipped notices.

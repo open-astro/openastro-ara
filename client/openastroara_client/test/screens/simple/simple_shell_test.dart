@@ -4,14 +4,14 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:dio/dio.dart' show DioException, RequestOptions, Response;
 
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/services/equipment_discovery_api.dart';
 import 'package:openastroara/state/equipment/equipment_discovery_provider.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart' show EquipmentDeviceType;
 import 'package:flutter/gestures.dart' show HitTestResult;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'simple_open_mode.dart';
 
@@ -170,6 +170,7 @@ import 'package:openastroara/widgets/support/bug_report_card.dart';
 
 import '../../support/fake_section_rig.dart';
 import '../../support/polar_align_section.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 /// The session's rigs, without storage.
 class _SavedRigs extends SavedServersNotifier {
@@ -308,7 +309,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, Size size,
     container: container,
     child: MaterialApp(
       locale: locale,
-      localizationsDelegates: locale == null ? null : AppLocalizations.localizationsDelegates,
+      localizationsDelegates: locale == null ? null : appLocalizationsDelegates,
       supportedLocales: locale == null ? const [Locale('en', 'US')] : AppLocalizations.supportedLocales,
       builder: (context, child) => SimpleSafetyAlarmLayer(child: child!),
       home: const SimpleShell(planetarium: SizedBox(key: Key('sky'))),
@@ -2207,7 +2208,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(const ProviderScope(
         child: MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: StatsDashboardScreen(),
         ),
@@ -2228,7 +2229,7 @@ void main() {
       await tester.pumpWidget(const ProviderScope(
         child: MaterialApp(
           locale: Locale('pt', 'BR'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: StatsDashboardScreen(),
         ),

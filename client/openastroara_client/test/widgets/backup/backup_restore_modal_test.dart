@@ -1,7 +1,7 @@
 // url_launcher_platform_interface / plugin_platform_interface are transitive deps of
 // url_launcher, imported here only to mock the launch platform channel in tests.
 // ignore_for_file: depend_on_referenced_packages
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

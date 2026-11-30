@@ -2,7 +2,7 @@ import 'dart:async';
 
 import '../status_indicator.dart' show StatusBlink;
 import 'package:clock/clock.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/imaging/exposure_activity_state.dart';

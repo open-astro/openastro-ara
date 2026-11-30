@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -639,7 +639,10 @@ void main() {
 
     testWidgets('Home starts on letting go, not on touch, and a slide off cancels it', (tester) async {
       final (_, mount, _, _) = await _pump(tester, _wire());
-      expect(find.byTooltip('Home'), findsOneWidget, reason: 'the house has a name');
+      // Not find.byTooltip: under Flutter 3.50 it matches flutter/material's
+      // Tooltip type, and this excludeFromSemantics one is material_ui's.
+      expect(find.byWidgetPredicate((w) => w is Tooltip && w.message == 'Home'), findsOneWidget,
+          reason: 'the house has a name');
       final home = tester.getCenter(find.byKey(const Key('simple-mount-pad-home')));
       final brush = await tester.startGesture(home);
       await tester.pump();

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/screens/tabs/planning_tab.dart';
 import 'package:openastroara/widgets/sky_atlas/stellarium_view.dart';

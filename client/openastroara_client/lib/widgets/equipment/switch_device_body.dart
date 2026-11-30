@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSlidingSegmentedControl;
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/switch_device.dart';
 import '../../theme/ara_colors.dart';

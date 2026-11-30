@@ -400,7 +400,7 @@ simulators — the same devices the integration tests use
 
 ## 4. Troubleshooting (client builds)
 
-- **`flutter pub get` fails with a version error** → wrong Flutter. It must be 3.47.x
+- **`flutter pub get` fails with a version error** → wrong Flutter. It must be 3.50.x
   (`flutter --version`); reinstall via the version-exact git clone above.
 - **`flutter: command not found` / `not recognized`** → Flutter's `bin` isn't on PATH,
   or the terminal wasn't reopened after editing PATH.

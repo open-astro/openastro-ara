@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../status_indicator.dart' show StatusBlink;
 import '../../theme/ara_colors.dart';

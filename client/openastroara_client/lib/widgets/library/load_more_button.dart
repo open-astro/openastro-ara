@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../adaptive_controls.dart';
 
 /// Load-more with a local in-flight spinner; the paging notifiers' own

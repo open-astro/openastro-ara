@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -15,6 +15,7 @@ import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/services/multicast_lock.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/server_state.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 /// Counts the cache resets the screen asks for; discovery yields [rigs].
 class _FakeDiscovery extends ServerDiscoveryService {
@@ -69,7 +70,7 @@ Future<ProviderContainer> _scan(WidgetTester tester, List<AraServer> rigs, _MemL
     container: container,
     child: MaterialApp(
       locale: locale,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: const FirstRunScreen(),
     ),
@@ -305,7 +306,7 @@ void main() {
         container: container,
         child: MaterialApp(
           locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: const FirstRunScreen(),
         ),

@@ -1,12 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:fl_chart/fl_chart.dart' show LineChart;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/bahtinov_focus.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
@@ -408,7 +409,7 @@ void main() {
     final pt = lookupAppLocalizations(locale);
     Future<void> show(AutofocusRun run) => tester.pumpWidget(MaterialApp(
           locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: SizedBox(width: 400, height: 200, child: VCurveChart(run: run))),
         ));
