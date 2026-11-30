@@ -142,6 +142,88 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // #2141 — Rig Occupancy as Program.cs composes it: a running Polar Align Routine holds the mount and the
+        // main camera, so the composed Bahtinov busy reason names it; a held centering gate is a Center under way.
+        // Drop either registration, or put the Bahtinov reason back on the run registry, and this fails.
+        [Test]
+        public async Task The_composed_rig_occupancy_names_polar_alignment_and_centering_and_the_bahtinov_readout_refuses() {
+            const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var occupancy = app.Services.GetRequiredService<RigOccupancy>();
+            Assert.That(occupancy.Holder(), Is.Null, "an idle rig is free");
+
+            var polar = app.Services.GetRequiredService<IPolarAlignService>();
+            var active = typeof(PolarAlignService).GetField("_active", Private)!;
+            active.SetValue(polar, true);
+            try {
+                Assert.That(occupancy.Holder(RigHolding.Mount), Is.EqualTo("polar alignment"));
+                var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => app.Services.GetRequiredService<IBahtinovFocusService>()
+                    .StartAsync(new BahtinovFocusStartRequestDto(), CancellationToken.None));
+                Assert.That(refused!.Message, Does.Contain("polar alignment is running"));
+            } finally {
+                active.SetValue(polar, false);
+            }
+
+            var gate = (SemaphoreSlim)typeof(CenteringService).GetField("_centeringGate", Private)!
+                .GetValue(app.Services.GetRequiredService<ICenteringService>())!;
+            await gate.WaitAsync();
+            try {
+                Assert.That(occupancy.Holder(RigHolding.MainCamera), Is.EqualTo("centering"));
+            } finally {
+                gate.Release();
+            }
+            Assert.That(occupancy.Holder(), Is.Null);
+        }
+
+        private static readonly string[] ComposedRoutines = {
+            RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, "filter-offset calibration", "autofocus",
+            "the Bahtinov focus readout", "guide-camera focus", "the rotation readout", "Live View", "a disk-to-disk copy",
+        };
+
+        // #2143 — every routine is registered once, in this order: the Session first (it names a refusal during a run),
+        // and filter-offset calibration before autofocus (a stop ends the job before it starts its next run).
+        [Test]
+        public void The_composed_rig_occupancy_registers_every_routine_in_order() {
+            var routines = (System.Array)typeof(RigOccupancy)
+                .GetField("_routines", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(app.Services.GetRequiredService<RigOccupancy>())!;
+            var names = routines.Cast<object>().Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)!).ToArray();
+
+            Assert.That(names, Is.EqualTo(ComposedRoutines));
+        }
+
+        // #2142 — every composed stop ladder ends routines through the one register: Emergency Stop, the safety and fault
+        // parks, End Night's ladder and the unattended shutdown's own ladder. A ladder composed without it stops no routine.
+        [Test]
+        public async Task Every_composed_stop_ladder_reads_the_one_rig_occupancy() {
+            const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            static object? Field(object owner, string name) => owner.GetType().GetField(name, Private)!.GetValue(owner);
+            var occupancy = app.Services.GetRequiredService<RigOccupancy>();
+            var ladders = new Dictionary<string, object> {
+                ["emergency stop"] = app.Services.GetRequiredService<EmergencyStopService>(),
+                ["safety park"] = app.Services.GetRequiredService<SafetyReactionService>(),
+                ["fault park"] = app.Services.GetRequiredService<FaultReactionService>(),
+                ["end night"] = app.Services.GetRequiredService<ShutdownLadder>(),
+                ["unattended shutdown"] = Field(app.Services.GetRequiredService<UnattendedShutdownService>(), "_ladder")!,
+            };
+            Assert.Multiple(() => {
+                foreach (var (name, ladder) in ladders) {
+                    Assert.That(Field(ladder, "_occupancy"), Is.SameAs(occupancy), name);
+                }
+                // #2143 — End Night's ladder runs for End Night, so its own step leaves End Night alone.
+                Assert.That(Field(ladders["end night"], "_routine"), Is.EqualTo(RigOccupancy.EndNight), "end night's routine");
+            });
+
+            // The composed Center has a stop: a ladder that asks for the mount reaches it (held gate: it never ends here).
+            var gate = (SemaphoreSlim)Field(app.Services.GetRequiredService<ICenteringService>(), "_centeringGate")!;
+            await gate.WaitAsync();
+            try {
+                var stops = await occupancy.StopAsync(RigHolding.Mount, MountStopReasons.EmergencyStop, TimeSpan.FromMilliseconds(100));
+                Assert.That(stops.Single().Name, Is.EqualTo("centering"));
+            } finally {
+                gate.Release();
+            }
+        }
+
         [Test]
         public void The_test_host_resolves_the_fake_guider_supervisor_not_systemctl() {
             // The real supervisor runs `systemctl start|restart openastro-guider`; on a Linux desktop with a

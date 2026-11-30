@@ -357,10 +357,9 @@ public static class SystemEndpoints {
                 StorageConfigureRequestDto request,
                 IStorageDeviceService svc,
                 IProfileStore profiles,
-                ActiveRunSessionRegistry runs,
+                RigOccupancy occupancy,
                 ICameraService camera,
                 CaptureScanService scan,
-                IStorageCopyService copy,
                 // A class, not an interface: without the attribute a host that doesn't register it infers a body.
                 [FromServices] StorageEraseLog erased,
                 CancellationToken ct) => {
@@ -371,17 +370,12 @@ public static class SystemEndpoints {
                 // nor from under a one-off REST capture, which the run
                 // registry doesn't track but which is writing a frame all the
                 // same.
-                if (copy.IsRunning) {
+                if (occupancy.Holder(RigHolding.Disk) is { } writer) {
                     return Results.Problem(
-                        "a disk-to-disk copy is running — wait for it to finish or cancel it before changing the storage drive",
+                        $"{writer} is running — stop it before changing the storage drive",
                         statusCode: StatusCodes.Status409Conflict);
                 }
-                if (runs.HasAny) {
-                    return Results.Problem(
-                        "a sequence run is active — stop it before changing the storage drive",
-                        statusCode: StatusCodes.Status409Conflict);
-                }
-                if (!camera.IsFreeToCapture(runs)) {
+                if (!camera.IsFreeToCapture(scan)) {
                     return Results.Problem(
                         "an exposure is in progress — wait for it to finish before changing the storage drive",
                         statusCode: StatusCodes.Status409Conflict);
@@ -447,27 +441,21 @@ public static class SystemEndpoints {
         storage.MapPost("/check", async (
                 StorageCheckRequestDto request,
                 IStorageDeviceService svc,
-                ActiveRunSessionRegistry runs,
+                RigOccupancy occupancy,
                 ICameraService camera,
                 CaptureScanService scan,
-                IStorageCopyService copy,
                 CancellationToken ct) => {
                 if (string.IsNullOrWhiteSpace(request.Uuid)) {
                     return Results.Problem("uuid is required", statusCode: StatusCodes.Status400BadRequest);
                 }
                 // Same exclusions as configure: never yank the store out from
                 // under a run, an in-flight exposure, or a capture scan.
-                if (copy.IsRunning) {
+                if (occupancy.Holder(RigHolding.Disk) is { } writer) {
                     return Results.Problem(
-                        "a disk-to-disk copy is running — wait for it to finish or cancel it before checking the storage drive",
+                        $"{writer} is running — stop it before checking the storage drive",
                         statusCode: StatusCodes.Status409Conflict);
                 }
-                if (runs.HasAny) {
-                    return Results.Problem(
-                        "a sequence run is active — stop it before checking the storage drive",
-                        statusCode: StatusCodes.Status409Conflict);
-                }
-                if (!camera.IsFreeToCapture(runs)) {
+                if (!camera.IsFreeToCapture(scan)) {
                     return Results.Problem(
                         "an exposure is in progress — wait for it to finish before checking the storage drive",
                         statusCode: StatusCodes.Status409Conflict);
@@ -500,25 +488,19 @@ public static class SystemEndpoints {
         storage.MapPost("/eject", async (
                 StorageCheckRequestDto request,
                 IStorageDeviceService svc,
-                ActiveRunSessionRegistry runs,
+                RigOccupancy occupancy,
                 ICameraService camera,
                 CaptureScanService scan,
-                IStorageCopyService copy,
                 CancellationToken ct) => {
                 if (string.IsNullOrWhiteSpace(request.Uuid)) {
                     return Results.Problem("uuid is required", statusCode: StatusCodes.Status400BadRequest);
                 }
-                if (copy.IsRunning) {
+                if (occupancy.Holder(RigHolding.Disk) is { } writer) {
                     return Results.Problem(
-                        "a disk-to-disk copy is running — wait for it to finish or cancel it before ejecting the storage drive",
+                        $"{writer} is running — stop it before ejecting the storage drive",
                         statusCode: StatusCodes.Status409Conflict);
                 }
-                if (runs.HasAny) {
-                    return Results.Problem(
-                        "a sequence run is active — stop it before ejecting the storage drive",
-                        statusCode: StatusCodes.Status409Conflict);
-                }
-                if (!camera.IsFreeToCapture(runs)) {
+                if (!camera.IsFreeToCapture(scan)) {
                     return Results.Problem(
                         "an exposure is in progress — wait for it to finish before ejecting the storage drive",
                         statusCode: StatusCodes.Status409Conflict);
@@ -551,12 +533,14 @@ public static class SystemEndpoints {
         storage.MapPost("/copy", (
                 StorageCopyRequestDto request,
                 IStorageCopyService copy,
-                ActiveRunSessionRegistry runs) => {
+                RigOccupancy occupancy) => {
                 // The run's frames would land on the store mid-walk and be missed; copy in
                 // the morning, or re-run the copy afterwards (it only adds what is new).
-                if (runs.HasAny) {
+                // #2143 — a copy is itself a disk holder: a second copy gets the copy's own
+                // copy_running refusal from Start, which the client words.
+                if (!copy.IsRunning && occupancy.Holder(RigHolding.Disk) is { } writer) {
                     return Results.Problem(
-                        "a sequence run is active — stop it before copying the storage drive",
+                        $"{writer} is running — stop it before copying the storage drive",
                         statusCode: StatusCodes.Status409Conflict);
                 }
                 var refused = copy.Start(request.TargetUuid, request.Folders);
@@ -592,13 +576,13 @@ public static class SystemEndpoints {
         // there" button.
         storage.MapPost("/rescan", async (
                 CaptureScanService scan,
-                ActiveRunSessionRegistry runs,
+                RigOccupancy occupancy,
                 CancellationToken ct) => {
                 // Scanning walks the whole captures tree; not while a run is
                 // writing into it.
-                if (runs.HasAny) {
+                if (occupancy.Holder(RigHolding.Disk) is { } writer) {
                     return Results.Problem(
-                        "a sequence run is active — wait for it to finish before scanning the drive",
+                        $"{writer} is running — wait for it to finish before scanning the drive",
                         statusCode: StatusCodes.Status409Conflict);
                 }
                 var result = await scan.RunAsync(ct).ConfigureAwait(false);
