@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// §50 dashboard tile layout — a [Wrap] whose tiles share the available width
 /// instead of sitting at a fixed 200 px. The column count comes from how many

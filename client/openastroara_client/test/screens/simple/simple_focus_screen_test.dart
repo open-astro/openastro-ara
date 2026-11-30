@@ -1,12 +1,13 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/filter_offset_calibration.dart';
 import 'package:openastroara/state/focus/filter_offset_calibration_state.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/bahtinov_focus.dart';
 import 'package:openastroara/models/polar_align.dart';
@@ -87,7 +88,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, List<Override> overrides,
   await tester.pumpWidget(UncontrolledProviderScope(
     container: c,
     child: MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Consumer(builder: (context, ref, _) {
         const SimpleFocusScreen().listen(context, ref);

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// True where the controls take their iOS look: iPhone and iPad. Flutter's
 /// `.adaptive` constructors also pick the iOS look on macOS; Ara keeps

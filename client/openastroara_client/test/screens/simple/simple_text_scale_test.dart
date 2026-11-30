@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/cupertino.dart' show CupertinoPicker;
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPicker;
+import 'package:material_ui/material_ui.dart';
 
 import 'simple_open_mode.dart';
 
@@ -20,6 +20,7 @@ import 'package:openastroara/state/guider/guider_calibration_state.dart';
 import 'package:openastroara/screens/simple/simple_polar_panel.dart';
 import 'package:openastroara/screens/simple/simple_focus_panel.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
@@ -253,7 +254,7 @@ void main() {
           container: c,
           child: MaterialApp(
             locale: locale,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(fontFamily: 'Roboto'),
             builder: (context, child) => MediaQuery(
@@ -477,7 +478,7 @@ void main() {
         overrides: [simpleRunProvider.overrideWith(_Queue.new)],
         child: MaterialApp(
           locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: ThemeData(fontFamily: 'Roboto'),
           home: Scaffold(body: Center(child: SimpleRunTracker(onTap: () {}))),
@@ -502,7 +503,7 @@ void main() {
         overrides: [simpleModeActiveProvider.overrideWithValue(true)],
         child: MaterialApp(
           locale: const Locale('pt', 'BR'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: simpleTheme(ThemeData(fontFamily: 'Roboto')),
           builder: (context, child) => MediaQuery(
@@ -531,7 +532,7 @@ void main() {
         final l = lookupAppLocalizations(locale);
         await tester.pumpWidget(MaterialApp(
           locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: simpleTheme(ThemeData(fontFamily: 'Roboto')),
           builder: (context, child) => MediaQuery(
@@ -578,7 +579,7 @@ void main() {
         container: c,
         child: MaterialApp(
           locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: ThemeData(fontFamily: 'Roboto'),
           home: const SimpleShell(planetarium: SizedBox()),
@@ -624,7 +625,7 @@ void main() {
             container: c,
             child: MaterialApp(
               locale: const Locale('pt', 'BR'),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: appLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               theme: ThemeData(fontFamily: 'Roboto'),
               builder: (context, child) => MediaQuery(
@@ -692,7 +693,7 @@ void main() {
         container: c,
         child: MaterialApp(
           locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: ThemeData(fontFamily: 'Roboto'),
           home: const SimpleShell(planetarium: SizedBox()),

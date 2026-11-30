@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart' show IconData, Icons;
+import 'package:material_ui/material_ui.dart' show IconData, Icons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n.dart';
 import 'sequencer/sequence_list_state.dart' show sequenceRunStateProvider;

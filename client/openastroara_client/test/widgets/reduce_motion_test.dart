@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/util/reduce_motion.dart';
 import 'package:openastroara/widgets/status_indicator.dart';

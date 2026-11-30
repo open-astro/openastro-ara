@@ -15,7 +15,7 @@
 /// instruction is added here only once its daemon class exists, never faked.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'nina_dom.dart'
     show conditionsWrapperType, itemsWrapperType, triggersWrapperType;

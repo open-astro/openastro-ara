@@ -1,12 +1,13 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/screens/wizard/wizard_shell.dart';
 import 'package:openastroara/state/wizard_state.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 // The per-screen field-validation cases that lived here died with the retired
 // §37 capture-setup screens (§76 — those settings default and move to
@@ -48,7 +49,7 @@ Future<void> _pumpShell(
       container: container,
       child: MaterialApp(
         locale: locale,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const WizardShell(),
       ),
@@ -117,7 +118,7 @@ void main() {
         container: container,
         child: const MaterialApp(
           locale: Locale('pt', 'BR'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: WizardShell(),
         ),

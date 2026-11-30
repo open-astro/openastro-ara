@@ -4,7 +4,7 @@
 /// without coupling to each other.
 library;
 
-import 'package:flutter/material.dart' show IconData, Icons;
+import 'package:material_ui/material_ui.dart' show IconData, Icons;
 
 import 'instruction_catalog.dart';
 import 'nina_dom.dart';

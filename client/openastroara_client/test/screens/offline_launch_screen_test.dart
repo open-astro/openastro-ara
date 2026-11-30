@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart';
@@ -7,6 +7,7 @@ import 'package:openastroara/services/profile_cache_service.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/profile_cache_state.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 /// In-memory cache double — widget tests can't await real file IO (it doesn't
 /// advance under the test binding's fake clock, so pumpAndSettle times out).
@@ -48,7 +49,7 @@ void main() {
       container: container,
       child: MaterialApp(
         locale: locale,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const OfflineLaunchScreen(),
       ),
