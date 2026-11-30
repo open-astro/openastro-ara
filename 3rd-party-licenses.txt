@@ -75,10 +75,10 @@ them: the Stellarium Web Engine (AGPL-3.0,
 client/.../assets/stellarium/README.md + the open-astro/stellarium-web-engine
 fork).
 
-License summary (107 packages):
+License summary (109 packages):
     MIT: 72 packages
     Apache-2.0: 19 packages
-    BSD-3-Clause: 12 packages
+    BSD-3-Clause: 14 packages
     Microsoft .NET Library License: 2 packages
     BSD-2-Clause: 1 package
     MIT AND Ms-PL: 1 package
@@ -733,7 +733,7 @@ License source: https://licenses.nuget.org/MIT
 Project:        https://github.com/oleg-st/ZstdSharp
 
 
-CLIENT — WILMA direct runtime pub packages (23 packages; transitive pub packages ship via Flutter's in-app LicenseRegistry)
+CLIENT — WILMA direct runtime pub packages (25 packages; transitive pub packages ship via Flutter's in-app LicenseRegistry)
 ===========================================================================================================================
 
 ------------------------------------------------------------------------
@@ -771,6 +771,12 @@ Package:        cupertino_icons 2.0.0
 Copyright:      Copyright (c) 2016 Vladimir Kharlampidi
 License:        MIT
 License source: https://pub.dev/packages/cupertino_icons/license
+
+------------------------------------------------------------------------
+Package:        cupertino_ui 1.1.7
+Copyright:      Copyright 2013 The Flutter Authors
+License:        BSD-3-Clause
+License source: https://pub.dev/packages/cupertino_ui/license
 
 ------------------------------------------------------------------------
 Package:        dio 5.11.1
@@ -819,6 +825,12 @@ Package:        lat_lng_to_timezone 0.2.0
 Copyright:      Copyright (c) 2020 Shawn Lauzon
 License:        MIT
 License source: https://pub.dev/packages/lat_lng_to_timezone/license
+
+------------------------------------------------------------------------
+Package:        material_ui 1.12.0
+Copyright:      Copyright 2013 The Flutter Authors
+License:        BSD-3-Clause
+License source: https://pub.dev/packages/material_ui/license
 
 ------------------------------------------------------------------------
 Package:        multicast_dns 0.3.3+1
