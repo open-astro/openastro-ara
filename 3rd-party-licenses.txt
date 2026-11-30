@@ -779,7 +779,7 @@ License:        MIT
 License source: https://pub.dev/packages/dio/license
 
 ------------------------------------------------------------------------
-Package:        file_picker 13.3.3
+Package:        file_picker 13.4.1
 Copyright:      Copyright (c) 2018 Miguel Ruivo
 License:        MIT
 License source: https://pub.dev/packages/file_picker/license
@@ -869,7 +869,7 @@ License:        BSD-3-Clause
 License source: https://pub.dev/packages/web_socket_channel/license
 
 ------------------------------------------------------------------------
-Package:        webview_all 1.5.0
+Package:        webview_all 1.5.2
 Copyright:      Copyright 2021-2026 Abandoft
 License:        MIT
 License source: https://pub.dev/packages/webview_all/license
