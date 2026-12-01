@@ -1144,9 +1144,9 @@ jobs:
         run: docker rm -f oara-e2e || true
 
       # === Phase 10.5: .deb packaging ===
-      # Assemble an arm64 .deb on every push so a tester can scp it to a Pi.
-      # Ara releases are source only (docs/RELEASES.md): this .deb is a run
-      # artifact and is never published to a Release or to apt.
+      # Assemble an arm64 .deb on every push to prove the packaging still works.
+      # Ara releases are source only (docs/RELEASES.md): this .deb is not kept
+      # and is never published to a Release or to apt.
       - name: Compute .deb version
         id: deb-version
         env:
@@ -1204,14 +1204,10 @@ jobs:
           DEB_VERSION: ${{ steps.deb-version.outputs.version }}
         run: |
           packaging/build-deb.sh ./publish/arm64 "$DEB_VERSION" ./dist
-
-      - name: Upload .deb artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 pinned per zizmor immutable-ref policy
-        with:
-          name: openastroara-server-${{ steps.deb-version.outputs.version }}-arm64-deb
-          path: ./dist/openastroara-server_*_arm64.deb
-          if-no-files-found: error
-          retention-days: 30
+          ls -l ./dist/openastroara-server_*_arm64.deb
+      # The .deb is built to prove it builds and is not uploaded: stored
+      # artifacts are billed, and a copy per push came to ~130 GB a month.
+      # Build one locally with packaging/build-deb.sh (or ara-sbc-vm build-pr).
 
   registry-gate:
     # §61.4 settings-registry gate + §69.4 help-registry gate (Layer 2 — CI).
@@ -1667,15 +1663,6 @@ jobs:
             done
           done < <(find . -type f \( -perm -u+x -o -name '*.so' -o -name '*.so.*' \) -exec sh -c 'for f; do head -c4 "$f" | grep -q ELF && echo "$f"; done' sh {} +)
           exit "$bad"
-
-      - name: Upload Linux bundle
-        if: matrix.target == 'linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 pinned per zizmor immutable-ref policy
-        with:
-          name: linux-x64-bundle
-          path: client/openastroara_client/build/linux/x64/release/bundle
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Launcher icons match icon_sources/
         # #1129 — the per-platform icons are generated, then committed. Re-run

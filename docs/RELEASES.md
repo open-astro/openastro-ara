@@ -166,7 +166,8 @@ stable branch). It follows every beta tag, the stable tag and every hotfix.
    with an annotated tag `vX.Y.0-beta.N` and pushes it. `release.yml` checks the
    tag sits on its own `stable/X.Y` and matches `VERSION`, then makes a GitHub
    pre-release from the notes file with the source tarball attached. Then merge
-   down into `master`.
+   down into `master`. If the publish job fails, re-run it the same day: the
+   tarball it reads is kept for 1 day. After that, re-run the whole workflow.
 3. **Fix.** A bug found in the beta that the previous stable release did not
    have is fixed by a PR against `stable/X.Y` (see the admission test). It is not
    fixed on `master` first and cherry-picked. A defect the previous release also
@@ -279,8 +280,9 @@ below that release's first beta too. On `stable/X.Y` between betas (VERSION
 `X.Y.Z~betaN`) it is `X.Y.Z~betaN+nightly<YYYYMMDDHHMM>.g<sha7>`, which sorts
 after beta N and before beta N+1. On `master` it is never below `X.(Y+1).0`
 once `stable/X.Y` or a `vX.Y.*` tag exists, because `master` is already past
-that line. These packages stay as CI artifacts. They are **never published** as
-a release, to apt or anywhere else.
+that line. CI builds the package only to prove it builds and keeps no copy
+(stored artifacts are billed). Build one locally with `packaging/build-deb.sh`.
+These packages are **never published** as a release, to apt or anywhere else.
 
 ## Who does what
 
