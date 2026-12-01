@@ -26,7 +26,7 @@
 #
 # Dry run: `gh workflow run release.yml --ref <branch> -f tag=vX.Y.Z-beta.N`
 # runs every check, builds the notes and the tarball from the branch's checkout
-# and uploads them as a run artifact to look at. Nothing is published.
+# and uploads them as a run artifact to look at (kept 1 day). Nothing is published.
 #
 # Two jobs, so the write token exists only where it is used: `build` (read-only)
 # does every check and builds the assets, `publish` (contents: write, tag pushes

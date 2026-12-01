@@ -10,7 +10,7 @@ Debian package with a hardened systemd unit. A dev `dotnet run` on the Mac
 proves the code but not the deployment: no service user, no
 `ProtectSystem=strict`, no `NoNewPrivileges`, no `.deb` postinst. This VM
 gives you the real thing on your desk: Debian 13 arm64 (the Pi's OS),
-Apple's hypervisor so it runs at native speed, and the same `.deb` CI ships.
+Apple's hypervisor so it runs at native speed, and the same `.deb` `packaging/build-deb.sh` builds.
 
 Everything is driven by one script:
 

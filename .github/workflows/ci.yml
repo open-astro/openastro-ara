@@ -1204,6 +1204,7 @@ jobs:
           DEB_VERSION: ${{ steps.deb-version.outputs.version }}
         run: |
           packaging/build-deb.sh ./publish/arm64 "$DEB_VERSION" ./dist
+          ls -l ./dist/openastroara-server_*_arm64.deb
       # The .deb is built to prove it builds and is not uploaded: stored
       # artifacts are billed, and a copy per push came to ~130 GB a month.
       # Build one locally with packaging/build-deb.sh (or ara-sbc-vm build-pr).
