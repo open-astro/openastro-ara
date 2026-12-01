@@ -279,8 +279,9 @@ below that release's first beta too. On `stable/X.Y` between betas (VERSION
 `X.Y.Z~betaN`) it is `X.Y.Z~betaN+nightly<YYYYMMDDHHMM>.g<sha7>`, which sorts
 after beta N and before beta N+1. On `master` it is never below `X.(Y+1).0`
 once `stable/X.Y` or a `vX.Y.*` tag exists, because `master` is already past
-that line. These packages stay as CI artifacts. They are **never published** as
-a release, to apt or anywhere else.
+that line. CI builds the package only to prove it builds and keeps no copy
+(stored artifacts are billed). Build one locally with `packaging/build-deb.sh`.
+These packages are **never published** as a release, to apt or anywhere else.
 
 ## Who does what
 

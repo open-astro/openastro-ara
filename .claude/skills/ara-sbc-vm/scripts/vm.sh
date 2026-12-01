@@ -9,7 +9,7 @@
 #   vm.sh status                running? ports answering? daemon healthy?
 #   vm.sh ssh [cmd...]          shell / run a command as astro
 #   vm.sh scp <src> <dest>      copy to/from the VM (dest like vm:/tmp/x)
-#   vm.sh deploy [<file.deb> | --run <ci-run-id>]   install a .deb (default: latest green master CI artifact)
+#   vm.sh deploy <file.deb>     install a .deb (CI keeps none; use build-pr for master or a PR)
 #   vm.sh build-pr <repo-or-worktree> [<version>]   publish the daemon for arm64 on the Mac, build natives + astap_cli + .deb inside the VM, deploy it
 #   vm.sh reset                 delete the disk (keeps the pristine download) so setup starts clean
 set -euo pipefail
@@ -183,28 +183,11 @@ cmd_status() {
     printf 'profile: '; curl -s -m 3 http://localhost:5555/api/v1/profiles 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(", ".join(p["name"]+(" (active)" if p["id"]==d.get("active_id") else "") for p in d["profiles"]) or "none")' 2>/dev/null || echo "?"
 }
 
-latest_master_deb() {
-    local run="$1" dir="$VM_DIR/artifacts"
-    if [ -z "$run" ]; then
-        # --status success on gh matches stale runs here; filter on conclusion instead.
-        run=$(gh run list --branch master --workflow CI -L 20 --json databaseId,conclusion,status -q '[.[] | select(.status=="completed" and .conclusion=="success")][0].databaseId')
-        [ -n "$run" ] || fail "no green master CI run found"
-    fi
-    mkdir -p "$dir"; rm -rf "$dir/run-$run"
-    log "downloading arm64 .deb from CI run $run"
-    gh run download "$run" -p '*arm64-deb' -D "$dir/run-$run" >/dev/null
-    find "$dir/run-$run" -name '*.deb' -print -quit
-}
-
 cmd_deploy() {
     running || fail "VM not running; vm.sh start"
-    local deb="" run=""
-    case "${1:-}" in
-        --run) run="${2:?run id}";;
-        "") ;;
-        *) deb="$1";;
-    esac
-    [ -n "$deb" ] || deb=$(latest_master_deb "$run")
+    # CI keeps no .deb (stored artifacts are billed), so there is nothing to download.
+    local deb="${1:-}"
+    [ -n "$deb" ] || fail "give a .deb to install; for master or a PR run: vm.sh build-pr <checkout>"
     [ -f "$deb" ] || fail "no .deb at $deb"
     log "installing $(basename "$deb")"
     vscp "$deb" astro@localhost:/tmp/ara.deb

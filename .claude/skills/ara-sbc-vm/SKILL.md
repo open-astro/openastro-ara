@@ -18,8 +18,7 @@ Everything is driven by one script:
 .claude/skills/ara-sbc-vm/scripts/vm.sh <subcommand>
 ```
 
-State lives in `~/.local/share/ara-sbc-vm/` (disk image, logs, downloaded
-artifacts). Nothing in the repo changes.
+State lives in `~/.local/share/ara-sbc-vm/` (disk image, logs). Nothing in the repo changes.
 
 ## What you get
 
@@ -48,7 +47,7 @@ vm.sh setup
 
 ```bash
 vm.sh start                 # boots in the background, returns when ssh answers
-vm.sh deploy                # installs the newest green master CI .deb
+vm.sh build-pr /path/to/master-checkout   # builds and installs master (CI keeps no .deb)
 vm.sh status                # daemon health, package version, profiles
 ```
 
@@ -63,11 +62,10 @@ exactly as `packaging/build-deb.sh` does in CI, then installs it:
 git -C /path/to/worktree submodule update --init   # a fresh worktree has an empty third_party/ (#1386)
 vm.sh build-pr /path/to/worktree            # version defaults to 0.0.0-dev-<sha>
 vm.sh deploy ~/Downloads/some.deb           # or any .deb you already have
-vm.sh deploy --run 36028793716              # or a specific CI run's artifact
 ```
 
 `apt-get install ./x.deb` upgrades in place, so going back to master is just
-`vm.sh deploy` again.
+`vm.sh build-pr` on a master checkout.
 
 **Profiles.** A fresh VM has no profile and no site, so Tonight's Sky and
 anything altitude-based show empty states. Either run the client's profile

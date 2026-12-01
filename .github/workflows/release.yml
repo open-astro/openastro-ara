@@ -222,7 +222,7 @@ jobs:
           name: source-release
           path: release/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1  # only the publish job in this run reads it; storage is billed
 
       - name: Dry run complete
         if: github.event_name == 'workflow_dispatch'
