@@ -147,7 +147,7 @@ cmd_setup() {
         grep -q PROVISION_OK "$VM_DIR/first-boot.log" || fail "provisioning did not finish; read $VM_DIR/first-boot.log"
         touch "$PROVISIONED"
     fi
-    log "setup complete. Next: vm.sh start && vm.sh deploy"
+    log "setup complete. Next: vm.sh start && vm.sh build-pr <checkout> (or vm.sh deploy <file.deb>)"
 }
 
 cmd_start() {
