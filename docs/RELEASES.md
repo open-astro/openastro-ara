@@ -166,7 +166,8 @@ stable branch). It follows every beta tag, the stable tag and every hotfix.
    with an annotated tag `vX.Y.0-beta.N` and pushes it. `release.yml` checks the
    tag sits on its own `stable/X.Y` and matches `VERSION`, then makes a GitHub
    pre-release from the notes file with the source tarball attached. Then merge
-   down into `master`.
+   down into `master`. If the publish job fails, re-run it the same day: the
+   tarball it reads is kept for 1 day. After that, re-run the whole workflow.
 3. **Fix.** A bug found in the beta that the previous stable release did not
    have is fixed by a PR against `stable/X.Y` (see the admission test). It is not
    fixed on `master` first and cherry-picked. A defect the previous release also
