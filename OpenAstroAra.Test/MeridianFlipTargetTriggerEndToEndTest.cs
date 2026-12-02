@@ -387,6 +387,44 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Timeline.Skip(secondBlock).Count(entry => entry == "guider stop"), Is.EqualTo(1), "the repeat is the second block's");
         }
 
+        // ---- a mount that reports no pier side, with NINA's switch on --------------------------------
+
+        [Test]
+        public async Task On_a_mount_with_no_pier_side_two_targets_in_one_run_each_flip_once_at_their_own_meridian() {
+            // The two-target night above on a mount that answers "unknown" for its side, with NINA's
+            // switch on. The trigger goes by time alone for such a mount, and each target's trigger keeps
+            // its own record of its flip: the first target's last frame (6.5 minutes past its meridian)
+            // and three frames of the second target's last filter (6.5 to 8.5 past its own) meet a flip
+            // window that is still open and do not flip again. The first target's record does not hold
+            // the second target's flip back.
+            var secondCrossesAt = TimeSpan.FromMinutes(10);
+            await using var night = await FlipNightRig.ConnectAsync(OneTarget(useSideOfPier: true, TwoThenTwo) with {
+                Mount = FakeGemBehaviour.Unknown,
+                MoreTargets = new[] { new FlipNightTarget(secondCrossesAt, NineThenThree) },
+            });
+
+            await night.StartAsync();
+            var done = await night.WaitForTheRunToSettleAsync();
+
+            AssertTheRunWentThrough(night, done, frames: 16);
+            // This mount takes no pier-side write, so each flip is the GoTo alone.
+            var flip = Flip(pierSideWrite: false);
+            Assert.That(night.Timeline, Is.EqualTo(Target(TwoThenTwo, FlipBeforeFrame, flip).Concat(Target(NineThenThree, 9, flip))), night.TimelineText);
+            Assert.That(Count(night, "guider stop"), Is.EqualTo(2), "two flips, one for each target");
+
+            // Six GoTos: for each target its go-to, its flip and the re-centre after it.
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(6), night.TimelineText);
+            Assert.That(night.Mount.GoTos[1].TargetPastMeridian, Is.InRange(FlipAt, FlipAt + FlipSlack), "the first target's flip");
+            Assert.That(night.Mount.GoTos[4].RaHours, Is.EqualTo(FlipNightRig.RaCrossingAt(secondCrossesAt)).Within(1e-6));
+            Assert.That(night.Mount.GoTos[4].TargetPastMeridian, Is.InRange(FlipAt, FlipAt + FlipSlack), "the second target's flip, by its own meridian");
+
+            // The mount says nothing, so look at the side it was really on at each frame.
+            Assert.That(night.Frames.Select(f => f.Side), Is.All.EqualTo(PierSide.pierUnknown), "precondition: the mount never reported a side");
+            var expectedSides = Enumerable.Repeat(PierSide.pierWest, 2).Concat(Enumerable.Repeat(PierSide.pierEast, 2))
+                .Concat(Enumerable.Repeat(PierSide.pierWest, 8)).Concat(Enumerable.Repeat(PierSide.pierEast, 4));
+            Assert.That(night.Frames.Select(f => f.MechanicalSide), Is.EqualTo(expectedSides), night.TimelineText);
+        }
+
         // ---- a plan made before: a trigger on every filter loop ------------------------------------
 
         // (the frames of the first filter, the frames of the second)

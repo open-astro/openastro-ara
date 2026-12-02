@@ -1170,7 +1170,8 @@ namespace OpenAstroAra.Test {
         [TestCase(false)]
         public async Task With_side_of_pier_off_a_mount_whose_pier_side_says_nothing_is_flipped_once(bool misreportsSide) {
             // A mount that flips and whose driver says nothing useful about it. With NINA's switch on
-            // such a mount is flipped again at every boundary while the window is open; with it off the
+            // a mount that keeps answering its old side is flipped again at every boundary while the
+            // window is open (one that answers "unknown" is not: the next case); with it off the
             // trigger goes by time and by its own memory of the flip. Flip safety stays on.
             var mount = misreportsSide ? FakeGemBehaviour.MisreportsSide : FakeGemBehaviour.Unknown;
             await using var night = await FlipNightRig.ConnectAsync(NoPause(mount) with { UseSideOfPier = false });
@@ -1188,6 +1189,38 @@ namespace OpenAstroAra.Test {
                 .Concat(Frames(8 - NoPauseFramesBeforeFlip))), "one flip, though four more boundaries fall inside the window");
             Assert.That(done.InstructionsCompleted, Is.EqualTo(8));
             Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm));
+        }
+
+        [Test]
+        public async Task A_mount_with_no_pier_side_is_flipped_once() {
+            // NINA's switch on (the default) and a mount that answers "unknown" at every read. The
+            // trigger goes by time alone for such a mount, so the boundaries at 6.5, 7.5, 8.5 and 9.5
+            // minutes past the meridian are all still inside the flip window: only the trigger's own
+            // record of its flip keeps each of them from running the whole routine again.
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Unknown));
+
+            await night.StartAsync();
+            var done = await night.WaitForTheRunToSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), night.TimelineText);
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipByGoToAlone), "one flip; this mount takes no pier-side write");
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.GoTos[0].TargetPastMeridian, Is.InRange(NoPauseFlipAt, NoPauseFlipAt + FlipSlack));
+            AssertTheMountReallyFlipped(night, NoPauseFramesBeforeFlip);
+            Assert.That(night.Timeline, Is.EqualTo(Frames(NoPauseFramesBeforeFlip)
+                .Concat(GuiderStop).Concat(OnMount(FlipByGoToAlone)).Concat(RecoveryWithGuider)
+                .Concat(Frames(8 - NoPauseFramesBeforeFlip))), "one flip, though four more boundaries fall inside the window");
+            Assert.That(night.Frames[^1].FromMeridian, Is.GreaterThan(TimeSpan.FromMinutes(night.FlipSettings.MaxMinutesAfterMeridian)),
+                "the run was asked again at boundaries inside the window and after it");
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(8));
+            Assert.That(night.Events, Does.Contain("sequence.complete").And.Not.Contain("sequence.paused"));
+
+            // Ara could not see the flip on this mount, and says so once: the flip is on record to check by eye.
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm));
+            Assert.That(night.Notifications[^1].Message, Does.Contain("The mount did not report its pier side, so check by eye"));
+            var recorded = night.Store.GetSafetyPolicies();
+            Assert.That(recorded.FirstFlipCompletedUtc, Is.Not.Null, "the completed flip is on record");
+            Assert.That(recorded.FirstFlipPierSideChanged, Is.False);
         }
 
         [Test]

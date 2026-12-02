@@ -187,7 +187,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                     ? await executor.MeridianFlip(target, timeToFlip, recalibrateGuider: true, progress, token)
                     : await executor.MeridianFlip(target, timeToFlip, progress, token);
             } catch (GuidingNotRestoredException) {
-                // #1716: the mount did flip, so record it; a resume inside the window must not flip it again.
+                // #1716: the mount did flip, so record it; a resume inside the window must not flip it again
+                // (the record is read with side of pier off, and with it on while the mount reports no side).
                 lastFlipTime = DateTime.Now;
                 lastFlipCoordinates = target;
                 success = false;
@@ -259,8 +260,16 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             return (minimum, maximum);
         }
 
+        // The trigger's own record of its flip stands in for the pier side wherever the pier side decides
+        // nothing: with side of pier off (NINA's rule), and with it on while the mount reports no side at
+        // this read (a driver with no SideOfPier, or a read that failed). The second half is one clause past
+        // NINA's source (#1589). NINA already goes by time alone for an unknown side (Forecast's margin
+        // above, the "Ignoring side of pier" branch in ShouldTrigger, MeridianFlip.TimeToMeridianFlip) but
+        // never reads this record there, so it runs the flip again at every boundary while the flip window
+        // is open. A known side never uses the record: a mount that says it stayed on its side is flipped
+        // again. Keep the unknown-side clause when this file is synced from NINA.
         private bool AlreadyFlippedHere(TelescopeInfo info) =>
-            UseSideOfPier == false && (DateTime.Now - lastFlipTime) < TimeSpan.FromHours(11) && lastFlipCoordinates != null && (lastFlipCoordinates - info.Coordinates).Distance.ArcMinutes < 20;
+            (UseSideOfPier == false || info.SideOfPier == PierSide.pierUnknown) && (DateTime.Now - lastFlipTime) < TimeSpan.FromHours(11) && lastFlipCoordinates != null && (lastFlipCoordinates - info.Coordinates).Distance.ArcMinutes < 20;
 
         public override void AfterParentChanged() {
             lastFlipTime = DateTime.MinValue;
@@ -340,7 +349,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 return false;
             }
 
-            // When side of pier is disabled - check if the last flip time was less than 11 hours ago and further check if the current position is similar to the last flip position. If all are true, no flip is required.
+            // When side of pier is disabled, or the driver reports an unknown side - check if the last flip time was less than 11 hours ago and further check if the current position is similar to the last flip position. If all are true, no flip is required.
             if (AlreadyFlippedHere(telescopeInfo)) {
                 //A flip for the same target is only expected every 12 hours on planet earth and
                 Logger.Info($"Meridian Flip - Flip for the current target already happened at {lastFlipTime}. Skip flip evaluation");
