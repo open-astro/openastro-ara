@@ -15,6 +15,7 @@
 using NUnit.Framework;
 using OpenAstroAra.TestHarness.Guider;
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -162,6 +163,39 @@ namespace OpenAstroAra.Test {
             client.Dispose();
 
             await Assert.DoesNotThrowAsync(() => guider.BroadcastAsync(PhdEvents.StarLost()));
+        }
+
+        private static readonly string[] HeardInOrder = { """guide {"recalibrate":true}""", "reply to guide", "flip_calibration " };
+
+        [Test]
+        public async Task OnAnyRequest_tells_a_listener_of_every_request_in_order_before_its_reply_is_worked_out() {
+            await using var guider = FakeGuider.Start();
+            var heard = new List<string>();
+            guider.OnAnyRequest(request => {
+                lock (heard) {
+                    heard.Add($"{(string?)request["method"]} {request["params"]?.ToJsonString()}");
+                }
+            });
+            guider.OnAnyRequest(_ => throw new InvalidOperationException("a faulty listener"));
+            guider.OnRpc("guide", _ => {
+                lock (heard) {
+                    heard.Add("reply to guide");
+                }
+                return JsonValue.Create(0);
+            });
+            using var client = await ConnectAsync(guider.Port).ConfigureAwait(false);
+
+            await client.SendAsync("""{"method":"guide","params":{"recalibrate":true},"id":"1"}""").ConfigureAwait(false);
+            var first = await client.ReadResponseAsync("1").ConfigureAwait(false);
+            // A method with no scripted reply is heard too.
+            await client.SendAsync("""{"method":"flip_calibration","id":"2"}""").ConfigureAwait(false);
+            var second = await client.ReadResponseAsync("2").ConfigureAwait(false);
+
+            Assert.That((int?)first["result"], Is.EqualTo(0), "a throwing listener does not cost the client its reply");
+            Assert.That((int?)second["result"], Is.EqualTo(0));
+            lock (heard) {
+                Assert.That(heard, Is.EqualTo(HeardInOrder));
+            }
         }
 
         private static async Task WaitForConnectionsAsync(FakeGuider guider, int expected) {
