@@ -39,6 +39,10 @@ namespace OpenAstroAra.Test {
     /// the new side. "skip" leaves guiding stopped. Ara never sends <c>flip_calibration</c> or
     /// <c>clear_calibration</c>.
     ///
+    /// A start the guider refuses is asked once more. When it is refused again the flip stays done, no
+    /// frame is exposed, the run waits for the user and a critical alert says why. That holds at every
+    /// flip of the night, on every plan.
+    ///
     /// "Guiding is back before the next frame" is held with the guider program itself: one case holds
     /// back its "settled" and one holds it in its calibration, and no frame may be exposed until the
     /// test lets it go on.
@@ -82,6 +86,7 @@ namespace OpenAstroAra.Test {
         private static readonly string GuideOnTheCalibrationItHas = FakeNightGuider.Guide(recalibrate: false);
         private static readonly string GuideWithANewCalibration = FakeNightGuider.Guide(recalibrate: true);
         private static readonly string RefusedGuideWithANewCalibration = FakeNightGuider.Guide(recalibrate: true, refused: true);
+        private const string EquipmentNotConnected = "all equipment must be connected first";
 
         private static IEnumerable<string> Frames(int count) => Enumerable.Repeat("frame", count);
 
@@ -261,6 +266,103 @@ namespace OpenAstroAra.Test {
                 Is.LessThan(TimeSpan.FromMinutes(night.FlipSettings.MaxMinutesAfterMeridian - 2)),
                 "the resumed run met boundaries inside the flip window");
             Assert.That(done.InstructionsCompleted, Is.EqualTo(FramesInAll));
+        }
+
+        // The profile's setting: not set (the default, the guider keeps its own calibration) and "full"
+        // (calibrate again). Neither is a Simple Mode plan: the flip trigger does not recalibrate.
+        [TestCase(null)]
+        [TestCase("full")]
+        public async Task When_the_guider_refuses_to_start_after_the_flip_no_frame_is_exposed_unguided_and_the_user_is_told(string? guiderRecal) {
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with { GuiderRecal = guiderRecal });
+            // The guider's answer to "guide" after the flip, as when its camera or mount link has dropped.
+            // The flip asks twice (the start and one more try) and both are refused.
+            night.Guider!.RefuseGuide(EquipmentNotConnected, times: 2);
+            var refusedGuide = FakeNightGuider.Guide(recalibrate: guiderRecal == "full", refused: true);
+
+            await night.StartAsync();
+            var settled = await night.WaitForTheRunToSettleAsync();
+
+            var what = $"run {settled.State}; frames: {night.Frames.Count}; " +
+                $"notifications: [{string.Join(" | ", night.Notifications.Select(n => n.Severity + ": " + n.Title))}]. Night: {night.TimelineText}";
+            // The flip itself was good: the mount is on the new side, tracking, and was not parked.
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipWithPierSideWrite), "no park: the mount did flip. " + what);
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast));
+            Assert.That(night.Mount.Tracking, Is.True);
+            Assert.That(night.Mount.AtPark, Is.False);
+            Assert.That(night.Guider.Commands, Is.EqualTo(new[] { Stop, Loop, FindStar, refusedGuide, refusedGuide }), what);
+            Assert.That(night.Guider.IsGuiding, Is.False);
+
+            // No frame without guiding, and the run waits and says why.
+            Assert.That(night.Frames, Has.Count.EqualTo(FramesBeforeFlip), "no frame while guiding is down. " + what);
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True);
+            Assert.That(settled.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), what);
+            var alert = night.Notifications.Single(n => n.Title == GuidingDidNotComeBackTitle);
+            Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(alert.Message, Does.Contain("camera or mount is not connected"), "the alert says why, in plain words");
+            Assert.That(alert.Message, Does.Contain("start guiding, then press Resume"), "and what to do");
+            Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(FlipNightRig.FailedTitle), "the flip is not called failed");
+        }
+
+        [TestCase(null)]
+        [TestCase("full")]
+        public async Task When_the_guider_refuses_the_start_once_after_the_flip_it_is_asked_again_and_the_run_goes_on_guided(string? guiderRecal) {
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with { GuiderRecal = guiderRecal });
+            night.Guider!.RefuseGuide(EquipmentNotConnected);
+            var recalibrate = guiderRecal == "full";
+
+            await RunToTheEndAsync(night);
+
+            Assert.That(night.Guider.Commands, Is.EqualTo(new[] {
+                Stop, Loop, FindStar, FakeNightGuider.Guide(recalibrate, refused: true), FakeNightGuider.Guide(recalibrate),
+            }), night.TimelineText);
+            AssertOneFlip(night, FlipWithPierSideWrite);
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True, "every frame was exposed with the guider guiding");
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm), "a retry that worked is not an alert");
+        }
+
+        [Test]
+        public async Task On_a_night_with_two_targets_a_guider_that_refuses_at_the_second_flip_only_stops_the_run_there() {
+            // Every target of a night can need its own flip. Two target blocks, each with its own trigger:
+            // the first is flipped 5.5 minutes past its meridian and guiding comes back; the second crosses
+            // the meridian 10 minutes later and is flipped at its ninth frame, and there the guider refuses.
+            // (The mount's own flip limit, 5 minutes, keeps the first go-to on the side the mount is on.)
+            // The profile's flips are confirmed: on this rig the write that records a first flip maps the
+            // store onto the profile again and loses the guider program's port, which the store does not hold.
+            var firstTarget = new[] { 2, 2 };
+            var secondTarget = new[] { 9, 3 };
+            const int framesBeforeTheSecondFlip = 4 + 8;
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with {
+                TargetBlock = true, FilterFrames = firstTarget, MountOwnFlipLimit = TimeSpan.FromMinutes(5), FirstFlipConfirmed = true,
+                MoreTargets = new[] { new FlipNightTarget(TimeSpan.FromMinutes(10), secondTarget) },
+            });
+            // From the second flip's own "stop" on, the guider refuses every start.
+            var stops = 0;
+            night.Guider!.CommandReceived += command => {
+                if (command == Stop && Interlocked.Increment(ref stops) == 2) {
+                    night.Guider.RefuseGuide(EquipmentNotConnected, times: 2);
+                }
+            };
+
+            await night.StartAsync();
+            var settled = await night.WaitForTheRunToSettleAsync();
+
+            var what = $"run {settled.State}; frames: {night.Frames.Count}; guider was sent: [{string.Join(", ", night.Guider.Commands)}]. Night: {night.TimelineText}";
+            var refusedGuide = FakeNightGuider.Guide(recalibrate: false, refused: true);
+            Assert.That(night.Guider.Commands, Is.EqualTo(new[] {
+                Stop, Loop, FindStar, GuideOnTheCalibrationItHas, // the first target's flip: guiding came back
+                Stop, Loop, FindStar, refusedGuide, refusedGuide, // the second target's flip
+            }), what);
+            Assert.That(settled.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), what);
+            Assert.That(night.Frames, Has.Count.EqualTo(framesBeforeTheSecondFlip), "no frame after the second flip. " + what);
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True, "every frame of the night was guided. " + what);
+            Assert.That(night.Notifications.Count(n => n.Title == GuidingDidNotComeBackTitle), Is.EqualTo(1), "one alert, at the flip where guiding stayed down");
+            Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(FlipNightRig.FailedTitle));
+            // Both flips were good: the second target's frames before its flip were on the first side, and
+            // the mount is on the other side now, tracking, not parked.
+            Assert.That(night.Frames.Skip(4).Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierWest));
+            Assert.That(night.Mount.MechanicalSide, Is.EqualTo(PierSide.pierEast));
+            Assert.That(night.Mount.Tracking, Is.True);
+            Assert.That(night.Mount.AtPark, Is.False);
         }
 
         [Test]

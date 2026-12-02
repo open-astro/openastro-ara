@@ -1103,6 +1103,228 @@ namespace OpenAstroAra.Test {
             Assert.That(n.Message, Does.Contain("paused"));
         }
 
+        // ─── #1589 — the guider will not start again after a good flip, on a plan that does not recalibrate ───
+
+        private const string GuidingDidNotComeBackTitle = "Guiding did not come back after the flip";
+        private const string EquipmentNotConnected = "all equipment must be connected first";
+
+        /// <summary>The guider's answers to the flip's guiding starts, in order (an answer may throw). Returns
+        /// the calibration flag of every start that was asked for.</summary>
+        private List<bool> SetupGuidingStarts(params Func<bool>[] answers) {
+            var asked = new List<bool>();
+            var left = new Queue<Func<bool>>(answers);
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => {
+                    asked.Add(force);
+                    callLog.Add("StartGuiding");
+                    return Task.FromResult(left.Dequeue()());
+                });
+            return asked;
+        }
+
+        private static readonly string[] TrackingOffThenOn = { "SetTracking(False)", "SetTracking(True)" };
+        private static readonly bool[] TrueTwice = { true, true };
+
+        private static bool Refused() => false;
+
+        private static bool Started() => true;
+
+        /// <summary>A good flip with flip safety on (the default), on a mount that can park.</summary>
+        private MeridianFlipExecutor AGoodFlipWithFlipSafetyOn(string? guiderRecal = null) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety() with { MeridianGuiderRecal = guiderRecal });
+            var side = PierSide.pierEast;
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = side, RightAscension = 5, Declination = 20, CanPark = true,
+            });
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => { callLog.Add("Flip"); side = PierSide.pierWest; }).ReturnsAsync(true);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Park")).ReturnsAsync(true);
+            return CreateSafetySUT();
+        }
+
+        [Test]
+        public async Task A_guiding_start_refused_twice_after_a_good_flip_alerts_with_the_reason_and_leaves_the_mount_tracking() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, Refused);
+            guider.SetupGet(g => g.LastStartError).Returns(EquipmentNotConnected);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>(), "the trigger reads this as: flipped, guiding down, pause the run");
+
+            Assert.That(asked, Has.Count.EqualTo(2), "the start and one more try");
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle));
+            Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(alert.Message, Does.Contain("guiding did not start again (the guider's camera or mount is not connected)"));
+            Assert.That(alert.Message, Does.Contain("paused").And.Contain("start guiding, then press Resume"));
+            // The flip was good: no safe rest. Tracking went off once, for the meridian wait, and is on.
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+            Assert.That(callLog.Where(c => c.StartsWith("SetTracking", StringComparison.Ordinal)), Is.EqualTo(TrackingOffThenOn));
+            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once, "only the flip's own stop: nothing stops the guider again");
+        }
+
+        [Test]
+        public async Task A_guiding_start_refused_once_after_a_good_flip_is_tried_again_and_the_flip_completes_with_no_alert() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, Started);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published, Is.Empty, "a retry that worked is not an alert");
+        }
+
+        [Test]
+        public async Task With_full_recalibration_set_the_second_try_asks_for_a_new_calibration_too() {
+            var sut = AGoodFlipWithFlipSafetyOn(guiderRecal: "full");
+            var asked = SetupGuidingStarts(Refused, Started);
+
+            Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+
+            Assert.That(asked, Is.EqualTo(TrueTwice));
+        }
+
+        [Test]
+        public async Task A_guiding_start_that_throws_after_a_good_flip_is_guiding_that_did_not_come_back_and_not_a_failed_flip() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, () => throw new InvalidOperationException("the guider's settings do not match the profile"));
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(asked, Has.Count.EqualTo(2));
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle), "not \"Meridian flip failed\": the mount did flip");
+            Assert.That(alert.Message, Does.Contain("(the guider's settings do not match the profile)"));
+            Assert.That(callLog, Has.None.EqualTo("Park"), "a mount that flipped is not parked for a guider error");
+        }
+
+        [Test]
+        public async Task A_guider_that_refuses_with_no_reason_gets_an_alert_with_no_empty_reason() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupGuidingStarts(Refused, Refused);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(published.Single().Message, Does.StartWith("The mount flipped, but guiding did not start again. The run is paused"));
+        }
+
+        [Test]
+        public async Task A_guider_whose_link_dropped_during_the_flip_is_reconnected_before_the_second_try() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            // The first start finds the link gone (the guider service answers false at once); the second
+            // works only when the link is back.
+            var asked = SetupGuidingStarts(() => connected = false, () => connected);
+            reconnector.Setup(r => r.ReconnectAsync(DeviceType.Guider, It.IsAny<CancellationToken>()))
+                .Callback(() => connected = true).ReturnsAsync(new ReconnectOutcome(1, 1));
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "a short link drop during the flip slew does not stop the night");
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_guider_that_stays_disconnected_after_the_flip_alerts_that_it_is_not_connected() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            SetupGuidingStarts(() => connected = false, Refused);
+            reconnector.Setup(r => r.ReconnectAsync(DeviceType.Guider, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ReconnectOutcome(1, 1)); // asked to reconnect, and it never comes back
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(published.Single().Message, Does.Contain("guiding did not start again (the guider is not connected)"));
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+        }
+
+        [Test]
+        public async Task A_Stop_during_the_guiding_start_after_the_flip_is_a_cancel_and_not_a_guider_alert() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            using var cts = new CancellationTokenSource();
+            // The guider's start answers false when the run is stopped under it.
+            var asked = SetupGuidingStarts(() => { cts.Cancel(); return false; }, Refused);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, cts.Token),
+                Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(asked, Has.Count.EqualTo(1), "no second try after a Stop");
+            Assert.That(published, Is.Empty, "a Stop is not a guider failure");
+        }
+
+        [Test]
+        public async Task A_Stop_during_a_recalibration_after_the_flip_is_a_cancel_and_not_a_guider_alert() {
+            // #1716's path (a Simple Mode plan): the same false answer on a Stop.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            using var cts = new CancellationTokenSource();
+            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => cts.Cancel()).ReturnsAsync(false);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, cts.Token),
+                Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(published, Is.Empty, "a Stop is not a guider failure");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)] // a Simple Mode plan
+        public async Task A_flip_whose_guiding_did_not_come_back_leaves_a_run_status_that_says_what_to_do(bool recalibrateGuider) {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupGuidingStarts(Refused, Refused);
+            SetupRecalibrateAndGuide(false);
+            var progress = new RecordingProgress();
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider, progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            // The run status keeps the last report that has text: the closing one is empty.
+            var shown = progress.Reports.Last(r => !string.IsNullOrWhiteSpace(r.Status));
+            Assert.That(shown.Status, Does.Contain("Guiding did not come back").And.Contain("press Resume"));
+        }
+
+        [Test]
+        public async Task A_failed_flip_tells_the_user_when_the_guider_refused_to_start_again() {
+            // The flip slew failed with flip safety off: Ara hands the mount back guided when it can.
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: false));
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            SetupGuidingStarts(Refused);
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo("Meridian flip failed"));
+            Assert.That(alert.Message, Does.Contain("could NOT be resumed"), "a refusal is an answer, not only a thrown error");
+        }
+
+        [Test]
+        public async Task A_failed_flip_asks_the_guider_to_start_only_once() {
+            // No second try here: the alert and the tracking restore come after this call, and Stop cannot cut it short.
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: false));
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            var asked = SetupGuidingStarts(Refused, Started);
+            var sut = CreateSafetySUT();
+
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+
+            Assert.That(asked, Has.Count.EqualTo(1));
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(True)"), "tracking is restored right after the one try");
+        }
+
         [Test]
         public async Task An_early_failure_does_not_claim_a_tracking_restore_or_an_unresumed_guider() {
             // StopAutoguider throws BEFORE PassMeridian: tracking was never disabled and guiding

@@ -120,7 +120,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
 
         /// <summary>The guider's own refusal text for unconnected equipment is not a sentence for a person at the rig.
         /// The reason is the text of a thrown error, or the guider's LastStartError after a refused start.</summary>
-        internal static string PlainReason(string? reason) {
+        public static string PlainReason(string? reason) {
             if (string.IsNullOrWhiteSpace(reason)) {
                 return "the guider did not start guiding";
             }
