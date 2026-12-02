@@ -1223,6 +1223,56 @@ namespace OpenAstroAra.Test {
             Assert.That(recorded.FirstFlipPierSideChanged, Is.False);
         }
 
+        // (the user confirmed a flip on this profile before)
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task On_a_mount_with_no_pier_side_a_flip_goto_that_leaves_the_mount_on_its_side_is_tried_once_and_is_not_caught(bool firstFlipConfirmed) {
+            // What flipping once costs on such a mount. Its own flip point is 6 minutes past the
+            // meridian and the flip GoTo comes at 5.5, so the mount stays on its side. It reports no
+            // side, so Ara cannot tell: the flip counts as done, the trigger remembers it and the rest
+            // of the night is taken from the old side. Before the trigger read its record here, the
+            // GoTo at 6.5 minutes flipped this mount, by accident. On a profile with no confirmed flip
+            // the user is asked to check by eye, and that is all that says so. On a confirmed profile
+            // nothing says so: the run ends "Completed" with no message. Both are held here as they are
+            // today; the same night with the switch off is in MeridianFlipEndToEndEdgesTest.
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Unknown) with {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(6),
+                FirstFlipConfirmed = firstFlipConfirmed,
+            });
+
+            await night.StartAsync();
+            var done = await night.WaitForTheRunToSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), night.TimelineText);
+            Assert.That(night.Events, Does.Contain("sequence.complete").And.Not.Contain("sequence.paused"));
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipByGoToAlone), "one flip, not tried again; no park. " + night.TimelineText);
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), night.TimelineText);
+            Assert.That(night.Mount.GoTos[0].TargetPastMeridian, Is.InRange(NoPauseFlipAt, NoPauseFlipAt + FlipSlack));
+            Assert.That(night.Timeline, Is.EqualTo(Frames(NoPauseFramesBeforeFlip)
+                .Concat(GuiderStop).Concat(OnMount(FlipByGoToAlone)).Concat(RecoveryWithGuider)
+                .Concat(Frames(8 - NoPauseFramesBeforeFlip))), "the whole routine ran once, and guiding came back");
+            Assert.That(night.Mount.AtPark, Is.False);
+
+            // The cost: the mount never changed side, and every frame is from the old side.
+            Assert.That(night.Mount.MechanicalSide, Is.EqualTo(PierSide.pierWest), "the mount never changed side");
+            Assert.That(night.Frames, Has.Count.EqualTo(8));
+            Assert.That(night.Frames.Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierWest));
+            Assert.That(night.Frames.Select(f => f.Tracking), Is.All.True);
+            Assert.That(night.Frames[^1].FromMeridian, Is.GreaterThan(TimeSpan.FromMinutes(night.FlipSettings.MaxMinutesAfterMeridian)),
+                "the run was asked again at boundaries inside the window and after it");
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(8));
+
+            if (firstFlipConfirmed) {
+                Assert.That(night.Notifications, Is.Empty, "a confirmed profile gets no message of any kind. " + night.TimelineText);
+            } else {
+                Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm), "no failure alert");
+                Assert.That(night.Notifications[^1].Message, Does.Contain("The mount did not report its pier side, so check by eye"));
+                var recorded = night.Store.GetSafetyPolicies();
+                Assert.That(recorded.FirstFlipCompletedUtc, Is.Not.Null, "the flip is on record for the user to check by eye");
+                Assert.That(recorded.FirstFlipPierSideChanged, Is.False);
+            }
+        }
+
         [Test]
         public async Task With_flip_safety_off_and_side_of_pier_on_a_mount_that_reports_the_same_side_is_flipped_and_the_user_is_told_to_check() {
             // A driver that misreports: the mount flips and keeps answering the side it started on. With

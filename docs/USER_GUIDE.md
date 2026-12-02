@@ -469,7 +469,8 @@ Ara assumes you're asleep while it works:
   not check the pier side afterwards, so watch a flip by eye. The other flip checks stay on.
   A mount that reports no side at all needs no change. Ara treats it as if the switch were off:
   it flips once for each target by time alone and cannot check the side afterwards, so watch a
-  flip by eye.
+  flip by eye. If the flip go-to leaves such a mount on its old side (a mount set to flip later
+  than 5 minutes past the meridian can do this), Ara cannot tell and does not try again.
   A run built from Plan, a mosaic, Add to Sequence or the Simple Mode queue has one Meridian
   Flip trigger per target, which covers all its filters, so the next filter does not flip the
   same target again. A run from **Resume Target** or from a starter template has no Meridian
