@@ -205,6 +205,15 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
             if (v != null) n.setMeridianPauseMin(v);
           },
         ),
+        // #1589 — NINA's "Use Telescope Side Of Pier" (the rig's value).
+        SettingsSwitchRow(
+          key: const Key('safety-use-side-of-pier'),
+          label: context.l10n.safetyUseSideOfPierLabel,
+          helpKey: 'safety.policies.meridian_use_side_of_pier',
+          hint: context.l10n.safetyUseSideOfPierHint,
+          value: s.meridianUseSideOfPier,
+          onChanged: n.setMeridianUseSideOfPier,
+        ),
         // #1589 — the clearance limit (the rig's value, off until turned on).
         SettingsSwitchRow(
           key: const Key('safety-clearance-limit'),
@@ -278,8 +287,8 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
         SettingsSwitchRow(
           label: 'Extra care on flips when you are away',
           hint:
-              'Pre-flip flight check, in-slew watchdog and hard pier-side '
-              'verification. Turn off only if this mount misreports pier side.',
+              'Pre-flip flight check, in-slew watchdog and hard pier-side verification. '
+              'For a mount that misreports its pier side, turn off Use telescope side of pier instead.',
           value: s.flipSafetyEnabled,
           onChanged: n.setFlipSafetyEnabled,
         ),

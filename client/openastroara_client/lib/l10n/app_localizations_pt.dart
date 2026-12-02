@@ -6697,6 +6697,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get safetyClearanceMaxAltitudeLabel => 'Highest safe altitude (°)';
 
   @override
+  String get safetyUseSideOfPierLabel => 'Use telescope side of pier';
+
+  @override
+  String get safetyUseSideOfPierHint =>
+      'Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.';
+
+  @override
   String get safetyFirstFlipUnconfirmedStatus =>
       'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.';
 
@@ -6707,7 +6714,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String safetyFirstFlipCompletedCheckByEye(String when) {
-    return 'A flip completed at $when: the mount did not report a pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.';
+    return 'A flip completed at $when: Ara saw no pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.';
   }
 
   @override
@@ -13916,6 +13923,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get safetyClearanceMaxAltitudeLabel => 'Altitude máxima segura (°)';
 
   @override
+  String get safetyUseSideOfPierLabel => 'Usar lado do pilar do telescópio';
+
+  @override
+  String get safetyUseSideOfPierHint =>
+      'O Ara confia no lado do pilar que a montagem informa. Desligue se a montagem informar o lado errado ou se a virada nunca começar: o Ara passa a virar só pelo horário.';
+
+  @override
   String get safetyFirstFlipUnconfirmedStatus =>
       'Virada de meridiano ainda não confirmada: toda virada alerta e espera 60 s. Acompanhe uma virada do início ao fim e depois confirme aqui.';
 
@@ -13926,7 +13940,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String safetyFirstFlipCompletedCheckByEye(String when) {
-    return 'Uma virada terminou em $when: a montagem não informou mudança do lado do pilar, então confira a olho. Confirme se o tubo passou livre da montagem e do tripé, e se os quadros e a guiagem voltaram.';
+    return 'Uma virada terminou em $when: o Ara não viu mudança do lado do pilar, então confira a olho. Confirme se o tubo passou livre da montagem e do tripé, e se os quadros e a guiagem voltaram.';
   }
 
   @override

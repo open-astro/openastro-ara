@@ -11166,6 +11166,18 @@ abstract class AppLocalizations {
   /// **'Highest safe altitude (°)'**
   String get safetyClearanceMaxAltitudeLabel;
 
+  /// Settings > Unattended running > When to stop, On meridian flip: the switch that makes Ara trust the pier side the mount reports (NINA's Use Telescope Side Of Pier, #1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Use telescope side of pier'**
+  String get safetyUseSideOfPierLabel;
+
+  /// Settings: the hint under the Use telescope side of pier switch (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.'**
+  String get safetyUseSideOfPierHint;
+
   /// Settings → Unattended running → When to stop, first-flip row (#1589): no flip confirmed and none completed since the last re-arm
   ///
   /// In en, this message translates to:
@@ -11178,10 +11190,10 @@ abstract class AppLocalizations {
   /// **'A flip completed at {when}: the mount reported its pier side changed. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.'**
   String safetyFirstFlipCompletedPierChanged(String when);
 
-  /// Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported no pier side, or the same one. {when} is a local date and time like 2026-11-20 23:15
+  /// Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported no pier side or the same one, or Use telescope side of pier is off so Ara did not look. {when} is a local date and time like 2026-11-20 23:15
   ///
   /// In en, this message translates to:
-  /// **'A flip completed at {when}: the mount did not report a pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.'**
+  /// **'A flip completed at {when}: Ara saw no pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.'**
   String safetyFirstFlipCompletedCheckByEye(String when);
 
   /// Settings → Unattended running → When to stop, first-flip row (#1589): button that confirms the completed flip

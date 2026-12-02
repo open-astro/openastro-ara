@@ -13,13 +13,16 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -90,6 +93,67 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(20);
             }
             return ws.Events.Count(e => e == "sequence.instruction_failed");
+        }
+
+        /// <summary>Holds while fewer than <c>frames</c> items have run, and keeps the next items it was
+        /// asked about (a dawn stop judges the next item's length).</summary>
+        private sealed class HoldsForFrames : SequenceCondition {
+            private readonly int _frames;
+            private readonly List<string> _ran;
+            public List<ISequenceItem?> AskedAbout { get; } = new();
+            public HoldsForFrames(int frames, List<string> ran) { _frames = frames; _ran = ran; }
+            public override bool Check(ISequenceItem? previousItem, ISequenceItem? nextItem) {
+                AskedAbout.Add(nextItem);
+                return _ran.Count < _frames;
+            }
+            public override object Clone() => new HoldsForFrames(_frames, _ran);
+        }
+
+        private sealed class CountedItem : SequenceItem {
+            private readonly List<string> _ran;
+            public CountedItem(string name, List<string> ran) { Name = name; _ran = ran; }
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+                _ran.Add(Name);
+                return Task.CompletedTask;
+            }
+            public override object Clone() => new CountedItem(Name, _ran);
+        }
+
+        private static readonly string[] FourFrames = ["L frame", "L frame", "L frame", "R frame"];
+
+        [Test]
+        public async Task A_condition_on_an_outer_container_stops_a_loop_two_levels_down_before_its_next_item() {
+            // What a target's dawn stop rests on: it sits on the target block and on the group that holds
+            // the filter loops, not on each loop. The engine asks every parent's conditions before each
+            // nested item, with that item as the next one.
+            var ran = new List<string>();
+            SequentialContainer Loop(string filter, int count) {
+                var loop = new SequentialContainer { Name = $"{filter} loop" };
+                loop.Add(new LoopCondition { Iterations = count });
+                loop.Add(new CountedItem($"{filter} frame", ran));
+                return loop;
+            }
+            var group = new SequentialContainer { Name = "Imaging" };
+            group.Add(new LoopCondition { Iterations = 1 });
+            group.Add(Loop("L", 3));
+            group.Add(Loop("R", 3));
+            var block = new SequentialContainer { Name = "Target" };
+            block.Add(new LoopCondition { Iterations = 1 });
+            var stop = new HoldsForFrames(4, ran);
+            block.Add(stop);
+            block.Add(group);
+            block.Add(new CountedItem("after", ran));
+
+            await block.Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            Assert.That(ran, Is.EqualTo(FourFrames),
+                "the loop two levels down stopped before its second frame; nothing after it ran");
+            // The frame itself, not the loop that holds it: a container's length is zero, so a dawn stop
+            // asked about the loop would let a frame start that ends after dawn.
+            var framesAskedAbout = stop.AskedAbout.OfType<CountedItem>().Select(frame => frame.Name).ToList();
+            Assert.That(framesAskedAbout, Does.Contain("L frame").And.Contain("R frame"),
+                "the block's condition was asked with the nested frame as the next item, in both loops");
+            Assert.That(framesAskedAbout.Count(name => name == "L frame"), Is.GreaterThanOrEqualTo(3), "before each L frame");
         }
 
         [Test]

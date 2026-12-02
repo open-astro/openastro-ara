@@ -364,6 +364,7 @@ const rigDefaults = <String, Map<String, Object?>>{
     'resume_delay_min': 10,
     'meridian_flip_auto': true,
     'meridian_pause_min': 5,
+    'meridian_use_side_of_pier': true,
     'meridian_recenter': true,
     'meridian_recal_guider': true,
     'meridian_refocus': 'if_temp_drifted',

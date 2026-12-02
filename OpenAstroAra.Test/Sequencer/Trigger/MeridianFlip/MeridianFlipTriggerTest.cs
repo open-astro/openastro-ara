@@ -114,7 +114,9 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 MeridianFlipAuto: true, MeridianPauseMin: 5, MeridianRecenter: true,
                 MeridianRecalGuider: false, OnAltitudeLimit: "skip_target",
                 ParkIfNoMoreTargets: true, OnGuiderLost: "pause_and_retry",
-                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: true);
+                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: true,
+                // The mapper now carries the side-of-pier switch too; this case is the no-side-of-pier window.
+                MeridianUseSideOfPier: false);
             var meridian = new Mock<IMeridianFlipSettings>();
             meridian.SetupAllProperties();
             var profile = new Mock<IProfile>();
@@ -128,6 +130,72 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(forecast.State, Is.EqualTo(MeridianFlipStates.DueAt));
             // 120 min to the meridian - 5 min pause - the two-minute margin (no side of pier) = 113.
             Assert.That(forecast.ExpectedUtc, Is.EqualTo(ForecastNow.AddMinutes(113)));
+        }
+
+        // ─── #1589 — "Use telescope side of pier" from the store, on a mount that cannot show a flip ───
+
+        private static readonly DateTimeOffset HourAngleAt = new(2026, 3, 20, 22, 0, 0, TimeSpan.Zero);
+
+        /// <summary>The pier side a driver reports when it takes it from the sign of the hour angle
+        /// (AlpacaBridge's iOptron and ZWO drivers): west before the meridian, east after it, whichever
+        /// side the scope is really on.</summary>
+        private static PierSide HourAnglePierSide(double raHours, double lstHours) =>
+            AstroUtil.EuclidianModulus(lstHours - raHours + 12, 24) < 12 ? PierSide.pierWest : PierSide.pierEast;
+
+        /// <summary>Saves the switch and "Stop before meridian", maps them onto NINA's real flip settings
+        /// (flip 5 to 10 minutes after the meridian) and serves the daemon's own flip time for a target
+        /// that many minutes past the meridian on an hour-angle mount.</summary>
+        private TelescopeInfo HourAngleMountPastTheMeridian(bool useSideOfPier, double minutesPast, int pauseMin = 0) {
+            var policies = new OpenAstroAra.Server.Contracts.SafetyPoliciesDto(
+                OnUnsafe: "pause_and_park", AutoResumeWhenSafe: true, ResumeDelayMin: 10,
+                MeridianFlipAuto: true, MeridianPauseMin: pauseMin, MeridianRecenter: true,
+                MeridianRecalGuider: false, OnAltitudeLimit: "skip_target",
+                ParkIfNoMoreTargets: true, OnGuiderLost: "pause_and_retry",
+                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: true,
+                MeridianUseSideOfPier: useSideOfPier);
+            var settings = new OpenAstroAra.Profile.MeridianFlipSettings { UseSideOfPier = !useSideOfPier };
+            var profile = new Mock<IProfile>();
+            profile.SetupGet(p => p.MeridianFlipSettings).Returns(settings);
+            OpenAstroAra.Server.Services.ProfileStoreMapper.ApplyMeridian(policies, profile.Object);
+            profileServiceMock.SetupGet(m => m.ActiveProfile.MeridianFlipSettings).Returns(settings);
+
+            var lst = OpenAstroAra.Server.Services.SiteAstrometry.LocalSiderealTimeDeg(HourAngleAt, 0) / 15.0;
+            var ra = AstroUtil.EuclidianModulus(lst - minutesPast / 60.0, 24);
+            var coordinates = new Coordinates(Angle.ByHours(ra), Angle.ByDegree(30), Epoch.JNOW);
+            var side = HourAnglePierSide(ra, lst);
+            var (siderealTime, timeToFlip) = OpenAstroAra.Server.Services.TelescopeService.MeridianBookkeeping(
+                coordinates, side, settings, siteLongitudeDeg: 0, HourAngleAt);
+            var info = new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, Coordinates = coordinates,
+                SideOfPier = side, SiderealTime = siderealTime, TimeToMeridianFlip = timeToFlip,
+            };
+            telescopeMediatorMock.Setup(x => x.GetInfo()).Returns(info);
+            return info;
+        }
+
+        // "Stop before meridian" 0, where the flip-time maths alone decides, and 5, the stored default, where
+        // the trigger's own read of the switch does.
+        [TestCase(0)]
+        [TestCase(5)]
+        public void An_hour_angle_pier_side_past_the_meridian_defers_the_flip_12_h_with_side_of_pier_on_and_flips_now_with_it_off(int pauseMin) {
+            Assert.That(HourAnglePierSide(raHours: 6.5, lstHours: 6), Is.EqualTo(PierSide.pierWest), "before the meridian");
+            Assert.That(HourAnglePierSide(raHours: 5.5, lstHours: 6), Is.EqualTo(PierSide.pierEast), "after the meridian");
+
+            // An item ends 6 minutes past the meridian, inside the 5 to 10 minute flip window. The mount has
+            // not flipped, but its driver already reports the after-flip side.
+            var on = HourAngleMountPastTheMeridian(useSideOfPier: true, minutesPast: 6, pauseMin);
+            Assert.That(on.SideOfPier, Is.EqualTo(PierSide.pierEast));
+            Assert.That(on.TimeToMeridianFlip, Is.EqualTo(12.0 + 4.0 / 60.0).Within(1e-6), "on: read as flipped, so the flip is 12 h away");
+            var trigger = CreateSUT();
+            Assert.That(trigger.ShouldTrigger(null, NextItem(TimeSpan.FromMinutes(5)).Object), Is.False, "on: no flip tonight");
+            Assert.That(trigger.Forecast(ForecastNow).ExpectedUtc, Is.GreaterThan(ForecastNow.AddHours(11)));
+
+            var off = HourAngleMountPastTheMeridian(useSideOfPier: false, minutesPast: 6, pauseMin);
+            Assert.That(off.SideOfPier, Is.EqualTo(PierSide.pierEast), "the same mount, the same reading");
+            Assert.That(off.TimeToMeridianFlip, Is.EqualTo(4.0 / 60.0).Within(1e-6), "off: 4 minutes of the window are left");
+            trigger = CreateSUT();
+            Assert.That(trigger.ShouldTrigger(null, NextItem(TimeSpan.FromMinutes(5)).Object), Is.True, "off: the flip is due now");
+            Assert.That(trigger.Forecast(ForecastNow).State, Is.EqualTo(MeridianFlipStates.WaitingForExposure));
         }
 
         [Test]
@@ -209,6 +277,28 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), recalibrate ? Times.Once() : Times.Never());
             Assert.That(((MeridianFlipTrigger)sut.Clone()).RecalibrateGuider, Is.EqualTo(recalibrate));
+        }
+
+        [Test]
+        public void Forecast_keeps_the_frame_length_when_the_trigger_is_asked_about_a_step_with_no_length() {
+            // One trigger on a target's Imaging group is also asked before a filter change and before a
+            // filter loop (length 0). The flip still waits for the next frame, so the countdown must not
+            // move later while the run sits at the filter change.
+            SetFlipWindow(after: 5, maxAfter: 5);
+            SetTelescope(2);
+            var frame = new Mock<ISequenceItem>();
+            frame.Setup(x => x.GetEstimatedDuration()).Returns(TimeSpan.FromMinutes(10));
+            var filterChange = new Mock<ISequenceItem>();
+            filterChange.Setup(x => x.GetEstimatedDuration()).Returns(TimeSpan.Zero);
+            var sut = CreateSUT();
+            Assert.That(sut.ShouldTrigger(null, frame.Object), Is.False, "the flip is well ahead");
+            var beforeTheFilterChange = sut.Forecast(ForecastNow).ExpectedUtc;
+
+            Assert.That(sut.ShouldTrigger(frame.Object, filterChange.Object), Is.False);
+
+            Assert.That(sut.Forecast(ForecastNow).ExpectedUtc, Is.EqualTo(beforeTheFilterChange));
+            // 120 min to the end of the window, less the 10 minute frame and the two-minute margin (no pier side).
+            Assert.That(beforeTheFilterChange, Is.EqualTo(ForecastNow.AddMinutes(108)));
         }
 
         [TestCase(5, 20, 0)]

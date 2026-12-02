@@ -213,6 +213,7 @@ const Map<String, List<String>> _panelKeywords = {
     'end',
     'clearance',
     'zenith',
+    'pier',
   ],
   'safety.diagnostics': [
     'diagnostics',

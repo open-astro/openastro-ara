@@ -109,6 +109,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         Unknown,
         /// <summary>The mount reported the same pier side: it likely did not flip.</summary>
         Unchanged,
+        /// <summary>"Use telescope side of pier" is off for the profile (NINA's UseSideOfPier): nothing
+        /// was compared.</summary>
+        NotUsed,
     }
     // Injectable clock for the Layer-1 altitude prediction (tests pin the instant).
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
@@ -236,6 +239,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
             // Snapshot the pier side BEFORE the flip so §58.5 can verify it actually changed afterward — a
             // mount that reports the same (non-unknown) pier side after the slew likely didn't flip.
+            // Not compared when "Use telescope side of pier" is off for the profile (see VerifySideOfPier).
             var pierSideBeforeFlip = telescopeMediator.GetInfo().SideOfPier;
 
             var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, safety, progress, token);
@@ -580,9 +584,16 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // against the snapshot taken before it. An unknown pier side (before or after) can't verify anything and
     // only warns. An unchanged KNOWN pier side means the mount likely didn't actually flip: with the §58.9
     // safety layers ON this is the Layer-2 HARD fail, before anything re-centres or guides the mount; with
-    // them off the user is warned at once and the flip continues (some Alpaca drivers lie about pier side —
-    // the toggle exists exactly for those rigs).
+    // them off the user is warned at once and the flip continues.
+    // #1589 — a mount whose driver misreports the pier side is what "Use telescope side of pier" is for
+    // (NINA's "Use Telescope Side Of Pier", the profile's UseSideOfPier). With it off nothing is compared:
+    // the user said this mount's pier side cannot be trusted, and the trigger already flipped by time alone.
+    // NINA has no after-flip pier-side check, so this is its behaviour; the flight check and the watchdog stay.
     private async Task<PierSideCheck> VerifySideOfPier(PierSide pierSideBeforeFlip, SafetyPoliciesDto? safety) {
+        if (!profileService.ActiveProfile.MeridianFlipSettings.UseSideOfPier) {
+            Logger.Info("Meridian Flip - \"Use telescope side of pier\" is off for this profile; not checking the pier side after the flip slew.");
+            return PierSideCheck.NotUsed;
+        }
         var sideOfPier = telescopeMediator.GetInfo().SideOfPier;
         if (sideOfPier == PierSide.pierUnknown || pierSideBeforeFlip == PierSide.pierUnknown) {
             Logger.Warning("Meridian Flip - The mount reports an unknown pier side; cannot verify the flip via side-of-pier. Continuing.");
@@ -595,12 +606,13 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         if (safety is { FlipSafetyEnabled: true }) {
             throw new InvalidOperationException(
                 $"The mount reports the same pier side ({sideOfPier}) after the flip slew as before it — the flip likely did not happen. " +
-                "Ara did not re-center or restart guiding (disable flip safety if this mount misreports pier side).");
+                "Ara did not re-center or restart guiding. If this mount misreports its pier side, turn off \"Use telescope side of pier\" (Settings → Unattended running).");
         }
         Logger.Warning($"Meridian Flip - The mount reports the same pier side ({sideOfPier}) after the flip slew as before it; the flip may not have actually happened. Continuing (some drivers misreport pier side).");
         await Notify(NotificationSeverity.Warning, "The mount may not have flipped",
             $"After the meridian flip slew the mount still reports the same pier side ({sideOfPier}). "
-            + "Flip safety is off, so Ara continues; check that the scope is on the other side of the mount.");
+            + "Flip safety is off, so Ara continues; check that the scope is on the other side of the mount. "
+            + "If this mount misreports its pier side, turn off \"Use telescope side of pier\" (Settings → Unattended running).");
         return PierSideCheck.Unchanged;
     }
 
@@ -893,7 +905,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// <summary>#1589 — record a flip that ran to the end on a profile with no confirmed flip, so the
     /// user can confirm it (POST /profile/safety/first-flip/confirm), and ask them to. Never confirms.
     /// <paramref name="pierSide"/> is what the side-of-pier check read: only <c>Changed</c> records a
-    /// pier-side change; unknown or unchanged (flip safety off) asks the user to check by eye.
+    /// pier-side change; unknown, unchanged (flip safety off) or not used asks the user to check by eye.
     /// Re-checked under the store lock, so a confirm made during the flip is not undone.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Recording the completed flip is best-effort: a briefly-unwritable profile file must not fail a flip that worked — the only cost is that the user has no flip to confirm until the next one. CA1031's log-and-recover boundary applies.")]
@@ -921,6 +933,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             + (pierSide switch {
                 PierSideCheck.Changed => "The mount reported its pier side changed. ",
                 PierSideCheck.Unchanged => "The mount reported the same pier side as before the flip, so check by eye. ",
+                PierSideCheck.NotUsed => "\"Use telescope side of pier\" is off for this profile, so check by eye. ",
                 _ => "The mount did not report its pier side, so check by eye. ",
             })
             + "If the scope cleared the mount and the tripod, and frames and guiding came back, confirm the flip in "

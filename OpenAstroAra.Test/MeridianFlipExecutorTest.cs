@@ -68,8 +68,10 @@ namespace OpenAstroAra.Test {
             "StartGuiding",
         };
 
-        private void SetupProfile(bool recenter = true, bool autoFocus = false, int settleTime = 0) {
+        private void SetupProfile(bool recenter = true, bool autoFocus = false, int settleTime = 0, bool useSideOfPier = true) {
             var settings = new Mock<IMeridianFlipSettings>();
+            // On is the profile default (NINA's and the store's); a bare mock would read off.
+            settings.SetupGet(s => s.UseSideOfPier).Returns(useSideOfPier);
             settings.SetupGet(s => s.Recenter).Returns(recenter);
             settings.SetupGet(s => s.AutoFocusAfterFlip).Returns(autoFocus);
             settings.SetupGet(s => s.SettleTime).Returns(settleTime);
@@ -896,6 +898,84 @@ namespace OpenAstroAra.Test {
             Assert.That(record.FirstFlipPierSideChanged, Is.False, "the mount showed no pier-side change");
             Assert.That(record.FirstFlipConfirmed, Is.False, "the executor never confirms a flip");
             Assert.That(published.Last().Message, Does.Contain("same pier side").And.Contain("check by eye"));
+        }
+
+        /// <summary>A healthy tracking mount that reports pierEast before and after the flip slew.</summary>
+        private void SetupMountThatReportsOnePierSide() =>
+            telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = PierSide.pierEast,
+                RightAscension = 5, Declination = 20,
+            });
+
+        [Test]
+        public async Task With_the_side_of_pier_switch_off_an_unchanged_pier_side_completes_the_flip_with_flip_safety_on() {
+            // #1589: a driver that takes the pier side from the hour angle (iOptron, ZWO) reads the same
+            // side before and after a flip that starts past the meridian. With "Use telescope side of
+            // pier" off the trigger flips by time alone, so the flip must not then fail on that reading.
+            // Flip safety stays on: the flight check and the watchdog still run.
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupMountThatReportsOnePierSide();
+
+            // Control, today's behaviour: with the switch on the same reading fails the flip.
+            SetupProfile(recenter: false, useSideOfPier: true);
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False,
+                "switch on: an unchanged pier side fails the flip");
+            Assert.That(safetyWrites, Is.Empty, "a failed flip is nothing to confirm");
+
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupProfile(recenter: false, useSideOfPier: false);
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "switch off: the reported pier side is not compared");
+            Assert.That(published.Select(n => n.Title), Has.None.EqualTo("The mount may not have flipped"),
+                "no pier-side warning either: nothing was compared");
+            var record = safetyWrites.Single();
+            Assert.That(record.FirstFlipCompletedUtc, Is.Not.Null, "the user can confirm what they watched");
+            Assert.That(record.FirstFlipPierSideChanged, Is.False, "no pier-side change was seen");
+            Assert.That(published.Last().Message, Does.Contain("\"Use telescope side of pier\" is off").And.Contain("check by eye"),
+                "the notice names the switch as Settings does");
+        }
+
+        [Test]
+        public async Task With_the_side_of_pier_switch_off_and_flip_safety_off_an_unchanged_pier_side_sends_no_may_not_have_flipped_warning() {
+            // #1589: flip safety off only softens the pier-side check to a warning. The switch turns the check off.
+            SetupMountThatReportsOnePierSide();
+
+            // Control: switch on, flip safety off. The same reading warns.
+            SetupSafety(Safety(enabled: false, firstFlipConfirmed: false));
+            SetupProfile(recenter: false, useSideOfPier: true);
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            var warning = published.Single(n => n.Title == "The mount may not have flipped");
+            Assert.That(warning.Message, Does.Contain("turn off \"Use telescope side of pier\""),
+                "the warning names the switch that fixes a mount like this");
+            Assert.That(published.Last().Message, Does.Contain("same pier side").And.Contain("check by eye"));
+
+            SetupSafety(Safety(enabled: false, firstFlipConfirmed: false));
+            SetupProfile(recenter: false, useSideOfPier: false);
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(published.Select(n => n.Title), Has.None.EqualTo("The mount may not have flipped"),
+                "nothing was compared, so there is nothing to warn about");
+            var record = safetyWrites.Single();
+            Assert.That(record.FirstFlipCompletedUtc, Is.Not.Null, "the user can confirm what they watched");
+            Assert.That(record.FirstFlipPierSideChanged, Is.False, "no pier-side change was seen");
+            Assert.That(published.Last().Message, Does.Contain("\"Use telescope side of pier\" is off").And.Contain("check by eye")
+                .And.Not.Contain("same pier side"));
+        }
+
+        [Test]
+        public async Task With_flip_safety_on_an_unchanged_pier_side_fails_the_flip_and_names_the_side_of_pier_switch() {
+            // #1589: the fix for a mount that misreports its pier side is the switch, not flip safety off.
+            SetupSafety(Safety());
+            SetupMountThatReportsOnePierSide();
+            SetupProfile(recenter: false, useSideOfPier: true);
+
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+
+            var failure = published.Single(n => n.Severity == NotificationSeverity.Critical);
+            Assert.That(failure.Message, Does.Contain("turn off \"Use telescope side of pier\""));
+            Assert.That(failure.Message, Does.Not.Contain("disable flip safety"), "that would drop the flight check and the watchdog too");
         }
 
         [Test]

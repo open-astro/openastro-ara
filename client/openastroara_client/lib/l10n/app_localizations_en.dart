@@ -6697,6 +6697,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get safetyClearanceMaxAltitudeLabel => 'Highest safe altitude (°)';
 
   @override
+  String get safetyUseSideOfPierLabel => 'Use telescope side of pier';
+
+  @override
+  String get safetyUseSideOfPierHint =>
+      'Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.';
+
+  @override
   String get safetyFirstFlipUnconfirmedStatus =>
       'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.';
 
@@ -6707,7 +6714,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String safetyFirstFlipCompletedCheckByEye(String when) {
-    return 'A flip completed at $when: the mount did not report a pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.';
+    return 'A flip completed at $when: Ara saw no pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.';
   }
 
   @override

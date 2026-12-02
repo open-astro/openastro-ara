@@ -259,6 +259,9 @@ internal static class ProfileStoreMapper {
         // the executor itself decides from the store (always / if_temp_drifted / never).
         meridian.AutoFocusAfterFlip = MeridianFlipPolicy.RefocusMode(policies.MeridianRefocus) != MeridianFlipPolicy.RefocusNever;
         meridian.AutoFlip = policies.MeridianFlipAuto;
+        // #1589 — NINA's "Use Telescope Side Of Pier": the flip-time rule, the trigger, the flip slew's
+        // pier-side hint and the executor's after-flip check all read it from here.
+        meridian.UseSideOfPier = policies.MeridianUseSideOfPier;
         // The guider re-calibration flag rides on the §63 PHD2 wiring — store-only here.
     }
 

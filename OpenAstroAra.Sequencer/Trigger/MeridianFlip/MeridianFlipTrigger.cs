@@ -348,7 +348,13 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             }
 
             var nextInstructionTime = nextItem?.GetEstimatedDuration().TotalSeconds ?? 0;
-            Volatile.Write(ref _nextItemSeconds, nextInstructionTime);
+            // For the countdown only (Forecast): the length of the last item that has one. A trigger on a
+            // target's Imaging group is also asked before a filter change and before a filter loop, both
+            // of length 0; the flip itself still waits for the next frame, so the countdown keeps the
+            // frame's length and does not jump later at a filter change.
+            if (nextInstructionTime > 0) {
+                Volatile.Write(ref _nextItemSeconds, nextInstructionTime);
+            }
 
             //The time to meridian flip reported by the telescope is the latest time for a flip to happen.
             //Use the snapshot guarded for NaN above — not the property — so the derived calc can't re-read a

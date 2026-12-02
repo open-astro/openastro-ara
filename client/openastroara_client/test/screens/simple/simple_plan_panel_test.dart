@@ -22,7 +22,9 @@ import 'package:dio/dio.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart'
-    show childrenOf, conditionsOf;
+    show childrenOf, conditionsOf, triggersOf;
+import 'package:openastroara/models/sequence/trigger_catalog.dart'
+    show meridianFlipTriggerType;
 import 'package:openastroara/models/sequence/instruction_catalog.dart'
     show
         parkScopeType,
@@ -822,6 +824,28 @@ void main() {
   List<String?> blocks(_Seq seq) =>
       [for (final c in childrenOf(seq.bodies.values.first)) c['Name'] as String?];
 
+  testWidgets('a queued target has one meridian flip trigger, on the Imaging group that holds its filter loops', (tester) async {
+    final (c, seq) = await run(tester);
+    await create(tester);
+
+    final target = childrenOf(seq.bodies.values.single).firstWhere((b) => b['Name'] == 'M31');
+    Iterable<Map<String, dynamic>> nodes(Map<String, dynamic> n) sync* {
+      yield n;
+      for (final k in childrenOf(n)) {
+        yield* nodes(k);
+      }
+    }
+    int flips(Map<String, dynamic> n) =>
+        triggersOf(n).where((t) => t[r'$type'] == meridianFlipTriggerType).length;
+    final carriers = nodes(target).where((n) => flips(n) > 0).toList();
+    expect(carriers.map((n) => n['Name']), [kImagingGroupName]);
+    expect(flips(carriers.single), 1);
+    expect(childrenOf(target), contains(carriers.single));
+    final loops = [for (final k in childrenOf(carriers.single)) if ('${k['Name']}'.endsWith(' Imaging')) k['Name']];
+    expect(loops, hasLength(c.read(simpleRunPlanProvider).length), reason: 'every filter of the plan');
+    expect(loops.length, greaterThan(1));
+  });
+
   testWidgets("#1757 a target set to After target shoots its filters' flats right after its frames, asking for a screen with no panel", (tester) async {
     final (c, seq) = await run(tester);
     expect(c.read(simpleRunFlatsProvider), SimpleTargetFlats.none, reason: 'no flats unless asked');
@@ -833,7 +857,11 @@ void main() {
     final target = childrenOf(seq.bodies.values.single).firstWhere((b) => b['Name'] == 'M31');
     final kids = childrenOf(target);
     final types = [for (final k in kids) k[r'$type']];
-    final lastLight = kids.lastIndexWhere((k) => '${k['Name']}'.endsWith(' Imaging'));
+    // The plan's filter loops sit in one Imaging group (a plan of one filter has one loop).
+    final lastLight = kids.lastIndexWhere((k) => k['Name'] == kImagingGroupName || '${k['Name']}'.endsWith(' Imaging'));
+    expect(lastLight, isNonNegative, reason: 'the target has light frames');
+    expect(c.read(simpleRunPlanProvider).length, greaterThan(1));
+    expect(kids[lastLight]['Name'], kImagingGroupName);
     final flats = [for (var i = 0; i < types.length; i++) if (types[i] == flatPanelFlatsType) i];
     expect(flats, hasLength(c.read(simpleRunPlanProvider).length), reason: 'one set per filter');
     expect(flats.first, greaterThan(lastLight), reason: 'after its last frame, at its rotator angle');
@@ -1902,12 +1930,12 @@ void main() {
         expect(seq.calls, ['create M31', 'start seq-1'], reason: 'starting now leaves the plan as it was');
       });
 
-      // #1560 — what the rig gets: the dawn conditions and the park.
-      List<String> dawns(Map<String, dynamic> body) => [
-            for (final c in childrenOf(body))
-              for (final n in [c, ...childrenOf(c)])
-                for (final k in conditionsOf(n))
-                  if (k[r'$type'] == timeConditionType) (k['SelectedProvider'] as Map)[r'$type'] as String,
+      // #1560 — what the rig gets: the dawn conditions and the park. Every
+      // dawn in the body, at any depth.
+      List<String> dawns(Map<String, dynamic> node) => [
+            for (final k in conditionsOf(node))
+              if (k[r'$type'] == timeConditionType) (k['SelectedProvider'] as Map)[r'$type'] as String,
+            for (final c in childrenOf(node)) ...dawns(c),
           ];
       bool parks(Map<String, dynamic> body) => childrenOf(body).any((c) => c[r'$type'] == parkScopeType);
 
@@ -1922,8 +1950,8 @@ void main() {
         await tester.pumpAndSettle();
         final body = seq.bodies['seq-1']!;
         expect(parks(body), isTrue);
-        // The target block and its four LRGB loops.
-        expect(dawns(body), List.filled(5, timeProviders['Astronomical Dawn']));
+        // The target block and the Imaging group that holds its four LRGB loops.
+        expect(dawns(body), List.filled(2, timeProviders['Astronomical Dawn']));
       });
 
       testWidgets('Start now in daylight: it parks at the end but has no dawn stop (an indoor test runs on)',
@@ -1952,7 +1980,7 @@ void main() {
         await tester.pumpAndSettle();
         final body = seq.bodies['seq-1']!;
         expect(parks(body), isTrue);
-        expect(dawns(body), hasLength(5));
+        expect(dawns(body), hasLength(2));
       });
 
       // Review of #1654: the daemon resolves a dawn condition against the dusk
@@ -1995,7 +2023,7 @@ void main() {
         final dawn = nightEnd(site, at)!.toLocal();
         expect(find.text('Stops at dawn · ${hhmm(dawn)}'), findsOneWidget);
         expect(await c.read(simpleRunProvider.notifier).start(), isTrue);
-        expect(dawns(seq.bodies['seq-1']!), List.filled(5, timeProviders['Astronomical Dawn']));
+        expect(dawns(seq.bodies['seq-1']!), List.filled(2, timeProviders['Astronomical Dawn']));
         expect(c.read(simpleRunProvider).dawnStop, 'Astronomical Dawn');
       });
 

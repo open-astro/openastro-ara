@@ -71,11 +71,12 @@ Map<String, dynamic> _queue({String? dawn}) => buildImagingRunBody(
   parkAtEnd: dawn != null,
 );
 
-// The dawn providers on a block and on each of its imaging loops.
-List<Object?> _dawns(Map<String, dynamic> block) => [
-  for (final n in [block, ...childrenOf(block).where(isContainer)])
-    for (final c in conditionsOf(n))
-      if (c[r'$type'] == timeConditionType) c['SelectedProvider'],
+// The dawn providers anywhere in a block: on the block itself and on the
+// Imaging group that holds its filter loops (the loops inside have none).
+List<Object?> _dawns(Map<String, dynamic> node) => [
+  for (final c in conditionsOf(node))
+    if (c[r'$type'] == timeConditionType) c['SelectedProvider'],
+  for (final child in childrenOf(node)) ..._dawns(child),
 ];
 
 Future<void> _addM42(WidgetTester tester, _SeqClient seq) async {
@@ -125,13 +126,15 @@ void main() {
     final seq = _SeqClient(_queue(dawn: 'Nautical Dawn'));
     await _addM42(tester, seq);
     final m42 = childrenOf(seq.patched!).singleWhere((c) => c['Name'] == 'M42');
-    expect(_dawns(m42), [nautical, nautical, nautical], reason: 'the block and its two loops');
+    expect(_dawns(m42), [nautical, nautical], reason: 'the block and its Imaging group');
+    final group = childrenOf(m42).singleWhere((c) => c['Name'] == kImagingGroupName);
+    expect(_dawns(group), [nautical]);
   });
 
   testWidgets('added live to an imaging queue that stops at dawn: the new target stops at it too', (tester) async {
     final seq = _SeqClient(_queue(dawn: 'Nautical Dawn'), running: true);
     await _addM42(tester, seq);
-    expect(_dawns(seq.liveItems.single), [nautical, nautical, nautical]);
+    expect(_dawns(seq.liveItems.single), [nautical, nautical], reason: 'the block and its Imaging group');
   });
 
   testWidgets('added to a sequence without a dawn stop: none', (tester) async {

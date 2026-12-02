@@ -450,6 +450,7 @@ const Map<String, Help> helpRegistry = {
         'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.',
     relatedSettings: [
       'safety.policies.meridian_pause_min',
+      'safety.policies.meridian_use_side_of_pier',
       'safety.policies.meridian_recenter',
       'safety.policies.meridian_guider_recal',
     ],
@@ -501,6 +502,17 @@ const Map<String, Help> helpRegistry = {
         'How many minutes before the meridian imaging stops. At that moment the run pauses, waits for the target to cross the meridian, and then flips, so the scope never reaches the pier while it is still exposing. '
         'On a mount where the scope or camera can touch the pier, set this to the time the target takes to get from a safe angle to the meridian, and leave a little extra. 0 turns the early stop off: the flip then runs inside the after-meridian window.',
     relatedSettings: ['safety.policies.meridian_flip_auto'],
+  ),
+  'safety.policies.meridian_use_side_of_pier': Help(
+    key: 'safety.policies.meridian_use_side_of_pier',
+    title: 'Use telescope side of pier',
+    body:
+        'A German mount tells Ara which side of the pier the scope is on. With this on, Ara trusts that: it skips a flip the mount says is already done, and after a flip it checks that the side changed.\n\n'
+        '* **On** (leave it on normally): right for a mount that reports its side of pier correctly.\n'
+        '* **Off**: Ara ignores the side the mount reports. It flips by time alone and does not check the side after the flip, so watch one flip by eye. The other flip checks stay on. In the first 10 minutes after the target crosses the meridian the flip routine can run once more: when a run starts or is stopped and started again, when the same target is queued twice, or when a run made before this version changes filter. The mount stays on its side; if the re-center fails, the run pauses.\n\n'
+        'Turn it off when the mount reports the wrong side, or when the flip never starts after the target crosses the meridian. Some mount drivers work the side out from where the scope points, so the mount reads as already flipped the moment the target crosses, and Ara puts the flip off.',
+    relatedSettings: ['safety.policies.meridian_flip_auto'],
+    keywords: ['side of pier', 'pier side', 'flip never starts', 'no flip'],
   ),
   'safety.policies.clearance_limit_enabled': Help(
     key: 'safety.policies.clearance_limit_enabled',

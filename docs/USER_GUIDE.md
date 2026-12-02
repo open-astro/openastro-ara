@@ -458,14 +458,35 @@ Ara assumes you're asleep while it works:
   ends, a post-flip plate-solve gate when **Re-center after flip** is on (imaging does not resume on an unverified pointing), and a
   safe-rest fallback (park or stop tracking, guider stopped) if anything fails. If the mount
   reports the same pier side after the slew, the flip fails before Ara re-centers or restarts
-  guiding. With flip safety off, Ara warns you at once and continues (some drivers misreport
-  pier side).
+  guiding. With flip safety off, Ara warns you at once and continues. For a mount that
+  misreports its pier side, leave flip safety on and turn off **Use telescope side of pier**
+  (next item).
+- **Use telescope side of pier** (Settings → Unattended running → When to stop, on by default)
+  lets Ara trust the pier side the mount reports: it skips a flip the mount says is already done
+  and checks the side changed after the flip. Turn it off if this mount reports the wrong side
+  or no side at all, or its driver works the side out from the hour angle (a flip that never
+  comes after the target crosses the meridian is the sign). Ara then flips by time alone and does
+  not check the pier side afterwards, so watch a flip by eye. The other flip checks stay on.
+  A run built from Plan, a mosaic, Add to Sequence or the Simple Mode queue has one Meridian
+  Flip trigger per target, which covers all its filters, so the next filter does not flip the
+  same target again. A run from **Resume Target** or from a starter template has no Meridian
+  Flip trigger: add one in the editor, on the row that holds the target's filter loops, or it
+  will not flip. With the switch off, the flip routine can
+  still run a second time while the target is less than 10 minutes past the meridian: when the
+  same target is queued twice, when you stop a run and start it again, when a run made before
+  this version changes filter (create the run again), or when mosaic panels sit very close
+  together. So can a run that starts just after the target crossed the meridian. The mount stays
+  on the side it is on, but the whole routine runs (settle, re-center, guiding); if the re-center
+  fails, the run pauses like any failed flip.
+- A flip that comes due at a filter change runs before the change: it re-centers through the
+  filter that just finished.
 - **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert and
   waits 60 s; stop the run in that window if the scope could hit the mount. Watch one flip from
   start to end. When it completes, Ara asks you to confirm it under **Settings → Unattended
   running → When to stop**: press **Confirm** if the scope cleared the mount and tripod and
-  frames and guiding came back on target. If the mount reported no pier side change (unknown, or
-  the same side with flip safety off), check the flip by eye before you confirm. Ara never
+  frames and guiding came back on target. If Ara saw no pier side change (the mount reported
+  none, the same side with flip safety off, or **Use telescope side of pier** is off), check the
+  flip by eye before you confirm. Ara never
   confirms on its own; an optics change, **Re-arm** or a new profile (also a duplicate) asks
   again. **Re-arm** also drops a completed flip you have not confirmed, for example after you
   re-balanced the rig.

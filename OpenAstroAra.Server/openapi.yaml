@@ -16125,6 +16125,9 @@ components:
             - string
           format: double
           default: 80
+        meridian_use_side_of_pier:
+          type: boolean
+          default: true
     SavedTargetDto:
       required:
         - name

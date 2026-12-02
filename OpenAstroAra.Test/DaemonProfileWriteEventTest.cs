@@ -314,6 +314,38 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_safety_PUT_without_the_side_of_pier_key_stores_it_on_and_one_with_it_off_is_served_and_stored_off() {
+            // #1589 — an older client's body has no meridian_use_side_of_pier: that is on, never a silent off.
+            _store.UpdateSafetyPolicies(current => current with { MeridianUseSideOfPier = false });
+            var body = JsonNode.Parse(JsonSerializer.Serialize(_store.GetSafetyPolicies(), AraJsonSerializerContext.Default.SafetyPoliciesDto))!.AsObject();
+            Assert.That(body.Remove("meridian_use_side_of_pier"), Is.True, "the daemon serves the key");
+            using (var older = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/safety", UriKind.Relative)) {
+                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+            }) {
+                older.Headers.TryAddWithoutValidation("If-Match", await Tag("safety"));
+                using var put = await _http.SendAsync(older);
+                Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            }
+            Assert.That(_store.GetSafetyPolicies().MeridianUseSideOfPier, Is.True, "a missing key means on");
+
+            // Off, as the switch sends it: stored, served back and still there after a restart.
+            _ws.Clear();
+            using (var off = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/safety", UriKind.Relative)) {
+                Content = JsonContent(_store.GetSafetyPolicies() with { MeridianUseSideOfPier = false }),
+            }) {
+                off.Headers.TryAddWithoutValidation("If-Match", await Tag("safety"));
+                using var put = await _http.SendAsync(off);
+                Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            }
+            Assert.That(Seen(), Is.EqualTo("safety"), "the save is announced like any other");
+            using var get = await _http.GetAsync(new Uri("/api/v1/profile/safety", UriKind.Relative));
+            var served = JsonNode.Parse(await get.Content.ReadAsStringAsync())!.AsObject();
+            Assert.That(served["meridian_use_side_of_pier"]!.GetValue<bool>(), Is.False, "GET serves what was saved");
+            Assert.That(new FileProfileStore(_dir).GetSafetyPolicies().MeridianUseSideOfPier, Is.False, "re-read from disk");
+            _store.UpdateSafetyPolicies(current => current with { MeridianUseSideOfPier = true }); // as the other cases found it
+        }
+
+        [Test]
         public async Task An_optics_route_write_that_clears_the_flip_confirmation_also_publishes_safety() {
             // The store clears first_flip_confirmed on a real optics change: the safety tag moves too.
             _store.UpdateSafetyPolicies(current => current with { FirstFlipConfirmed = true });
