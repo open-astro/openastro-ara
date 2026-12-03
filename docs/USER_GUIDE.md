@@ -512,26 +512,34 @@ Ara assumes you're asleep while it works:
   runs away after a flip, change the guider's **Meridian flip reverses Dec** for this mount and
   watch the next flip.
 - A failed flip **pauses the run resumably** ("needs your attention") instead of killing it. With
-  flip safety on, the mount is parked. Sort the rig out, then press **Resume**. No frame is taken
+  flip safety on, the mount is parked (a mount that cannot park has its tracking stopped instead).
+  Sort the rig out, then press **Resume**. No frame is taken
   on a parked or stopped mount, and the flip is tried again before the first frame when one is
   still due.
   - **A plan with a target:** Resume takes the mount back to the target and plate-solves to
     confirm the pointing, whichever Resume choice you pick. If the failed flip parked the mount,
     Resume unparks it first. If you unparked it yourself, Resume still goes back to the target,
-    so no frame is taken from wherever the mount was left.
+    so no frame is taken from wherever the mount was left. If the mount is still on the side the
+    flip must leave when it gets there, the flip runs at once and the plate solve is left to it.
   - **Resume waits, and the Run tab says why,** while conditions are unsafe (the safety monitor or
     your weather limits, unless your safety policy is "take no action"), while the target is
-    inside your profile's pause around the meridian (it tells you how many minutes to wait), or
-    while the mount is parked and the target is below your horizon limit.
+    inside your profile's pause around the meridian or would reach it in the next 5 minutes, while
+    Ara brings the mount back (it tells you how many minutes to wait), or while the mount is
+    parked and the target is below your horizon limit.
   - If Ara cannot bring the mount back, the run waits for you again and says what happened. A
     mount that the failed flip had parked is parked again.
+  - **Stop Mount while Ara brings the mount back** ends the move at once. Ara leaves the mount as
+    you stopped it, and the run waits for you.
+  - **A park you made after the flip failed** (from the app, or by the weather reaction) is not
+    undone: Resume keeps the run waiting until you unpark the mount yourself. Ara cannot see a park
+    made with the hand controller.
   - **A plan with no target** (frames at the current position), **a mount that was parked by
     something other than the failed flip, or a mount that is stopped or not connected:** the run
     keeps waiting and says so. Unpark the mount and point it yourself, then press Resume.
   - The failed flip stopped the guider and Resume does not start it again. An alert tells you;
     start guiding yourself if the run was guided.
   - **Pause while Resume is still moving the mount or plate-solving:** the mount finishes that
-    move, then the run stays paused.
+    move, then the run stays paused. A safety pause at that moment is kept the same way.
 - **Unattended shutdown**: if a failure pauses a run and nobody responds within the
   configured window (30 min on a new profile), the daemon puts the rig to bed — guider stopped, mount
   parked, accessories disconnected, cooler warmed gently at your ramp rate, camera last — and

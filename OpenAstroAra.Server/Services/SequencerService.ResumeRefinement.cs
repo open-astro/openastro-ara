@@ -190,15 +190,20 @@ public sealed partial class SequencerService {
             await NotifyResumeRefinementAsync(centeringOutcome, focusOutcome, refocus).ConfigureAwait(false);
         } finally {
             // The one release this task owns — imaging continues no matter how
-            // the refinement went. Unless the user tapped Pause meanwhile (#1589):
-            // then the run stays paused here, on the same target, and says so.
-            if (run.EndResumeRefinement()) {
-                LogResumeRefinementEndedPaused(id);
-                run.PausedTarget = target;
-                run.SetDescription(PausedDescription);
-                _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
-                WriteCheckpointIfOwner(run, id);
-            }
+            // the refinement went.
+            EndResumeRefinement(id, run, target);
+        }
+    }
+
+    /// <summary>Gives up the claim and opens the gate. Unless the user tapped Pause meanwhile (#1589): then
+    /// the run stays paused here, on the same target, and says so.</summary>
+    private void EndResumeRefinement(Guid id, RunState run, ISequenceContainer target) {
+        if (run.EndResumeRefinement()) {
+            LogResumeRefinementEndedPaused(id);
+            run.PausedTarget = target;
+            run.SetDescription(PausedDescription);
+            _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
+            WriteCheckpointIfOwner(run, id);
         }
     }
 

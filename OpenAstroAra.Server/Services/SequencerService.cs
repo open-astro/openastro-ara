@@ -459,6 +459,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (run.Root is ISequenceContainer pausedRoot) {
                 run.PausedTarget = FindActiveTarget(pausedRoot);
             }
+            NoteMountStopsAtPause(run); // #1589 — a park after this one is not a failed flip's own
             if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser) {
                 // §58.12 — a failure left the rig needing a human; start the unattended-shutdown
                 // clock. Runs on the engine thread: the call only arms a timer.
@@ -576,7 +577,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // An adoptable pause is the star-lost watch's, and a guided link loss asks for the same (#2169):
             // a light in flight without guiding is stopped (not saved) and taken again on Resume. Every
             // other pause lets the frame finish.
-            run.Gate.RequestPause(interruptFrames: adoptable || interruptFrames);
+            run.RequestDaemonPause(interruptFrames: adoptable || interruptFrames); // kept through a Resume's re-centre (#1589)
             run.DaemonPaused = true;
             run.AdoptablePause = adoptable;
             paused.Add(id);
@@ -1778,6 +1779,28 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 return held;
             }
         }
+
+        /// <summary>#1589 — a daemon pause (a safety reaction, Stop Mount) is kept through a resume refinement as a
+        /// user's Pause is: the refinement's end would otherwise open the gate over it.</summary>
+        public void RequestDaemonPause(bool interruptFrames) {
+            lock (_refinementEnd) {
+                if (ResumeRefinementInFlight) {
+                    _pauseDuringRefinement = true;
+                }
+                Gate.RequestPause(interruptFrames: interruptFrames);
+            }
+        }
+
+        /// <summary>#1589 — the mount's stop count when the run last paused (or when a failed flip recovery parked it
+        /// again); null when the mount service gives none. A park counted after it is not the failed flip's own.</summary>
+        public long? MountStopsAtPause {
+            get {
+                var stops = Interlocked.Read(ref _mountStopsAtPause);
+                return stops == long.MinValue ? null : stops;
+            }
+            set => Interlocked.Exchange(ref _mountStopsAtPause, value ?? long.MinValue);
+        }
+        private long _mountStopsAtPause = long.MinValue;
 
         // §38.9 — per-run Idempotency-Key replay cache for live edits: a retry
         // after a lost response returns the original Applied outcome instead of
