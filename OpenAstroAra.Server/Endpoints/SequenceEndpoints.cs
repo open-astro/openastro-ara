@@ -107,7 +107,7 @@ public static class SequenceEndpoints {
     /// image through the mask), 409 when there is nowhere to save the frames (the store drive is not
     /// mounted, or the disk is full under an abort/pause policy — 2026-10-16 a run started without its
     /// drive and failed every frame), 409 <c>mount-position-unverified</c> (ADR 0022) when the plan moves the mount
-    /// and the mount's position is unverified (2026-12-03 a run started, its go-to was refused, the only target
+    /// and the mount's position is unverified and no run of it is under way (2026-12-03 a run started, its go-to was refused, the only target
     /// was skipped and the run read "Completed"; the refusal says to press Home), else the run starts (202).</summary>
     internal static async Task<IResult> StartSequenceAsync(Guid id, SequenceStartRequestDto request, string? key,
             ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, CancellationToken ct,
@@ -118,10 +118,13 @@ public static class SequenceEndpoints {
         if (camera.StoreRefusal() is { } noStore) {
             return Results.Problem(title: NoStoreProblemTitle, detail: noStore, statusCode: StatusCodes.Status409Conflict);
         }
-        // The pose first: a trusted or disconnected mount never loads the plan. NINA asks "start anyway?" over its
+        // A Start on a run that is already under way (a second press, or a retry with the same Idempotency-Key whose
+        // first reply was lost) gets StartAsync's 202 replay: the pose check below is for a run that would begin now.
+        // Then the pose: a trusted or disconnected mount never loads the plan. NINA asks "start anyway?" over its
         // validation issues; here every go-to, park and Find Home of the run would be refused, so Start refuses
         // instead, with the go-to's own answer (as the no-disk check above and Polar Align's start do).
-        if (telescope is not null && await telescope.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified
+        if (telescope is not null && !await RunIsLiveAsync(svc, id, ct).ConfigureAwait(false)
+                && await telescope.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified
                 && await svc.PlanMovesMountAsync(id, ct).ConfigureAwait(false)) {
             throw unverified;
         }
@@ -132,6 +135,11 @@ public static class SequenceEndpoints {
         }
         return Results.Accepted(value: await svc.StartAsync(id, request, key, ct));
     }
+
+    /// <summary>A run of <paramref name="id"/> holds the run slot (not completed, stopped or failed): Start then answers
+    /// 202 for it without starting another.</summary>
+    private static async Task<bool> RunIsLiveAsync(ISequencerService svc, Guid id, CancellationToken ct) =>
+        await svc.GetRunStateAsync(id, ct).ConfigureAwait(false) is { } run && !SequencerService.IsTerminal(run.State);
 
     public static IEndpointRouteBuilder MapSequenceEndpoints(this IEndpointRouteBuilder app) {
         var seq = app.MapGroup("/api/v1/sequences").WithTags("Sequences");
