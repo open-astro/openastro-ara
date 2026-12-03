@@ -98,6 +98,10 @@ public sealed partial class SequencerService {
             LogFlipResumeProbeFailed(ex, id);
             return false;
         }
+        // GuidingLostAfterFlip is cleared only when the trigger's next ShouldTrigger finds the mount in use. Reading
+        // it as "this pause is the guiding-loss pause" holds because after Resume the engine asks the triggers
+        // again before any item (SequentialStrategy), so the flag is gone before any later pause. A trigger asked
+        // ahead of the flip trigger that waits for the user inside itself would land here with the flag still set.
         if (flip.GuidingLostAfterFlip && !flip.FlipOwed) {
             return TryResumeAfterGuidingLoss(id, run, request, flip, mount, info, root);
         }

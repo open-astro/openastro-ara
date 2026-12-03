@@ -15,6 +15,7 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -302,6 +303,51 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(await AskAndRunAsync(trigger), Is.False, "the flip is done and the mount is in use");
             Assert.That(trigger.GuidingLostAfterFlip, Is.False);
             Assert.That(FlipsAsked, Is.EqualTo(1));
+        }
+
+        /// <summary>The flip works but guiding does not come back; the run waits for the user, who taps Resume.</summary>
+        private async Task<MeridianFlipTrigger> ATriggerWhoseGuidingWasLostAsync() {
+            executor.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new GuidingNotRestoredException());
+            var trigger = NewTrigger();
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "precondition: the flip was due");
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "precondition: the run waits for the user");
+            Assert.That(trigger.GuidingLostAfterFlip, Is.True, "precondition: guiding was lost");
+            gate.Resume(); // the user's tap
+            lines.Clear();
+            return trigger;
+        }
+
+        // Through SequenceTrigger.Run, so Validate is asked before Execute: a failed Validate would end the trigger
+        // FAILED and let the frames go on with no mount.
+        [Test]
+        public async Task After_guiding_did_not_come_back_a_mount_disconnected_while_the_run_waited_holds_the_run_and_the_trigger_does_not_fail() {
+            var trigger = await ATriggerWhoseGuidingWasLostAsync();
+            mount = new TelescopeInfo { Connected = false, TimeToMeridianFlip = double.NaN };
+
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "the run is held, not let on to the frames");
+
+            Assert.That(trigger.Status, Is.Not.EqualTo(SequenceEntityStatus.FAILED), "Validate let the hold through");
+            Assert.That(gate.IsPauseRequested, Is.True, "the run waits for the user again");
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(FlipsAsked, Is.EqualTo(1), "the flip routine is not asked again");
+            Assert.That(lines, Is.EqualTo(new[] { MeridianFlipTrigger.GuidingLostRestLine(mount) }), "the run status says why");
+            Assert.That(trigger.GuidingLostAfterFlip, Is.True, "and the hold stays for the next tap");
+        }
+
+        [Test]
+        public async Task After_guiding_did_not_come_back_a_mount_whose_tracking_stopped_while_the_run_waited_holds_the_run() {
+            var trigger = await ATriggerWhoseGuidingWasLostAsync();
+            mount = new TelescopeInfo { Connected = true, TrackingEnabled = false, TimeToMeridianFlip = 0.2, Coordinates = Target };
+
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "the run is held, not let on to the frames");
+
+            Assert.That(trigger.Status, Is.Not.EqualTo(SequenceEntityStatus.FAILED));
+            Assert.That(gate.IsPauseRequested, Is.True, "the run waits for the user again");
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(FlipsAsked, Is.EqualTo(1), "the flip routine is not asked again");
+            Assert.That(lines, Is.EqualTo(new[] { MeridianFlipTrigger.GuidingLostRestLine(mount) }), "the run status says why");
+            Assert.That(trigger.GuidingLostAfterFlip, Is.True, "and the hold stays for the next tap");
         }
     }
 }
