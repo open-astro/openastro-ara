@@ -117,7 +117,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // reaction (monitor and weather limits together) before it moves the mount.
             Func<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator?>? telescopeResolver = null,
             Func<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator?>? safetyMonitorResolver = null,
-            Func<SafetyReactionService?>? safetyReactionResolver = null) {
+            Func<SafetyReactionService?>? safetyReactionResolver = null,
+            // 2026-12-03 — the mount service: a user's Resume re-arms its tracking watch, and turns tracking
+            // back on after a tracking_lost hold.
+            Func<ITelescopeService?>? telescopeServiceResolver = null) {
         _deserializer = deserializer;
         _ws = ws;
         _sequencesResolver = sequencesResolver;
@@ -136,7 +139,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         _telescopeResolver = telescopeResolver;
         _safetyMonitorResolver = safetyMonitorResolver;
         _safetyReactionResolver = safetyReactionResolver;
+        _telescopeServiceResolver = telescopeServiceResolver;
     }
+
+    // 2026-12-03 — the mount service: a user's Resume re-arms its tracking watch, and turns tracking back on
+    // after a tracking_lost hold. A resolver: the mount service is built around this one.
+    private readonly Func<ITelescopeService?>? _telescopeServiceResolver;
+
+    /// <summary>2026-12-03 — the run's reason code while it is held because the mount stopped tracking.</summary>
+    public const string TrackingLostReasonCode = "tracking_lost";
 
     public Task<SequenceRunStateDto?> GetRunStateAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(_runs.TryGetValue(id, out var run) ? run.ToDto(id) : null);
@@ -377,7 +388,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     internal const string ResumedDescription = "Resumed — trying the step again";
     internal const string PausedDescription = "Paused";
 
-    public Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
+    public async Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
         if (_runs.TryGetValue(id, out var run)) {
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
@@ -385,10 +396,25 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             run.AdoptablePause = false;
             // The last tap wins: a Pause that was waiting for the end of a Resume's re-centre is dropped.
             run.ForgetPauseDuringRefinement();
-            // #1589 — a failed flip left the mount at rest: bring it back first, or stay paused and say why.
+            // 2026-12-03 — a hold for a tracking stop is settled by this tap, whichever way the Resume goes on
+            // below: the reason is taken here, so neither path leaves a stale "tracking_lost" (and its alarm).
+            var telescope = _telescopeServiceResolver?.Invoke();
+            var trackingLostHold = run.TryClearReason(TrackingLostReasonCode);
+            // #1589 — a failed flip left the mount at rest: bring it back first, or stay paused and say why. Asked
+            // before tracking is turned on: on a failed flip the mount may sit past the meridian, and only the
+            // flip's own go-to back to the target turns tracking on there. A go-to it starts re-arms the
+            // tracking watch itself (TryResumeAfterFailedFlip); a hold moves nothing and re-arms nothing.
             if (TryResumeAfterFailedFlip(id, run, request)) {
-                return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey));
+                return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
             }
+            // 2026-12-03 — the run is still held here (the engine cannot move before the release below), so
+            // the mount is ready before it goes on. A hold for a tracking stop: the user's Resume is the go-ahead
+            // to turn tracking back on. Every Resume re-arms the tracking watch, so a mount still stopped (the
+            // limit not fixed, or a stop during the user's own pause) holds the run again.
+            if (trackingLostHold) {
+                await TurnTrackingOnForResumeAsync(telescope, id).ConfigureAwait(false);
+            }
+            telescope?.RearmTrackingWatch();
             // CAS BEFORE releasing the gate: while the engine is suspended it
             // cannot advance, so a successful Paused→Running here always gets its
             // sequence.resumed out — the resumed run can't race to Completed/
@@ -409,7 +435,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // is still suspended and the rig idle. The background task owns
                 // the gate release; every path ends in Gate.Resume().
                 if (TryBeginResumeRefinement(id, run, request)) {
-                    return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey));
+                    return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
                 }
             }
             // Always disarm — this also cancels a pause that was requested but
@@ -421,7 +447,25 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 run.Gate.Resume();
             }
         }
-        return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey));
+        return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
+    }
+
+    // How long a Resume waits for the mount to take the tracking-on write before the run goes on anyway.
+    internal static readonly TimeSpan ResumeTrackingTimeout = TimeSpan.FromSeconds(10);
+
+    // Best effort: a mount that refuses is caught again by the re-armed watch, which holds the run again.
+    // Never throws, so the gate is always released.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort mount write on the user's Resume: any failure is logged and the Resume goes on (the re-armed tracking watch holds the run again if tracking stays off). CA1031's log-and-recover boundary applies.")]
+    private async Task TurnTrackingOnForResumeAsync(ITelescopeService? telescope, Guid id) {
+        if (telescope is null) {
+            return;
+        }
+        try {
+            await telescope.SetTrackingAsync(true, CancellationToken.None).WaitAsync(ResumeTrackingTimeout).ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogResumeTrackingFailed(ex, id);
+        }
     }
 
     // PauseGate.PauseEntered callback — runs on the engine worker at the moment a
@@ -550,7 +594,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, CancellationToken ct) =>
         PauseActiveRunsAsync(adoptable, interruptFrames: adoptable, ct);
 
-    public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, bool interruptFrames, CancellationToken ct) {
+    public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, bool interruptFrames, CancellationToken ct) =>
+        PauseRunsWhereAsync(adoptable, interruptFrames, only: null, ct);
+
+    public Task<IReadOnlyList<Guid>> PauseRunsAsync(IReadOnlyCollection<Guid> ids, bool interruptFrames, CancellationToken ct) =>
+        PauseRunsWhereAsync(adoptable: false, interruptFrames, only: ids, ct);
+
+    private Task<IReadOnlyList<Guid>> PauseRunsWhereAsync(bool adoptable, bool interruptFrames, IReadOnlyCollection<Guid>? only,
+            CancellationToken ct) {
         // §35 safety pause — daemon-automated, so no NotifyUserActivity (an automated
         // reaction must never masquerade as the user coming back per §58.12). Same
         // gate-arm semantics as PauseAsync: the work in progress stops (a frame finishes
@@ -558,6 +609,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         var paused = new System.Collections.Generic.List<Guid>();
         foreach (var id in _runs.Keys) {
             ct.ThrowIfCancellationRequested();
+            if (only is not null && !only.Contains(id)) {
+                continue;
+            }
             if (!_runs.TryGetValue(id, out var run)) {
                 continue;
             }
@@ -658,6 +712,90 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
         }
         return Task.FromResult<IReadOnlyList<Guid>>(held);
+    }
+
+    public Task<int> HoldRunsForUserAsync(IReadOnlyCollection<Guid> ids, string reasonCode, string reasonText, CancellationToken ct) {
+        // Daemon-automated (no NotifyUserActivity). The reason is set FIRST, so the sequence.paused frame
+        // that lands the hold carries it (the client's safety alarm rings on it).
+        var held = 0;
+        foreach (var id in ids) {
+            ct.ThrowIfCancellationRequested();
+            if (!_runs.TryGetValue(id, out var run)) {
+                continue;
+            }
+            var state = run.State;
+            if (state == SequenceRunState.Paused && !run.DaemonPaused) {
+                continue; // the user paused it: their pause, their Resume
+            }
+            if (state is not (SequenceRunState.Running or SequenceRunState.Paused)) {
+                continue;
+            }
+            run.SetReason(reasonCode, reasonText);
+            // From here only the user's Resume releases the run; no daemon resume may.
+            run.DaemonPaused = false;
+            run.AdoptablePause = false;
+            // Running: the pause lands at the next boundary in PausedAwaitingUser (OnPauseEntered), which emits
+            // sequence.paused and starts the §58.12 clock. Already Paused: the engine is suspended and will not
+            // call OnPauseEntered again, so the hold is moved here.
+            run.Gate.RequestPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt.Lights, OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
+            if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.PausedAwaitingUser)) {
+                _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
+                WriteCheckpointIfOwner(run, id);
+                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+            }
+            held++;
+        }
+        return Task.FromResult(held);
+    }
+
+    public Task<TrackingRuns> RunsNeedingTrackingAsync(CancellationToken ct) {
+        var holdable = new List<Guid>();
+        var userPaused = new List<Guid>();
+        var unfinished = 0;
+        foreach (var (id, run) in _runs) {
+            ct.ThrowIfCancellationRequested();
+            var state = run.State;
+            if (!IsAbortableRun(state)) {
+                continue;
+            }
+            unfinished++;
+            if (run.Root is not ISequenceContainer root || !NeedsTracking(root)) {
+                continue; // a darks, bias or flats plan: a stopped mount spoils nothing
+            }
+            if (state == SequenceRunState.PausedAwaitingUser || (state == SequenceRunState.Paused && !run.DaemonPaused)) {
+                userPaused.Add(id);
+            } else {
+                holdable.Add(id);
+            }
+        }
+        return Task.FromResult(new TrackingRuns(holdable, userPaused, unfinished));
+    }
+
+    /// <summary>2026-12-03 review — whether a run still needs the mount to track: a LIGHT exposure (blank
+    /// type is LIGHT) that is in flight or not yet taken, or one a running loop may take again (a container
+    /// with conditions that is still running). A disabled one never runs.</summary>
+    internal static bool NeedsTracking(ISequenceContainer root) {
+        return Walk(root, root.Status == SequenceEntityStatus.RUNNING && Loops(root));
+
+        static bool Walk(ISequenceContainer container, bool inRunningLoop) {
+            foreach (var item in container.GetItemsSnapshot()) {
+                if (item.Status == SequenceEntityStatus.DISABLED) {
+                    continue;
+                }
+                if (item is ISequenceContainer child) {
+                    if (Walk(child, inRunningLoop || (child.Status == SequenceEntityStatus.RUNNING && Loops(child)))) {
+                        return true;
+                    }
+                } else if (item is IExposureItem exposure && OpenAstroAra.Sequencer.Utility.UnguidedExposureWriter.IsLight(exposure)
+                        && (inRunningLoop || item.Status is SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool Loops(ISequenceContainer container) =>
+            container is OpenAstroAra.Sequencer.Conditions.IConditionable conditionable && conditionable.GetConditionsSnapshot().Count > 0;
     }
 
     public Task<int> SkipActiveRunsAsync(CancellationToken ct) {
@@ -1207,12 +1345,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     // #1596 — only the executor's wait / refusal report is a reason; any other flip report
                     // (the flip proper, its closing empty one) ends it. #1747 — the wait carries its seconds
                     // left, and a refusal has its own code so no client reads it as a wait.
+                    // 2026-12-03 — a tracking_lost hold is kept over all three (SetMeridianReason).
                     if (status.Source == MeridianFlipExecutor.WaitSource) {
-                        run.SetReason("meridian", status.Status, (status as MeridianFlipExecutor.WaitStatus)?.SecondsLeft);
+                        run.SetMeridianReason("meridian", status.Status, (status as MeridianFlipExecutor.WaitStatus)?.SecondsLeft);
                     } else if (status.Source == MeridianFlipExecutor.RefusedSource) {
-                        run.SetReason("meridian_refused", status.Status);
+                        run.SetMeridianReason("meridian_refused", status.Status);
                     } else if (status.Source == "MeridianFlip") {
-                        run.SetReason(null, null);
+                        run.SetMeridianReason(null, null);
                     }
                     run.SetDescription(DescribeStatus(status));
                     run.SetProgress(ProgressOf(status));
@@ -1493,6 +1632,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Failed to post the sequence notification '{Title}'")]
     private partial void LogSequenceNotifyFailed(Exception ex, string title);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Sequence run {SequenceId}: turning mount tracking back on for the Resume failed; the run goes on and the tracking watch holds it again if tracking stays off")]
+    private partial void LogResumeTrackingFailed(Exception ex, Guid sequenceId);
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Same best-effort catalog boundary as TryOpenRunSessionAsync, on the teardown side.")]
@@ -2051,6 +2193,29 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 }
                 (_reasonCode, _reasonText, _meridianWaitSecondsLeft) =
                     code is null ? (null, null, null) : (code, text, meridianWaitSecondsLeft);
+            }
+        }
+
+        /// <summary>2026-12-03 — clears the reason only when it is <paramref name="code"/>; true when it was.</summary>
+        public bool TryClearReason(string code) {
+            lock (_gate) {
+                if (_reasonCode != code) {
+                    return false;
+                }
+                (_reasonCode, _reasonText, _meridianWaitSecondsLeft) = (null, null, null);
+                return true;
+            }
+        }
+
+        /// <summary>2026-12-03 — a meridian flip report's reason (a wait, a refusal, or the clear when the flip
+        /// moves on). A tracking_lost hold wins over it until the user's Resume: a flip that reports while the
+        /// hold waits for its pause boundary must not take the reason (and the safety alarm) away.</summary>
+        public void SetMeridianReason(string? code, string? text, int? meridianWaitSecondsLeft = null) {
+            lock (_gate) {
+                if (_reasonCode == TrackingLostReasonCode) {
+                    return;
+                }
+                SetReason(code, text, meridianWaitSecondsLeft);
             }
         }
 

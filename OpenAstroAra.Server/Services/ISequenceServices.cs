@@ -98,6 +98,11 @@ public sealed record SequenceUpdateResult(SequenceDto? Sequence, bool RunActive)
     public static readonly SequenceUpdateResult Refused = new(null, true);
 }
 
+/// <summary>2026-12-03 review — <see cref="ISequencerService.RunsNeedingTrackingAsync"/>'s answer.</summary>
+public sealed record TrackingRuns(IReadOnlyList<Guid> Holdable, IReadOnlyList<Guid> UserPaused, int Unfinished) {
+    public static readonly TrackingRuns None = new([], [], 0);
+}
+
 /// <summary>
 /// Runtime control. Wraps the legacy <c>ISequencer</c> with a thread-safe
 /// async API; emits §60.9 WS events for every state transition.
@@ -191,6 +196,33 @@ public interface ISequencerService {
     /// episode is theirs now.
     /// </summary>
     Task<IReadOnlyList<Guid>> DaemonPausedRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
+    /// <summary>
+    /// 2026-12-03 — hold the given runs for the user with a reason (the mount stopped tracking): each run
+    /// still Running, or Paused by the daemon, lands in <c>PausedAwaitingUser</c> with
+    /// <paramref name="reasonCode"/> / <paramref name="reasonText"/> on its state and its
+    /// <c>sequence.paused</c> frame, and only the user's Resume releases it (the §58.12 clock starts). A
+    /// pause the user owns is left alone. Returns how many runs were held.
+    /// </summary>
+    Task<int> HoldRunsForUserAsync(IReadOnlyCollection<Guid> ids, string reasonCode, string reasonText, CancellationToken ct) =>
+        Task.FromResult(0);
+
+    /// <summary>
+    /// 2026-12-03 review — the unfinished runs that need the mount to track: a LIGHT frame is still ahead (in
+    /// flight, not yet taken, or inside a loop that is still running). A darks, bias or flats plan does not.
+    /// <see cref="TrackingRuns.Holdable"/>: Running, or Paused by the daemon (any reaction);
+    /// <see cref="TrackingRuns.UserPaused"/>: paused by the user, or already waiting for the user.
+    /// <see cref="TrackingRuns.Unfinished"/> counts every unfinished run, whether it needs tracking or not.
+    /// </summary>
+    Task<TrackingRuns> RunsNeedingTrackingAsync(CancellationToken ct) => Task.FromResult(TrackingRuns.None);
+
+    /// <summary>
+    /// 2026-12-03 review — <see cref="PauseActiveRunsAsync(bool, bool, CancellationToken)"/> (not adoptable)
+    /// for <paramref name="ids"/> only: a run that is Running gets the daemon's pause; one already paused is
+    /// left with its owner. Returns the ids this call paused.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> PauseRunsAsync(IReadOnlyCollection<Guid> ids, bool interruptFrames, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
 
     /// <summary>
     /// §42.2 — skip the currently-executing instructions of every active run (the guider-fault flow's
