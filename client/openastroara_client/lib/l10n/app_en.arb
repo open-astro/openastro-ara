@@ -2538,6 +2538,10 @@
   "@planFailed": {
     "description": "Night done summary, lowercase: the run failed"
   },
+  "planSomeStepsFailed": "Something failed, so not all of the plan ran.",
+  "@planSomeStepsFailed": {
+    "description": "Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line."
+  },
   "planStoppedAt": "Stopped at: {step}",
   "@planStoppedAt": {
     "description": "Night done: the step where the run stopped",

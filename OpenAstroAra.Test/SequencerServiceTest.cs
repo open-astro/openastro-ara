@@ -1537,6 +1537,151 @@ namespace OpenAstroAra.Test {
             Assert.That(state.ReasonText, Does.Contain("M31"));
         }
 
+        // ── a failed step says why (2026-12-03: a refused go-to skipped the only target and the run read "Completed") ──
+
+        private const string UnverifiedRefusal = "Mount position unverified: the mount reported Home as soon as it connected, "
+            + "which a mount without absolute encoders also does after a power loss wherever it points. "
+            + "The way out is Home: press Home, and the position is trusted again once the mount is seen to move and then reports Home.";
+
+        [Test]
+        public async Task A_run_whose_go_to_is_refused_ends_with_the_refusal_as_its_reason() {
+            // The rig's run: the target's go-to is refused for an unverified mount position, the error behaviour
+            // skips the target, nothing is left, and the run ended "Completed" with no reason at all.
+            var id = Guid.NewGuid();
+            var mount = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true, AtPark = false });
+            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new SequenceEntityFailedException(UnverifiedRefusal));
+            var guider = Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>();
+            var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: mount.Object, guiderMediator: guider);
+            var svc = BuildService(id, BuildBody(c => {
+                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
+                target.Target.TargetName = "M51";
+                target.Items.Add(new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(mount.Object, guider) {
+                    Center = false,
+                    Attempts = 1,
+                    ErrorBehavior = OpenAstroAra.Sequencer.Utility.InstructionErrorBehavior.SkipInstructionSetOnError,
+                });
+                target.Items.Add(new Annotation { Name = "image" });
+                c.Items.Add(target);
+            }, factory), factory: factory);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Completed), "the engine still ends the run as NINA does");
+            Assert.That(state.ReasonCode, Is.EqualTo("instruction_failed"), "a run with a failed step does not read as a clean Completed");
+            Assert.That(state.ReasonText, Does.Contain("M51"), "the target the step failed in");
+            Assert.That(state.ReasonText, Does.Contain("press Home"), "the refusal's own words, with the way out");
+        }
+
+        [Test]
+        public async Task A_failed_instruction_posts_one_error_notification_with_its_reason() {
+            // The same step failing twice in a loop is one notification, not one per pass.
+            var id = Guid.NewGuid();
+            var notifications = new Mock<INotificationService>();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Items.Add(new AlwaysThrowingItem());
+            var svc = BuildService(id, BuildBody(c => {
+                var loop = new SequentialContainer { Name = "repeat" };
+                loop.Conditions.Add(new OpenAstroAra.Sequencer.Conditions.LoopCondition { Iterations = 2 });
+                loop.Items.Add(new AlwaysThrowingItem { Name = "Flaky hardware" });
+                c.Items.Add(loop);
+            }, factory), factory: factory, notifications: notifications.Object);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d =>
+                d.Severity == NotificationSeverity.Error
+                && d.Category == NotificationCategory.Sequence
+                && d.Title == "A plan step failed"
+                && d.Message.Contains("deliberate test failure")
+                && d.RelatedEntityType == "sequence"
+                && d.RelatedEntityId == id.ToString()), It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(state!.ReasonText, Does.EndWith("2 steps failed in all."), "the end state counts every failure");
+        }
+
+        [Test]
+        public void A_target_block_that_never_ran_is_named_in_the_skip_reason() {
+            // Simple Mode writes a target as a plain container carrying an AboveHorizonCondition, not a DSO container.
+            var root = new SequentialContainer { Name = "root" };
+            var block = SimpleTargetBlock("M51");
+            block.Items.Add(new Annotation { Name = "image" });
+            root.Items.Add(block);
+
+            var reason = SequencerService.SkippedTargetsReason(root);
+
+            Assert.That(reason?.Code, Is.EqualTo("target_skipped"));
+            Assert.That(reason?.Text, Does.Contain("M51"));
+        }
+
+        [Test]
+        public void A_failed_step_names_the_target_block_it_ran_in() {
+            var root = new SequentialContainer { Name = "root" };
+            var block = SimpleTargetBlock("M51");
+            var slew = new Annotation { Name = "Slew" };
+            block.Add(slew); // Add, not Items.Add: it sets the step's parent, as a loaded plan's are
+            root.Add(block);
+
+            var text = SequencerService.FailureText(slew, new SequenceEntityFailedException(UnverifiedRefusal));
+
+            Assert.That(text, Does.StartWith("A step failed in M51: Mount position unverified"));
+        }
+
+        [Test]
+        public void A_plan_with_a_disabled_go_to_does_not_move_the_mount() {
+            var root = new SequentialContainer { Name = "root" };
+            var slew = new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(
+                Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(), Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>()) {
+                Status = SequenceEntityStatus.DISABLED,
+            };
+            var block = new SequentialContainer { Name = "M51" };
+            block.Items.Add(slew);
+            block.Items.Add(new Annotation { Name = "image" });
+            root.Items.Add(block);
+
+            Assert.That(SequencerService.MovesMount(root), Is.False, "a disabled step never runs");
+        }
+
+        [Test]
+        public void A_meridian_flip_trigger_moves_the_mount() {
+            var root = new SequentialContainer { Name = "root" };
+            var block = new SequentialContainer { Name = "M51" };
+            block.Items.Add(new Annotation { Name = "image" });
+            block.Add(new OpenAstroAra.Sequencer.Trigger.MeridianFlip.MeridianFlipTrigger(new HeadlessProfileService(),
+                Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
+                Mock.Of<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()));
+            root.Items.Add(block);
+
+            Assert.That(SequencerService.MovesMount(root), Is.True, "a flip slews the mount");
+        }
+
+        [Test]
+        public async Task A_stored_plan_with_a_go_to_moves_the_mount() {
+            var id = Guid.NewGuid();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            var svc = BuildService(id, BuildBody(c => {
+                var block = new SequentialContainer { Name = "M51" };
+                block.Items.Add(factory.GetItem<OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec>());
+                c.Items.Add(block);
+            }, factory), factory: factory);
+
+            Assert.That(await svc.PlanMovesMountAsync(id, CancellationToken.None), Is.True);
+        }
+
+        /// <summary>A target block as Simple Mode writes it: a container named for the target, with an
+        /// AboveHorizonCondition holding its coordinates.</summary>
+        private static SequentialContainer SimpleTargetBlock(string name) {
+            var block = new SequentialContainer { Name = name };
+            var profile = new Mock<OpenAstroAra.Profile.Interfaces.IProfileService>();
+            profile.SetupGet(p => p.ActiveProfile.AstrometrySettings.Latitude).Returns(-33.856784);
+            profile.SetupGet(p => p.ActiveProfile.AstrometrySettings.Longitude).Returns(151.215297);
+            profile.SetupGet(p => p.ActiveProfile.AstrometrySettings.Elevation).Returns(42);
+            block.Conditions.Add(new OpenAstroAra.Sequencer.Conditions.AboveHorizonCondition(profile.Object));
+            return block;
+        }
+
         [Test]
         public async Task A_meridian_wait_sets_the_run_reason_while_it_lasts_and_clears_it_after() {
             var coords = new OpenAstroAra.Astrometry.Coordinates(

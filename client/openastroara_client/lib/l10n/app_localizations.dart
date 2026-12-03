@@ -3243,6 +3243,12 @@ abstract class AppLocalizations {
   /// **'failed'**
   String get planFailed;
 
+  /// Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line.
+  ///
+  /// In en, this message translates to:
+  /// **'Something failed, so not all of the plan ran.'**
+  String get planSomeStepsFailed;
+
   /// Night done: the step where the run stopped
   ///
   /// In en, this message translates to:

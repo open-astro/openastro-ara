@@ -2049,6 +2049,16 @@ class _NightDone extends ConsumerWidget {
             context.l10n.planStoppedAt(stoppedAt),
             style: kSimpleText.copyWith(color: AraColors.errorText),
           ),
+        // A step failed (a go-to refused, say): the night is not a clean
+        // finish, and the daemon's reason says what to do.
+        if (simpleRunHadErrors(info.reasonCode)) ...[
+          Text(
+            context.l10n.planSomeStepsFailed,
+            style: kSimpleText.copyWith(color: AraColors.errorText),
+          ),
+          if (info.reasonText case final why? when why.isNotEmpty)
+            Text(why, style: _dim),
+        ],
         for (var t = 0; t < run.targets.length; t++) ...[
           if (multi)
             Text(

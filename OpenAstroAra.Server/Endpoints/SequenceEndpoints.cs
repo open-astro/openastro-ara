@@ -106,15 +106,24 @@ public static class SequenceEndpoints {
     /// <summary>The body of <c>POST /sequences/{id}/start</c>: 409 while the Bahtinov readout runs (#1299 — never
     /// image through the mask), 409 when there is nowhere to save the frames (the store drive is not
     /// mounted, or the disk is full under an abort/pause policy — 2026-10-16 a run started without its
-    /// drive and failed every frame), else the run starts (202).</summary>
+    /// drive and failed every frame), 409 <c>mount-position-unverified</c> (ADR 0022) when the plan moves the mount
+    /// and the mount's position is unverified (2026-12-03 a run started, its go-to was refused, the only target
+    /// was skipped and the run read "Completed"; the refusal says to press Home), else the run starts (202).</summary>
     internal static async Task<IResult> StartSequenceAsync(Guid id, SequenceStartRequestDto request, string? key,
             ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, CancellationToken ct,
-            IEquipmentIdentityReconciler? identity = null) {
+            IEquipmentIdentityReconciler? identity = null, ITelescopeService? telescope = null) {
         if (BahtinovFocusEndpoints.MaskOnConflict(bahtinov, "starting a sequence") is { } refused) {
             return refused;
         }
         if (camera.StoreRefusal() is { } noStore) {
             return Results.Problem(title: NoStoreProblemTitle, detail: noStore, statusCode: StatusCodes.Status409Conflict);
+        }
+        // The pose first: a trusted or disconnected mount never loads the plan. NINA asks "start anyway?" over its
+        // validation issues; here every go-to, park and Find Home of the run would be refused, so Start refuses
+        // instead, with the go-to's own answer (as the no-disk check above and Polar Align's start do).
+        if (telescope is not null && await telescope.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified
+                && await svc.PlanMovesMountAsync(id, ct).ConfigureAwait(false)) {
+            throw unverified;
         }
         // #1362 — a swap made since the devices connected is caught before the first frame: the profile's
         // driver-reported facts and the derived calibrations are current when the run reads them.
@@ -217,8 +226,8 @@ public static class SequenceEndpoints {
            .WithName("GetSequencePlan");
 
         seq.MapPost("/{id:guid}/start",
-                (Guid id, [FromBody] SequenceStartRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, IEquipmentIdentityReconciler identity, CancellationToken ct) =>
-                    StartSequenceAsync(id, request, key, svc, bahtinov, camera, ct, identity))
+                (Guid id, [FromBody] SequenceStartRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, IEquipmentIdentityReconciler identity, ITelescopeService telescope, CancellationToken ct) =>
+                    StartSequenceAsync(id, request, key, svc, bahtinov, camera, ct, identity, telescope))
            .Accepts<SequenceStartRequestDto>("application/json")
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)

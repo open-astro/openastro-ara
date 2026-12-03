@@ -531,6 +531,7 @@
   "planStoppedAtDawn": "parada ao amanhecer",
   "planStopped": "parada",
   "planFailed": "falhou",
+  "planSomeStepsFailed": "Algo falhou, então nem todo o plano rodou.",
   "planStoppedAt": "Parou em: {step}",
   "planNewPlan": "Novo plano",
   "planImagingTarget": "FOTOGRAFANDO {name}",
