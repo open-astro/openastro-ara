@@ -47,8 +47,12 @@ public enum TrackingWatchVerdict {
 /// <see cref="DefaultCommandGraceTicks"/>-tick grace window during which observations update
 /// expectations instead of accusing; an observed slew or park is likewise never a drop.
 /// Fires once per episode; only an observed tracking=true (or a deliberate tracking-off /
-/// park command) re-arms — a §42.3 re-enable the mount rejects must NOT re-fire and loop
-/// the reaction service.
+/// park command, or <see cref="Rearm"/> on the user's Resume) re-arms — a §42.3 re-enable the
+/// mount rejects must NOT re-fire and loop the reaction service.
+///
+/// 2026-12-03 rig — for 2 s after a tracking write AlpacaBridge answers with the value it was
+/// just given, so a read inside the grace window cannot prove a re-enable worked: only
+/// <see cref="ConfirmedOnTicks"/> (tracking=true reads after the window) can.
 ///
 /// Not internally synchronized — the owning TelescopeService mutates it only under its
 /// connection gate (the same discipline as <see cref="DeviceConnectionProbe"/>).
@@ -79,6 +83,14 @@ public sealed class MountTrackingWatch {
     private int _graceRemaining;
     private int _pulseHeldTicks;
     private bool _episodeFired;
+    // Stop Mount: some mounts stop tracking on an abort. Inside its grace window a tracking-off read
+    // then says the user's stop took tracking with it, not that tracking was lost.
+    private bool _stopCommanded;
+
+    /// <summary>Consecutive tracking=true reads AFTER the grace window: a re-enable counts as
+    /// working only once these come. Reads inside the window never count (the bridge's echo); any
+    /// command, or an off, slewing or parked read, starts the count again.</summary>
+    public int ConfirmedOnTicks { get; private set; }
 
     public MountTrackingWatch(int threshold = DefaultDropThreshold, int graceTicks = DefaultCommandGraceTicks) {
         _threshold = threshold < 1 ? 1 : threshold;
@@ -93,6 +105,8 @@ public sealed class MountTrackingWatch {
         _commandedTracking = enabled;
         _dropStreak = 0;
         _graceRemaining = _graceTicks;
+        _stopCommanded = false;
+        ConfirmedOnTicks = 0;
         if (!enabled) {
             _episodeFired = false;
         }
@@ -105,6 +119,8 @@ public sealed class MountTrackingWatch {
         _dropStreak = 0;
         _graceRemaining = _graceTicks;
         _episodeFired = false;
+        _stopCommanded = false;
+        ConfirmedOnTicks = 0;
     }
 
     /// <summary>Any other motion command (slew, unpark, axis move, abort) — arms the grace
@@ -113,6 +129,26 @@ public sealed class MountTrackingWatch {
         _commandedTracking = null; // motion carries no tracking intent — supersede any stale one
         _dropStreak = 0;
         _graceRemaining = _graceTicks;
+        _stopCommanded = false;
+        ConfirmedOnTicks = 0;
+    }
+
+    /// <summary>Stop Mount — as <see cref="NoteMotionCommanded"/>, but a mount whose abort also stops
+    /// tracking is not accused: a tracking-off read inside the grace window makes off expected.</summary>
+    public void NoteStopCommanded() {
+        NoteMotionCommanded();
+        _stopCommanded = true;
+    }
+
+    /// <summary>The user's Resume: a fired episode may fire again, so a mount still stopped after the
+    /// Resume is caught again. What tracking is expected stays as it is, so a deliberate tracking-off
+    /// (or a park seen since) stays quiet.</summary>
+    public void Rearm() {
+        if (!_episodeFired) {
+            return;
+        }
+        _episodeFired = false;
+        _dropStreak = 0;
     }
 
     /// <summary>Fresh session — called at connect adoption and on connection-lost trip.</summary>
@@ -123,6 +159,8 @@ public sealed class MountTrackingWatch {
         _dropStreak = 0;
         _graceRemaining = 0;
         _episodeFired = false;
+        _stopCommanded = false;
+        ConfirmedOnTicks = 0;
     }
 
     /// <summary>One call per refresh tick with the freshly-read runtime state.</summary>
@@ -139,13 +177,20 @@ public sealed class MountTrackingWatch {
                 _expectTracking = false;
             } else if (tracking && !slewing && _commandedTracking != false) {
                 _expectTracking = true;
+            } else if (!tracking && !slewing && _stopCommanded) {
+                _expectTracking = false; // the user's Stop Mount took tracking with it
+            }
+            if (!tracking || slewing || parked) {
+                ConfirmedOnTicks = 0;
             }
             if (_graceRemaining == 0) {
                 _commandedTracking = null; // grace over — the command's effect is now settled state
+                _stopCommanded = false;
             }
             return TrackingWatchVerdict.Suppressed;
         }
         if (slewing || parked) {
+            ConfirmedOnTicks = 0;
             _dropStreak = 0;
             if (parked) {
                 _expectTracking = false;
@@ -157,12 +202,14 @@ public sealed class MountTrackingWatch {
             _expectTracking = true;
             _dropStreak = 0;
             _pulseHeldTicks = 0;
+            ConfirmedOnTicks++;
             if (_episodeFired) {
                 _episodeFired = false;
                 return TrackingWatchVerdict.Recovered;
             }
             return TrackingWatchVerdict.Idle;
         }
+        ConfirmedOnTicks = 0;
         if (!_expectTracking || _episodeFired) {
             return TrackingWatchVerdict.Idle;
         }

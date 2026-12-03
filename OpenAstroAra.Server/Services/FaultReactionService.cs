@@ -120,6 +120,18 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // for its hardware answers late, and walking the next rung would only count a false failure.
     internal TimeSpan ConnectInFlightTimeout { get; set; } = AlpacaConnect.Timeout + TimeSpan.FromSeconds(5);
     internal TimeSpan ConnectPollInterval { get; set; } = TimeSpan.FromMilliseconds(500);
+    /// <summary>2026-12-03 — fresh tracking=true reads (after the re-enable's grace window) that prove a
+    /// re-enable worked. For 2 s after a tracking write the bridge answers with the value it was just given,
+    /// so the read right after the write proves nothing (the rig's false "recovered on attempt 1").</summary>
+    internal const int TrackingConfirmTicks = 2;
+    /// <summary>How long a re-enable rung waits for <see cref="TrackingConfirmTicks"/>: the watch's grace window,
+    /// the fresh reads, and slack (20 s at the 2 s refresh).</summary>
+    internal TimeSpan TrackingConfirmTimeout { get; set; } = DeviceLifecycle<ITelescopeDevice>.DefaultRefreshInterval
+        * (MountTrackingWatch.DefaultCommandGraceTicks + TrackingConfirmTicks + 3);
+    /// <summary>Tracking is turned back on by Ara only when the mount stopped more than this east of the
+    /// meridian: at or past it, the mount may have stopped at its own limit, and tracking on would drive it
+    /// further past its limit, toward the pier.</summary>
+    internal const double ReenableEastMarginHours = 2.0 / 60.0;
     // §42.3 linger phase — slow-cadence post-give-up re-adoption (~an hour at the defaults).
     // How often a guider episode that waits for Recovered checks whether the user disconnected the guider.
     internal TimeSpan ReleasePollInterval { get; set; } = TimeSpan.FromSeconds(2);
@@ -298,6 +310,12 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 return;
             }
 
+            if (fault.DeviceType == DeviceType.Telescope && fault.Kind == EquipmentFaultKind.TrackingLost
+                    && plan.TerminalAction != FaultTerminalAction.None) {
+                await RunTrackingEpisodeAsync(fault, plan, label).ConfigureAwait(false);
+                return;
+            }
+
             if (plan.RetrySchedule.Count == 0 && plan.TerminalAction == FaultTerminalAction.None) {
                 await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
                 await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{fault.DeviceType} fault: {EquipmentFaultHub.WireToken(fault.Kind)}",
@@ -338,9 +356,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                             && await ReleasedByUserAsync(fault, label, pausedRuns).ConfigureAwait(false)) {
                         return;
                     }
-                    var recovered = fault.Kind == EquipmentFaultKind.TrackingLost
-                        ? await TryReenableTrackingAsync().ConfigureAwait(false)
-                        : await TryReconnectAsync(fault.DeviceType).ConfigureAwait(false);
+                    var recovered = await TryReconnectAsync(fault.DeviceType).ConfigureAwait(false);
                     if (!recovered && fault.Kind == EquipmentFaultKind.Disconnected
                             && await ReleasedByUserAsync(fault, label, pausedRuns).ConfigureAwait(false)) {
                         return;
@@ -398,6 +414,127 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                     _guiderEpisodes?.Invoke()?.Released(lastHeld);
                 }
             }
+        }
+    }
+
+    // 2026-12-03 rig — the mount stopped tracking at its own meridian limit and the run imaged a still
+    // mount for 1.5 h. The run is paused at once and the trailed light in flight stopped. Ara turns
+    // tracking back on only when the mount stopped well east of the meridian, and counts it back only
+    // on fresh reads; otherwise (or when that fails) the run is held for the user with the reason in
+    // plain words, which sounds the client's safety alarm, and a notification is posted.
+    // on_tracking_lost's abort-and-park terminal stays as it was.
+    private async Task RunTrackingEpisodeAsync(EquipmentFaultEvent fault, FaultPlan plan, string label) {
+        IReadOnlyList<Guid> pausedRuns = plan.PauseWhileRecovering
+            ? await PauseActiveRunsAsync(interruptFrames: true).ConfigureAwait(false)
+            : [];
+        if (pausedRuns.Count > 0) {
+            await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = pausedRuns.Count)
+                .ConfigureAwait(false);
+        }
+
+        var (hourAngle, flipMaxMinutes) = TrackingStopPositionQuietly();
+        var reenableTried = false;
+        if (plan.RetrySchedule.Count > 0 && hourAngle is double ha && ha < -ReenableEastMarginHours) {
+            reenableTried = true;
+            await PublishActionAsync(fault, "reconnecting", extra: p => p["max_attempts"] = plan.RetrySchedule.Count)
+                .ConfigureAwait(false);
+            await NotifyQuietlyAsync(NotificationSeverity.Warning, "Mount stopped tracking — turning it back on",
+                $"'{label}' stopped tracking; Ara is turning tracking back on (up to {plan.RetrySchedule.Count} tries"
+                + $"{(pausedRuns.Count > 0 ? ", run paused" : "")}).").ConfigureAwait(false);
+            for (var attempt = 1; attempt <= plan.RetrySchedule.Count; attempt++) {
+                await DelayAsync(plan.RetrySchedule[attempt - 1]).ConfigureAwait(false);
+                if (_cts.IsCancellationRequested) {
+                    return;
+                }
+                if (!await TryReenableTrackingAsync().ConfigureAwait(false)) {
+                    continue;
+                }
+                var resumed = pausedRuns.Count > 0 ? await ResumeRunsAsync(pausedRuns).ConfigureAwait(false) : 0;
+                var n = attempt;
+                await PublishActionAsync(fault, "recovered", extra: p => {
+                    p["attempts"] = n;
+                    p["resumed_runs"] = resumed;
+                }).ConfigureAwait(false);
+                await NotifyQuietlyAsync(NotificationSeverity.Info, $"{fault.DeviceType} recovered",
+                    $"'{label}' is tracking again (attempt {attempt})"
+                    + $"{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}.").ConfigureAwait(false);
+                LogRecovered(fault.DeviceType, attempt);
+                return;
+            }
+        }
+
+        if (plan.TerminalAction != FaultTerminalAction.PauseSequence) {
+            await ExecuteTerminalAsync(fault, plan, label, pausedRuns).ConfigureAwait(false);
+            return;
+        }
+        var text = TrackingStopText(hourAngle, flipMaxMinutes, ReadPolicies()?.MeridianFlipAuto ?? true, reenableTried);
+        var ids = pausedRuns.Count > 0 ? pausedRuns : await PauseActiveRunsAsync(interruptFrames: true).ConfigureAwait(false);
+        var held = await HoldRunsForUserQuietlyAsync(ids, text).ConfigureAwait(false);
+        await PublishActionAsync(fault, "gave_up", persistAs: "gave_up:pause_sequence", extra: p => {
+            p["terminal"] = "pause_sequence";
+            p["attempts"] = reenableTried ? plan.RetrySchedule.Count : 0;
+            if (held > 0) {
+                p["paused_runs"] = held;
+            }
+        }).ConfigureAwait(false);
+        await NotifyQuietlyAsync(plan.GiveUpSeverity,
+            held > 0 ? "Mount stopped tracking: run paused" : "Mount stopped tracking",
+            held > 0 ? text : NoRunTrackingStopText).ConfigureAwait(false);
+        LogTrackingStopHeld(held, hourAngle);
+    }
+
+    internal const string NoRunTrackingStopText =
+        "The mount stopped tracking while no run was going. Ara did not turn tracking back on.";
+
+    /// <summary>2026-12-03 — why the run is held, in plain words (the run's reason, the alarm and the
+    /// notification). <paramref name="hourAngleHours"/> null = the position is unknown.</summary>
+    internal static string TrackingStopText(double? hourAngleHours, double flipMaxMinutes, bool autoFlip, bool reenableFailed) {
+        if (hourAngleHours is not double ha) {
+            return "The mount stopped tracking. Ara could not read where it is pointing, so it did not turn tracking back on. "
+                + "Check the mount, then press Resume to turn tracking back on.";
+        }
+        if (reenableFailed) {
+            return "The mount stopped tracking and did not start again when Ara turned it back on. "
+                + "Check the mount, then press Resume to try again.";
+        }
+        if (autoFlip && ha >= -ReenableEastMarginHours && ha <= flipMaxMinutes / 60.0) {
+            // Ara flips up to flipMaxMinutes past the meridian (1 min = 0.25°): the mount's own limit must be later.
+            var degrees = Math.Max(5, (int)Math.Ceiling(flipMaxMinutes / 4.0 + 2.5));
+            return "The mount stopped tracking at the meridian, before Ara's flip time. Its own meridian limit is set too early. "
+                + $"Set it to stop {degrees.ToString(System.Globalization.CultureInfo.InvariantCulture)}° or more past the meridian, "
+                + "then press Resume to turn tracking back on.";
+        }
+        return "The mount stopped tracking at or past the meridian. Ara did not turn tracking back on, so the mount cannot run "
+            + "into its limit or the pier. Check the mount, then press Resume to turn tracking back on.";
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort read: an unknown position is the safe answer (tracking is not turned back on). CA1031's log-and-recover boundary applies.")]
+    private (double? HourAngleHours, double FlipMaxMinutes) TrackingStopPositionQuietly() {
+        if (_telescope is null) {
+            return (null, 10);
+        }
+        try {
+            return _telescope.TrackingStopPosition();
+        } catch (Exception ex) {
+            LogRungFailed("tracking_stop_position", ex);
+            return (null, 10);
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort rung: a sequencer fault must not stop the remaining reaction steps. CA1031's log-and-recover boundary applies.")]
+    private async Task<int> HoldRunsForUserQuietlyAsync(IReadOnlyList<Guid> ids, string text) {
+        var sequencer = _sequencerResolver?.Invoke();
+        if (sequencer is null || ids.Count == 0) {
+            return 0;
+        }
+        try {
+            return await sequencer.HoldRunsForUserAsync(ids.ToArray(), SequencerService.TrackingLostReasonCode, text, CancellationToken.None)
+                .ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogRungFailed("hold", ex);
+            return 0;
         }
     }
 
@@ -796,8 +933,16 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         try {
             await _telescope.SetTrackingAsync(true, _cts.Token).ConfigureAwait(false);
-            var dto = await _telescope.GetAsync(_cts.Token).ConfigureAwait(false);
-            return dto?.State == EquipmentConnectionState.Connected && dto.Runtime.Tracking;
+            // 2026-12-03 — not the read right after the write: the bridge echoes the value it was just given for
+            // 2 s. Tracking is back only once fresh reads after the write's grace window say so.
+            var sw = Stopwatch.StartNew();
+            while (_telescope.TrackingConfirmedTicks < TrackingConfirmTicks) {
+                if (sw.Elapsed >= TrackingConfirmTimeout) {
+                    return false;
+                }
+                await Task.Delay(ConnectPollInterval, _cts.Token).ConfigureAwait(false);
+            }
+            return true;
         } catch (OperationCanceledException) {
             throw;
         } catch (Exception ex) {
@@ -829,9 +974,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             if (adoptable) {
                 return await sequencer.PauseActiveRunsAsync(adoptable: true, CancellationToken.None).ConfigureAwait(false);
             }
-            return interruptFrames
+            return (interruptFrames
                 ? await sequencer.PauseActiveRunsAsync(adoptable: false, interruptFrames: true, CancellationToken.None).ConfigureAwait(false)
-                : await sequencer.PauseActiveRunsAsync(CancellationToken.None).ConfigureAwait(false);
+                : await sequencer.PauseActiveRunsAsync(CancellationToken.None).ConfigureAwait(false)) ?? [];
         } catch (Exception ex) {
             LogRungFailed("pause", ex);
             return [];
@@ -1180,6 +1325,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Fault reaction: episode for {DeviceType} failed unexpectedly")]
     private partial void LogEpisodeFailed(DeviceType deviceType, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Fault reaction: the mount stopped tracking (hour angle {HourAngleHours} h); {Held} run(s) held for the user, tracking left off")]
+    private partial void LogTrackingStopHeld(int held, double? hourAngleHours);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Fault reaction: the guider was lost again ({Details}) before its paused runs resumed; they stay paused until it is back")]
     private partial void LogGuiderFollowUp(string details);

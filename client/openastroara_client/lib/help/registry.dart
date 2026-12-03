@@ -447,7 +447,8 @@ const Map<String, Help> helpRegistry = {
         'A meridian flip is when a German Equatorial Mount (GEM) swaps sides of the pier to keep tracking a target that crossed the meridian (south line at culmination).\n\n'
         '* **On** (recommended): the mount flips automatically when the target reaches the configured meridian-limit (set per-mount by the mount-safety policy). Exposure pauses, mount flips, plate-solve re-centers, guider re-calibrates, exposure resumes.\n'
         '* **Off**: the run does not flip and does not pause at the meridian-limit. It keeps imaging, so on a German mount stop the run yourself before the scope reaches the pier.\n\n'
-        'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.',
+        'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.\n\n'
+        'Some mounts have their own meridian limit (iOptron, for example). Set it to stop at least 5° past the meridian, later than Ara\'s flip. A mount that stops first stops tracking before Ara can flip. Ara then pauses the run and sounds the alarm.',
     relatedSettings: [
       'safety.policies.meridian_pause_min',
       'safety.policies.meridian_recenter',

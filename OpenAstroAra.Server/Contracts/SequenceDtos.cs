@@ -120,8 +120,9 @@ public sealed record SequenceRunStateDto(
     // autofocus); null otherwise. Cleared when the next instruction starts.
     double? CurrentInstructionProgress = null,
     // #1596 — why the run ended without imaging ("target_skipped") or is waiting on the meridian
-    // ("meridian"), or a flip the flight check refused ("meridian_refused", #1747); code is for clients to
-    // branch on, text is shown as-is. Both null otherwise.
+    // ("meridian"), or a flip the flight check refused ("meridian_refused", #1747), or it is held because
+    // the mount stopped tracking ("tracking_lost", 2026-12-03: the client's safety alarm rings on it);
+    // code is for clients to branch on, text is shown as-is. Both null otherwise.
     string? ReasonCode = null,
     string? ReasonText = null,
     // #1747 — whole seconds left on the meridian wait; set only with ReasonCode "meridian", null otherwise.

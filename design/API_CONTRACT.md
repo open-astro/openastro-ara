@@ -26,6 +26,30 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-03 — reason_code `tracking_lost`: a mount that stops tracking holds the run awaiting the user and sounds the client safety alarm
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and every WS `sequence.*` frame (`reason_code`, `reason_text`); WS `equipment.fault_action_taken` for a telescope `tracking_lost`; `POST /api/v1/sequences/{id}/resume`.
+
+**Decision:** when the mount stops tracking during a run and no Ara command explains it (§42.2 watch), and the profile's `on_tracking_lost` ends in a pause (`reenable_then_pause`, `pause`):
+- The run is paused at once and the light in progress is stopped (not saved, taken again on Resume), as a guided link loss does (#2169).
+- Ara turns tracking back on only when the mount stopped more than 2 minutes of hour angle east of the meridian, and counts it back only after 2 fresh tracking reads after the write's 10 s grace window. At, near or past the meridian, or with the position unknown, it does not turn tracking on.
+- Otherwise (or when every try fails) the run is held in the existing `PausedAwaitingUser` state with `reason_code` `tracking_lost` and a plain `reason_text` (why, and what to do). The reason is set before the `sequence.paused` frame that lands the hold. The §58.12 unattended-shutdown clock starts, as for a failed flip.
+- The user's Resume of that hold turns mount tracking on before the run goes on, and clears the reason. Every user Resume re-arms the tracking watch, so a mount still stopped holds the run again.
+- `equipment.fault_action_taken` keeps its shape: `recovered` now means confirmed by fresh reads; past the meridian the episode goes `sequence_paused` then `gave_up` (terminal `pause_sequence`) with no `reconnecting` step. A notification (category Equipment, Error) "Mount stopped tracking: run paused" carries the same text.
+- `reenable_then_abort_park` and `abort_park` keep their terminal; only the re-enable tries are skipped at or past the meridian. `notify_only` is unchanged.
+
+The client's safety alarm (§35.5) rings on `sequence.paused` with `reason_code` `tracking_lost`, with `reason_text` as its reason, and stops on that run's `sequence.resumed`, `stopped`, `aborted`, `complete` or `failed`. No new routes, events or keys (ADR 0009 rule 1, ADR 0015); an older client shows "Paused · <text>" but does not ring.
+
+**Reasoning:** on the rig (2026-12-03) an iOptron stopped tracking at its own meridian limit, set about 0° past, before Ara's flip time. The re-enable read back `true` from AlpacaBridge's 2 s post-write echo and resumed the run, and the watch stayed latched, so the run imaged a still mount for 1.5 h with no alarm. NINA has no tracking-loss reaction and its flip trigger skips a mount that is not tracking; Ara keeps that trigger line and reacts in the watch instead, on purpose ("Ara always does the right thing").
+
+A start-time warning ("the mount's limit is before Ara's flip") is not possible over Alpaca: AlpacaBridge does not read or set the iOptron meridian treatment (`:GMT#`/`:SMT#`, AB #763). It would need a read-only AlpacaBridge Action (for example `meridian_treatment`, returning behaviour and degrees past) for Ara to compare at Start.
+
+**Spec ref:** `Services/FaultReactionService.cs` (`RunTrackingEpisodeAsync`, `TrackingStopText`), `Services/MountTrackingWatch.cs` (`ConfirmedOnTicks`, `Rearm`, `NoteStopCommanded`), `Services/SequencerService.cs` (`HoldRunsForUserAsync`, `ResumeAsync`, `TrackingLostReasonCode`), `Services/TelescopeService.Mediator.cs` (`TrackingStopPosition`); client `lib/state/alarm/safety_alarm_state.dart`.
+
+**Related:** §42.2, §42.3, §35.5, §58.12, #2169; tests `FaultReactionServiceTest`, `SequencerServiceTest` (`HoldRunsForUserAsync_*`, `Resume_after_a_tracking_hold_*`), `StateChannelFaultWatchTest`, `TelescopeTrackingStopTest`, client `safety_alarm_state_test.dart`.
+
+---
+
 ## 2026-11-20 — A profile section PUT must send `If-Match`: 428 without it (#1807 slice 4)
 
 **Endpoint(s) or area:** the PUT of the 24 client-writable profile sections under `/api/v1/profile/` (the routes of the 2026-11-14 entry). Not their GETs, and not the POSTs that write a section by a route of their own (`/profile/safety/first-flip/rearm` and `/confirm`), which still take no `If-Match`.

@@ -185,6 +185,61 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        private static void FireEpisode(MountTrackingWatch w) {
+            w.Observe(true, false, false);
+            for (var i = 0; i < MountTrackingWatch.DefaultDropThreshold; i++) {
+                w.Observe(false, false, false);
+            }
+        }
+
+        [Test]
+        public void Tracking_reads_inside_the_grace_window_never_confirm_a_reenable() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            // 2026-12-03 rig — for 2 s after a tracking write the bridge answers with the value it was just
+            // given, so the reads right after a re-enable say "tracking" whatever the mount does.
+            w.NoteTrackingCommanded(true);
+            for (var i = 0; i < MountTrackingWatch.DefaultCommandGraceTicks; i++) {
+                w.Observe(true, false, false);
+            }
+            Assert.That(w.ConfirmedOnTicks, Is.Zero, "an echo inside the grace window is not the mount tracking");
+
+            w.Observe(true, false, false);
+            w.Observe(true, false, false);
+            Assert.That(w.ConfirmedOnTicks, Is.EqualTo(2), "fresh reads after the grace window count");
+            w.Observe(false, false, false);
+            Assert.That(w.ConfirmedOnTicks, Is.Zero, "an off read starts the count again");
+        }
+
+        [Test]
+        public void Rearm_lets_a_fired_episode_fire_again_while_tracking_stays_off() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Idle), "latched");
+
+            w.Rearm(); // the user's Resume
+
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Degraded));
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Degraded));
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Lost),
+                "a mount still stopped after the user's Resume is caught again");
+        }
+
+        [Test]
+        public void Rearm_after_the_mount_was_seen_parked_never_accuses() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+            w.Observe(tracking: false, slewing: false, parked: true); // parked from the hand box while held
+
+            w.Rearm();
+
+            for (var i = 0; i < 10; i++) {
+                Assert.That(w.Observe(false, false, false), Is.Not.EqualTo(TrackingWatchVerdict.Lost),
+                    "a mount that was parked is not expected to track");
+            }
+        }
+
         // ── CoolingDriftMonitor (pure) ──
 
         private static readonly DateTimeOffset T0 = new(2026, 7, 10, 4, 0, 0, TimeSpan.Zero);

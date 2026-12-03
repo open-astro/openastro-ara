@@ -190,6 +190,16 @@ public interface ISequencerService {
     Task<IReadOnlyList<Guid>> DaemonPausedRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     /// <summary>
+    /// 2026-12-03 — hold the given runs for the user with a reason (the mount stopped tracking): each run
+    /// still Running, or Paused by the daemon, lands in <c>PausedAwaitingUser</c> with
+    /// <paramref name="reasonCode"/> / <paramref name="reasonText"/> on its state and its
+    /// <c>sequence.paused</c> frame, and only the user's Resume releases it (the §58.12 clock starts). A
+    /// pause the user owns is left alone. Returns how many runs were held.
+    /// </summary>
+    Task<int> HoldRunsForUserAsync(IReadOnlyCollection<Guid> ids, string reasonCode, string reasonText, CancellationToken ct) =>
+        Task.FromResult(0);
+
+    /// <summary>
     /// §42.2 — skip the currently-executing instructions of every active run (the guider-fault flow's
     /// <c>skip_target</c> action). Same semantics as <see cref="SkipAsync"/> per run, but daemon-automated
     /// (no §58.12 user-activity signal). Returns the count of runs a skip was issued on.

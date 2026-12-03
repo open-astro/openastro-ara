@@ -1159,7 +1159,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             _deferredReAbort = null; // #2066 — this AbortSlew stops a raced GoTo whose second abort was kept back
         }
         Lease.CancelAll();
-        NoteMountCommand(w => w.NoteMotionCommanded());
+        // Some mounts stop tracking on an abort: the stop is the user's, not a tracking loss.
+        NoteMountCommand(w => w.NoteStopCommanded());
         lock (_gate) {
             PoseTrust.NoteAllAxesStopped(PoseClock.GetUtcNow()); // #2070
         }
@@ -1330,6 +1331,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         var trackingTurnedOn = TryEnableTracking(client);
         if (AbortedSince(abortEpoch)) {
             if (trackingTurnedOn) {
+                NoteMountCommand(w => w.NoteTrackingCommanded(false));
                 _ = TrySetTracking(client, enabled: false);
             }
             return false;
@@ -1632,6 +1634,22 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // §42.2 — every daemon-issued mount command is noted BEFORE its device write is dispatched,
     // so a refresh tick that commits after the command already sees the grace window (a command
     // noted after dispatch could race a tick observing its effect and accuse the mount).
+    /// <summary>Tracking=true reads after the last command's grace window (<see cref="MountTrackingWatch.ConfirmedOnTicks"/>).</summary>
+    public int TrackingConfirmedTicks {
+        get {
+            lock (_gate) {
+                return _trackingWatch.ConfirmedOnTicks;
+            }
+        }
+    }
+
+    /// <summary>The user's Resume: a tracking loss already reported may be reported again (<see cref="MountTrackingWatch.Rearm"/>).</summary>
+    public void RearmTrackingWatch() {
+        lock (_gate) {
+            _trackingWatch.Rearm();
+        }
+    }
+
     private void NoteMountCommand(Action<MountTrackingWatch> note) {
         lock (_gate) {
             note(_trackingWatch);

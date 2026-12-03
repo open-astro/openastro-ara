@@ -112,7 +112,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             Func<ICenteringService?>? centeringResolver = null,
             Func<OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor?>? autofocusResolver = null,
             Func<ICameraService?>? cameraResolver = null,
-            Func<IPolarAlignService?>? polarAlignResolver = null) {
+            Func<IPolarAlignService?>? polarAlignResolver = null,
+            Func<ITelescopeService?>? telescopeResolver = null) {
         _deserializer = deserializer;
         _ws = ws;
         _sequencesResolver = sequencesResolver;
@@ -128,7 +129,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         _autofocusResolver = autofocusResolver;
         _cameraResolver = cameraResolver;
         _polarAlignResolver = polarAlignResolver;
+        _telescopeResolver = telescopeResolver;
     }
+
+    // 2026-12-03 — the mount: a user's Resume re-arms its tracking watch, and turns tracking back on
+    // after a tracking_lost hold. A resolver: the mount service is built around this one.
+    private readonly Func<ITelescopeService?>? _telescopeResolver;
+
+    /// <summary>2026-12-03 — the run's reason code while it is held because the mount stopped tracking.</summary>
+    public const string TrackingLostReasonCode = "tracking_lost";
 
     public Task<SequenceRunStateDto?> GetRunStateAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(_runs.TryGetValue(id, out var run) ? run.ToDto(id) : null);
@@ -365,12 +374,22 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     internal const string ResumedDescription = "Resumed — trying the step again";
     internal const string PausedDescription = "Paused";
 
-    public Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
+    public async Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
         if (_runs.TryGetValue(id, out var run)) {
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
             run.AdoptablePause = false;
+            // 2026-12-03 — the run is still held here (the engine cannot move before the release below), so
+            // the mount is ready before it goes on. A hold for a tracking stop: the user's Resume is the go-ahead
+            // to turn tracking back on. Every Resume re-arms the tracking watch, so a mount still stopped (the
+            // limit not fixed, or a stop during the user's own pause) holds the run again.
+            var telescope = _telescopeResolver?.Invoke();
+            if (run.Reason.Code == TrackingLostReasonCode) {
+                run.SetReason(null, null);
+                await TurnTrackingOnForResumeAsync(telescope, id).ConfigureAwait(false);
+            }
+            telescope?.RearmTrackingWatch();
             // CAS BEFORE releasing the gate: while the engine is suspended it
             // cannot advance, so a successful Paused→Running here always gets its
             // sequence.resumed out — the resumed run can't race to Completed/
@@ -391,7 +410,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // is still suspended and the rig idle. The background task owns
                 // the gate release; every path ends in Gate.Resume().
                 if (TryBeginResumeRefinement(id, run, request)) {
-                    return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey));
+                    return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
                 }
             }
             // Always disarm — this also cancels a pause that was requested but
@@ -403,7 +422,25 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 run.Gate.Resume();
             }
         }
-        return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey));
+        return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
+    }
+
+    // How long a Resume waits for the mount to take the tracking-on write before the run goes on anyway.
+    internal static readonly TimeSpan ResumeTrackingTimeout = TimeSpan.FromSeconds(10);
+
+    // Best effort: a mount that refuses is caught again by the re-armed watch, which holds the run again.
+    // Never throws, so the gate is always released.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort mount write on the user's Resume: any failure is logged and the Resume goes on (the re-armed tracking watch holds the run again if tracking stays off). CA1031's log-and-recover boundary applies.")]
+    private async Task TurnTrackingOnForResumeAsync(ITelescopeService? telescope, Guid id) {
+        if (telescope is null) {
+            return;
+        }
+        try {
+            await telescope.SetTrackingAsync(true, CancellationToken.None).WaitAsync(ResumeTrackingTimeout).ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogResumeTrackingFailed(ex, id);
+        }
     }
 
     // PauseGate.PauseEntered callback — runs on the engine worker at the moment a
@@ -639,6 +676,40 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
         }
         return Task.FromResult<IReadOnlyList<Guid>>(held);
+    }
+
+    public Task<int> HoldRunsForUserAsync(IReadOnlyCollection<Guid> ids, string reasonCode, string reasonText, CancellationToken ct) {
+        // Daemon-automated (no NotifyUserActivity). The reason is set FIRST, so the sequence.paused frame
+        // that lands the hold carries it (the client's safety alarm rings on it).
+        var held = 0;
+        foreach (var id in ids) {
+            ct.ThrowIfCancellationRequested();
+            if (!_runs.TryGetValue(id, out var run)) {
+                continue;
+            }
+            var state = run.State;
+            if (state == SequenceRunState.Paused && !run.DaemonPaused) {
+                continue; // the user paused it: their pause, their Resume
+            }
+            if (state is not (SequenceRunState.Running or SequenceRunState.Paused)) {
+                continue;
+            }
+            run.SetReason(reasonCode, reasonText);
+            // From here only the user's Resume releases the run; no daemon resume may.
+            run.DaemonPaused = false;
+            run.AdoptablePause = false;
+            // Running: the pause lands at the next boundary in PausedAwaitingUser (OnPauseEntered), which emits
+            // sequence.paused and starts the §58.12 clock. Already Paused: the engine is suspended and will not
+            // call OnPauseEntered again, so the hold is moved here.
+            run.Gate.RequestPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt.Lights, OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
+            if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.PausedAwaitingUser)) {
+                _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
+                WriteCheckpointIfOwner(run, id);
+                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+            }
+            held++;
+        }
+        return Task.FromResult(held);
     }
 
     public Task<int> SkipActiveRunsAsync(CancellationToken ct) {
@@ -1350,6 +1421,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error, Message = "Sequence run {SequenceId}: waiting for its last frames to be saved failed")]
     private partial void LogFinishSavesFailed(Exception ex, Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Sequence run {SequenceId}: turning mount tracking back on for the Resume failed; the run goes on and the tracking watch holds it again if tracking stays off")]
+    private partial void LogResumeTrackingFailed(Exception ex, Guid sequenceId);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Failed to post the dropped-frames notification")]
     private partial void LogLostFramesNotifyFailed(Exception ex);

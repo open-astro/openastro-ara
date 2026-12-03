@@ -254,6 +254,64 @@ void main() {
         reason: 'the ring must use the persisted tone, not the siren default');
   });
 
+  // 2026-12-03 — the mount stopped tracking at its own meridian limit and the
+  // run kept imaging a still mount for 1.5 h with no sound.
+  test('sequence.paused with reason tracking_lost starts the alarm with its text', () async {
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'state': 'pausedawaitinguser',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking at the meridian.',
+    });
+    await settle();
+
+    final state = container.read(safetyAlarmProvider);
+    expect(state.ringing, isTrue);
+    expect(state.reason, 'The mount stopped tracking at the meridian.');
+    expect(player.played, hasLength(1));
+  });
+
+  test('sequence.paused with another reason does not start the alarm', () async {
+    emit('sequence.paused', {'sequence_id': 'run-1', 'state': 'paused'});
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'state': 'pausedawaitinguser',
+      'reason_code': 'meridian_refused',
+      'reason_text': 'The flip was refused.',
+    });
+    await settle();
+
+    final state = container.read(safetyAlarmProvider);
+    expect(state.pending, isFalse, reason: 'a user pause is not an alarm');
+    expect(state.ringing, isFalse);
+    expect(player.played, isEmpty);
+  });
+
+  test('resuming the held run silences its tracking alarm but not a weather alarm', () async {
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking.',
+    });
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue);
+
+    emit('sequence.resumed', {'sequence_id': 'run-1'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isFalse,
+        reason: 'the user answered it');
+    expect(player.stops, 1);
+
+    emit('safety.unsafe', {
+      'reasons': ['rain detected'],
+    });
+    await settle();
+    emit('sequence.resumed', {'sequence_id': 'run-1'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue,
+        reason: 'only safety.safe or Silence ends a weather alarm');
+  });
+
   test('a flapping monitor does not stack alarms', () async {
     final c = container.read(safetyAlarmProvider.notifier);
     emit('safety.unsafe');

@@ -181,9 +181,16 @@ class SafetyAlarmState {
 /// 3 a.m. siren for a passing cloud you were watching anyway). `safety.safe`
 /// auto-silences; the modal's Silence button stops it manually. The master
 /// on/off is the existing Notifications "Sound alert" toggle.
+///
+/// 2026-12-03 — a run held because the mount stopped tracking
+/// (`sequence.paused` with reason_code `tracking_lost`) rings too, with the
+/// daemon's plain reason; that run's resume or end silences it.
 class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   Timer? _delayTimer;
   SafetyAlarmPlayer? _player;
+  // The run whose tracking-stop hold rang the alarm; only its resume or end
+  // silences it (never a weather alarm).
+  String? _trackingRunId;
   bool _delayTouched = false;
   bool _toneTouched = false;
   Future<void>? _restoreDone;
@@ -199,6 +206,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
       if (event == null) return;
       switch (event.type) {
         case 'safety.unsafe':
+          _trackingRunId = null; // a weather alarm: a resume must not end it
           final reasons = event.payload['reasons'];
           trigger(
             reasons is List && reasons.isNotEmpty
@@ -206,8 +214,26 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
                 : 'Conditions are UNSAFE',
           );
         case 'safety.emergency_stop':
+          _trackingRunId = null;
           trigger(kEmergencyStopReason, urgent: true);
         case 'safety.safe':
+          silence();
+        case 'sequence.paused':
+          if (event.payload['reason_code'] != 'tracking_lost') return;
+          final wasIdle = !state.pending && !state.ringing;
+          final text = event.payload['reason_text'];
+          trigger(
+            text is String && text.isNotEmpty ? text : kTrackingLostReason,
+          );
+          if (wasIdle) _trackingRunId = event.payload['sequence_id'] as String?;
+        case 'sequence.resumed' ||
+            'sequence.stopped' ||
+            'sequence.aborted' ||
+            'sequence.complete' ||
+            'sequence.failed':
+          final runId = _trackingRunId;
+          if (runId == null || event.payload['sequence_id'] != runId) return;
+          _trackingRunId = null;
           silence();
       }
     });
@@ -309,6 +335,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// Stops the countdown and/or the tone — the modal's Silence button and
   /// the daemon's `safety.safe` both land here.
   void silence() {
+    _trackingRunId = null;
     _delayTimer?.cancel();
     _delayTimer = null;
     if (state.ringing) {
@@ -329,6 +356,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
 
 /// The alarm's reason for a `safety.emergency_stop` on its own.
 const kEmergencyStopReason = 'EMERGENCY STOP triggered';
+
+/// The alarm's reason for a tracking-stop hold whose `sequence.paused` frame
+/// carries no text.
+const kTrackingLostReason = 'The mount stopped tracking. The run is paused.';
 
 final safetyAlarmProvider =
     NotifierProvider<SafetyAlarmController, SafetyAlarmState>(
