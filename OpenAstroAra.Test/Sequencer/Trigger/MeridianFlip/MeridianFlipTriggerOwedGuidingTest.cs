@@ -373,8 +373,12 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
 
         [Test]
         public async Task With_guiding_owed_a_disconnected_mount_does_not_fail_the_trigger_and_the_run_is_held() {
-            // A trigger that fails its validation is skipped, and the frames would go on unguided.
-            var trigger = await AfterGuidingDidNotComeBackAsync();
+            // A trigger that fails its validation is skipped, and the frames would go on unguided. After a
+            // failed flip whose mount is back in use only guiding is owed (after a flip whose guiding did not
+            // come back, the trigger also holds the run for a mount at rest: MeridianFlipTriggerOwedFlipTest).
+            var trigger = await AfterAFailedFlipTheMountIsBackAsync();
+            Assert.That(trigger.ShouldTrigger(null, null), Is.True, "precondition: guiding is owed");
+            Assert.That(trigger.FlipOwed, Is.False, "precondition: the mount was found back in use, so only guiding is owed");
             mount = new TelescopeInfo { Connected = false, TimeToMeridianFlip = double.NaN };
             GuidingComesBack(false); // the routine does not ask the guider with no mount, and says so
 

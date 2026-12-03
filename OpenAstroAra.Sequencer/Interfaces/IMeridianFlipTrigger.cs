@@ -58,8 +58,14 @@ namespace OpenAstroAra.Sequencer.Interfaces {
         (TimeSpan Before, TimeSpan After)? MeridianPause { get; }
 
         /// <summary>#1589 — Resume is about to move the mount back to the target after this trigger's
-        /// failed flip. A guider that is guiding is stopped first, as before every go-to; the trigger then
-        /// brings guiding back after the move, before the next frame, the way it does after a flip.</summary>
+        /// failed flip, or after its flip whose guiding did not come back. A guider that is guiding is stopped
+        /// first, as before every go-to; the trigger then brings guiding back after the move, before the next
+        /// frame, the way it does after a flip.</summary>
         Task StopGuidingBeforeMountMove(CancellationToken token);
+
+        /// <summary>#1589 — whether this trigger would flip the mount before the next frame. The same answer as
+        /// <see cref="ISequenceTrigger.ShouldTrigger"/>, less guiding owed: Resume's own go-to reads it to put a
+        /// flip that is still due before its plate solve, and guiding that is owed is no reason to skip that solve.</summary>
+        bool FlipDueNow();
     }
 }

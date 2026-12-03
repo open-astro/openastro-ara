@@ -388,7 +388,12 @@ namespace OpenAstroAra.Test {
         [TestCase(false)]
         [TestCase(true)]
         public async Task After_a_resume_that_got_the_mount_to_the_other_side_the_frames_are_guided_again(bool targetBlock) {
-            await using var night = await ANightWhoseFlipFailedAsync(targetBlock);
+            // The mount's own limit is 5.7 minutes past the meridian: two minutes after the failed flip the
+            // target is past it in the mount's frame, so Resume's go-to brings the mount out on the other side.
+            await using var night = await ANightWhoseFlipFailedAsync(targetBlock, new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
+                TargetBlock = targetBlock,
+            });
 
             await night.UnparkAndTrackAsync();
             night.Clock.Advance(TimeSpan.FromMinutes(2));

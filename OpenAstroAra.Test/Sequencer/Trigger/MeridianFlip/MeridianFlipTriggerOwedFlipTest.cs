@@ -306,12 +306,16 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "the run waits for the user again");
             Assert.That(lines, Is.EqualTo(new[] { MeridianFlipTrigger.GuidingLostRestLine(mount) }));
 
-            // The user unparks the mount: it tracks again, and the flip is not run a second time.
+            // The user unparks the mount: it tracks again, and the flip is not run a second time. Guiding is
+            // still owed: the trigger runs once more to bring it back, then nothing is left to do.
             gate.Resume();
             mount = Tracking(hoursToFlip: 0.2);
-            Assert.That(await AskAndRunAsync(trigger), Is.False, "the flip is done and the mount is in use");
+            executor.Setup(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "guiding is owed, so the trigger runs");
             Assert.That(trigger.GuidingLostAfterFlip, Is.False);
-            Assert.That(FlipsAsked, Is.EqualTo(1));
+            Assert.That(FlipsAsked, Is.EqualTo(1), "the flip is done and the mount is in use");
+            executor.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            Assert.That(await AskAndRunAsync(trigger), Is.False, "and with guiding back nothing is left to do");
         }
 
         /// <summary>The flip works but guiding does not come back; the run waits for the user, who taps Resume.</summary>

@@ -308,7 +308,7 @@ namespace OpenAstroAra.Test {
             var alert = night.Notifications.Single(n => n.Title == GuidingDidNotComeBackTitle);
             Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(alert.Message, Does.Contain("camera or mount is not connected"), "the alert says why, in plain words");
-            Assert.That(alert.Message, Does.Contain("start guiding, then press Resume"), "and what to do");
+            Assert.That(alert.Message, Does.Contain("Check the guider, then press Resume"), "and what to do");
             Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(FlipNightRig.FailedTitle), "the flip is not called failed");
         }
 
@@ -324,14 +324,16 @@ namespace OpenAstroAra.Test {
 
             // The run state a client reads says what to do, and so does the alert.
             Assert.That(paused.CurrentInstructionDescription,
-                Is.EqualTo("Guiding did not come back after the flip — start guiding, then press Resume"), night.TimelineText);
+                Is.EqualTo("Guiding did not come back after the flip — check the guider, then press Resume"), night.TimelineText);
             var alert = night.Notifications.Single(n => n.Title == GuidingDidNotComeBackTitle);
-            Assert.That(alert.Message, Does.Contain("start guiding, then press Resume"));
-            Assert.That(alert.Message, Does.Contain("frames are taken unguided until guiding starts again"));
+            Assert.That(alert.Message, Does.Contain("Check the guider, then press Resume"));
+            Assert.That(alert.Message, Does.Contain("Ara starts guiding again before the next frame"));
             Assert.That(night.Frames, Has.Count.EqualTo(FramesBeforeFlip));
             var mountCommandsAtThePause = night.Mount.Commands.ToArray();
 
             // The user starts guiding (through the guider service, as the app does), then presses Resume.
+            // Resume would start guiding itself (After_guiding_did_not_come_back_a_resume_exposes_no_frame_unguided);
+            // a guider the user already started is left to guide on.
             Assert.That(await night.GuiderMediator!.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True,
                 "the user's own guiding start works");
             night.Guider.Settled();
@@ -513,7 +515,7 @@ namespace OpenAstroAra.Test {
             Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(alert.Message, Does.Contain("on a new calibration or on an earlier one (the guider's camera or mount is not connected)"),
                 "the alert gives the guider's reason, in plain words");
-            Assert.That(alert.Message, Does.Contain("start guiding, then press Resume"), "and what to do");
+            Assert.That(alert.Message, Does.Contain("Check the guider, then press Resume"), "and what to do");
             Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(FlipNightRig.FailedTitle), "the flip is not called failed");
         }
 
@@ -683,11 +685,12 @@ namespace OpenAstroAra.Test {
             var told = Describe(night, again, guiderMessagesBefore, notificationsBefore);
             Assert.That(again.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "the run waits for the user again: " + told);
             Assert.That(night.Frames, Has.Count.EqualTo(FramesBeforeFlip), "no frame on the parked mount: " + told);
+            // Resume holds the run itself (the park is not Ara's to undo), so the gate never opens.
             Assert.That(again.CurrentInstructionDescription,
-                Is.EqualTo("Guiding did not start (the mount is parked) — check the mount, then press Resume to try again"), told);
+                Is.EqualTo(MeridianFlipTrigger.GuidingLostRestLine(new TelescopeInfo { Connected = true, AtPark = true })), told);
             Assert.That(night.Guider.Commands.Skip(guiderMessagesBefore), Is.Empty, "the guider is not asked to guide a parked mount: " + told);
-            var alert = night.Notifications.Skip(notificationsBefore).Single(n => n.Title == GuidingDidNotStartAgainTitle);
-            Assert.That(alert.Message, Does.Contain("the mount is parked").And.Not.Contain("Do not resume guiding"),
+            var alert = night.Notifications.Skip(notificationsBefore).Single(n => n.Title == SequencerService.FlipHoldTitle);
+            Assert.That(alert.Message, Does.Contain("parked").And.Not.Contain("Do not resume guiding"),
                 "carrying on unguided is not offered: the frames would be taken at the park position");
 
             // The user unparks and taps Resume again: guiding comes back and the run finishes guided.
@@ -708,8 +711,10 @@ namespace OpenAstroAra.Test {
         [TestCase(true)]
         [TestCase(false)]
         public async Task A_guider_the_user_started_is_stopped_before_Resume_moves_the_mount_and_calibrates_again_after_the_move(bool simpleModePlan) {
+            // The mount's own limit is 5.7 minutes past the meridian: two minutes after the failed flip the
+            // target is past it in the mount's frame, so Resume's go-to brings the mount out on the other side.
             await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with {
-                MountOwnFlipLimit = TimeSpan.FromMinutes(6),
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
                 TargetBlock = true,
                 RecalibrateGuiderAtFlip = simpleModePlan,
                 GuiderRecal = simpleModePlan ? null : "full",

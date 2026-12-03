@@ -517,9 +517,9 @@ Ara assumes you're asleep while it works:
   **Guider retry timeout** (60 s unless you changed it). If guiding still does not start, Ara
   takes no more frames, leaves the mount tracking on the new side (it does not park: the flip
   worked), pauses the run and sends the critical alert **Guiding did not come back after the
-  flip** with the guider's reason. Check the guider and start guiding, then press **Resume**.
-  Resume does not start guiding by itself, so if you press it first, frames are taken unguided
-  until guiding starts again. If **Unattended shutdown** is off, nothing parks the mount while
+  flip** with the guider's reason. Check the guider, then press **Resume**: Ara starts guiding
+  again before the next frame (see **Guiding comes back by itself** below). If **Unattended
+  shutdown** is off, nothing parks the mount while
   the run waits: it keeps tracking, and the plan's own end steps (park, warm the camera) do not
   run until you press Resume or Stop. This is the same at every flip of the night and for every
   plan, unless **Guiding after flip** is set to **Do not resume guiding**.
@@ -527,7 +527,7 @@ Ara assumes you're asleep while it works:
     weather reaction), Resume keeps the run waiting and says so: no frame is taken on a parked
     mount, and Ara does not unpark it. Unpark the mount, then press Resume. On a plan with a target,
     Resume first takes the mount back to the target and plate-solves, since an unparked mount points
-    at its park position.
+    at its park position. Guiding then comes back before the next frame.
 - A failed flip **pauses the run resumably** ("needs your attention") instead of killing it. With
   flip safety on, the mount is parked (a mount that cannot park has its tracking stopped instead).
   Sort the rig out, then press **Resume**. No frame is taken
@@ -559,7 +559,7 @@ Ara assumes you're asleep while it works:
     stopped; with it off, Ara starts the guider again where the mount stands. If the run was
     guided, Ara starts guiding again after Resume, before the next frame, the same way as after
     a flip that worked: a Simple Mode plan calibrates again, other plans follow **Guiding after
-    flip**. The
+    flip**, and Ara asks the guider a second time and waits for a dropped guider link as above. The
     Run tab shows "Resuming guiding" or "Recalibrating the guider" meanwhile. The same happens
     when the flip itself worked and only guiding did not come back. An unguided plan is left
     alone. So is a guider you already started yourself, unless Ara has to move the mount back to

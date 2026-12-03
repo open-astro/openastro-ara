@@ -1107,7 +1107,7 @@ namespace OpenAstroAra.Test {
             Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(n.Title, Is.EqualTo(GuidingDidNotComeBackTitle));
             Assert.That(n.Message, Does.StartWith("The mount flipped, but guiding did not start again on a new calibration or on an earlier one. The run is paused"));
-            Assert.That(n.Message, Does.Contain("start guiding, then press Resume"));
+            Assert.That(n.Message, Does.Contain("Check the guider, then press Resume"));
         }
 
         // ─── #1589 — the guider will not start again after a good flip, on a plan that does not recalibrate ───
@@ -1176,7 +1176,7 @@ namespace OpenAstroAra.Test {
             Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle));
             Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(alert.Message, Does.Contain("guiding did not start again (the guider's camera or mount is not connected)"));
-            Assert.That(alert.Message, Does.Contain("paused").And.Contain("start guiding, then press Resume"));
+            Assert.That(alert.Message, Does.Contain("paused").And.Contain("Check the guider, then press Resume"));
             // The flip was good: no safe rest. Tracking went off once, for the meridian wait, and is on.
             Assert.That(callLog, Has.None.EqualTo("Park"));
             Assert.That(callLog.Where(c => c.StartsWith("SetTracking", StringComparison.Ordinal)), Is.EqualTo(TrackingOffThenOn));
@@ -2042,6 +2042,26 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Restoring_guiding_on_a_guider_that_refuses_once_asks_it_once_more_as_after_a_flip() {
+            SetupForRestoringGuiding(Safety());
+            var answers = new Queue<bool>();
+            answers.Enqueue(false);
+            answers.Enqueue(true);
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => {
+                    callLog.Add($"StartGuiding({force})");
+                    return Task.FromResult(answers.Dequeue());
+                });
+            guider.SetupGet(g => g.LastStartError).Returns("the guide star was lost");
+
+            var ok = await CreateSafetySUT().RestoreGuiding(false, new RecordingProgress(), CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the second ask worked");
+            Assert.That(callLog.Count(c => c.StartsWith("StartGuiding", StringComparison.Ordinal)), Is.EqualTo(2));
+            Assert.That(published, Is.Empty, "nothing to tell the user");
+        }
+
+        [Test]
         public async Task Restoring_guiding_on_a_guider_that_throws_says_why_and_reports_failure() {
             SetupForRestoringGuiding(Safety());
             guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
@@ -2067,16 +2087,38 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Restoring_guiding_with_the_guider_not_connected_says_so_and_asks_it_nothing() {
+        public async Task Restoring_guiding_with_the_guider_not_connected_waits_once_for_its_link_and_says_so_when_it_stays_down() {
+            // The flip's own guider step: one wait on the guider's recovery, then the start and one more try.
             SetupForRestoringGuiding(Safety());
             guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = false });
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => callLog.Add($"StartGuiding({force})")).ReturnsAsync(false);
+            SetupGuiderConnect(() => { }, reconnects: false);
             var progress = new RecordingProgress();
 
             var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
 
             Assert.That(ok, Is.False);
-            Assert.That(callLog, Is.Empty);
+            guider.Verify(g => g.Connect(), Times.Once, "one wait for the link, as after a flip");
             AssertToldGuidingDidNotStart(progress, "the guider is not connected", "the guider");
+        }
+
+        private static readonly string[] ConnectThenStart = { "Connect", "StartGuiding(False)" };
+
+        [Test]
+        public async Task Restoring_guiding_after_the_guider_link_comes_back_starts_guiding_the_way_a_flip_does() {
+            SetupForRestoringGuiding(Safety());
+            var connected = false;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected });
+            SetupGuiderConnect(() => connected = true);
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the guider's own recovery brought the link back: guiding starts");
+            Assert.That(callLog.Where(c => c is "Connect" || c.StartsWith("StartGuiding", StringComparison.Ordinal)),
+                Is.EqualTo(ConnectThenStart), "the wait for the link comes before the start");
+            Assert.That(published, Is.Empty);
         }
 
         public static IEnumerable<TestCaseData> MountsThatCannotBeGuided() {

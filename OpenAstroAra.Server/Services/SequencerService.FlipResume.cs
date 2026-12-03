@@ -467,7 +467,8 @@ public sealed partial class SequencerService {
             return;
         }
 
-        // Safe rest stopped the guider. Nothing here starts it: once the gate opens the flip trigger brings
+        // The guider is stopped (the failed flip's safe rest, guiding that did not come back after the flip, or
+        // the stop before this go-to). Nothing here starts it: once the gate opens the flip trigger brings
         // guiding back before the first frame, on a run that was guided, and says so itself if it cannot.
         var broughtBack = recovery.Unpark ? "Ara unparked the mount and went back to the target" : "Ara went back to the target";
         if (recovery.AfterGuidingLoss) {
@@ -540,7 +541,7 @@ public sealed partial class SequencerService {
         Justification = "A trigger or mount-read fault degrades to the plate solve first, the order before this check. Log-and-recover boundary.")]
     private static bool FlipDueNow(IMeridianFlipTrigger flip) {
         try {
-            return flip.ShouldTrigger(null, null);
+            return flip.FlipDueNow();
         } catch (Exception) {
             return false;
         }

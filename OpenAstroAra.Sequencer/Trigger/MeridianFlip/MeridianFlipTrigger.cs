@@ -469,6 +469,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             return flipDue || _guidingOwed;
         }
 
+        public bool FlipDueNow() => FlipIsDue(null, null);
+
         private bool FlipIsDue(ISequenceItem? previousItem, ISequenceItem? nextItem) {
             if (_flipOwed) {
                 // #1589 — a flip failed and the run paused for the user. Asked first, before every guard that
