@@ -69,6 +69,7 @@ public sealed partial class SequencerService {
     internal const string FlipGoBackDescription = "Resumed — going back to the target";
     internal const string FlipHoldTitle = "Sequence still paused";
     internal const string FlipRecoveredTitle = "Mount brought back after the failed flip";
+    internal const string GuidingLostRecoveredTitle = "Mount brought back to the target";
     internal const string SkyUnsafeParkedLine = "Conditions are unsafe, so the mount stays parked. Press Resume when it is safe";
     internal const string SkyUnsafeNotMovedLine = "Conditions are unsafe, so Ara does not move the mount. Press Resume when it is safe";
 
@@ -96,6 +97,9 @@ public sealed partial class SequencerService {
         } catch (Exception ex) {
             LogFlipResumeProbeFailed(ex, id);
             return false;
+        }
+        if (flip.GuidingLostAfterFlip && !flip.FlipOwed) {
+            return TryResumeAfterGuidingLoss(id, run, request, flip, mount, info, root);
         }
         var atRest = MeridianFlipTrigger.FailedFlipRestLine(info);
         var parked = info.Connected && info.AtPark;
@@ -151,13 +155,81 @@ public sealed partial class SequencerService {
         return true;
     }
 
+    /// <summary>
+    /// #1589 — Resume after a flip that worked but whose guiding did not come back. The mount was left
+    /// tracking on the new side, so the usual Resume goes on, unless the mount was put to rest while the run
+    /// waited (the unattended shutdown parks it after 30 minutes, or the user or the weather reaction did):
+    /// none of those parks is Ara's to undo, so the run stays paused and says why. After the user unparked it
+    /// (the mount is in use but no longer points at the target the run paused on), Resume takes the mount back
+    /// to that target before any frame, as after a failed flip: an unparked mount points where the park left
+    /// it. The pointing is read, not a park count: the unattended shutdown's park is not counted as a stop.
+    /// </summary>
+    private bool TryResumeAfterGuidingLoss(Guid id, RunState run, SequenceResumeRequestDto? request, IMeridianFlipTrigger flip,
+            ITelescopeMediator mount, TelescopeInfo info, ISequenceContainer root) {
+        if (MeridianFlipTrigger.GuidingLostRestLine(info) is { } atRest) {
+            HoldFlipPause(id, run, atRest);
+            return true;
+        }
+        var target = TargetToGoBackTo(run.PausedTarget, root, flip);
+        var coords = target is null ? null : TargetCoordinates(target);
+        if (target is null || coords is null) {
+            return false; // a plan with no target: the mount is the user's to point, as after a failed flip
+        }
+        if (!PointsAway(info, coords)) {
+            return false; // the mount kept tracking on the target: the usual Resume
+        }
+        if (SkyReadsUnsafe()) {
+            HoldFlipPause(id, run, SkyUnsafeNotMovedLine);
+            return true;
+        }
+        if (HorizonGuard.TargetBelowHorizon(_profileStore, coords, _logger) is not null) {
+            return false; // the usual Resume says the target is low; the plan's conditions decide
+        }
+        if (MinutesLeftInMeridianPause(flip, coords) is { } minutes) {
+            HoldFlipPause(id, run, FormattableString.Invariant(
+                $"The target is crossing the meridian, where your profile pauses the mount, so Ara does not move the mount. Press Resume in {minutes} min"));
+            return true;
+        }
+        if (!run.TryClaimResumeRefinement()) {
+            return true; // a second tap: the first one's task owns the gate
+        }
+        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+            run.ReleaseResumeRefinementClaim();
+            return false; // a Stop or Abort got in first
+        }
+        run.SetDescription(FlipGoBackDescription);
+        _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
+        WriteCheckpointIfOwner(run, id);
+        LogFlipRecoveryStarted(id, false);
+        var recovery = new FlipRecovery(mount, target, coords, Unpark: false, RestIfItFails: false, Refocus: request?.Refocus ?? false, flip,
+            AfterGuidingLoss: true);
+        _ = Task.Run(() => RecoverFromFlipRestAsync(id, run, recovery), CancellationToken.None);
+        return true;
+    }
+
     /// <summary>One try to bring the mount back. <c>RestIfItFails</c>: the failed flip's safe rest had
     /// parked the mount, so a try that fails parks it again.</summary>
-    private sealed record FlipRecovery(ITelescopeMediator Mount, ISequenceContainer Target, Coordinates Coords, bool Unpark, bool RestIfItFails, bool Refocus, IMeridianFlipTrigger Flip);
+    private sealed record FlipRecovery(ITelescopeMediator Mount, ISequenceContainer Target, Coordinates Coords, bool Unpark, bool RestIfItFails, bool Refocus, IMeridianFlipTrigger Flip,
+        bool AfterGuidingLoss = false);
 
-    // The failed flip's trigger on the running branch: each target carries its own.
+    /// <summary>The mount points more than a degree from the target, or its pointing cannot be read. A park
+    /// position is far from any target; a degree is well clear of a re-centre's error and of a J2000 / JNow
+    /// mix-up (about a third of a degree in 2026). The target is J2000; the mount reports its own frame.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A pointing that cannot be compared reads as 'away': the go-to back to the run's own target is what the tap on Resume asked for. Log-and-recover boundary.")]
+    private bool PointsAway(TelescopeInfo info, Coordinates coords) {
+        try {
+            return info.Coordinates is not { } at || (at - OfDate(coords)).Distance.Degree > 1;
+        } catch (Exception) {
+            return true;
+        }
+    }
+
+    // The failed flip's trigger on the running branch (or the one whose guiding did not come back): each
+    // target carries its own.
     private static IMeridianFlipTrigger? FindOwedFlip(ISequenceContainer container) {
-        var own = (container as ITriggerable)?.GetTriggersSnapshot().OfType<IMeridianFlipTrigger>().FirstOrDefault(t => t.FlipOwed);
+        var own = (container as ITriggerable)?.GetTriggersSnapshot().OfType<IMeridianFlipTrigger>()
+            .FirstOrDefault(t => t.FlipOwed || t.GuidingLostAfterFlip);
         if (own is not null) {
             return own;
         }
@@ -389,9 +461,15 @@ public sealed partial class SequencerService {
         // Safe rest stopped the guider and nothing here starts it: say so instead of letting a guided run
         // go on unguided in silence.
         var broughtBack = recovery.Unpark ? "Ara unparked the mount and went back to the target" : "Ara went back to the target";
-        await NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipRecoveredTitle,
-            broughtBack + ". The failed flip stopped the guider and Ara has not "
-            + "started it again: if this run was guided, the frames that follow are unguided until you start guiding.").ConfigureAwait(false);
+        if (recovery.AfterGuidingLoss) {
+            await NotifyFlipResumeAsync(NotificationSeverity.Warning, GuidingLostRecoveredTitle,
+                broughtBack + " after the mount was parked. Guiding did not come back after the flip and Ara has not "
+                + "started it: if this run was guided and you have not started guiding, the frames that follow are unguided until you do.").ConfigureAwait(false);
+        } else {
+            await NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipRecoveredTitle,
+                broughtBack + ". The failed flip stopped the guider and Ara has not "
+                + "started it again: if this run was guided, the frames that follow are unguided until you start guiding.").ConfigureAwait(false);
+        }
         run.PausedTarget = null;
         run.SetDescription(ResumedDescription);
         if (FlipDueNow(recovery.Flip)) {

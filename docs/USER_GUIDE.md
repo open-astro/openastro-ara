@@ -523,6 +523,11 @@ Ara assumes you're asleep while it works:
   the run waits: it keeps tracking, and the plan's own end steps (park, warm the camera) do not
   run until you press Resume or Stop. This is the same at every flip of the night and for every
   plan, unless **Guiding after flip** is set to **Do not resume guiding**.
+  - **If the mount was parked while the run waited** (by the unattended shutdown, by you or by the
+    weather reaction), Resume keeps the run waiting and says so: no frame is taken on a parked
+    mount, and Ara does not unpark it. Unpark the mount, then press Resume. On a plan with a target,
+    Resume first takes the mount back to the target and plate-solves, since an unparked mount points
+    at its park position.
 - A failed flip **pauses the run resumably** ("needs your attention") instead of killing it. With
   flip safety on, the mount is parked (a mount that cannot park has its tracking stopped instead).
   Sort the rig out, then press **Resume**. No frame is taken

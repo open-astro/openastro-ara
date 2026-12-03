@@ -48,6 +48,10 @@ namespace OpenAstroAra.Sequencer.Interfaces {
         /// was parked when it failed, so the park is the flip's own safe rest.</summary>
         bool ParkedByFailedFlip { get; }
 
+        /// <summary>#1589 — this trigger's flip worked but guiding did not come back, the run paused for the
+        /// user, and the mount has not been found connected, unparked and tracking since. No flip is owed.</summary>
+        bool GuidingLostAfterFlip { get; }
+
         /// <summary>#1589 — the profile's pause around the meridian (before it, after it), where the mount
         /// must not stand on the target; null when the profile sets no pause before the meridian.</summary>
         (TimeSpan Before, TimeSpan After)? MeridianPause { get; }

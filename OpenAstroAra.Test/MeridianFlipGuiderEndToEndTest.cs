@@ -13,9 +13,13 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -80,6 +84,7 @@ namespace OpenAstroAra.Test {
         private static readonly string[] FlipWithPierSideWrite = { "tracking=false", "tracking=true", "sideofpier=0", "goto" };
         private static readonly string[] FlipByGoToAlone = { "tracking=false", "tracking=true", "goto" };
         private static readonly string[] Recovery = { "recentre", "autofocus" };
+        private static readonly string[] UsualResumeRecentre = { "resume recentre", "mount goto" };
         private static readonly string[] AnnouncedThenAskedToConfirm = { FlipNightRig.AnnounceTitle, FlipNightRig.ConfirmTitle };
 
         private const string Stop = "stop_capture";
@@ -344,6 +349,76 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1));
             Assert.That(night.Mount.AtPark, Is.False);
             Assert.That(night.Notifications.Count(n => n.Title == GuidingDidNotComeBackTitle), Is.EqualTo(1), "one alert");
+        }
+
+        [Test]
+        public async Task When_the_mount_is_parked_while_the_run_waits_for_guiding_Resume_takes_no_frame_until_it_is_unparked_and_then_goes_back_to_the_target() {
+            // Guiding does not come back after a good flip and nobody answers: the unattended shutdown parks the
+            // mount (here through the mount service, as the shutdown does). In the morning the user starts
+            // guiding and presses Resume with the mount still parked, then unparks it and presses Resume again.
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with { TargetBlock = true, MountOwnFlipLimit = TimeSpan.FromMinutes(5) });
+            night.Guider!.RefuseGuide(EquipmentNotConnected, times: 2);
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            var framesAtThePause = night.Frames.Count;
+            Assert.That(night.Mount.AtPark, Is.False, "precondition: the flip worked and the mount was left tracking");
+
+            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            Assert.That(night.Mount.AtPark, Is.True);
+            Assert.That(await night.GuiderMediator!.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            night.Guider.Settled();
+            var goTosBefore = night.Mount.GoTos.Count;
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            var held = await night.RunStateAsync();
+
+            Assert.That(held.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), night.TimelineText);
+            Assert.That(held.CurrentInstructionDescription,
+                Is.EqualTo(MeridianFlipTrigger.GuidingLostRestLine(new TelescopeInfo { Connected = true, AtPark = true })));
+            Assert.That(night.Frames, Has.Count.EqualTo(framesAtThePause), "no frame on the parked mount: " + night.TimelineText);
+            Assert.That(night.Mount.AtPark, Is.True, "a park Ara did not make is not undone");
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(goTosBefore));
+
+            // The user unparks the mount and presses Resume. A real mount then points at its park position;
+            // this simulated one parks where it points, so the mount service sends it to the pole first.
+            await night.UnparkAndTrackAsync();
+            Assert.That(await night.Telescope.SlewToCoordinatesAsync(
+                new Coordinates(Angle.ByHours(FlipNightRig.TargetRaHours), Angle.ByDegree(85), Epoch.J2000), CancellationToken.None), Is.True);
+            goTosBefore = night.Mount.GoTos.Count;
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            Assert.That(night.Frames, Has.Count.EqualTo(FramesInAll), night.TimelineText);
+            var since = night.Mount.GoTos.Skip(goTosBefore).ToList();
+            Assert.That(since, Is.Not.Empty, "Resume went back to the target before the first frame: " + night.TimelineText);
+            Assert.That(since[0].RaHours, Is.EqualTo(FlipNightRig.TargetRaHours).Within(0.05), "back to the plan's target");
+            Assert.That(since[0].DecDeg, Is.EqualTo(FlipNightRig.TargetDecDeg).Within(0.5));
+            Assert.That(night.Frames.Skip(framesAtThePause).Select(f => f.AtPark), Is.All.False, "no frame on a parked mount");
+            Assert.That(night.Frames.Skip(framesAtThePause).Select(f => f.Side), Is.All.EqualTo(PierSide.pierEast));
+            Assert.That(night.Frames.Skip(framesAtThePause).Select(f => f.Guiding), Is.All.True, "the user started guiding");
+            Assert.That(night.Notifications.Count(n => n.Title == SequencerService.GuidingLostRecoveredTitle), Is.EqualTo(1), "the user is told: " + night.TimelineText + " | " + string.Join(" | ", night.Notifications.Select(n => n.Title)));
+            Assert.That(night.Notifications.Count(n => n.Title == FlipNightRig.FailedTitle), Is.Zero, "the flip did not fail");
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+        }
+
+        [Test]
+        public async Task When_the_mount_kept_tracking_on_the_target_while_the_run_waited_for_guiding_Resume_does_not_take_it_back_first() {
+            // The same night with a target, but nothing parks the mount: Resume is the usual one (its own
+            // re-centre), with no go-to back to the target before it.
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with { TargetBlock = true, MountOwnFlipLimit = TimeSpan.FromMinutes(5) });
+            night.Guider!.RefuseGuide(EquipmentNotConnected, times: 2);
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            var entriesAtThePause = night.Timeline.Count;
+            Assert.That(await night.GuiderMediator!.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            night.Guider.Settled();
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            var sinceThePause = night.Timeline.Skip(entriesAtThePause).Where(e => e.StartsWith("mount ", StringComparison.Ordinal) || e == "resume recentre").ToList();
+            Assert.That(sinceThePause, Is.EqualTo(UsualResumeRecentre), "only the usual Resume's re-centre: " + night.TimelineText);
+            Assert.That(night.Notifications.Count(n => n.Title == SequencerService.GuidingLostRecoveredTitle), Is.Zero);
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True);
         }
 
         [TestCase(null)]

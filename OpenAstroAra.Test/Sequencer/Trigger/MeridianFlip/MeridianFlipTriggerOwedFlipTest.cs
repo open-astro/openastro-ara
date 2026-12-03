@@ -176,8 +176,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
 
         [Test]
         public async Task A_flip_whose_only_failure_was_guiding_is_not_owed() {
-            // #1716: the mount did flip. The run pauses for the guider, and a parked mount afterwards is
-            // the user's or the plan's doing: NINA's skip applies.
+            // #1716: the mount did flip. The run pauses for the guider; a park while it waits (the unattended
+            // shutdown's, the user's) still holds the run, but with its own line and no flip owed.
             executor.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new GuidingNotRestoredException());
             var trigger = NewTrigger();
@@ -187,7 +187,9 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
 
             Assert.That(trigger.FlipOwed, Is.False);
             mount = Parked();
-            Assert.That(trigger.ShouldTrigger(null, null), Is.False);
+            Assert.That(trigger.ShouldTrigger(null, null), Is.True, "the frames do not go on with the mount parked");
+            Assert.That(trigger.FlipOwed, Is.False);
+            Assert.That(trigger.ParkedByFailedFlip, Is.False, "not the flip's park: Resume does not undo it");
         }
 
         [Test]
@@ -272,6 +274,34 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             var pause = NewTrigger().MeridianPause;
 
             Assert.That(pause, hasOne ? Is.EqualTo((TimeSpan.FromMinutes(before), TimeSpan.FromMinutes(after))) : Is.Null);
+        }
+
+        [Test]
+        public async Task After_guiding_did_not_come_back_a_mount_parked_while_the_run_waited_holds_the_run_and_the_flip_is_not_run_again() {
+            // The flip worked but guiding did not come back: no flip is owed, but the unattended shutdown parks
+            // the mount while the run waits. The frames must not go on with the mount parked.
+            executor.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new GuidingNotRestoredException());
+            var trigger = NewTrigger();
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "precondition: the flip was due");
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "precondition: the run waits for the user");
+            Assert.That(trigger.FlipOwed, Is.False, "the flip worked");
+            Assert.That(trigger.GuidingLostAfterFlip, Is.True);
+            gate.Resume(); // the user's tap
+            lines.Clear();
+            mount = Parked();
+
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "the run is held, not let on to the frames");
+            Assert.That(FlipsAsked, Is.EqualTo(1), "the flip routine is not asked again");
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "the run waits for the user again");
+            Assert.That(lines, Is.EqualTo(new[] { MeridianFlipTrigger.GuidingLostRestLine(mount) }));
+
+            // The user unparks the mount: it tracks again, and the flip is not run a second time.
+            gate.Resume();
+            mount = Tracking(hoursToFlip: 0.2);
+            Assert.That(await AskAndRunAsync(trigger), Is.False, "the flip is done and the mount is in use");
+            Assert.That(trigger.GuidingLostAfterFlip, Is.False);
+            Assert.That(FlipsAsked, Is.EqualTo(1));
         }
     }
 }
