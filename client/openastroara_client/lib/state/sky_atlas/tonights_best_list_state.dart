@@ -7,8 +7,6 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../services/dso_catalog_service.dart' show designationKey;
 import '../../services/tonight_sky_api.dart';
-import '../../widgets/sky_atlas/tonight_sky_panel.dart'
-    show TonightWindowState, windowStateFor;
 import '../../models/stats/stats_target.dart';
 import '../simple_run_state.dart';
 import '../stats/stats_targets_state.dart';

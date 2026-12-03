@@ -54,7 +54,7 @@ import '../../state/app_locale_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import '../../util/tonight_sky_local.dart' show moonPhase;
+import '../../util/sky_tonight.dart' show moonPhase;
 import '../../widgets/equipment/equipment_status_chip.dart'
     show switchChipLevel;
 import '../../widgets/equipment/switch_port_layout.dart'

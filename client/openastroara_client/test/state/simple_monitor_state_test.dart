@@ -28,6 +28,7 @@ import 'package:openastroara/state/equipment/weather_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_monitor_state.dart';
@@ -124,6 +125,15 @@ class _Clock extends MonitorClock {
   DateTime build() => ref.watch(clockProvider)();
 }
 
+class _Site extends SiteSettingsNotifier {
+  _Site(this.site);
+  final SiteSettings site;
+
+  @override
+  LoadedSection<SiteSettings> build() =>
+      LoadedSection(value: site, source: SectionSource.rig);
+}
+
 class _Policies extends SafetyPoliciesNotifier {
   @override
   LoadedSection<SafetyPolicies> build() => const LoadedSection(
@@ -209,6 +219,7 @@ class _Rig {
 Future<_Rig> _rig({
   SequenceRunStateInfo? run,
   SimpleRun plan = _plan,
+  SiteSettings? site,
   CameraStatus? cam,
   bool camera = true,
   MountStatus? mount,
@@ -277,6 +288,7 @@ Future<_Rig> _rig({
       ),
       tonightSkyProvider.overrideWith((ref) async => sky),
       safetyPoliciesProvider.overrideWith(_Policies.new),
+      if (site != null) siteSettingsProvider.overrideWith(() => _Site(site)),
       guidingRmsProvider.overrideWith(() => _Rms(rms)),
       if (autofocus != null)
         autofocusLiveProvider.overrideWith(() => _AfLive(autofocus)),
@@ -304,6 +316,26 @@ Future<_Rig> _rig({
 }
 
 void main() {
+  test('Monitor shows the current twilight span and a target curve from dusk to dawn', () async {
+    final rig = await _rig(
+      run: _running(),
+      site: const SiteSettings(
+        latitudeDeg: -33.856784,
+        longitudeDeg: 151.215297,
+      ),
+    );
+    final at = DateTime.utc(2026, 1, 15, 11);
+    rig.advance(at.difference(rig.now));
+    final snap = rig.read();
+    final dusk = DateTime.utc(2026, 1, 15, 10, 49);
+    final dawn = DateTime.utc(2026, 1, 15, 17, 21);
+    expect(snap.night.darkStart?.toUtc(), dusk);
+    expect(snap.night.darkEnd?.toUtc(), dawn);
+    final target = snap.target!;
+    expect(target.curve, hasLength(49));
+    expect(target.curve, contains(target.maxAltitudeDeg));
+  });
+
   group('the top line', () {
     test('all good, imaging the Target in hand', () async {
       final r = await _rig(run: _running());
