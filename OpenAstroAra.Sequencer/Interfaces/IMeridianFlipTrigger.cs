@@ -39,5 +39,17 @@ namespace OpenAstroAra.Sequencer.Interfaces {
 
         /// <summary>#1597 — the trigger's own decision, read ahead of time for the run status.</summary>
         MeridianFlipForecast Forecast(DateTimeOffset now);
+
+        /// <summary>#1589 — a flip failed, the run paused for the user, and the mount has not been found
+        /// connected, unparked and tracking since.</summary>
+        bool FlipOwed { get; }
+
+        /// <summary>#1589 — with <see cref="FlipOwed"/>: the mount was not parked when that flip started and
+        /// was parked when it failed, so the park is the flip's own safe rest.</summary>
+        bool ParkedByFailedFlip { get; }
+
+        /// <summary>#1589 — the profile's pause around the meridian (before it, after it), where the mount
+        /// must not stand on the target; null when the profile sets no pause before the meridian.</summary>
+        (TimeSpan Before, TimeSpan After)? MeridianPause { get; }
     }
 }

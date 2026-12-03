@@ -286,6 +286,15 @@ namespace OpenAstroAra.Test {
         [Test] public void Guider_mediator_is_the_live_service() => AssertLive<IGuiderMediator, GuiderService>();
 
         [Test]
+        public void Resume_after_a_failed_flip_reaches_the_live_mount_and_safety_monitor() {
+            // #1589 — Program.cs hands the sequencer service these by resolver. Without them Resume after a
+            // failed flip would quietly be the plain Resume: nothing held, nothing brought back.
+            var sequencer = app.Services.GetRequiredService<SequencerService>();
+            Assert.That(sequencer.MountForResume, Is.SameAs(app.Services.GetRequiredService<TelescopeService>()));
+            Assert.That(sequencer.SafetyMonitorForResume, Is.SameAs(app.Services.GetRequiredService<SafetyMonitorService>()));
+        }
+
+        [Test]
         public void The_guider_hands_the_camera_over_through_the_one_custody_module() {
             // 2026-10-16 — a run with an abandoned Polar Align step paused at "Guiding did not start". The
             // hand-over is no longer wired by functions set in Program.cs: the guider takes the one

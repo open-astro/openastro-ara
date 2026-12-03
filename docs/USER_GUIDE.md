@@ -511,8 +511,21 @@ Ara assumes you're asleep while it works:
 - **Guiding after a flip:** the guider flips its calibration from the mount's pier side. If Dec
   runs away after a flip, change the guider's **Meridian flip reverses Dec** for this mount and
   watch the next flip.
-- A failed flip **pauses the run resumably** ("needs your attention") instead of killing it —
-  Resume re-attempts the flip after you sort the rig out.
+- A failed flip **pauses the run resumably** ("needs your attention") instead of killing it. With
+  flip safety on, the mount is parked. Sort the rig out, then press **Resume**. No frame is taken
+  on a parked or stopped mount, and the flip is tried again before the first frame when one is
+  still due.
+  - **A plan with a target, mount still parked by the failed flip:** Resume unparks the mount,
+    goes back to the target and plate-solves to confirm the pointing, whichever Resume choice you
+    pick. The mount stays parked, and the Run tab says why, while a safety monitor reads unsafe,
+    while the target is below your horizon limit, or while the target is inside your profile's
+    pause around the meridian (it tells you how many minutes to wait). If Ara cannot bring the
+    mount back, it parks it again and the run waits for you again.
+  - **A plan with no target** (frames at the current position), **a mount that you or the weather
+    reaction parked, or a mount that is stopped but not parked:** the run keeps waiting and says
+    so. Unpark the mount and point it yourself, then press Resume.
+  - The failed flip stopped the guider and Resume does not start it again. An alert tells you;
+    start guiding yourself if the run was guided.
 - **Unattended shutdown**: if a failure pauses a run and nobody responds within the
   configured window (30 min on a new profile), the daemon puts the rig to bed — guider stopped, mount
   parked, accessories disconnected, cooler warmed gently at your ramp rate, camera last — and

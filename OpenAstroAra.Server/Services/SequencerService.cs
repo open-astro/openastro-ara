@@ -112,7 +112,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             Func<ICenteringService?>? centeringResolver = null,
             Func<OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor?>? autofocusResolver = null,
             Func<ICameraService?>? cameraResolver = null,
-            Func<IPolarAlignService?>? polarAlignResolver = null) {
+            Func<IPolarAlignService?>? polarAlignResolver = null,
+            // #1589 — Resume after a failed flip reads the mount, and asks the safety monitor before it unparks.
+            Func<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator?>? telescopeResolver = null,
+            Func<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator?>? safetyMonitorResolver = null) {
         _deserializer = deserializer;
         _ws = ws;
         _sequencesResolver = sequencesResolver;
@@ -128,6 +131,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         _autofocusResolver = autofocusResolver;
         _cameraResolver = cameraResolver;
         _polarAlignResolver = polarAlignResolver;
+        _telescopeResolver = telescopeResolver;
+        _safetyMonitorResolver = safetyMonitorResolver;
     }
 
     public Task<SequenceRunStateDto?> GetRunStateAsync(Guid id, CancellationToken ct) =>
@@ -371,6 +376,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
             run.AdoptablePause = false;
+            // #1589 — a failed flip left the mount at rest: bring it back first, or stay paused and say why.
+            if (TryResumeAfterFailedFlip(id, run, request)) {
+                return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey));
+            }
             // CAS BEFORE releasing the gate: while the engine is suspended it
             // cannot advance, so a successful Paused→Running here always gets its
             // sequence.resumed out — the resumed run can't race to Completed/

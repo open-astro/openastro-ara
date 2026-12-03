@@ -73,8 +73,19 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                             // again so the suspension lands BEFORE this item — the
                             // pre-trigger wait above has already been passed, and
                             // imaging must not continue on a rig in safe rest.
-                            // Free when the gate is unarmed.
+                            // Free when the gate is unarmed. The wait is never skipped: it
+                            // also carries the Stop check.
+                            var armedByATrigger = pauseGate.IsPauseRequested;
                             await pauseGate.WaitWhilePausedAsync(token);
+                            if (armedByATrigger) {
+                                // #1589 — after Resume the triggers are asked again before this
+                                // item: the flip that failed is tried again, or the run waits
+                                // again, before any frame. Of the plan's own steps only the flip
+                                // trigger leaves a pause armed here (Dither, Start Guiding,
+                                // Autofocus and a prompt wait inside themselves); a Pause pressed
+                                // while a trigger ran lands here too, and asking again is harmless.
+                                continue;
+                            }
                         }
                         // §38.9 live edit — the pause window: `next` was picked
                         // BEFORE the gate suspended, so a live remove during the
