@@ -1643,6 +1643,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planDone => 'Done';
 
   @override
+  String get planSquareFailed => 'Failed';
+
+  @override
   String planMoreInQueue(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

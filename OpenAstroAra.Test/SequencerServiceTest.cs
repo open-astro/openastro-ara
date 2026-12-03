@@ -1670,6 +1670,63 @@ namespace OpenAstroAra.Test {
             Assert.That(await svc.PlanMovesMountAsync(id, CancellationToken.None), Is.True);
         }
 
+        [Test]
+        public async Task A_failed_trigger_is_the_run_s_reason_and_posts_a_notification() {
+            // An autofocus or re-centre trigger that fails mid-run raises its failure with the trigger as the entity,
+            // not a step of the plan: the run still has to say why, not end as a clean "Completed".
+            var id = Guid.NewGuid();
+            var notifications = new Mock<INotificationService>();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Triggers.Add(new ThrowingTrigger());
+            var svc = BuildService(id, BuildBody(c => {
+                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
+                target.Target.TargetName = "M51";
+                target.Add(new ThrowingTrigger());
+                target.Add(new Annotation { Name = "image" });
+                c.Items.Add(target);
+            }, factory), factory: factory, notifications: notifications.Object);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(state.ReasonCode, Is.EqualTo("instruction_failed"));
+            Assert.That(state.ReasonText, Is.EqualTo("A step failed in M51 (Throwing trigger): deliberate trigger failure"));
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d =>
+                d.Severity == NotificationSeverity.Error
+                && d.Title == "A plan step failed"
+                && d.Message.Contains("deliberate trigger failure")), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_run_the_engine_fails_says_the_error_as_its_reason() {
+            var id = Guid.NewGuid();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Items.Add(new ThrowsOnStartItem());
+            var svc = BuildService(id, BuildBody(c => c.Items.Add(new ThrowsOnStartItem { Name = "broken" }), factory),
+                factory: factory);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Failed));
+            Assert.That(state.ReasonCode, Is.EqualTo("run_failed"));
+            Assert.That(state.ReasonText, Does.Contain("deliberate start failure"));
+        }
+
+        [Test]
+        public async Task A_plan_that_does_not_load_fails_with_a_reason() {
+            var id = Guid.NewGuid();
+            var svc = BuildService(id, body: null);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Failed));
+            Assert.That(state.ReasonCode, Is.EqualTo("run_failed"));
+            Assert.That(state.ReasonText, Does.Contain("could not be loaded"));
+        }
+
         /// <summary>A target block as Simple Mode writes it: a container named for the target, with an
         /// AboveHorizonCondition holding its coordinates.</summary>
         private static SequentialContainer SimpleTargetBlock(string name) {
@@ -2660,6 +2717,30 @@ namespace OpenAstroAra.Test {
                 throw new InvalidOperationException("deliberate test failure");
 
             public override object Clone() => new AlwaysThrowingItem(this);
+        }
+
+        /// <summary>A trigger that fires before the first step and fails (an autofocus that could not focus).</summary>
+        private sealed class ThrowingTrigger : OpenAstroAra.Sequencer.Trigger.SequenceTrigger {
+            public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) =>
+                Status != SequenceEntityStatus.FAILED;
+
+            public override Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+                throw new InvalidOperationException("deliberate trigger failure");
+
+            public override object Clone() => new ThrowingTrigger();
+        }
+
+        /// <summary>A step whose start-of-run hook throws: the engine itself fails the run.</summary>
+        private sealed class ThrowsOnStartItem : OpenAstroAra.Sequencer.SequenceItem.SequenceItem {
+            public ThrowsOnStartItem() { }
+
+            private ThrowsOnStartItem(ThrowsOnStartItem cloneMe) : base(cloneMe) { }
+
+            public override void Initialize() => throw new InvalidOperationException("deliberate start failure");
+
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) => Task.CompletedTask;
+
+            public override object Clone() => new ThrowsOnStartItem(this);
         }
     }
 }

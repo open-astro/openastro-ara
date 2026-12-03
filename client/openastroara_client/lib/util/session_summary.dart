@@ -21,6 +21,11 @@ class SessionSummary {
   /// Warning-and-above notifications posted during the run, newest first.
   final List<AraNotification> incidents;
 
+  /// The run's end-state reason (`instruction_failed` when a step failed,
+  /// `run_failed` when the run stopped on an error) and the rig's words.
+  final String? reasonCode;
+  final String? reasonText;
+
   const SessionSummary({
     required this.sequenceId,
     required this.runId,
@@ -31,10 +36,21 @@ class SessionSummary {
     this.endedUtc,
     this.framesCaptured = 0,
     this.incidents = const [],
+    this.reasonCode,
+    this.reasonText,
   });
 
-  /// "Session finished overnight" / "Session ended overnight" / "Session needs you".
+  /// A step failed or the run stopped on an error: not a clean night
+  /// (2026-12-03: a refused go-to read "ran to completion" with no reason).
+  bool get hadErrors =>
+      state == SequenceRunState.failed ||
+      (state == SequenceRunState.completed &&
+          (reasonCode == 'instruction_failed' || reasonCode == 'run_failed'));
+
+  /// "Session finished overnight" / "Session ended with errors" /
+  /// "Session ended overnight" / "Session needs you".
   String get title => switch (state) {
+    SequenceRunState.completed when hadErrors => 'Session ended with errors',
     SequenceRunState.completed => 'Session finished overnight',
     SequenceRunState.pausedAwaitingUser => 'Session paused — the rig needs you',
     _ => 'Session ended overnight',
@@ -46,9 +62,14 @@ class SessionSummary {
     final on = targetName == null || targetName!.trim().isEmpty
         ? sequenceName
         : '$sequenceName ($targetName)';
+    // The rig's own words for what went wrong, after the line.
+    final why = reasonText?.trim() ?? '';
+    final because = hadErrors && why.isNotEmpty ? ' $why' : '';
     return switch (state) {
+      SequenceRunState.completed when hadErrors =>
+        '$on ended with errors$when.$because',
       SequenceRunState.completed => '$on ran to completion$when.',
-      SequenceRunState.failed => '$on failed$when.',
+      SequenceRunState.failed => '$on failed$when.$because',
       SequenceRunState.stopped => '$on was stopped$when.',
       SequenceRunState.pausedAwaitingUser =>
         endedUtc == null
@@ -160,6 +181,8 @@ SessionSummary? buildSessionSummary({
     endedUtc: sessionEndAnchor(run, notifications),
     framesCaptured: run.framesCaptured,
     incidents: incidentsFor(run, notifications),
+    reasonCode: run.reasonCode,
+    reasonText: run.reasonText,
   );
 }
 

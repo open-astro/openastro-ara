@@ -2352,6 +2352,55 @@ void main() {
         ('Something failed, so not all of the plan ran.', failedStep, SimpleStatusOrigin.plan));
   });
 
+  testWidgets('a run the engine failed leaves an error pill with the reason', (tester) async {
+    const why = 'The run stopped on an error: the camera did not answer.';
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, _imaging(0));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.failed,
+          reasonCode: 'run_failed',
+          reasonText: why,
+        ));
+    final errors = c.read(simpleMessagesProvider).where((m) => m.kind == SimpleMessageKind.error).toList();
+    expect((errors.single.title, errors.single.detail), ('Something failed, so not all of the plan ran.', why));
+  });
+
+  testWidgets('a plan square whose target failed says Failed in red, not Done', (tester) async {
+    // The rig's run: the go-to failed, the target took none of its frames, and
+    // its square read a green "Done" beside the red pill.
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, _imaging(0));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.completed,
+          reasonCode: 'instruction_failed',
+          reasonText: failedStep,
+        ));
+    final tracker = find.byKey(const Key('simple-run-tracker'));
+    expect(find.descendant(of: tracker, matching: find.text(_en.planSquareFailed)), findsOneWidget);
+    expect(find.descendant(of: tracker, matching: find.text(_en.planDone)), findsNothing);
+    final border = (tester.widget<Material>(find.descendant(of: tracker, matching: find.byType(Material)).first).shape!
+            as RoundedRectangleBorder)
+        .side
+        .color;
+    expect(border, AraColors.accentError);
+  });
+
   testWidgets('Night done: how long, how it ended, where it stopped, and the frames the library filed per filter',
       (tester) async {
     final start = DateTime.utc(2026, 11, 2, 21);

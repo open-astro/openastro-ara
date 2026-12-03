@@ -479,6 +479,7 @@
   "planPaused": "Pausado",
   "planWaitingForFlip": "Aguardando a virada",
   "planDone": "Concluído",
+  "planSquareFailed": "Falhou",
   "planMoreInQueue": "{count, plural, =1{Mais 1 na fila} other{Mais {count} na fila}}",
   "planQueued": "na fila",
   "planSquareLabel": "Plano: {name}",

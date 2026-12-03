@@ -6163,6 +6163,30 @@ void main() {
     expect(pill(), isNot(contains('M31 did not run')));
   });
 
+  testWidgets('the plan pill says a run had a failed step in red and in the app words, not the rig sentence', (tester) async {
+    // The red end-of-run pill carries the daemon's reason; the Plan pill says
+    // it once in the app's language instead of repeating the English text.
+    const why = 'A step failed in M31: Mount position unverified. Press Home.';
+    String pill() => find
+        .descendant(of: find.byType(SimpleStatusPill), matching: find.byType(RichText))
+        .evaluate()
+        .map((e) => (e.widget as RichText).text.toPlainText())
+        .join();
+    const plan = SimpleRun(sequenceId: 'seq-1', started: true, targets: [
+      SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
+    ]);
+    await _pump(tester, const Size(1024, 768), plan: plan,
+        runState: const SequenceRunStateInfo(
+            sequenceId: 'seq-1', state: SequenceRunState.completed,
+            reasonCode: 'instruction_failed', reasonText: why));
+    await tester.pump();
+    expect(pill(), contains('Something failed, so not all of the plan ran.'));
+    expect(pill(), isNot(contains('Mount position unverified')));
+    final dot = tester.widget<StatusDot>(
+        find.descendant(of: find.byType(SimpleStatusPill), matching: find.byType(StatusDot)).first);
+    expect(dot.color, AraColors.accentError);
+  });
+
   testWidgets('while a plan runs and the camera is idle, the status pill says which step is running', (tester) async {
     final container = await _pump(tester, const Size(1024, 768),
         plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [

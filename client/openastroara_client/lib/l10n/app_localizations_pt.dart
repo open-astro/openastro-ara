@@ -1643,6 +1643,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planDone => 'Done';
 
   @override
+  String get planSquareFailed => 'Failed';
+
+  @override
   String planMoreInQueue(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -8842,6 +8845,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planDone => 'Concluído';
+
+  @override
+  String get planSquareFailed => 'Falhou';
 
   @override
   String planMoreInQueue(int count) {
