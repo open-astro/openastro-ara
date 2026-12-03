@@ -743,6 +743,9 @@ namespace OpenAstroAra.Test {
         /// thread pool) or 10 s passed, so the flip cannot move on meanwhile and no timing decides the read.
         /// Call the result once the run has got past the command: it fails, with the night's timeline, when
         /// the mount never received it (a run that never flipped still completes on its frames alone).
+        /// The 10 s cap is reached only on a failing night (a passing run reports within milliseconds) and
+        /// the state then read fails the caller's own asserts; it is long so a slow runner's thread pool
+        /// does not fail a good night.
         /// </summary>
         public Func<Task<SequenceRunStateDto>> RunStateWhenTheMountReceives(string command, Func<SequenceRunStateDto, bool> settled) {
             var seen = new TaskCompletionSource<SequenceRunStateDto>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -768,38 +771,79 @@ namespace OpenAstroAra.Test {
             };
         }
 
+        /// <summary>
+        /// Stops the run and frees the rig. Under <c>await using</c> a throw from here would replace the test
+        /// body's own failure, so nothing here throws: every step runs even when one before it failed, and a
+        /// failed step, or flip settings that did not last the night, fails the test through
+        /// <see cref="FailWithoutThrowing"/>. A body that already threw keeps its exception as the test's.
+        /// </summary>
         public async ValueTask DisposeAsync() {
-            var state = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
-            if (state is { State: not (SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped) }) {
-                await Sequencer.AbortAsync(SequenceId, null, CancellationToken.None);
-                // Let the run unwind before the mount goes away under it.
-                for (var i = 0; i < 250; i++) {
-                    state = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
-                    if (state is null or { State: SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped }) {
-                        break;
+            await TeardownStepAsync("stopping the run", async () => {
+                var state = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
+                if (state is { State: not (SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped) }) {
+                    await Sequencer.AbortAsync(SequenceId, null, CancellationToken.None);
+                    // Let the run unwind before the mount goes away under it.
+                    for (var i = 0; i < 250; i++) {
+                        state = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
+                        if (state is null or { State: SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped }) {
+                            break;
+                        }
+                        await Task.Delay(20);
                     }
-                    await Task.Delay(20);
                 }
-            }
-            _guiderService?.Dispose();
-            if (Guider is not null) {
-                await Guider.DisposeAsync();
-            }
+            });
+            await TeardownStepAsync("disposing the guider service", () => {
+                _guiderService?.Dispose();
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the fake guider", async () => {
+                if (Guider is not null) {
+                    await Guider.DisposeAsync();
+                }
+            });
             // Read before the profile goes: did the hand-set settings last the night?
-            var flip = FlipSettings;
-            var goToSettle = _profile.ActiveProfile.TelescopeSettings.SettleTime;
-            var held = flip.UseSideOfPier == _plan.UseSideOfPier && flip.SettleTime == 0 && goToSettle == 0
-                && (_plan.MinutesAfterMeridian is not double after || flip.MinutesAfterMeridian == after);
-            var found = $"UseSideOfPier {flip.UseSideOfPier}, MinutesAfterMeridian {flip.MinutesAfterMeridian}, SettleTime {flip.SettleTime}, go-to settle {goToSettle}";
-            _telescope.Dispose();
-            _profile.Dispose();
-            await Mount.DisposeAsync();
-            if (!held) {
-                throw new AssertionException(
-                    "the flip settings the rig set on the profile did not last the night, so the night did not test what its plan says: " +
-                    $"found {found}; the plan asked for UseSideOfPier {_plan.UseSideOfPier}, MinutesAfterMeridian " +
-                    $"{_plan.MinutesAfterMeridian?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(the profile's own)"}, SettleTime 0, go-to settle 0.");
+            await TeardownStepAsync("reading the flip settings", () => {
+                var flip = FlipSettings;
+                var goToSettle = _profile.ActiveProfile.TelescopeSettings.SettleTime;
+                var held = flip.UseSideOfPier == _plan.UseSideOfPier && flip.SettleTime == 0 && goToSettle == 0
+                    && (_plan.MinutesAfterMeridian is not double after || flip.MinutesAfterMeridian == after);
+                if (!held) {
+                    FailWithoutThrowing(
+                        "the flip settings the rig set on the profile did not last the night, so the night did not test what its plan says: " +
+                        $"found UseSideOfPier {flip.UseSideOfPier}, MinutesAfterMeridian {flip.MinutesAfterMeridian}, SettleTime {flip.SettleTime}, " +
+                        $"go-to settle {goToSettle}; the plan asked for UseSideOfPier {_plan.UseSideOfPier}, MinutesAfterMeridian " +
+                        $"{_plan.MinutesAfterMeridian?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(the profile's own)"}, SettleTime 0, go-to settle 0.");
+                }
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the mount service", () => {
+                _telescope.Dispose();
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the profile", () => {
+                _profile.Dispose();
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the fake mount", () => Mount.DisposeAsync().AsTask());
+        }
+
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Test teardown: any failure is recorded on the test result, not swallowed, and the next step must still run.")]
+        private static async Task TeardownStepAsync(string step, Func<Task> run) {
+            try {
+                await run();
+            } catch (Exception e) {
+                FailWithoutThrowing($"tearing the rig down failed {step}: {e}");
             }
+        }
+
+        /// <summary>Fails the current test without throwing: the failure is recorded on the test's result,
+        /// so it fails a test that otherwise passed and stands beside, not in place of, an exception the
+        /// body already threw. Written to the test output as well.</summary>
+        internal static void FailWithoutThrowing(string message) {
+            TestContext.Out.WriteLine("FAILED: " + message);
+            NUnit.Framework.Internal.TestExecutionContext.CurrentContext.CurrentResult.RecordAssertion(
+                NUnit.Framework.Interfaces.AssertionStatus.Failed, message);
         }
 
         private void Note(string what) {

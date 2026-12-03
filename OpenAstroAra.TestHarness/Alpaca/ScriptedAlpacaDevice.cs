@@ -99,7 +99,9 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
     /// <summary>A device whose PUT script sees the form body: <paramref name="putResponder"/> gets the
     /// lower-cased path and the body as sent (<c>Tracking=False&amp;ClientID=1…</c>), after the PUT is in
     /// <see cref="Puts"/>, and answers like every other script (null = success). Requests are served one
-    /// at a time, so state it changes is seen by the next GET.</summary>
+    /// at a time, so state it changes is seen by the next GET. A PUT whose body could not be read (the
+    /// client aborted mid-send) skips this script: the device's state is left as it was, yet the PUT is
+    /// still answered as a success.</summary>
     public static ScriptedAlpacaDevice StartWithPutBodies(Func<string, string?>? responder, Func<string, string, string?> putResponder) {
         ArgumentNullException.ThrowIfNull(putResponder);
         var (listener, port) = LoopbackListener.Bind();
