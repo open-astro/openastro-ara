@@ -162,7 +162,8 @@ public sealed partial class SequencerService {
     /// none of those parks is Ara's to undo, so the run stays paused and says why. After the user unparked it
     /// (the mount is in use but no longer points at the target the run paused on), Resume takes the mount back
     /// to that target before any frame, as after a failed flip: an unparked mount points where the park left
-    /// it. The pointing is read, not a park count: the unattended shutdown's park is not counted as a stop.
+    /// it. The pointing is read, not a park count: a park made at the mount itself (its hand controller or
+    /// driver) reaches no count.
     /// </summary>
     private bool TryResumeAfterGuidingLoss(Guid id, RunState run, SequenceResumeRequestDto? request, IMeridianFlipTrigger flip,
             ITelescopeMediator mount, TelescopeInfo info, ISequenceContainer root) {
