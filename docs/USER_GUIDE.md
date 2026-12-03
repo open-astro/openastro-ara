@@ -511,10 +511,13 @@ Ara assumes you're asleep while it works:
 - **Guiding after a flip:** the guider flips its calibration from the mount's pier side. If Dec
   runs away after a flip, change the guider's **Meridian flip reverses Dec** for this mount and
   watch the next flip.
-- **If guiding does not start again after a flip**, Ara asks the guider once more. If it still
-  does not start, Ara takes no more frames, leaves the mount tracking on the new side (it does not
-  park: the flip worked), pauses the run and sends the critical alert **Guiding did not come back
-  after the flip** with the reason. Check the guider and start guiding, then press **Resume**.
+- **If guiding does not start again after a flip**, Ara asks the guider a second time (a Simple
+  Mode plan asks for a new calibration first and for the earlier one second). If the guider's link
+  dropped during the flip, Ara first waits for the guider to reconnect by itself, for up to the
+  **Guider retry timeout** (60 s unless you changed it). If guiding still does not start, Ara
+  takes no more frames, leaves the mount tracking on the new side (it does not park: the flip
+  worked), pauses the run and sends the critical alert **Guiding did not come back after the
+  flip** with the guider's reason. Check the guider and start guiding, then press **Resume**.
   Resume does not start guiding by itself, so if you press it first the remaining frames are
   unguided. This is the same at every flip of the night and for every plan, unless **Guiding
   after the flip** is set to **Do not resume guiding**.
