@@ -513,6 +513,15 @@ bool simpleRunPaused(SequenceRunState? s) =>
 bool simpleRunHadErrors(String? reasonCode) =>
     reasonCode == 'instruction_failed' || reasonCode == 'run_failed';
 
+/// A run that is over and did not end cleanly: a step failed, or the run
+/// itself failed. Plan's squares and Monitor's top line say so until the
+/// next run.
+bool simpleRunEndedWithErrors(SequenceRunStateInfo? info) =>
+    info != null &&
+    !(info.state?.isActive ?? false) &&
+    (info.state == SequenceRunState.failed ||
+        simpleRunHadErrors(info.reasonCode));
+
 /// Pure — unit-tested. A run in progress wins (Simple Mode's or one adopted
 /// from the daemon); a plan this app started ends once the daemon reports it
 /// finished, stopped or failed (not merely idle, which a just-started run

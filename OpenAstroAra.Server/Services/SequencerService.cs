@@ -242,6 +242,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return;
         } catch (Exception ex) {
             LogRunFailed(ex, id);
+            run.SetReason("run_failed", $"The plan could not be loaded: {ex.Message}");
             run.State = SequenceRunState.Failed;
             await EmitAsync(WsEventCatalog.SequenceFailed, id, run);
             return;
@@ -250,6 +251,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (root is null) {
             // No body / undeserializable: fail rather than spin over nothing. The
             // §38.5 validator normally enforces body validity at persist time.
+            run.SetReason("run_failed", "The plan could not be loaded. Open it, check it and save it again.");
             run.State = SequenceRunState.Failed;
             await EmitAsync(WsEventCatalog.SequenceFailed, id, run);
             return;
@@ -749,16 +751,33 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     /// <summary>What the user is told when a step of a run fails: the target it failed in and the
     /// failure's own words, e.g. "A step failed in M51: Mount position unverified: ... press Home ...".
-    /// Never a C# type name: a failure with no words falls back to the step's name.</summary>
-    internal static string FailureText(ISequenceItem item, Exception? ex) {
-        var target = TargetNameOf(item);
+    /// A trigger or condition (an autofocus, a re-centre) is named after the target:
+    /// "A step failed in M51 (Autofocus after filter change): ...". Never a C# type name: a failure with no words falls back to
+    /// the entity's name.</summary>
+    internal static string FailureText(ISequenceEntity entity, Exception? ex) {
+        var name = string.IsNullOrWhiteSpace(entity.Name) ? null : entity.Name.Trim();
+        var step = entity is ISequenceItem;
+        var target = entity is ISequenceItem item ? TargetNameOf(item) : TargetNameAt(entity.Parent);
         var lead = target is null ? "A step failed" : $"A step failed in {target}";
+        if (!step) {
+            // A trigger's name is empty unless the user named it: say its kind ("Autofocus after filter change").
+            lead = $"{lead} ({name ?? Humanize(entity.GetType().Name)})";
+        }
         var detail = ex?.Message?.Trim();
         if (string.IsNullOrWhiteSpace(detail)) {
-            detail = string.IsNullOrWhiteSpace(item.Name) ? null : item.Name.Trim();
+            detail = step ? name : null;
         }
         return detail is null ? $"{lead}." : $"{lead}: {detail}";
     }
+
+    /// <summary>The target a trigger or condition hangs on: its own container when that is a target, else
+    /// the nearest target above it.</summary>
+    private static string? TargetNameAt(ISequenceContainer? container) => container switch {
+        null => null,
+        IDeepSkyObjectContainer dso when !string.IsNullOrWhiteSpace(dso.Target?.TargetName) => dso.Target.TargetName,
+        _ when IsTargetBlock(container) && !string.IsNullOrWhiteSpace(container.Name) => container.Name,
+        _ => TargetNameOf(container),
+    };
 
     /// <summary>A target as the client writes it (imaging_run_body.dart): a plain container named for the
     /// target and carrying an AboveHorizonCondition (the marker <see cref="SequencePlanBuilder"/> reads too).</summary>
@@ -1111,12 +1130,26 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 }
                 drainFailureReports = DrainFailureReportsAsync;
                 Task OnLeafFailure(object _, OpenAstroAra.Sequencer.Utility.SequenceEntityFailureEventArgs args) {
+                    if (args.Entity is ISequenceTrigger or OpenAstroAra.Sequencer.Conditions.ISequenceCondition && args.Entity.Status == SequenceEntityStatus.FAILED) {
+                        // A failed trigger (an autofocus, a re-centre) or condition is no step of the plan, so it has
+                        // no instruction_failed index; the run's end state and the user still hear why.
+                        lock (failedGate) {
+                            var entityFailure = FailureText(args.Entity, args.Exception);
+                            if (run.RecordFailure(entityFailure)) {
+                                var notify = NotifyQuietlyAsync("A plan step failed", entityFailure,
+                                    NotificationSeverity.Error, sequenceId);
+                                failureEmits.Add(notify);
+                                return notify;
+                            }
+                        }
+                        return Task.CompletedTask;
+                    }
                     if (args.Entity is not ISequenceItem item || item.Status != SequenceEntityStatus.FAILED) {
                         return Task.CompletedTask; // mid-attempt raise — not (yet) a FAILED transition
                     }
                     var index = run.Leaves.IndexOf(item);
                     if (index < 0) {
-                        return Task.CompletedTask; // triggers/conditions/containers report through their leaves
+                        return Task.CompletedTask; // a container reports through its leaves
                     }
                     lock (failedGate) {
                         var name = item.Name;
