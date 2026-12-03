@@ -263,11 +263,11 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         // The trigger's own record of its flip stands in for the pier side wherever the pier side decides
         // nothing: with side of pier off (NINA's rule), and with it on while the mount reports no side at
         // this read (a driver with no SideOfPier, or a read that failed). The second half is one clause past
-        // NINA's source (#1589). NINA already goes by time alone for an unknown side (Forecast's margin
-        // above, the "Ignoring side of pier" branch in ShouldTrigger, MeridianFlip.TimeToMeridianFlip) but
-        // never reads this record there, so it runs the flip again at every boundary while the flip window
-        // is open. A known side never uses the record: a mount that says it stayed on its side is flipped
-        // again. Keep the unknown-side clause when this file is synced from NINA.
+        // NINA's source (#1589). NINA goes by time alone for an unknown side (Forecast, ShouldTrigger,
+        // MeridianFlip.TimeToMeridianFlip) but never reads this record there, so it flips again at every
+        // boundary while the window is open. A known side never uses the record: a mount that says it stayed
+        // on its side is flipped again, so a side read that fails on and off only puts that repeat off to the
+        // next boundary that reads a known side. Keep the unknown-side clause when syncing this file from NINA.
         private bool AlreadyFlippedHere(TelescopeInfo info) =>
             (UseSideOfPier == false || info.SideOfPier == PierSide.pierUnknown) && (DateTime.Now - lastFlipTime) < TimeSpan.FromHours(11) && lastFlipCoordinates != null && (lastFlipCoordinates - info.Coordinates).Distance.ArcMinutes < 20;
 
