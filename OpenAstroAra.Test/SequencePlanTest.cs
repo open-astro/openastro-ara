@@ -321,6 +321,44 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_run_once_group_inside_a_group_is_read_in_place_and_a_repeating_one_inside_a_group_stays_one_row() {
+            // A hand-built or imported NINA run can nest groups more than one level deep. A run-once group
+            // inside a run-once group is walked in place down to its filter loops; a repeating container
+            // inside a run-once group stays one row that counts its own passes.
+            static SequentialContainer Wrapped(SequentialContainer block) {
+                var group = block.GetItemsSnapshot().OfType<SequentialContainer>().Single();
+                var flats = block.GetItemsSnapshot().OfType<FlatPanelFlats>().Single();
+                block.Remove(group);
+                block.Remove(flats);
+                var outer = new SequentialContainer { Name = "Night" };
+                outer.Add(new LoopCondition { Iterations = 1 });
+                outer.Add(group);
+                block.Add(outer);
+                block.Add(flats);
+                return group;
+            }
+            var id = Guid.NewGuid();
+            var nested = GroupedBlock("M31", 200, ("L", 120, 10), ("R", 180, 6));
+            Wrapped(nested);
+            var repeating = GroupedBlock("M33", 100, ("L", 60, 4), ("G", 90, 2));
+            Wrapped(repeating).GetConditionsSnapshot().OfType<LoopCondition>().Single().Iterations = 3;
+            var root = new SequentialContainer { Name = "Night" };
+            root.Add(nested);
+            root.Add(repeating);
+            var plan = await Service(id, Serialize(root)).GetPlanAsync(id, CancellationToken.None);
+
+            Assert.Multiple(() => {
+                Assert.That(plan!.Targets[0].Rows.Select(r => (r.FilterName, r.ExposureSeconds, r.FramesTotal)),
+                    Is.EqualTo(new (string?, double?, int)[] { ("L", 120, 10), ("R", 180, 6) }),
+                    "a group two levels down is read in place: one row per filter loop");
+                Assert.That(plan.Targets[0].Gain, Is.EqualTo(200), "the gain comes from the exposures two groups down");
+                Assert.That(plan.Targets[0].Flats, Is.EqualTo(SequencePlanFlats.AfterTarget), "the flats still follow in the block");
+                Assert.That(plan.Targets[1].Rows.Select(r => (r.FramesDone, r.FramesTotal)), Is.EqualTo(new[] { (0, 3) }),
+                    "a repeating container inside a group stays one row, counting its 3 passes");
+            });
+        }
+
+        [Test]
         public async Task A_row_counts_its_own_loop_not_the_session_frame_count() {
             // Rig night 2026-11-13: the loop read 0/240 while the app showed the session's 16 frames.
             var id = Guid.NewGuid();
