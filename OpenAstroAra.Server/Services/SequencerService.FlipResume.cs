@@ -103,7 +103,7 @@ public sealed partial class SequencerService {
         // even when the flip had parked the mount first.
         var parkedByTheFlip = flip.ParkedByFailedFlip && !MountParkedSincePause(run, mount);
         if (atRest is not null && !(parked && parkedByTheFlip)) {
-            // Not connected or not tracking, or parked by the user or by the weather reaction: not Ara's to undo.
+            // Not connected or not tracking, or parked by the user, the weather reaction or the shutdown: not Ara's to undo.
             HoldFlipPause(id, run, atRest);
             return true;
         }
