@@ -54,6 +54,11 @@ public enum TrackingWatchVerdict {
 /// just given, so a read inside the grace window cannot prove a re-enable worked: only
 /// <see cref="ConfirmedOnTicks"/> (tracking=true reads after the window) can.
 ///
+/// 2026-12-03 review — a Tracking read that threw says nothing (the per-field read used to map it to
+/// <c>false</c>): it neither adds to the drop streak nor ends it, so a link blip is never a stop. A
+/// re-armed episode (the user's Resume) still reports <see cref="TrackingWatchVerdict.Recovered"/> on the
+/// first fresh tracking read, so the fault the stop raised is cleared.
+///
 /// Not internally synchronized — the owning TelescopeService mutates it only under its
 /// connection gate (the same discipline as <see cref="DeviceConnectionProbe"/>).
 /// </summary>
@@ -86,6 +91,18 @@ public sealed class MountTrackingWatch {
     // Stop Mount: some mounts stop tracking on an abort. Inside its grace window a tracking-off read
     // then says the user's stop took tracking with it, not that tracking was lost.
     private bool _stopCommanded;
+    // The user's Resume after a reported loss: the episode may fire again, and a tracking read still ends
+    // it as Recovered (so the fault it raised is cleared).
+    private bool _rearmed;
+
+    /// <summary>2026-12-03 review — counts every mount command the watch is told of (tracking, park, home,
+    /// slew, axis move, Stop Mount). A recovery that turns tracking back on stops once this moves by more
+    /// than its own writes: the user took the mount over.</summary>
+    public long CommandGeneration { get; private set; }
+
+    /// <summary>2026-12-03 review — consecutive tracking=false reads that did not throw, after the grace
+    /// window, on a mount neither slewing nor parked. A failed read leaves it as it is.</summary>
+    public int ConfirmedOffTicks { get; private set; }
 
     /// <summary>Consecutive tracking=true reads AFTER the grace window: a re-enable counts as
     /// working only once these come. Reads inside the window never count (the bridge's echo); any
@@ -107,8 +124,11 @@ public sealed class MountTrackingWatch {
         _graceRemaining = _graceTicks;
         _stopCommanded = false;
         ConfirmedOnTicks = 0;
+        ConfirmedOffTicks = 0;
+        CommandGeneration++;
         if (!enabled) {
             _episodeFired = false;
+            _rearmed = false;
         }
     }
 
@@ -119,8 +139,11 @@ public sealed class MountTrackingWatch {
         _dropStreak = 0;
         _graceRemaining = _graceTicks;
         _episodeFired = false;
+        _rearmed = false;
         _stopCommanded = false;
         ConfirmedOnTicks = 0;
+        ConfirmedOffTicks = 0;
+        CommandGeneration++;
     }
 
     /// <summary>Any other motion command (slew, unpark, axis move, abort) — arms the grace
@@ -131,6 +154,8 @@ public sealed class MountTrackingWatch {
         _graceRemaining = _graceTicks;
         _stopCommanded = false;
         ConfirmedOnTicks = 0;
+        ConfirmedOffTicks = 0;
+        CommandGeneration++;
     }
 
     /// <summary>Stop Mount — as <see cref="NoteMotionCommanded"/>, but a mount whose abort also stops
@@ -142,12 +167,13 @@ public sealed class MountTrackingWatch {
 
     /// <summary>The user's Resume: a fired episode may fire again, so a mount still stopped after the
     /// Resume is caught again. What tracking is expected stays as it is, so a deliberate tracking-off
-    /// (or a park seen since) stays quiet.</summary>
+    /// (or a park seen since) stays quiet. The episode stays open until a tracking read, which reports
+    /// <see cref="TrackingWatchVerdict.Recovered"/> (the fault it raised is cleared).</summary>
     public void Rearm() {
         if (!_episodeFired) {
             return;
         }
-        _episodeFired = false;
+        _rearmed = true;
         _dropStreak = 0;
     }
 
@@ -159,15 +185,25 @@ public sealed class MountTrackingWatch {
         _dropStreak = 0;
         _graceRemaining = 0;
         _episodeFired = false;
+        _rearmed = false;
         _stopCommanded = false;
         ConfirmedOnTicks = 0;
+        ConfirmedOffTicks = 0;
     }
 
-    /// <summary>One call per refresh tick with the freshly-read runtime state.</summary>
-    public TrackingWatchVerdict Observe(bool tracking, bool slewing, bool parked, bool pulseGuiding = false) {
+    /// <summary>One call per refresh tick with the freshly-read runtime state. <paramref name="trackingKnown"/>
+    /// false = the Tracking read threw (<paramref name="tracking"/> is then only a fallback).</summary>
+    public TrackingWatchVerdict Observe(bool tracking, bool slewing, bool parked, bool pulseGuiding = false, bool trackingKnown = true) {
         if (_graceRemaining > 0) {
             _graceRemaining--;
             _dropStreak = 0;
+            if (!trackingKnown) {
+                if (_graceRemaining == 0) {
+                    _commandedTracking = null;
+                    _stopCommanded = false;
+                }
+                return TrackingWatchVerdict.Suppressed; // a failed read syncs nothing
+            }
             // Sync expectations from whatever the command settled into — but an observation may
             // only move the expectation TOWARD the commanded direction: a tracking=true read
             // arriving mid-grace after a deliberate off can be a stale GET that raced the
@@ -191,6 +227,7 @@ public sealed class MountTrackingWatch {
         }
         if (slewing || parked) {
             ConfirmedOnTicks = 0;
+            ConfirmedOffTicks = 0;
             _dropStreak = 0;
             if (parked) {
                 _expectTracking = false;
@@ -203,14 +240,21 @@ public sealed class MountTrackingWatch {
             _dropStreak = 0;
             _pulseHeldTicks = 0;
             ConfirmedOnTicks++;
+            ConfirmedOffTicks = 0;
             if (_episodeFired) {
                 _episodeFired = false;
+                _rearmed = false;
                 return TrackingWatchVerdict.Recovered;
             }
             return TrackingWatchVerdict.Idle;
         }
+        if (!trackingKnown) {
+            // A failed read is neither on nor off: the streak and both counts stay as they are.
+            return _expectTracking && (!_episodeFired || _rearmed) ? TrackingWatchVerdict.Degraded : TrackingWatchVerdict.Idle;
+        }
         ConfirmedOnTicks = 0;
-        if (!_expectTracking || _episodeFired) {
+        ConfirmedOffTicks++;
+        if (!_expectTracking || (_episodeFired && !_rearmed)) {
             return TrackingWatchVerdict.Idle;
         }
         // #1732 — an iOptron reads Tracking false for the length of a guide pulse. Such a tick says nothing
@@ -223,6 +267,7 @@ public sealed class MountTrackingWatch {
         _dropStreak++;
         if (_dropStreak >= _threshold) {
             _episodeFired = true;
+            _rearmed = false;
             _dropStreak = 0;
             return TrackingWatchVerdict.Lost;
         }

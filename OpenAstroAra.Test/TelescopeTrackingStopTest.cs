@@ -65,10 +65,14 @@ namespace OpenAstroAra.Test {
             Assert.Fail(failure);
         }
 
-        private static async Task<(TelescopeService Svc, List<EquipmentFaultEvent> Faults)> ArmedAsync(ScriptedAlpacaDevice box) {
+        private static async Task<(TelescopeService Svc, List<EquipmentFaultEvent> Faults)> ArmedAsync(ScriptedAlpacaDevice box,
+                List<EquipmentFaultEvent>? recovered = null) {
             var hub = new EquipmentFaultHub(Mock.Of<IWsBroadcaster>());
             var faults = new List<EquipmentFaultEvent>();
             hub.Subscribe(f => { lock (faults) { faults.Add(f); } });
+            if (recovered is not null) {
+                hub.SubscribeRecovered(f => { lock (recovered) { recovered.Add(f); } });
+            }
             var svc = new TelescopeService(faults: hub) { RefreshPeriod = Tick };
             await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.Runtime.Tracking == true, "tracking never read on");
@@ -123,6 +127,37 @@ namespace OpenAstroAra.Test {
             await WaitPastGraceAndStreakAsync(box);
 
             Assert.That(Lost(faults), Is.False, "the user stopped the mount");
+        }
+
+        // 2026-12-03 review — on the HAE29C over Wi-Fi a blip makes every read fail for a few seconds.
+        [Test]
+        public async Task A_tracking_read_that_fails_is_not_a_tracking_loss() {
+            var tracking = "true";
+            await using var box = ScriptedAlpacaDevice.Start(Mount(() => Volatile.Read(ref tracking)));
+            var (svc, faults) = await ArmedAsync(box);
+            using var _ = svc;
+
+            Volatile.Write(ref tracking, ScriptedAlpacaDevice.Error("link blip"));
+            await WaitPastGraceAndStreakAsync(box);
+
+            Assert.That(Lost(faults), Is.False, "a read that threw is no answer about tracking");
+        }
+
+        [Test]
+        public async Task Tracking_read_on_after_a_loss_clears_the_tracking_lost_fault() {
+            var tracking = "true";
+            await using var box = ScriptedAlpacaDevice.Start(Mount(() => Volatile.Read(ref tracking)));
+            var recovered = new List<EquipmentFaultEvent>();
+            var (svc, faults) = await ArmedAsync(box, recovered);
+            using var _ = svc;
+            Volatile.Write(ref tracking, "false"); // the mount stops at its own limit
+            await WaitForAsync(() => Lost(faults), "the stop was never seen");
+
+            svc.RearmTrackingWatch(); // the user's Resume
+            Volatile.Write(ref tracking, "true"); // the limit was fixed
+
+            await WaitForAsync(() => { lock (recovered) { return recovered.Any(f => f.Kind == EquipmentFaultKind.TrackingLost); } },
+                "the mount chip stays red for the rest of the night");
         }
     }
 }

@@ -132,6 +132,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     /// meridian: at or past it, the mount may have stopped at its own limit, and tracking on would drive it
     /// further past its limit, toward the pier.</summary>
     internal const double ReenableEastMarginHours = 2.0 / 60.0;
+    /// <summary>2026-12-03 review — how long a tracking stop is re-read before it is held while reads fail
+    /// (a link blip): five refresh ticks (10 s). A fresh real read decides sooner.</summary>
+    internal TimeSpan TrackingRecheckTimeout { get; set; } = DeviceLifecycle<ITelescopeDevice>.DefaultRefreshInterval * 5;
     // §42.3 linger phase — slow-cadence post-give-up re-adoption (~an hour at the defaults).
     // How often a guider episode that waits for Recovered checks whether the user disconnected the guider.
     internal TimeSpan ReleasePollInterval { get; set; } = TimeSpan.FromSeconds(2);
@@ -418,23 +421,46 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     }
 
     // 2026-12-03 rig — the mount stopped tracking at its own meridian limit and the run imaged a still
-    // mount for 1.5 h. The run is paused at once and the trailed light in flight stopped. Ara turns
-    // tracking back on only when the mount stopped well east of the meridian, and counts it back only
-    // on fresh reads; otherwise (or when that fails) the run is held for the user with the reason in
-    // plain words, which sounds the client's safety alarm, and a notification is posted.
-    // on_tracking_lost's abort-and-park terminal stays as it was.
+    // mount for 1.5 h. Only runs that still need tracking (a LIGHT frame ahead) are touched: they are
+    // paused at once and the trailed light in flight stopped. A fresh read then confirms the stop (a link
+    // blip that ends with tracking on resumes them). Ara turns tracking back on only when the mount stopped
+    // well east of the meridian, counts it back only on fresh reads, and stops trying when the user takes
+    // the mount over; otherwise (or when that fails) the runs are held for the user with the reason in
+    // plain words, which sounds the client's safety alarm, and a notification is posted. A darks or flats
+    // run, or no run, gets the notification only. on_tracking_lost's abort-and-park terminal stays as it was.
     private async Task RunTrackingEpisodeAsync(EquipmentFaultEvent fault, FaultPlan plan, string label) {
-        IReadOnlyList<Guid> pausedRuns = plan.PauseWhileRecovering
-            ? await PauseActiveRunsAsync(interruptFrames: true).ConfigureAwait(false)
+        var generation = TrackingCommandGenerationQuietly();
+        var offAtFault = TrackingOffTicksQuietly();
+        var runs = await RunsNeedingTrackingQuietlyAsync().ConfigureAwait(false);
+        IReadOnlyList<Guid> pausedRuns = plan.PauseWhileRecovering && runs.Holdable.Count > 0
+            ? await PauseRunsQuietlyAsync(runs.Holdable).ConfigureAwait(false)
             : [];
         if (pausedRuns.Count > 0) {
             await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = pausedRuns.Count)
                 .ConfigureAwait(false);
         }
 
-        var (hourAngle, flipMaxMinutes) = TrackingStopPositionQuietly();
+        // 2026-12-03 review — one more fresh read before anything else: a link blip that ends with tracking on
+        // is not a stop, and while reads fail the position may be unknown for a moment.
+        var (stillOff, hourAngle, flipMaxMinutes) = await RecheckTrackingStopAsync(offAtFault).ConfigureAwait(false);
+        if (!stillOff) {
+            await RecoveredTrackingAsync(fault, label, pausedRuns, attempts: 0).ConfigureAwait(false);
+            return;
+        }
+
+        runs = await RunsNeedingTrackingQuietlyAsync().ConfigureAwait(false);
+        if (runs.Holdable.Count == 0 && runs.UserPaused.Count == 0) {
+            // Nothing needs tracking (no run, or darks, bias or flats): the user is told, nothing is held, and
+            // tracking is left off (no unasked mount motion).
+            await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
+            await NotifyQuietlyAsync(NotificationSeverity.Warning, "Mount stopped tracking",
+                runs.Unfinished > 0 ? NoTrackingRunStopText : NoRunTrackingStopText).ConfigureAwait(false);
+            LogTrackingStopHeld(0, hourAngle);
+            return;
+        }
+
         var reenableTried = false;
-        if (plan.RetrySchedule.Count > 0 && hourAngle is double ha && ha < -ReenableEastMarginHours) {
+        if (plan.RetrySchedule.Count > 0 && runs.Holdable.Count > 0 && hourAngle is double ha && ha < -ReenableEastMarginHours) {
             reenableTried = true;
             await PublishActionAsync(fault, "reconnecting", extra: p => p["max_attempts"] = plan.RetrySchedule.Count)
                 .ConfigureAwait(false);
@@ -446,19 +472,21 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 if (_cts.IsCancellationRequested) {
                     return;
                 }
-                if (!await TryReenableTrackingAsync().ConfigureAwait(false)) {
-                    continue;
+                // 2026-12-03 review — the user parked, stopped the mount, changed tracking or took the runs back:
+                // the mount is theirs, and no rung may turn tracking back on behind them.
+                if (await UserTookOverTrackingAsync(generation, pausedRuns).ConfigureAwait(false)) {
+                    await ReleasedTrackingAsync(fault, label, pausedRuns).ConfigureAwait(false);
+                    return;
                 }
-                var resumed = pausedRuns.Count > 0 ? await ResumeRunsAsync(pausedRuns).ConfigureAwait(false) : 0;
-                var n = attempt;
-                await PublishActionAsync(fault, "recovered", extra: p => {
-                    p["attempts"] = n;
-                    p["resumed_runs"] = resumed;
-                }).ConfigureAwait(false);
-                await NotifyQuietlyAsync(NotificationSeverity.Info, $"{fault.DeviceType} recovered",
-                    $"'{label}' is tracking again (attempt {attempt})"
-                    + $"{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}.").ConfigureAwait(false);
-                LogRecovered(fault.DeviceType, attempt);
+                var (back, own) = await TryReenableTrackingAsync().ConfigureAwait(false);
+                generation = own ?? generation;
+                if (back) {
+                    await RecoveredTrackingAsync(fault, label, pausedRuns, attempt).ConfigureAwait(false);
+                    return;
+                }
+            }
+            if (await UserTookOverTrackingAsync(generation, pausedRuns).ConfigureAwait(false)) {
+                await ReleasedTrackingAsync(fault, label, pausedRuns).ConfigureAwait(false);
                 return;
             }
         }
@@ -468,8 +496,10 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             return;
         }
         var text = TrackingStopText(hourAngle, flipMaxMinutes, ReadPolicies()?.MeridianFlipAuto ?? true, reenableTried);
-        var ids = pausedRuns.Count > 0 ? pausedRuns : await PauseActiveRunsAsync(interruptFrames: true).ConfigureAwait(false);
-        var held = await HoldRunsForUserQuietlyAsync(ids, text).ConfigureAwait(false);
+        // 2026-12-03 review — every run that needs tracking and is Running or paused by the daemon (another
+        // reaction's pause too: its later auto-resume must not image a still mount), not only the ones paused here.
+        runs = await RunsNeedingTrackingQuietlyAsync().ConfigureAwait(false);
+        var held = await HoldRunsForUserQuietlyAsync(runs.Holdable, text).ConfigureAwait(false);
         await PublishActionAsync(fault, "gave_up", persistAs: "gave_up:pause_sequence", extra: p => {
             p["terminal"] = "pause_sequence";
             p["attempts"] = reenableTried ? plan.RetrySchedule.Count : 0;
@@ -479,12 +509,87 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }).ConfigureAwait(false);
         await NotifyQuietlyAsync(plan.GiveUpSeverity,
             held > 0 ? "Mount stopped tracking: run paused" : "Mount stopped tracking",
-            held > 0 ? text : NoRunTrackingStopText).ConfigureAwait(false);
+            held > 0 ? text : NotHeldTrackingStopText(reenableTried, runs.UserPaused.Count > 0)).ConfigureAwait(false);
         LogTrackingStopHeld(held, hourAngle);
+    }
+
+    // Tracking reads on again (a blip, or a re-enable that worked): the runs this episode paused go on.
+    private async Task RecoveredTrackingAsync(EquipmentFaultEvent fault, string label, IReadOnlyList<Guid> pausedRuns, int attempts) {
+        var resumed = pausedRuns.Count > 0 ? await ResumeRunsAsync(pausedRuns).ConfigureAwait(false) : 0;
+        await PublishActionAsync(fault, "recovered", extra: p => {
+            p["attempts"] = attempts;
+            p["resumed_runs"] = resumed;
+        }).ConfigureAwait(false);
+        await NotifyQuietlyAsync(NotificationSeverity.Info, $"{fault.DeviceType} recovered",
+            $"'{label}' is tracking again{(attempts > 0 ? $" (attempt {attempts})" : "")}"
+            + $"{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}.").ConfigureAwait(false);
+        LogRecovered(fault.DeviceType, attempts);
+    }
+
+    // The user took the mount over while Ara was turning tracking back on: Ara stops, and the runs it paused
+    // stay paused for the user's Resume.
+    private async Task ReleasedTrackingAsync(EquipmentFaultEvent fault, string label, IReadOnlyList<Guid> pausedRuns) {
+        await PublishActionAsync(fault, "released", persistAs: "released:user_command", extra: p => {
+            p["paused_runs"] = pausedRuns.Count;
+        }).ConfigureAwait(false);
+        await NotifyQuietlyAsync(NotificationSeverity.Info, "Mount stopped tracking",
+            $"'{label}' was used while Ara was turning tracking back on, so Ara stopped. "
+            + (pausedRuns.Count > 0 ? "The run stays paused. Press Resume when the mount is ready." : "Tracking was left as you set it."))
+            .ConfigureAwait(false);
+        LogTrackingReleasedByUser();
+    }
+
+    /// <summary>2026-12-03 review — after the pause: wait for a fresh tracking read. Tracking reads on → not
+    /// stopped. A fresh real off read with a known position → stopped. While reads fail, keep re-reading up to
+    /// <see cref="TrackingRecheckTimeout"/>; then the last real read (off) and whatever position is known decide.</summary>
+    private async Task<(bool StillOff, double? HourAngleHours, double FlipMaxMinutes)> RecheckTrackingStopAsync(int offAtFault) {
+        var sw = Stopwatch.StartNew();
+        while (true) {
+            var (hourAngle, flipMax) = TrackingStopPositionQuietly();
+            if (TrackingConfirmedTicksQuietly() > 0) {
+                return (false, hourAngle, flipMax);
+            }
+            if (TrackingOffTicksQuietly() > offAtFault && hourAngle is not null) {
+                return (true, hourAngle, flipMax);
+            }
+            if (sw.Elapsed >= TrackingRecheckTimeout) {
+                return (true, hourAngle, flipMax);
+            }
+            await Task.Delay(ConnectPollInterval, _cts.Token).ConfigureAwait(false);
+        }
+    }
+
+    // The user took the mount over: a mount command that is not the ladder's own write, a parked mount, or
+    // none of the runs this episode paused still in the daemon's custody (resumed, re-paused or stopped).
+    private async Task<bool> UserTookOverTrackingAsync(long generation, IReadOnlyList<Guid> pausedRuns) {
+        if (TrackingCommandGenerationQuietly() != generation) {
+            return true;
+        }
+        if (await MountParkedQuietlyAsync().ConfigureAwait(false)) {
+            return true;
+        }
+        return pausedRuns.Count > 0 && !await AnyStillDaemonPausedAsync(pausedRuns).ConfigureAwait(false);
     }
 
     internal const string NoRunTrackingStopText =
         "The mount stopped tracking while no run was going. Ara did not turn tracking back on.";
+
+    internal const string NoTrackingRunStopText =
+        "The mount stopped tracking. The run going now does not need it (darks, bias or flats), so it goes on. "
+        + "Ara did not turn tracking back on.";
+
+    internal const string UserPausedTrackingStopText =
+        "The mount stopped tracking while the run was paused. Ara checks the mount again when you press Resume.";
+
+    internal const string ReenableFailedNoRunText =
+        "The mount stopped tracking and did not start again when Ara turned it back on. Check the mount.";
+
+    /// <summary>2026-12-03 review — the notification when no run was held: the facts, never "no run" when one
+    /// was paused or Ara tried to turn tracking on.</summary>
+    internal static string NotHeldTrackingStopText(bool reenableTried, bool userPausedRun) =>
+        userPausedRun ? UserPausedTrackingStopText
+        : reenableTried ? ReenableFailedNoRunText
+        : NoRunTrackingStopText;
 
     /// <summary>2026-12-03 — why the run is held, in plain words (the run's reason, the alarm and the
     /// notification). <paramref name="hourAngleHours"/> null = the position is unknown.</summary>
@@ -497,7 +602,11 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             return "The mount stopped tracking and did not start again when Ara turned it back on. "
                 + "Check the mount, then press Resume to try again.";
         }
-        if (autoFlip && ha >= -ReenableEastMarginHours && ha <= flipMaxMinutes / 60.0) {
+        if (ha < -ReenableEastMarginHours) {
+            // East of the meridian with no re-enable tried (on_tracking_lost = pause, or no retries).
+            return "The mount stopped tracking. Check the mount, then press Resume to turn tracking back on.";
+        }
+        if (autoFlip && ha <= flipMaxMinutes / 60.0) {
             // Ara flips up to flipMaxMinutes past the meridian (1 min = 0.25°): the mount's own limit must be later.
             var degrees = Math.Max(5, (int)Math.Ceiling(flipMaxMinutes / 4.0 + 2.5));
             return "The mount stopped tracking at the meridian, before Ara's flip time. Its own meridian limit is set too early. "
@@ -506,6 +615,87 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         return "The mount stopped tracking at or past the meridian. Ara did not turn tracking back on, so the mount cannot run "
             + "into its limit or the pier. Check the mount, then press Resume to turn tracking back on.";
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort read: a mount read fault counts as not parked (the other take-over checks still run). CA1031's log-and-recover boundary applies.")]
+    private async Task<bool> MountParkedQuietlyAsync() {
+        if (_telescope is null) {
+            return false;
+        }
+        try {
+            var dto = await _telescope.GetAsync(_cts.Token).ConfigureAwait(false);
+            return dto?.Runtime?.Parked == true;
+        } catch (OperationCanceledException) {
+            throw;
+        } catch (Exception ex) {
+            LogRungFailed("parked_read", ex);
+            return false;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort read of an in-memory counter; a fault reads as zero. CA1031's log-and-recover boundary applies.")]
+    private int TrackingConfirmedTicksQuietly() {
+        try {
+            return _telescope?.TrackingConfirmedTicks ?? 0;
+        } catch (Exception ex) {
+            LogRungFailed("tracking_confirmed", ex);
+            return 0;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort read of an in-memory counter; a fault reads as zero. CA1031's log-and-recover boundary applies.")]
+    private int TrackingOffTicksQuietly() {
+        try {
+            return _telescope?.TrackingOffTicks ?? 0;
+        } catch (Exception ex) {
+            LogRungFailed("tracking_off", ex);
+            return 0;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort read of an in-memory counter; a fault reads as zero. CA1031's log-and-recover boundary applies.")]
+    private long TrackingCommandGenerationQuietly() {
+        try {
+            return _telescope?.TrackingCommandGeneration ?? 0;
+        } catch (Exception ex) {
+            LogRungFailed("tracking_generation", ex);
+            return 0;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort rung: a sequencer fault reads as no run needing tracking (nothing is held). CA1031's log-and-recover boundary applies.")]
+    private async Task<TrackingRuns> RunsNeedingTrackingQuietlyAsync() {
+        var sequencer = _sequencerResolver?.Invoke();
+        if (sequencer is null) {
+            return TrackingRuns.None;
+        }
+        try {
+            return await sequencer.RunsNeedingTrackingAsync(CancellationToken.None).ConfigureAwait(false) ?? TrackingRuns.None;
+        } catch (Exception ex) {
+            LogRungFailed("tracking_runs", ex);
+            return TrackingRuns.None;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort rung: a sequencer fault must not stop the remaining reaction steps. CA1031's log-and-recover boundary applies.")]
+    private async Task<IReadOnlyList<Guid>> PauseRunsQuietlyAsync(IReadOnlyList<Guid> ids) {
+        var sequencer = _sequencerResolver?.Invoke();
+        if (sequencer is null) {
+            return [];
+        }
+        try {
+            // The light in flight on a stopped mount is trailed: it is stopped and taken again on Resume.
+            return await sequencer.PauseRunsAsync(ids.ToArray(), interruptFrames: true, CancellationToken.None).ConfigureAwait(false) ?? [];
+        } catch (Exception ex) {
+            LogRungFailed("pause", ex);
+            return [];
+        }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -927,27 +1117,31 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort recovery attempt: a SetTracking/read fault counts as a failed attempt; it must never abort the episode. CA1031's log-and-recover boundary applies.")]
-    private async Task<bool> TryReenableTrackingAsync() {
+    // Returns whether tracking is back, and the command count right after Ara's own write (null when no write
+    // was sent): a count that moves past it afterwards is the user's command.
+    private async Task<(bool Back, long? OwnGeneration)> TryReenableTrackingAsync() {
         if (_telescope is null) {
-            return false;
+            return (false, null);
         }
+        long? own = null;
         try {
             await _telescope.SetTrackingAsync(true, _cts.Token).ConfigureAwait(false);
+            own = _telescope.TrackingCommandGeneration;
             // 2026-12-03 — not the read right after the write: the bridge echoes the value it was just given for
             // 2 s. Tracking is back only once fresh reads after the write's grace window say so.
             var sw = Stopwatch.StartNew();
             while (_telescope.TrackingConfirmedTicks < TrackingConfirmTicks) {
-                if (sw.Elapsed >= TrackingConfirmTimeout) {
-                    return false;
+                if (sw.Elapsed >= TrackingConfirmTimeout || _telescope.TrackingCommandGeneration != own) {
+                    return (false, own); // timed out, or the user commanded the mount meanwhile
                 }
                 await Task.Delay(ConnectPollInterval, _cts.Token).ConfigureAwait(false);
             }
-            return true;
+            return (true, own);
         } catch (OperationCanceledException) {
             throw;
         } catch (Exception ex) {
             LogAttemptFailed("reenable_tracking", DeviceType.Telescope, ex);
-            return false;
+            return (false, own ?? TrackingCommandGenerationQuietly());
         }
     }
 
@@ -1328,6 +1522,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Fault reaction: the mount stopped tracking (hour angle {HourAngleHours} h); {Held} run(s) held for the user, tracking left off")]
     private partial void LogTrackingStopHeld(int held, double? hourAngleHours);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Fault reaction: the user took the mount over while tracking was being turned back on; recovery stopped")]
+    private partial void LogTrackingReleasedByUser();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Fault reaction: the guider was lost again ({Details}) before its paused runs resumed; they stay paused until it is back")]
     private partial void LogGuiderFollowUp(string details);

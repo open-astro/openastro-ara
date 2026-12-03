@@ -93,6 +93,16 @@ public interface ITelescopeService : IMountMotionControl {
     /// answers with the value it was just given, whatever the mount does.</summary>
     int TrackingConfirmedTicks => 0;
 
+    /// <summary>2026-12-03 review — tracking=false reads that did not throw, since the last mount command's
+    /// grace window ended, on a mount neither slewing nor parked. A failed read (a link blip) leaves it as it
+    /// is, so a stop is held only on real answers.</summary>
+    int TrackingOffTicks => 0;
+
+    /// <summary>2026-12-03 review — counts the mount commands the tracking watch was told of (tracking, park,
+    /// home, slew, axis move, Stop Mount). A recovery that turns tracking back on stops when it moves by
+    /// anything but its own writes: the user took the mount over.</summary>
+    long TrackingCommandGeneration => 0;
+
     /// <summary>2026-12-03 — the user's Resume: a tracking loss the watch already reported may be reported
     /// again, so a mount still stopped after the Resume is caught again.</summary>
     void RearmTrackingWatch() { }

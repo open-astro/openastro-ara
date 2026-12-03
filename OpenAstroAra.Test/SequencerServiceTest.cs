@@ -1477,6 +1477,22 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task PauseRunsAsync_pauses_only_the_runs_it_is_given() {
+            // 2026-12-03 review — a tracking stop pauses only the runs that need tracking, never a darks run.
+            var (svc, id, _) = await LongWaitRunAsync();
+
+            Assert.That(await svc.PauseRunsAsync(new[] { Guid.NewGuid() }, interruptFrames: true, CancellationToken.None), Is.Empty);
+            await Task.Delay(100);
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Running),
+                "a run not named goes on");
+
+            Assert.That(await svc.PauseRunsAsync(new[] { id }, interruptFrames: true, CancellationToken.None), Is.EqualTo(new[] { id }));
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
         public async Task A_user_resume_rearms_the_tracking_watch() {
             var telescope = new Mock<ITelescopeService>();
             var (svc, id, _) = await LongWaitRunAsync(telescope.Object);

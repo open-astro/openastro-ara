@@ -240,6 +240,43 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // 2026-12-03 review — a Tracking read that threw is a link blip, not a stop.
+        [Test]
+        public void Failed_tracking_reads_never_add_up_to_a_loss() {
+            var w = new MountTrackingWatch();
+            w.Observe(true, false, false);
+
+            for (var i = 0; i < 10; i++) {
+                Assert.That(w.Observe(false, false, false, trackingKnown: false), Is.Not.EqualTo(TrackingWatchVerdict.Lost),
+                    "a read that threw says nothing about tracking");
+            }
+            Assert.That(w.ConfirmedOffTicks, Is.Zero);
+            Assert.That(w.Observe(true, false, false), Is.EqualTo(TrackingWatchVerdict.Idle), "the mount never stopped");
+        }
+
+        [Test]
+        public void A_rearmed_episode_reports_recovered_on_the_first_tracking_read() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            w.Rearm(); // the user's Resume after the hold
+
+            Assert.That(w.Observe(true, false, false), Is.EqualTo(TrackingWatchVerdict.Recovered),
+                "the tracking_lost fault is cleared once the mount tracks again");
+        }
+
+        [Test]
+        public void Every_mount_command_moves_the_command_generation() {
+            var w = new MountTrackingWatch();
+            var before = w.CommandGeneration;
+
+            w.NoteTrackingCommanded(true);
+            w.NoteParkCommanded();
+            w.NoteStopCommanded();
+
+            Assert.That(w.CommandGeneration, Is.EqualTo(before + 3), "a recovery sees the user's own commands");
+        }
+
         // ── CoolingDriftMonitor (pure) ──
 
         private static readonly DateTimeOffset T0 = new(2026, 7, 10, 4, 0, 0, TimeSpan.Zero);

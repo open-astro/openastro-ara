@@ -91,6 +91,7 @@ namespace OpenAstroAra.Test {
                 ConnectConfirmTimeout = TimeSpan.FromMilliseconds(200),
                 ConnectPollInterval = TimeSpan.FromMilliseconds(5),
                 TrackingConfirmTimeout = TimeSpan.FromMilliseconds(50),
+                TrackingRecheckTimeout = TimeSpan.FromMilliseconds(30),
                 LingerMaxAttempts = 0,                        // linger tests opt in explicitly
             };
         }
@@ -549,6 +550,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_tracking_lost_episode_never_lingers() {
+            TrackingStoppedAt(hourAngle: -1);
             telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("mount refuses"));
             service.LingerMaxAttempts = 10;
@@ -660,7 +662,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Lost_tracking_reenables_tracking_instead_of_reconnecting() {
-            TrackingStoppedAt(hourAngle: -1, confirmedTicks: 2); // well east of the meridian; tracking really came back
+            TrackingStoppedAt(hourAngle: -1, reenableWorks: true); // well east of the meridian; tracking really came back
 
             service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
             await service.WhenIdleAsync();
@@ -675,14 +677,34 @@ namespace OpenAstroAra.Test {
         private static readonly Guid TrackingRun = Guid.NewGuid();
         private readonly List<string> heldTexts = new();
 
-        private void TrackingStoppedAt(double? hourAngle, double flipMaxMinutes = 10, int confirmedTicks = 0) {
+        // A LIGHT run that needs tracking; reenableWorks: fresh tracking reads come once Ara turned it on.
+        private void TrackingStoppedAt(double? hourAngle, double flipMaxMinutes = 10, bool reenableWorks = false) {
             telescope.Setup(t => t.TrackingStopPosition()).Returns((hourAngle, flipMaxMinutes));
-            telescope.Setup(t => t.TrackingConfirmedTicks).Returns(confirmedTicks);
-            sequencer.Setup(s => s.PauseActiveRunsAsync(false, true, It.IsAny<CancellationToken>()))
+            var turnedOn = false;
+            telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Callback(() => Volatile.Write(ref turnedOn, true)).Returns(Task.CompletedTask);
+            telescope.Setup(t => t.TrackingConfirmedTicks).Returns(() => reenableWorks && Volatile.Read(ref turnedOn) ? 2 : 0);
+            RunsNeedTracking(holdable: [TrackingRun]);
+            sequencer.Setup(s => s.PauseRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<Guid> { TrackingRun });
+            sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<Guid> { TrackingRun });
             sequencer.Setup(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback<IReadOnlyCollection<Guid>, string, string, CancellationToken>((_, _, text, _) => { lock (heldTexts) { heldTexts.Add(text); } })
                 .ReturnsAsync(1);
+        }
+
+        private void RunsNeedTracking(Guid[]? holdable = null, Guid[]? userPaused = null, int? unfinished = null) {
+            holdable ??= [];
+            userPaused ??= [];
+            sequencer.Setup(s => s.RunsNeedingTrackingAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TrackingRuns(holdable, userPaused, unfinished ?? holdable.Length + userPaused.Length));
+        }
+
+        private string? PostedMessage(string title) {
+            lock (posted) {
+                return posted.LastOrDefault(n => n.Title == title)?.Message;
+            }
         }
 
         private string HeldText() {
@@ -698,7 +720,7 @@ namespace OpenAstroAra.Test {
             telescope.Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new TelescopeDto("t1", "Mount", EquipmentConnectionState.Connected, null,
                     new TelescopeStateDto("tracking", null, null, Tracking: true, Parked: false, AtHome: false)));
-            TrackingStoppedAt(hourAngle: -1, confirmedTicks: 0);
+            TrackingStoppedAt(hourAngle: -1);
 
             service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
             await service.WhenIdleAsync();
@@ -745,8 +767,8 @@ namespace OpenAstroAra.Test {
             service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
             await service.WhenIdleAsync();
 
-            sequencer.Verify(s => s.PauseActiveRunsAsync(false, true, It.IsAny<CancellationToken>()), Times.AtLeastOnce,
-                "the light in flight is trailed: it is stopped and taken again");
+            sequencer.Verify(s => s.PauseRunsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(TrackingRun)), true,
+                It.IsAny<CancellationToken>()), Times.AtLeastOnce, "the light in flight is trailed: it is stopped and taken again");
             sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -758,6 +780,119 @@ namespace OpenAstroAra.Test {
             await service.WhenIdleAsync();
 
             Assert.That(HeldText(), Does.Contain("10°"));
+        }
+
+        // ── 2026-12-03 review ──
+
+        [Test]
+        public async Task A_tracking_stop_that_reads_on_again_resumes_the_run_without_a_hold() {
+            // A link blip: three failed reads looked like a stop, and the next fresh read says tracking.
+            TrackingStoppedAt(hourAngle: null);
+            telescope.Setup(t => t.TrackingConfirmedTicks).Returns(1);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never, "a mount that never stopped is not held");
+            sequencer.Verify(s => s.ResumeRunsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(TrackingRun)), It.IsAny<CancellationToken>()),
+                Times.Once);
+            telescope.Verify(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(Actions(), Does.Contain("recovered").And.Not.Contain("gave_up"));
+        }
+
+        [Test]
+        public async Task A_darks_or_flats_run_is_neither_paused_nor_held_when_tracking_stops() {
+            TrackingStoppedAt(hourAngle: 0.01);
+            RunsNeedTracking(unfinished: 1); // a run goes on, but no LIGHT frame is ahead
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            sequencer.Verify(s => s.PauseRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never, "a darks run needs no tracking: no hold, no alarm");
+            Assert.That(Actions(), Is.EqualTo(NotifyOnly));
+            Assert.That(PostedMessage("Mount stopped tracking"), Is.EqualTo(FaultReactionService.NoTrackingRunStopText));
+        }
+
+        [Test]
+        public async Task The_reenable_ladder_stops_when_the_user_commands_the_mount() {
+            TrackingStoppedAt(hourAngle: -1);
+            // Ara's own write moves the count to 1; the user's Stop Mount (or tracking off) then moves it to 2.
+            var writes = 0;
+            var readsAfterWrite = 0;
+            telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Callback(() => Interlocked.Increment(ref writes)).Returns(Task.CompletedTask);
+            telescope.Setup(t => t.TrackingCommandGeneration)
+                .Returns(() => Volatile.Read(ref writes) == 0 ? 0 : Interlocked.Increment(ref readsAfterWrite) == 1 ? 1 : 2);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once,
+                "no rung turns tracking back on after the user's own command");
+            Assert.That(Actions(), Does.Contain("released").And.Not.Contain("gave_up"));
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        public async Task The_reenable_ladder_never_turns_tracking_on_for_a_parked_mount() {
+            TrackingStoppedAt(hourAngle: -1);
+            telescope.Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TelescopeDto("t1", "Mount", EquipmentConnectionState.Connected, null,
+                    new TelescopeStateDto("parked", null, null, Tracking: false, Parked: true, AtHome: false)));
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Never, "the user parked it");
+            Assert.That(Actions(), Does.Contain("released"));
+        }
+
+        [Test]
+        public async Task Tracking_lost_holds_a_run_another_reaction_had_already_paused() {
+            var weatherRun = Guid.NewGuid();
+            TrackingStoppedAt(hourAngle: 0.01);
+            RunsNeedTracking(holdable: [weatherRun]); // paused by the weather reaction: not paused again here
+            sequencer.Setup(s => s.PauseRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<Guid>());
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(weatherRun)),
+                SequencerService.TrackingLostReasonCode, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once,
+                "its later auto-resume must not image a still mount");
+            Assert.That(PostedMessage("Mount stopped tracking: run paused"), Does.Contain("before Ara's flip time"));
+        }
+
+        [Test]
+        public async Task A_stop_east_of_the_meridian_with_no_reenable_says_so() {
+            SetPolicy(hotReconnect: false); // no tries: on_tracking_lost has nothing to retry with
+            TrackingStoppedAt(hourAngle: -1);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(HeldText(), Is.EqualTo("The mount stopped tracking. Check the mount, then press Resume to turn tracking back on."),
+                "nothing about the meridian: the mount is well east of it");
+        }
+
+        [Test]
+        public async Task A_stop_while_the_user_paused_the_run_says_so() {
+            TrackingStoppedAt(hourAngle: 0.01);
+            RunsNeedTracking(userPaused: [TrackingRun]);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never, "the user owns that pause");
+            Assert.That(PostedMessage("Mount stopped tracking"), Is.EqualTo(FaultReactionService.UserPausedTrackingStopText),
+                "never 'no run was going' while a run is paused");
         }
 
         [Test]

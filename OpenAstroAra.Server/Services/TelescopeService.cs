@@ -68,6 +68,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // ↑ara#1846 — the connect-time optics fill (MaybeAutoPopulateOptics) writes the Optics section through it.
     private readonly IProfileStore? _profileStore;
     private readonly MountTrackingWatch _trackingWatch = new();
+    // 2026-12-03 review — the tracking_lost fault the watch raised and no tracking read has ended yet; the
+    // watch's Recovered clears it through the hub. Under _gate.
+    private EquipmentFaultEvent? _trackingLostFault;
     // §57.8 — slew lifecycle events from observed IsSlewing transitions (internal for tests).
     internal SlewEventWatch SlewWatch { get; } = new();
     // ADR 0011 — connect, disconnect, forget, supersede, refresh, probe, read health, the clean-read
@@ -220,6 +223,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // comes through the adopt, and a bridge still latched after it must stay one
         // episode (#1193). A hand-connected different device clears it on its first clean tick.
         _trackingWatch.Reset();     // §42.2 — no expectations carry across sessions
+        _trackingLostFault = null;  // a fresh connect clears the client's chip on its own
         SlewWatch.Reset();          // §57.8 — no slew episode carries across sessions
         TargetLatch.Reset();        // §57.9 — a fresh session trusts the mount's own target registers again
         BeginPoseSessionLocked();   // #2070 — the first read decides again; an unverified position stays unverified
@@ -1372,7 +1376,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             needEquatorialSystem = !_equatorialSystemKnown;
             readPierSide = !_sideOfPierUnsupported;
         }
-        var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingUnknown);
+        var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingUnknown, out var trackingUnknown);
         // #1732 — asked only while tracking reads off on an unparked mount; the watch ignores a parked one.
         var pulseGuiding = !runtime.Tracking && !runtime.Parked && ReadPulseGuiding(client);
         var (sideOfPier, pierSideUnsupported) = readPierSide ? ReadSideOfPier(client) : (PierSide.pierUnknown, true);
@@ -1406,6 +1410,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // the device counts as success and stops the retries).
         var equatorialSystem = needEquatorialSystem ? ReadEquatorialSystem(client) : null;
         var trackingVerdict = TrackingWatchVerdict.Idle;
+        EquipmentFaultEvent? trackingLostFault = null;
         var slewVerdict = new SlewEventWatch.Verdict(SlewEventWatch.Kind.None);
         DiscoveredDeviceDto? watchedDevice = null;
         string? axisRatesUnknownReason = null;
@@ -1474,7 +1479,20 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                     // #1246 — a latched Slewing read is a fallback; a goto the daemon saw start still counts.
                     slewing: runtime.State == "slewing" || (slewingUnknown && SlewWatch.InSlew),
                     parked: runtime.Parked,
-                    pulseGuiding: pulseGuiding);
+                    pulseGuiding: pulseGuiding,
+                    // 2026-12-03 review — a Tracking read that threw is no evidence of a stop (a link blip).
+                    trackingKnown: !trackingUnknown);
+                watchedDevice = _lifecycle.Device;
+                if (trackingVerdict == TrackingWatchVerdict.Lost) {
+                    _trackingLostFault = new EquipmentFaultEvent(DeviceType.Telescope,
+                        watchedDevice?.UniqueId, watchedDevice?.Name, EquipmentFaultKind.TrackingLost,
+                        $"tracking reported off for {MountTrackingWatch.DefaultDropThreshold} consecutive status ticks with no daemon command",
+                        DateTimeOffset.UtcNow);
+                    trackingLostFault = _trackingLostFault;
+                } else if (trackingVerdict == TrackingWatchVerdict.Recovered) {
+                    trackingLostFault = _trackingLostFault;
+                    _trackingLostFault = null;
+                }
                 // §57.8 — slew lifecycle from the same observed snapshot.
                 // #1246 — a latched Slewing read is a fallback false, not an answer: feeding it would
                 // close the episode the guard above relies on. The watch waits for a real read. (A
@@ -1484,7 +1502,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // #2070 — the same snapshot decides whether the position can be trusted.
                 poseFlagged = ObservePoseLocked(runtime, slewingUnknown);
                 poseReason = PoseTrust.Reason;
-                watchedDevice = _lifecycle.Device;
             },
             AfterCommit: () => {
                 if (poseFlagged && poseReason is not null) {
@@ -1510,14 +1527,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                         ["duration_seconds"] = slewVerdict.DurationSeconds,
                     });
                 }
-                if (trackingVerdict == TrackingWatchVerdict.Lost) {
+                if (trackingVerdict == TrackingWatchVerdict.Lost && trackingLostFault is not null) {
                     LogTrackingLost(watchedDevice?.Name ?? "?");
-                    _faults?.Publish(new EquipmentFaultEvent(DeviceType.Telescope,
-                        watchedDevice?.UniqueId, watchedDevice?.Name, EquipmentFaultKind.TrackingLost,
-                        $"tracking reported off for {MountTrackingWatch.DefaultDropThreshold} consecutive status ticks with no daemon command",
-                        DateTimeOffset.UtcNow));
+                    _faults?.Publish(trackingLostFault);
                 } else if (trackingVerdict == TrackingWatchVerdict.Recovered) {
                     LogTrackingRecovered(watchedDevice?.Name ?? "?");
+                    // 2026-12-03 review — the mount tracks again (the user's Resume after a hold, or a fix at the
+                    // mount): the standing tracking_lost fault is cleared, so the mount chip is not left red.
+                    if (trackingLostFault is not null) {
+                        _faults?.Recovered(trackingLostFault);
+                    }
                 }
                 // Outside the lock: it does profile IO. caps is non-null only on the first read of a connect.
                 if (caps is not null) {
@@ -1643,6 +1662,24 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
+    /// <summary>Tracking=false reads that did not throw, after the last command's grace window (<see cref="MountTrackingWatch.ConfirmedOffTicks"/>).</summary>
+    public int TrackingOffTicks {
+        get {
+            lock (_gate) {
+                return _trackingWatch.ConfirmedOffTicks;
+            }
+        }
+    }
+
+    /// <summary>Mount commands the tracking watch was told of (<see cref="MountTrackingWatch.CommandGeneration"/>).</summary>
+    public long TrackingCommandGeneration {
+        get {
+            lock (_gate) {
+                return _trackingWatch.CommandGeneration;
+            }
+        }
+    }
+
     /// <summary>The user's Resume: a tracking loss already reported may be reported again (<see cref="MountTrackingWatch.Rearm"/>).</summary>
     public void RearmTrackingWatch() {
         lock (_gate) {
@@ -1670,7 +1707,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Telescope '{Device}' tracking recovered — watch re-armed (§42.2)")]
     private partial void LogTrackingRecovered(string device);
 
-    private static TelescopeStateDto ReadRuntime(ITelescopeDevice c) => ReadRuntime(c, out _, out _, out _);
+    private static TelescopeStateDto ReadRuntime(ITelescopeDevice c) => ReadRuntime(c, out _, out _, out _, out _);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Per-field read boundary: a mount that cannot report it counts as not pulsing, so the tracking watch keeps working.")]
@@ -1691,8 +1728,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // out of it: they legitimately throw before the first target is set. slewingUnknown: the
     // Slewing read itself threw, so the "slewing" state is a fallback, not an answer. positionError: the
     // first exception the RA/Dec reads threw (the mount's essential read), null when both answered.
+    // trackingUnknown: the Tracking read threw, so its false is a fallback, not an answer (2026-12-03 review).
     private static TelescopeStateDto ReadRuntime(ITelescopeDevice c, out Exception? readError, out Exception? positionError,
-            out bool slewingUnknown) {
+            out bool slewingUnknown, out bool trackingUnknown) {
         List<Exception>? errors = null;
         T Read<T>(Func<T> read, T fallback) {
             try {
@@ -1726,7 +1764,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // #1649 — the drive rate, best-effort like the targets (many mounts NotImplement it).
         string? trackingRate;
         try { trackingRate = c.TrackingRate.ToString(); } catch (Exception) { trackingRate = null; }
+        var errorsBeforeTracking = errors?.Count ?? 0;
         var tracking = Read(() => c.Tracking, false);
+        trackingUnknown = (errors?.Count ?? 0) > errorsBeforeTracking;
         var parked = Read(() => c.AtPark, false);
         var atHome = Read(() => c.AtHome, false);
         readError = errors is null ? null : errors.Count == 1 ? errors[0] : new AggregateException(errors);

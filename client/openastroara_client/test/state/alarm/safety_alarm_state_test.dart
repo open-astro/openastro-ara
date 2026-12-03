@@ -312,6 +312,22 @@ void main() {
         reason: 'only safety.safe or Silence ends a weather alarm');
   });
 
+  test('safety.safe does not stop a tracking-stop alarm', () async {
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking.',
+    });
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue);
+
+    emit('safety.safe');
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue,
+        reason: 'the weather clearing does not move the mount');
+    expect(player.stops, 0);
+  });
+
   test('a flapping monitor does not stack alarms', () async {
     final c = container.read(safetyAlarmProvider.notifier);
     emit('safety.unsafe');

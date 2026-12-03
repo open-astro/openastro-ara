@@ -217,6 +217,9 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           _trackingRunId = null;
           trigger(kEmergencyStopReason, urgent: true);
         case 'safety.safe':
+          // A tracking-stop alarm is not the weather's: only its run's
+          // resume or end (or Silence) stops it.
+          if (_trackingRunId != null) return;
           silence();
         case 'sequence.paused':
           if (event.payload['reason_code'] != 'tracking_lost') return;

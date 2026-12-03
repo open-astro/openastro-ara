@@ -568,7 +568,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, CancellationToken ct) =>
         PauseActiveRunsAsync(adoptable, interruptFrames: adoptable, ct);
 
-    public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, bool interruptFrames, CancellationToken ct) {
+    public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, bool interruptFrames, CancellationToken ct) =>
+        PauseRunsWhereAsync(adoptable, interruptFrames, only: null, ct);
+
+    public Task<IReadOnlyList<Guid>> PauseRunsAsync(IReadOnlyCollection<Guid> ids, bool interruptFrames, CancellationToken ct) =>
+        PauseRunsWhereAsync(adoptable: false, interruptFrames, only: ids, ct);
+
+    private Task<IReadOnlyList<Guid>> PauseRunsWhereAsync(bool adoptable, bool interruptFrames, IReadOnlyCollection<Guid>? only,
+            CancellationToken ct) {
         // §35 safety pause — daemon-automated, so no NotifyUserActivity (an automated
         // reaction must never masquerade as the user coming back per §58.12). Same
         // gate-arm semantics as PauseAsync: the work in progress stops (a frame finishes
@@ -576,6 +583,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         var paused = new System.Collections.Generic.List<Guid>();
         foreach (var id in _runs.Keys) {
             ct.ThrowIfCancellationRequested();
+            if (only is not null && !only.Contains(id)) {
+                continue;
+            }
             if (!_runs.TryGetValue(id, out var run)) {
                 continue;
             }
@@ -710,6 +720,56 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             held++;
         }
         return Task.FromResult(held);
+    }
+
+    public Task<TrackingRuns> RunsNeedingTrackingAsync(CancellationToken ct) {
+        var holdable = new List<Guid>();
+        var userPaused = new List<Guid>();
+        var unfinished = 0;
+        foreach (var (id, run) in _runs) {
+            ct.ThrowIfCancellationRequested();
+            var state = run.State;
+            if (!IsAbortableRun(state)) {
+                continue;
+            }
+            unfinished++;
+            if (run.Root is not ISequenceContainer root || !NeedsTracking(root)) {
+                continue; // a darks, bias or flats plan: a stopped mount spoils nothing
+            }
+            if (state == SequenceRunState.PausedAwaitingUser || (state == SequenceRunState.Paused && !run.DaemonPaused)) {
+                userPaused.Add(id);
+            } else {
+                holdable.Add(id);
+            }
+        }
+        return Task.FromResult(new TrackingRuns(holdable, userPaused, unfinished));
+    }
+
+    /// <summary>2026-12-03 review — whether a run still needs the mount to track: a LIGHT exposure (blank
+    /// type is LIGHT) that is in flight or not yet taken, or one a running loop may take again (a container
+    /// with conditions that is still running). A disabled one never runs.</summary>
+    internal static bool NeedsTracking(ISequenceContainer root) {
+        return Walk(root, root.Status == SequenceEntityStatus.RUNNING && Loops(root));
+
+        static bool Walk(ISequenceContainer container, bool inRunningLoop) {
+            foreach (var item in container.GetItemsSnapshot()) {
+                if (item.Status == SequenceEntityStatus.DISABLED) {
+                    continue;
+                }
+                if (item is ISequenceContainer child) {
+                    if (Walk(child, inRunningLoop || (child.Status == SequenceEntityStatus.RUNNING && Loops(child)))) {
+                        return true;
+                    }
+                } else if (item is IExposureItem exposure && OpenAstroAra.Sequencer.Utility.UnguidedExposureWriter.IsLight(exposure)
+                        && (inRunningLoop || item.Status is SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool Loops(ISequenceContainer container) =>
+            container is OpenAstroAra.Sequencer.Conditions.IConditionable conditionable && conditionable.GetConditionsSnapshot().Count > 0;
     }
 
     public Task<int> SkipActiveRunsAsync(CancellationToken ct) {
