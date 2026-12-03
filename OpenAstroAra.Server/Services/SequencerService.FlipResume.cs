@@ -35,11 +35,13 @@ namespace OpenAstroAra.Server.Services;
 /// #1589 — Resume after a failed meridian flip. The flip's safe rest parks the mount (or stops its
 /// tracking) and the run waits for the user; NINA has no such state (its flip never parks and it has no
 /// Resume). A Resume that finds the mount still at rest never opens the gate: frames on a parked mount
-/// are worthless and the run would end "Completed". It either brings the mount back first (the tap on
-/// Resume is the user asking the run to go on) or keeps the run paused and says why.
-/// <para>Ara unparks only its own park: the flip's safe rest, on the target the run paused on, with the
-/// safety monitor not reading unsafe, the target above the horizon limit and outside the profile's pause
-/// around the meridian. One try per tap. A try that fails parks the mount again and the run waits again.</para>
+/// are worthless and the run would end "Completed". On a plan with a target it brings the mount back to
+/// the target first (the tap on Resume is the user asking the run to go on), also when the user has
+/// unparked the mount by hand and it points somewhere else; otherwise it keeps the run paused and says why.
+/// <para>Ara unparks only a park the failed flip made, and moves the mount only to the target the run
+/// paused on, with the sky not unsafe (safety monitor and weather limits) and the target outside the
+/// profile's pause around the meridian. One try per tap. A try that fails puts a mount the flip had
+/// parked back to rest and the run waits again.</para>
 /// <para>The trigger holds the same line by itself (<see cref="MeridianFlipTrigger.FailedFlipRestLine"/>)
 /// when this service has no mount to read, or the mount goes back to rest after the gate opened.</para>
 /// </summary>
@@ -47,25 +49,32 @@ public sealed partial class SequencerService {
 
     private readonly Func<ITelescopeMediator?>? _telescopeResolver;
     private readonly Func<ISafetyMonitorMediator?>? _safetyMonitorResolver;
+    private readonly Func<SafetyReactionService?>? _safetyReactionResolver;
 
     /// <summary>The mount Resume reads after a failed flip, as the daemon wired it (tests).</summary>
     internal ITelescopeMediator? MountForResume => _telescopeResolver?.Invoke();
 
-    /// <summary>The safety monitor Resume asks before it unparks, as the daemon wired it (tests).</summary>
+    /// <summary>The safety monitor Resume asks before it moves the mount, as the daemon wired it (tests).</summary>
     internal ISafetyMonitorMediator? SafetyMonitorForResume => _safetyMonitorResolver?.Invoke();
+
+    /// <summary>The safety reaction (monitor and weather limits together) Resume asks before it moves the
+    /// mount, as the daemon wired it (tests).</summary>
+    internal SafetyReactionService? SafetyReactionForResume => _safetyReactionResolver?.Invoke();
 
     /// <summary>The clock the pause-around-the-meridian check reads; a test's night sets its own.</summary>
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
 
     internal const string FlipRecoveryDescription = "Resumed — unparking the mount and going back to the target";
+    internal const string FlipGoBackDescription = "Resumed — going back to the target";
     internal const string FlipHoldTitle = "Sequence still paused";
     internal const string FlipRecoveredTitle = "Mount brought back after the failed flip";
-    internal const string SkyUnsafeLine = "Conditions are unsafe, so the mount stays parked. Press Resume when it is safe";
+    internal const string SkyUnsafeParkedLine = "Conditions are unsafe, so the mount stays parked. Press Resume when it is safe";
+    internal const string SkyUnsafeNotMovedLine = "Conditions are unsafe, so Ara does not move the mount. Press Resume when it is safe";
 
     /// <summary>
     /// True = this Resume is settled here: the run stays paused with a reason, or a background task is
-    /// bringing the mount back and owns the gate. False = no failed flip is owed, the mount is fit for
-    /// frames, or there is no mount to read: the usual Resume goes on.
+    /// bringing the mount back and owns the gate. False = no failed flip is owed, there is no mount to
+    /// read, or the mount is in use and Ara has no target to take it back to: the usual Resume goes on.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Runs on the request path before the resume CAS: a resolver or mount-read fault degrades to the usual Resume, where the trigger still holds a mount at rest. Log-and-recover boundary.")]
@@ -87,14 +96,40 @@ public sealed partial class SequencerService {
             LogFlipResumeProbeFailed(ex, id);
             return false;
         }
-        if (MeridianFlipTrigger.FailedFlipRestLine(info) is not { } atRest) {
-            return false; // the user brought the mount back: the usual Resume, then the trigger is asked again
+        var atRest = MeridianFlipTrigger.FailedFlipRestLine(info);
+        var parked = info.Connected && info.AtPark;
+        var parkedByTheFlip = flip.ParkedByFailedFlip;
+        if (atRest is not null && !(parked && parkedByTheFlip)) {
+            // Not connected or not tracking, or parked by the user or by the weather reaction: not Ara's to undo.
+            HoldFlipPause(id, run, atRest);
+            return true;
         }
-        ISequenceContainer? target = null;
-        Coordinates? coords = null;
-        var refusal = info.Connected && info.AtPark ? WhyTheMountStaysParked(run, root, flip, atRest, out target, out coords) : atRest;
-        if (refusal is not null || target is null || coords is null) {
-            HoldFlipPause(id, run, refusal ?? atRest);
+        var target = TargetToGoBackTo(run.PausedTarget, root);
+        var coords = target is null ? null : TargetCoordinates(target);
+        if (target is null || coords is null) {
+            if (atRest is null) {
+                return false; // in use on a plan with no target: the mount is the user's to point
+            }
+            HoldFlipPause(id, run, atRest); // a plan with no target: Ara does not know where to go back to
+            return true;
+        }
+        // Everything below is read before anything is sent to the mount.
+        if (SkyReadsUnsafe()) {
+            HoldFlipPause(id, run, parked ? SkyUnsafeParkedLine : SkyUnsafeNotMovedLine);
+            return true;
+        }
+        if (HorizonGuard.TargetBelowHorizon(_profileStore, coords, _logger) is { } low) {
+            if (!parked) {
+                return false; // the usual Resume says the target is low; the plan's conditions decide
+            }
+            HoldFlipPause(id, run, FormattableString.Invariant(
+                $"The target is at {low.AltitudeDeg:F0}°, below your {low.LimitDeg:F0}° horizon limit, so the mount stays parked. Unpark it yourself to carry on, or stop the run"));
+            return true;
+        }
+        if (MinutesLeftInMeridianPause(flip, coords) is { } minutes) {
+            var stays = parked ? "the mount stays parked" : "Ara does not move the mount";
+            HoldFlipPause(id, run, FormattableString.Invariant(
+                $"The target is crossing the meridian, where your profile pauses the mount, so {stays}. Press Resume in {minutes} min"));
             return true;
         }
         if (!run.TryClaimResumeRefinement()) {
@@ -104,14 +139,18 @@ public sealed partial class SequencerService {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
-        run.SetDescription(FlipRecoveryDescription);
+        run.SetDescription(parked ? FlipRecoveryDescription : FlipGoBackDescription);
         _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
         WriteCheckpointIfOwner(run, id);
-        LogFlipRecoveryStarted(id);
-        var refocus = request?.Refocus ?? false;
-        _ = Task.Run(() => RecoverFromFlipRestAsync(id, run, mount, target, coords, refocus), CancellationToken.None);
+        LogFlipRecoveryStarted(id, parked);
+        var recovery = new FlipRecovery(mount, target, coords, Unpark: parked, RestIfItFails: parkedByTheFlip, Refocus: request?.Refocus ?? false);
+        _ = Task.Run(() => RecoverFromFlipRestAsync(id, run, recovery), CancellationToken.None);
         return true;
     }
+
+    /// <summary>One try to bring the mount back. <c>RestIfItFails</c>: the failed flip's safe rest had
+    /// parked the mount, so a try that fails parks it again.</summary>
+    private sealed record FlipRecovery(ITelescopeMediator Mount, ISequenceContainer Target, Coordinates Coords, bool Unpark, bool RestIfItFails, bool Refocus);
 
     // The failed flip's trigger on the running branch: each target carries its own.
     private static IMeridianFlipTrigger? FindOwedFlip(ISequenceContainer container) {
@@ -127,39 +166,28 @@ public sealed partial class SequencerService {
         return null;
     }
 
-    /// <summary>Null = Resume may unpark the mount and go back to <paramref name="target"/>. Everything
-    /// here is read before anything is sent to the mount.</summary>
-    private string? WhyTheMountStaysParked(RunState run, ISequenceContainer root, IMeridianFlipTrigger flip, string stillParked,
-            out ISequenceContainer? target, out Coordinates? coords) {
-        target = null;
-        coords = null;
-        if (!flip.ParkedByFailedFlip) {
-            return stillParked; // parked by the user or by the weather reaction: not Ara's park to undo
-        }
-        var paused = run.PausedTarget;
-        if (paused is null || !ReferenceEquals(paused, FindActiveTarget(root)) || TargetCoordinates(paused) is not { } where) {
-            return stillParked; // a plan with no target: Ara does not know where to go back to
-        }
-        if (SkyReadsUnsafe()) {
-            return SkyUnsafeLine;
-        }
-        if (HorizonGuard.TargetBelowHorizon(_profileStore, where, _logger) is { } low) {
-            return FormattableString.Invariant(
-                $"The target is at {low.AltitudeDeg:F0}°, below your {low.LimitDeg:F0}° horizon limit, so the mount stays parked. Unpark it yourself to carry on, or stop the run");
-        }
-        if (MinutesLeftInMeridianPause(flip, where) is { } minutes) {
-            return FormattableString.Invariant(
-                $"The target is crossing the meridian, where your profile pauses the mount, so the mount stays parked. Press Resume in {minutes} min");
-        }
-        target = paused;
-        coords = where;
-        return null;
-    }
+    /// <summary>The target Resume may take the mount back to: the one the run paused on, while the plan
+    /// is still on it. Null when the pause had no target or the plan has moved on to another.</summary>
+    internal static ISequenceContainer? TargetToGoBackTo(ISequenceContainer? paused, ISequenceContainer root) =>
+        paused is not null && ReferenceEquals(paused, FindActiveTarget(root)) ? paused : null;
 
-    /// <summary>A connected safety monitor that reads unsafe. No monitor = nothing to ask, as for a go-to.</summary>
+    /// <summary>Ara's own unsafe verdict: a connected safety monitor that reads unsafe now, or the safety
+    /// reaction holding the rig (its monitor and weather-limit verdict, latched until a safe reading).
+    /// Neither wired = nothing to ask, as for a go-to. A profile whose safety policy is "take no action"
+    /// has said that unsafe readings do not stop its imaging: they do not stop this Resume either.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "A resolver or monitor fault must not fault the Resume request; unknown reads as 'no monitor'. Log-and-recover boundary.")]
+        Justification = "A resolver, profile or monitor fault must not fault the Resume request; unknown reads as 'no monitor'. Log-and-recover boundary.")]
     private bool SkyReadsUnsafe() {
+        try {
+            if (SafetyReactionService.ParseAction(_profileStore?.GetSafetyPolicies()?.OnUnsafe) == SafetyReactionService.UnsafeAction.Ignore) {
+                return false;
+            }
+            if (_safetyReactionResolver?.Invoke()?.IsHoldingRig == true) {
+                return true;
+            }
+        } catch (Exception) {
+            // fall through to the monitor
+        }
         try {
             return _safetyMonitorResolver?.Invoke()?.GetInfo() is { Connected: true, IsSafe: false };
         } catch (Exception) {
@@ -169,7 +197,8 @@ public sealed partial class SequencerService {
 
     /// <summary>The profile's pause around the meridian is where the camera can reach the mount: a go-to
     /// must not put the mount on the target inside it. Null = outside it (or the profile sets none, or
-    /// the site is unknown); else the whole minutes until it ends.</summary>
+    /// the site is unknown); else the whole minutes until it ends. The plan's target is J2000; the hour
+    /// angle is taken from its place in today's sky, as the mount service's go-to does.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile read fault degrades to 'unknown', as the horizon guard does. Log-and-recover boundary.")]
     private int? MinutesLeftInMeridianPause(IMeridianFlipTrigger flip, Coordinates coords) {
@@ -178,7 +207,7 @@ public sealed partial class SequencerService {
                 return null;
             }
             var lst = SiteAstrometry.LocalSiderealTimeDeg(UtcNow(), site.LongitudeDeg);
-            var hourAngleDeg = ((lst - coords.RADegrees) % 360.0 + 540.0) % 360.0 - 180.0;
+            var hourAngleDeg = ((lst - OfDate(coords).RADegrees) % 360.0 + 540.0) % 360.0 - 180.0;
             var pastMeridian = TimeSpan.FromHours(hourAngleDeg / 15.0);
             if (pastMeridian <= -pause.Before || pastMeridian >= pause.After) {
                 return null;
@@ -189,37 +218,46 @@ public sealed partial class SequencerService {
         }
     }
 
+    // The same fallback as the mount service's go-to: without the astrometry natives the target is used
+    // as it is (about a minute and a half of right ascension off in 2026).
+    private Coordinates OfDate(Coordinates coords) {
+        try {
+            return coords.Transform(Epoch.JNOW);
+        } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException
+                or BadImageFormatException or TypeInitializationException) {
+            LogFlipResumeNoPrecession(ex);
+            return coords;
+        }
+    }
+
     /// <summary>The run stays paused awaiting the user. Nothing is sent to the mount and the gate stays
     /// shut; the Run tab and an alert say why, and the unattended clock (which the tap stopped) starts again.</summary>
     private void HoldFlipPause(Guid id, RunState run, string line) {
         LogFlipResumeHeld(id, line);
         run.SetDescription(line);
-        _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
         _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+        _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
         _ = NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipHoldTitle, line + ".");
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Mount-recovery boundary: an unpark or go-to can throw any driver, refusal or HTTP exception. Every one must end with the mount back at rest, the run paused again and an honest reason, never a faulted background task. Log-and-recover boundary.")]
-    private async Task RecoverFromFlipRestAsync(Guid id, RunState run, ITelescopeMediator mount, ISequenceContainer target, Coordinates coords, bool refocus) {
+        Justification = "Mount-recovery boundary: an unpark or go-to can throw any driver, refusal or HTTP exception. Every one must end with the run paused again and an honest reason, never a faulted background task. Log-and-recover boundary.")]
+    private async Task RecoverFromFlipRestAsync(Guid id, RunState run, FlipRecovery recovery) {
+        var mount = recovery.Mount;
         string? failure = null;
-        var unparked = false;
         try {
             var runToken = run.Cts.Token;
             var progress = new Progress<ApplicationStatus>(_ => { });
-            if (!await mount.UnparkTelescope(progress, runToken).ConfigureAwait(false)) {
+            if (recovery.Unpark && !await mount.UnparkTelescope(progress, runToken).ConfigureAwait(false)) {
                 failure = "the mount did not unpark";
-            } else {
-                unparked = true;
+            } else if (!await mount.SlewToCoordinatesAsync(recovery.Coords, runToken).ConfigureAwait(false)) {
                 // The go-to turns tracking on itself (some mounts refuse the write at the park position)
                 // and waits for arrival under the mount service's own bound, as the plan's go-to does.
-                if (!await mount.SlewToCoordinatesAsync(coords, runToken).ConfigureAwait(false)) {
-                    failure = "the mount did not reach the target";
-                } else if (MeridianFlipTrigger.FailedFlipRestLine(mount.GetInfo()) is not null) {
-                    failure = "the mount is not tracking on the target";
-                } else if (SkyReadsUnsafe()) {
-                    failure = "conditions turned unsafe";
-                }
+                failure = "the mount did not reach the target";
+            } else if (MeridianFlipTrigger.FailedFlipRestLine(mount.GetInfo()) is not null) {
+                failure = "the mount is not tracking on the target";
+            } else if (SkyReadsUnsafe()) {
+                failure = "conditions turned unsafe";
             }
         } catch (OperationCanceledException) when (run.Cts.IsCancellationRequested) {
             // Stop or Abort: the run ends through its own token. The gate is not opened.
@@ -234,44 +272,63 @@ public sealed partial class SequencerService {
 
         if (failure is not null) {
             LogFlipRecoveryFailed(id, failure);
-            var rest = unparked ? await RestAgainAsync(mount).ConfigureAwait(false) : "The mount is still parked";
+            // An unpark that answered no, or threw, can still have taken the mount off its park position:
+            // the mount is read, not assumed.
+            var rest = !recovery.RestIfItFails ? "The mount was left where it is"
+                : StillParked(mount) ? "The mount is still parked"
+                : await RestAgainAsync(mount).ConfigureAwait(false);
             var line = $"Resume could not bring the mount back to the target: {failure}. {rest}. Check the mount, then press Resume";
             // The state goes back before the claim is released: a second tap in between must find
             // either this task holding the gate or a paused run, never a free gate on a mount at rest.
-            if (run.TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser)) {
+            // The alert comes last, after the claim: the next tap never waits on the notification store.
+            var pausedAgain = run.TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser);
+            if (pausedAgain) {
                 run.SetDescription(line);
                 _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
                 WriteCheckpointIfOwner(run, id);
                 _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
-                await NotifyFlipResumeAsync(NotificationSeverity.Critical, FlipHoldTitle, line + ".").ConfigureAwait(false);
             }
             run.ReleaseResumeRefinementClaim();
+            if (pausedAgain) {
+                await NotifyFlipResumeAsync(NotificationSeverity.Critical, FlipHoldTitle, line + ".").ConfigureAwait(false);
+            }
             return;
         }
 
         // Safe rest stopped the guider and nothing here starts it: say so instead of letting a guided run
         // go on unguided in silence.
+        var broughtBack = recovery.Unpark ? "Ara unparked the mount and went back to the target" : "Ara went back to the target";
         await NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipRecoveredTitle,
-            "Ara unparked the mount and went back to the target. The failed flip stopped the guider and Ara has not "
+            broughtBack + ". The failed flip stopped the guider and Ara has not "
             + "started it again: if this run was guided, the frames that follow are unguided until you start guiding.").ConfigureAwait(false);
         run.PausedTarget = null;
         run.SetDescription(ResumedDescription);
         bool wantsCentering, wantsFocus;
         try {
             wantsCentering = _centeringResolver?.Invoke() is not null;
-            wantsFocus = refocus && _autofocusResolver?.Invoke() is not null;
+            wantsFocus = recovery.Refocus && _autofocusResolver?.Invoke() is not null;
         } catch (Exception ex) {
             LogResumeRefinementProbeFailed(ex, id);
             wantsCentering = wantsFocus = false;
         }
-        // The mount came from the park position, so the pointing is confirmed by plate solve whatever the
+        // The mount came from somewhere else, so the pointing is confirmed by plate solve whatever the
         // tap asked. This task keeps the claim through it: the refinement's own end releases the claim
         // and opens the gate, and the flip trigger is then asked again before the first frame.
-        await ResumeRefinementAsync(id, run, target, wantsCentering, wantsFocus).ConfigureAwait(false);
+        await ResumeRefinementAsync(id, run, recovery.Target, wantsCentering, wantsFocus).ConfigureAwait(false);
     }
 
-    /// <summary>After a recovery that failed past the unpark: park again, or stop the tracking when the
-    /// park fails, so the next tap still finds the mount at rest and tries again. Says what was done.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Runs from the failure path: a mount that cannot be read is treated as not parked, so the park is tried. Log-and-recover boundary.")]
+    private static bool StillParked(ITelescopeMediator mount) {
+        try {
+            return mount.GetInfo() is { Connected: true, AtPark: true };
+        } catch (Exception) {
+            return false;
+        }
+    }
+
+    /// <summary>After a recovery that failed with the mount off its park position: park again, or stop the
+    /// tracking when the park fails, so the mount is at rest while the run waits. Says what was done.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Runs from the failure path: a park or tracking fault degrades to the next step and a truthful line. Log-and-recover boundary.")]
     private async Task<string> RestAgainAsync(ITelescopeMediator mount) {
@@ -325,8 +382,11 @@ public sealed partial class SequencerService {
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "#1589 resume after a failed flip on run {SequenceId}: the run stays paused: {Reason}")]
     private partial void LogFlipResumeHeld(Guid sequenceId, string reason);
 
-    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "#1589 resume after a failed flip on run {SequenceId}: unparking the mount and going back to the target")]
-    private partial void LogFlipRecoveryStarted(Guid sequenceId);
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "#1589 resume after a failed flip on run {SequenceId}: going back to the target (unpark first: {Unpark})")]
+    private partial void LogFlipRecoveryStarted(Guid sequenceId, bool unpark);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "#1589 resume after a failed flip: the astrometry natives are missing, so the pause around the meridian is judged on the target's catalogue position")]
+    private partial void LogFlipResumeNoPrecession(Exception ex);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error, Message = "#1589 resume after a failed flip on run {SequenceId}: the mount was not brought back ({Reason}); the run waits for the user again")]
     private partial void LogFlipRecoveryFailed(Guid sequenceId, string reason);

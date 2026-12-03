@@ -295,6 +295,14 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void Resume_after_a_failed_flip_reaches_the_live_safety_reaction() {
+            // #1589 — the safety reaction holds Ara's whole unsafe verdict: the safety monitor and the
+            // weather limits. Without it Resume would unpark in wind that Ara itself calls unsafe.
+            var sequencer = app.Services.GetRequiredService<SequencerService>();
+            Assert.That(sequencer.SafetyReactionForResume, Is.SameAs(app.Services.GetRequiredService<SafetyReactionService>()));
+        }
+
+        [Test]
         public void The_guider_hands_the_camera_over_through_the_one_custody_module() {
             // 2026-10-16 — a run with an abandoned Polar Align step paused at "Guiding did not start". The
             // hand-over is no longer wired by functions set in Program.cs: the guider takes the one

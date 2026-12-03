@@ -48,10 +48,15 @@ namespace OpenAstroAra.Test {
 
         private static readonly SequenceStartRequestDto StartReq = new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
 
-        // The moment the target crosses the meridian at the site (longitude 0).
-        private static readonly DateTimeOffset Meridian = new(2026, 3, 20, 5, 0, 0, TimeSpan.Zero);
-        private static readonly double TargetRaHours = SiteAstrometry.LocalSiderealTimeDeg(Meridian, 0) / 15.0;
+        // The plan's target is a J2000 position, as every plan's is. Its place in today's sky is about a
+        // minute and a half of right ascension further on (precession since 2000), and that place is the
+        // one that crosses the meridian: Crossing is that moment at the site (longitude 0).
+        private static readonly DateTimeOffset Catalogue = new(2026, 3, 20, 5, 0, 0, TimeSpan.Zero);
+        private static readonly double TargetRaHours = SiteAstrometry.LocalSiderealTimeDeg(Catalogue, 0) / 15.0;
         private static readonly Coordinates Target = new(Angle.ByHours(TargetRaHours), Angle.ByDegree(0), Epoch.J2000);
+        private const double SiderealHoursInAnHour = 1.00273790935;
+        private static readonly TimeSpan Precession = TimeSpan.FromHours((Target.Transform(Epoch.JNOW).RA - TargetRaHours) / SiderealHoursInAnHour);
+        private static readonly DateTimeOffset Crossing = Catalogue + Precession;
 
         private static readonly string StillParked = MeridianFlipTrigger.FailedFlipRestLine(new TelescopeInfo { Connected = true, AtPark = true })!;
 
@@ -63,6 +68,21 @@ namespace OpenAstroAra.Test {
 
         private static TelescopeInfo Stopped() =>
             new() { Connected = true, TrackingEnabled = false, TimeToMeridianFlip = 0.2, Coordinates = Target };
+
+        // Unparked by hand: tracking where the park left it, far from the target.
+        private static TelescopeInfo TrackingElsewhere() => new() {
+            Connected = true, TrackingEnabled = true, TimeToMeridianFlip = 11,
+            Coordinates = new Coordinates(Angle.ByHours(TargetRaHours + 6), Angle.ByDegree(80), Epoch.JNOW),
+        };
+
+        private sealed class Autofocus : OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor {
+            public int Runs;
+
+            public Task<bool> RunAutofocusAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
+                Interlocked.Increment(ref Runs);
+                return Task.FromResult(true);
+            }
+        }
 
         private sealed class RecordingWs(List<string> events) : IWsBroadcaster {
             public long CurrentSequence {
@@ -109,6 +129,13 @@ namespace OpenAstroAra.Test {
             public UnattendedShutdownService Shutdown { get; } = new();
             public InMemoryProfileStore Store { get; } = new();
             public FlipRoutine Routine { get; }
+            public Autofocus Focus { get; } = new();
+
+            /// <summary>The daemon's safety reaction, with a weather station and no safety monitor.</summary>
+            public SafetyReactionService Safety { get; }
+
+            /// <summary>What the weather station reads; null = it is not connected.</summary>
+            public double? WindKmh { get; set; }
 
             /// <summary>What the flip's safe rest leaves: parked, unless a test says otherwise.</summary>
             public Func<TelescopeInfo> AfterTheFailedFlip { get; set; } = Parked;
@@ -135,7 +162,7 @@ namespace OpenAstroAra.Test {
             }
 
             public string[] Sent { get { lock (_sent) { return _sent.ToArray(); } } }
-            public IReadOnlyList<string> Events { get { lock (_events) { return _events.ToArray(); } } }
+            public string[] Events { get { lock (_events) { return _events.ToArray(); } } }
             public IReadOnlyList<NotificationDto> Alerts { get { lock (_alerts) { return _alerts.ToArray(); } } }
             public int Centred => Volatile.Read(ref _centred);
 
@@ -196,6 +223,12 @@ namespace OpenAstroAra.Test {
                 var safety = new Mock<ISafetyMonitorMediator>();
                 safety.Setup(s => s.GetInfo()).Returns(() => new SafetyMonitorInfo { Connected = SkyIsSafe is not null, IsSafe = SkyIsSafe == true });
 
+                var weather = new Mock<IObservingConditionsService>();
+                weather.Setup(w => w.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new ObservingConditionsDto(
+                    "w1", "Weather", WindKmh is null ? EquipmentConnectionState.Disconnected : EquipmentConnectionState.Connected,
+                    null, null, null, null, null, WindKmh / 3.6, null, null, null, Safe: true, CapturedAt: "2026-03-20T05:00:00Z"));
+                Safety = new SafetyReactionService(weather: weather.Object, profiles: Store);
+
                 var centering = new Mock<ICenteringService>();
                 centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
                         It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
@@ -250,9 +283,10 @@ namespace OpenAstroAra.Test {
 
                 Svc = new SequencerService(new SequenceBodyDeserializer(factory), ws: new RecordingWs(_events),
                     sequencesResolver: () => sequences.Object, checkpoint: null, unattendedShutdown: Shutdown, profileStore: Store,
-                    notifications: notifications.Object, centeringResolver: () => centering.Object,
-                    telescopeResolver: () => telescope.Object, safetyMonitorResolver: () => safety.Object) {
-                    UtcNow = () => Meridian + TimeSpan.FromMinutes(30), // long past any pause around the meridian
+                    notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
+                    telescopeResolver: () => telescope.Object, safetyMonitorResolver: () => safety.Object,
+                    safetyReactionResolver: () => Safety) {
+                    UtcNow = () => Crossing + TimeSpan.FromMinutes(30), // long past any pause around the meridian
                 };
             }
 
@@ -285,22 +319,33 @@ namespace OpenAstroAra.Test {
                 return paused;
             }
 
-            public async Task ResumeAsync(bool? recenter = null) =>
-                await Svc.ResumeAsync(Id, recenter is null ? null : new SequenceResumeRequestDto(Recenter: recenter.Value, Refocus: false), null, CancellationToken.None);
+            public async Task ResumeAsync(bool? recenter = null, bool refocus = false) =>
+                await Svc.ResumeAsync(Id, recenter is null && !refocus ? null : new SequenceResumeRequestDto(Recenter: recenter ?? true, Refocus: refocus), null, CancellationToken.None);
 
-            /// <summary>Resume, then the run's next settled state: ended, or paused again (one more
-            /// <c>sequence.paused</c> than before the tap).</summary>
-            public async Task<SequenceRunStateDto> ResumeAndSettleAsync(bool? recenter = null) {
+            private int Told => Alerts.Count(a => a.Title == SequencerService.FlipHoldTitle);
+
+            /// <summary>Resume, then the run's next settled state: ended, or paused again by Resume itself.
+            /// The alert is the last thing a Resume that keeps or puts the run back in its pause does, so
+            /// once it is there the description, the event and the unattended clock are too.</summary>
+            public async Task<SequenceRunStateDto> ResumeAndSettleAsync(bool? recenter = null, bool refocus = false) {
                 var pausesBefore = Count("sequence.paused");
-                await ResumeAsync(recenter);
+                var toldBefore = Told;
+                await ResumeAsync(recenter, refocus);
                 return await WaitForAsync(
                     s => s.State is SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped
-                        || (s.State == SequenceRunState.PausedAwaitingUser && Count("sequence.paused") > pausesBefore),
+                        || (s.State == SequenceRunState.PausedAwaitingUser && Count("sequence.paused") > pausesBefore && Told > toldBefore),
                     "the resumed run to end or to wait for the user again");
+            }
+
+            /// <summary>The weather station reads this wind and the safety reaction takes its reading.</summary>
+            public async Task WindAsync(double kmh) {
+                WindKmh = kmh;
+                await Safety.TickAsync();
             }
 
             public void Dispose() {
                 Svc.AbortAsync(Id, null, CancellationToken.None).GetAwaiter().GetResult();
+                Safety.Dispose();
                 Shutdown.Dispose();
             }
         }
@@ -378,6 +423,10 @@ namespace OpenAstroAra.Test {
             yield return new TestCaseData("the mount is not tracking after the go-to").Returns("the mount is not tracking on the target. The mount was parked again");
             yield return new TestCaseData("the sky turns unsafe on the way").Returns("conditions turned unsafe. The mount was parked again");
             yield return new TestCaseData("the park fails too").Returns("the mount did not reach the target. The park failed, so tracking was stopped instead");
+            // A slow motorised unpark: the mount service gives up waiting, but the mount has left its park position.
+            yield return new TestCaseData("the unpark throws after the mount left its park position")
+                .Returns("mount op telescope.unpark dispatched but did not reach its terminal state within the settle bound. The mount was parked again");
+            yield return new TestCaseData("the unpark answers no after the mount left its park position").Returns("the mount did not unpark. The mount was parked again");
         }
 
         [TestCaseSource(nameof(RecoveriesThatFail))]
@@ -409,6 +458,20 @@ namespace OpenAstroAra.Test {
                     bench.GoTo = _ => Task.FromResult(false);
                     bench.ParkWorks = false;
                     expectedSent.Add("tracking=false");
+                    break;
+                case "the unpark throws after the mount left its park position":
+                    bench.Unpark = _ => {
+                        bench.Mount = Tracking(hoursToFlip: 11);
+                        throw new SequenceEntityFailedException("mount op telescope.unpark dispatched but did not reach its terminal state within the settle bound.");
+                    };
+                    expectedSent = new List<string> { "unpark", "park" };
+                    break;
+                case "the unpark answers no after the mount left its park position":
+                    bench.Unpark = _ => {
+                        bench.Mount = Tracking(hoursToFlip: 11);
+                        return Task.FromResult(false);
+                    };
+                    expectedSent = new List<string> { "unpark", "park" };
                     break;
             }
 
@@ -450,7 +513,7 @@ namespace OpenAstroAra.Test {
             bench.SkyIsSafe = false; // rain, an hour after the flip failed
 
             var after = await bench.ResumeAndSettleAsync();
-            AssertHeld(bench, paused, after, SequencerService.SkyUnsafeLine);
+            AssertHeld(bench, paused, after, SequencerService.SkyUnsafeParkedLine);
 
             // Safe again: the next tap brings the mount back.
             bench.SkyIsSafe = true;
@@ -471,20 +534,24 @@ namespace OpenAstroAra.Test {
             AssertHeld(bench, paused, after, after.CurrentInstructionDescription!);
         }
 
-        // (the profile's pause before the meridian in minutes, where the target is when the user taps
-        // Resume in minutes past the meridian, the minutes Resume asks the user to wait; 0 = it goes ahead).
-        // The profile flips 5 minutes after the meridian.
+        // (the profile's pause before the meridian in minutes, where the target is in today's sky when the
+        // user taps Resume in minutes past the meridian, the minutes Resume asks the user to wait; 0 = it
+        // goes ahead). The profile flips 5 minutes after the meridian. The plan's J2000 numbers alone put
+        // the target about 1.6 minutes further past the meridian than it is.
         [TestCase(5, -2.5, 8)]
         [TestCase(5, 2.0, 3)]
         [TestCase(5, 4.5, 1)]
+        [TestCase(5, 4.2, 1)] // by the J2000 numbers the pause would be over
         [TestCase(5, -6.0, 0)] // before the pause starts
+        [TestCase(5, -5.5, 0)] // by the J2000 numbers the pause would have started
         [TestCase(5, 5.5, 0)] // after it ends
         [TestCase(0, 2.0, 0)] // a profile with no pause before the meridian has no such zone
         public async Task Resume_leaves_the_mount_parked_while_the_target_is_inside_the_profiles_pause_around_the_meridian(
                 double pauseBeforeMin, double minutesPastMeridian, int waitMin) {
             using var bench = new Bench(pauseBeforeMeridianMin: pauseBeforeMin);
             var paused = await bench.RunUntilTheFlipFailedAsync();
-            bench.Svc.UtcNow = () => Meridian + TimeSpan.FromMinutes(minutesPastMeridian);
+            Assert.That(Precession, Is.GreaterThan(TimeSpan.FromMinutes(1)), "precondition: the J2000 target and its place in today's sky are over a minute apart");
+            bench.Svc.UtcNow = () => Crossing + TimeSpan.FromMinutes(minutesPastMeridian);
 
             var after = await bench.ResumeAndSettleAsync();
 
@@ -601,6 +668,242 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Sent, Is.Empty);
             Assert.That(bench.Routine.Flips, Is.Zero);
             Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
+        }
+
+        // ---- the user unparked the mount by hand --------------------------------------------------
+
+        // (what the tap asks: null = the Run tab's default, false = Simple Mode's "no re-centre")
+        [TestCase(null)]
+        [TestCase(false)]
+        public async Task After_a_hand_unpark_Resume_goes_back_to_the_target_and_confirms_the_pointing_before_any_step_runs(bool? recenter) {
+            // The user unparked the mount and pressed Resume. The mount tracks where the park left it,
+            // not on the target: frames from there are as worthless as frames on a parked mount.
+            using var bench = new Bench();
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            bench.Mount = TrackingElsewhere();
+            var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.GoTo = _ => hold.Task;
+
+            await bench.ResumeAsync(recenter);
+            var moving = await bench.WaitForAsync(s => s.State == SequenceRunState.Running && bench.Sent.Length == 1, "the go-to to be on its way");
+
+            Assert.That(moving.CurrentInstructionDescription, Is.EqualTo(SequencerService.FlipGoBackDescription));
+            Assert.That(moving.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step runs before the mount is back");
+            hold.SetResult(true);
+            var done = await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to finish");
+            Assert.That(bench.Sent, Is.EqualTo(new[] { GoToTheTarget, "centre" }), "no unpark: the go-to to the plan's target, then the plate solve");
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(3));
+            var told = bench.Alerts.Single(a => a.Title == SequencerService.FlipRecoveredTitle);
+            Assert.That(told.Message, Does.StartWith("Ara went back to the target.").And.Contain("unguided until you start guiding"));
+        }
+
+        // (the failed flip parked the mount, what the mount is left as when the go-to back fails)
+        [TestCase(true, "The mount was parked again")]
+        [TestCase(false, "The mount was left where it is")]
+        public async Task After_a_hand_unpark_a_go_to_that_fails_pauses_the_run_again_and_parks_only_a_mount_the_flip_had_parked(bool parkedByTheFlip, string leftAs) {
+            using var bench = new Bench();
+            if (!parkedByTheFlip) {
+                bench.AfterTheFailedFlip = () => Tracking(hoursToFlip: 0.2); // flip safety off: the refused flip left the mount tracking
+            }
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            bench.Mount = TrackingElsewhere();
+            bench.GoTo = _ => Task.FromResult(false);
+
+            var after = await bench.ResumeAndSettleAsync(recenter: false);
+
+            Assert.That(after.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(after.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step ran");
+            Assert.That(after.CurrentInstructionDescription, Is.EqualTo(
+                $"Resume could not bring the mount back to the target: the mount did not reach the target. {leftAs}. Check the mount, then press Resume"));
+            Assert.That(bench.Sent, Is.EqualTo(parkedByTheFlip ? new[] { GoToTheTarget, "park" } : new[] { GoToTheTarget }));
+            Assert.That(bench.Centred, Is.Zero);
+        }
+
+        [Test]
+        public async Task After_a_hand_unpark_Resume_does_not_move_the_mount_while_conditions_are_unsafe_or_the_target_is_in_the_pause_around_the_meridian() {
+            using var bench = new Bench(pauseBeforeMeridianMin: 5);
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            bench.Mount = TrackingElsewhere();
+
+            bench.SkyIsSafe = false;
+            var unsafeSky = await bench.ResumeAndSettleAsync(recenter: false);
+            Assert.That(unsafeSky.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(unsafeSky.CurrentInstructionDescription, Is.EqualTo(SequencerService.SkyUnsafeNotMovedLine));
+
+            bench.SkyIsSafe = true;
+            bench.Svc.UtcNow = () => Crossing + TimeSpan.FromMinutes(2);
+            var crossing = await bench.ResumeAndSettleAsync(recenter: false);
+            Assert.That(crossing.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(crossing.CurrentInstructionDescription, Is.EqualTo(
+                "The target is crossing the meridian, where your profile pauses the mount, so Ara does not move the mount. Press Resume in 3 min"));
+
+            Assert.That(bench.Sent, Is.Empty, "the mount was sent nothing");
+            Assert.That(crossing.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step ran");
+            Assert.That(bench.Events, Has.None.EqualTo("sequence.resumed"), "the run never left its pause");
+        }
+
+        [Test]
+        public async Task After_a_hand_unpark_a_target_below_the_horizon_limit_is_left_to_the_usual_Resume() {
+            // Ara does not slew to a target under the horizon limit. The user has the mount in hand: the
+            // usual Resume goes on and the plan's own conditions decide what is next.
+            using var bench = new Bench(horizonFloorDeg: 20);
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.Mount = TrackingElsewhere();
+
+            var done = await bench.ResumeAndSettleAsync(recenter: false);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.Empty);
+            Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle).And.None.EqualTo(SequencerService.FlipRecoveredTitle));
+        }
+
+        // ---- Ara's unsafe verdict ------------------------------------------------------------------
+
+        [Test]
+        public async Task Resume_leaves_the_mount_parked_while_the_weather_limits_are_breached_with_no_safety_monitor() {
+            // A weather station and no safety monitor: wind over the profile's limit is Ara's own unsafe
+            // verdict, the one its weather reaction parks on.
+            using var bench = new Bench();
+            bench.Store.PutSafetyPolicies(bench.Store.GetSafetyPolicies() with { OnUnsafe = "park_only", WeatherTriggersEnabled = true, MaxWindKmh = 36 });
+            await bench.WindAsync(10);
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            await bench.WindAsync(54);
+
+            var after = await bench.ResumeAndSettleAsync();
+            AssertHeld(bench, paused, after, SequencerService.SkyUnsafeParkedLine);
+
+            // The wind drops: the next tap brings the mount back.
+            await bench.WindAsync(10);
+            var done = await bench.ResumeAndSettleAsync();
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }));
+        }
+
+        [Test]
+        public async Task With_the_safety_policy_set_to_take_no_action_an_unsafe_reading_does_not_hold_Resume() {
+            // "Take no action" is the user's word that unsafe readings do not stop imaging on this rig.
+            using var bench = new Bench();
+            bench.Store.PutSafetyPolicies(bench.Store.GetSafetyPolicies() with { OnUnsafe = "ignore" });
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.SkyIsSafe = false;
+
+            var done = await bench.ResumeAndSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }));
+        }
+
+        // ---- Pause, Stop and refocus around the recovery -------------------------------------------
+
+        [Test]
+        public async Task A_Pause_tapped_while_the_mount_is_being_brought_back_holds_the_run_when_the_mount_is_back() {
+            using var bench = new Bench();
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Unpark = _ => hold.Task;
+
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Running, "the recovery to start");
+            await bench.Svc.PauseAsync(bench.Id, null, CancellationToken.None); // the user changes their mind
+            hold.SetResult(true);
+            var held = await bench.WaitForAsync(s => s.State == SequenceRunState.Paused && bench.Count("sequence.paused") == 2, "the run to stay paused");
+            await Task.Delay(200);
+
+            Assert.That((await bench.StateAsync()).State, Is.EqualTo(SequenceRunState.Paused));
+            Assert.That(held.CurrentInstructionDescription, Is.EqualTo(SequencerService.PausedDescription));
+            Assert.That(held.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step ran: the gate stayed shut");
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }), "the mount was brought back all the same");
+
+            // The next tap is the usual Resume: the mount is on the target.
+            await bench.ResumeAsync(recenter: false);
+            var done = await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to finish");
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(3));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }), "and sends the mount nothing more");
+        }
+
+        [Test]
+        public async Task A_Resume_tapped_after_that_Pause_while_the_mount_is_still_being_brought_back_lets_the_run_go_on() {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+            var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Unpark = _ => hold.Task;
+
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Running, "the recovery to start");
+            await bench.Svc.PauseAsync(bench.Id, null, CancellationToken.None);
+            await bench.ResumeAsync(); // the last tap wins
+            hold.SetResult(true);
+
+            var done = await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to finish");
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(3));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }), "one recovery");
+        }
+
+        [Test]
+        public async Task After_a_Pause_during_the_recovery_the_run_is_only_paused_and_the_next_Resume_is_the_usual_one() {
+            // The recovery finished under the kept Pause: the mount is on the target and the run is
+            // Paused, not waiting for the user. The flip trigger has not been asked since, so the flip
+            // still counts as owed, but there is nothing left for Resume to hold or to bring back: also
+            // not when the target has meanwhile come into the profile's pause around the meridian.
+            using var bench = new Bench(pauseBeforeMeridianMin: 5);
+            await bench.RunUntilTheFlipFailedAsync();
+            var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Unpark = _ => hold.Task;
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Running, "the recovery to start");
+            await bench.Svc.PauseAsync(bench.Id, null, CancellationToken.None);
+            hold.SetResult(true);
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Paused && bench.Count("sequence.paused") == 2, "the run to stay paused");
+            bench.Svc.UtcNow = () => Crossing + TimeSpan.FromMinutes(2);
+            bench.ForgetWhatWasSent();
+
+            await bench.ResumeAsync(recenter: false);
+            var done = await bench.WaitForAsync(s => s.State is SequenceRunState.Completed or SequenceRunState.PausedAwaitingUser, "the run to finish");
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.Empty, "the mount was sent nothing more");
+            Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False, "no unattended clock for a run the user paused and resumed");
+        }
+
+        [TestCase(true, 1)]
+        [TestCase(false, 0)]
+        public async Task Resume_with_refocus_runs_autofocus_after_the_mount_is_back_only_when_the_tap_asked_for_it(bool refocus, int runs) {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+
+            var done = await bench.ResumeAndSettleAsync(recenter: true, refocus: refocus);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }));
+            Assert.That(bench.Focus.Runs, Is.EqualTo(runs));
+        }
+
+        // ---- which target ---------------------------------------------------------------------------
+
+        [Test]
+        public void Resume_goes_back_only_to_the_target_the_run_paused_on_while_the_plan_is_still_on_it() {
+            SequentialContainer Block(string name, double raHours) {
+                var block = new SequentialContainer { Name = name };
+                block.Items.Add(new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderMediator>()) {
+                    Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(10), Epoch.J2000)),
+                });
+                return block;
+            }
+            var root = new SequentialContainer { Name = "night" };
+            var first = Block("M42", 5.5);
+            var second = Block("M81", 9.9);
+            root.Items.Add(first);
+            root.Items.Add(second);
+            first.Status = OpenAstroAra.Core.Enums.SequenceEntityStatus.RUNNING;
+
+            Assert.That(SequencerService.TargetToGoBackTo(first, root), Is.SameAs(first), "still on the target it paused on");
+            Assert.That(SequencerService.TargetToGoBackTo(null, root), Is.Null, "the pause had no target");
+
+            // The plan moved on while the run was paused (the target was skipped or taken out).
+            first.Status = OpenAstroAra.Core.Enums.SequenceEntityStatus.SKIPPED;
+            second.Status = OpenAstroAra.Core.Enums.SequenceEntityStatus.RUNNING;
+            Assert.That(SequencerService.TargetToGoBackTo(first, root), Is.Null, "Ara does not slew back to a target the plan has left");
         }
     }
 }

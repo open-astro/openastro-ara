@@ -231,6 +231,25 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(lines[0], Is.EqualTo("The meridian flip failed and the mount was parked. Check the mount, then press Resume"));
         }
 
+        public static IEnumerable<TestCaseData> RestsThatAreNotAPark() {
+            yield return new TestCaseData(new TelescopeInfo { Connected = false, TimeToMeridianFlip = double.NaN })
+                .Returns("The meridian flip failed and the mount is not connected. Connect it, then press Resume").SetArgDisplayNames("not connected");
+            yield return new TestCaseData(new TelescopeInfo { Connected = true, TrackingEnabled = false, TimeToMeridianFlip = 0.2, Coordinates = Target })
+                .Returns("The meridian flip failed and the mount's tracking was stopped. Check the mount, then press Resume").SetArgDisplayNames("tracking stopped");
+        }
+
+        [TestCaseSource(nameof(RestsThatAreNotAPark))]
+        public async Task<string> The_first_failure_says_in_plain_words_when_the_mount_is_not_connected_or_its_tracking_was_stopped(TelescopeInfo after) {
+            TheFlipFailsAndLeavesTheMount(after);
+            var trigger = NewTrigger();
+
+            await AskAndRunAsync(trigger);
+
+            Assert.That(lines, Has.Count.EqualTo(1));
+            Assert.That(trigger.ParkedByFailedFlip, Is.False, "not a park: Resume does not undo it");
+            return lines[0];
+        }
+
         [Test]
         public async Task A_refused_flip_that_left_the_mount_tracking_keeps_the_routines_own_reason_on_the_run_status() {
             // The flight check refused the flip and touched nothing: its "Flip refused: ..." line stays.
