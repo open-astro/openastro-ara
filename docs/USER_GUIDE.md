@@ -564,14 +564,19 @@ Ara assumes you're asleep while it works:
     when the flip itself worked and only guiding did not come back. An unguided plan is left
     alone. So is a guider you already started yourself, unless Ara has to move the mount back to
     the target: then Ara stops it before the move and starts guiding again, as above, once the
-    mount is there. A plan that dithers does not dither until guiding is back.
+    mount is there. With **Guiding after flip** set to **Do not resume guiding**, Ara still stops
+    it before the move but does not start it again: the alert after the move says so, and the
+    frames are unguided until you start guiding yourself. A plan that dithers does not dither
+    until guiding is back.
   - **If guiding does not start, no frame is taken.** The run waits for you again, and the Run
     tab and the critical alert **Guiding did not start again** give the guider's reason. Each
     Resume is one more try. Ara does not start guiding on a mount that is parked, not tracking
-    or still moving; it says so and waits. To carry on unguided, set **Guiding after flip** to
-    **Do not resume guiding** (Settings → Unattended running → When to stop) and press Resume,
-    or stop the run. That setting stays set: while it is, Ara does not start guiding again after
-    any later flip either, on this night or the next. Set it back when you guide again.
+    or still moving; it says so and waits. A mount parked while the run waits keeps it waiting
+    until you unpark it, also after you chose to carry on unguided. To carry on unguided, set
+    **Guiding after flip** to **Do not resume guiding** (Settings → Unattended running → When to
+    stop) and press Resume, or stop the run. That setting stays set: while it is, Ara does not
+    start guiding again after any later flip either, on this night or the next. Set it back when
+    you guide again.
   - **Pause while Resume is still moving the mount or plate-solving:** the mount finishes that
     move, then the run stays paused. A safety pause at that moment is kept the same way.
 - **Unattended shutdown**: if a failure pauses a run and nobody responds within the

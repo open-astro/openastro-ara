@@ -49,8 +49,9 @@ namespace OpenAstroAra.Sequencer.Interfaces {
         /// was parked when it failed, so the park is the flip's own safe rest.</summary>
         bool ParkedByFailedFlip { get; }
 
-        /// <summary>#1589 — this trigger's flip worked but guiding did not come back, the run paused for the
-        /// user, and the mount has not been found connected, unparked and tracking since. No flip is owed.</summary>
+        /// <summary>#1589 — this trigger's flip worked but guiding did not come back (at the flip, or at a later
+        /// Resume that owed it), the run paused for the user, and the mount has not been found connected,
+        /// unparked and tracking since. No flip is owed.</summary>
         bool GuidingLostAfterFlip { get; }
 
         /// <summary>#1589 — the profile's pause around the meridian (before it, after it), where the mount
@@ -60,8 +61,8 @@ namespace OpenAstroAra.Sequencer.Interfaces {
         /// <summary>#1589 — Resume is about to move the mount back to the target after this trigger's
         /// failed flip, or after its flip whose guiding did not come back. A guider that is guiding is stopped
         /// first, as before every go-to; the trigger then brings guiding back after the move, before the next
-        /// frame, the way it does after a flip.</summary>
-        Task StopGuidingBeforeMountMove(CancellationToken token);
+        /// frame, the way it does after a flip. True when a guider that was guiding was stopped.</summary>
+        Task<bool> StopGuidingBeforeMountMove(CancellationToken token);
 
         /// <summary>#1589 — whether this trigger would flip the mount before the next frame. The same answer as
         /// <see cref="ISequenceTrigger.ShouldTrigger"/>, less guiding owed: Resume's own go-to reads it to put a

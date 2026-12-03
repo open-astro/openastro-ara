@@ -225,6 +225,38 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         }
 
         [Test]
+        public async Task After_guiding_owed_at_a_resume_does_not_start_a_park_while_the_run_waits_holds_the_next_resume_also_with_do_not_resume_guiding() {
+            // The alert of that second wait offers "Do not resume guiding", with which the routine answers
+            // yes at once. A mount parked while the run waits (the unattended shutdown, the user, the
+            // weather reaction) must still take no frame.
+            var trigger = await AfterAFailedFlipTheMountIsBackAsync();
+            GuidingComesBack(false);
+            Assert.That(await AskAndRunAsync(trigger), Is.True);
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "precondition: guiding did not start, the run waits");
+            Assert.That(trigger.GuidingLostAfterFlip, Is.True, "Resume reads this to hold a mount put to rest while the run waits");
+            Assert.That(trigger.FlipOwed, Is.False, "and no flip is owed");
+
+            mount = Parked();
+            gate.Resume();
+            GuidingComesBack(true); // "Do not resume guiding": nothing is started, the routine says yes
+            asked.Clear();
+            lines.Clear();
+
+            Assert.That(await AskAndRunAsync(trigger), Is.True);
+
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "no frame on the parked mount: the run waits again");
+            Assert.That(lines, Is.EqualTo(new[] { MeridianFlipTrigger.GuidingLostRestLine(Parked()) }), "the Run tab says the mount is parked");
+            Assert.That(asked, Is.Empty, "the guider is not asked on a parked mount");
+
+            // Unparked and tracking: the run goes on.
+            gate.Resume();
+            mount = Tracking(hoursToFlip: 2);
+            Assert.That(await AskAndRunAsync(trigger), Is.True);
+            Assert.That(asked, Is.EqualTo(GuidingOnly));
+            Assert.That(gate.IsPauseRequested, Is.False);
+        }
+
+        [Test]
         public async Task With_no_pause_gate_guiding_that_does_not_come_back_stops_the_run() {
             var trigger = await AfterAFailedFlipTheMountIsBackAsync();
             GuidingComesBack(false);

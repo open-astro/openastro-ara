@@ -70,6 +70,10 @@ public sealed partial class SequencerService {
     internal const string FlipHoldTitle = "Sequence still paused";
     internal const string FlipRecoveredTitle = "Mount brought back after the failed flip";
     internal const string GuidingLostRecoveredTitle = "Mount brought back to the target";
+    /// <summary>Added to the "Mount brought back" alert when Ara stopped a guider that was guiding before its
+    /// go-to and the profile's "Guiding after flip" is "Do not resume guiding": nothing starts it again.</summary>
+    internal const string GuidingStoppedNotRestartedSentence =
+        "Ara stopped guiding to move the mount. \"Guiding after flip\" is set to \"Do not resume guiding\", so Ara does not start it again: the frames left are unguided until you start guiding yourself.";
     internal const string SkyUnsafeParkedLine = "Conditions are unsafe, so the mount stays parked. Press Resume when it is safe";
     internal const string SkyUnsafeNotMovedLine = "Conditions are unsafe, so Ara does not move the mount. Press Resume when it is safe";
 
@@ -383,6 +387,7 @@ public sealed partial class SequencerService {
         var stops = mount as IMountMotionControl;
         long? stopsAtStart = null;
         var cancelled = false;
+        var guidingStopped = false;
         CancellationToken runToken;
         try {
             runToken = run.Cts.Token;
@@ -402,7 +407,7 @@ public sealed partial class SequencerService {
                 // A guider that is guiding (the user started it while the run waited, or a flip that failed
                 // with flip safety off put it back) is stopped before the mount moves, as before every go-to.
                 // The flip trigger then owes the run its guiding and brings it back once the gate opens.
-                await recovery.Flip.StopGuidingBeforeMountMove(runToken).ConfigureAwait(false);
+                guidingStopped = await recovery.Flip.StopGuidingBeforeMountMove(runToken).ConfigureAwait(false);
                 if (recovery.Unpark && !await mount.UnparkTelescope(progress, move.Token).ConfigureAwait(false)) {
                     failure = "the mount did not unpark";
                 } else if (!await mount.SlewToCoordinatesAsync(recovery.Coords, move.Token).ConfigureAwait(false)) {
@@ -471,10 +476,13 @@ public sealed partial class SequencerService {
         // the stop before this go-to). Nothing here starts it: once the gate opens the flip trigger brings
         // guiding back before the first frame, on a run that was guided, and says so itself if it cannot.
         var broughtBack = recovery.Unpark ? "Ara unparked the mount and went back to the target" : "Ara went back to the target";
+        // With "Do not resume guiding" the guider Ara stopped for this move (the user had started it) stays
+        // stopped: the trigger reads the same setting and starts nothing, so the alert says it.
+        var guiding = guidingStopped && GuidingAfterFlipIsSkip() ? " " + GuidingStoppedNotRestartedSentence : string.Empty;
         if (recovery.AfterGuidingLoss) {
-            await NotifyFlipResumeAsync(NotificationSeverity.Warning, GuidingLostRecoveredTitle, broughtBack + " after the mount was parked.").ConfigureAwait(false);
+            await NotifyFlipResumeAsync(NotificationSeverity.Warning, GuidingLostRecoveredTitle, broughtBack + " after the mount was parked." + guiding).ConfigureAwait(false);
         } else {
-            await NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipRecoveredTitle, broughtBack + ".").ConfigureAwait(false);
+            await NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipRecoveredTitle, broughtBack + "." + guiding).ConfigureAwait(false);
         }
         run.PausedTarget = null;
         run.SetDescription(ResumedDescription);
@@ -501,6 +509,18 @@ public sealed partial class SequencerService {
     }
 
     internal const string MountStoppedFailure = "the mount was stopped";
+
+    /// <summary>The profile's "Guiding after flip" is "Do not resume guiding" (the setting the flip trigger's
+    /// guiding step reads).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A profile read fault reads as 'not skip': the alert then says nothing more, and the trigger's own read decides. Log-and-recover boundary.")]
+    private bool GuidingAfterFlipIsSkip() {
+        try {
+            return MeridianFlipPolicy.GuiderPlan(_profileStore?.GetSafetyPolicies()).Mode == MeridianFlipPolicy.GuiderSkip;
+        } catch (Exception) {
+            return false;
+        }
+    }
 
     /// <summary>How often the recovery reads the mount's stop count while it moves the mount (tests shorten it).</summary>
     internal TimeSpan MountStopPollInterval { get; set; } = TimeSpan.FromMilliseconds(250);

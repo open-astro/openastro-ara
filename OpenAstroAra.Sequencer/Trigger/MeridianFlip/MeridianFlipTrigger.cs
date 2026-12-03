@@ -64,6 +64,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         // stays tracking on the new side, but a park while the run waits (the unattended shutdown, the user,
         // the weather reaction) must not let the frames that follow be exposed on a mount at rest: until the
         // mount is found connected, unparked and tracking, the trigger pauses the run again. No flip is owed.
+        // Set again each time guiding owed after a Resume does not start (BringGuidingBack): that pause is
+        // the same wait, and "Do not resume guiding", which its alert offers, must not open it on a parked mount.
         private volatile bool _guidingLostAfterFlip;
         // #1589 — this trigger's flip stopped the guider on a guided run and the run paused before guiding
         // came back. After Resume the trigger brings guiding back before the next frame, or the run waits
@@ -164,11 +166,13 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 ? (TimeSpan.FromMinutes(PauseTimeBeforeMeridian), TimeSpan.FromMinutes(MinutesAfterMeridian))
                 : null;
 
-        public async Task StopGuidingBeforeMountMove(CancellationToken token) {
+        public async Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
             if (await executor.StopGuidingBeforeMountMove(token)) {
                 // Stopped for Ara's own move: guiding is owed, also on a run whose flip found the guider idle.
                 _guidingOwed = true;
+                return true;
             }
+            return false;
         }
 
         /// <summary>#1589 — why a mount cannot take frames after a failed flip, in words for the user; null when
@@ -378,6 +382,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 line = $"Guiding did not start ({ex.Message.TrimEnd('.', ' ')}) — check the guider, then press Resume to try again";
             }
             Logger.Error("Meridian Flip - Guiding did not start again. Pausing the sequence awaiting user attention again.");
+            // No flip is owed here (a failed flip's debt is settled before guiding is asked): the run waits as after
+            // a flip whose guiding did not come back, so a park while it waits holds the next Resume too.
+            _guidingLostAfterFlip = true;
             if (PauseAwaitingUser(context, progress, line, out var root)) {
                 return;
             }
