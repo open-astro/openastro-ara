@@ -400,6 +400,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // below: the reason is taken here, so neither path leaves a stale "tracking_lost" (and its alarm).
             var telescope = _telescopeServiceResolver?.Invoke();
             var trackingLostHold = run.TryClearReason(TrackingLostReasonCode);
+            // A flip that WORKED but whose guiding did not come back leaves the mount on its new side, so the
+            // reason below for waiting does not apply: tracking goes back on first, or the guiding-loss check
+            // reads "not tracking" and holds the run with no way left to turn it on from Resume.
+            if (trackingLostHold && GuidingLossResumeOwed(id, run)) {
+                await TurnTrackingOnForResumeAsync(telescope, id).ConfigureAwait(false);
+                trackingLostHold = false;
+            }
             // #1589 — a failed flip left the mount at rest: bring it back first, or stay paused and say why. Asked
             // before tracking is turned on: on a failed flip the mount may sit past the meridian, and only the
             // flip's own go-to back to the target turns tracking on there. A go-to it starts re-arms the
@@ -737,7 +744,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // Running: the pause lands at the next boundary in PausedAwaitingUser (OnPauseEntered), which emits
             // sequence.paused and starts the §58.12 clock. Already Paused: the engine is suspended and will not
             // call OnPauseEntered again, so the hold is moved here.
-            run.Gate.RequestPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt.Lights, OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
+            // While a Resume's go-to or re-centre owns the gate (the run reads Running), the hold is kept for
+            // the refinement's end, which lands it awaiting the user (EndResumeRefinement).
+            run.RequestHoldForUser();
             if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.PausedAwaitingUser)) {
                 _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
                 WriteCheckpointIfOwner(run, id);
@@ -2005,6 +2014,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         public void ReleaseResumeRefinementClaim() {
             lock (_refinementEnd) {
                 _pauseDuringRefinement = false;
+                _holdDuringRefinement = false;
                 Volatile.Write(ref _resumeRefinement, 0);
             }
         }
@@ -2015,6 +2025,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // here and honoured, or it lands on the opened gate as an ordinary pause.
         private readonly object _refinementEnd = new();
         private bool _pauseDuringRefinement;
+        // 2026-12-03 — the kept pause is a hold for the user (a tracking stop): the refinement's end lands it in
+        // PausedAwaitingUser, not an ordinary Paused that nobody owns.
+        private bool _holdDuringRefinement;
 
         public void RequestUserPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt frames) {
             lock (_refinementEnd) {
@@ -2028,20 +2041,36 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         public void ForgetPauseDuringRefinement() {
             lock (_refinementEnd) {
                 _pauseDuringRefinement = false;
+                _holdDuringRefinement = false;
             }
         }
 
-        /// <summary>The end of a resume refinement: the claim is given up and the gate opens. True = a
-        /// Pause arrived meanwhile, so the gate stays shut and the run is now Paused.</summary>
-        public bool EndResumeRefinement() {
+        /// <summary>The end of a resume refinement: the claim is given up and the gate opens. Not null = a
+        /// Pause (or a hold for the user) arrived meanwhile, so the gate stays shut and the run is now in the
+        /// returned state: Paused, or PausedAwaitingUser for a hold.</summary>
+        public SequenceRunState? EndResumeRefinement() {
             lock (_refinementEnd) {
-                var held = _pauseDuringRefinement && TryTransition(SequenceRunState.Running, SequenceRunState.Paused);
+                var to = _holdDuringRefinement ? SequenceRunState.PausedAwaitingUser : SequenceRunState.Paused;
+                var held = _pauseDuringRefinement && TryTransition(SequenceRunState.Running, to);
                 _pauseDuringRefinement = false;
+                _holdDuringRefinement = false;
                 Volatile.Write(ref _resumeRefinement, 0);
                 if (!held) {
                     Gate.Resume();
                 }
-                return held;
+                return held ? to : null;
+            }
+        }
+
+        /// <summary>2026-12-03 — a daemon hold for the user (a tracking stop). While a resume refinement owns the
+        /// gate the hold is kept, as a Pause is, and the refinement's end lands it awaiting the user.</summary>
+        public void RequestHoldForUser() {
+            lock (_refinementEnd) {
+                if (ResumeRefinementInFlight) {
+                    _pauseDuringRefinement = true;
+                    _holdDuringRefinement = true;
+                }
+                Gate.RequestPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt.Lights, OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
             }
         }
 

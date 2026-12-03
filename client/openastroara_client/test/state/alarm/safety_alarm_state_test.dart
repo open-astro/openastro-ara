@@ -312,6 +312,29 @@ void main() {
         reason: 'only safety.safe or Silence ends a weather alarm');
   });
 
+  // 2026-12-03 merge review — a Resume that settles the tracking stop but
+  // stays held by the flip (the mount at rest) emits only sequence.paused.
+  test('a later pause of the held run with no tracking_lost reason silences its alarm', () async {
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking.',
+    });
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue);
+
+    emit('sequence.paused', {'sequence_id': 'run-2', 'state': 'pausedawaitinguser'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue,
+        reason: 'another run pausing does not answer this one');
+
+    emit('sequence.paused', {'sequence_id': 'run-1', 'state': 'pausedawaitinguser'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isFalse,
+        reason: 'the user answered the tracking stop; the run waits on something else');
+    expect(player.stops, 1);
+  });
+
   test('safety.safe does not stop a tracking-stop alarm', () async {
     emit('sequence.paused', {
       'sequence_id': 'run-1',

@@ -549,6 +549,64 @@ namespace OpenAstroAra.Test {
             bench.TrackingService.Verify(t => t.RearmTrackingWatch(), Times.Never, "the run did not go on");
         }
 
+        // 2026-12-03 merge review — the flip WORKED (the mount sits on its new side) but guiding did not come back,
+        // and the mount stopped tracking meanwhile: the hold's "press Resume to turn tracking back on" holds here too.
+        [Test]
+        public async Task After_guiding_did_not_come_back_a_tracking_hold_Resume_turns_tracking_on_and_the_run_goes_on() {
+            using var bench = new Bench();
+            HoldForATrackingStopDuringTheFlip(bench);
+            var paused = await RunUntilGuidingWasLostAsync(bench);
+            Assert.That(paused.ReasonCode, Is.EqualTo(SequencerService.TrackingLostReasonCode), "precondition: the hold's reason stands");
+            bench.Mount = new TelescopeInfo { Connected = true, TrackingEnabled = false, TimeToMeridianFlip = 11, Coordinates = Target };
+            bench.TrackingService.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Returns(() => {
+                    bench.Mount = Tracking(hoursToFlip: 11);
+                    return Task.CompletedTask;
+                });
+
+            var done = await bench.ResumeAndSettleAsync(recenter: false);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), $"the run went on (\"{done.CurrentInstructionDescription}\")");
+            bench.TrackingService.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once,
+                "the user's Resume is the go-ahead to turn tracking back on");
+            bench.TrackingService.Verify(t => t.RearmTrackingWatch(), Times.Once, "a mount that stops again holds the run again");
+            Assert.That(done.ReasonCode, Is.Null);
+            Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
+        }
+
+        // 2026-12-03 merge review — the tracking watch holds the run while Resume's go-to owns the gate (the run reads
+        // Running): when the mount is back the run waits for the user, with the unattended clock, not as a bare Pause.
+        [Test]
+        public async Task A_tracking_hold_while_the_mount_is_being_brought_back_waits_for_the_user_when_the_mount_is_back() {
+            using var bench = new Bench();
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Unpark = _ => hold.Task;
+
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Running, "the recovery to start");
+            // As the tracking-stop reaction does: a daemon pause, then the hold for the user.
+            Assert.That(await bench.Svc.PauseRunsAsync(new[] { bench.Id }, interruptFrames: true, CancellationToken.None), Has.Count.EqualTo(1));
+            Assert.That(await bench.Svc.HoldRunsForUserAsync(new[] { bench.Id }, SequencerService.TrackingLostReasonCode, TrackingStopText, CancellationToken.None),
+                Is.EqualTo(1));
+            hold.SetResult(true);
+            var held = await bench.WaitForAsync(s => s.State is SequenceRunState.PausedAwaitingUser or SequenceRunState.Paused or SequenceRunState.Completed
+                && bench.Sent.Contains("centre"), "the mount to be back");
+            await Task.Delay(200);
+            held = await bench.StateAsync();
+
+            Assert.That(held.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "a hold for the user, not a Pause nobody owns");
+            Assert.That(held.ReasonCode, Is.EqualTo(SequencerService.TrackingLostReasonCode));
+            Assert.That(held.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step ran: the gate stayed shut");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the unattended clock runs for a run that waits for the user");
+
+            // The user's Resume settles it: tracking on, the run goes on.
+            await bench.ResumeAsync(recenter: false);
+            var done = await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to finish");
+            Assert.That(done.ReasonCode, Is.Null);
+            bench.TrackingService.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         [Test]
         public async Task Resume_without_re_centring_still_confirms_the_pointing_after_bringing_the_mount_back() {
             // The Simple Mode pill's Resume asks for no re-centre. The mount came from the park position,

@@ -164,6 +164,23 @@ public sealed partial class SequencerService {
         return true;
     }
 
+    /// <summary>2026-12-03 — this Resume settles the pause after a flip that worked but whose guiding did not
+    /// come back (TryResumeAfterGuidingLoss's case). False when the run is not held for the user, has no flip
+    /// trigger owing it, or a failed flip is owed instead.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Runs on the request path before the resume CAS: a probe fault degrades to the usual Resume. Log-and-recover boundary.")]
+    private bool GuidingLossResumeOwed(Guid id, RunState run) {
+        if (run.State != SequenceRunState.PausedAwaitingUser || run.Root is not ISequenceContainer root) {
+            return false;
+        }
+        try {
+            return FindOwedFlip(root) is { GuidingLostAfterFlip: true, FlipOwed: false };
+        } catch (Exception ex) {
+            LogFlipResumeProbeFailed(ex, id);
+            return false;
+        }
+    }
+
     /// <summary>
     /// #1589 — Resume after a flip that worked but whose guiding did not come back. The mount was left
     /// tracking on the new side, so the usual Resume goes on, unless the mount was put to rest while the run
