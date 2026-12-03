@@ -56,7 +56,11 @@ class RunEventTickerNotifier extends Notifier<List<RunTickerEvent>> {
           SequenceRunState.pausedAwaitingUser => 'Waiting for you',
           SequenceRunState.aborting => 'Aborting…',
           SequenceRunState.stopped => 'Stopped',
-          SequenceRunState.completed => 'Run complete',
+          // A step failed (a go-to refused, say): not a clean finish.
+          SequenceRunState.completed =>
+            run.reasonCode == 'instruction_failed'
+                ? 'Run ended with errors'
+                : 'Run complete',
           SequenceRunState.failed => 'Run failed',
           SequenceRunState.idle => null,
         };
@@ -65,7 +69,8 @@ class RunEventTickerNotifier extends Notifier<List<RunTickerEvent>> {
           final resumed = label == 'Run started' &&
               state.any((e) => e.label == 'Paused' || e.label == 'Waiting for you');
           _push(
-              s == SequenceRunState.pausedAwaitingUser
+              s == SequenceRunState.pausedAwaitingUser ||
+                      label == 'Run ended with errors'
                   ? RunTickerKind.attention
                   : RunTickerKind.lifecycle,
               resumed ? 'Resumed' : label);

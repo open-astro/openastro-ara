@@ -155,6 +155,19 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Run_start_gets_the_go_to_refusal_that_names_Home() {
+            // 2026-12-03 — Start of a plan that moves the mount answers with this, through the seam the endpoint takes.
+            using var svc = await ConnectedAtFalseZeroAsync();
+
+            var refusal = await ((ITelescopeService)svc).PositionUnverifiedRefusalAsync(CancellationToken.None);
+
+            Assert.That(refusal?.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified));
+            Assert.That(refusal!.Parameters["position_unverified_reason"], Is.EqualTo(MountPoseTrust.AtHomeOnConnect));
+            Assert.That(refusal.Message, Does.Contain("The way out is Home").And.Not.Contain("hand controller"),
+                "worded for a mount that can find Home, as the go-to's own refusal is");
+        }
+
+        [Test]
         public async Task Force_does_not_bypass_the_refusal() {
             using var svc = await ConnectedAtFalseZeroAsync();
             var sequencer = new Mock<ISequencerService>();

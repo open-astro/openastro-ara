@@ -1,0 +1,5 @@
+### Fixed (sequencer)
+- **A run with a failed step says why**: when a step fails (for example a go-to refused because the mount's position is unverified), the run no longer ends as a clean "Completed" with no reason. The end of the run says "Something failed, so not all of the plan ran." with the rig's own reason and the target it failed in, on Plan's Night done, the Plan pill and Monitor (Simple Mode), and as "Run had errors" in the run sheet and "Run ended with errors" in the run log. Each distinct failure also sends one error notification. A Simple Mode target that never started is now named as skipped.
+
+### Changed (sequencer)
+- **Start refuses a plan that moves an unverified mount**: when the mount's position is unverified (for example it reported Home as soon as it connected), Start refuses a plan that has a go-to, Center and Rotate, park, Find Home, meridian flip or drift re-centre, and says to press Home first. Before, the run started and each move was refused one by one. A plan that does not move the mount still starts.

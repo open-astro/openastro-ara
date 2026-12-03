@@ -458,6 +458,13 @@ public sealed partial class TelescopeService {
         }
     }
 
+    /// <summary>The refusal a REST GoTo would answer now, worded as its own (the connect's CanFindHome and sensor-search
+    /// reads); null when the position may be trusted or no mount is connected.</summary>
+    public async Task<RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) =>
+        await PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } reason
+            ? PositionUnverifiedRefusal(reason, CanFindHomeKnown, HomeIsSensorSearchKnown)
+            : null;
+
     /// <summary>The refusal a REST move answers while the position is unverified (409, ADR 0022).</summary>
     /// <param name="canFindHome">#2173 — the mount's Alpaca CanFindHome: Home in Ara is then the way out; a mount that
     /// cannot find Home is sent to its hand controller's search.</param>

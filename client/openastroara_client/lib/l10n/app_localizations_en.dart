@@ -1847,6 +1847,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planFailed => 'failed';
 
   @override
+  String get planSomeStepsFailed =>
+      'Something failed, so not all of the plan ran.';
+
+  @override
   String planStoppedAt(String step) {
     return 'Stopped at: $step';
   }
