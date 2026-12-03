@@ -555,8 +555,18 @@ Ara assumes you're asleep while it works:
   - **A plan with no target** (frames at the current position), **a mount that was parked by
     something other than the failed flip, or a mount that is stopped or not connected:** the run
     keeps waiting and says so. Unpark the mount and point it yourself, then press Resume.
-  - The failed flip stopped the guider and Resume does not start it again. An alert tells you;
-    start guiding yourself if the run was guided.
+  - **Guiding comes back by itself.** A failed flip stops the guider. If the run was guided, Ara
+    starts guiding again after Resume, before the next frame, the same way as after a flip that
+    worked: a Simple Mode plan calibrates again, other plans follow **Guiding after flip**. The
+    Run tab shows "Resuming guiding" or "Recalibrating the guider" meanwhile. The same happens
+    when the flip itself worked and only guiding did not come back. An unguided plan, and a
+    guider you already started yourself, are left alone.
+  - **If guiding does not start, no frame is taken.** The run waits for you again, and the Run
+    tab and the critical alert **Guiding did not start again** give the guider's reason. Each
+    Resume is one more try. Ara does not start guiding on a mount that is parked, not tracking
+    or still moving; it says so and waits. To carry on unguided, set **Guiding after flip** to
+    **Do not resume guiding** (Settings → Unattended running → When to stop) and press Resume,
+    or stop the run.
   - **Pause while Resume is still moving the mount or plate-solving:** the mount finishes that
     move, then the run stays paused. A safety pause at that moment is kept the same way.
 - **Unattended shutdown**: if a failure pauses a run and nobody responds within the

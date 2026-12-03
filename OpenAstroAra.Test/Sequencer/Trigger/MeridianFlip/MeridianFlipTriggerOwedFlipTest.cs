@@ -96,7 +96,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                     return Task.FromResult(false);
                 });
 
-        private int FlipsAsked => executor.Invocations.Count;
+        private int FlipsAsked => executor.Invocations.Count(i => i.Method.Name == nameof(IMeridianFlipExecutor.MeridianFlip));
 
         // The trigger as the engine runs it: asked, validated, executed.
         private async Task<bool> AskAndRunAsync(MeridianFlipTrigger trigger) {
@@ -178,7 +178,9 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         [Test]
         public async Task A_flip_whose_only_failure_was_guiding_is_not_owed() {
             // #1716: the mount did flip. The run pauses for the guider; a park while it waits (the unattended
-            // shutdown's, the user's) still holds the run, but with its own line and no flip owed.
+            // shutdown's, the user's) still holds the run, but with its own line and no flip owed. Guiding is
+            // owed (see MeridianFlipTriggerOwedGuidingTest): once the mount tracks again the trigger runs to
+            // bring it back, and the flip routine is not asked a second time.
             executor.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new GuidingNotRestoredException());
             var trigger = NewTrigger();
@@ -191,6 +193,11 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(trigger.ShouldTrigger(null, null), Is.True, "the frames do not go on with the mount parked");
             Assert.That(trigger.FlipOwed, Is.False);
             Assert.That(trigger.ParkedByFailedFlip, Is.False, "not the flip's park: Resume does not undo it");
+
+            mount = Tracking(hoursToFlip: 0.2);
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "guiding is owed");
+            Assert.That(FlipsAsked, Is.EqualTo(1), "the flip routine was not asked again");
+            executor.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
         }
 
         [Test]

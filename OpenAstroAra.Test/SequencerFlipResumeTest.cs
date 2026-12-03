@@ -420,10 +420,11 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Routine.Flips, Is.EqualTo(1), "back on the target with hours to the next flip: no flip was due");
             Assert.That(bench.Count("sequence.paused"), Is.EqualTo(1), "the run did not stop again");
             Assert.That(done.InstructionsCompleted, Is.EqualTo(3));
-            // Safe rest stopped the guider and nothing here starts it: the user is told, not left to find out.
+            // The alert says what Ara did to the mount. Guiding is the flip trigger's to bring back (#1589),
+            // and the trigger says so itself when it cannot.
             var told = bench.Alerts.Single(a => a.Title == SequencerService.FlipRecoveredTitle);
             Assert.That(told.Severity, Is.EqualTo(NotificationSeverity.Warning));
-            Assert.That(told.Message, Does.Contain("stopped the guider").And.Contain("unguided until you start guiding"));
+            Assert.That(told.Message, Is.EqualTo("Ara unparked the mount and went back to the target."));
         }
 
         [Test]
@@ -740,7 +741,7 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Sent, Is.EqualTo(new[] { GoToTheTarget, "centre" }), "no unpark: the go-to to the plan's target, then the plate solve");
             Assert.That(done.InstructionsCompleted, Is.EqualTo(3));
             var told = bench.Alerts.Single(a => a.Title == SequencerService.FlipRecoveredTitle);
-            Assert.That(told.Message, Does.StartWith("Ara went back to the target.").And.Contain("unguided until you start guiding"));
+            Assert.That(told.Message, Is.EqualTo("Ara went back to the target."));
         }
 
         // (the failed flip parked the mount, what the mount is left as when the go-to back fails)

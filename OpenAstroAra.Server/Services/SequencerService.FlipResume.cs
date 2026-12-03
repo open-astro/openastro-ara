@@ -463,17 +463,13 @@ public sealed partial class SequencerService {
             return;
         }
 
-        // Safe rest stopped the guider and nothing here starts it: say so instead of letting a guided run
-        // go on unguided in silence.
+        // Safe rest stopped the guider. Nothing here starts it: once the gate opens the flip trigger brings
+        // guiding back before the first frame, on a run that was guided, and says so itself if it cannot.
         var broughtBack = recovery.Unpark ? "Ara unparked the mount and went back to the target" : "Ara went back to the target";
         if (recovery.AfterGuidingLoss) {
-            await NotifyFlipResumeAsync(NotificationSeverity.Warning, GuidingLostRecoveredTitle,
-                broughtBack + " after the mount was parked. Guiding did not come back after the flip and Ara has not "
-                + "started it: if this run was guided and you have not started guiding, the frames that follow are unguided until you do.").ConfigureAwait(false);
+            await NotifyFlipResumeAsync(NotificationSeverity.Warning, GuidingLostRecoveredTitle, broughtBack + " after the mount was parked.").ConfigureAwait(false);
         } else {
-            await NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipRecoveredTitle,
-                broughtBack + ". The failed flip stopped the guider and Ara has not "
-                + "started it again: if this run was guided, the frames that follow are unguided until you start guiding.").ConfigureAwait(false);
+            await NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipRecoveredTitle, broughtBack + ".").ConfigureAwait(false);
         }
         run.PausedTarget = null;
         run.SetDescription(ResumedDescription);
