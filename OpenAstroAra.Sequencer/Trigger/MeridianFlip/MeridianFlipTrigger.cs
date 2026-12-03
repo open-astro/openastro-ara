@@ -164,6 +164,13 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 ? (TimeSpan.FromMinutes(PauseTimeBeforeMeridian), TimeSpan.FromMinutes(MinutesAfterMeridian))
                 : null;
 
+        public async Task StopGuidingBeforeMountMove(CancellationToken token) {
+            if (await executor.StopGuidingBeforeMountMove(token)) {
+                // Stopped for Ara's own move: guiding is owed, also on a run whose flip found the guider idle.
+                _guidingOwed = true;
+            }
+        }
+
         /// <summary>#1589 — why a mount cannot take frames after a failed flip, in words for the user; null when
         /// it is connected, unparked and tracking. Home and an unknown flip time are not rest states: NINA's
         /// rule (skip the evaluation) is kept for them.</summary>

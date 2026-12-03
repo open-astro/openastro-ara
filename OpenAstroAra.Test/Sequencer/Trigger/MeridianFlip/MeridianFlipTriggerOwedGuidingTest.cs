@@ -46,6 +46,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         private static readonly string[] GuidingOnly = { "guiding" };
         private static readonly string[] GuidingTwoTimes = { "guiding", "guiding" };
         private static readonly string[] TheFlipThenGuiding = { "flip", "guiding" };
+        private static readonly string[] StoppedThenGuiding = { "stop guiding", "guiding" };
+        private static readonly string[] OnlyAskedToStop = { "stop guiding" };
 
         private Mock<ITelescopeMediator> telescope = null!;
         private Mock<IMeridianFlipExecutor> executor = null!;
@@ -306,6 +308,46 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(await AskAndRunAsync(trigger), Is.True, "the first flip's guiding is still owed");
 
             Assert.That(asked, Is.EqualTo(GuidingOnly));
+        }
+
+        // ---- Resume's own go-to back to the target ----
+
+        /// <summary>A flip that failed on a run the flip found unguided, and parked the mount. The user
+        /// taps Resume: before its go-to the trigger is asked to stop the guider, and the routine says
+        /// whether it found one guiding. Then the mount is back on the target with no flip due.</summary>
+        private async Task<MeridianFlipTrigger> AfterResumeMovedTheMountBackAsync(bool aGuiderWasGuiding) {
+            TheFlipFails(Parked(), guidingLeftStopped: false);
+            executor.Setup(x => x.StopGuidingBeforeMountMove(It.IsAny<CancellationToken>()))
+                .Returns(() => { asked.Add("stop guiding"); return Task.FromResult(aGuiderWasGuiding); });
+            var trigger = NewTrigger();
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "precondition: the flip was due");
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "precondition: the run waits for the user");
+            asked.Clear();
+
+            await trigger.StopGuidingBeforeMountMove(CancellationToken.None);
+            mount = Tracking(hoursToFlip: 2);
+            gate.Resume();
+            return trigger;
+        }
+
+        [Test]
+        public async Task A_guider_stopped_for_resumes_go_to_gets_its_guiding_back_also_on_a_run_the_flip_found_unguided() {
+            // The user started guiding while the run waited: Ara stopped it for its own move, so Ara owes it.
+            var trigger = await AfterResumeMovedTheMountBackAsync(aGuiderWasGuiding: true);
+
+            Assert.That(await AskAndRunAsync(trigger), Is.True, "no flip is due, but guiding is owed");
+
+            Assert.That(asked, Is.EqualTo(StoppedThenGuiding), "stopped before the move, brought back after it");
+            Assert.That(trigger.ShouldTrigger(null, null), Is.False, "and nothing is owed any more");
+        }
+
+        [Test]
+        public async Task A_guider_that_was_not_guiding_before_resumes_go_to_is_owed_nothing() {
+            var trigger = await AfterResumeMovedTheMountBackAsync(aGuiderWasGuiding: false);
+
+            Assert.That(await AskAndRunAsync(trigger), Is.False, "nothing to do: no flip is due and nobody was guiding");
+
+            Assert.That(asked, Is.EqualTo(OnlyAskedToStop), "the routine was asked, found no guiding, and no start follows");
         }
 
         [Test]

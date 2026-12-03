@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace OpenAstroAra.Sequencer.Interfaces {
@@ -55,5 +56,10 @@ namespace OpenAstroAra.Sequencer.Interfaces {
         /// <summary>#1589 — the profile's pause around the meridian (before it, after it), where the mount
         /// must not stand on the target; null when the profile sets no pause before the meridian.</summary>
         (TimeSpan Before, TimeSpan After)? MeridianPause { get; }
+
+        /// <summary>#1589 — Resume is about to move the mount back to the target after this trigger's
+        /// failed flip. A guider that is guiding is stopped first, as before every go-to; the trigger then
+        /// brings guiding back after the move, before the next frame, the way it does after a flip.</summary>
+        Task StopGuidingBeforeMountMove(CancellationToken token);
     }
 }

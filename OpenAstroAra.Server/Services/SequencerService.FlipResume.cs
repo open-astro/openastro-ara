@@ -399,6 +399,10 @@ public sealed partial class SequencerService {
             }
             try {
                 var progress = new Progress<ApplicationStatus>(_ => { });
+                // A guider that is guiding (the user started it while the run waited, or a flip that failed
+                // with flip safety off put it back) is stopped before the mount moves, as before every go-to.
+                // The flip trigger then owes the run its guiding and brings it back once the gate opens.
+                await recovery.Flip.StopGuidingBeforeMountMove(runToken).ConfigureAwait(false);
                 if (recovery.Unpark && !await mount.UnparkTelescope(progress, move.Token).ConfigureAwait(false)) {
                     failure = "the mount did not unpark";
                 } else if (!await mount.SlewToCoordinatesAsync(recovery.Coords, move.Token).ConfigureAwait(false)) {

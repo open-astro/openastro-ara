@@ -376,6 +376,7 @@ namespace OpenAstroAra.Test {
         // frame after Resume; a run that was not, or a profile that says not to, is left alone.
 
         private static readonly string[] GuidingBroughtBack = { "guider select star", "guider start" };
+        private static readonly string[] GuidingBroughtBackOnANewCalibration = { "guider select star", "guider start (new calibration)" };
 
         private static List<string> ToTheGuider(IEnumerable<string> entries) =>
             entries.Where(entry => entry.StartsWith("guider ", StringComparison.Ordinal)).ToList();
@@ -404,6 +405,43 @@ namespace OpenAstroAra.Test {
             Assert.That(ToTheGuider(sinceResume), Is.EqualTo(GuidingBroughtBack), "one star pick and one start: " + Describe(night, after));
             Assert.That(sinceResume.IndexOf("guider start"), Is.LessThan(sinceResume.IndexOf("frame")), "guiding is back before the first frame");
             Assert.That(sinceResume.IndexOf("guider select star"), Is.GreaterThan(sinceResume.LastIndexOf("mount goto")), "and is asked for after the mount's last move");
+        }
+
+        // (the plan has a target block, dither after every N frames)
+        // A plan that dithers carries the Dither trigger ahead of the flip trigger. Two frames were taken
+        // before the flip failed. Asked a second time after Resume, the Dither trigger counted the second
+        // frame again: with "every frame" (and with "every 3", on the recount) it fired, found the guider
+        // stopped and started it itself, with no star pick and no new calibration, and on a plan with no
+        // target before the retried flip had turned the mount.
+        [TestCase(true, 1)]
+        [TestCase(true, 3)]
+        [TestCase(false, 1)]
+        public async Task On_a_plan_that_dithers_guiding_after_resume_still_comes_back_the_flips_way_and_not_by_the_dither(bool targetBlock, int ditherEvery) {
+            await using var night = await ANightWhoseFlipFailedAsync(targetBlock, new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
+                TargetBlock = targetBlock,
+                GuiderRecal = "full", // "Guiding after flip" = recalibrate
+                DitherEvery = ditherEvery,
+            });
+            Assert.That(night.Frames, Has.Count.EqualTo(2), "precondition: two frames before the flip");
+
+            if (!targetBlock) {
+                await night.UnparkAndTrackAsync();
+            }
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var entriesBefore = night.Timeline.Count;
+            var after = await ResumeAndWaitAsync(night);
+
+            Assert.That(after.State, Is.EqualTo(SequenceRunState.Completed), Describe(night, after));
+            var sinceResume = night.Timeline.Skip(entriesBefore).ToList();
+            var toTheGuider = ToTheGuider(sinceResume);
+            Assert.That(toTheGuider.Take(2), Is.EqualTo(GuidingBroughtBackOnANewCalibration),
+                "the first the guider hears after Resume is the flip's own step, the profile's way: " + Describe(night, after));
+            Assert.That(toTheGuider, Has.None.EqualTo("guider dither refused"), "no dither is tried on a guider that is stopped: " + Describe(night, after));
+            Assert.That(sinceResume.IndexOf("guider select star"), Is.GreaterThan(sinceResume.LastIndexOf("mount goto")),
+                "guiding is not started before the mount's last move: " + Describe(night, after));
+            Assert.That(sinceResume.IndexOf("guider start (new calibration)"), Is.LessThan(sinceResume.IndexOf("frame")), "and is back before the first frame");
+            Assert.That(night.Frames.Skip(2).Select(f => f.Guiding), Is.All.True, Describe(night, after));
         }
 
         [Test]

@@ -198,6 +198,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(await AskAndRunAsync(trigger), Is.True, "guiding is owed");
             Assert.That(FlipsAsked, Is.EqualTo(1), "the flip routine was not asked again");
             executor.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            // The routine answered no (it does not guide a parked mount): the run waits for the user again.
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
         }
 
         [Test]

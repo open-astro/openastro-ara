@@ -392,7 +392,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// whenever a guider is connected, and this is that step, kept to runs that were guided.
     /// A guider that reads as guiding may still be calibrating or have lost its star (the user started it,
     /// or the fail-safe restart did): it is not sent a star pick, which would end a calibration, and the
-    /// start itself waits for the calibration or starts again after a lost star.</summary>
+    /// start itself waits for the calibration or starts again after a lost star. That guider is on a mount
+    /// Ara has not moved since: before Resume's own go-to it is stopped
+    /// (<see cref="StopGuidingBeforeMountMove"/>) and gets the whole step here.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Guider boundary: the profile read, the mount read and the start can throw any driver or RPC exception. Every one is guiding that did not come back: the user is told and the run waits again. A Stop is rethrown.")]
     public async Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) {
@@ -446,10 +448,33 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             $"This run was guided before the meridian flip, and guiding did not start again ({why}). No frame is taken while the run waits for you. "
             + $"Check {check}, then press Resume to try again"
             + (mountAtFault ? ", or stop the run."
-                : ". To carry on unguided, set \"Guiding after flip\" to \"Do not resume guiding\" (Settings → Unattended running → When to stop) and press Resume, or stop the run."));
+                : ". To carry on unguided, set \"Guiding after flip\" to \"Do not resume guiding\" (Settings → Unattended running → When to stop) and press Resume, or stop the run. "
+                    + "That setting stays set: guiding is then not started again after any later flip either, so set it back when you guide again."));
         // The same sentence the Start Guiding step leaves on a paused run.
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = $"Guiding did not start ({why}) — check {check}, then press Resume to try again" });
         return false;
+    }
+
+    /// <summary>#1589 — see <see cref="IMeridianFlipExecutor.StopGuidingBeforeMountMove"/>. Best effort, as
+    /// for every go-to: a guider that cannot be read or will not stop does not block the move back to the
+    /// target. A guider that only loops or holds a star is left alone.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Guider boundary: the read and the stop can throw any driver or RPC exception. The move back to the target goes ahead; a Stop is rethrown.")]
+    public async Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
+        var inSession = false;
+        try {
+            var guider = guiderMediator.GetInfo();
+            inSession = guider.Connected && guider.Guiding;
+            if (inSession) {
+                Logger.Info("Meridian Flip - Resume moves the mount back to the target: stopping the guider first.");
+                await guiderMediator.StopGuiding(token);
+            }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Error("Meridian Flip - The guider could not be stopped before Resume moves the mount.", ex);
+        }
+        return inSession;
     }
 
     private async Task StopAutoguider(CancellationToken token) {

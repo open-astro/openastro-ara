@@ -68,5 +68,11 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// not to resume guiding. False = guiding did not start and the user has been told why.</summary>
         Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) =>
             Task.FromResult(true);
+
+        /// <summary>#1589 — Resume is about to move the mount back to the target after a failed flip. A
+        /// guider that is in a guiding session (the user started it while the run waited, or a flip that
+        /// failed with flip safety off put it back) is stopped first, as before every go-to. True = the
+        /// guider was in a session: the trigger then owes the run its guiding after the move.</summary>
+        Task<bool> StopGuidingBeforeMountMove(CancellationToken token) => Task.FromResult(false);
     }
 }

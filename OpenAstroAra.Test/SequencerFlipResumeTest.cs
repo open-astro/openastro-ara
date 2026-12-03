@@ -118,6 +118,23 @@ namespace OpenAstroAra.Test {
                 bench.Mount = Tracking(hoursToFlip: 11);
                 return Task.FromResult(true);
             }
+
+            // The routine owns the guider: what it is asked about guiding is on the bench's record, with
+            // what the mount was sent, so the order of the two can be read.
+            public Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
+                if (!bench.GuiderIsGuiding) {
+                    return Task.FromResult(false);
+                }
+                bench.GuiderIsGuiding = false;
+                bench.NoteGuider("guider stop");
+                return Task.FromResult(true);
+            }
+
+            public Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) {
+                bench.GuiderIsGuiding = true;
+                bench.NoteGuider("guider start");
+                return Task.FromResult(true);
+            }
         }
 
         /// <summary>One run on a stand-in mount: a target block (its go-to, then two steps under the flip
@@ -165,6 +182,11 @@ namespace OpenAstroAra.Test {
 
             /// <summary>Null = no safety monitor connected.</summary>
             public bool? SkyIsSafe { get; set; }
+
+            /// <summary>A guider in a guiding session (the user started it while the run waited).</summary>
+            public bool GuiderIsGuiding { get; set; }
+
+            public void NoteGuider(string what) => Note(what);
 
             public TelescopeInfo Mount {
                 get { lock (_sent) { return _mount; } }
@@ -425,6 +447,20 @@ namespace OpenAstroAra.Test {
             var told = bench.Alerts.Single(a => a.Title == SequencerService.FlipRecoveredTitle);
             Assert.That(told.Severity, Is.EqualTo(NotificationSeverity.Warning));
             Assert.That(told.Message, Is.EqualTo("Ara unparked the mount and went back to the target."));
+        }
+
+        [Test]
+        public async Task Resume_stops_a_guider_that_is_guiding_before_it_moves_the_mount_and_guiding_comes_back_after_the_plate_solve() {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.GuiderIsGuiding = true; // the user started guiding while the run waited
+
+            var done = await bench.ResumeAndSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "guider stop", "unpark", GoToTheTarget, "centre", "guider start" }),
+                "no go-to under a guider that is guiding; guiding is asked for again once the mount is back and the pointing confirmed");
+            Assert.That(bench.Routine.Flips, Is.EqualTo(1), "no flip was due");
         }
 
         [Test]

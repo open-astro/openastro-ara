@@ -669,6 +669,83 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task After_guiding_did_not_come_back_a_resume_on_a_mount_the_user_parked_waits_and_says_the_mount_is_parked() {
+            // The flip was good and only guiding is owed. The user parks the mount while the run waits,
+            // then taps Resume: no guiding, and no frame, on a parked mount.
+            await using var night = await ANightWhoseGuidingDidNotComeBackAsync();
+            var guiderMessagesBefore = night.Guider!.Commands.Count;
+            var notificationsBefore = night.Notifications.Count;
+            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True, "precondition: the park worked");
+            Assert.That(night.Telescope.GetInfo().AtPark, Is.True, "precondition: the mount service reads parked");
+
+            var again = await ResumeAndWaitAsync(night);
+
+            var told = Describe(night, again, guiderMessagesBefore, notificationsBefore);
+            Assert.That(again.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "the run waits for the user again: " + told);
+            Assert.That(night.Frames, Has.Count.EqualTo(FramesBeforeFlip), "no frame on the parked mount: " + told);
+            Assert.That(again.CurrentInstructionDescription,
+                Is.EqualTo("Guiding did not start (the mount is parked) — check the mount, then press Resume to try again"), told);
+            Assert.That(night.Guider.Commands.Skip(guiderMessagesBefore), Is.Empty, "the guider is not asked to guide a parked mount: " + told);
+            var alert = night.Notifications.Skip(notificationsBefore).Single(n => n.Title == GuidingDidNotStartAgainTitle);
+            Assert.That(alert.Message, Does.Contain("the mount is parked").And.Not.Contain("Do not resume guiding"),
+                "carrying on unguided is not offered: the frames would be taken at the park position");
+
+            // The user unparks and taps Resume again: guiding comes back and the run finishes guided.
+            await night.UnparkAndTrackAsync();
+            var done = await ResumeAndWaitAsync(night);
+
+            told = Describe(night, done, guiderMessagesBefore, notificationsBefore);
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), told);
+            Assert.That(night.Frames, Has.Count.EqualTo(FramesInAll), told);
+            Assert.That(night.Frames.Skip(FramesBeforeFlip).Select(f => f.Guiding), Is.All.True, told);
+            Assert.That(night.Frames.Select(f => f.AtPark), Is.All.False, told);
+        }
+
+        // (a Simple Mode plan: the trigger recalibrates; otherwise "Guiding after flip" = recalibrate)
+        // A plan with a target. The flip fails and parks the mount. The user unparks, starts guiding by
+        // hand and taps Resume. Resume's own go-to takes the mount back to the target, onto the other
+        // side: the guider is stopped before that move and calibrates again after it.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_guider_the_user_started_is_stopped_before_Resume_moves_the_mount_and_calibrates_again_after_the_move(bool simpleModePlan) {
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(6),
+                TargetBlock = true,
+                RecalibrateGuiderAtFlip = simpleModePlan,
+                GuiderRecal = simpleModePlan ? null : "full",
+            });
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            Assert.That(night.Mount.AtPark, Is.True, "precondition: the failed flip parked the mount");
+            Assert.That(night.Guider!.IsGuiding, Is.False, "precondition: the failed flip stopped the guider");
+            var sideBefore = night.Mount.SideOfPier;
+            await night.UnparkAndTrackAsync();
+            Assert.That(await night.GuiderMediator!.StartGuiding(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None),
+                Is.True, "precondition: the user's own start worked");
+            Assert.That(night.Guider.IsGuiding, Is.True, "precondition: the guider is guiding");
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var guiderMessagesBefore = night.Guider.Commands.Count;
+            var notificationsBefore = night.Notifications.Count;
+            var entriesBefore = night.Timeline.Count;
+
+            var done = await ResumeAndWaitAsync(night);
+
+            var told = Describe(night, done, guiderMessagesBefore, notificationsBefore);
+            var sinceResume = night.Timeline.Skip(entriesBefore).ToList();
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), told);
+            Assert.That(night.Mount.SideOfPier, Is.Not.EqualTo(sideBefore), "precondition: Resume's go-to took the mount to the other side. " + told);
+            var firstMove = sinceResume.IndexOf("mount goto");
+            Assert.That(firstMove, Is.GreaterThan(0), "precondition: Resume moved the mount. " + told);
+            Assert.That(sinceResume.Take(firstMove), Has.Some.EqualTo("guider " + Stop), "the guider is stopped before the mount moves: " + told);
+            Assert.That(night.Guider.Commands.Skip(guiderMessagesBefore), Is.EqualTo(new[] { Stop, Loop, FindStar, GuideWithANewCalibration }),
+                "one stop, then the flip's own step with a new calibration: " + told);
+            Assert.That(sinceResume.IndexOf("guider " + GuideWithANewCalibration), Is.GreaterThan(sinceResume.LastIndexOf("mount goto")),
+                "the calibration is made where the mount ended up: " + told);
+            Assert.That(sinceResume.IndexOf("guider " + GuideWithANewCalibration), Is.LessThan(sinceResume.IndexOf("frame")), "and before the first frame: " + told);
+            Assert.That(night.Frames.Skip(FramesBeforeFlip).Select(f => f.Guiding), Is.All.True, told);
+        }
+
+        [Test]
         public async Task When_the_user_started_guiding_by_hand_a_resume_sends_the_guider_nothing() {
             await using var night = await ANightWhoseGuidingDidNotComeBackAsync();
             // The user starts guiding in the guider's own way before pressing Resume.

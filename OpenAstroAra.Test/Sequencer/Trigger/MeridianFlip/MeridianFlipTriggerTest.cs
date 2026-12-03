@@ -257,9 +257,10 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             // #1589: after Resume the trigger runs once more, to bring guiding back, and never to flip.
             gate.Resume();
             executorMock.Setup(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            if (sut.ShouldTrigger(null, null)) {
-                await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
-            }
+            Assert.That(sut.ShouldTrigger(null, null), Is.True, "guiding is owed, so the trigger runs");
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+            executorMock.Verify(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(),
+                "guiding was asked for, the plan's way");
             executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(), "the flip happened: a resume must not flip again");
             Assert.That(sut.ShouldTrigger(null, null), Is.False, "and with guiding back nothing is left to do");
