@@ -114,6 +114,27 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_second_Start_after_the_run_finished_is_pose_checked_like_a_first_one() {
+            // The rig's own retry: the run read "Completed", the user pressed Start again. A finished run (Completed,
+            // Failed or Stopped) holds no slot, so this Start would begin a new run: it gets the pose refusal.
+            foreach (var finished in new[] { SequenceRunState.Completed, SequenceRunState.Failed, SequenceRunState.Stopped }) {
+                var id = Guid.NewGuid();
+                var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
+                sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(Running(id) with { State = finished, CompletedUtc = DateTimeOffset.UtcNow });
+                sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+                var refusal = await Assert.ThrowsAsync<RefusalException>(() => SequenceEndpoints.StartSequenceAsync(id, Start, null,
+                    sequencer.Object, NoReadout().Object, Disk().Object, CancellationToken.None, telescope: Unverified().Object),
+                    $"a {finished} run is over: Start begins a new one");
+
+                Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified), $"{finished}");
+                sequencer.Verify(s => s.StartAsync(It.IsAny<Guid>(), It.IsAny<SequenceStartRequestDto>(), It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()), Times.Never, $"{finished}: never started");
+            }
+        }
+
+        [Test]
         public async Task A_plan_that_does_not_move_the_mount_starts_with_an_unverified_position() {
             // Darks, flats on a panel, imaging where the scope already points: nothing to refuse.
             var id = Guid.NewGuid();
