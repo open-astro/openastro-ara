@@ -1179,6 +1179,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_guider_that_did_not_answer_is_named_in_plain_words_in_the_alert() {
+            // The guider client's own text for a guider that did not answer names a program the user never sees.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupGuidingStarts(Refused, Refused);
+            guider.SetupGet(g => g.LastStartError).Returns("Unable to get response from phd2");
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            var alert = published.Single();
+            Assert.That(alert.Message, Does.Contain("guiding did not start again (the guider did not answer)"));
+            Assert.That(alert.Message, Does.Not.Contain("phd2"));
+        }
+
+        [Test]
         public async Task A_guiding_start_refused_once_after_a_good_flip_is_tried_again_and_the_flip_completes_with_no_alert() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var asked = SetupGuidingStarts(Refused, Started);

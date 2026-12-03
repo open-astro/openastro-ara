@@ -518,9 +518,11 @@ Ara assumes you're asleep while it works:
   takes no more frames, leaves the mount tracking on the new side (it does not park: the flip
   worked), pauses the run and sends the critical alert **Guiding did not come back after the
   flip** with the guider's reason. Check the guider and start guiding, then press **Resume**.
-  Resume does not start guiding by itself, so if you press it first the remaining frames are
-  unguided. This is the same at every flip of the night and for every plan, unless **Guiding
-  after the flip** is set to **Do not resume guiding**.
+  Resume does not start guiding by itself, so if you press it first, frames are taken unguided
+  until guiding starts again. If **Unattended shutdown** is off, nothing parks the mount while
+  the run waits: it keeps tracking, and the plan's own end steps (park, warm the camera) do not
+  run until you press Resume or Stop. This is the same at every flip of the night and for every
+  plan, unless **Guiding after flip** is set to **Do not resume guiding**.
 - A failed flip **pauses the run resumably** ("needs your attention") instead of killing it. With
   flip safety on, the mount is parked (a mount that cannot park has its tracking stopped instead).
   Sort the rig out, then press **Resume**. No frame is taken

@@ -638,7 +638,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     private async Task GuidingDidNotComeBack(string what, IProgress<ApplicationStatus> progress) {
         await NotifyCritical("Guiding did not come back after the flip",
             $"The mount flipped, but {what}. The run is paused awaiting your attention and the mount is still tracking. "
-            + "Check the guider and start guiding, then press Resume. Resume does not start guiding by itself, so if you press it first the remaining frames are unguided.");
+            + "Check the guider and start guiding, then press Resume. Resume does not start guiding by itself, so if you press it first, frames are taken unguided until guiding starts again.");
         // The closing empty report does not replace this, so the paused run keeps it as its status.
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Guiding did not come back after the flip — start guiding, then press Resume" });
         throw new GuidingNotRestoredException();
