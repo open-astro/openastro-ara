@@ -72,7 +72,10 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         // again. Each target's trigger keeps its own, like the flip it owes.
         private volatile bool _guidingOwed;
         // What ShouldTrigger found for the Execute that follows it on the same flow: no flip is due, only
-        // guiding is owed. Execute reads it once.
+        // guiding is owed. Execute reads it once. This handoff holds only because the engine's RunTriggers
+        // (SequenceContainer) is the one caller of ShouldTrigger and calls Execute straight after it on the
+        // same flow. Anything else that wants the answer (Resume, a forecast, a status read) calls FlipDueNow,
+        // which leaves this field alone; a new caller of ShouldTrigger must not, or Execute reads its answer.
         private bool _onlyGuidingIsOwed;
 
         public MeridianFlipTrigger(IProfileService profileService, ITelescopeMediator telescopeMediator, IMeridianFlipExecutor executor) : base() {
@@ -468,6 +471,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// <summary>A flip is never cut short by a pause: the mount is mid-move and tracking may be off.</summary>
         protected override bool RunsThroughPause => true;
 
+        /// <summary>The engine's question before each item. It also leaves <c>_onlyGuidingIsOwed</c> for the
+        /// <see cref="Execute"/> that follows on the same flow, so only the engine's RunTriggers calls it; any other
+        /// reader asks <see cref="FlipDueNow"/>.</summary>
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
             var flipDue = FlipIsDue(previousItem, nextItem);
             // #1589 — with guiding owed the trigger runs also when no flip is due: Execute brings guiding

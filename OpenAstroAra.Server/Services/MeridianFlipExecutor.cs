@@ -88,6 +88,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     internal TimeSpan WatchdogHardCap { get; set; } = TimeSpan.FromMinutes(5);
     internal TimeSpan ReconnectPollInterval { get; set; } = TimeSpan.FromSeconds(2);
     internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(30);
+    // #1589 — how long Resume's go-to waits for the guider to stop before it moves the mount anyway: the
+    // same bound as every other go-to's guider stop (TelescopeService.StopGuidingBeforeMoveTimeout).
+    internal TimeSpan StopGuidingBeforeMoveTimeout { get; set; } = TimeSpan.FromSeconds(3);
 
     /// <summary>#1596 - the status source of the two reports that become the run status reason: waiting out
     /// the meridian, and a flight-check refusal. Every other flip report keeps source "MeridianFlip".</summary>
@@ -404,6 +407,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         try {
             var guiderMode = MeridianFlipPolicy.GuiderPlan(profileStore?.GetSafetyPolicies()).Mode;
             if (guiderMode == MeridianFlipPolicy.GuiderSkip) {
+                // True before the mount is read: the one caller (MeridianFlipTrigger's BringGuidingBack) asks only
+                // after a flip that worked, after its own rest checks (FailedFlipRestLine, GuidingLostRestLine), or
+                // after Resume's go-to that checked the mount tracks on the target. A new caller must make those
+                // checks itself, or the run goes on with the mount at rest.
                 Logger.Info("Meridian Flip - guiding not started again after Resume (meridian_guider_recal = skip).");
                 return true;
             }
@@ -452,9 +459,13 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
     /// <summary>#1589 — see <see cref="IMeridianFlipExecutor.StopGuidingBeforeMountMove"/>. Best effort, as
     /// for every go-to: a guider that cannot be read or will not stop does not block the move back to the
-    /// target. A guider that only loops or holds a star is left alone.</summary>
+    /// target. A guider that only loops or holds a star is left alone. The wait for the stop is bounded
+    /// (<see cref="StopGuidingBeforeMoveTimeout"/>) and ends early when <paramref name="token"/> is cancelled
+    /// (a Stop Mount or a Stop): PHD2's stop largely ignores its token, so a hung guider never holds the move.
+    /// A cancel is not thrown here: the stop was sent, so guiding is still owed, and the caller checks its own
+    /// token before it moves the mount.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Guider boundary: the read and the stop can throw any driver or RPC exception. The move back to the target goes ahead; a Stop is rethrown.")]
+        Justification = "Guider boundary: the read and the stop can throw any driver or RPC exception. The move back to the target goes ahead; a cancel is the caller's to act on.")]
     public async Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
         var inSession = false;
         try {
@@ -462,10 +473,22 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             inSession = guider.Connected && guider.Guiding;
             if (inSession) {
                 Logger.Info("Meridian Flip - Resume moves the mount back to the target: stopping the guider first.");
-                await guiderMediator.StopGuiding(token);
+                using var delayEnd = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var stop = guiderMediator.StopGuiding(token);
+                var finished = await Task.WhenAny(stop, Task.Delay(StopGuidingBeforeMoveTimeout, delayEnd.Token));
+                if (!ReferenceEquals(finished, stop)) {
+                    _ = stop.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default); // observe a late fault
+                    if (token.IsCancellationRequested) {
+                        return inSession; // a Stop Mount or a Stop: the caller's token ends the move
+                    }
+                    Logger.Error($"Meridian Flip - The guider did not stop within {StopGuidingBeforeMoveTimeout.TotalSeconds:0} s; Resume moves the mount anyway.");
+                    return inSession;
+                }
+                await delayEnd.CancelAsync(); // retire the delay
+                await stop;
             }
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
-            throw;
+            // A Stop Mount or a Stop: the stop was sent, and the caller's token ends the move.
         } catch (Exception ex) {
             Logger.Error("Meridian Flip - The guider could not be stopped before Resume moves the mount.", ex);
         }

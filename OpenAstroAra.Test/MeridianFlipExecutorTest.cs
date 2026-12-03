@@ -2199,6 +2199,36 @@ namespace OpenAstroAra.Test {
             Assert.That(owed, Is.True, "the mount is moved all the same, and guiding is asked for after it");
         }
 
+        [Test]
+        public async Task Before_resumes_go_to_a_guider_that_never_answers_the_stop_holds_the_move_only_for_the_bound() {
+            SetupForRestoringGuiding(Safety(), guiderInASession: true);
+            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // PHD2 hung
+            var sut = CreateSafetySUT();
+            sut.StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(50);
+
+            var call = sut.StopGuidingBeforeMountMove(CancellationToken.None);
+            var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(5)));
+
+            Assert.That(finished, Is.SameAs(call), "the move back to the target goes ahead once the bound passes");
+            Assert.That(await call, Is.True, "the stop was sent: guiding is still owed after the move");
+        }
+
+        [Test]
+        public async Task Before_resumes_go_to_a_Stop_Mount_ends_the_wait_for_a_guider_that_never_answers_and_guiding_is_still_owed() {
+            SetupForRestoringGuiding(Safety(), guiderInASession: true);
+            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // ignores its token
+            var sut = CreateSafetySUT();
+            sut.StopGuidingBeforeMoveTimeout = TimeSpan.FromMinutes(5);
+            using var move = new CancellationTokenSource();
+
+            var call = sut.StopGuidingBeforeMountMove(move.Token);
+            await move.CancelAsync(); // the Stop Mount
+            var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(5)));
+
+            Assert.That(finished, Is.SameAs(call), "the cancel ends the wait at once, not at the bound");
+            Assert.That(await call, Is.True, "the stop was sent: the caller's token ends the move, and guiding stays owed");
+        }
+
         private void SetupHealthyTrackingMount() {
             var side = PierSide.pierEast;
             telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {

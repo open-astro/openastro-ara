@@ -121,13 +121,22 @@ namespace OpenAstroAra.Test {
 
             // The routine owns the guider: what it is asked about guiding is on the bench's record, with
             // what the mount was sent, so the order of the two can be read.
-            public Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
+            // As the real routine: the wait for a guider that will not stop ends when the token is cancelled,
+            // and the stop that was sent still leaves guiding owed.
+            public async Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
                 if (!bench.GuiderIsGuiding) {
-                    return Task.FromResult(false);
+                    return false;
                 }
                 bench.GuiderIsGuiding = false;
                 bench.NoteGuider("guider stop");
-                return Task.FromResult(true);
+                if (bench.GuiderStop is { } stop) {
+                    try {
+                        await stop(token);
+                    } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                        // the stop was sent; the caller decides what the cancel means
+                    }
+                }
+                return true;
             }
 
             public Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) {
@@ -185,6 +194,9 @@ namespace OpenAstroAra.Test {
 
             /// <summary>A guider in a guiding session (the user started it while the run waited).</summary>
             public bool GuiderIsGuiding { get; set; }
+
+            /// <summary>Null = the guider stops at once. Otherwise how long its stop takes.</summary>
+            public Func<CancellationToken, Task>? GuiderStop { get; set; }
 
             public void NoteGuider(string what) => Note(what);
 
@@ -874,6 +886,8 @@ namespace OpenAstroAra.Test {
                 "The target is crossing the meridian, where your profile pauses the mount, so Ara does not move the mount. Press Resume in 3 min");
         }
 
+        private static readonly string[] OnlyTheGuiderStart = { "guider start" };
+
         [Test]
         public async Task After_guiding_did_not_come_back_a_target_below_the_horizon_limit_is_left_to_the_usual_Resume() {
             using var bench = new Bench(horizonFloorDeg: 20);
@@ -883,7 +897,8 @@ namespace OpenAstroAra.Test {
             var done = await bench.ResumeAndSettleAsync(recenter: false);
 
             Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
-            Assert.That(bench.Sent, Is.Empty, "Ara does not slew to a target under the horizon limit");
+            Assert.That(bench.Sent, Is.EqualTo(OnlyTheGuiderStart),
+                "Ara does not slew to a target under the horizon limit; the trigger brings guiding back before the next frame");
             Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle).And.None.EqualTo(SequencerService.GuidingLostRecoveredTitle));
         }
 
@@ -1039,6 +1054,26 @@ namespace OpenAstroAra.Test {
             Assert.That(after.CurrentInstructionDescription, Is.EqualTo(StoppedLine));
             Assert.That(after.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step ran");
             Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget }), "no park on top of the user's stop");
+        }
+
+        private static readonly string[] OnlyTheGuiderStop = { "guider stop" };
+
+        [Test]
+        public async Task Stop_Mount_while_a_guider_will_not_stop_before_Resumes_go_to_ends_the_wait_and_the_mount_is_not_moved() {
+            using var bench = new Bench();
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            bench.GuiderIsGuiding = true; // the user started guiding while the run waited
+            bench.GuiderStop = token => Task.Delay(Timeout.Infinite, token); // the guider never answers the stop
+
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(s => bench.Sent.Length == 1, "the guider to be asked to stop");
+            await StopMountAsync(bench);
+            var after = await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser
+                && bench.Alerts.Any(a => a.Title == SequencerService.FlipHoldTitle), "the run to wait for the user again");
+
+            Assert.That(after.CurrentInstructionDescription, Is.EqualTo(StoppedLine));
+            Assert.That(after.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step ran");
+            Assert.That(bench.Sent, Is.EqualTo(OnlyTheGuiderStop), "the Stop Mount ends the wait, and the mount is sent nothing");
         }
 
         [Test]
