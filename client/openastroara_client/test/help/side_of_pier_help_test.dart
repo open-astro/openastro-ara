@@ -19,6 +19,20 @@ void main() {
       contains('the flip never starts after the target crosses the meridian'),
     );
     expect(help.body, contains('flips by time alone'));
+    // The cases where the flip routine can run once more match the changelog
+    // and the user guide.
+    for (final repeat in [
+      'when a run starts or is stopped and started again',
+      'when the same target is queued twice',
+      'when a run made before this version changes filter',
+      'when mosaic panels sit very close together',
+    ]) {
+      expect(
+        help.body,
+        contains(repeat),
+        reason: 'the Off bullet names: $repeat',
+      );
+    }
     // The body names no mount brand; per-vendor driverNotes are free to.
     for (final brand in ['iOptron', 'ZWO', 'Sky-Watcher', 'Celestron']) {
       expect(
