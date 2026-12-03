@@ -67,6 +67,9 @@ enum MonitorVerdictKind {
   paused,
   waitingForYou,
   waitingForDark,
+  // The run ended with a failed step or on an error: its reason, until the
+  // next run (the end-of-run pill fades; an app opened later had none).
+  runHadErrors,
   noPlan,
   allGood,
 }
@@ -779,6 +782,10 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning, text: info?.reasonText)
         : startAt != null
         ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
+        // 2026-12-03 — the run ended with a failed step or on an error: its
+        // reason stays on the top line until the next run, not "no plan".
+        : simpleRunEndedWithErrors(info)
+        ? MonitorVerdict(MonitorVerdictKind.runHadErrors, MonitorStatus.fault, text: info!.reasonText)
         : !active
         ? const MonitorVerdict(MonitorVerdictKind.noPlan, MonitorStatus.normal)
         : MonitorVerdict(MonitorVerdictKind.allGood, MonitorStatus.normal,

@@ -40,6 +40,11 @@ namespace OpenAstroAra.Test.PolarAlign {
         public Task MoveAxisAsync(int axis, double rate, int? leaseMs, long? unlessAbortedSince, CancellationToken ct) =>
             Task.Run(() => mount.MoveAxis((TelescopeAxes)axis, rate), CancellationToken.None);
 
+        /// <summary>Never a refusal: this seam reports no unverified position (the default
+        /// <see cref="IMountMotionControl.PositionUnverifiedReasonAsync"/>).</summary>
+        public Task<OpenAstroAra.Server.Contracts.Refusals.RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) =>
+            Task.FromResult<OpenAstroAra.Server.Contracts.Refusals.RefusalException?>(null);
+
         public Task<MountReading?> ReadNowAsync(CancellationToken ct) {
             var pos = mount.GetCurrentPosition();
             if (pos is null) {

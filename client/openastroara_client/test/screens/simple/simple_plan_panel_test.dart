@@ -2280,6 +2280,127 @@ void main() {
     expect(prefs.value, isTrue, reason: 'Settings opens over Simple Mode (the shell shows it)');
   });
 
+  testWidgets('Start refused for an unverified mount says to press Home', (tester) async {
+    // 2026-12-03: the run started anyway, its go-to was refused and the only
+    // target was skipped. Start now refuses with the go-to's own answer.
+    final seq = _Seq()
+      ..startError = DioException(
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
+          'title': "The mount's position is unverified",
+          'reason': 'mount-position-unverified',
+          'position_unverified_reason': 'at_home_on_connect',
+          'home_is_sensor_search': false,
+          'detail': 'Mount position unverified: the mount reported Home as soon as it connected. '
+              'The way out is Home: press Home.',
+        }),
+      );
+    final c = await _pump(tester, seq,
+        SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
+    await tester.tap(find.byKey(const Key('simple-run-start')));
+    await tester.pumpAndSettle();
+    expect(c.read(simpleMessagesProvider).single.title, _en.refusalMountPositionUnverified,
+        reason: "the app's own words in the app's language, which say to press Home");
+    expect(c.read(simpleRunProvider).noStorage, isFalse);
+  });
+
+  const failedStep = 'A step failed in M31: Mount position unverified: '
+      'the mount reported Home as soon as it connected. The way out is Home: press Home.';
+
+  testWidgets('a finished run with a failed step says what went wrong', (tester) async {
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, _imaging(0));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.completed,
+          reasonCode: 'instruction_failed',
+          reasonText: failedStep,
+        ));
+    expect(find.text('Night done'), findsOneWidget);
+    expect(find.text('Something failed, so not all of the plan ran.'), findsOneWidget);
+    expect(find.text(failedStep), findsOneWidget);
+  });
+
+  testWidgets('a run that ends with a failed step leaves an error pill with the reason', (tester) async {
+    // The pill is what Monitor's top line and the Plan pill show; without it a
+    // finished run read as a clean "Completed".
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, _imaging(0));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.completed,
+          reasonCode: 'instruction_failed',
+          reasonText: failedStep,
+        ));
+    final errors = c.read(simpleMessagesProvider).where((m) => m.kind == SimpleMessageKind.error).toList();
+    expect(errors, hasLength(1));
+    expect((errors.single.title, errors.single.detail, errors.single.origin),
+        ('Something failed, so not all of the plan ran.', failedStep, SimpleStatusOrigin.plan));
+  });
+
+  testWidgets('a run the engine failed leaves an error pill with the reason', (tester) async {
+    const why = 'The run stopped on an error: the camera did not answer.';
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, _imaging(0));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.failed,
+          reasonCode: 'run_failed',
+          reasonText: why,
+        ));
+    final errors = c.read(simpleMessagesProvider).where((m) => m.kind == SimpleMessageKind.error).toList();
+    expect((errors.single.title, errors.single.detail), ('Something failed, so not all of the plan ran.', why));
+  });
+
+  testWidgets('a plan square whose target failed says Failed in red, not Done', (tester) async {
+    // The rig's run: the go-to failed, the target took none of its frames, and
+    // its square read a green "Done" beside the red pill.
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, _imaging(0));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.completed,
+          reasonCode: 'instruction_failed',
+          reasonText: failedStep,
+        ));
+    final tracker = find.byKey(const Key('simple-run-tracker'));
+    expect(find.descendant(of: tracker, matching: find.text(_en.planSquareFailed)), findsOneWidget);
+    expect(find.descendant(of: tracker, matching: find.text(_en.planDone)), findsNothing);
+    final border = (tester.widget<Material>(find.descendant(of: tracker, matching: find.byType(Material)).first).shape!
+            as RoundedRectangleBorder)
+        .side
+        .color;
+    expect(border, AraColors.accentError);
+  });
+
   testWidgets('Night done: how long, how it ended, where it stopped, and the frames the library filed per filter',
       (tester) async {
     final start = DateTime.utc(2026, 11, 2, 21);

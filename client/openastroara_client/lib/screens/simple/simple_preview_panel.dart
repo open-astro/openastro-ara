@@ -74,7 +74,7 @@ import 'simple_guide_panel.dart'
         simpleGuiderColour,
         simpleGuiderExposureText,
         simpleGuiderPendingProvider;
-import 'simple_plan_panel.dart' show simpleRunProvider;
+import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunProvider;
 import 'simple_device_windows.dart'
     show
         SimpleGainSlider,
@@ -1769,6 +1769,10 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // meridian countdown) are the daemon's live text, like the step itself.
         : run?.reasonCode == 'target_skipped'
         ? l10n.previewPlanSkipped
+        // A failed step or a failed run: the short line in the app's words;
+        // the red end-of-run pill and Night done carry the rig's reason.
+        : simpleRunEndedWithErrors(run)
+        ? l10n.planSomeStepsFailed
         // #1747: the meridian wait in the person's words, counting down.
         : run?.meridianWaitLeft != null
         ? l10n.previewWaitingForFlip(simpleCountdown(run!.meridianWaitLeft!))
@@ -1980,11 +1984,12 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
               ),
       // A running plan says what it's doing (cooling, slewing, centring,
       // focusing), with how far the step has got along the pill's foot.
-      // #1596: a finished run that imaged nothing keeps its reason on the pill.
+      // #1596: a finished run that imaged nothing keeps its reason on the pill;
+      // so does one that ended with a failed step, in red.
       // A running plan's autofocus has the Focus pill alone; this one returns
       // after it (#1875 slice 3). Paused or pausing, it stays: it answers the
       // person.
-      if ((planActive || run?.reasonText != null) &&
+      if ((planActive || run?.reasonText != null || simpleRunEndedWithErrors(run)) &&
           !(af.isRunning && planActive && !paused && !pausing) &&
           step != null &&
           step.isNotEmpty)
@@ -2006,7 +2011,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
           // look (amber).
           // Waiting out the meridian is on its way between two states: a
           // blue ring, not imaging (#1747).
-          run!.state == SequenceRunState.pausedAwaitingUser || !planActive
+          simpleRunEndedWithErrors(run!)
+              ? AraColors.accentError
+              : run.state == SequenceRunState.pausedAwaitingUser || !planActive
               ? AraColors.accentBusy
               : paused || flipWait || pausing
               ? AraColors.accentInfo

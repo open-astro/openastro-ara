@@ -61,6 +61,28 @@ void main() {
       },
     );
 
+    test('a completed run with a failed step is not a clean night: it says so and why', () {
+      // 2026-12-03: the go-to was refused, the only target was skipped and the
+      // run read "ran to completion" with no reason.
+      const why = 'A step failed in M81: Mount position unverified. Press Home.';
+      final run = SequenceRunStateInfo(
+        sequenceId: 'seq-1',
+        runId: 'r1',
+        state: SequenceRunState.completed,
+        currentTargetName: 'M81',
+        startedUtc: start,
+        completedUtc: start.add(const Duration(minutes: 1)),
+        reasonCode: 'instruction_failed',
+        reasonText: why,
+      );
+      final s = buildSessionSummary(sequence: seq, run: run, notifications: const [])!;
+      expect(s.hadErrors, isTrue);
+      expect(s.title, 'Session ended with errors');
+      expect(s.headline, startsWith('M81 night (M81) ended with errors at '));
+      expect(s.headline, endsWith(why));
+      expect(s.headline, isNot(contains('ran to completion')));
+    });
+
     test('a shutdown leaves the run paused awaiting the user: the shutdown record is the incident and the end time', () {
       final run = SequenceRunStateInfo(
         sequenceId: 'seq-1',
