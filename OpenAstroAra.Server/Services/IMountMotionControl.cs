@@ -75,11 +75,9 @@ public interface IMountMotionControl {
 
     /// <summary>The ADR 0022 <c>mount-position-unverified</c> refusal a GoTo would get now, worded for this mount (its
     /// Home capability), or null when the position may be trusted. Run Start answers with it for a plan that moves the
-    /// mount, so the run never starts only to have its first go-to refused.</summary>
-    async Task<OpenAstroAra.Server.Contracts.Refusals.RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) =>
-        await PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } reason
-            ? TelescopeService.PositionUnverifiedRefusal(reason, canFindHome: false, HomeIsSensorSearch)
-            : null;
+    /// mount, so the run never starts only to have its first go-to refused. No default body: only the implementation
+    /// knows whether its mount can find Home, and a guessed answer would send the user the wrong way out.</summary>
+    Task<OpenAstroAra.Server.Contracts.Refusals.RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct);
 
     /// <summary>The mount's state read from the driver now, never the daemon's 2 s refresh cache: RA, Dec
     /// (raw, never folded over the pole), Slewing and pier side, stamped with when the read began and the mount session it

@@ -634,6 +634,11 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         public Task<string?> PositionUnverifiedReasonAsync(CancellationToken ct) => Task.FromResult(PositionUnverifiedReason);
 
+        public Task<OpenAstroAra.Server.Contracts.Refusals.RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) =>
+            Task.FromResult(PositionUnverifiedReason is { } reason
+                ? TelescopeService.PositionUnverifiedRefusal(reason, CanFindHome, ((IMountMotionControl)this).HomeIsSensorSearch)
+                : null);
+
         public Task ConfirmHomeAsync(CancellationToken ct) {
             lock (_lock) {
                 IntegrateLocked();

@@ -56,10 +56,14 @@ namespace OpenAstroAra.Test {
             return mount;
         }
 
+        private static SequenceRunStateDto Running(Guid id) =>
+            new(id, Guid.NewGuid(), SequenceRunState.Running, 0, "M 31", DateTimeOffset.UtcNow, null, 0, 4, null);
+
         [Test]
         public async Task A_plan_that_moves_an_unverified_mount_is_refused_and_never_started() {
             var id = Guid.NewGuid();
             var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
+            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync((SequenceRunStateDto?)null);
             sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
             var refusal = await Assert.ThrowsAsync<RefusalException>(() => SequenceEndpoints.StartSequenceAsync(id, Start, null,
@@ -68,8 +72,45 @@ namespace OpenAstroAra.Test {
             Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified), "the go-to's own answer, which the app words");
             Assert.That(refusal.Parameters["position_unverified_reason"], Is.EqualTo("at_home_on_connect"));
             Assert.That(refusal.Message, Does.Contain("press Home"), "the way out");
+            sequencer.Verify(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>()), Times.Once);
             sequencer.Verify(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>()), Times.Once);
             sequencer.VerifyNoOtherCalls();
+        }
+
+        [Test]
+        public async Task Start_on_a_plan_that_is_already_running_answers_the_running_run_before_the_pose_check() {
+            // The run is already under way (it started while the position was trusted); a second Start must get the
+            // run's own answer (the start is idempotent), not a refusal that reads as if the run never started.
+            var id = Guid.NewGuid();
+            var accepted = new OperationAcceptedDto(Guid.NewGuid(), "sequencer.start", DateTimeOffset.UtcNow, null);
+            var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
+            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(Running(id));
+            sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            sequencer.Setup(s => s.StartAsync(id, Start, null, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
+
+            var result = await SequenceEndpoints.StartSequenceAsync(id, Start, null,
+                sequencer.Object, NoReadout().Object, Disk().Object, CancellationToken.None, telescope: Unverified().Object);
+
+            Assert.That((result as Accepted<OperationAcceptedDto>)?.Value, Is.SameAs(accepted));
+            sequencer.Verify(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        public async Task A_start_retried_with_its_Idempotency_Key_after_the_run_began_is_replayed_not_refused() {
+            // The client's first Start reached the rig and the run began; the reply was lost and the client retries
+            // with the same key. Meanwhile the position turned unverified: the retry still gets the 202 replay.
+            var id = Guid.NewGuid();
+            const string key = "start-7f3a";
+            var accepted = new OperationAcceptedDto(Guid.NewGuid(), "sequencer.start", DateTimeOffset.UtcNow, key);
+            var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
+            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(Running(id));
+            sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            sequencer.Setup(s => s.StartAsync(id, Start, key, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
+
+            var result = await SequenceEndpoints.StartSequenceAsync(id, Start, key,
+                sequencer.Object, NoReadout().Object, Disk().Object, CancellationToken.None, telescope: Unverified().Object);
+
+            Assert.That((result as Accepted<OperationAcceptedDto>)?.Value?.IdempotencyKey, Is.EqualTo(key));
         }
 
         [Test]
@@ -78,6 +119,7 @@ namespace OpenAstroAra.Test {
             var id = Guid.NewGuid();
             var accepted = new OperationAcceptedDto(Guid.NewGuid(), "sequence.start", DateTimeOffset.UtcNow, null);
             var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
+            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync((SequenceRunStateDto?)null);
             sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
             sequencer.Setup(s => s.StartAsync(id, Start, null, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
 
