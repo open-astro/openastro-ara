@@ -1358,6 +1358,70 @@ void main() {
           everyElement({r'$type': timeProviders['Nautical Dawn']}));
     });
 
+    // [body] with [extra] in M31's Imaging group, and with [loopDawn] on its
+    // L loop when given: what a user can add there in the Full UI.
+    Map<String, dynamic> editGroup(
+      Map<String, dynamic> body, {
+      Map<String, dynamic>? loopDawn,
+      Map<String, dynamic>? extra,
+    }) =>
+        withChildren(body, [
+          for (final c in childrenOf(body))
+            c['Name'] == 'M31' && isContainer(c)
+                ? withChildren(c, [
+                    for (final k in childrenOf(c))
+                      k['Name'] == kImagingGroupName
+                          ? withChildren(k, [
+                              ?extra,
+                              for (final l in childrenOf(k))
+                                l['Name'] == 'L Imaging' && loopDawn != null
+                                    ? withConditions(l, [...conditionsOf(l), loopDawn])
+                                    : l,
+                            ])
+                          : k,
+                  ])
+                : c,
+        ]);
+    Map<String, dynamic> dawnOn(String label) =>
+        dawnsOf(childrenOf(session(dawn: label)).singleWhere((c) => c['Name'] == 'M31')).single;
+    Map<String, dynamic> inGroup(Map<String, dynamic> body, String name) =>
+        childrenOf(imagingGroupOf(childrenOf(body).singleWhere((c) => c['Name'] == 'M31')))
+            .singleWhere((c) => c['Name'] == name);
+
+    // #1589 — the Imaging group is a level the dawn helpers must see through:
+    // a stale dawn on a loop inside it would stop that filter at the old dawn.
+    test('withDawnStop switches and clears a dawn stop the user added to a filter loop inside the Imaging group', () {
+      final edited = editGroup(session(dawn: 'Civil Dawn', plan: lrgb), loopDawn: dawnOn('Astronomical Dawn'));
+      expect(dawnsOf(inGroup(edited, 'L Imaging')), hasLength(1), reason: 'control: the user added it');
+
+      final nautical = withDawnStop(edited, 'Nautical Dawn');
+      expect(dawnsOf(inGroup(nautical, 'L Imaging')).single['SelectedProvider'],
+          {r'$type': timeProviders['Nautical Dawn']}, reason: 'switched with the rest');
+      expect(dawnsOf(inGroup(nautical, 'R Imaging')), isEmpty, reason: 'none added to a loop inside the group');
+      expect(all(nautical).expand(dawnsOf).map((d) => d['SelectedProvider']),
+          everyElement({r'$type': timeProviders['Nautical Dawn']}));
+
+      final none = withDawnStop(edited, null);
+      expect(all(none).where((n) => dawnsOf(n).isNotEmpty), isEmpty, reason: 'cleared with the rest');
+      expect(conditionsOf(inGroup(none, 'L Imaging')), hasLength(1), reason: 'its Loop condition stays');
+    });
+
+    test('withDawnStop takes a dawn stop off a container with no Loop condition inside the Imaging group and gives it none', () {
+      final notes = withConditions(
+        withChildren(
+          {r'$type': sequentialContainerType, 'Name': 'Notes'},
+          [{r'$type': waitForUserType, 'Text': 'Check the dew heater.'}],
+        ),
+        [dawnOn('Civil Dawn')],
+      );
+      final edited = editGroup(session(dawn: 'Civil Dawn', plan: lrgb), extra: notes);
+      expect(dawnsOf(inGroup(edited, 'Notes')), hasLength(1), reason: 'control: the old body has it');
+
+      expect(conditionsOf(inGroup(withDawnStop(edited, 'Nautical Dawn'), 'Notes')), isEmpty,
+          reason: 'not left on the old dawn, and not given the new one');
+      expect(conditionsOf(inGroup(withDawnStop(edited, null), 'Notes')), isEmpty);
+    });
+
     test('a scheduled start keeps the park and the dawn conditions', () {
       final b = session(dawn: 'Astronomical Dawn', park: true);
       final s = scheduleRunBody(b, DateTime(2026, 11, 2, 21, 47));

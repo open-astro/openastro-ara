@@ -965,6 +965,29 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_side_of_pier_switch_as_it_was_at_flip_start_judges_the_pier_side_after_the_slew() {
+            // #1589: a save during the flip slew must not change how that flip is checked. The switch is on
+            // when the flip starts and turned off while the mount slews; with flip safety on, the unchanged
+            // pier side still fails the flip.
+            SetupSafety(Safety());
+            SetupMountThatReportsOnePierSide();
+            var useSideOfPier = true;
+            // Recenter, refocus and settle read their mock defaults: off and 0.
+            var settings = new Mock<IMeridianFlipSettings>();
+            settings.SetupGet(s => s.UseSideOfPier).Returns(() => useSideOfPier);
+            profileService.SetupGet(p => p.ActiveProfile.MeridianFlipSettings).Returns(settings.Object);
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => useSideOfPier = false).ReturnsAsync(true);
+
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(useSideOfPier, Is.False, "control: the switch was turned off during the slew");
+            Assert.That(ok, Is.False, "the switch was on at flip start, so the unchanged pier side fails the flip");
+            Assert.That(published.Single(n => n.Severity == NotificationSeverity.Critical).Message,
+                Does.Contain("same pier side"));
+        }
+
+        [Test]
         public async Task With_flip_safety_on_an_unchanged_pier_side_fails_the_flip_and_names_the_side_of_pier_switch() {
             // #1589: the fix for a mount that misreports its pier side is the switch, not flip safety off.
             SetupSafety(Safety());

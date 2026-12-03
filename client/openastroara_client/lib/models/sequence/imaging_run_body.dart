@@ -830,11 +830,14 @@ Map<String, dynamic> withLensCap(String text) =>
 
 /// [block] and its looping child containers (a single imaging loop, the
 /// Imaging group of a multi-filter plan, or the filter loops of an older run)
-/// without their dawn conditions, then with [dawn]'s when given. One level
-/// deep: a loop inside the group is stopped by the group's. A child container
-/// with no Loop condition loses its old dawn stop (an older app stamped every
-/// child container) and gets no new one: a dawn stop alone would repeat its
-/// steps until dawn (a container loops while its conditions hold).
+/// without their dawn conditions, then with [dawn]'s when given. A child
+/// container with no Loop condition loses its old dawn stop (an older app
+/// stamped every child container) and gets no new one: a dawn stop alone would
+/// repeat its steps until dawn (a container loops while its conditions hold).
+/// Deeper containers (the filter loops inside the Imaging group) get no dawn
+/// stop, since the group's stops them; one the user added there is switched
+/// to [dawn] with the rest, or taken off (on a container with no Loop
+/// condition, or when [dawn] is null).
 Map<String, dynamic> _blockDawn(Map<String, dynamic> block, String? dawn) {
   Map<String, dynamic> stops(Map<String, dynamic> n, String? at) =>
       withConditions(n, [
@@ -842,10 +845,24 @@ Map<String, dynamic> _blockDawn(Map<String, dynamic> block, String? dawn) {
           if (_dawnLabel(c) == null) c,
         if (at != null) _dawnCondition(at),
       ]);
+  Map<String, dynamic> inner(Map<String, dynamic> n) {
+    final kids = childrenOf(n);
+    if (!kids.any(isContainer)) return n;
+    return withChildren(n, [
+      for (final c in kids)
+        if (!isContainer(c))
+          c
+        else if (_dawnOf(c) == null)
+          inner(c)
+        else
+          stops(inner(c), _hasLoop(c) ? dawn : null),
+    ]);
+  }
+
   return stops(
     withChildren(block, [
       for (final c in childrenOf(block))
-        isContainer(c) ? stops(c, _hasLoop(c) ? dawn : null) : c,
+        isContainer(c) ? stops(inner(c), _hasLoop(c) ? dawn : null) : c,
     ]),
     dawn,
   );

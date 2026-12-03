@@ -171,6 +171,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         ArgumentNullException.ThrowIfNull(targetCoordinates);
 
         var settings = profileService.ActiveProfile.MeridianFlipSettings;
+        // #1589 — "Use telescope side of pier" is read once, here: a save during the flip must not
+        // change how this flip's pier side is judged after the slew.
+        var useSideOfPier = settings.UseSideOfPier;
         // The guider only matters when it was guiding: a connected but idle guider (an unguided plan) is left
         // alone, or the flip would start guiding, and calibrating, that nobody asked for. ARA's guider is
         // PHD2-backed, so there is no NINA "DirectGuider" exclusion to make here.
@@ -242,7 +245,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // Not compared when "Use telescope side of pier" is off for the profile (see VerifySideOfPier).
             var pierSideBeforeFlip = telescopeMediator.GetInfo().SideOfPier;
 
-            var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, safety, progress, token);
+            var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, token);
 
             if (settings.Recenter) {
                 await Recenter(targetCoordinates, safety, progress, token);
@@ -396,7 +399,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     }
 
     private async Task<PierSideCheck> DoFlip(Coordinates target, int settleSeconds, PierSide pierSideBeforeFlip,
-            SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            bool useSideOfPier, SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Flipping scope" });
         Logger.Info($"Meridian Flip - Flipping to RA: {target.RAString} Dec: {target.DecString} Epoch: {target.Epoch}");
         LogGuiderDecFlipSetting();
@@ -413,7 +416,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
         // §58.5 (#1589) — check the pier side as soon as the slew returns (the mediator refreshes its
         // cache before it returns), before anything re-centres, re-focuses or guides the mount.
-        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, safety);
+        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, useSideOfPier, safety);
 
         // Post-flip-slew settle — let the mount mechanically settle before the recenter plate-solve. Distinct
         // from the final settle in the main body (which waits for guiding to re-converge); both use SettleTime.
@@ -589,8 +592,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // (NINA's "Use Telescope Side Of Pier", the profile's UseSideOfPier). With it off nothing is compared:
     // the user said this mount's pier side cannot be trusted, and the trigger already flipped by time alone.
     // NINA has no after-flip pier-side check, so this is its behaviour; the flight check and the watchdog stay.
-    private async Task<PierSideCheck> VerifySideOfPier(PierSide pierSideBeforeFlip, SafetyPoliciesDto? safety) {
-        if (!profileService.ActiveProfile.MeridianFlipSettings.UseSideOfPier) {
+    // useSideOfPier is the switch as it was when the flip started.
+    private async Task<PierSideCheck> VerifySideOfPier(PierSide pierSideBeforeFlip, bool useSideOfPier, SafetyPoliciesDto? safety) {
+        if (!useSideOfPier) {
             Logger.Info("Meridian Flip - \"Use telescope side of pier\" is off for this profile; not checking the pier side after the flip slew.");
             return PierSideCheck.NotUsed;
         }
