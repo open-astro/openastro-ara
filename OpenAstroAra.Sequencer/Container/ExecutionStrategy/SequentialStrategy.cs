@@ -84,6 +84,9 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                                 // trigger leaves a pause armed here (Dither, Start Guiding,
                                 // Autofocus and a prompt wait inside themselves); a Pause pressed
                                 // while a trigger ran lands here too, and asking again is harmless.
+                                // Every trigger of the container is asked again, not only the flip:
+                                // each one's ShouldTrigger decides, so a trigger whose work is done
+                                // declines. A new trigger must stay safe to be asked twice in a row.
                                 continue;
                             }
                         }

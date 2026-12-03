@@ -200,13 +200,25 @@ public sealed partial class SequencerService {
         }
     }
 
-    /// <summary>A park, a Find Home or an Emergency Stop counted since the run paused (a Stop Mount alone is not a park).</summary>
+    /// <summary>The stops that take the mount from the failed flip's rest (an allow-list, so a new reason is decided here,
+    /// not counted by default): a park, a Find Home, an Emergency Stop, the safety and fault reactions' parks and stops, and
+    /// the flip watchdog's abort. A Stop Mount, Polar Align's own stop and a direction-pad stop end a move; they park nothing.</summary>
+    private static readonly HashSet<string> StopsThatParkTheMount = new(StringComparer.Ordinal) {
+        MountStopReasons.Park, MountStopReasons.FindHome, MountStopReasons.EmergencyStop, MountStopReasons.SafetyPark,
+        MountStopReasons.FaultPark, MountStopReasons.FaultReaction, MountStopReasons.PoseUnverified, MountStopReasons.Watchdog,
+    };
+
+    /// <summary>A park, a Find Home, an Emergency Stop or a safety or fault reaction counted since the run paused (a Stop
+    /// Mount alone is not a park). The stops since that the mount service no longer keeps read as a park: Resume then
+    /// holds rather than undo a park it cannot see.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A mount-service fault reads as 'nothing since', the behaviour before the count was kept. Log-and-recover boundary.")]
     private static bool MountParkedSincePause(RunState run, ITelescopeMediator mount) {
         try {
-            return run.MountStopsAtPause is long since && mount is IMountMotionControl stops
-                && stops.AbortEpoch != since && stops.AbortReasonSince(since, except: MountStopReasons.UserRequest) is not null;
+            if (run.MountStopsAtPause is not long since || mount is not IMountMotionControl stops || stops.AbortEpoch == since) {
+                return false;
+            }
+            return stops.AbortReasonsSince(since) is not { } reasons || reasons.Any(StopsThatParkTheMount.Contains);
         } catch (Exception) {
             return false;
         }
@@ -437,7 +449,10 @@ public sealed partial class SequencerService {
         return message;
     }
 
-    /// <summary>The owed flip's own answer, asked as soon as the mount is back on the target.</summary>
+    /// <summary>The owed flip's own answer, asked as soon as the mount is back on the target. Runs on the recovery's
+    /// thread-pool thread, not the engine thread, and the trigger's <c>ShouldTrigger</c> may change the
+    /// trigger's state: that is safe only because the engine is held at the pause gate for the whole recovery (the run is
+    /// still gated until the recovery opens the gate), so nothing else asks the trigger meanwhile. Keep it that way.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A trigger or mount-read fault degrades to the plate solve first, the order before this check. Log-and-recover boundary.")]
     private static bool FlipDueNow(IMeridianFlipTrigger flip) {

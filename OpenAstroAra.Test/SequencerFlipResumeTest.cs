@@ -181,6 +181,15 @@ namespace OpenAstroAra.Test {
                 }
             }
 
+            /// <summary>The mount service has let go of the oldest stops (it keeps only the last few).</summary>
+            public bool OldStopsForgotten { get; set; }
+
+            private List<string>? MountStopsSince(long since) {
+                lock (_sent) {
+                    return since < _stops.Count && OldStopsForgotten ? null : _stops.Skip((int)since).ToList();
+                }
+            }
+
             private void Note(string what) { lock (_sent) { _sent.Add(what); } }
 
             public Bench(bool target = true, double pauseBeforeMeridianMin = 0, double horizonFloorDeg = -20, bool promptFirst = false) {
@@ -203,6 +212,7 @@ namespace OpenAstroAra.Test {
                 stops.SetupGet(m => m.AbortEpoch).Returns(() => MountStops);
                 stops.Setup(m => m.AbortReasonSince(It.IsAny<long>(), It.IsAny<string?>()))
                     .Returns((long since, string? except) => MountStopSince(since, except));
+                stops.Setup(m => m.AbortReasonsSince(It.IsAny<long>())).Returns((long since) => MountStopsSince(since));
                 telescope.Setup(t => t.GetInfo()).Returns(() => Mount);
                 telescope.Setup(t => t.GetCurrentPosition()).Returns(Target);
                 telescope.Setup(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
@@ -977,6 +987,54 @@ namespace OpenAstroAra.Test {
 
             Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
             Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }));
+        }
+
+        // #1589 — only the stops that park the mount or take it from the flip's rest count (an allow-list): Polar
+        // Align's own stop and a direction-pad stop end a move and park nothing, as a Stop Mount does.
+        [TestCase("polar_align")]
+        [TestCase("pad_stop")]
+        public async Task A_Polar_Align_or_pad_stop_since_the_run_paused_is_not_a_park_and_Resume_still_unparks(string reason) {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.CountMountStop(reason);
+
+            var done = await bench.ResumeAndSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }));
+        }
+
+        // #1589 — the safety and fault reactions' parks and stops, Emergency Stop and a Find Home take the mount from the
+        // flip's rest: Resume does not undo them, even after a Stop Mount came first.
+        [TestCase("safety_park")]
+        [TestCase("fault_park")]
+        [TestCase("fault_reaction")]
+        [TestCase("pose_unverified")]
+        [TestCase("emergency_stop")]
+        [TestCase("findhome")]
+        public async Task A_reaction_park_Emergency_Stop_or_Find_Home_since_the_run_paused_is_not_undone_by_Resume(string reason) {
+            using var bench = new Bench();
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            bench.CountMountStop("user_request");
+            bench.CountMountStop(reason);
+
+            var after = await bench.ResumeAndSettleAsync();
+
+            AssertHeld(bench, paused, after, StillParked);
+        }
+
+        // #1589 — the mount service keeps only the last few stops. When the ones since the pause are no longer all kept, a
+        // park among them cannot be ruled out: Resume holds rather than unpark a mount someone else may have parked.
+        [Test]
+        public async Task When_the_stops_since_the_run_paused_are_no_longer_all_kept_Resume_does_not_unpark() {
+            using var bench = new Bench();
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            bench.CountMountStop("user_request");
+            bench.OldStopsForgotten = true;
+
+            var after = await bench.ResumeAndSettleAsync();
+
+            AssertHeld(bench, paused, after, StillParked);
         }
 
         [Test]

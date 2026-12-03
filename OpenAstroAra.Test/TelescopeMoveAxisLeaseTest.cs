@@ -436,6 +436,25 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.AbortReasonSince(quiet, except: null), Is.EqualTo(what));
         }
 
+        // #1589 — every reason since a reading, oldest first, while the service still keeps them all; null once the oldest
+        // of them has been let go (only the last 32 are kept), so a caller cannot take a lost park for "nothing since".
+        [Test]
+        public void AbortReasonsSince_lists_every_stop_since_and_is_null_once_one_of_them_is_no_longer_kept() {
+            using var svc = new TelescopeService();
+            var since = svc.AbortEpoch;
+            Assert.That(svc.AbortReasonsSince(since), Is.Empty, "nothing since");
+
+            svc.FenceMotion("park");
+            svc.FenceMotion("user_request");
+            Assert.That(string.Join(",", svc.AbortReasonsSince(since)!), Is.EqualTo("park,user_request"), "oldest first");
+
+            for (var i = 0; i < 31; i++) {
+                svc.FenceMotion("user_request");
+            }
+            Assert.That(svc.AbortReasonsSince(since), Is.Null, "the park was let go: what came since is no longer known");
+            Assert.That(svc.AbortReasonsSince(since + 1), Has.Count.EqualTo(32), "the last 32 are all kept");
+        }
+
         // #2066 — a Find Home ends the leases, as a Park does: a lease left to run out would send MoveAxis 0 in the middle
         // of the homing.
         [Test]
