@@ -254,6 +254,8 @@ class SequencerToolbar extends ConsumerWidget {
       ),
     ];
 
+    final (status, statusIsError) =
+        sequencerStatusLine(connected, selectedId, selectedName, runInfo);
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -266,7 +268,8 @@ class SequencerToolbar extends ConsumerWidget {
           width: constraints.maxWidth,
           utilities: utilities,
           lifecycle: lifecycle,
-          status: _statusLine(connected, selectedId, selectedName, runInfo),
+          status: status,
+          statusIsError: statusIsError,
         ),
       ),
     );
@@ -309,11 +312,16 @@ class _ToolbarLayout extends StatelessWidget {
   final List<_ToolAction> utilities;
   final List<_ToolAction> lifecycle;
   final String status;
+
+  /// The run did not end cleanly: the status line is red, its whole text in
+  /// a tooltip (the line is cut to one).
+  final bool statusIsError;
   const _ToolbarLayout({
     required this.width,
     required this.utilities,
     required this.lifecycle,
     required this.status,
+    this.statusIsError = false,
   });
 
   /// Nominal width of the "More" (⋯) overflow button.
@@ -409,21 +417,24 @@ class _ToolbarLayout extends StatelessWidget {
             _CompactToolButton(
                 icon: a.icon, label: a.label, onPressed: a.onPressed),
         if (showStatus)
-          Expanded(
-            child: Text(
-              status,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AraColors.textDisabled,
-                  ),
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-              textAlign: TextAlign.right,
-            ),
-          )
+          Expanded(child: _status(context))
         else
           const Spacer(),
       ],
     );
+  }
+
+  Widget _status(BuildContext context) {
+    final text = Text(
+      status,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: statusIsError ? AraColors.errorText : AraColors.textDisabled,
+          ),
+      overflow: TextOverflow.ellipsis,
+      maxLines: 1,
+      textAlign: TextAlign.right,
+    );
+    return statusIsError ? Tooltip(message: status, child: text) : text;
   }
 
   static double _estimateWidth(
@@ -926,6 +937,25 @@ String? _validationMessage(DioException e) {
   return msg.length > 200 ? '${msg.substring(0, 200)}…' : msg;
 }
 
+/// The toolbar's status line, and whether it reports a run that did not end
+/// cleanly (drawn in red). 2026-12-03: a run whose go-to was refused read a
+/// clean "Completed" here once its run sheet was closed.
+@visibleForTesting
+(String, bool) sequencerStatusLine(bool connected, String? selectedId,
+    String? selectedName, SequenceRunStateInfo? runInfo) {
+  final line = _statusLine(connected, selectedId, selectedName, runInfo);
+  final bad = connected &&
+      selectedId != null &&
+      !isDraftSequenceId(selectedId) &&
+      (runInfo?.state == SequenceRunState.failed || _hadFailedStep(runInfo));
+  return (line, bad);
+}
+
+/// A run that completed past a failed step (its error behaviour went on).
+bool _hadFailedStep(SequenceRunStateInfo? runInfo) =>
+    runInfo?.state == SequenceRunState.completed &&
+    runInfo?.reasonCode == 'instruction_failed';
+
 String _statusLine(bool connected, String? selectedId, String? selectedName,
     SequenceRunStateInfo? runInfo) {
   if (selectedId != null && isDraftSequenceId(selectedId)) {
@@ -946,7 +976,14 @@ String _statusLine(bool connected, String? selectedId, String? selectedName,
   final progress = runInfo!.instructionsTotal > 0
       ? ' — ${runInfo.instructionsCompleted}/${runInfo.instructionsTotal} instructions'
       : '';
-  return '$name — ${_runStateLabel(state)}$progress';
+  // The rig's reason after a failed step or a failed run: what went wrong.
+  final failedStep = _hadFailedStep(runInfo);
+  final why = (failedStep || state == SequenceRunState.failed) &&
+          (runInfo.reasonText?.trim().isNotEmpty ?? false)
+      ? ': ${runInfo.reasonText!.trim()}'
+      : '';
+  final label = failedStep ? 'Completed with errors' : _runStateLabel(state);
+  return '$name — $label$progress$why';
 }
 
 String _runStateLabel(SequenceRunState s) => switch (s) {

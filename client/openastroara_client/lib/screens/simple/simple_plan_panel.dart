@@ -292,7 +292,8 @@ String _sub(FilterPlanStep s) {
 /// each target's tag, frames done of its total, the filter and sub length in
 /// hand, and the time (total before it starts, left while imaging). The
 /// target in hand is green ready, blue imaging, amber paused; the others
-/// green. Nothing without a plan. A tap on any square opens the queue panel.
+/// green. A target the run failed short of its frames is red "Failed".
+/// Nothing without a plan. A tap on any square opens the queue panel.
 class SimpleRunTracker extends ConsumerStatefulWidget {
   const SimpleRunTracker({super.key, required this.onTap});
 
@@ -313,7 +314,12 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
     final captured = ours || !run.started ? (info?.framesCaptured ?? 0) : 0;
     final known =
         run.targets.isNotEmpty && (ours || phase == SimpleRunPhase.ready);
+    // 2026-12-03 — the run ended with a failed step (a go-to refused) or on an
+    // error: not a clean finish, so no green "Done".
+    final failed =
+        phase == SimpleRunPhase.done && simpleRunEndedWithErrors(info);
     final active = switch (phase) {
+      SimpleRunPhase.done when failed => AraColors.accentError,
       SimpleRunPhase.ready || SimpleRunPhase.done => AraColors.accentConnected,
       SimpleRunPhase.paused => simplePausedColour(ref),
       _ => AraColors.selectionBg,
@@ -326,6 +332,7 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
         context.l10n.planPausingAfterFrame,
       SimpleRunPhase.pausing => context.l10n.planPausing,
       SimpleRunPhase.paused => context.l10n.planPaused,
+      SimpleRunPhase.done when failed => context.l10n.planSquareFailed,
       SimpleRunPhase.done => context.l10n.planDone,
       _ => null,
     };
@@ -341,6 +348,7 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
                 ? ''
                 : simpleRunDuration(info!.estimatedRemainingSeconds!)),
         color: active,
+        failed: failed,
         onTap: widget.onTap,
       );
     }
@@ -359,11 +367,15 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
       final total = simplePlanTotal(t.steps);
       final finished = phase == SimpleRunPhase.done || i < cur;
       final inHand = i == cur && !finished;
+      // A target short of its frames when the run failed did not finish.
+      final fell = failed && got < total;
       final left = [
         for (var r = 0; r < t.steps.length; r++)
           (t.steps[r].frameCount - done[r]) * t.steps[r].exposureSeconds,
       ].fold(0.0, (a, b) => a + b);
-      final last = finished
+      final last = fell
+          ? context.l10n.planSquareFailed
+          : finished
           ? context.l10n.planDone
           : t.waiting(now) && (!inHand || phase == SimpleRunPhase.ready)
           ? context.l10n.planRisesAt(_hhmm(t.rise!.toLocal()))
@@ -382,7 +394,12 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
         sub: t.steps.isEmpty ? null : _sub(t.steps[_current(t.steps, done)]),
         last: last,
         paused: inHand && phase == SimpleRunPhase.paused,
-        color: inHand ? active : AraColors.accentConnected,
+        failed: fell,
+        color: fell
+            ? AraColors.accentError
+            : inHand
+            ? active
+            : AraColors.accentConnected,
         fraction: inHand && phase != SimpleRunPhase.ready && total > 0
             ? got / total
             : null,
@@ -462,6 +479,7 @@ class _PlanSquare extends StatelessWidget {
     required this.last,
     required this.color,
     this.paused = false,
+    this.failed = false,
     this.fraction,
     this.foot,
     required this.onTap,
@@ -476,6 +494,9 @@ class _PlanSquare extends StatelessWidget {
   final String last;
   final Color color;
   final bool paused;
+
+  /// The run failed before this target took all its frames: its word in red.
+  final bool failed;
   final double? fraction;
 
   /// A last line under [last] ("Parks" on the queue's last square).
@@ -534,6 +555,8 @@ class _PlanSquare extends StatelessWidget {
                                 last,
                                 paused
                                     ? small.copyWith(color: color)
+                                    : failed
+                                    ? small.copyWith(color: AraColors.errorText)
                                     : small,
                               ),
                               // One short word: the square has 60 px for it.
@@ -2049,6 +2072,16 @@ class _NightDone extends ConsumerWidget {
             context.l10n.planStoppedAt(stoppedAt),
             style: kSimpleText.copyWith(color: AraColors.errorText),
           ),
+        // A step failed (a go-to refused, say): the night is not a clean
+        // finish, and the daemon's reason says what to do.
+        if (simpleRunHadErrors(info.reasonCode)) ...[
+          Text(
+            context.l10n.planSomeStepsFailed,
+            style: kSimpleText.copyWith(color: AraColors.errorText),
+          ),
+          if (info.reasonText case final why? when why.isNotEmpty)
+            Text(why, style: _dim),
+        ],
         for (var t = 0; t < run.targets.length; t++) ...[
           if (multi)
             Text(

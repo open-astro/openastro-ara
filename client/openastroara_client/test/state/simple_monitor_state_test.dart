@@ -318,6 +318,24 @@ void main() {
       expect(r.read().verdict.kind, MonitorVerdictKind.noPlan);
     });
 
+    test('a run that ended with a failed step leads the top line with its reason, with no pill', () async {
+      // The end-of-run pill fades after 20 s, and an app opened later never
+      // had one: the top line reads the run's own end state.
+      const why = 'A step failed in M 42: Mount position unverified. Press Home.';
+      final r = await _rig(
+          run: const SequenceRunStateInfo(
+              sequenceId: 'seq-1',
+              runId: 'r1',
+              state: SequenceRunState.completed,
+              reasonCode: 'instruction_failed',
+              reasonText: why));
+      expect(r.c.read(simpleMessagesProvider), isEmpty);
+      final v = r.read().verdict;
+      expect((v.kind, v.status, v.text), (MonitorVerdictKind.runHadErrors, MonitorStatus.fault, why));
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(monitorVerdictText(en, r.read(), r.now), (en.planSomeStepsFailed, why));
+    });
+
     test('a profile device that dropped names it, in red, above everything else', () async {
       final r = await _rig(run: _running(), guiderStatus: _guider(state: 'error'), safe: false);
       final v = r.read().verdict;

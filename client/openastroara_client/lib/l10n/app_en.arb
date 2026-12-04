@@ -2244,6 +2244,10 @@
   "@planDone": {
     "description": "Plan square: the target or run is finished"
   },
+  "planSquareFailed": "Failed",
+  "@planSquareFailed": {
+    "description": "Plan square state word: the run ended with a failed step and this target did not take all its frames (a go-to refused, say). One short word: the square has 60 px for it."
+  },
   "planMoreInQueue": "{count, plural, other{{count} more in the queue}}",
   "@planMoreInQueue": {
     "description": "Screen-reader label of the +N plan square: targets not shown",
@@ -2537,6 +2541,10 @@
   "planFailed": "failed",
   "@planFailed": {
     "description": "Night done summary, lowercase: the run failed"
+  },
+  "planSomeStepsFailed": "Something failed, so not all of the plan ran.",
+  "@planSomeStepsFailed": {
+    "description": "Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line."
   },
   "planStoppedAt": "Stopped at: {step}",
   "@planStoppedAt": {

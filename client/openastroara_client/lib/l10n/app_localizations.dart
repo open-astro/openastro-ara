@@ -2931,6 +2931,12 @@ abstract class AppLocalizations {
   /// **'Done'**
   String get planDone;
 
+  /// Plan square state word: the run ended with a failed step and this target did not take all its frames (a go-to refused, say). One short word: the square has 60 px for it.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get planSquareFailed;
+
   /// Screen-reader label of the +N plan square: targets not shown
   ///
   /// In en, this message translates to:
@@ -3242,6 +3248,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'failed'**
   String get planFailed;
+
+  /// Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line.
+  ///
+  /// In en, this message translates to:
+  /// **'Something failed, so not all of the plan ran.'**
+  String get planSomeStepsFailed;
 
   /// Night done: the step where the run stopped
   ///

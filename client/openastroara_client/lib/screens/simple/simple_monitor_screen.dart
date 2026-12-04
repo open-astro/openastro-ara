@@ -611,6 +611,7 @@ class _Tile extends StatelessWidget {
         l10n.monitorWaitingForDark(simpleClockTime(v.at!)),
         l10n.monitorWaitingForDarkReason,
       ),
+    MonitorVerdictKind.runHadErrors => (l10n.planSomeStepsFailed, v.text),
     MonitorVerdictKind.noPlan => (l10n.monitorNoPlan, l10n.monitorNoPlanReason),
     MonitorVerdictKind.allGood => (
         l10n.monitorAllGood(v.target ?? ''),

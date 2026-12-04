@@ -107,6 +107,9 @@ public interface ISequencerService {
     /// <summary>#1875 — the queued plan: from the running tree while a run exists, else from the stored body; null for an unknown sequence.</summary>
     Task<SequencePlanDto?> GetPlanAsync(Guid id, CancellationToken ct);
     Task<OperationAcceptedDto> StartAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, CancellationToken ct);
+    /// <summary>Whether the stored plan moves the mount (an enabled go-to, Center and Rotate, park, Find Home, or a
+    /// meridian flip or drift re-centre trigger); false for an unknown plan or one that does not load.</summary>
+    Task<bool> PlanMovesMountAsync(Guid id, CancellationToken ct) => Task.FromResult(false);
     /// <summary>§38 / #2172 — the user's Pause: the exposure in progress stops at once, is not saved or
     /// counted, and is taken again on Resume.</summary>
     Task<OperationAcceptedDto> PauseAsync(Guid id, string? idempotencyKey, CancellationToken ct) =>

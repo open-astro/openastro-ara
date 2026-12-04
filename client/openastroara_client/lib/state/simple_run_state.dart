@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/sequence/imaging_run_body.dart';
 import '../models/sequence/nina_dom.dart' show childrenOf, withChildren;
 import '../models/sequence/sequence_summary.dart';
+import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
 import 'sequencer/create_imaging_run.dart';
@@ -507,6 +508,20 @@ enum SimpleRunPhase { none, ready, imaging, pausing, paused, done }
 bool simpleRunPaused(SequenceRunState? s) =>
     s == SequenceRunState.paused || s == SequenceRunState.pausedAwaitingUser;
 
+/// A finished run in which a step failed (`instruction_failed`) or that
+/// stopped on an error (`run_failed`): the daemon's reason text says why.
+bool simpleRunHadErrors(String? reasonCode) =>
+    reasonCode == 'instruction_failed' || reasonCode == 'run_failed';
+
+/// A run that is over and did not end cleanly: a step failed, or the run
+/// itself failed. Plan's squares and Monitor's top line say so until the
+/// next run.
+bool simpleRunEndedWithErrors(SequenceRunStateInfo? info) =>
+    info != null &&
+    !(info.state?.isActive ?? false) &&
+    (info.state == SequenceRunState.failed ||
+        simpleRunHadErrors(info.reasonCode));
+
 /// Pure — unit-tested. A run in progress wins (Simple Mode's or one adopted
 /// from the daemon); a plan this app started ends once the daemon reports it
 /// finished, stopped or failed (not merely idle, which a just-started run
@@ -532,9 +547,29 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   @override
   SimpleRun build() {
     // The pause lands once the run has stopped (or, after the frame, filed) the frame in hand.
-    ref.listen(sequenceRunStateProvider, (_, next) {
+    ref.listen(sequenceRunStateProvider, (prev, next) {
       if (state.pausing && simpleRunPaused(next.value?.state)) {
         state = state.copyWith(pausing: false, pausingAfterFrame: false);
+      }
+      // 2026-12-03 — a refused go-to skipped the only target and the run read
+      // "Completed" with nothing saying why. A run that ends with a failed step
+      // leaves one error pill with the daemon's reason; Monitor's top line and
+      // the Plan pill show it.
+      final ended = next.value;
+      if ((prev?.value?.state?.isActive ?? false) &&
+          const {
+            SequenceRunState.completed,
+            SequenceRunState.failed,
+          }.contains(ended?.state) &&
+          simpleRunHadErrors(ended!.reasonCode)) {
+        ref
+            .read(simpleMessagesProvider.notifier)
+            .show(
+              SimpleMessageKind.error,
+              l10nFor(ref.read(appLocaleProvider)).planSomeStepsFailed,
+              detail: ended.reasonText,
+              origin: SimpleStatusOrigin.plan,
+            );
       }
     });
     return const SimpleRun();
@@ -1300,7 +1335,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // [action] is picked from the app's locale, so the whole line reads in it.
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
-    return friendlyError(l, e, action: action(l));
+    // ADR 0022 — a refusal the app knows (Start for a plan that moves a mount
+    // whose position is unverified) is worded by the app, in its language.
+    final refusal = e is DioException ? Refusal.fromDio(e) : null;
+    return friendlyError(
+      l,
+      refusal?.cause != null ? refusal! : e,
+      action: action(l),
+    );
   }
 }
 

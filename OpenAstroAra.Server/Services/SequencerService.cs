@@ -250,6 +250,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return;
         } catch (Exception ex) {
             LogRunFailed(ex, id);
+            run.SetReason("run_failed", $"The plan could not be loaded: {ex.Message}");
             run.State = SequenceRunState.Failed;
             await EmitAsync(WsEventCatalog.SequenceFailed, id, run);
             return;
@@ -258,6 +259,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (root is null) {
             // No body / undeserializable: fail rather than spin over nothing. The
             // §38.5 validator normally enforces body validity at persist time.
+            run.SetReason("run_failed", "The plan could not be loaded. Open it, check it and save it again.");
             run.State = SequenceRunState.Failed;
             await EmitAsync(WsEventCatalog.SequenceFailed, id, run);
             return;
@@ -764,9 +766,82 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
     }
 
-    /// <summary>#1596 — the reason a finished run imaged nothing: every deep-sky target in the tree
-    /// has no finished instruction under it (its conditions were false, so the root skipped its
-    /// steps). Null when there is no target or any target ran.</summary>
+    /// <summary>What the user is told when a step of a run fails: the target it failed in and the
+    /// failure's own words, e.g. "A step failed in M51: Mount position unverified: ... press Home ...".
+    /// A trigger or condition (an autofocus, a re-centre) is named after the target:
+    /// "A step failed in M51 (Autofocus after filter change): ...". Never a C# type name: a failure with no words falls back to
+    /// the entity's name.</summary>
+    internal static string FailureText(ISequenceEntity entity, Exception? ex) {
+        var name = string.IsNullOrWhiteSpace(entity.Name) ? null : entity.Name.Trim();
+        var step = entity is ISequenceItem;
+        var target = entity is ISequenceItem item ? TargetNameOf(item) : TargetNameAt(entity.Parent);
+        var lead = target is null ? "A step failed" : $"A step failed in {target}";
+        if (!step) {
+            // A trigger's name is empty unless the user named it: say its kind ("Autofocus after filter change").
+            lead = $"{lead} ({name ?? Humanize(entity.GetType().Name)})";
+        }
+        var detail = ex?.Message?.Trim();
+        if (string.IsNullOrWhiteSpace(detail)) {
+            detail = step ? name : null;
+        }
+        return detail is null ? $"{lead}." : $"{lead}: {detail}";
+    }
+
+    /// <summary>The target a trigger or condition hangs on: its own container when that is a target, else
+    /// the nearest target above it.</summary>
+    private static string? TargetNameAt(ISequenceContainer? container) => container switch {
+        null => null,
+        IDeepSkyObjectContainer dso when !string.IsNullOrWhiteSpace(dso.Target?.TargetName) => dso.Target.TargetName,
+        _ when IsTargetBlock(container) && !string.IsNullOrWhiteSpace(container.Name) => container.Name,
+        _ => TargetNameOf(container),
+    };
+
+    /// <summary>A target as the client writes it (imaging_run_body.dart): a plain container named for the
+    /// target and carrying an AboveHorizonCondition (the marker <see cref="SequencePlanBuilder"/> reads too).</summary>
+    private static bool IsTargetBlock(ISequenceContainer container) =>
+        container is OpenAstroAra.Sequencer.Conditions.IConditionable conditionable
+        && conditionable.GetConditionsSnapshot().OfType<OpenAstroAra.Sequencer.Conditions.AboveHorizonCondition>().Any();
+
+    /// <summary>Whether a plan moves the mount: an enabled go-to, Center and Rotate, park or Find Home step,
+    /// or an enabled meridian flip or drift re-centre trigger, anywhere in it. A disabled step or trigger
+    /// never runs.</summary>
+    internal static bool MovesMount(ISequenceContainer container) {
+        if (container is ITriggerable triggerable) {
+            foreach (var trigger in triggerable.GetTriggersSnapshot()) {
+                if (trigger.Status != SequenceEntityStatus.DISABLED && trigger is OpenAstroAra.Sequencer.Trigger.MeridianFlip.MeridianFlipTrigger
+                        or OpenAstroAra.Sequencer.Trigger.Platesolving.CenterAfterDriftTrigger) {
+                    return true;
+                }
+            }
+        }
+        foreach (var item in container.GetItemsSnapshot()) {
+            if (item.Status == SequenceEntityStatus.DISABLED) {
+                continue;
+            }
+            if (item is ISequenceContainer child ? MovesMount(child) : IsMountMove(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsMountMove(ISequenceItem item) =>
+        item is OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec
+            or OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToAltAz
+            or OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate
+            or OpenAstroAra.Sequencer.SequenceItem.Telescope.ParkScope
+            or OpenAstroAra.Sequencer.SequenceItem.Telescope.FindHome;
+
+    /// <summary>Whether the stored plan <paramref name="id"/> moves the mount (<see cref="MovesMount"/>). False
+    /// for an unknown id or a body that does not load: the run's own load reports that.</summary>
+    public async Task<bool> PlanMovesMountAsync(Guid id, CancellationToken ct) {
+        var dto = await (_sequencesResolver?.Invoke()?.GetAsync(id, ct) ?? Task.FromResult<SequenceDto?>(null)).ConfigureAwait(false);
+        return dto is not null && _deserializer.TryDeserialize(dto.Body, out var top, out _) && top is not null && MovesMount(top);
+    }
+
+    /// <summary>#1596 — the reason a finished run imaged nothing: every target in the tree (a deep-sky
+    /// container, or Simple Mode's target block) has no finished instruction under it (its conditions
+    /// were false, so the root skipped its steps). Null when there is no target or any target ran.</summary>
     internal static (string Code, string Text)? SkippedTargetsReason(ISequenceContainer root) {
         var names = new List<string>();
         var ran = false;
@@ -780,6 +855,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 if (item is IDeepSkyObjectContainer dso) {
                     if (HasFinishedLeaf(dso)) ran = true;
                     else names.Add(string.IsNullOrWhiteSpace(dso.Target?.TargetName) ? "the target" : dso.Target.TargetName);
+                } else if (item is ISequenceContainer block && IsTargetBlock(block)) {
+                    if (HasFinishedLeaf(block)) ran = true;
+                    else names.Add(string.IsNullOrWhiteSpace(block.Name) ? "the target" : block.Name);
                 } else if (item is ISequenceContainer child) {
                     Walk(child);
                 }
@@ -1069,18 +1147,40 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 }
                 drainFailureReports = DrainFailureReportsAsync;
                 Task OnLeafFailure(object _, OpenAstroAra.Sequencer.Utility.SequenceEntityFailureEventArgs args) {
+                    if (args.Entity is ISequenceTrigger or OpenAstroAra.Sequencer.Conditions.ISequenceCondition && args.Entity.Status == SequenceEntityStatus.FAILED) {
+                        // A failed trigger (an autofocus, a re-centre) or condition is no step of the plan, so it has
+                        // no instruction_failed index; the run's end state and the user still hear why.
+                        lock (failedGate) {
+                            var entityFailure = FailureText(args.Entity, args.Exception);
+                            if (run.RecordFailure(entityFailure)) {
+                                var notify = NotifyQuietlyAsync("A plan step failed", entityFailure,
+                                    NotificationSeverity.Error, sequenceId);
+                                failureEmits.Add(notify);
+                                return notify;
+                            }
+                        }
+                        return Task.CompletedTask;
+                    }
                     if (args.Entity is not ISequenceItem item || item.Status != SequenceEntityStatus.FAILED) {
                         return Task.CompletedTask; // mid-attempt raise — not (yet) a FAILED transition
                     }
                     var index = run.Leaves.IndexOf(item);
                     if (index < 0) {
-                        return Task.CompletedTask; // triggers/conditions/containers report through their leaves
+                        return Task.CompletedTask; // a container reports through its leaves
                     }
                     lock (failedGate) {
                         var name = item.Name;
                         var label = string.IsNullOrWhiteSpace(name) ? item.GetType().Name : name;
                         LogInstructionFailed(sequenceId, index, label);
+                        // 2026-12-03 — a refused go-to skipped the only target and the run read "Completed" with
+                        // no reason. Each failure is kept for the run's end state, and the user is told the first
+                        // time each distinct failure happens (a step failing on every loop pass is one entry).
+                        var failure = FailureText(item, args.Exception);
                         var emit = EmitInstructionFailedAsync(sequenceId, run, index, label);
+                        if (run.RecordFailure(failure)) {
+                            emit = Task.WhenAll(emit, NotifyQuietlyAsync("A plan step failed", failure,
+                                NotificationSeverity.Error, sequenceId));
+                        }
                         failureEmits.Add(emit);
                         return emit;
                     }
@@ -1205,6 +1305,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 if (run.Root is ISequenceContainer doneRoot && SkippedTargetsReason(doneRoot) is var (skipCode, skipText)) {
                     run.SetReason(skipCode, skipText);
                 }
+                // A failed step wins over target_skipped: a target its go-to failed in was not skipped for its
+                // start conditions. The run still completes (NINA's error behaviour went on past the failure).
+                if (FailedStepsReason(run) is { } failedSteps) {
+                    run.SetReason("instruction_failed", failedSteps);
+                }
                 run.MarkCompleted();
                 run.State = SequenceRunState.Completed;
                 await EmitAsync(WsEventCatalog.SequenceComplete, sequenceId, run);
@@ -1232,6 +1337,12 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 await drainFailureReports();
             }
             run.SetReason(null, null);
+            // Set before the state: a terminal run takes no reason.
+            if (FailedStepsReason(run) is { } failedSteps) {
+                run.SetReason("instruction_failed", failedSteps);
+            } else {
+                run.SetReason("run_failed", $"The run stopped on an error: {ex.Message}");
+            }
             run.State = SequenceRunState.Failed;
             await EmitAsync(WsEventCatalog.SequenceFailed, sequenceId, run);
         } finally {
@@ -1334,9 +1445,20 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             .ConfigureAwait(false);
     }
 
+    /// <summary>The end-state reason of a run with failed steps: the first failure's words, and how many
+    /// failed when more than one did. Null when no step failed.</summary>
+    private static string? FailedStepsReason(RunState run) {
+        var (count, first) = run.Failures;
+        if (count == 0 || first is null) {
+            return null;
+        }
+        return count == 1 ? first : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{first} {count} steps failed in all.");
+    }
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never delay the run's teardown. Log-and-recover boundary.")]
-    private async Task NotifyQuietlyAsync(string title, string message) {
+    private async Task NotifyQuietlyAsync(string title, string message,
+            NotificationSeverity severity = NotificationSeverity.Warning, Guid? sequenceId = null) {
         if (_notifications is null) {
             return;
         }
@@ -1344,7 +1466,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             await _notifications.CreateAsync(new NotificationDto(
                 Id: Guid.NewGuid(),
                 PostedUtc: DateTimeOffset.UtcNow,
-                Severity: NotificationSeverity.Warning,
+                Severity: severity,
                 Category: NotificationCategory.Sequence,
                 Title: title,
                 Message: message,
@@ -1352,10 +1474,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
-                RelatedEntityType: null,
-                RelatedEntityId: null), CancellationToken.None).ConfigureAwait(false);
+                // The session summary lists the run's own notifications among its incidents.
+                RelatedEntityType: sequenceId is null ? null : "sequence",
+                RelatedEntityId: sequenceId?.ToString()), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
-            LogLostFramesNotifyFailed(ex);
+            LogSequenceNotifyFailed(ex, title);
         }
     }
 
@@ -1368,8 +1491,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error, Message = "Sequence run {SequenceId}: waiting for its last frames to be saved failed")]
     private partial void LogFinishSavesFailed(Exception ex, Guid sequenceId);
 
-    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Failed to post the dropped-frames notification")]
-    private partial void LogLostFramesNotifyFailed(Exception ex);
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Failed to post the sequence notification '{Title}'")]
+    private partial void LogSequenceNotifyFailed(Exception ex, string title);
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Same best-effort catalog boundary as TryOpenRunSessionAsync, on the teardown side.")]
@@ -1933,6 +2056,26 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
         public void MarkCompleted() {
             lock (_gate) { CompletedUtc = DateTimeOffset.UtcNow; }
+        }
+
+        // The run's failed steps, kept apart from the Reason slot: a meridian report and the terminal clear
+        // both wipe that slot, and the run's end state still has to say what failed.
+        private int _failureCount;
+        private string? _firstFailureText;
+        private readonly HashSet<string> _failureTexts = new(StringComparer.Ordinal);
+
+        /// <summary>Count one failed step; true the first time this run sees <paramref name="text"/> (the
+        /// user is told once per distinct failure, not on every loop pass).</summary>
+        public bool RecordFailure(string text) {
+            lock (_gate) {
+                _failureCount++;
+                _firstFailureText ??= text;
+                return _failureTexts.Add(text);
+            }
+        }
+
+        public (int Count, string? First) Failures {
+            get { lock (_gate) { return (_failureCount, _firstFailureText); } }
         }
 
         private int _ctsDisposed;
