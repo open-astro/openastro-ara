@@ -60,6 +60,11 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         // target's trigger keeps its own (a clone and a new parent start with none).
         private volatile bool _flipOwed;
         private volatile bool _parkedByFailedFlip;
+        // #1589 — the flip worked but guiding did not come back, and the run waits for the user. The mount
+        // stays tracking on the new side, but a park while the run waits (the unattended shutdown, the user,
+        // the weather reaction) must not let the frames that follow be exposed on a mount at rest: until the
+        // mount is found connected, unparked and tracking, the trigger pauses the run again. No flip is owed.
+        private volatile bool _guidingLostAfterFlip;
 
         public MeridianFlipTrigger(IProfileService profileService, ITelescopeMediator telescopeMediator, IMeridianFlipExecutor executor) : base() {
             this.profileService = profileService;
@@ -145,6 +150,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
         public bool ParkedByFailedFlip => _flipOwed && _parkedByFailedFlip;
 
+        public bool GuidingLostAfterFlip => _guidingLostAfterFlip;
+
         public (TimeSpan Before, TimeSpan After)? MeridianPause =>
             PauseTimeBeforeMeridian != 0
                 ? (TimeSpan.FromMinutes(PauseTimeBeforeMeridian), TimeSpan.FromMinutes(MinutesAfterMeridian))
@@ -163,6 +170,22 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             }
             if (!info.TrackingEnabled) {
                 return "The mount is not tracking after the failed meridian flip. Check it and point it at your target, then press Resume";
+            }
+            return null;
+        }
+
+        /// <summary>#1589 — why a mount cannot take frames while the run waits after guiding did not come back
+        /// from a flip that worked, in words for the user; null when it is connected, unparked and tracking.</summary>
+        public static string? GuidingLostRestLine(TelescopeInfo info) {
+            ArgumentNullException.ThrowIfNull(info);
+            if (!info.Connected) {
+                return "The mount is not connected. Connect it and point it at your target, then press Resume";
+            }
+            if (info.AtPark) {
+                return "The mount was parked while the run waited. Unpark it and point it at your target, then press Resume";
+            }
+            if (!info.TrackingEnabled) {
+                return "The mount is not tracking. Check it and point it at your target, then press Resume";
             }
             return null;
         }
@@ -192,6 +215,16 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 }
                 _ = heldRoot?.Interrupt();
                 throw new InvalidOperationException(stillAtRest);
+            }
+            if (_guidingLostAfterFlip && GuidingLostRestLine(telescopeMediator.GetInfo()) is { } atRestAfterGuidingLoss) {
+                // #1589 — the mount was put to rest while the run waited for guiding: the flip is done, so the
+                // executor is not asked. The run waits for the user again, and says why.
+                Logger.Error($"Meridian Flip - {atRestAfterGuidingLoss}. Pausing the sequence awaiting user attention again.");
+                if (PauseAwaitingUser(context, progress, atRestAfterGuidingLoss, out var heldRoot)) {
+                    return;
+                }
+                _ = heldRoot?.Interrupt();
+                throw new InvalidOperationException(atRestAfterGuidingLoss);
             }
             var contextCoordinates = ItemUtility.RetrieveContextCoordinates(context);
             var target = contextCoordinates?.Coordinates;
@@ -252,6 +285,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 lastFlipCoordinates = target;
                 success = false;
                 mountFlipped = true;
+                _guidingLostAfterFlip = true;
             } finally {
                 _flipping = false;
             }
@@ -272,6 +306,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                     var afterFlip = telescopeMediator.GetInfo();
                     _parkedByFailedFlip = !beforeFlip.AtPark && afterFlip.AtPark;
                     _flipOwed = true;
+                    _guidingLostAfterFlip = false;
                     atRest = !afterFlip.Connected ? "The meridian flip failed and the mount is not connected. Connect it, then press Resume"
                         : afterFlip.AtPark ? "The meridian flip failed and the mount was parked. Check the mount, then press Resume"
                         : !afterFlip.TrackingEnabled ? "The meridian flip failed and the mount's tracking was stopped. Check the mount, then press Resume"
@@ -293,6 +328,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             // Record the successful flip so the dedup guard skips a redundant re-flip for the same target.
             _flipOwed = false;
             _parkedByFailedFlip = false;
+            _guidingLostAfterFlip = false;
             lastFlipTime = DateTime.Now;
             lastFlipCoordinates = target;
         }
@@ -347,6 +383,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         public override void AfterParentChanged() {
             _flipOwed = false;
             _parkedByFailedFlip = false;
+            _guidingLostAfterFlip = false;
             lastFlipTime = DateTime.MinValue;
             lastFlipCoordinates = null;
         }
@@ -383,6 +420,16 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 // Connected, unparked and tracking: the mount is back in use and nothing is owed.
                 _flipOwed = false;
                 _parkedByFailedFlip = false;
+            }
+            if (_guidingLostAfterFlip) {
+                // #1589 — guiding did not come back after the flip and the run paused for the user; the mount
+                // was put to rest since (the unattended shutdown parks it). Asked before the guards that skip a
+                // parked mount, as for a failed flip: Execute pauses the run again.
+                if (GuidingLostRestLine(telescopeMediator.GetInfo()) is not null) {
+                    Logger.Warning("Meridian Flip - Guiding did not come back after the flip and the telescope is now not connected, parked or not tracking. The run waits for the user again");
+                    return true;
+                }
+                _guidingLostAfterFlip = false;
             }
 
             if (!AutoFlip) {
@@ -550,7 +597,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 i.Add(Loc.Instance["LblTelescopeNotConnected"]);
                 // #1589 — with a failed flip owed, Execute holds the run for the user; failing the trigger
                 // here would let the frames go on with no mount.
-                valid = _flipOwed;
+                valid = _flipOwed || _guidingLostAfterFlip;
             }
 
             // A misconfigured window (pause_after > max_wait) inverts the flip-time math so the

@@ -511,6 +511,23 @@ Ara assumes you're asleep while it works:
 - **Guiding after a flip:** the guider flips its calibration from the mount's pier side. If Dec
   runs away after a flip, change the guider's **Meridian flip reverses Dec** for this mount and
   watch the next flip.
+- **If guiding does not start again after a flip**, Ara asks the guider a second time (a Simple
+  Mode plan asks for a new calibration first and for the earlier one second). If the guider's link
+  dropped during the flip, Ara first waits for the guider to reconnect by itself, for up to the
+  **Guider retry timeout** (60 s unless you changed it). If guiding still does not start, Ara
+  takes no more frames, leaves the mount tracking on the new side (it does not park: the flip
+  worked), pauses the run and sends the critical alert **Guiding did not come back after the
+  flip** with the guider's reason. Check the guider and start guiding, then press **Resume**.
+  Resume does not start guiding by itself, so if you press it first, frames are taken unguided
+  until guiding starts again. If **Unattended shutdown** is off, nothing parks the mount while
+  the run waits: it keeps tracking, and the plan's own end steps (park, warm the camera) do not
+  run until you press Resume or Stop. This is the same at every flip of the night and for every
+  plan, unless **Guiding after flip** is set to **Do not resume guiding**.
+  - **If the mount was parked while the run waited** (by the unattended shutdown, by you or by the
+    weather reaction), Resume keeps the run waiting and says so: no frame is taken on a parked
+    mount, and Ara does not unpark it. Unpark the mount, then press Resume. On a plan with a target,
+    Resume first takes the mount back to the target and plate-solves, since an unparked mount points
+    at its park position.
 - A failed flip **pauses the run resumably** ("needs your attention") instead of killing it. With
   flip safety on, the mount is parked (a mount that cannot park has its tracking stopped instead).
   Sort the rig out, then press **Resume**. No frame is taken

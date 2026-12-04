@@ -107,6 +107,11 @@ namespace OpenAstroAra.Test {
 
             public Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
                 if (Interlocked.Increment(ref Flips) == 1) {
+                    if (bench.GuidingLost) {
+                        // The flip worked but guiding did not come back: the mount tracks on the new side.
+                        bench.Mount = Tracking(hoursToFlip: 11);
+                        throw new GuidingNotRestoredException();
+                    }
                     bench.Mount = bench.AfterTheFailedFlip();
                     return Task.FromResult(false);
                 }
@@ -140,6 +145,10 @@ namespace OpenAstroAra.Test {
 
             /// <summary>What the flip's safe rest leaves: parked, unless a test says otherwise.</summary>
             public Func<TelescopeInfo> AfterTheFailedFlip { get; set; } = Parked;
+
+            /// <summary>The first flip works but guiding does not come back (the routine throws
+            /// <see cref="GuidingNotRestoredException"/>), in place of a failed flip.</summary>
+            public bool GuidingLost { get; set; }
 
             /// <summary>Null = the mount unparks. Otherwise what the unpark answers.</summary>
             public Func<CancellationToken, Task<bool>>? Unpark { get; set; }
@@ -792,6 +801,53 @@ namespace OpenAstroAra.Test {
             Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
             Assert.That(bench.Sent, Is.Empty);
             Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle).And.None.EqualTo(SequencerService.FlipRecoveredTitle));
+        }
+
+        // ---- After guiding did not come back from a flip that worked -----------------------------------
+        // The same holds as after a hand unpark following a failed flip: the user unparked the mount while the
+        // run waited for guiding, and it points away from the target.
+
+        private static async Task<SequenceRunStateDto> RunUntilGuidingWasLostAsync(Bench bench) {
+            bench.GuidingLost = true;
+            return await bench.RunUntilTheFlipFailedAsync();
+        }
+
+        [Test]
+        public async Task After_guiding_did_not_come_back_Resume_does_not_move_a_hand_unparked_mount_while_conditions_are_unsafe() {
+            using var bench = new Bench();
+            var paused = await RunUntilGuidingWasLostAsync(bench);
+            bench.Mount = TrackingElsewhere();
+            bench.SkyIsSafe = false;
+
+            var after = await bench.ResumeAndSettleAsync(recenter: false);
+
+            AssertHeld(bench, paused, after, SequencerService.SkyUnsafeNotMovedLine);
+        }
+
+        [Test]
+        public async Task After_guiding_did_not_come_back_Resume_does_not_move_a_hand_unparked_mount_while_the_target_is_in_the_pause_around_the_meridian() {
+            using var bench = new Bench(pauseBeforeMeridianMin: 5);
+            var paused = await RunUntilGuidingWasLostAsync(bench);
+            bench.Mount = TrackingElsewhere();
+            bench.Svc.UtcNow = () => Crossing + TimeSpan.FromMinutes(2);
+
+            var after = await bench.ResumeAndSettleAsync(recenter: false);
+
+            AssertHeld(bench, paused, after,
+                "The target is crossing the meridian, where your profile pauses the mount, so Ara does not move the mount. Press Resume in 3 min");
+        }
+
+        [Test]
+        public async Task After_guiding_did_not_come_back_a_target_below_the_horizon_limit_is_left_to_the_usual_Resume() {
+            using var bench = new Bench(horizonFloorDeg: 20);
+            await RunUntilGuidingWasLostAsync(bench);
+            bench.Mount = TrackingElsewhere();
+
+            var done = await bench.ResumeAndSettleAsync(recenter: false);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.Empty, "Ara does not slew to a target under the horizon limit");
+            Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle).And.None.EqualTo(SequencerService.GuidingLostRecoveredTitle));
         }
 
         // ---- Ara's unsafe verdict ------------------------------------------------------------------

@@ -31,7 +31,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
     /// Splitting it behind an interface keeps the trigger's timing logic unit-testable without any of the
     /// equipment mediators, and lets the orchestration land as its own sub-PR.
     /// </summary>
-    /// <summary>#1716: the flip finished, but guiding did not come back on a new or an earlier calibration.
+    /// <summary>#1716, #1589: the flip finished, but guiding did not come back: not on a new or an earlier
+    /// calibration (a plan that recalibrates), or the guider would not start again (any other plan).
     /// The mount has flipped, so the trigger must not flip it again when the run resumes.</summary>
     public sealed class GuidingNotRestoredException : Exception {
         public GuidingNotRestoredException() : base("Guiding did not come back after the meridian flip.") { }

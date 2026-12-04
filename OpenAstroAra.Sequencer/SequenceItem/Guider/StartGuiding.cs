@@ -118,14 +118,18 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             }
         }
 
-        /// <summary>The guider's own refusal text for unconnected equipment is not a sentence for a person at the rig.
-        /// The reason is the text of a thrown error, or the guider's LastStartError after a refused start.</summary>
-        internal static string PlainReason(string? reason) {
+        /// <summary>The guider's own refusal text for unconnected equipment is not a sentence for a person at the rig,
+        /// and the guider client's text for a guider that did not answer names a program the user does not see
+        /// (#1589). The reason is the text of a thrown error, or the guider's LastStartError after a refused start.</summary>
+        public static string PlainReason(string? reason) {
             if (string.IsNullOrWhiteSpace(reason)) {
                 return "the guider did not start guiding";
             }
-            return reason.Contains("equipment must be connected", StringComparison.OrdinalIgnoreCase)
-                ? "the guider's camera or mount is not connected"
+            if (reason.Contains("equipment must be connected", StringComparison.OrdinalIgnoreCase)) {
+                return "the guider's camera or mount is not connected";
+            }
+            return reason.Contains("Unable to get response from phd2", StringComparison.OrdinalIgnoreCase)
+                ? "the guider did not answer"
                 : reason;
         }
 

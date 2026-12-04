@@ -257,6 +257,27 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(sut.ShouldTrigger(null, null), Is.False, "the flip happened: a resume must not flip again");
         }
 
+        [Test]
+        public async Task A_flip_on_a_plan_that_does_not_recalibrate_whose_guiding_did_not_come_back_pauses_and_does_not_flip_again_on_resume() {
+            // #1589: the executor now says so on every plan, not only a Simple Mode one.
+            SetFlipWindow(after: 5, maxAfter: 20);
+            SetTelescope(0.2);
+            telescopeMediatorMock.Setup(x => x.GetCurrentPosition())
+                .Returns(new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000));
+            executorMock.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new GuidingNotRestoredException());
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var sut = CreateSUT();
+            Assert.That(sut.RecalibrateGuider, Is.False, "precondition: not a Simple Mode plan's trigger");
+            Assert.That(sut.ShouldTrigger(null, null), Is.True, "precondition: this window fires");
+
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(sut.ShouldTrigger(null, null), Is.False, "the flip happened: a resume must not flip again");
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public async Task The_trigger_passes_on_whether_the_plan_recalibrates_the_guider(bool recalibrate) {
