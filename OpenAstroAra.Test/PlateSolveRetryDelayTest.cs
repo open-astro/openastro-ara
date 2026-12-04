@@ -54,8 +54,9 @@ namespace OpenAstroAra.Test {
                 """;
 
             var read = JsonSerializer.Deserialize<PlateSolveSettingsDto>(json, AraJsonSerializerContext.Default.Options);
+            var healed = ProfileSnapshotNormalizer.Normalize(ProfileSnapshotNormalizer.Defaults with { PlateSolve = read! });
 
-            Assert.That(read!.RetryDelaySec, Is.EqualTo(0));
+            Assert.That(healed.PlateSolve.RetryDelaySec, Is.EqualTo(0));
         }
 
         [Test]
@@ -69,6 +70,20 @@ namespace OpenAstroAra.Test {
 
             Assert.That(healed.PlateSolve.RetryDelaySec, Is.EqualTo(0));
             Assert.That(ProfileEndpoints.RetryDelayRangeError(healed.PlateSolve), Is.Null);
+        }
+
+        [Test]
+        public void A_plate_solve_PUT_without_retry_delay_keeps_the_stored_wait() {
+            // An app older than the key saves the Plate Solving panel: the wait the user set must survive.
+            var store = new InMemoryProfileStore();
+            store.PutPlateSolveSettings(ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = 60 });
+
+            var result = ProfileEndpoints.PutPlateSolveSettings(
+                ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = null, MaxIterations = 7 }, store);
+
+            Assert.That(result, Is.Not.InstanceOf<ProblemHttpResult>());
+            Assert.That(store.GetPlateSolveSettings().RetryDelaySec, Is.EqualTo(60));
+            Assert.That(store.GetPlateSolveSettings().MaxIterations, Is.EqualTo(7), "the rest of the save still lands");
         }
 
         [Test]

@@ -879,10 +879,10 @@ public static partial class ProfileEndpoints {
     }
 
     /// <summary>#1589 — the PUT check of the wait between plate-solve tries: null when <c>retry_delay_sec</c> is
-    /// 0 or more, else the 400 detail. Extracted for unit tests.</summary>
+    /// absent or 0 or more, else the 400 detail. Extracted for unit tests.</summary>
     internal static string? RetryDelayRangeError(PlateSolveSettingsDto body) {
         ArgumentNullException.ThrowIfNull(body);
-        return body.RetryDelaySec >= 0
+        return body.RetryDelaySec is null or >= 0
             ? null
             : string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"retry_delay_sec must be 0 or more (got {body.RetryDelaySec}).");
@@ -895,6 +895,10 @@ public static partial class ProfileEndpoints {
     internal static IResult PutPlateSolveSettings(PlateSolveSettingsDto body, IProfileStore store) {
         if (RetryDelayRangeError(body) is { } delayError) {
             return Results.Problem(detail: delayError, statusCode: StatusCodes.Status400BadRequest);
+        }
+        // #1589 — an app older than retry_delay_sec sends no such key: keep the stored wait, never reset it to 0.
+        if (body.RetryDelaySec is null) {
+            body = body with { RetryDelaySec = store.GetPlateSolveSettings().RetryDelaySec ?? 0 };
         }
         store.PutPlateSolveSettings(body);
         return Results.Ok(store.GetPlateSolveSettings());

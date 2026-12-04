@@ -1,6 +1,7 @@
 ### Breaking changes
 
 - **An app that was not updated cannot save Stop before meridian off the new list** (settings, #1589): the rig now takes only 5, 10, 15, 20 or 30 minutes and refuses any other value (400). An older app still loads and saves the safety settings, because the rig serves an allowed value, but typing another number there, 0 included, fails to save. **After upgrading:** update the app to pick from the list.
+- **The app needs a rig that serves `retry_delay_sec`** (plate solving, #1589): the plate-solve settings have a new key and the app reads it from the rig with no default of its own (ADR 0015). Against an older rig, or from an offline copy an older app saved, Settings → Imaging → Plate Solving shows as not loaded and cannot be saved. Nothing is lost or overwritten. An older app against an updated rig keeps working, and its save keeps the wait you set. **After upgrading:** update the app and the rig together.
 
 ### Changed
 

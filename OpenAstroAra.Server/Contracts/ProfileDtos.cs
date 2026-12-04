@@ -457,8 +457,9 @@ public sealed record PlateSolveSettingsDto(
     int MaxIterations,
     double ConvergenceToleranceArcsec,
     // #1589 — seconds to wait before trying a failed solve again (NINA's "reattempt delay", which it keeps in
-    // minutes and defaults to 2). 0 = try again at once. Trailing default so an older profile.json reads 0.
-    int RetryDelaySec = 0);
+    // minutes and defaults to 2). 0 = try again at once. Null only on the way in: a PUT from an older app that
+    // has no such key keeps the stored wait, and an older profile.json heals to 0. GET always serves a number.
+    int? RetryDelaySec = null);
 
 /// <summary>
 /// §51 diagnostics-mode picker. Single-enum section; wrapped in a DTO

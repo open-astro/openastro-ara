@@ -14678,10 +14678,10 @@ components:
         retry_delay_sec:
           pattern: '^-?(?:0|[1-9]\d*)$'
           type:
+            - 'null'
             - integer
             - string
           format: int32
-          default: 0
     PolarAlignerCapabilitiesDto:
       required:
         - device_name
