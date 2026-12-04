@@ -640,6 +640,13 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"Post-flip check failed: the plate solve says the scope is {offsetDeg:0.#}° from the target (more than {RecenterSanityBoundDeg:0}°). Imaging will not resume on a pointing that may be wrong."));
         }
+        if (verified is { Success: false, Coordinates: not null }) {
+            // The solves worked, but the scope was still off the target after centering's re-slews: the mount
+            // did not settle (a sync it ignored, backlash), not a sky or focus problem.
+            Logger.Error("Meridian Flip - Layer-3 verification: the solves worked but the scope never centred within the profile tolerance.");
+            throw new InvalidOperationException(
+                "Post-flip check failed: the plate solves worked, but the scope could not be centred on the target after repeated slews. Imaging will not resume on an unverified pointing.");
+        }
         if (verified is not { Success: true, Coordinates: not null }) { // no coordinates = nothing verified
             Logger.Error($"Meridian Flip - Layer-3 verification: the re-center did not succeed after {RecenterSolveTriesWithSafety} solve tries.");
             throw new InvalidOperationException(

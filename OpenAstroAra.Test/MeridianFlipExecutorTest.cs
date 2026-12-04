@@ -682,6 +682,25 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_post_flip_centre_that_solves_but_never_settles_says_it_could_not_centre_not_that_solving_failed() {
+            // Centering gives up after its re-slews with the last solve's coordinates: the solves worked.
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            SetupSafetyRecenter(new PlateSolveResult {
+                Success = false, Coordinates = new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000),
+            });
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "an unverified pointing still fails the flip");
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("could not be centred").And.Not.Contain("did not succeed"));
+        }
+
+        [Test]
         public async Task A_solve_more_than_2_degrees_off_fails_the_flip_at_once_and_names_the_offset() {
             // #1589 owner decision: a solve that says the scope is more than 2° off alerts and pauses at once.
             // Centering refused it before any sync or slew (CenteringSolver); the flip makes no second call.
