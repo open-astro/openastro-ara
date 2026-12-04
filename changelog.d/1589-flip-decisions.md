@@ -11,4 +11,4 @@
 
 ### Fixed
 
-- **Centering follows Use blind solve as fallback** (plate solving, #1589): with the switch off, centering and Center and Rotate no longer fall back to slow whole-sky solves.
+- **Centering and plate solving follow Use blind solve as fallback** (plate solving, #1589): with the switch off, centering, Center and Rotate, the Solve button and center after drift no longer fall back to slow whole-sky solves.
