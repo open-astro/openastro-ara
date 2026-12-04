@@ -50,6 +50,8 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Dither = OpenAstroAra.Sequencer.SequenceItem.Guider.Dither;
+using DitherAfterExposures = OpenAstroAra.Sequencer.Trigger.Guider.DitherAfterExposures;
 
 namespace OpenAstroAra.Test {
 
@@ -149,6 +151,11 @@ namespace OpenAstroAra.Test {
         public bool GuiderHasSavedCalibration { get; init; } = true;
 
         public int Frames { get; init; } = 8;
+
+        /// <summary>Dither after every N frames: the client's Dither trigger, placed ahead of the flip
+        /// trigger as the client builds it (imaging_run_body.dart). 0 = the plan has none. Stand-in guider
+        /// only; on such a night it also records whether a start asked for a new calibration.</summary>
+        public int DitherEvery { get; init; }
 
         public TimeSpan Exposure { get; init; } = TimeSpan.FromSeconds(60);
 
@@ -345,7 +352,18 @@ namespace OpenAstroAra.Test {
                 guider.Setup(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()))
                     .Returns(() => { Note("guider select star"); return Task.FromResult(true); });
                 guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                    .Returns(() => { SetGuiding(true, "guider start"); return Task.FromResult(true); });
+                    .Returns((bool newCalibration, IProgress<ApplicationStatus> _, CancellationToken _) => {
+                        SetGuiding(true, plan.DitherEvery > 0 && newCalibration ? "guider start (new calibration)" : "guider start");
+                        return Task.FromResult(true);
+                    });
+                // A dither is refused by a guider that is not guiding, as the real one refuses it.
+                guider.Setup(g => g.Dither(It.IsAny<CancellationToken>()))
+                    .Returns(() => {
+                        var guiding = Guiding;
+                        Note(guiding ? "guider dither" : "guider dither refused");
+                        return Task.FromResult(guiding);
+                    });
+                guider.SetupGet(g => g.LastDitherError).Returns(() => null);
                 guiderMediator = guider.Object;
             }
 
@@ -413,8 +431,18 @@ namespace OpenAstroAra.Test {
 
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: _telescope, profileService: _profile,
                 meridianFlipExecutor: executor, cameraMediator: camera.Object, imagingMediator: imaging.Object,
-                centeringExecutor: planCentering.Object, filterWheelMediator: filterWheel.Object);
+                centeringExecutor: planCentering.Object, filterWheelMediator: filterWheel.Object,
+                guiderMediator: plan.DitherEvery > 0 ? guiderMediator : null);
             MeridianFlipTrigger NewFlipTrigger() => new(_profile, _telescope, executor) { RecalibrateGuider = plan.RecalibrateGuiderAtFlip };
+            // The flip trigger goes last: the client adds its Dither trigger ahead of it.
+            void AddTheTriggers(SequentialContainer frames) {
+                if (plan.DitherEvery > 0) {
+                    var dither = new DitherAfterExposures { AfterExposures = plan.DitherEvery };
+                    dither.TriggerRunner.Add((Dither)factory.Items.OfType<Dither>().First().Clone());
+                    frames.Triggers.Add(dither);
+                }
+                frames.Triggers.Add(NewFlipTrigger());
+            }
             TakeExposure Frame() {
                 var frame = (TakeExposure)factory.Items.OfType<TakeExposure>().First().Clone();
                 frame.ExposureTime = plan.Exposure.TotalSeconds;
@@ -437,7 +465,7 @@ namespace OpenAstroAra.Test {
                 block.Items.Add(goTo);
                 if (itsFilterFrames is not { } filterFrames) {
                     var frames = new SequentialContainer { Name = "Imaging" };
-                    frames.Triggers.Add(NewFlipTrigger());
+                    AddTheTriggers(frames);
                     for (var i = 0; i < plan.Frames; i++) {
                         frames.Items.Add(Frame());
                     }
@@ -486,7 +514,7 @@ namespace OpenAstroAra.Test {
                         RaCrossingAt(target.CrossesAt), target.FilterFrames ?? plan.FilterFrames));
                 }
             } else {
-                root.Triggers.Add(NewFlipTrigger());
+                AddTheTriggers(root);
                 for (var i = 0; i < plan.Frames; i++) {
                     root.Items.Add(Frame());
                 }

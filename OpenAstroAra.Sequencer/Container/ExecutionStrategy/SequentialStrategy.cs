@@ -55,13 +55,16 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                     StartBlock(context);
 
                     (next, canContinue) = GetNextItem(context, previous);
+                    // The finished item the triggers are told of before the next one. Null once they
+                    // are asked a second time after a pause that a trigger armed (see below).
+                    var finished = previous;
                     while (next != null && canContinue) {
                         token.ThrowIfCancellationRequested();
                         if (pauseGate != null) {
                             await pauseGate.WaitWhilePausedAsync(token);
                         }
                         var triggersInterrupt = pauseGate?.InterruptToken ?? CancellationToken.None;
-                        await RunTriggers(context, previous, next, progress, token);
+                        await RunTriggers(context, finished, next, progress, token);
                         if (triggersInterrupt.IsCancellationRequested && !token.IsCancellationRequested) {
                             // A pause stopped a trigger (an autofocus): suspend, then ask the
                             // triggers again before this item.
@@ -87,6 +90,11 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                                 // Every trigger of the container is asked again, not only the flip:
                                 // each one's ShouldTrigger decides, so a trigger whose work is done
                                 // declines. A new trigger must stay safe to be asked twice in a row.
+                                // Every trigger has had its turn for the item that finished, so the
+                                // second ask names none: a trigger that counts finished frames (Dither,
+                                // Autofocus after exposures) would count that frame twice, and a Dither
+                                // that fired on the recount started guiding ahead of the flip trigger.
+                                finished = null;
                                 continue;
                             }
                         }
@@ -126,6 +134,7 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                             await next.Run(progress, token);
                         }
                         previous = next;
+                        finished = previous;
 
                         (next, canContinue) = GetNextItem(context, previous);
                         await RunTriggersAfter(context, previous, next, progress, token);

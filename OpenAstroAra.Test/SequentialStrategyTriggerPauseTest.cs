@@ -41,6 +41,7 @@ namespace OpenAstroAra.Test {
         private static readonly string[] HeldTwice = { "asked", "held", "asked", "held" };
         private static readonly string[] HeldTwiceThenTheFrame = { "asked", "held", "asked", "held", "asked", "frame" };
         private static readonly string[] AskedOnceAFrame = { "asked", "frame", "asked", "frame", "asked", "frame" };
+        private static readonly string[] OneCountForTheFrame = { "asked", "frame", "counted", "asked", "held", "asked", "frame" };
 
         private sealed class Frame(List<string> record) : SequenceItem {
             public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
@@ -52,8 +53,26 @@ namespace OpenAstroAra.Test {
             public override object Clone() => new Frame(record);
         }
 
-        /// <summary>Fires at every ask; pauses the run awaiting the user the first <c>holds</c> times it runs.</summary>
-        private sealed class HoldingTrigger(List<string> record, PauseGate gate, int holds) : SequenceTrigger {
+        /// <summary>Counts finished frames the way Dither-after-exposures does: one count for each ask that
+        /// names a finished frame. Never fires.</summary>
+        private sealed class FrameCounter(List<string> record) : SequenceTrigger {
+            public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
+                if (previousItem is Frame) {
+                    lock (record) {
+                        record.Add("counted");
+                    }
+                }
+                return false;
+            }
+
+            public override Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) => Task.CompletedTask;
+
+            public override object Clone() => new FrameCounter(record);
+        }
+
+        /// <summary>Fires at every ask; after <c>skips</c> runs that do nothing, pauses the run awaiting the
+        /// user the next <c>holds</c> times it runs.</summary>
+        private sealed class HoldingTrigger(List<string> record, PauseGate gate, int holds, int skips = 0) : SequenceTrigger {
             private int _runs;
 
             public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
@@ -64,7 +83,7 @@ namespace OpenAstroAra.Test {
             }
 
             public override Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) {
-                if (++_runs <= holds) {
+                if (++_runs > skips && _runs <= skips + holds) {
                     lock (record) {
                         record.Add("held");
                     }
@@ -73,10 +92,11 @@ namespace OpenAstroAra.Test {
                 return Task.CompletedTask;
             }
 
-            public override object Clone() => new HoldingTrigger(record, gate, holds);
+            public override object Clone() => new HoldingTrigger(record, gate, holds, skips);
         }
 
-        private static (SequentialContainer Block, PauseGate Gate, List<string> Record, Func<Task> NextPause) Plan(int frames, int holds) {
+        private static (SequentialContainer Block, PauseGate Gate, List<string> Record, Func<Task> NextPause) Plan(int frames, int holds,
+                int skips = 0, bool countFrames = false) {
             var record = new List<string>();
             var gate = new PauseGate();
             TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -87,7 +107,10 @@ namespace OpenAstroAra.Test {
             for (var i = 0; i < frames; i++) {
                 block.Add(new Frame(record));
             }
-            block.Add(new HoldingTrigger(record, gate, holds));
+            if (countFrames) {
+                block.Add(new FrameCounter(record)); // ahead of the trigger that holds, as a plan's Dither is ahead of its flip
+            }
+            block.Add(new HoldingTrigger(record, gate, holds, skips));
             return (block, gate, record, async () => {
                 await entered.Task.WaitAsync(Soon);
                 entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -117,6 +140,24 @@ namespace OpenAstroAra.Test {
                 gate.Resume();
                 await run.WaitAsync(Soon);
                 Assert.That(Read(record), Is.EqualTo(HeldTwiceThenTheFrame));
+            } finally {
+                await stop.CancelAsync();
+            }
+        }
+
+        [Test]
+        public async Task Triggers_asked_again_after_a_trigger_paused_the_run_are_not_told_of_the_finished_frame_a_second_time() {
+            // Two frames; the second trigger holds the run once, after the first frame. A trigger that counts
+            // finished frames (Dither after N exposures) must count that frame one time, not again on the
+            // ask after Resume: the recount fired a dither, which started guiding ahead of the flip trigger.
+            var (block, gate, record, nextPause) = Plan(frames: 2, holds: 1, skips: 1, countFrames: true);
+            using var stop = new CancellationTokenSource();
+            var run = block.Execute(NoProgress, stop.Token);
+            try {
+                await nextPause();
+                gate.Resume();
+                await run.WaitAsync(Soon);
+                Assert.That(Read(record), Is.EqualTo(OneCountForTheFrame));
             } finally {
                 await stop.CancelAsync();
             }

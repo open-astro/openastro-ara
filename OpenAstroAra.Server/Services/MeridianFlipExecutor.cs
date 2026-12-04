@@ -88,6 +88,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     internal TimeSpan WatchdogHardCap { get; set; } = TimeSpan.FromMinutes(5);
     internal TimeSpan ReconnectPollInterval { get; set; } = TimeSpan.FromSeconds(2);
     internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(30);
+    // #1589 — how long Resume's go-to waits for the guider to stop before it moves the mount anyway: the
+    // same bound as every other go-to's guider stop (TelescopeService.StopGuidingBeforeMoveTimeout).
+    internal TimeSpan StopGuidingBeforeMoveTimeout { get; set; } = TimeSpan.FromSeconds(3);
 
     /// <summary>#1596 - the status source of the two reports that become the run status reason: waiting out
     /// the meridian, and a flight-check refusal. Every other flip report keeps source "MeridianFlip".</summary>
@@ -181,6 +184,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // alone, or the flip would start guiding, and calibrating, that nobody asked for. ARA's guider is
         // PHD2-backed, so there is no NINA "DirectGuider" exclusion to make here.
         var wasGuiding = guiderMediator.GetInfo().Guiding;
+        GuidingLeftStopped = false;
 
         Logger.Info(
             $"Meridian Flip - Initializing. Target RA: {targetCoordinates.RAString} Dec: {targetCoordinates.DecString} Epoch: {targetCoordinates.Epoch}. " +
@@ -283,7 +287,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 if (await GuidingRefusedAfterFlip(recalibrateGuider, guiderMode == MeridianFlipPolicy.GuiderFull, progress, token) is { } refusal) {
                     var what = (recalibrateGuider
                         ? "guiding did not start again on a new calibration or on an earlier one"
-                        : "guiding did not start again") + refusal;
+                        : "guiding did not start again") + (refusal.Length > 0 ? $" ({refusal})" : string.Empty);
                     Logger.Error($"Meridian Flip - After the flip, {what}.");
                     await GuidingDidNotComeBack(what, progress);
                 }
@@ -362,10 +366,133 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     $"{ex.Message} {trackingClause} and the sequence is paused awaiting your attention."
                     + (guiderResumed ? string.Empty : " The guider could NOT be resumed — the mount is unguided."));
             }
+            // #1589 — the flip stopped a guided run's guider (or its safe rest did): the trigger brings
+            // guiding back after Resume, before the next frame (RestoreGuiding). Not read back from the
+            // guider here: its state arrives a moment after a stop, and a restart whose answer is not
+            // known reads as guiding. Asking a guider that is guiding to start costs nothing.
+            GuidingLeftStopped = wasGuiding;
             return false;
         } finally {
             progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
         }
+    }
+
+    public bool GuidingLeftStopped { get; private set; }
+
+    internal const string GuidingNotRestartedTitle = "Guiding did not start again";
+
+    /// <summary>#1589 — why guiding cannot be started on this mount, or null. A guider calibrating on a mount
+    /// at rest, or one that is still moving, learns a wrong calibration.</summary>
+    private static string? MountCannotBeGuided(TelescopeInfo mount) =>
+        !mount.Connected ? "the mount is not connected"
+        : mount.AtPark ? "the mount is parked"
+        : !mount.TrackingEnabled ? "the mount is not tracking"
+        : mount.Slewing ? "the mount is still moving"
+        : null;
+
+    /// <summary>#1589 — the flip's guider step alone, after Resume on a run whose flip left guiding down (see
+    /// <see cref="IMeridianFlipExecutor.RestoreGuiding"/>). NINA has no Resume; its flip brings guiding back
+    /// whenever a guider is connected, and this is that step (<see cref="GuidingRefusedAfterFlip"/>: one wait for
+    /// a guider link that dropped, a star pick, two asks), kept to runs that were guided.
+    /// A guider that reads as guiding may still be calibrating or have lost its star (the user started it,
+    /// or the fail-safe restart did): it is not sent a star pick, which would end a calibration, and the
+    /// start itself waits for the calibration or starts again after a lost star. That guider is on a mount
+    /// Ara has not moved since: before Resume's own go-to it is stopped
+    /// (<see cref="StopGuidingBeforeMountMove"/>) and gets the whole step here.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Guider boundary: the profile read, the mount read and the start can throw any driver or RPC exception. Every one is guiding that did not come back: the user is told and the run waits again. A Stop is rethrown.")]
+    public async Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        string why;
+        var mountAtFault = false;
+        try {
+            var guiderMode = MeridianFlipPolicy.GuiderPlan(profileStore?.GetSafetyPolicies()).Mode;
+            if (guiderMode == MeridianFlipPolicy.GuiderSkip) {
+                // True before the mount is read: the one caller (MeridianFlipTrigger's BringGuidingBack) asks only
+                // after a flip that worked, after its own rest checks (FailedFlipRestLine, GuidingLostRestLine), or
+                // after Resume's go-to that checked the mount tracks on the target. A new caller must make those
+                // checks itself, or the run goes on with the mount at rest.
+                Logger.Info("Meridian Flip - guiding not started again after Resume (meridian_guider_recal = skip).");
+                return true;
+            }
+            var guider = guiderMediator.GetInfo();
+            if (MountCannotBeGuided(telescopeMediator.GetInfo()) is { } mountReason) {
+                why = mountReason;
+                mountAtFault = true;
+            } else if (guider.Connected && guider.Guiding) {
+                // In a session already: no star pick and no new calibration, only the start's own wait.
+                Logger.Info("Meridian Flip - The run was guided before the flip and the guider is already in a session: asking it to guide on.");
+                if (await ResumeAutoguider(forceCalibration: false, progress, token)) {
+                    progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
+                    return true;
+                }
+                why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(guiderMediator.LastStartError);
+            } else {
+                Logger.Info("Meridian Flip - The run was guided before the flip: starting guiding again before the next frame.");
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, guiderMode == MeridianFlipPolicy.GuiderFull, progress, token) is not { } refusal) {
+                    await Settle(profileService.ActiveProfile.MeridianFlipSettings.SettleTime, progress, token);
+                    progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
+                    return true;
+                }
+                why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(refusal);
+            }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Error("Meridian Flip - Starting guiding again after Resume threw.", ex);
+            why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(ex.Message);
+        }
+        // A Stop makes the guider's start answer false instead of throwing: that is not a guider failure.
+        token.ThrowIfCancellationRequested();
+        why = why.TrimEnd('.', ' ');
+        Logger.Error($"Meridian Flip - Guiding did not start again after Resume ({why}).");
+        var check = mountAtFault ? "the mount" : "the guider";
+        await NotifyCritical(GuidingNotRestartedTitle,
+            $"This run was guided before the meridian flip, and guiding did not start again ({why}). No frame is taken while the run waits for you. "
+            + $"Check {check}, then press Resume to try again"
+            + (mountAtFault ? ", or stop the run."
+                : ". To carry on unguided, set \"Guiding after flip\" to \"Do not resume guiding\" (Settings → Unattended running → When to stop) and press Resume, or stop the run. "
+                    + "That setting stays set: guiding is then not started again after any later flip either, so set it back when you guide again."));
+        // The same sentence the Start Guiding step leaves on a paused run.
+        progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = $"Guiding did not start ({why}) — check {check}, then press Resume to try again" });
+        return false;
+    }
+
+    /// <summary>#1589 — see <see cref="IMeridianFlipExecutor.StopGuidingBeforeMountMove"/>. Best effort, as
+    /// for every go-to: a guider that cannot be read or will not stop does not block the move back to the
+    /// target. A guider that only loops or holds a star is left alone. The wait for the stop is bounded
+    /// (<see cref="StopGuidingBeforeMoveTimeout"/>) and ends early when <paramref name="token"/> is cancelled
+    /// (a Stop Mount or a Stop): PHD2's stop largely ignores its token, so a hung guider never holds the move.
+    /// A cancel is not thrown here: the stop was sent, so guiding is still owed, and the caller checks its own
+    /// token before it moves the mount.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Guider boundary: the read and the stop can throw any driver or RPC exception. The move back to the target goes ahead; a cancel is the caller's to act on.")]
+    public async Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
+        var inSession = false;
+        try {
+            var guider = guiderMediator.GetInfo();
+            inSession = guider.Connected && guider.Guiding;
+            if (inSession) {
+                Logger.Info("Meridian Flip - Resume moves the mount back to the target: stopping the guider first.");
+                using var delayEnd = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var stop = guiderMediator.StopGuiding(token);
+                var finished = await Task.WhenAny(stop, Task.Delay(StopGuidingBeforeMoveTimeout, delayEnd.Token));
+                if (!ReferenceEquals(finished, stop)) {
+                    _ = stop.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default); // observe a late fault
+                    if (token.IsCancellationRequested) {
+                        return inSession; // a Stop Mount or a Stop: the caller's token ends the move
+                    }
+                    Logger.Error($"Meridian Flip - The guider did not stop within {StopGuidingBeforeMoveTimeout.TotalSeconds:0} s; Resume moves the mount anyway.");
+                    return inSession;
+                }
+                await delayEnd.CancelAsync(); // retire the delay
+                await stop;
+            }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            // A Stop Mount or a Stop: the stop was sent, and the caller's token ends the move.
+        } catch (Exception ex) {
+            Logger.Error("Meridian Flip - The guider could not be stopped before Resume moves the mount.", ex);
+        }
+        return inSession;
     }
 
     private async Task StopAutoguider(CancellationToken token) {
@@ -558,8 +685,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         return await guiderMediator.RecalibrateAndGuide(progress, token);
     }
 
-    /// <summary>#1589 — guiding comes back after a good flip, on every plan. Null = guiding started. Otherwise
-    /// why it did not, in brackets for the alert, or empty when the guider gave no reason.
+    /// <summary>#1589 — guiding comes back after a good flip, on every plan, and after Resume on a run whose
+    /// flip left guiding down (<see cref="RestoreGuiding"/>). Null = guiding started. Otherwise why it did not,
+    /// in plain words, or empty when the guider gave no reason.
     /// The guider is asked two times: a start that is refused, or that throws, is tried once more, as the
     /// Start Guiding step does (#1875). A plan that recalibrates (<paramref name="recalibrate"/>) makes its
     /// two asks inside <see cref="IGuiderMediator.RecalibrateAndGuide"/> (a new calibration, then the earlier
@@ -607,9 +735,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             Logger.Warning($"Meridian Flip - The guider did not start guiding ({reason ?? "no reason given"}); trying once more.");
         }
         if (!string.IsNullOrWhiteSpace(reason)) {
-            return $" ({OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(reason)})";
+            return OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(reason);
         }
-        return guiderMediator.GetInfo().Connected ? string.Empty : " (the guider is not connected)";
+        return guiderMediator.GetInfo().Connected ? string.Empty : "the guider is not connected";
     }
 
     /// <summary>The guider's link dropped during the flip: wait for it through the sequencer's own guider
@@ -634,13 +762,14 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
     /// <summary>The flip worked but guiding is down: alert, leave the run status saying what to do, and throw
     /// <see cref="GuidingNotRestoredException"/>. No safe rest: the mount flipped and keeps tracking. The
-    /// trigger records the flip and pauses the run. Resume does not start guiding (#1589), so the text says so.</summary>
+    /// trigger records the flip and pauses the run. After Resume the trigger starts guiding again before the
+    /// next frame (<see cref="RestoreGuiding"/>), so the text says so.</summary>
     private async Task GuidingDidNotComeBack(string what, IProgress<ApplicationStatus> progress) {
         await NotifyCritical("Guiding did not come back after the flip",
             $"The mount flipped, but {what}. The run is paused awaiting your attention and the mount is still tracking. "
-            + "Check the guider and start guiding, then press Resume. Resume does not start guiding by itself, so if you press it first, frames are taken unguided until guiding starts again.");
+            + "Check the guider, then press Resume: Ara starts guiding again before the next frame.");
         // The closing empty report does not replace this, so the paused run keeps it as its status.
-        progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Guiding did not come back after the flip — start guiding, then press Resume" });
+        progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Guiding did not come back after the flip — check the guider, then press Resume" });
         throw new GuidingNotRestoredException();
     }
 

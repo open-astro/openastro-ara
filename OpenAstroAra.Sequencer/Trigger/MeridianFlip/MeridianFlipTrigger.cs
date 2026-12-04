@@ -64,7 +64,19 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         // stays tracking on the new side, but a park while the run waits (the unattended shutdown, the user,
         // the weather reaction) must not let the frames that follow be exposed on a mount at rest: until the
         // mount is found connected, unparked and tracking, the trigger pauses the run again. No flip is owed.
+        // Set again each time guiding owed after a Resume does not start (BringGuidingBack): that pause is
+        // the same wait, and "Do not resume guiding", which its alert offers, must not open it on a parked mount.
         private volatile bool _guidingLostAfterFlip;
+        // #1589 — this trigger's flip stopped the guider on a guided run and the run paused before guiding
+        // came back. After Resume the trigger brings guiding back before the next frame, or the run waits
+        // again. Each target's trigger keeps its own, like the flip it owes.
+        private volatile bool _guidingOwed;
+        // What ShouldTrigger found for the Execute that follows it on the same flow: no flip is due, only
+        // guiding is owed. Execute reads it once. This handoff holds only because the engine's RunTriggers
+        // (SequenceContainer) is the one caller of ShouldTrigger and calls Execute straight after it on the
+        // same flow. Anything else that wants the answer (Resume, a forecast, a status read) calls FlipDueNow,
+        // which leaves this field alone; a new caller of ShouldTrigger must not, or Execute reads its answer.
+        private bool _onlyGuidingIsOwed;
 
         public MeridianFlipTrigger(IProfileService profileService, ITelescopeMediator telescopeMediator, IMeridianFlipExecutor executor) : base() {
             this.profileService = profileService;
@@ -157,6 +169,15 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 ? (TimeSpan.FromMinutes(PauseTimeBeforeMeridian), TimeSpan.FromMinutes(MinutesAfterMeridian))
                 : null;
 
+        public async Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
+            if (await executor.StopGuidingBeforeMountMove(token)) {
+                // Stopped for Ara's own move: guiding is owed, also on a run whose flip found the guider idle.
+                _guidingOwed = true;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>#1589 — why a mount cannot take frames after a failed flip, in words for the user; null when
         /// it is connected, unparked and tracking. Home and an unknown flip time are not rest states: NINA's
         /// rule (skip the evaluation) is kept for them.</summary>
@@ -205,6 +226,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         }
 
         public override async Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            var onlyGuidingIsOwed = _onlyGuidingIsOwed && _guidingOwed;
+            _onlyGuidingIsOwed = false;
             if (_flipOwed && FailedFlipRestLine(telescopeMediator.GetInfo()) is { } stillAtRest) {
                 // #1589 — ShouldTrigger sent the run here because the failed flip left the mount at rest and
                 // it still is. The executor is not asked (it would only refuse): the run waits for the user
@@ -225,6 +248,10 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 }
                 _ = heldRoot?.Interrupt();
                 throw new InvalidOperationException(atRestAfterGuidingLoss);
+            }
+            if (onlyGuidingIsOwed) {
+                await BringGuidingBack(context, progress, token);
+                return;
             }
             var contextCoordinates = ItemUtility.RetrieveContextCoordinates(context);
             var target = contextCoordinates?.Coordinates;
@@ -302,6 +329,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 // when only guiding failed: the mount did flip. When the failure left the mount at rest the
                 // run status says so in plain words; otherwise the executor's own line (a refusal) stays.
                 string? atRest = null;
+                // The run was guided and guiding is down: owed until it is back (BringGuidingBack).
+                _guidingOwed |= mountFlipped || executor.GuidingLeftStopped;
                 if (!mountFlipped) {
                     var afterFlip = telescopeMediator.GetInfo();
                     _parkedByFailedFlip = !beforeFlip.AtPark && afterFlip.AtPark;
@@ -331,6 +360,39 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             _guidingLostAfterFlip = false;
             lastFlipTime = DateTime.Now;
             lastFlipCoordinates = target;
+            if (_guidingOwed) {
+                // An earlier flip of this trigger stopped the guider; this one found it stopped and left it alone.
+                await BringGuidingBack(context, progress, token);
+            }
+        }
+
+        /// <summary>#1589 — guiding is owed from a flip that paused the run. It comes back before the next
+        /// frame, or the run waits for the user again (the executor has said why). NINA has no Resume; its
+        /// flip brings guiding back whenever a guider is connected.</summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "An error that escaped here would only mark the trigger failed, and the frames would go on unguided. Every fault is guiding that did not come back: the run waits for the user. A Stop is rethrown.")]
+        private async Task BringGuidingBack(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            string? line = null;
+            try {
+                if (await executor.RestoreGuiding(RecalibrateGuider, progress, token)) {
+                    _guidingOwed = false;
+                    return;
+                }
+            } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                throw;
+            } catch (Exception ex) {
+                Logger.Error("Meridian Flip - Starting guiding again threw.", ex);
+                line = $"Guiding did not start ({ex.Message.TrimEnd('.', ' ')}) — check the guider, then press Resume to try again";
+            }
+            Logger.Error("Meridian Flip - Guiding did not start again. Pausing the sequence awaiting user attention again.");
+            // No flip is owed here (a failed flip's debt is settled before guiding is asked): the run waits as after
+            // a flip whose guiding did not come back, so a park while it waits holds the next Resume too.
+            _guidingLostAfterFlip = true;
+            if (PauseAwaitingUser(context, progress, line, out var root)) {
+                return;
+            }
+            _ = root?.Interrupt();
+            throw new InvalidOperationException("Guiding did not start again after the meridian flip.");
         }
 
         public MeridianFlipForecast Forecast(DateTimeOffset now) {
@@ -382,6 +444,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
         public override void AfterParentChanged() {
             _flipOwed = false;
+            _guidingOwed = false;
             _parkedByFailedFlip = false;
             _guidingLostAfterFlip = false;
             lastFlipTime = DateTime.MinValue;
@@ -408,7 +471,20 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// <summary>A flip is never cut short by a pause: the mount is mid-move and tracking may be off.</summary>
         protected override bool RunsThroughPause => true;
 
+        /// <summary>The engine's question before each item. It also leaves <c>_onlyGuidingIsOwed</c> for the
+        /// <see cref="Execute"/> that follows on the same flow, so only the engine's RunTriggers calls it; any other
+        /// reader asks <see cref="FlipDueNow"/>.</summary>
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
+            var flipDue = FlipIsDue(previousItem, nextItem);
+            // #1589 — with guiding owed the trigger runs also when no flip is due: Execute brings guiding
+            // back before the next frame.
+            _onlyGuidingIsOwed = !flipDue && _guidingOwed;
+            return flipDue || _guidingOwed;
+        }
+
+        public bool FlipDueNow() => FlipIsDue(null, null);
+
+        private bool FlipIsDue(ISequenceItem? previousItem, ISequenceItem? nextItem) {
             if (_flipOwed) {
                 // #1589 — a flip failed and the run paused for the user. Asked first, before every guard that
                 // skips the evaluation (auto flip off, not connected, parked, not tracking): the frames that
@@ -595,9 +671,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
             if (!telescopeInfo.Connected) {
                 i.Add(Loc.Instance["LblTelescopeNotConnected"]);
-                // #1589 — with a failed flip owed, Execute holds the run for the user; failing the trigger
-                // here would let the frames go on with no mount.
-                valid = _flipOwed || _guidingLostAfterFlip;
+                // #1589 — with a failed flip or guiding owed, Execute holds the run for the user; failing the
+                // trigger here would let the frames go on with no mount.
+                valid = _flipOwed || _guidingLostAfterFlip || _guidingOwed;
             }
 
             // A misconfigured window (pause_after > max_wait) inverts the flip-time math so the

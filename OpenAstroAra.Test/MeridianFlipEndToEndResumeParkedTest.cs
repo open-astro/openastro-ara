@@ -62,8 +62,8 @@ namespace OpenAstroAra.Test {
 
         private static IEnumerable<string> Frames(int count) => Enumerable.Repeat("frame", count);
 
-        // What the night's record holds from the tap on Resume on, without what the guider was sent (whether
-        // guiding comes back after a resume is the next fix's).
+        // What the night's record holds from the tap on Resume on, without what the guider was sent (that
+        // is held by the cases under "guiding after Resume" below).
         private static List<string> SinceResume(FlipNightRig night, int entriesBefore) =>
             night.Timeline.Skip(entriesBefore).Where(entry => !entry.StartsWith("guider ", StringComparison.Ordinal)).ToList();
 
@@ -248,10 +248,11 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Frames.Skip(2).Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast), "no frame from the old side");
             Assert.That(done.InstructionsCompleted, Is.EqualTo(9), "the go-to and the eight frames");
             Assert.That(night.Notifications.Count(n => n.Title == FlipNightRig.FailedTitle), Is.EqualTo(1), "no second failed flip");
-            // The guider was stopped by the failed flip and nothing has started it: the user is told.
             var told = night.Notifications.Single(n => n.Title == SequencerService.FlipRecoveredTitle);
             Assert.That(told.Severity, Is.EqualTo(NotificationSeverity.Warning));
-            Assert.That(told.Message, Does.Contain("unguided until you start guiding"));
+            Assert.That(told.Message, Is.EqualTo("Ara unparked the mount and went back to the target."));
+            // The failed flip stopped the guider: guiding came back before the first frame.
+            Assert.That(night.Frames.Skip(2).Select(f => f.Guiding), Is.All.True, Describe(night, done));
         }
 
         [Test]
@@ -366,7 +367,156 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Frames.Skip(2).Select(f => f.Tracking), Is.All.True);
             Assert.That(night.Frames.Skip(2).Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast), "no frame from the old side");
             var told = night.Notifications.Single(n => n.Title == SequencerService.FlipRecoveredTitle);
-            Assert.That(told.Message, Does.StartWith("Ara went back to the target.").And.Contain("unguided until you start guiding"));
+            Assert.That(told.Message, Is.EqualTo("Ara went back to the target."));
+            Assert.That(night.Frames.Skip(2).Select(f => f.Guiding), Is.All.True, "guiding came back before the first frame. " + Describe(night, done));
+        }
+
+        // ---- guiding after Resume ---------------------------------------------------------------------
+        // The failed flip stopped the guider. A run that was guided gets its guiding back before the first
+        // frame after Resume; a run that was not, or a profile that says not to, is left alone.
+
+        private static readonly string[] GuidingBroughtBack = { "guider select star", "guider start" };
+        private static readonly string[] GuidingBroughtBackOnANewCalibration = { "guider select star", "guider start (new calibration)" };
+
+        private static List<string> ToTheGuider(IEnumerable<string> entries) =>
+            entries.Where(entry => entry.StartsWith("guider ", StringComparison.Ordinal)).ToList();
+
+        // (the plan has a target block)
+        // With no target the flip is tried again after Resume and works this time. With a target Resume
+        // takes the mount back to the target, which brings it out on the right side with no flip left to
+        // do. Either way the guider was stopped by the flip that failed.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task After_a_resume_that_got_the_mount_to_the_other_side_the_frames_are_guided_again(bool targetBlock) {
+            // The mount's own limit is 5.7 minutes past the meridian: two minutes after the failed flip the
+            // target is past it in the mount's frame, so Resume's go-to brings the mount out on the other side.
+            await using var night = await ANightWhoseFlipFailedAsync(targetBlock, new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
+                TargetBlock = targetBlock,
+            });
+
+            await night.UnparkAndTrackAsync();
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var entriesBefore = night.Timeline.Count;
+            var after = await ResumeAndWaitAsync(night);
+
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast), "precondition: the mount is on the other side. " + Describe(night, after));
+            var afterTheFlip = night.Frames.Where(f => f.Side == PierSide.pierEast).ToList();
+            Assert.That(afterTheFlip, Is.Not.Empty, "precondition: frames were taken on the other side");
+            Assert.That(afterTheFlip.Count(f => !f.Guiding), Is.Zero,
+                "frames exposed unguided on the other side, on a run that started guided: " + Describe(night, after));
+            Assert.That(after.State, Is.EqualTo(SequenceRunState.Completed), Describe(night, after));
+            var sinceResume = night.Timeline.Skip(entriesBefore).ToList();
+            Assert.That(ToTheGuider(sinceResume), Is.EqualTo(GuidingBroughtBack), "one star pick and one start: " + Describe(night, after));
+            Assert.That(sinceResume.IndexOf("guider start"), Is.LessThan(sinceResume.IndexOf("frame")), "guiding is back before the first frame");
+            Assert.That(sinceResume.IndexOf("guider select star"), Is.GreaterThan(sinceResume.LastIndexOf("mount goto")), "and is asked for after the mount's last move");
+        }
+
+        // (the plan has a target block, dither after every N frames)
+        // A plan that dithers carries the Dither trigger ahead of the flip trigger. Two frames were taken
+        // before the flip failed. Asked a second time after Resume, the Dither trigger counted the second
+        // frame again: with "every frame" (and with "every 3", on the recount) it fired, found the guider
+        // stopped and started it itself, with no star pick and no new calibration, and on a plan with no
+        // target before the retried flip had turned the mount.
+        [TestCase(true, 1)]
+        [TestCase(true, 3)]
+        [TestCase(false, 1)]
+        public async Task On_a_plan_that_dithers_guiding_after_resume_still_comes_back_the_flips_way_and_not_by_the_dither(bool targetBlock, int ditherEvery) {
+            await using var night = await ANightWhoseFlipFailedAsync(targetBlock, new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
+                TargetBlock = targetBlock,
+                GuiderRecal = "full", // "Guiding after flip" = recalibrate
+                DitherEvery = ditherEvery,
+            });
+            Assert.That(night.Frames, Has.Count.EqualTo(2), "precondition: two frames before the flip");
+
+            if (!targetBlock) {
+                await night.UnparkAndTrackAsync();
+            }
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var entriesBefore = night.Timeline.Count;
+            var after = await ResumeAndWaitAsync(night);
+
+            Assert.That(after.State, Is.EqualTo(SequenceRunState.Completed), Describe(night, after));
+            var sinceResume = night.Timeline.Skip(entriesBefore).ToList();
+            var toTheGuider = ToTheGuider(sinceResume);
+            Assert.That(toTheGuider.Take(2), Is.EqualTo(GuidingBroughtBackOnANewCalibration),
+                "the first the guider hears after Resume is the flip's own step, the profile's way: " + Describe(night, after));
+            Assert.That(toTheGuider, Has.None.EqualTo("guider dither refused"), "no dither is tried on a guider that is stopped: " + Describe(night, after));
+            Assert.That(sinceResume.IndexOf("guider select star"), Is.GreaterThan(sinceResume.LastIndexOf("mount goto")),
+                "guiding is not started before the mount's last move: " + Describe(night, after));
+            Assert.That(sinceResume.IndexOf("guider start (new calibration)"), Is.LessThan(sinceResume.IndexOf("frame")), "and is back before the first frame");
+            Assert.That(night.Frames.Skip(2).Select(f => f.Guiding), Is.All.True, Describe(night, after));
+        }
+
+        [Test]
+        public async Task An_unguided_plan_whose_flip_failed_is_sent_no_guider_command_after_resume() {
+            // A rig whose guider is connected and idle: nobody asked for guiding, so Resume starts none.
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
+                TargetBlock = true,
+                Guiding = false,
+            });
+            await night.StartAsync();
+            var paused = await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            Assert.That(night.Mount.AtPark, Is.True, "precondition: the failed flip parked the mount. " + Describe(night, paused));
+
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var entriesBefore = night.Timeline.Count;
+            var done = await ResumeAndWaitAsync(night);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), Describe(night, done));
+            Assert.That(night.Frames, Has.Count.EqualTo(8), Describe(night, done));
+            Assert.That(ToTheGuider(night.Timeline.Skip(entriesBefore)), Is.Empty, "no guiding, and no calibration, that nobody asked for: " + Describe(night, done));
+            Assert.That(night.Guiding, Is.False);
+            Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(MeridianFlipExecutor.GuidingNotRestartedTitle));
+        }
+
+        [Test]
+        public async Task With_do_not_resume_guiding_set_a_resume_after_a_failed_flip_starts_no_guiding_and_the_run_finishes() {
+            await using var night = await ANightWhoseFlipFailedAsync(targetBlock: true, new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
+                TargetBlock = true,
+                GuiderRecal = "skip",
+            });
+
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var entriesBefore = night.Timeline.Count;
+            var done = await ResumeAndWaitAsync(night);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), "the run is not held for a guider the profile says to leave stopped: " + Describe(night, done));
+            Assert.That(night.Frames, Has.Count.EqualTo(8), Describe(night, done));
+            Assert.That(ToTheGuider(night.Timeline.Skip(entriesBefore)), Is.Empty, Describe(night, done));
+            Assert.That(night.Frames.Skip(2).Select(f => f.Guiding), Is.All.False, "the frames left are unguided, as the profile says");
+            Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(MeridianFlipExecutor.GuidingNotRestartedTitle));
+        }
+
+        [Test]
+        public async Task With_two_targets_whose_flips_both_fail_each_Resume_brings_guiding_back_for_its_own_target() {
+            // The night of With_two_targets_whose_flips_both_fail_each_Resume_goes_back_to_the_target_it_paused_on:
+            // a flip can fail for each target of a night, and each target's trigger owes its own guiding.
+            await using var night = await ANightWhoseFlipFailedAsync(targetBlock: true, new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
+                MountOwnFlipLimit = TimeSpan.FromMinutes(5.7),
+                TargetBlock = true,
+                Frames = 12,
+                MoreTargets = new[] { new FlipNightTarget(TimeSpan.FromMinutes(21.0)) },
+            });
+
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var second = await ResumeAndWaitAsync(night);
+            Assert.That(second.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "precondition: the second target's flip failed too. " + Describe(night, second));
+            var framesAtSecondPause = night.Frames.Count;
+            Assert.That(framesAtSecondPause, Is.GreaterThan(12), "precondition: the run is on the second target. " + Describe(night, second));
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True, "every frame up to the second failed flip was guided: " + Describe(night, second));
+            Assert.That(night.Guiding, Is.False, "precondition: the second failed flip stopped the guider again");
+
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
+            var done = await ResumeAndWaitAsync(night);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), Describe(night, done));
+            Assert.That(night.Frames, Has.Count.EqualTo(24), Describe(night, done));
+            Assert.That(night.Frames.Skip(framesAtSecondPause).Select(f => f.Guiding), Is.All.True, "and so was every frame after it: " + Describe(night, done));
+            Assert.That(night.Timeline.Count(entry => entry == "guider start"), Is.EqualTo(2), "one start for each Resume, and no more: " + Describe(night, done));
         }
 
         // ---- the profile's pause around the meridian --------------------------------------------------
