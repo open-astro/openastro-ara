@@ -347,6 +347,11 @@ public static partial class ProfileEndpoints {
             if (ClearanceLimitRangeError(body) is { } clearanceError) {
                 return Results.Problem(detail: clearanceError, statusCode: StatusCodes.Status400BadRequest);
             }
+            // #1589 — "Stop before meridian" is one of 5, 10, 15, 20 or 30 minutes. The load-time heal snaps a
+            // stored value onto that list, so a client always loads one this check accepts.
+            if (MeridianPauseRangeError(body) is { } pauseError) {
+                return Results.Problem(detail: pauseError, statusCode: StatusCodes.Status400BadRequest);
+            }
             // §58.8 — FirstFlipConfirmed and the completed-flip record are DAEMON-owned, not
             // client-editable: the flip executor records a completed flip out-of-band and the
             // user confirms it through the dedicated endpoint, so a client Save PUTting back a
@@ -818,6 +823,16 @@ public static partial class ProfileEndpoints {
             ? null
             : string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"clearance_max_altitude_deg must be above 0 and under 90 degrees (got {limit}).");
+    }
+
+    /// <summary>#1589 — the PUT check of "Stop before meridian": null when <c>meridian_pause_min</c> is one of
+    /// <see cref="MeridianPause.Choices"/>, else the 400 detail. Extracted for unit tests.</summary>
+    internal static string? MeridianPauseRangeError(SafetyPoliciesDto body) {
+        ArgumentNullException.ThrowIfNull(body);
+        return MeridianPause.IsAllowed(body.MeridianPauseMin)
+            ? null
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"meridian_pause_min must be one of {string.Join(", ", MeridianPause.Choices)} (got {body.MeridianPauseMin}).");
     }
 
     /// <summary>§58.8 (#1589) — the user's confirm of a completed flip: the policies with

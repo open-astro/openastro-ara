@@ -194,9 +194,18 @@ internal static class ProfileSections {
         kept: ["OnUnsafe", "AutoResumeWhenSafe", "ResumeDelayMin", "MeridianFlipAuto", "MeridianPauseMin", "MeridianRecenter", "MeridianRecalGuider", "OnAltitudeLimit", "ParkIfNoMoreTargets", "OnGuiderLost", "GuiderRetryTimeoutSec", "SkipTargetIfRecoveryFails", "OnDiskSpaceCritical", "CalibrationCaptureDefault", "FlipSafetyEnabled", "ExpectedFlipSlewSeconds", "UnattendedEscalation", "UnattendedShutdownEnabled", "UnattendedShutdownWaitMinutes", "WeatherTriggersEnabled", "MaxWindKmh", "MaxHumidityPct", "MinDewDeltaC", "FlatTargetAdu", "FlatTargetAduTolerancePct", "FlatFramesPerFilter", "PostFlatParkMount", "SkyFlatTargetAdu", "SkyFlatFramesPerFilter", "SkyFlatTargetAzimuth", "SkyFlatTargetAltitude", "SkyFlatStopAtMaxAdu", "SkyFlatStopAtMinAdu", "SkyFlatSunAltitude", "HotReconnectEnabled", "OnCameraLost", "OnMountLost", "OnTrackingLost", "SwitchValueTolerancePct", "MeridianRefocus", "MeridianRefocusTempThresholdC", "MeridianGuiderRecal", "UnattendedWindowStart", "UnattendedWindowEnd", "FlatTargetPercent", "ClearanceLimitEnabled", "ClearanceMaxAltitudeDeg", "MeridianUseSideOfPier"],
         stripped: ["FirstFlipConfirmed", "FirstFlipCompletedUtc", "FirstFlipPierSideChanged"],
         strip: WithoutFirstFlip,
-        heal: // #1589 - a confirmation always has its completed flip on record. A true without one was written
-              // before any flip ran (the old executor confirmed when its 60 s wait ended), so it proves nothing.
-            (v, _) => v.FirstFlipConfirmed && v.FirstFlipCompletedUtc is null ? v with { FirstFlipConfirmed = false } : v);
+        heal: (v, _) => HealSafetyPolicies(v));
+
+    /// <summary>#1589 — the stored safety policies repaired:
+    /// - a confirmation always has its completed flip on record. A true without one was written before any
+    ///   flip ran (the old executor confirmed when its 60 s wait ended), so it proves nothing.
+    /// - "Stop before meridian" is one of <see cref="MeridianPause.Choices"/>; an older value (0, 7, 45 ...)
+    ///   snaps up to the next choice, so the PUT check never refuses what a client loaded.</summary>
+    internal static SafetyPoliciesDto HealSafetyPolicies(SafetyPoliciesDto v) {
+        var healed = v.FirstFlipConfirmed && v.FirstFlipCompletedUtc is null ? v with { FirstFlipConfirmed = false } : v;
+        var pause = MeridianPause.Snap(healed.MeridianPauseMin);
+        return pause == healed.MeridianPauseMin ? healed : healed with { MeridianPauseMin = pause };
+    }
 
     /// <summary>Method, sweep and trigger judgement; the focuser backlash is measured on the donor's focuser.</summary>
     public static readonly ProfileSection<AutofocusSettingsDto> Autofocus = new(

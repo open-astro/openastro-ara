@@ -313,6 +313,24 @@ namespace OpenAstroAra.Test {
             Assert.That(Seen(), Is.Empty, "a refused write publishes no profile.updated");
         }
 
+        [TestCase(0)]
+        [TestCase(12)]
+        public async Task A_safety_PUT_with_a_meridian_pause_off_the_list_answers_400_and_writes_nothing(int pause) {
+            // #1589 — "Stop before meridian" is 5, 10, 15, 20 or 30 minutes; 0 (no early stop) is gone.
+            var etag = await Tag("safety");
+            var safety = _store.GetSafetyPolicies();
+            _ws.Clear();
+            using var request = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/safety", UriKind.Relative)) {
+                Content = JsonContent(safety with { MeridianPauseMin = pause, ResumeDelayMin = safety.ResumeDelayMin + 1 }),
+            };
+            request.Headers.TryAddWithoutValidation("If-Match", etag);
+            using var put = await _http.SendAsync(request);
+            Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That(put.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/problem+json"));
+            Assert.That(_store.GetSafetyPolicies(), Is.EqualTo(safety), "nothing is written");
+            Assert.That(Seen(), Is.Empty, "a refused write publishes no profile.updated");
+        }
+
         [Test]
         public async Task A_safety_PUT_without_the_side_of_pier_key_stores_it_on_and_one_with_it_off_is_served_and_stored_off() {
             // #1589 — an older client's body has no meridian_use_side_of_pier: that is on, never a silent off.
