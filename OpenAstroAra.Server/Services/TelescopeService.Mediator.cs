@@ -195,6 +195,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         if (!info.Connected || profile?.AstrometrySettings.Longitude is not double longitude || double.IsNaN(longitude)) {
             return (null, flipMax);
         }
+        // The RA is the cached read: if fresh reads keep failing it is a little older than this LST, so the
+        // hour angle can read a few seconds further west than the mount is. That only leans toward "do not
+        // turn tracking on", the safe side.
         var lstHours = SiteAstrometry.LocalSiderealTimeDeg(UtcNow(), longitude) / 15.0;
         return (HourAngleHours(info.Coordinates, lstHours), flipMax);
     }

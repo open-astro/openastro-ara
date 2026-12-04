@@ -354,6 +354,9 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// the daemon's `safety.safe` both land here.
   void silence() {
     _trackingRunIds.clear();
+    // Silenced is answered: a held run's later resume must not keep ringing
+    // for a weather alarm the user already silenced (2026-12-04 review).
+    _weatherActive = false;
     _delayTimer?.cancel();
     _delayTimer = null;
     if (state.ringing) {
