@@ -312,6 +312,51 @@ void main() {
         reason: 'only safety.safe or Silence ends a weather alarm');
   });
 
+  // 2026-12-04 review — a held run that ends without a resume (Stop, Abort,
+  // a failure, or it completes) ends its alarm too.
+  Future<void> expectEndSilencesHeldRun(String end) async {
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking.',
+    });
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue);
+
+    emit(end, {'sequence_id': 'run-1'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isFalse);
+  }
+
+  test('sequence.stopped of the held run silences its tracking alarm',
+      () => expectEndSilencesHeldRun('sequence.stopped'));
+  test('sequence.aborted of the held run silences its tracking alarm',
+      () => expectEndSilencesHeldRun('sequence.aborted'));
+  test('sequence.complete of the held run silences its tracking alarm',
+      () => expectEndSilencesHeldRun('sequence.complete'));
+  test('sequence.failed of the held run silences its tracking alarm',
+      () => expectEndSilencesHeldRun('sequence.failed'));
+
+  test('a silenced weather alarm does not keep a resumed held run ringing', () async {
+    emit('safety.unsafe', {
+      'reasons': ['rain detected'],
+    });
+    await settle();
+    container.read(safetyAlarmProvider.notifier).silence();
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking.',
+    });
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue);
+
+    emit('sequence.resumed', {'sequence_id': 'run-1'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isFalse,
+        reason: 'the user already silenced the weather alarm');
+  });
+
   // 2026-12-03 merge review — a Resume that settles the tracking stop but
   // stays held by the flip (the mount at rest) emits only sequence.paused.
   test('a later pause of the held run with no tracking_lost reason silences its alarm', () async {
