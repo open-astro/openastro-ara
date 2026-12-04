@@ -7367,6 +7367,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlateSolveSettingsDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '412':
           description: Precondition Failed
           content:

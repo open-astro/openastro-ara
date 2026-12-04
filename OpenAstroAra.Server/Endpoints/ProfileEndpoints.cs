@@ -487,6 +487,7 @@ public static partial class ProfileEndpoints {
         profile.MapPut("/plate-solve", PutPlateSolveSettings)
             .Accepts<PlateSolveSettingsDto>("application/json")
             .Produces<PlateSolveSettingsDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .WithSection(ProfileSections.PlateSolve)
             .WithName("PutPlateSolveSettings")
             .WithSummary("Replace the active profile's plate-solve settings.");
