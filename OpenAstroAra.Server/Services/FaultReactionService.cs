@@ -602,8 +602,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         + "(Settings → Unattended running → When to stop, or the Mount window in Simple Mode), or set the mount's own meridian "
         + "limit later. Then press Resume.";
 
-    /// <summary>#1589 — the same stop when "Stop before meridian" is already the largest choice: only the
-    /// mount's limit is left to change.</summary>
+    /// <summary>#1589 — the same stop when no "Stop before meridian" choice can reach it (the pause is already the
+    /// largest choice, or the stop came more than 30 minutes east): only the mount's limit is left to change.</summary>
     internal const string MountLimitOnlyTrackingStopText =
         "The mount stopped tracking on its own before Ara paused for the flip. Set the mount's own meridian limit later, "
         + "then press Resume.";
@@ -623,7 +623,11 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         var pause = pauseMin ?? MeridianPause.Choices[0];
         var nearMeridian = ha >= -(pause + 60) / 60.0 && ha <= flipMaxMinutes / 60.0;
         if (autoFlip && nearMeridian) {
-            return pause >= MeridianPause.Choices[^1] ? MountLimitOnlyTrackingStopText : StopBeforeMeridianTrackingStopText;
+            // A longer "Stop before meridian" helps only when a larger choice reaches the stop: the largest choice
+            // is 30 min, so a stop further east than that (or a pause already at 30) leaves only the mount's limit.
+            var minutesEast = -ha * 60.0;
+            var longerPauseHelps = pause < MeridianPause.Choices[^1] && minutesEast <= MeridianPause.Choices[^1];
+            return longerPauseHelps ? StopBeforeMeridianTrackingStopText : MountLimitOnlyTrackingStopText;
         }
         if (reenableFailed) {
             return "The mount stopped tracking and did not start again when Ara turned it back on. "

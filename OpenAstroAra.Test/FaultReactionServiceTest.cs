@@ -819,6 +819,19 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_stop_45_min_east_names_only_the_mount_limit_because_no_pause_choice_reaches_it() {
+            SetPolicy(meridianPauseMin: 5);
+            TrackingStoppedAt(hourAngle: -0.75); // 45 min east: even the largest pause (30 min) comes after this stop
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            Assert.That(HeldText(), Is.EqualTo(
+                "The mount stopped tracking on its own before Ara paused for the flip. Set the mount's own meridian limit later, "
+                + "then press Resume."));
+        }
+
+        [Test]
         public async Task A_stop_90_min_east_keeps_the_did_not_start_again_text() {
             SetPolicy(meridianPauseMin: 15);
             TrackingStoppedAt(hourAngle: -1.5); // more than an hour before Ara's pause: not the meridian limit
