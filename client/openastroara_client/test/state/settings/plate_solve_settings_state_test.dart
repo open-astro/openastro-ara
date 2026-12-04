@@ -146,7 +146,7 @@ void main() {
       );
     });
 
-    test('retryDelaySec takes at most 600 s, the rig\'s limit', () {
+    test('retryDelaySec takes at most 600 s, the same limit as the rig', () {
       final n = container.read(plateSolveSettingsProvider.notifier);
       n.setRetryDelaySec(600);
       n.setRetryDelaySec(601);
