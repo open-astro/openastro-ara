@@ -138,6 +138,41 @@ namespace OpenAstroAra.Test {
             Assert.That(((IExposureItem)block.Items[0]).ExposureTime, Is.Not.EqualTo(60), "items before the probe are untouched");
         }
 
+        private static readonly string[] GroupedLoops = ["Ha Imaging", "OIII Imaging"];
+
+        [Test]
+        public void The_probe_ceiling_reaches_filter_loops_inside_an_imaging_group() {
+            // A plan with two or more filters holds its filter loops in one group after the probe (the
+            // container that carries the target's one meridian flip trigger).
+            var factory = Factory();
+            var (block, probe, single, _, _) = Tree(factory, exposureSeconds: 300, frames: 10);
+            block.Remove(single);
+            var group = (SequentialContainer)factory.GetContainer<SequentialContainer>()!.Clone();
+            group.Name = "Imaging";
+            group.Add(new LoopCondition { Iterations = 1 });
+            var loops = new List<(TakeExposure Exposure, LoopCondition Count)>();
+            foreach (var (name, seconds, frames) in new[] { ("Ha Imaging", 300.0, 10), ("OIII Imaging", 180.0, 4) }) {
+                var loop = (SequentialContainer)factory.GetContainer<SequentialContainer>()!.Clone();
+                loop.Name = name;
+                var exposure = (TakeExposure)factory.GetItem<TakeExposure>()!.Clone();
+                exposure.ExposureTime = seconds;
+                exposure.ImageType = "LIGHT";
+                var count = new LoopCondition { Iterations = frames };
+                loop.Add(exposure);
+                loop.Add(count);
+                group.Add(loop);
+                loops.Add((exposure, count));
+            }
+            block.Add(group);
+
+            var changes = UnguidedExposureWriter.ApplyCeiling(block, probe, 60);
+
+            Assert.That(changes.Select(c => c.LoopName), Is.EqualTo(GroupedLoops));
+            Assert.That(loops.Select(l => (l.Exposure.ExposureTime, l.Count.Iterations)), Is.EqualTo(new[] { (60.0, 50), (60.0, 12) }),
+                "each loop keeps its planned integration");
+            Assert.That(group.Conditions.OfType<LoopCondition>().Single().Iterations, Is.EqualTo(1), "the group still runs once");
+        }
+
         [Test]
         public void A_ceiling_above_the_planned_exposure_changes_nothing() {
             var (block, probe, _, exposure, count) = Tree(Factory(), exposureSeconds: 60, frames: 10);

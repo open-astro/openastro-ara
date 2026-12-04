@@ -193,6 +193,7 @@ class TestSafetyPolicies extends SafetyPolicies {
     super.resumeDelayMin = 10,
     super.meridianFlipAuto = true,
     super.meridianPauseMin = 5,
+    super.meridianUseSideOfPier = true,
     super.meridianRecenter = true,
     super.meridianRecalGuider = true,
     super.meridianRefocus = MeridianRefocusMode.ifTempDrifted,

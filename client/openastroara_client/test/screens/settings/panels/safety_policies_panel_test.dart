@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/help/registry.dart';
 import 'package:openastroara/screens/settings/panels/safety_policies_panel.dart';
 import 'package:openastroara/screens/settings/panels/session_calibration_panel.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/panel_save_registry.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
+import 'package:openastroara/widgets/help_icon.dart';
 
 import '../../../support/fake_section_rig.dart';
 import '../../../support/safety_section.dart';
@@ -20,14 +22,16 @@ void main() {
     WidgetTester tester,
     Widget panel, {
     bool loaded = true,
+    SafetyPolicies rig = const TestSafetyPolicies(
+      meridianPauseMin: 12,
+      flatFramesPerFilter: 40,
+    ),
   }) async {
     tester.view.physicalSize = const Size(1600, 4000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final section = FakeSafetySection(
-      initial: loaded
-          ? const TestSafetyPolicies(meridianPauseMin: 12, flatFramesPerFilter: 40)
-          : null,
+      initial: loaded ? rig : null,
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -154,6 +158,93 @@ void main() {
       await save(tester, SafetyPoliciesPanel);
       expect(section.puts.single.clearanceLimitEnabled, isTrue);
       expect(section.puts.single.clearanceMaxAltitudeDeg, 80.0);
+    },
+  );
+
+  Finder sideOfPierSwitch() => find.descendant(
+    of: find.byKey(const Key('safety-use-side-of-pier')),
+    matching: find.byType(Switch),
+  );
+
+  testWidgets(
+    "Unattended running: the side of pier switch sits with the meridian flip rows and shows the rig's value (#1589)",
+    (tester) async {
+      await pumpOnRig(tester, const SafetyPoliciesPanel());
+      final row = find.byKey(const Key('safety-use-side-of-pier'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.text('Use telescope side of pier'),
+        ),
+        findsOneWidget,
+      );
+      const helpKey = 'safety.policies.meridian_use_side_of_pier';
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w is HelpIcon && w.helpKey == helpKey,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(helpRegistry.containsKey(helpKey), isTrue);
+      final y = tester.getTopLeft(row).dy;
+      expect(y, greaterThan(tester.getTopLeft(find.text('Auto flip')).dy));
+      expect(
+        y,
+        lessThan(tester.getTopLeft(find.text('Re-center after flip')).dy),
+      );
+      expect(
+        tester.widget<Switch>(sideOfPierSwitch()).value,
+        isTrue,
+        reason: 'on on the rig',
+      );
+
+      // A rig whose profile has it off shows it off.
+      await tester.pumpWidget(const SizedBox());
+      await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianUseSideOfPier: false),
+      );
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Unattended running: turning the side of pier switch off saves it to the rig (#1589)',
+    (tester) async {
+      final section = await pumpOnRig(tester, const SafetyPoliciesPanel());
+      await tester.tap(sideOfPierSwitch());
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isFalse);
+      expect(section.puts, isEmpty, reason: 'nothing is written before Save');
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.meridianUseSideOfPier, isFalse);
+      expect(
+        section.puts.single.meridianPauseMin,
+        12,
+        reason: "the rest of the rig's copy goes back unchanged",
+      );
+    },
+  );
+
+  testWidgets(
+    'Unattended running: turning the side of pier switch back on saves it to the rig (#1589)',
+    (tester) async {
+      final section = await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianUseSideOfPier: false),
+      );
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isFalse);
+      await tester.tap(sideOfPierSwitch());
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isTrue);
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.meridianUseSideOfPier, isTrue);
     },
   );
 }

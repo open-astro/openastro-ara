@@ -1685,6 +1685,20 @@ namespace OpenAstroAra.Test {
             var top = new SequentialContainer();
             top.Items.Add(block);
             Assert.That(SequencerService.FlipStatus(top, null, null, FlipStatusNow).State, Is.EqualTo(MeridianFlipStates.DueAt));
+
+            // A target with several filters: the trigger is on the group that holds the filter loops, one
+            // level further down, and is found before the group starts and while one of its loops runs.
+            var loop = new SequentialContainer();
+            var group = new SequentialContainer();
+            group.Triggers.Add(DueFlipTrigger(2));
+            group.Items.Add(loop);
+            var target = new SequentialContainer();
+            target.Items.Add(group);
+            var queue = new SequentialContainer();
+            queue.Items.Add(target);
+            Assert.That(SequencerService.FlipStatus(queue, null, null, FlipStatusNow).State, Is.EqualTo(MeridianFlipStates.DueAt));
+            target.Status = group.Status = loop.Status = SequenceEntityStatus.RUNNING;
+            Assert.That(SequencerService.FlipStatus(queue, null, null, FlipStatusNow).State, Is.EqualTo(MeridianFlipStates.DueAt));
         }
 
         [Test]

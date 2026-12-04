@@ -217,6 +217,17 @@ void main() {
     expect(row('Meridian flip'), row('Tracking'));
   });
 
+  testWidgets("the mount window's flip toggle sends the rig's side of pier switch back as it was (#1589)", (tester) async {
+    // ADR 0009: Simple Mode has no control for it; its Save writes the whole section.
+    final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianUseSideOfPier: false));
+    await _pump(tester, _wire(), safety: safety);
+    await tester.pump(); // the safety section loads itself
+    await tester.tap(find.byKey(const Key('simple-mount-flip-off')));
+    await tester.pump();
+    expect(safety.puts.single.meridianFlipAuto, isFalse);
+    expect(safety.puts.single.meridianUseSideOfPier, isFalse, reason: "the rig's value, not turned back on");
+  });
+
   testWidgets("the mount window shows the rig's clearance limit: Off, or the altitude it stops at (#1589)", (tester) async {
     final off = FakeSafetySection(initial: const TestSafetyPolicies());
     await _pump(tester, _wire(), safety: off);

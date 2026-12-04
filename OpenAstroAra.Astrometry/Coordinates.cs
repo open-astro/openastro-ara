@@ -557,7 +557,11 @@ namespace OpenAstroAra.Astrometry {
             // way round (#1217); the trig below is periodic, and the +/- operators re-wrap to [0, 360).
             var raDiff = Angle.ByDegree(a.raAngle.Degree - b.raAngle.Degree - 360.0 * Math.Floor((a.raAngle.Degree - b.raAngle.Degree + 180.0) / 360.0));
             var decDiff = a.decAngle - b.decAngle;
-            var distance = (a.decAngle.Sin() * b.decAngle.Sin() + a.decAngle.Cos() * b.decAngle.Cos() * raDiff.Cos()).Acos();
+            // The cosine of the distance, held to [-1, 1]: for two equal positions the sum rounds to a hair
+            // above 1 at some declinations (12° is one), and the arc cosine of that is NaN, which every
+            // "closer than" test then reads as "no" (#1589: the flip trigger forgot its own flip).
+            var distanceCos = a.decAngle.Sin() * b.decAngle.Sin() + a.decAngle.Cos() * b.decAngle.Cos() * raDiff.Cos();
+            var distance = Angle.ByRadians(Math.Clamp(distanceCos.Radians, -1.0, 1.0)).Acos();
 
             var y = raDiff.Sin() * b.decAngle.Cos();
             var x = a.decAngle.Cos() * b.decAngle.Sin() - a.decAngle.Sin() * b.decAngle.Cos() * raDiff.Cos();

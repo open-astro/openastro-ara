@@ -261,8 +261,8 @@ public sealed record SafetyPoliciesDto(
     // §58.9 unattended flip safety — the pre-flip flight check (endpoint-altitude / mount-health /
     // required-equipment gates) + the in-slew watchdog (stall / timeout / pier-side-unchanged hard
     // fail). Default ON: the layers protect a sleeping user and cost nothing when everything is
-    // healthy; a rig whose driver misreports pier side can turn it off. Optional ctor defaults keep
-    // an older profile.json deserializing.
+    // healthy. A rig whose driver misreports pier side turns MeridianUseSideOfPier off instead and
+    // keeps these on. Optional ctor defaults keep an older profile.json deserializing.
     // §48.2 — the sequence-start "capture calibration tonight?" behaviour:
     // "ask" (default — WILMA prompts each run) | "panel_at_end" | "sky_at_twilight"
     // | "never". Optional ctor default keeps an older profile.json deserializing.
@@ -385,8 +385,9 @@ public sealed record SafetyPoliciesDto(
     double FlatTargetPercent = 50,
     // §58.8 (#1589) — the profile's last meridian flip that ran to the end while the profile was
     // not confirmed: when it completed (UTC) and whether the mount reported a pier-side change
-    // (false = the mount reported an unknown pier side, or the same one with flip safety off; with
-    // it on, a pier side that stayed the same fails the flip and records nothing). Daemon-owned like FirstFlipConfirmed: only the flip executor writes them,
+    // (false = the mount reported an unknown pier side, the same one with flip safety off, or
+    // MeridianUseSideOfPier is off; with flip safety on and the pier side in use, one
+    // that stayed the same fails the flip and records nothing). Daemon-owned like FirstFlipConfirmed: only the flip executor writes them,
     // POST /safety/first-flip/confirm needs them, and re-arm, a share and an optics change clear
     // them. Optional ctor defaults keep an older profile.json deserializing.
     DateTimeOffset? FirstFlipCompletedUtc = null,
@@ -398,7 +399,13 @@ public sealed record SafetyPoliciesDto(
     // the run when the mount tracks up to it. One value per profile: it does not follow the rotator
     // angle. Optional ctor defaults keep an older profile.json deserializing.
     bool ClearanceLimitEnabled = false,
-    double ClearanceMaxAltitudeDeg = 80);
+    double ClearanceMaxAltitudeDeg = 80,
+    // #1589 — NINA's "Use Telescope Side Of Pier" (IMeridianFlipSettings.UseSideOfPier). On (default,
+    // and what a profile.json or a PUT without the key reads): the flip trigger trusts the pier side
+    // the mount reports, so it skips a flip the mount says is already done and the flip checks the
+    // side changed. Off, for a mount whose driver reports the wrong side or derives it from the hour
+    // angle: the flip goes by time alone and the reported side is not compared.
+    bool MeridianUseSideOfPier = true);
 
 /// <summary>
 /// §37.11 autofocus settings — method + sweep params + filter/runtime

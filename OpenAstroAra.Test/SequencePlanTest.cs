@@ -22,6 +22,7 @@ using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
+using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Sequencer.Utility.DateTimeProvider;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -212,6 +213,149 @@ namespace OpenAstroAra.Test {
             });
             Assert.That(plan.Targets[1].Rows.Select(r => (r.FilterName, r.FramesTotal)),
                 Is.EqualTo(new[] { ("R", 10), ("G", 12) }));
+        }
+
+        /// <summary>A target block with two or more filters as the client builds it now: the first
+        /// SwitchFilter in the block, then one "Imaging" group (run once, carrying the target's one
+        /// meridian flip trigger) that holds every "&lt;filter&gt; Imaging" loop and the SwitchFilter
+        /// between two loops, then the after-target flats.</summary>
+        private static SequentialContainer GroupedBlock(string name, int gain, params (string Filter, double Seconds, int Count)[] rows) {
+            var factory = Factory();
+            SwitchFilter SwitchTo(string filter) {
+                var sw = (SwitchFilter)factory.Items.OfType<SwitchFilter>().First().Clone();
+                sw.Filter = new FilterInfo(filter, 0, 0);
+                return sw;
+            }
+            var block = new SequentialContainer { Name = name };
+            block.Add(new LoopCondition { Iterations = 1 });
+            block.Add((AboveHorizonCondition)factory.GetCondition<AboveHorizonCondition>().Clone());
+            block.Add(SwitchTo(rows[0].Filter));
+            var group = new SequentialContainer { Name = "Imaging" };
+            group.Add(new LoopCondition { Iterations = 1 });
+            group.Add((MeridianFlipTrigger)factory.GetTrigger<MeridianFlipTrigger>().Clone());
+            for (var i = 0; i < rows.Length; i++) {
+                if (i > 0) {
+                    group.Add(SwitchTo(rows[i].Filter));
+                }
+                var exposure = (TakeExposure)factory.Items.OfType<TakeExposure>().First().Clone();
+                exposure.ExposureTime = rows[i].Seconds;
+                exposure.ImageType = "LIGHT";
+                exposure.Gain = gain;
+                var loop = new SequentialContainer { Name = $"{rows[i].Filter} Imaging" };
+                loop.Add(new LoopCondition { Iterations = rows[i].Count });
+                loop.Add(exposure);
+                group.Add(loop);
+            }
+            block.Add(group);
+            block.Add((FlatPanelFlats)factory.GetItem<FlatPanelFlats>().Clone());
+            return block;
+        }
+
+        [Test]
+        public async Task A_target_whose_filter_loops_sit_in_an_imaging_group_has_one_row_per_filter() {
+            // One meridian flip trigger per target: the client puts the filter loops of a plan with two or
+            // more filters in one group. The group is not a row and takes no frame.
+            var id = Guid.NewGuid();
+            var root = new SequentialContainer { Name = "M31" };
+            root.Add(GroupedBlock("M31", 200, ("L", 120, 10), ("R", 180, 6), ("G", 180, 4)));
+            root.Add(SimpleBlock("NGC 253", ("R", 120, 10), ("G", 120, 12)));
+            var plan = await Service(id, Serialize(root)).GetPlanAsync(id, CancellationToken.None);
+
+            var m31 = plan!.Targets[0];
+            Assert.Multiple(() => {
+                Assert.That(m31.Rows.Select(r => (r.FilterName, r.ExposureSeconds, r.FramesTotal)),
+                    Is.EqualTo(new (string?, double?, int)[] { ("L", 120, 10), ("R", 180, 6), ("G", 180, 4) }),
+                    "one row per filter loop; the first row's filter comes from the block's SwitchFilter, before the group");
+                Assert.That(m31.Gain, Is.EqualTo(200), "the plan's gain, from the exposures inside the group");
+                Assert.That(m31.Flats, Is.EqualTo(SequencePlanFlats.AfterTarget), "the flats item still follows in the block");
+                Assert.That(plan.Targets[1].Rows.Select(r => (r.FilterName, r.FramesTotal)), Is.EqualTo(new[] { ("R", 10), ("G", 12) }),
+                    "a run built with every filter loop in the block reads as before");
+            });
+
+            // Run to the end: the group's own Loop x 1 completes once, and is no frame.
+            var runId = Guid.NewGuid();
+            var ran = new SequentialContainer { Name = "IC 5148" };
+            var target = RunnableTarget("IC 5148");
+            var group = new SequentialContainer { Name = "Imaging" };
+            group.Add(new LoopCondition { Iterations = 1 });
+            foreach (var (row, count) in new[] { ("L Imaging", 2), ("R Imaging", 3) }) {
+                var loop = new SequentialContainer { Name = row };
+                loop.Add(new LoopCondition { Iterations = count });
+                loop.Add(new WaitForTimeSpan { Time = 0 });
+                group.Add(loop);
+            }
+            target.Add(group);
+            ran.Add(target);
+            var svc = Service(runId, Serialize(ran));
+            await svc.StartAsync(runId, StartReq, null, CancellationToken.None);
+            try {
+                var done = await PlanWhenAsync(svc, runId, p => p.Targets.Count == 1 && p.Targets[0].Rows.Sum(r => r.FramesDone) >= 5);
+                Assert.That(done!.Targets.Single().Rows.Select(r => (r.FramesDone, r.FramesTotal)), Is.EqualTo(new[] { (2, 2), (3, 3) }));
+                SequenceRunStateDto? state = null;
+                for (var i = 0; i < 250 && state?.State is not SequenceRunState.Completed; i++) {
+                    await Task.Delay(20);
+                    state = await svc.GetRunStateAsync(runId, CancellationToken.None);
+                }
+                Assert.That(state!.PlanFramesDone, Is.EqualTo(5), "the five frames of the two loops; the finished group adds none");
+            } finally {
+                await svc.AbortAsync(runId, null, CancellationToken.None);
+            }
+        }
+
+        [Test]
+        public async Task A_container_that_repeats_its_filter_loops_stays_one_row_that_counts_its_passes() {
+            // A hand-made "LRGB set" (Loop x 5) around the filter loops is not the run-once Imaging group:
+            // walked in place it would read as 16 frames (real total 80), and each inner count falls back
+            // to 0 at every pass.
+            var id = Guid.NewGuid();
+            var block = GroupedBlock("M31", 200, ("L", 120, 10), ("R", 180, 6));
+            var set = block.GetItemsSnapshot().OfType<SequentialContainer>().Single();
+            set.Name = "LR set";
+            set.GetConditionsSnapshot().OfType<LoopCondition>().Single().Iterations = 5;
+            var root = new SequentialContainer { Name = "M31" };
+            root.Add(block);
+            var plan = await Service(id, Serialize(root)).GetPlanAsync(id, CancellationToken.None);
+
+            Assert.That(plan!.Targets.Single().Rows.Select(r => (r.FramesDone, r.FramesTotal)), Is.EqualTo(new[] { (0, 5) }),
+                "one row for the repeating container, counting its 5 passes");
+        }
+
+        [Test]
+        public async Task A_run_once_group_inside_a_group_is_read_in_place_and_a_repeating_one_inside_a_group_stays_one_row() {
+            // A hand-built or imported NINA run can nest groups more than one level deep. A run-once group
+            // inside a run-once group is walked in place down to its filter loops; a repeating container
+            // inside a run-once group stays one row that counts its own passes.
+            static SequentialContainer Wrapped(SequentialContainer block) {
+                var group = block.GetItemsSnapshot().OfType<SequentialContainer>().Single();
+                var flats = block.GetItemsSnapshot().OfType<FlatPanelFlats>().Single();
+                block.Remove(group);
+                block.Remove(flats);
+                var outer = new SequentialContainer { Name = "Night" };
+                outer.Add(new LoopCondition { Iterations = 1 });
+                outer.Add(group);
+                block.Add(outer);
+                block.Add(flats);
+                return group;
+            }
+            var id = Guid.NewGuid();
+            var nested = GroupedBlock("M31", 200, ("L", 120, 10), ("R", 180, 6));
+            Wrapped(nested);
+            var repeating = GroupedBlock("M33", 100, ("L", 60, 4), ("G", 90, 2));
+            Wrapped(repeating).GetConditionsSnapshot().OfType<LoopCondition>().Single().Iterations = 3;
+            var root = new SequentialContainer { Name = "Night" };
+            root.Add(nested);
+            root.Add(repeating);
+            var plan = await Service(id, Serialize(root)).GetPlanAsync(id, CancellationToken.None);
+
+            Assert.Multiple(() => {
+                Assert.That(plan!.Targets[0].Rows.Select(r => (r.FilterName, r.ExposureSeconds, r.FramesTotal)),
+                    Is.EqualTo(new (string?, double?, int)[] { ("L", 120, 10), ("R", 180, 6) }),
+                    "a group two levels down is read in place: one row per filter loop");
+                Assert.That(plan.Targets[0].Gain, Is.EqualTo(200), "the gain comes from the exposures two groups down");
+                Assert.That(plan.Targets[0].Flats, Is.EqualTo(SequencePlanFlats.AfterTarget), "the flats still follow in the block");
+                Assert.That(plan.Targets[1].Rows.Select(r => (r.FramesDone, r.FramesTotal)), Is.EqualTo(new[] { (0, 3) }),
+                    "a repeating container inside a group stays one row, counting its 3 passes");
+            });
         }
 
         [Test]

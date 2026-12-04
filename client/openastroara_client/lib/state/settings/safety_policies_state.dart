@@ -33,6 +33,10 @@ class SafetyPolicies {
   // On meridian flip.
   final bool meridianFlipAuto;
   final int meridianPauseMin;
+  // #1589 — NINA's "Use Telescope Side Of Pier". On: the rig trusts the pier
+  // side the mount reports (it skips a flip the mount says is already done).
+  // Off: the flip goes by time alone. The rig owns the value.
+  final bool meridianUseSideOfPier;
   final bool meridianRecenter;
   // Legacy bool the wire still carries (true ≡ meridianGuiderRecal != skip).
   final bool meridianRecalGuider;
@@ -68,8 +72,8 @@ class SafetyPolicies {
   final DiskSpaceCriticalAction onDiskSpaceCritical;
 
   // §58.9 — unattended flip safety: the pre-flip flight check + in-slew
-  // watchdog + hard pier-side gate. Default on; rigs whose driver misreports
-  // pier side can turn it off.
+  // watchdog + hard pier-side gate. Default on; a rig whose driver misreports
+  // pier side turns meridianUseSideOfPier off instead.
   final bool flipSafetyEnabled;
 
   // §58.9 — expected flip-slew duration (s). Alpaca has no slew-estimate API,
@@ -162,6 +166,7 @@ class SafetyPolicies {
     required this.resumeDelayMin,
     required this.meridianFlipAuto,
     required this.meridianPauseMin,
+    required this.meridianUseSideOfPier,
     required this.meridianRecenter,
     required this.meridianRecalGuider,
     required this.meridianRefocus,
@@ -211,6 +216,7 @@ class SafetyPolicies {
     int? resumeDelayMin,
     bool? meridianFlipAuto,
     int? meridianPauseMin,
+    bool? meridianUseSideOfPier,
     bool? meridianRecenter,
     bool? meridianRecalGuider,
     MeridianRefocusMode? meridianRefocus,
@@ -260,6 +266,8 @@ class SafetyPolicies {
         resumeDelayMin: resumeDelayMin ?? this.resumeDelayMin,
         meridianFlipAuto: meridianFlipAuto ?? this.meridianFlipAuto,
         meridianPauseMin: meridianPauseMin ?? this.meridianPauseMin,
+        meridianUseSideOfPier:
+            meridianUseSideOfPier ?? this.meridianUseSideOfPier,
         meridianRecenter: meridianRecenter ?? this.meridianRecenter,
         meridianRecalGuider: meridianRecalGuider ?? this.meridianRecalGuider,
         meridianRefocus: meridianRefocus ?? this.meridianRefocus,
@@ -356,6 +364,9 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
     if (v < 0) return;
     edit((c) => c.copyWith(meridianPauseMin: v));
   }
+
+  void setMeridianUseSideOfPier(bool v) =>
+      edit((c) => c.copyWith(meridianUseSideOfPier: v));
 
   void setMeridianRecenter(bool v) =>
       edit((c) => c.copyWith(meridianRecenter: v));

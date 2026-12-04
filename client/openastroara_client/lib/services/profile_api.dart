@@ -834,6 +834,7 @@ class ProfileApi {
       resumeDelayMin: (j['resume_delay_min'] as num).toInt(),
       meridianFlipAuto: j['meridian_flip_auto'] as bool,
       meridianPauseMin: (j['meridian_pause_min'] as num).toInt(),
+      meridianUseSideOfPier: j['meridian_use_side_of_pier'] as bool,
       meridianRecenter: j['meridian_recenter'] as bool,
       meridianRecalGuider: j['meridian_recal_guider'] as bool,
       meridianRefocus: pick(
@@ -970,6 +971,7 @@ class ProfileApi {
     'resume_delay_min',
     'meridian_flip_auto',
     'meridian_pause_min',
+    'meridian_use_side_of_pier',
     'meridian_recenter',
     'meridian_recal_guider',
     'meridian_refocus',
@@ -1432,6 +1434,7 @@ class ProfileApi {
     'resume_delay_min': v.resumeDelayMin,
     'meridian_flip_auto': v.meridianFlipAuto,
     'meridian_pause_min': v.meridianPauseMin,
+    'meridian_use_side_of_pier': v.meridianUseSideOfPier,
     'meridian_recenter': v.meridianRecenter,
     'meridian_recal_guider': v.meridianRecalGuider,
     'meridian_refocus': _meridianRefocusToString(v.meridianRefocus),
