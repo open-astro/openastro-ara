@@ -192,6 +192,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   // The run whose tracking-stop hold rang the alarm; only its resume or end
   // silences it (never a weather alarm).
   String? _trackingRunId;
+  // A weather alarm or emergency stop stands until `safety.safe` (2026-12-04
+  // review): with a tracking stop at the same time, the alarm ends only when
+  // both are settled.
+  bool _weatherActive = false;
   bool _delayTouched = false;
   bool _toneTouched = false;
   Future<void>? _restoreDone;
@@ -207,7 +211,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
       if (event == null) return;
       switch (event.type) {
         case 'safety.unsafe':
-          _trackingRunId = null; // a weather alarm: a resume must not end it
+          _weatherActive = true; // a weather alarm: a resume must not end it
           final reasons = event.payload['reasons'];
           trigger(
             reasons is List && reasons.isNotEmpty
@@ -215,11 +219,12 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
                 : 'Conditions are UNSAFE',
           );
         case 'safety.emergency_stop':
-          _trackingRunId = null;
+          _weatherActive = true;
           trigger(kEmergencyStopReason, urgent: true);
         case 'safety.safe':
           // A tracking-stop alarm is not the weather's: only its run's
           // resume or end (or Silence) stops it.
+          _weatherActive = false;
           if (_trackingRunId != null) return;
           silence();
         case 'sequence.paused':
@@ -231,15 +236,16 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
             final runId = _trackingRunId;
             if (runId == null || event.payload['sequence_id'] != runId) return;
             _trackingRunId = null;
-            silence();
+            if (!_weatherActive) silence();
             return;
           }
-          final wasIdle = !state.pending && !state.ringing;
           final text = event.payload['reason_text'];
           trigger(
             text is String && text.isNotEmpty ? text : kTrackingLostReason,
           );
-          if (wasIdle) _trackingRunId = event.payload['sequence_id'] as String?;
+          // Recorded even under a weather alarm, so `safety.safe` leaves the
+          // ringing to this held run.
+          _trackingRunId ??= event.payload['sequence_id'] as String?;
         case 'sequence.resumed' ||
             'sequence.stopped' ||
             'sequence.aborted' ||
@@ -248,7 +254,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           final runId = _trackingRunId;
           if (runId == null || event.payload['sequence_id'] != runId) return;
           _trackingRunId = null;
-          silence();
+          if (!_weatherActive) silence();
       }
     });
     _restoreDone = _restore();

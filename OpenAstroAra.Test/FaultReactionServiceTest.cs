@@ -100,13 +100,16 @@ namespace OpenAstroAra.Test {
         public void TearDown() => service.Dispose();
 
         private void SetPolicy(bool hotReconnect = true, string onCameraLost = "reconnect_then_pause",
-                string onMountLost = "reconnect_then_abort_park", string onGuiderLost = "pause_and_retry") =>
+                string onMountLost = "reconnect_then_abort_park", string onGuiderLost = "pause_and_retry",
+                string onTrackingLost = "reenable_then_pause") =>
             profiles.Setup(p => p.GetSafetyPolicies()).Returns(new SafetyPoliciesDto(
                 OnUnsafe: "pause_and_park", AutoResumeWhenSafe: true, ResumeDelayMin: 1,
                 MeridianFlipAuto: true, MeridianPauseMin: 2, MeridianRecenter: true, MeridianRecalGuider: false,
                 OnAltitudeLimit: "pause_sequence", ParkIfNoMoreTargets: true, OnGuiderLost: onGuiderLost,
                 GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: false,
-                HotReconnectEnabled: hotReconnect, OnCameraLost: onCameraLost, OnMountLost: onMountLost));
+                HotReconnectEnabled: hotReconnect, OnCameraLost: onCameraLost, OnMountLost: onMountLost) {
+                OnTrackingLost = onTrackingLost,
+            });
 
         private static EquipmentFaultEvent Fault(DeviceType type = DeviceType.Camera,
                 EquipmentFaultKind kind = EquipmentFaultKind.Disconnected) =>
@@ -855,6 +858,20 @@ namespace OpenAstroAra.Test {
             Assert.That(Actions(), Does.Contain("released").And.Not.Contain("gave_up"));
             sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        public async Task An_abort_and_park_tracking_stop_at_the_meridian_reports_no_reenable_attempts() {
+            SetPolicy(onTrackingLost: "reenable_then_abort_park");
+            TrackingStoppedAt(hourAngle: 0.01); // at the meridian: no re-enable is tried
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Never);
+            var gaveUp = ActionPayload("gave_up");
+            Assert.That(gaveUp.GetProperty("terminal").GetString(), Is.EqualTo("abort_and_park"));
+            Assert.That(gaveUp.GetProperty("attempts").GetInt32(), Is.Zero, "nothing was tried, so the event says 0");
         }
 
         [Test]

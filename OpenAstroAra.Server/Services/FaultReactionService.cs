@@ -492,7 +492,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
 
         if (plan.TerminalAction != FaultTerminalAction.PauseSequence) {
-            await ExecuteTerminalAsync(fault, plan, label, pausedRuns).ConfigureAwait(false);
+            // 2026-12-04 review — `attempts` says what was tried: none at or past the meridian.
+            await ExecuteTerminalAsync(fault, plan, label, pausedRuns, attempts: reenableTried ? plan.RetrySchedule.Count : 0)
+                .ConfigureAwait(false);
             return;
         }
         var text = TrackingStopText(hourAngle, flipMaxMinutes, ReadPolicies()?.MeridianFlipAuto ?? true, reenableTried);
@@ -903,7 +905,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // Returns the runs left paused by the terminal action (empty for abort/none), so the §42.3
     // linger phase can resume exactly those on a late re-adoption.
     private async Task<IReadOnlyList<Guid>> ExecuteTerminalAsync(EquipmentFaultEvent fault, FaultPlan plan, string label,
-            IReadOnlyList<Guid> pausedRuns) {
+            IReadOnlyList<Guid> pausedRuns, int? attempts = null) {
         var terminal = plan.TerminalAction switch {
             FaultTerminalAction.PauseSequence => "pause_sequence",
             FaultTerminalAction.AbortAndPark => "abort_and_park",
@@ -933,7 +935,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         // — the DB row has no extras object like the WS payload does.
         await PublishActionAsync(fault, "gave_up", persistAs: $"gave_up:{terminal}", extra: p => {
             p["terminal"] = terminal;
-            p["attempts"] = plan.RetrySchedule.Count;
+            p["attempts"] = attempts ?? plan.RetrySchedule.Count;
             if (aborted > 0) {
                 p["aborted_runs"] = aborted;
             }

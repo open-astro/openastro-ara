@@ -400,6 +400,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // below: the reason is taken here, so neither path leaves a stale "tracking_lost" (and its alarm).
             var telescope = _telescopeServiceResolver?.Invoke();
             var trackingLostHold = run.TryClearReason(TrackingLostReasonCode);
+            var wasTrackingLostHold = trackingLostHold;
             // A flip that WORKED but whose guiding did not come back leaves the mount on its new side, so the
             // reason below for waiting does not apply: tracking goes back on first, or the guiding-loss check
             // reads "not tracking" and holds the run with no way left to turn it on from Resume.
@@ -416,12 +417,16 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
             // 2026-12-03 — the run is still held here (the engine cannot move before the release below), so
             // the mount is ready before it goes on. A hold for a tracking stop: the user's Resume is the go-ahead
-            // to turn tracking back on. Every Resume re-arms the tracking watch, so a mount still stopped (the
-            // limit not fixed, or a stop during the user's own pause) holds the run again.
+            // to turn tracking back on. A Resume of a run that needs tracking re-arms the tracking watch, so a mount
+            // still stopped (the limit not fixed, or a stop during the user's own pause) holds the run again. A
+            // darks or flats run (2026-12-04 review) is left alone: its stop was only a notification, and
+            // re-arming would post it again on every pause and Resume.
             if (trackingLostHold) {
                 await TurnTrackingOnForResumeAsync(telescope, id).ConfigureAwait(false);
             }
-            telescope?.RearmTrackingWatch();
+            if (wasTrackingLostHold || (run.Root is ISequenceContainer resumedRoot && NeedsTracking(resumedRoot))) {
+                telescope?.RearmTrackingWatch();
+            }
             // CAS BEFORE releasing the gate: while the engine is suspended it
             // cannot advance, so a successful Paused→Running here always gets its
             // sequence.resumed out — the resumed run can't race to Completed/

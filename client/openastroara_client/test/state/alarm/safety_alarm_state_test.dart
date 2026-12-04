@@ -351,6 +351,48 @@ void main() {
     expect(player.stops, 0);
   });
 
+  // 2026-12-04 review — a weather alarm and a tracking stop at the same time:
+  // the alarm ends only when both are settled.
+  test('a weather alarm during a tracking alarm: safety.safe leaves the held run ringing', () async {
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking.',
+    });
+    await settle();
+    emit('safety.unsafe', {
+      'reasons': ['rain detected'],
+    });
+    emit('safety.safe');
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue,
+        reason: 'the run is still held: the mount is not tracking');
+
+    emit('sequence.resumed', {'sequence_id': 'run-1'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isFalse);
+  });
+
+  test('a tracking stop during a weather alarm: safety.safe leaves the held run ringing', () async {
+    emit('safety.unsafe', {
+      'reasons': ['rain detected'],
+    });
+    await settle();
+    emit('sequence.paused', {
+      'sequence_id': 'run-1',
+      'reason_code': 'tracking_lost',
+      'reason_text': 'The mount stopped tracking.',
+    });
+    emit('safety.safe');
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue,
+        reason: 'the weather cleared, but the run is still held');
+
+    emit('sequence.resumed', {'sequence_id': 'run-1'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isFalse);
+  });
+
   test('a flapping monitor does not stack alarms', () async {
     final c = container.read(safetyAlarmProvider.notifier);
     emit('safety.unsafe');

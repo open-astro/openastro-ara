@@ -1394,12 +1394,17 @@ namespace OpenAstroAra.Test {
 
         private const string TrackingText = "The mount stopped tracking. Check the mount, then press Resume.";
 
-        private static async Task<(SequencerService Svc, Guid Id, RecordingWsBroadcaster Ws)> LongWaitRunAsync(ITelescopeService? telescope = null) {
+        private static async Task<(SequencerService Svc, Guid Id, RecordingWsBroadcaster Ws)> LongWaitRunAsync(ITelescopeService? telescope = null,
+                bool lightAfter = false) {
             var id = Guid.NewGuid();
             var ws = new RecordingWsBroadcaster();
+            var factory = HeadlessSequencerFactory.WithDefaults();
             var svc = BuildService(id, BuildBody(c => {
                 c.Items.Add(new WaitForTimeSpan { Time = 600 });
-            }), ws, telescope: telescope);
+                if (lightAfter) {
+                    c.Items.Add(factory.GetItem<OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure>()); // a LIGHT frame ahead
+                }
+            }, factory), ws, telescope: telescope, factory: factory);
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             await WaitForInstructionInFlightAsync(svc, id, 0);
             return (svc, id, ws);
@@ -1495,7 +1500,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_user_resume_rearms_the_tracking_watch() {
             var telescope = new Mock<ITelescopeService>();
-            var (svc, id, _) = await LongWaitRunAsync(telescope.Object);
+            var (svc, id, _) = await LongWaitRunAsync(telescope.Object, lightAfter: true);
             await svc.PauseAsync(id, null, CancellationToken.None);
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
 
@@ -1504,6 +1509,22 @@ namespace OpenAstroAra.Test {
             telescope.Verify(t => t.RearmTrackingWatch(), Times.Once, "a mount still stopped after the Resume is caught again");
             telescope.Verify(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never,
                 "an ordinary Resume leaves tracking alone");
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_resume_of_a_run_that_needs_no_tracking_does_not_rearm_the_tracking_watch() {
+            // 2026-12-04 review — a darks run's tracking stop was only a notification; re-arming on each Resume
+            // would post it again after every pause.
+            var telescope = new Mock<ITelescopeService>();
+            var (svc, id, _) = await LongWaitRunAsync(telescope.Object);
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.RearmTrackingWatch(), Times.Never);
             await svc.StopAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
         }
