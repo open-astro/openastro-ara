@@ -184,7 +184,8 @@ class SafetyAlarmState {
 ///
 /// 2026-12-03 — a run held because the mount stopped tracking
 /// (`sequence.paused` with reason_code `tracking_lost`) rings too, with the
-/// daemon's plain reason; that run's resume or end silences it.
+/// daemon's plain reason; that run's resume or end silences it, and so does
+/// a later `sequence.paused` for that run with no `tracking_lost` reason.
 class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   Timer? _delayTimer;
   SafetyAlarmPlayer? _player;
@@ -222,7 +223,17 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           if (_trackingRunId != null) return;
           silence();
         case 'sequence.paused':
-          if (event.payload['reason_code'] != 'tracking_lost') return;
+          if (event.payload['reason_code'] != 'tracking_lost') {
+            // The held run paused again for another reason: the user's
+            // Resume settled the tracking stop (the daemon took its reason)
+            // and the run now waits on something else, such as a mount at
+            // rest after a flip. That pause says so on its own.
+            final runId = _trackingRunId;
+            if (runId == null || event.payload['sequence_id'] != runId) return;
+            _trackingRunId = null;
+            silence();
+            return;
+          }
           final wasIdle = !state.pending && !state.ringing;
           final text = event.payload['reason_text'];
           trigger(

@@ -196,14 +196,18 @@ public sealed partial class SequencerService {
     }
 
     /// <summary>Gives up the claim and opens the gate. Unless the user tapped Pause meanwhile (#1589): then
-    /// the run stays paused here, on the same target, and says so.</summary>
+    /// the run stays paused here, on the same target, and says so. A hold for the user that came meanwhile
+    /// (a tracking stop) lands awaiting the user and starts the §58.12 unattended clock, as OnPauseEntered does.</summary>
     private void EndResumeRefinement(Guid id, RunState run, ISequenceContainer target) {
-        if (run.EndResumeRefinement()) {
+        if (run.EndResumeRefinement() is { } heldAs) {
             LogResumeRefinementEndedPaused(id);
             run.PausedTarget = target;
             run.SetDescription(PausedDescription);
             _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
             WriteCheckpointIfOwner(run, id);
+            if (heldAs == SequenceRunState.PausedAwaitingUser) {
+                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+            }
         }
     }
 
