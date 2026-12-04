@@ -448,7 +448,7 @@ const Map<String, Help> helpRegistry = {
         '* **On** (recommended): the mount flips automatically when the target reaches the configured meridian-limit (set per-mount by the mount-safety policy). Exposure pauses, mount flips, plate-solve re-centers, guider re-calibrates, exposure resumes.\n'
         '* **Off**: the run does not flip and does not pause at the meridian-limit. It keeps imaging, so on a German mount stop the run yourself before the scope reaches the pier.\n\n'
         'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.\n\n'
-        'Some mounts have their own meridian limit: iOptron, ZWO AM, and AlpacaBridge\'s Sky-Watcher limit. Set it to stop at least 5° past the meridian (20 minutes; AlpacaBridge\'s Sky-Watcher limit is in minutes, so enter 20 or more), later than Ara\'s flip. A mount that stops first stops tracking before Ara can flip: Ara then pauses the run and sounds the alarm. A mount set to flip by itself at its limit should flip later than Ara too.',
+        'Some mounts have their own meridian limit: iOptron, ZWO AM, and AlpacaBridge\'s Sky-Watcher limit. Set it to stop at least 5° past the meridian (20 minutes; AlpacaBridge\'s Sky-Watcher limit is in minutes, so enter 20 or more), later than Ara\'s flip. A mount that stops first stops tracking before Ara can flip: Ara then pauses the run and sounds the alarm. The other fix is a longer Stop before meridian, so Ara pauses before the mount\'s limit. A mount set to flip by itself at its limit should flip later than Ara too.',
     relatedSettings: [
       'safety.policies.meridian_pause_min',
       'safety.policies.meridian_use_side_of_pier',

@@ -497,7 +497,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 .ConfigureAwait(false);
             return;
         }
-        var text = TrackingStopText(hourAngle, flipMaxMinutes, ReadPolicies()?.MeridianFlipAuto ?? true, reenableTried);
+        var policies = ReadPolicies();
+        var text = TrackingStopText(hourAngle, flipMaxMinutes, policies?.MeridianFlipAuto ?? true, policies?.MeridianPauseMin,
+            reenableTried);
         // 2026-12-03 review — every run that needs tracking and is Running or paused by the daemon (another
         // reaction's pause too: its later auto-resume must not image a still mount), not only the ones paused here.
         runs = await RunsNeedingTrackingQuietlyAsync().ConfigureAwait(false);
@@ -593,12 +595,35 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         : reenableTried ? ReenableFailedNoRunText
         : NoRunTrackingStopText;
 
+    /// <summary>#1589 — a stop near the meridian with auto flip on: the mount's own limit came before Ara's
+    /// pause. Either fix works: a longer "Stop before meridian", or a later limit on the mount.</summary>
+    internal const string StopBeforeMeridianTrackingStopText =
+        "The mount stopped tracking on its own before Ara paused for the flip. In Ara, set \"Stop before meridian\" to a longer time "
+        + "(Settings → Unattended running → When to stop, or the Mount window in Simple Mode), or set the mount's own meridian "
+        + "limit later. Then press Resume.";
+
+    /// <summary>#1589 — the same stop when "Stop before meridian" is already the largest choice: only the
+    /// mount's limit is left to change.</summary>
+    internal const string MountLimitOnlyTrackingStopText =
+        "The mount stopped tracking on its own before Ara paused for the flip. Set the mount's own meridian limit later, "
+        + "then press Resume.";
+
     /// <summary>2026-12-03 — why the run is held, in plain words (the run's reason, the alarm and the
-    /// notification). <paramref name="hourAngleHours"/> null = the position is unknown.</summary>
-    internal static string TrackingStopText(double? hourAngleHours, double flipMaxMinutes, bool autoFlip, bool reenableFailed) {
+    /// notification). <paramref name="hourAngleHours"/> null = the position is unknown. <paramref name="pauseMin"/>
+    /// is the profile's "Stop before meridian" (null = unread: the smallest choice).</summary>
+    internal static string TrackingStopText(double? hourAngleHours, double flipMaxMinutes, bool autoFlip, int? pauseMin,
+            bool reenableFailed) {
         if (hourAngleHours is not double ha) {
             return "The mount stopped tracking. Ara could not read where it is pointing, so it did not turn tracking back on. "
                 + "Check the mount, then press Resume to turn tracking back on.";
+        }
+        // #1589 — Ara pauses `pause` min before the meridian and may flip up to flipMaxMinutes past it. A stop from
+        // an hour before that pause up to Ara's latest flip is most likely the mount's own meridian limit, set too
+        // early. This holds whether or not turning tracking back on was tried.
+        var pause = pauseMin ?? MeridianPause.Choices[0];
+        var nearMeridian = ha >= -(pause + 60) / 60.0 && ha <= flipMaxMinutes / 60.0;
+        if (autoFlip && nearMeridian) {
+            return pause >= MeridianPause.Choices[^1] ? MountLimitOnlyTrackingStopText : StopBeforeMeridianTrackingStopText;
         }
         if (reenableFailed) {
             return "The mount stopped tracking and did not start again when Ara turned it back on. "
@@ -607,13 +632,6 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         if (ha < -ReenableEastMarginHours) {
             // East of the meridian with no re-enable tried (on_tracking_lost = pause, or no retries).
             return "The mount stopped tracking. Check the mount, then press Resume to turn tracking back on.";
-        }
-        if (autoFlip && ha <= flipMaxMinutes / 60.0) {
-            // Ara flips up to flipMaxMinutes past the meridian (1 min = 0.25°): the mount's own limit must be later.
-            var degrees = Math.Max(5, (int)Math.Ceiling(flipMaxMinutes / 4.0 + 2.5));
-            return "The mount stopped tracking at the meridian, before Ara's flip time. Its own meridian limit is set too early. "
-                + $"Set it to stop {degrees.ToString(System.Globalization.CultureInfo.InvariantCulture)}° or more past the meridian, "
-                + "then press Resume to turn tracking back on.";
         }
         return "The mount stopped tracking at or past the meridian. Ara did not turn tracking back on, so the mount cannot run "
             + "into its limit or the pier. Check the mount, then press Resume to turn tracking back on.";
