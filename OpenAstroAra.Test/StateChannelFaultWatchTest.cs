@@ -255,6 +255,41 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_park_after_a_reported_loss_reports_recovered_once() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            w.NoteParkCommanded(); // the user parks the stopped mount
+
+            Assert.That(w.Observe(false, false, true), Is.EqualTo(TrackingWatchVerdict.Recovered),
+                "the tracking_lost fault is cleared, so the mount chip is not left red");
+            Assert.That(w.Observe(false, false, true), Is.Not.EqualTo(TrackingWatchVerdict.Recovered), "only once");
+        }
+
+        [Test]
+        public void Tracking_off_after_a_reported_loss_reports_recovered_once() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            w.NoteTrackingCommanded(false); // the user turns tracking off
+
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Recovered));
+            Assert.That(w.Observe(false, false, false), Is.Not.EqualTo(TrackingWatchVerdict.Recovered), "only once");
+        }
+
+        [Test]
+        public void A_guide_pulse_read_of_tracking_off_is_not_a_fresh_off_read() {
+            var w = new MountTrackingWatch();
+            w.Observe(true, false, false);
+
+            w.Observe(false, false, false, pulseGuiding: true); // an iOptron reads off for the length of a pulse
+
+            Assert.That(w.ConfirmedOffTicks, Is.Zero, "the stop's recheck must not take a pulse read for a real stop");
+            w.Observe(false, false, false);
+            Assert.That(w.ConfirmedOffTicks, Is.EqualTo(1));
+        }
+
+        [Test]
         public void A_rearmed_episode_reports_recovered_on_the_first_tracking_read() {
             var w = new MountTrackingWatch();
             FireEpisode(w);

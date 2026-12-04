@@ -94,6 +94,9 @@ public sealed class MountTrackingWatch {
     // The user's Resume after a reported loss: the episode may fire again, and a tracking read still ends
     // it as Recovered (so the fault it raised is cleared).
     private bool _rearmed;
+    // 2026-12-04 review — a park or tracking-off command ended a reported loss: the next tick reports
+    // Recovered once, so the fault it raised is cleared and the mount chip is not left red.
+    private bool _endedByCommand;
 
     /// <summary>2026-12-03 review — counts every mount command the watch is told of (tracking, park, home,
     /// slew, axis move, Stop Mount). A recovery that turns tracking back on stops once this moves by more
@@ -127,6 +130,7 @@ public sealed class MountTrackingWatch {
         ConfirmedOffTicks = 0;
         CommandGeneration++;
         if (!enabled) {
+            _endedByCommand |= _episodeFired;
             _episodeFired = false;
             _rearmed = false;
         }
@@ -138,6 +142,7 @@ public sealed class MountTrackingWatch {
         _commandedTracking = false; // parking ends with tracking off
         _dropStreak = 0;
         _graceRemaining = _graceTicks;
+        _endedByCommand |= _episodeFired;
         _episodeFired = false;
         _rearmed = false;
         _stopCommanded = false;
@@ -185,6 +190,7 @@ public sealed class MountTrackingWatch {
         _dropStreak = 0;
         _graceRemaining = 0;
         _episodeFired = false;
+        _endedByCommand = false;
         _rearmed = false;
         _stopCommanded = false;
         ConfirmedOnTicks = 0;
@@ -194,6 +200,11 @@ public sealed class MountTrackingWatch {
     /// <summary>One call per refresh tick with the freshly-read runtime state. <paramref name="trackingKnown"/>
     /// false = the Tracking read threw (<paramref name="tracking"/> is then only a fallback).</summary>
     public TrackingWatchVerdict Observe(bool tracking, bool slewing, bool parked, bool pulseGuiding = false, bool trackingKnown = true) {
+        if (_endedByCommand) {
+            // The rest of this tick is skipped: the command's grace window starts on the next one.
+            _endedByCommand = false;
+            return TrackingWatchVerdict.Recovered;
+        }
         if (_graceRemaining > 0) {
             _graceRemaining--;
             _dropStreak = 0;
@@ -253,7 +264,11 @@ public sealed class MountTrackingWatch {
             return _expectTracking && (!_episodeFired || _rearmed) ? TrackingWatchVerdict.Degraded : TrackingWatchVerdict.Idle;
         }
         ConfirmedOnTicks = 0;
-        ConfirmedOffTicks++;
+        // 2026-12-04 review — an iOptron reads tracking off for the length of a guide pulse (#1732): that read
+        // is not a fresh real off for the stop's recheck, which then waits for one or times out.
+        if (!pulseGuiding) {
+            ConfirmedOffTicks++;
+        }
         if (!_expectTracking || (_episodeFired && !_rearmed)) {
             return TrackingWatchVerdict.Idle;
         }
