@@ -183,6 +183,45 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         }
     }
 
+    /// <summary>2026-12-03 — where a mount that stopped tracking points: its hour angle (LST minus the JNow
+    /// RA, in -12..12 h; negative = east of the meridian) and the latest Ara may flip (the profile's
+    /// <c>MaxMinutesAfterMeridian</c>). Null hour angle when it cannot be said: not connected, no
+    /// position or site, or the J2000→JNow natives missing. A stopped mount's hour angle stays where it
+    /// stopped (its RA follows the sky), so a read seconds later still says where the stop happened.</summary>
+    public (double? HourAngleHours, double FlipMaxMinutesAfterMeridian) TrackingStopPosition() {
+        var info = GetInfo();
+        var profile = _profileService?.ActiveProfile;
+        var flipMax = profile?.MeridianFlipSettings?.MaxMinutesAfterMeridian ?? 10;
+        if (!info.Connected || profile?.AstrometrySettings.Longitude is not double longitude || double.IsNaN(longitude)) {
+            return (null, flipMax);
+        }
+        // The RA is the cached read: if fresh reads keep failing it is a little older than this LST, so the
+        // hour angle can read a few seconds further west than the mount is. That only leans toward "do not
+        // turn tracking on", the safe side.
+        var lstHours = SiteAstrometry.LocalSiderealTimeDeg(UtcNow(), longitude) / 15.0;
+        return (HourAngleHours(info.Coordinates, lstHours), flipMax);
+    }
+
+    /// <summary>The hour angle in hours, -12..12 (negative = east), of <paramref name="coordinates"/> at the
+    /// local sidereal time <paramref name="lstHours"/>; null when unknown. Extracted for direct unit testing.</summary>
+    internal static double? HourAngleHours(Coordinates? coordinates, double lstHours) {
+        if (coordinates is null || double.IsNaN(lstHours)) {
+            return null;
+        }
+        try {
+            var hourAngle = (lstHours - coordinates.Transform(Epoch.JNOW).RA) % 24.0;
+            if (hourAngle < -12.0) {
+                hourAngle += 24.0;
+            } else if (hourAngle >= 12.0) {
+                hourAngle -= 24.0;
+            }
+            return hourAngle;
+        } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException
+                or BadImageFormatException or TypeInitializationException) {
+            return null; // the same native-load failures MeridianBookkeeping tolerates
+        }
+    }
+
     // TrackingModes drives SetTracking.Validate (it checks Contains(TrackingMode)). The cached
     // capability strings are our own ReadSiderealRates output (DriveRate.ToString()), so exact
     // enum-name matching is correct; Stopped is always reachable when the mount lets us stop tracking.
@@ -464,8 +503,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         if (client is null) {
             return false;
         }
-        // A mode change asserts tracking on most drivers — expected-on with grace.
-        NoteMountCommand(w => w.NoteTrackingCommanded(true));
+        // A mode change asserts tracking on most drivers — expected-on with grace. Stopped is a plan's own
+        // tracking off (darks, flats): expected off, never a tracking loss.
+        NoteMountCommand(w => w.NoteTrackingCommanded(trackingMode != TrackingMode.Stopped));
         return TrySetTrackingMode(client, trackingMode);
     }
 

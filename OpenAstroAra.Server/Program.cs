@@ -1076,7 +1076,10 @@ public partial class Program {
                 // hand, like the rest: left out, Resume moves nothing.
                 () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
-                () => sp.GetService<SafetyReactionService>()));
+                () => sp.GetService<SafetyReactionService>(),
+                // 2026-12-03 — a user's Resume re-arms the mount's tracking watch, and turns tracking
+                // back on after a hold for a tracking stop.
+                () => sp.GetService<ITelescopeService>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
         // The same singleton as a hosted service so its IHostedService.StopAsync
         // cancels any in-flight sequence runs on daemon shutdown.

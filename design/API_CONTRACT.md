@@ -26,6 +26,34 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-03 — reason_code `tracking_lost`: a mount that stops tracking holds the run awaiting the user and sounds the client safety alarm
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and every WS `sequence.*` frame (`reason_code`, `reason_text`); WS `equipment.fault_action_taken` for a telescope `tracking_lost`; `POST /api/v1/sequences/{id}/resume`.
+
+**Decision:** when the mount stops tracking during a run and no Ara command explains it (§42.2 watch), and the profile's `on_tracking_lost` ends in a pause (`reenable_then_pause`, `pause`):
+- Only runs that still need tracking are touched: a LIGHT frame is in flight, not yet taken, or inside a loop still running. A darks, bias or flats run, or no run, gets a notification only (`notify_only`); nothing is paused or held and tracking is left off.
+- Those runs are paused at once and the light in progress is stopped (not saved, taken again on Resume), as a guided link loss does (#2169).
+- A Tracking read that throws (a link blip) is not counted as off, and the episode waits for one more fresh read (up to 10 s while reads fail) before it acts: tracking that reads on again resumes the paused runs (`recovered`, `attempts` 0).
+- Ara turns tracking back on only when the mount stopped more than 2 minutes of hour angle east of the meridian, and counts it back only after 2 fresh tracking reads after the write's 10 s grace window. At, near or past the meridian, or with the position unknown, it does not turn tracking on. The tries stop when the user takes the mount over (any other mount command, the mount reads parked, or the user resumed or stopped the paused runs): `released` (stored as `released:user_command`), the runs stay paused.
+- Otherwise (or when every try fails) every run that needs tracking and is Running or paused by the daemon (another reaction's pause too) is held in the existing `PausedAwaitingUser` state with `reason_code` `tracking_lost` and a plain `reason_text` (why, and what to do). The reason is set before the `sequence.paused` frame that lands the hold. The §58.12 unattended-shutdown clock starts, as for a failed flip.
+- The user's Resume of that hold turns mount tracking on before the run goes on, and clears the reason. A Resume after a tracking hold, or of a run that needs tracking (a LIGHT frame ahead), re-arms the tracking watch, so a mount still stopped holds the run again, and a mount that tracks again clears the fault: the hub sends `equipment.fault_action_taken` `recovered` with `source` `device_reads` (the existing degraded-recovery shape), so the mount chip clears.
+- With the #1589 flip work: `tracking_lost` wins over `meridian` and `meridian_refused` until the user's Resume (a flip that reports while the hold waits for its pause boundary leaves it). A Resume on a run a failed flip left at rest clears `tracking_lost` and goes the flip's way (unpark and go-to back to the target, whose go-to turns tracking on; no tracking-on write at the park position or past the meridian). The tracking watch is re-armed when that go-to starts; a Resume the flip check keeps paused re-arms nothing.
+- A run the user paused (or one already waiting for the user) is not held; the notification says the mount stopped while the run was paused and is checked again on Resume.
+- `equipment.fault_action_taken` keeps its shape: `recovered` now means confirmed by fresh reads; past the meridian the episode goes `sequence_paused` then `gave_up` (terminal `pause_sequence`) with no `reconnecting` step. A notification (category Equipment, Error) "Mount stopped tracking: run paused" carries the same text.
+- `reenable_then_abort_park` and `abort_park` keep their terminal when a run needs tracking (a LIGHT frame ahead); only the re-enable tries are skipped at or past the meridian. With no run, or only a darks, bias or flats run, every policy only notifies (`notify_only`): nothing is aborted or parked, and tracking stays off. `notify_only` is unchanged. The `gave_up` payload's `attempts` counts the re-enable tries made (0 when none was tried).
+
+The client's safety alarm (§35.5) rings on `sequence.paused` with `reason_code` `tracking_lost`, with `reason_text` as its reason, and stops on that run's `sequence.resumed`, `stopped`, `aborted`, `complete` or `failed` (not on `safety.safe`). No new routes, events or keys (ADR 0009 rule 1, ADR 0015); an older client shows "Paused · <text>" but does not ring.
+
+**Reasoning:** on the rig (2026-12-03) an iOptron stopped tracking at its own meridian limit, set about 0° past, before Ara's flip time. The re-enable read back `true` from AlpacaBridge's 2 s post-write echo and resumed the run, and the watch stayed latched, so the run imaged a still mount for 1.5 h with no alarm. NINA has no tracking-loss reaction and its flip trigger skips a mount that is not tracking; Ara keeps that trigger line and reacts in the watch instead, on purpose ("Ara always does the right thing").
+
+A start-time warning ("the mount's limit is before Ara's flip") is not possible over Alpaca: AlpacaBridge does not read or set the iOptron meridian treatment (`:GMT#`/`:SMT#`, AB #763). It would need a read-only AlpacaBridge Action (for example `meridian_treatment`, returning behaviour and degrees past) for Ara to compare at Start.
+
+**Spec ref:** `Services/FaultReactionService.cs` (`RunTrackingEpisodeAsync`, `RecheckTrackingStopAsync`, `UserTookOverTrackingAsync`, `TrackingStopText`), `Services/MountTrackingWatch.cs` (`ConfirmedOnTicks`, `ConfirmedOffTicks`, `CommandGeneration`, `Rearm`, `NoteStopCommanded`), `Services/SequencerService.cs` (`HoldRunsForUserAsync`, `RunsNeedingTrackingAsync`, `NeedsTracking`, `PauseRunsAsync`, `ResumeAsync`, `TrackingLostReasonCode`), `Services/TelescopeService.Mediator.cs` (`TrackingStopPosition`); client `lib/state/alarm/safety_alarm_state.dart`.
+
+**Related:** §42.2, §42.3, §35.5, §58.12, #2169; tests `FaultReactionServiceTest`, `SequencerServiceTest` (`HoldRunsForUserAsync_*`, `Resume_after_a_tracking_hold_*`, `PauseRunsAsync_*`), `SequencerTrackingNeedTest`, `StateChannelFaultWatchTest`, `TelescopeTrackingStopTest`, client `safety_alarm_state_test.dart`.
+
+---
+
 ## 2026-11-20 — A profile section PUT must send `If-Match`: 428 without it (#1807 slice 4)
 
 **Endpoint(s) or area:** the PUT of the 24 client-writable profile sections under `/api/v1/profile/` (the routes of the 2026-11-14 entry). Not their GETs, and not the POSTs that write a section by a route of their own (`/profile/safety/first-flip/rearm` and `/confirm`), which still take no `If-Match`.

@@ -159,8 +159,26 @@ public sealed partial class SequencerService {
         WriteCheckpointIfOwner(run, id);
         LogFlipRecoveryStarted(id, parked);
         var recovery = new FlipRecovery(mount, target, coords, Unpark: parked, RestIfItFails: parkedByTheFlip, Refocus: request?.Refocus ?? false, flip);
+        RearmTrackingWatchForResume(id);
         _ = Task.Run(() => RecoverFromFlipRestAsync(id, run, recovery), CancellationToken.None);
         return true;
+    }
+
+    /// <summary>2026-12-03 — this Resume settles the pause after a flip that worked but whose guiding did not
+    /// come back (TryResumeAfterGuidingLoss's case). False when the run is not held for the user, has no flip
+    /// trigger owing it, or a failed flip is owed instead.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Runs on the request path before the resume CAS: a probe fault degrades to the usual Resume. Log-and-recover boundary.")]
+    private bool GuidingLossResumeOwed(Guid id, RunState run) {
+        if (run.State != SequenceRunState.PausedAwaitingUser || run.Root is not ISequenceContainer root) {
+            return false;
+        }
+        try {
+            return FindOwedFlip(root) is { GuidingLostAfterFlip: true, FlipOwed: false };
+        } catch (Exception ex) {
+            LogFlipResumeProbeFailed(ex, id);
+            return false;
+        }
     }
 
     /// <summary>
@@ -212,8 +230,24 @@ public sealed partial class SequencerService {
         LogFlipRecoveryStarted(id, false);
         var recovery = new FlipRecovery(mount, target, coords, Unpark: false, RestIfItFails: false, Refocus: request?.Refocus ?? false, flip,
             AfterGuidingLoss: true);
+        RearmTrackingWatchForResume(id);
         _ = Task.Run(() => RecoverFromFlipRestAsync(id, run, recovery), CancellationToken.None);
         return true;
+    }
+
+    /// <summary>2026-12-03 — the run goes on through the go-to back to the target: as on every Resume that
+    /// goes on, a tracking loss the watch already reported may be reported again, so a mount that does not
+    /// track after the go-to holds the run again. The go-to's own unpark and slew are mount commands the watch
+    /// is told of (their grace window), and a failed try's park or tracking off is expected off: neither reads
+    /// as a tracking loss.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Runs after the resume CAS, before the recovery task that owns the gate starts: a resolver fault must not leave the run Running with a shut gate. Log-and-recover boundary.")]
+    private void RearmTrackingWatchForResume(Guid id) {
+        try {
+            _telescopeServiceResolver?.Invoke()?.RearmTrackingWatch();
+        } catch (Exception ex) {
+            LogFlipResumeRearmFailed(ex, id);
+        }
     }
 
     /// <summary>One try to bring the mount back. <c>RestIfItFails</c>: the failed flip's safe rest had
@@ -630,6 +664,9 @@ public sealed partial class SequencerService {
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "#1589 resume after a failed flip on run {SequenceId}: the trigger or the mount could not be read; the usual resume goes on")]
     private partial void LogFlipResumeProbeFailed(Exception ex, Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "#1589 resume after a failed flip on run {SequenceId}: the mount's tracking watch could not be re-armed; the go-to back to the target goes on")]
+    private partial void LogFlipResumeRearmFailed(Exception ex, Guid sequenceId);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "#1589 resume after a failed flip on run {SequenceId}: the run stays paused: {Reason}")]
     private partial void LogFlipResumeHeld(Guid sequenceId, string reason);
