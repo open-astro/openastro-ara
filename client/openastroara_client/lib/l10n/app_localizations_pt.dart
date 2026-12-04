@@ -165,6 +165,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.';
 
   @override
+  String get deviceCouldntSaveStopBeforeMeridian =>
+      'Couldn\'t save Stop before meridian';
+
+  @override
   String deviceMinutesShort(int minutes) {
     return '$minutes min';
   }
@@ -7365,6 +7369,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get deviceStopBeforeMeridianHint =>
       'O Ara para o acompanhamento este tempo antes do meridiano, para virar antes que a montagem pare sozinha.';
+
+  @override
+  String get deviceCouldntSaveStopBeforeMeridian =>
+      'Não foi possível salvar Parar antes do meridiano';
 
   @override
   String deviceMinutesShort(int minutes) {

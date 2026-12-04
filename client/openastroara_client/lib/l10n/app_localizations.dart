@@ -381,6 +381,12 @@ abstract class AppLocalizations {
   /// **'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.'**
   String get deviceStopBeforeMeridianHint;
 
+  /// Simple Mode Mount window: error when the Stop before meridian choice could not be saved (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save Stop before meridian'**
+  String get deviceCouldntSaveStopBeforeMeridian;
+
   /// Simple Mode Mount window: one Stop before meridian choice, in minutes (#1589)
   ///
   /// In en, this message translates to:

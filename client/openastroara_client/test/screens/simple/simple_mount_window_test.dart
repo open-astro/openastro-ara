@@ -247,6 +247,21 @@ void main() {
     expect(safety.puts.single.meridianFlipAuto, isTrue, reason: "the rest of the rig's copy goes back unchanged");
   });
 
+  testWidgets("a Stop before meridian save the rig refuses names that setting and shows the rig's value again (#1589)",
+      (tester) async {
+    final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianPauseMin: 5))
+      ..refuse = StateError('rig error');
+    final (c, _) = await _pump(tester, _wire(), safety: safety);
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('simple-mount-pause-20')));
+    await tester.tap(find.byKey(const Key('simple-mount-pause-20')));
+    await tester.pump();
+    await tester.pump();
+    expect(c.read(safetyPoliciesProvider).value!.meridianPauseMin, 5, reason: "the rig's value");
+    expect(find.textContaining("Couldn't save Stop before meridian"), findsOneWidget, reason: 'it names the setting');
+    expect(find.textContaining("Couldn't save the meridian flip"), findsNothing);
+  });
+
   testWidgets("the mount window shows the rig's clearance limit: Off, or the altitude it stops at (#1589)", (tester) async {
     final off = FakeSafetySection(initial: const TestSafetyPolicies());
     await _pump(tester, _wire(), safety: off);

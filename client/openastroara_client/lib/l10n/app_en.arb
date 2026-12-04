@@ -199,6 +199,8 @@
   "@deviceStopBeforeMeridian": {"description": "Simple Mode Mount window: the row that picks how long before the meridian Ara stops tracking for the flip (#1589)"},
   "deviceStopBeforeMeridianHint": "Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.",
   "@deviceStopBeforeMeridianHint": {"description": "Simple Mode Mount window: the line under Stop before meridian (#1589)"},
+  "deviceCouldntSaveStopBeforeMeridian": "Couldn't save Stop before meridian",
+  "@deviceCouldntSaveStopBeforeMeridian": {"description": "Simple Mode Mount window: error when the Stop before meridian choice could not be saved (#1589)"},
   "deviceMinutesShort": "{minutes} min",
   "@deviceMinutesShort": {
     "description": "Simple Mode Mount window: one Stop before meridian choice, in minutes (#1589)",

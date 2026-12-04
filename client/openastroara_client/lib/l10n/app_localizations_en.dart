@@ -165,6 +165,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.';
 
   @override
+  String get deviceCouldntSaveStopBeforeMeridian =>
+      'Couldn\'t save Stop before meridian';
+
+  @override
   String deviceMinutesShort(int minutes) {
     return '$minutes min';
   }

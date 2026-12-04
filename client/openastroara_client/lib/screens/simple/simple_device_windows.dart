@@ -1427,7 +1427,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
           .changeAndSave((p) => p.copyWith(meridianPauseMin: minutes));
     } catch (e) {
       notify(
-        l10n.deviceCouldntSaveMeridianFlip,
+        l10n.deviceCouldntSaveStopBeforeMeridian,
         detail: e is SectionNotLoadedException || e is SectionConflictException
             ? e.toString()
             : failureReason(l10n, e),

@@ -47,6 +47,7 @@
   "deviceMeridianFlip": "Virada de meridiano",
   "deviceStopBeforeMeridian": "Parar antes do meridiano",
   "deviceStopBeforeMeridianHint": "O Ara para o acompanhamento este tempo antes do meridiano, para virar antes que a montagem pare sozinha.",
+  "deviceCouldntSaveStopBeforeMeridian": "Não foi possível salvar Parar antes do meridiano",
   "deviceMinutesShort": "{minutes} min",
   "deviceClearanceLimit": "Limite de folga",
   "deviceClearanceLimitAt": "Para em {limit}°",
