@@ -153,6 +153,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task CenterOnTarget_options_reach_the_solver_parameter() {
+            // #1589 — the post-flip recenter asks for 5 tries and a 2° bound, whatever the profile says.
+            var (sut, seen) = CentreWith(s => s.SetupGet(x => x.NumberOfAttempts).Returns(3));
+            using var _ = sut;
+
+            await sut.CenterOnTarget(Target, new CenterOptions(Attempts: 5, MaxSolveOffsetDeg: 2.0), null, null, CancellationToken.None);
+
+            Assert.That(seen()!.Attempts, Is.EqualTo(5));
+            Assert.That(seen()!.MaxSolveOffsetDeg, Is.EqualTo(2.0));
+        }
+
+        [Test]
         public async Task CenterOnTarget_throws_on_a_null_target() {
             using var sut = CreateSUT(new Mock<IProfileService>().Object, new Mock<IPlateSolverFactory>().Object);
             await Assert.ThrowsAsync<ArgumentNullException>(

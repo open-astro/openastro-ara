@@ -42,4 +42,18 @@ public interface ICenteringService {
     /// </summary>
     Task<PlateSolveResult> CenterOnTarget(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
         IProgress<ApplicationStatus>? progress, CancellationToken token);
+
+    /// <summary>
+    /// #1589 — <see cref="CenterOnTarget(Coordinates, IProgress{PlateSolveProgress}?, IProgress{ApplicationStatus}?, CancellationToken)"/>
+    /// with per-call <paramref name="options"/> laid over the profile's values. An overload, not an optional
+    /// parameter: Moq setups are expression trees, which cannot leave an optional argument out (CS0854).
+    /// </summary>
+    Task<PlateSolveResult> CenterOnTarget(Coordinates target, CenterOptions options, IProgress<PlateSolveProgress>? solveProgress,
+        IProgress<ApplicationStatus>? progress, CancellationToken token);
 }
+
+/// <summary>#1589 — per-call centering options. A null value keeps the profile's.</summary>
+/// <param name="Attempts">Solve tries per centering pass (the profile's <c>max_iterations</c> otherwise).</param>
+/// <param name="MaxSolveOffsetDeg">A solve farther than this from the target stops centering at once, with no
+/// sync or slew; the result is a failed <see cref="CenteringSolveResult"/> with <see cref="CenteringSolveResult.OffsetRefused"/> set.</param>
+public sealed record CenterOptions(int? Attempts = null, double? MaxSolveOffsetDeg = null);

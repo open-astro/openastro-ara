@@ -76,8 +76,21 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         }
     }
 
+    public async Task<PlateSolveResult> CenterOnTarget(Coordinates target, CenterOptions options,
+            IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(options);
+
+        await _centeringGate.WaitAsync(token);
+        try {
+            return await CenterCoreAsync(target, solveProgress, progress, token, options);
+        } finally {
+            _centeringGate.Release();
+        }
+    }
+
     private Task<PlateSolveResult> CenterCoreAsync(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
-            IProgress<ApplicationStatus>? progress, CancellationToken token) {
+            IProgress<ApplicationStatus>? progress, CancellationToken token, CenterOptions? options = null) {
         // ARA store → legacy settings first (same rule and reason as PlateSolveService).
         LegacyProfileBridge.SyncPlateSolve(profileService, profileStore);
         var profile = profileService.ActiveProfile
@@ -123,6 +136,11 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             // the store's retry_delay_sec sets it (#1589).
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),
         };
+
+        if (options?.Attempts is { } attempts) {
+            parameter.Attempts = attempts;
+        }
+        parameter.MaxSolveOffsetDeg = options?.MaxSolveOffsetDeg;
 
         return centeringSolver.Center(sequence, parameter, solveProgress, progress, ct: token);
     }

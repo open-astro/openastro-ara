@@ -552,6 +552,11 @@ namespace OpenAstroAra.Test {
                     It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns(async (Coordinates target, IProgress<PlateSolveProgress> _, IProgress<ApplicationStatus> _, CancellationToken token) =>
                     new PlateSolveResult { Success = await CentreAsync(who, target, token), Coordinates = target });
+            // #1589 — the flip-safety recenter calls the options overload (5 tries, a 2° bound).
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Coordinates target, CenterOptions _, IProgress<PlateSolveProgress> _, IProgress<ApplicationStatus> _, CancellationToken token) =>
+                    new PlateSolveResult { Success = await CentreAsync(who, target, token), Coordinates = target });
             return centering.Object;
         }
 

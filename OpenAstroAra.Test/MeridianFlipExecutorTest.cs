@@ -103,6 +103,10 @@ namespace OpenAstroAra.Test {
             centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
                     It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("Recenter")).ReturnsAsync(new PlateSolveResult { Success = true });
+            // #1589 — the flip-safety recenter (one centre, 5 tries, a 2° bound) calls the options overload.
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = SafeTarget });
 
             dome = new Mock<IDomeMediator>();
             dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
@@ -648,43 +652,57 @@ namespace OpenAstroAra.Test {
 
         // ─── §58.9 Layer 3 — post-flip verification gate ───
 
+        /// <summary>#1589 — the safety recenter's one centre call, with what it returns.</summary>
+        private void SetupSafetyRecenter(PlateSolveResult result) =>
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ReturnsAsync(result);
+
         [Test]
-        public async Task Recenter_that_never_verifies_fails_the_flip_after_three_attempts() {
+        public async Task Recenter_with_safety_makes_one_centre_of_5_solve_tries_with_a_2_degree_bound_and_pauses_when_it_fails() {
+            // #1589 owner decision: 5 solve tries back to back, then alert and pause.
             SetupProfile(recenter: true);
             SetupSafety(Safety());
-            SetupHealthyTrackingMount();
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupHealthyTrackingMount();   // CanPark false → safe rest stops tracking
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.False, "no verified pointing → imaging must not resume");
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(),
+                It.Is<CenterOptions>(o => o.Attempts == 5 && o.MaxSolveOffsetDeg == 2.0), It.IsAny<IProgress<PlateSolveProgress>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
             centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
-            Assert.That(published.Single().Message, Does.Contain("verification failed"));
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(False)"), "safe rest ran");
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("did not succeed after 5 tries"));
         }
 
         [Test]
-        public async Task A_solve_far_from_the_target_is_not_trusted_but_a_close_retry_passes() {
+        public async Task A_solve_more_than_2_degrees_off_fails_the_flip_at_once_and_names_the_offset() {
+            // #1589 owner decision: a solve that says the scope is more than 2° off alerts and pauses at once.
+            // Centering refused it before any sync or slew (CenteringSolver); the flip makes no second call.
             SetupProfile(recenter: true);
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
-            // First solve says the scope is ~30° away (don't trust it); the retry lands 0.5° out.
-            var wayOff = new Coordinates(Angle.ByHours(5), Angle.ByDegree(59), Epoch.J2000);
-            var close = new Coordinates(Angle.ByHours(5), Angle.ByDegree(88.5), Epoch.J2000);
-            centering.SetupSequence(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = wayOff })
-                .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = close });
+            SetupSafetyRecenter(new CenteringSolveResult(new PlateSolveResult { Success = false },
+                    new OpenAstroAra.Equipment.Model.CaptureSequence(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []) {
+                OffsetRefused = true,
+                RefusedOffsetDeg = 30.04,
+            });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
-            Assert.That(ok, Is.True, "the in-bounds retry verifies the pointing");
-            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+            Assert.That(ok, Is.False);
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("the scope is 30° from the target"));
         }
 
         [Test]
@@ -719,9 +737,7 @@ namespace OpenAstroAra.Test {
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });   // Layer 3 fails → Layer 4
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });   // Layer 3 fails → Layer 4
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -771,9 +787,7 @@ namespace OpenAstroAra.Test {
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);   // parkable, but this attempt fails
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -789,9 +803,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: true);
             SetupSafety(Safety());
             SetupHealthyTrackingMount();   // CanPark defaults to false
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -869,9 +881,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: true);
             SetupSafety(Safety(firstFlipConfirmed: false));
             SetupHealthyTrackingMount();
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
