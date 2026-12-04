@@ -1,5 +1,6 @@
 import '../models/stats/stats_time.dart';
 import '../util/integration_budget.dart';
+import '../util/sky_tonight.dart' show TargetTrack;
 
 /// NEXTGEN §1 — the daemon's recommended filter approach for a target. Wire
 /// tokens are the §60.6 all-lowercase enum values; an unknown/absent token
@@ -56,6 +57,10 @@ enum TonightFraming {
 /// surface-brightness measurements, [scoreReasons]) are optional on the wire —
 /// older servers omit them, so they are nullable / defaulted, never required.
 class TonightSkyObject {
+  /// The local ranker's retained samples across dark, including below-horizon
+  /// samples. Legacy wire rows carry no track.
+  final TargetTrack? track;
+
   final String id;
   final String name;
   final String type;
@@ -160,6 +165,7 @@ class TonightSkyObject {
     required this.altitudeDeg,
     required this.maxAltitudeDeg,
     this.aliases = const [],
+    this.track,
     this.sizeMajArcmin,
     this.sizeMinArcmin,
     this.posAngleDeg,
@@ -260,3 +266,14 @@ class TonightSkyObject {
   }
 }
 
+
+enum TonightWindowState { none, upcoming, open, passed }
+
+TonightWindowState windowStateFor(TonightSkyObject o, DateTime nowUtc) {
+  final start = o.windowStartUtc;
+  final end = o.windowEndUtc;
+  if (start == null || end == null) return TonightWindowState.none;
+  if (nowUtc.isBefore(start)) return TonightWindowState.upcoming;
+  if (nowUtc.isAfter(end)) return TonightWindowState.passed;
+  return TonightWindowState.open;
+}

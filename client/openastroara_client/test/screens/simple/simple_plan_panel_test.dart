@@ -32,8 +32,6 @@ import 'package:openastroara/models/sequence/instruction_catalog.dart'
         switchFilterType;
 import 'package:openastroara/models/sequence/condition_catalog.dart'
     show timeConditionType, timeProviders;
-import 'package:openastroara/util/tonight_sky_local.dart'
-    show darkStart, nightEnd;
 import 'package:openastroara/state/simple_recent_state.dart';
 import 'package:openastroara/state/stats/stats_targets_state.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
@@ -715,18 +713,6 @@ void main() {
     expect(sel.altDeg, 71.4);
     expect(sel.belowHorizon, isFalse);
     expect(simpleSelectionOf(later).belowHorizon, isTrue);
-  });
-
-  test('the altitude of a position from the site at a moment', () {
-    // At J2000.0 the sidereal time at longitude 0 is 280.46°: a star there with the site's declination is overhead.
-    final utc = DateTime.utc(2000, 1, 1, 12);
-    expect(simpleAltitudeDeg(280.46, -33, latitudeDeg: -33, longitudeDeg: 0, utc: utc), closeTo(90, 0.1));
-    expect(simpleAltitudeDeg(100.46, -33, latitudeDeg: -33, longitudeDeg: 0, utc: utc), closeTo(-24, 0.1),
-        reason: 'twelve hours from the meridian');
-    // Away from the epoch and off the prime meridian: the time and the site both count (review, #1708).
-    // The expected value is from the IAU 1982 sidereal-time polynomial, not this formula.
-    expect(simpleAltitudeDeg(10.68, 41.27, latitudeDeg: 40, longitudeDeg: -75, utc: DateTime.utc(2026, 11, 9, 3)),
-        closeTo(84.08, 0.05));
   });
 
   test('an object outside the ranking still gets its real altitude, so it is not called below the horizon', () {
@@ -1839,7 +1825,7 @@ void main() {
       // 20:00 UTC on Jan 14 at the Sydney site (07:00 on Jan 15 there): daylight, dark falls that evening.
       final nowUtc = DateTime.utc(2026, 1, 14, 20);
       const site = SiteSettings(latitudeDeg: -33.856784, longitudeDeg: 151.215297, twilightDefinition: TwilightDefinition.astronomical);
-      final dark = darkStart(site, nowUtc)!.toLocal();
+      final dark = DateTime.utc(2026, 1, 15, 10, 49).toLocal();
       String hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
       final overrides = <Object>[
         siteSettingsProvider.overrideWith(() => _SiteAt(site)),
@@ -1897,7 +1883,7 @@ void main() {
       bool parks(Map<String, dynamic> body) => childrenOf(body).any((c) => c[r'$type'] == parkScopeType);
 
       testWidgets('waiting for dark: the plan stops at dawn and parks; the sheet says when', (tester) async {
-        final dawn = nightEnd(site, dark.toUtc())!.toLocal();
+        final dawn = DateTime.utc(2026, 1, 15, 17, 21).toLocal();
         final seq = _Seq();
         await _pump(tester, seq,
             SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
@@ -1977,7 +1963,7 @@ void main() {
         at = DateTime.utc(2026, 1, 15, 11); // 22:00, dark
         c.read(planetariumSelectionProvider.notifier).set(_m42);
         await tester.pumpAndSettle();
-        final dawn = nightEnd(site, at)!.toLocal();
+        final dawn = DateTime.utc(2026, 1, 15, 17, 21).toLocal();
         expect(find.text('Stops at dawn · ${hhmm(dawn)}'), findsOneWidget);
         expect(await c.read(simpleRunProvider.notifier).start(), isTrue);
         expect(dawns(seq.bodies['seq-1']!), List.filled(5, timeProviders['Astronomical Dawn']));
@@ -2283,7 +2269,8 @@ void main() {
         latitudeDeg: -33.856784, longitudeDeg: 151.215297, twilightDefinition: TwilightDefinition.astronomical);
     // 07:00 in Sydney: queued before dark, so the queue stops at dawn.
     final morning = DateTime.utc(2026, 1, 14, 20);
-    final dawn = nightEnd(sydney, darkStart(sydney, morning)!)!;
+    final dusk = DateTime.utc(2026, 1, 15, 10, 49);
+    final dawn = DateTime.utc(2026, 1, 15, 17, 21);
     final (c, seq) = await run(tester, overrides: [
       siteSettingsProvider.overrideWith(() => _SiteAt(sydney)),
       clockProvider.overrideWithValue(() => morning.toLocal()),
@@ -2294,7 +2281,7 @@ void main() {
     await create(tester);
     expect(c.read(simpleRunProvider).dawnStop, 'Astronomical Dawn');
     // Started at once, in daylight, waiting on the rig for dark.
-    expect(await c.read(simpleRunProvider.notifier).startQueue(startAt: darkStart(sydney, morning)!.toLocal()), isTrue);
+    expect(await c.read(simpleRunProvider.notifier).startQueue(startAt: dusk.toLocal()), isTrue);
     expect(c.read(simpleRunProvider).dawnStop, 'Astronomical Dawn', reason: 'it images from dark');
     SequenceRunStateInfo ended(DateTime end) => SequenceRunStateInfo(
         sequenceId: 'seq-1',

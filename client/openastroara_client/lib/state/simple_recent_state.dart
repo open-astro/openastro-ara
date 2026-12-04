@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/custom_targets_service.dart';
 import '../services/dso_catalog_service.dart';
 import '../models/stats/stats_target.dart';
-import '../util/tonight_sky_local.dart' show restOfNightSpan;
+import '../util/sky_tonight.dart' show restOfNightSpan;
 import 'settings/site_settings_state.dart';
 import 'sky_atlas/custom_targets_state.dart';
 import 'sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;

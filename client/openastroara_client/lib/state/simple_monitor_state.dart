@@ -9,7 +9,7 @@ import '../models/guider_status.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/stats/guiding_rms.dart';
 import '../services/storage_space_api.dart';
-import '../util/tonight_sky_local.dart';
+import '../util/sky_tonight.dart';
 import '../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
 import 'equipment/camera_state.dart';
 import 'equipment/focuser_state.dart';
@@ -861,7 +861,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final darkKey = (site, now.millisecondsSinceEpoch ~/ 60000);
     if (darkKey != _darkKey) {
       _darkKey = darkKey;
-      _dark = monitorDarkSpan(site, now.toUtc());
+      final span = darkSpan(site, now);
+      _dark = (span.start?.toLocal(), span.end?.toLocal());
     }
     final (darkStart, darkEnd) = _dark!;
 
@@ -872,24 +873,17 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       final curveKey = (target.raDeg, target.decDeg, site.latitudeDeg, site.longitudeDeg, darkStart, darkEnd);
       if (curveKey != _curveKey) {
         _curveKey = curveKey;
-        final points = <double>[];
-        double? top;
-        DateTime? at;
-        if (darkStart != null && darkEnd != null && (site.latitudeDeg != 0 || site.longitudeDeg != 0)) {
-          const n = 48;
-          final span = darkEnd.difference(darkStart);
-          for (var i = 0; i <= n; i++) {
-            final t = darkStart.add(span * (i / n));
-            final alt = altitudeDegAt(target.raDeg, target.decDeg,
-                latitudeDeg: site.latitudeDeg, longitudeDeg: site.longitudeDeg, utc: t.toUtc());
-            points.add(alt);
-            if (top == null || alt > top) {
-              top = alt;
-              at = t;
-            }
-          }
-        }
-        _curve = (curve: points, max: top, transit: at);
+        final track = darkStart == null || darkEnd == null
+            ? null
+            : targetTrack(
+                site, target.raDeg, target.decDeg,
+                from: darkStart, to: darkEnd, intervals: 48,
+              );
+        _curve = (
+          curve: track?.samples.map((sample) => sample.altitudeDeg).toList() ?? [],
+          max: track?.peak?.altitudeDeg,
+          transit: track?.peak?.utc.toLocal(),
+        );
       }
       final (:curve, max: maxAlt, :transit) = _curve!;
       final spent = doneOn(cur);
@@ -1103,31 +1097,4 @@ int _currentStep(SimpleTarget t, List<int> done) {
     if (done[r] < t.steps[r].frameCount) return r;
   }
   return math.max(0, t.steps.length - 1);
-}
-
-/// Tonight's dark at [site] (local): from the sun going below its twilight
-/// line to it coming back. While it is dark, the dark in progress. Nulls with
-/// no site set, or when it doesn't get dark within a day.
-(DateTime?, DateTime?) monitorDarkSpan(SiteSettings site, DateTime nowUtc) {
-  if (site.latitudeDeg == 0 && site.longitudeDeg == 0) return (null, null);
-  final line = twilightSunAltitudeDeg(site.twilightDefinition);
-  bool dark(DateTime t) => sunMoonAltitudeDeg(t, site.latitudeDeg, site.longitudeDeg).sunAltDeg < line;
-  final now = DateTime.utc(nowUtc.year, nowUtc.month, nowUtc.day, nowUtc.hour, nowUtc.minute);
-  DateTime? start;
-  if (dark(now)) {
-    start = now;
-    for (var m = 1; m <= 24 * 60 && dark(now.subtract(Duration(minutes: m))); m++) {
-      start = now.subtract(Duration(minutes: m));
-    }
-  } else {
-    for (var m = 1; m <= 24 * 60; m++) {
-      final t = now.add(Duration(minutes: m));
-      if (dark(t)) {
-        start = t;
-        break;
-      }
-    }
-  }
-  if (start == null) return (null, null);
-  return (start.toLocal(), nightEnd(site, start)?.toLocal());
 }

@@ -1218,22 +1218,18 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task DaemonPausedRunsAsync_counts_a_pending_daemon_pause_and_a_landed_one_but_not_a_released_run() {
-            // §42.2 — a daemon pause lands at the next boundary; while the current instruction runs on,
-            // the run is Running with the gate armed. That is still the daemon's pause (review round 2:
-            // a 600 s sub must not read as "the user acted"). After the release it is nobody's.
-            var id = Guid.NewGuid();
-            var svc = BuildService(id, BuildBody(c => {
-                c.Items.Add(new WaitForTimeSpan { Time = 2 });
-                c.Items.Add(new Annotation { Name = "after" });
-            }), new RecordingWsBroadcaster());
+            // A plain daemon pause lets an exposure finish. Release the fake camera
+            // only after checking pause ownership during the pending state.
+            var (svc, id, _, frame) = ExposingRun();
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             await WaitForInstructionInFlightAsync(svc, id, 0);
 
-            var paused = await svc.PauseActiveRunsAsync(adoptable: true, CancellationToken.None);
+            var paused = await svc.PauseActiveRunsAsync(CancellationToken.None);
             Assert.That(paused, Is.EquivalentTo(new[] { id }));
-            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Running), "the 2 s wait holds the boundary");
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Running), "the exposure holds the boundary");
             Assert.That(await svc.DaemonPausedRunsAsync(paused, CancellationToken.None), Is.EquivalentTo(new[] { id }), "a pending daemon pause is held");
 
+            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
             Assert.That(await svc.DaemonPausedRunsAsync(paused, CancellationToken.None), Is.EquivalentTo(new[] { id }), "a landed daemon pause is held");
             Assert.That(await svc.DaemonPausedRunsAsync(new[] { Guid.NewGuid() }, CancellationToken.None), Is.Empty, "an unknown run is not");
