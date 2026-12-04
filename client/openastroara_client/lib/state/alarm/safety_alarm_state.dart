@@ -189,9 +189,10 @@ class SafetyAlarmState {
 class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   Timer? _delayTimer;
   SafetyAlarmPlayer? _player;
-  // The run whose tracking-stop hold rang the alarm; only its resume or end
-  // silences it (never a weather alarm).
-  String? _trackingRunId;
+  // The runs whose tracking-stop hold rang the alarm; only their resume or
+  // end silences it (never a weather alarm). A set: parallel runs can both be
+  // held (2026-12-04 review).
+  final Set<String> _trackingRunIds = {};
   // A weather alarm or emergency stop stands until `safety.safe` (2026-12-04
   // review): with a tracking stop at the same time, the alarm ends only when
   // both are settled.
@@ -225,7 +226,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           // A tracking-stop alarm is not the weather's: only its run's
           // resume or end (or Silence) stops it.
           _weatherActive = false;
-          if (_trackingRunId != null) return;
+          if (_trackingRunIds.isNotEmpty) return;
           silence();
         case 'sequence.paused':
           if (event.payload['reason_code'] != 'tracking_lost') {
@@ -233,10 +234,8 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
             // Resume settled the tracking stop (the daemon took its reason)
             // and the run now waits on something else, such as a mount at
             // rest after a flip. That pause says so on its own.
-            final runId = _trackingRunId;
-            if (runId == null || event.payload['sequence_id'] != runId) return;
-            _trackingRunId = null;
-            if (!_weatherActive) silence();
+            if (!_trackingRunIds.remove(event.payload['sequence_id'])) return;
+            if (_trackingRunIds.isEmpty && !_weatherActive) silence();
             return;
           }
           final text = event.payload['reason_text'];
@@ -245,16 +244,15 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           );
           // Recorded even under a weather alarm, so `safety.safe` leaves the
           // ringing to this held run.
-          _trackingRunId ??= event.payload['sequence_id'] as String?;
+          final heldRun = event.payload['sequence_id'];
+          if (heldRun is String) _trackingRunIds.add(heldRun);
         case 'sequence.resumed' ||
             'sequence.stopped' ||
             'sequence.aborted' ||
             'sequence.complete' ||
             'sequence.failed':
-          final runId = _trackingRunId;
-          if (runId == null || event.payload['sequence_id'] != runId) return;
-          _trackingRunId = null;
-          if (!_weatherActive) silence();
+          if (!_trackingRunIds.remove(event.payload['sequence_id'])) return;
+          if (_trackingRunIds.isEmpty && !_weatherActive) silence();
       }
     });
     _restoreDone = _restore();
@@ -355,7 +353,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// Stops the countdown and/or the tone — the modal's Silence button and
   /// the daemon's `safety.safe` both land here.
   void silence() {
-    _trackingRunId = null;
+    _trackingRunIds.clear();
     _delayTimer?.cancel();
     _delayTimer = null;
     if (state.ringing) {

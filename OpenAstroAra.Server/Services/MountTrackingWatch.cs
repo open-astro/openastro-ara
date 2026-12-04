@@ -23,8 +23,7 @@ public enum TrackingWatchVerdict {
     Suppressed,
 
     /// <summary>Tracking reads off while expected on, but not for long enough to call it lost —
-    /// a single flapped read (the per-field read maps a transient failure to <c>false</c>) must
-    /// not fire a fault (§42.2).</summary>
+    /// a single off read must not fire a fault (§42.2). A read that threw says nothing.</summary>
     Degraded,
 
     /// <summary>Tracking silently dropped: off for the threshold streak with no daemon command
@@ -40,8 +39,8 @@ public enum TrackingWatchVerdict {
 /// <summary>
 /// §42.2 — detects a mount silently dropping tracking (the "Alpaca <c>Tracking = false</c>
 /// unexpectedly" row): tracking was observed on, reads off for
-/// <see cref="DefaultDropThreshold"/> consecutive refresh ticks (≈6 s at the 2 s tick — the
-/// per-field read maps transient failures to <c>false</c>, so single-tick firing is unsafe),
+/// <see cref="DefaultDropThreshold"/> consecutive refresh ticks (≈6 s at the 2 s tick; a read that
+/// threw is not counted, see below),
 /// and no daemon-issued command explains it. A tick inside a guide pulse is not counted (#1732). Commands that legitimately change tracking
 /// (SetTracking, Park, slews, axis moves) are noted BEFORE dispatch and arm a
 /// <see cref="DefaultCommandGraceTicks"/>-tick grace window during which observations update

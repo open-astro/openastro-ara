@@ -393,6 +393,26 @@ void main() {
     expect(container.read(safetyAlarmProvider).ringing, isFalse);
   });
 
+  test('with two runs held, the alarm rings until both are resumed', () async {
+    for (final run in ['run-1', 'run-2']) {
+      emit('sequence.paused', {
+        'sequence_id': run,
+        'reason_code': 'tracking_lost',
+        'reason_text': 'The mount stopped tracking.',
+      });
+    }
+    await settle();
+
+    emit('sequence.resumed', {'sequence_id': 'run-1'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isTrue,
+        reason: 'run-2 is still held');
+
+    emit('sequence.resumed', {'sequence_id': 'run-2'});
+    await settle();
+    expect(container.read(safetyAlarmProvider).ringing, isFalse);
+  });
+
   test('a flapping monitor does not stack alarms', () async {
     final c = container.read(safetyAlarmProvider.notifier);
     emit('safety.unsafe');
