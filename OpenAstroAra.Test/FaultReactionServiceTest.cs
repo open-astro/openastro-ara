@@ -838,6 +838,26 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_reenable_ladder_stops_when_the_user_takes_the_paused_run_back() {
+            TrackingStoppedAt(hourAngle: -1);
+            // After Ara's first write the user presses Resume (or Stop) on the paused run: it leaves the daemon's custody.
+            var writes = 0;
+            telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Callback(() => Interlocked.Increment(ref writes)).Returns(Task.CompletedTask);
+            sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Volatile.Read(ref writes) == 0 ? new List<Guid> { TrackingRun } : new List<Guid>());
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once,
+                "no rung turns tracking back on after the user took the run back");
+            Assert.That(Actions(), Does.Contain("released").And.Not.Contain("gave_up"));
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
         public async Task The_reenable_ladder_never_turns_tracking_on_for_a_parked_mount() {
             TrackingStoppedAt(hourAngle: -1);
             telescope.Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
