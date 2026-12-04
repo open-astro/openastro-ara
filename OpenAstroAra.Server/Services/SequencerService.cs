@@ -425,7 +425,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 await TurnTrackingOnForResumeAsync(telescope, id).ConfigureAwait(false);
             }
             if (wasTrackingLostHold || (run.Root is ISequenceContainer resumedRoot && NeedsTracking(resumedRoot))) {
-                telescope?.RearmTrackingWatch();
+                RearmTrackingWatchQuietly(telescope, id);
             }
             // CAS BEFORE releasing the gate: while the engine is suspended it
             // cannot advance, so a successful Paused→Running here always gets its
@@ -464,6 +464,18 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     // How long a Resume waits for the mount to take the tracking-on write before the run goes on anyway.
     internal static readonly TimeSpan ResumeTrackingTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>2026-12-04 review — guarded like the flip Resume's re-arm: a fault here must never keep the
+    /// gate below shut.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Runs before the resume CAS and the gate release: a mount-service fault must not leave the run paused with a shut gate. Log-and-recover boundary.")]
+    private void RearmTrackingWatchQuietly(ITelescopeService? telescope, Guid id) {
+        try {
+            telescope?.RearmTrackingWatch();
+        } catch (Exception ex) {
+            LogResumeRearmFailed(ex, id);
+        }
+    }
 
     // Best effort: a mount that refuses is caught again by the re-armed watch, which holds the run again.
     // Never throws, so the gate is always released.
@@ -1866,6 +1878,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§37.5 runtime-cap watchdog could not read the site settings for run {SequenceId} — tick skipped, run unaffected")]
     private partial void LogRuntimeCapReadFailed(Exception ex, Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Resume of run {SequenceId}: the mount's tracking watch could not be re-armed; the run goes on")]
+    private partial void LogResumeRearmFailed(Exception ex, Guid sequenceId);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§37.5 failed to post the runtime-cap notification — the stop itself proceeded")]
     private partial void LogRuntimeCapNotifyFailed(Exception ex);

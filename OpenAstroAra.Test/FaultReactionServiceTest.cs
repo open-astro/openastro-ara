@@ -57,6 +57,10 @@ namespace OpenAstroAra.Test {
         private static readonly string[] NotifyNotifyEscalated = ["notify_only", "notify_only", "escalated"];
         private static readonly string[] PauseReconnectReleased = ["sequence_paused", "reconnecting", "released"];
 
+        private long trackingGeneration;
+
+        private void NoteTrackingWrite() => Interlocked.Increment(ref trackingGeneration);
+
         [SetUp]
         public void SetUp() {
             reconnector = new Mock<IEquipmentReconnector>();
@@ -81,7 +85,11 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
             sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0);
             telescope.Setup(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Accepted);
-            telescope.Setup(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            // Like TelescopeService: each tracking write notes one command.
+            trackingGeneration = 0;
+            telescope.Setup(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Callback(NoteTrackingWrite).Returns(Task.CompletedTask);
+            telescope.Setup(t => t.TrackingCommandGeneration).Returns(() => Interlocked.Read(ref trackingGeneration));
             SetPolicy();
 
             service = new FaultReactionService(
@@ -685,7 +693,7 @@ namespace OpenAstroAra.Test {
             telescope.Setup(t => t.TrackingStopPosition()).Returns((hourAngle, flipMaxMinutes));
             var turnedOn = false;
             telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
-                .Callback(() => Volatile.Write(ref turnedOn, true)).Returns(Task.CompletedTask);
+                .Callback(() => { NoteTrackingWrite(); Volatile.Write(ref turnedOn, true); }).Returns(Task.CompletedTask);
             telescope.Setup(t => t.TrackingConfirmedTicks).Returns(() => reenableWorks && Volatile.Read(ref turnedOn) ? 2 : 0);
             RunsNeedTracking(holdable: [TrackingRun]);
             sequencer.Setup(s => s.PauseRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
@@ -846,7 +854,7 @@ namespace OpenAstroAra.Test {
             // After Ara's first write the user presses Resume (or Stop) on the paused run: it leaves the daemon's custody.
             var writes = 0;
             telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
-                .Callback(() => Interlocked.Increment(ref writes)).Returns(Task.CompletedTask);
+                .Callback(() => { NoteTrackingWrite(); Interlocked.Increment(ref writes); }).Returns(Task.CompletedTask);
             sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Volatile.Read(ref writes) == 0 ? new List<Guid> { TrackingRun } : new List<Guid>());
 
@@ -858,6 +866,23 @@ namespace OpenAstroAra.Test {
             Assert.That(Actions(), Does.Contain("released").And.Not.Contain("gave_up"));
             sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        public async Task A_user_command_right_after_Aras_tracking_write_ends_the_reenable_ladder() {
+            TrackingStoppedAt(hourAngle: -1);
+            // Ara's write moves the count by 1, and the user's Stop Mount lands before Ara reads it back.
+            long generation = 0;
+            telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Callback(() => Interlocked.Add(ref generation, 2)).Returns(Task.CompletedTask);
+            telescope.Setup(t => t.TrackingCommandGeneration).Returns(() => Interlocked.Read(ref generation));
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once,
+                "the user's command is not taken for Ara's own write");
+            Assert.That(Actions(), Does.Contain("released").And.Not.Contain("gave_up"));
         }
 
         [Test]

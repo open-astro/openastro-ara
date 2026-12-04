@@ -1127,8 +1127,11 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         long? own = null;
         try {
+            // 2026-12-04 review — the write notes exactly one command, so Ara's own generation is the one before
+            // it plus 1: a user command that lands right after the write is never taken for Ara's.
+            var before = _telescope.TrackingCommandGeneration;
             await _telescope.SetTrackingAsync(true, _cts.Token).ConfigureAwait(false);
-            own = _telescope.TrackingCommandGeneration;
+            own = before + 1;
             // 2026-12-03 — not the read right after the write: the bridge echoes the value it was just given for
             // 2 s. Tracking is back only once fresh reads after the write's grace window say so.
             var sw = Stopwatch.StartNew();

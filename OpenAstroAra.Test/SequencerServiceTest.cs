@@ -1514,6 +1514,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_tracking_watch_that_cannot_be_rearmed_never_keeps_the_run_paused() {
+            var telescope = new Mock<ITelescopeService>();
+            telescope.Setup(t => t.RearmTrackingWatch()).Throws(new InvalidOperationException("mount service fault"));
+            var (svc, id, _) = await LongWaitRunAsync(telescope.Object, lightAfter: true);
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
         public async Task A_resume_of_a_run_that_needs_no_tracking_does_not_rearm_the_tracking_watch() {
             // 2026-12-04 review — a darks run's tracking stop was only a notification; re-arming on each Resume
             // would post it again after every pause.
