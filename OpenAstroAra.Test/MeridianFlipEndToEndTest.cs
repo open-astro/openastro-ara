@@ -1,0 +1,1318 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using NUnit.Framework;
+using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Enums;
+using OpenAstroAra.Core.Model;
+using OpenAstroAra.Core.Model.Equipment;
+using OpenAstroAra.Equipment.Equipment.MyCamera;
+using OpenAstroAra.Equipment.Equipment.MyDome;
+using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
+using OpenAstroAra.Equipment.Equipment.MyFocuser;
+using OpenAstroAra.Equipment.Equipment.MyGuider;
+using OpenAstroAra.Equipment.Interfaces;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Equipment.Model;
+using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.PlateSolving;
+using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
+using OpenAstroAra.Sequencer.SequenceItem.FilterWheel;
+using OpenAstroAra.Sequencer.SequenceItem.Imaging;
+using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
+using OpenAstroAra.Sequencer.Serialization;
+using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Polling;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>One frame of the night, as the capture stand-in saw the mount when the exposure started.
+    /// <c>Side</c> is the side the mount reported, <c>MechanicalSide</c> the side it was really on.</summary>
+    internal sealed record FlipNightFrame(int Number, TimeSpan FromMeridian, PierSide Side, bool Tracking, bool AtPark, bool Guiding,
+        PierSide MechanicalSide);
+
+    /// <summary>The night a <see cref="FlipNightRig"/> runs. Times are measured from the moment the target
+    /// crosses the meridian (negative = before it).</summary>
+    internal sealed record FlipNightPlan(FakeGemBehaviour Mount, TimeSpan StartsAt) {
+
+        /// <summary>The store's <c>meridian_pause_min</c> (the store default is 5).</summary>
+        public int PauseMinutes { get; init; }
+
+        /// <summary>The store's <c>meridian_flip_auto</c>.</summary>
+        public bool AutoFlip { get; init; } = true;
+
+        /// <summary>The store's <c>meridian_use_side_of_pier</c>, NINA's "use telescope side of pier"
+        /// (on by default).</summary>
+        public bool UseSideOfPier { get; init; } = true;
+
+        /// <summary>Null = the profile's own 5 minutes. No stored setting reaches it today; a test shortens
+        /// it only to keep the executor's real-time meridian wait to a few seconds.</summary>
+        public double? MinutesAfterMeridian { get; init; }
+
+        /// <summary>The mechanical side the mount is on when the run starts.</summary>
+        public PierSide MountStartsOn { get; init; } = PierSide.pierWest;
+
+        /// <summary>How far east of a GoTo's target, in right ascension, the mount lands. Zero = on it.</summary>
+        public TimeSpan MountPointingError { get; init; }
+
+        /// <summary>
+        /// True = a Simple Mode plan: the frames sit in a target block that starts with a centred go-to of
+        /// the target, the flip trigger is on the block's imaging loop, and Resume re-centres on the
+        /// target before the next frame. On such a night every centring really slews the mount, through
+        /// the mount service. False = the frames alone, under the flip trigger; nothing centres on Resume.
+        /// </summary>
+        public bool TargetBlock { get; init; }
+
+        /// <summary>
+        /// With a target block: the target's filter plan, as the frames each filter takes. Every filter is
+        /// a loop as the client builds it (imaging_run_body.dart): "&lt;filter&gt; Imaging", Loop x N around
+        /// one Take Exposure, with a Switch Filter before it. Null = no filter plan: the one "Imaging"
+        /// container that holds <see cref="Frames"/> exposures.
+        /// </summary>
+        public IReadOnlyList<int>? FilterFrames { get; init; }
+
+        /// <summary>Where a filter plan carries its flip trigger.</summary>
+        public FlipTriggerPlace FlipTrigger { get; init; } = FlipTriggerPlace.OnePerTarget;
+
+        /// <summary>More target blocks after the first, each with its own go-to, its own loops and its own
+        /// flip trigger.</summary>
+        public IReadOnlyList<FlipNightTarget>? MoreTargets { get; init; }
+
+        /// <summary>The declination of every target of the night.</summary>
+        public double TargetDecDeg { get; init; } = FlipNightRig.TargetDecDeg;
+
+        /// <summary>True = the plan starts as the client's does, at the root before the first target block:
+        /// Unpark Scope, then Set Tracking (sidereal).</summary>
+        public bool UnparksAndTracksFirst { get; init; }
+
+        /// <summary>Where the mount stands when the run starts. Null = on the target. Otherwise at
+        /// <see cref="FlipNightRig.ElsewhereDecDeg"/>, this far past the meridian (its hour angle), left
+        /// there by whatever the mount did last.</summary>
+        public TimeSpan? MountStartsElsewherePastMeridian { get; init; }
+
+        /// <summary>What the mount is doing when the run starts. A mount at Home was confirmed there by
+        /// the user, as the daemon asks before it takes a go-to from a Home it did not see the mount reach.</summary>
+        public FakeGemStart MountStart { get; init; } = FakeGemStart.Tracking;
+
+        /// <summary>Whether the mount takes a pier-side write. Null = only a mechanical one does.</summary>
+        public bool? MountCanSetPierSide { get; init; }
+
+        /// <summary>False = a new profile: every flip is announced, and a completed one is recorded.</summary>
+        public bool FirstFlipConfirmed { get; init; }
+
+        /// <summary>The store's <c>flip_safety_enabled</c> (on by default): the flight check, the slew
+        /// watchdog, the hard pier-side check and the park after a failed flip.</summary>
+        public bool FlipSafety { get; init; } = true;
+
+        /// <summary>Whether the guider is guiding when the run starts.</summary>
+        public bool Guiding { get; init; } = true;
+
+        /// <summary>True = the real <see cref="GuiderService"/> and guider client, connected to a
+        /// <see cref="FakeNightGuider"/> on loopback. False = a stand-in that only records.</summary>
+        public bool RealGuider { get; init; }
+
+        /// <summary>The store's <c>meridian_guider_recal</c>: null (not set, the default), "auto_restore",
+        /// "full" or "skip".</summary>
+        public string? GuiderRecal { get; init; }
+
+        /// <summary>The flip trigger's <c>RecalibrateGuider</c>, which a Simple Mode plan turns on.</summary>
+        public bool RecalibrateGuiderAtFlip { get; init; }
+
+        /// <summary>Real guider only: whether its profile holds an earlier calibration to put back.</summary>
+        public bool GuiderHasSavedCalibration { get; init; } = true;
+
+        public int Frames { get; init; } = 8;
+
+        public TimeSpan Exposure { get; init; } = TimeSpan.FromSeconds(60);
+
+        /// <summary>The run stands still after this frame (a long dither, a guider recovery) until
+        /// <see cref="StallUntil"/>; 0 = no stall.</summary>
+        public int StallAfterFrame { get; init; }
+
+        public TimeSpan StallUntil { get; init; }
+
+        /// <summary>How far past the meridian a GoTo target must be for the mount to change its mechanical side.</summary>
+        public TimeSpan MountOwnFlipLimit { get; init; }
+
+        /// <summary>The executor's slew watchdog stall window; null = its own 15 s.</summary>
+        public TimeSpan? WatchdogStallWindow { get; init; }
+    }
+
+    /// <summary>One more target of the night. <c>CrossesAt</c> is when it crosses the meridian, measured
+    /// from the first target's crossing: zero = the same target again. <c>FilterFrames</c> is its filter
+    /// plan (<see cref="FlipNightPlan.FilterFrames"/>); null = the first target's.</summary>
+    internal sealed record FlipNightTarget(TimeSpan CrossesAt, IReadOnlyList<int>? FilterFrames = null);
+
+    /// <summary>Where a plan with two or more filters carries its flip trigger.</summary>
+    internal enum FlipTriggerPlace {
+
+        /// <summary>One trigger for the target: the filter loops and the Switch Filter steps between them
+        /// sit in one "Imaging" group (Loop x 1) inside the target block, and the group carries the
+        /// trigger. The go-to and the first Switch Filter stay outside the group.</summary>
+        OnePerTarget,
+
+        /// <summary>A plan made before that: every filter loop is a direct child of the target block and
+        /// carries its own trigger.</summary>
+        OnePerFilterLoop,
+    }
+
+    /// <summary>
+    /// #1589 — the whole flip chain in one process, on a night the test owns. Real: the
+    /// <see cref="SequencerService"/> running a sequence of exposures, the <see cref="MeridianFlipTrigger"/>
+    /// asked at every item boundary, the <see cref="TelescopeService"/> (its flip bookkeeping, its flip
+    /// GoTo over loopback Alpaca), the <see cref="MeridianFlipExecutor"/>, the profile store and the
+    /// store-backed profile the daemon runs on (so the flip settings arrive through
+    /// <c>ProfileStoreMapper.ApplyMeridian</c>). Stand-ins, each only recording what it was asked: the
+    /// mount (<see cref="FakeFlippingGemMount"/>), the camera (a frame takes no real time and moves the
+    /// night on by its exposure), centring (always on target), the guider, autofocus, notifications.
+    /// With <see cref="FlipNightPlan.RealGuider"/> the guider is real too: the daemon's <c>GuiderService</c>
+    /// and its guider client, talking to a <see cref="FakeNightGuider"/> over loopback TCP.
+    /// The night's clock stands still, and follows real time only while the mount stands with tracking
+    /// off: the executor waits out the meridian in real seconds. From the moment the mount is told to
+    /// track again the sky is fixed once more, so nothing the mount answers afterwards depends on how
+    /// fast the daemon gets to it. The mount service's own 2 s background read is off: every read of the
+    /// mount is one a command asked for, on the commanding thread, so no read races a command.
+    /// The plan has no deep-sky target container, like a Simple Mode plan: the flip goes back to where
+    /// the mount points when the trigger fires, in the mount's own frame (JNOW, no precession natives).
+    /// A plan carries one flip trigger per target: on the target's one imaging loop, or, with a filter
+    /// plan of two or more filters, on the group that holds every filter loop of that target
+    /// (<see cref="FlipTriggerPlace"/>).
+    /// </summary>
+    internal sealed class FlipNightRig : IAsyncDisposable {
+
+        // Not Greenwich, so the site longitude takes part in the sidereal time.
+        public const double LongitudeDeg = -105.0;
+        public const double LatitudeDeg = 40.0;
+        /// <summary>The targets' declination, unless the plan names another.</summary>
+        public const double TargetDecDeg = 30.0;
+
+        /// <summary>The declination of the place a mount that starts elsewhere points at.</summary>
+        public const double ElsewhereDecDeg = 12.0;
+
+        /// <summary>The filter names of a filter plan, in plan order.</summary>
+        public static readonly IReadOnlyList<string> Filters = new[] { "L", "Ha", "OIII" };
+
+        /// <summary>The instant the target crosses the meridian.</summary>
+        public static readonly DateTimeOffset Meridian = new(2026, 3, 20, 5, 0, 0, TimeSpan.Zero);
+
+        public static readonly double TargetRaHours = RaCrossingAt(TimeSpan.Zero);
+
+        /// <summary>The right ascension that crosses the meridian this long after the first target does.</summary>
+        public static double RaCrossingAt(TimeSpan fromMeridian) =>
+            SiteAstrometry.LocalSiderealTimeDeg(Meridian + fromMeridian, LongitudeDeg) / 15.0;
+
+        /// <summary>A flip recorded on a confirmed profile before the night: the executor must leave it alone.</summary>
+        public static readonly DateTimeOffset EarlierFlip = new(2026, 3, 1, 4, 0, 0, TimeSpan.Zero);
+
+        public const string AnnounceTitle = "Meridian flip not confirmed on this profile";
+        public const string ConfirmTitle = "Confirm this profile's meridian flip";
+        public const string FailedTitle = "Meridian flip failed";
+        public const string MayNotHaveFlippedTitle = "The mount may not have flipped";
+
+        private readonly object _gate = new();
+        private readonly List<string> _timeline = new();
+        private readonly List<FlipNightFrame> _frames = new();
+        private readonly List<NotificationDto> _notifications = new();
+        private readonly List<string> _events = new();
+        private readonly List<(string Who, Coordinates Target)> _centred = new();
+        private readonly FlipNightPlan _plan;
+        private readonly StoreBackedProfileService _profile;
+        private readonly TelescopeService _telescope;
+        private readonly GuiderService? _guiderService;
+        private bool _guiding;
+
+        public FakeNightClock Clock { get; }
+        public FakeFlippingGemMount Mount { get; }
+
+        /// <summary>The guider program the real guider client talks to; null on a night with the stand-in.</summary>
+        public FakeNightGuider? Guider { get; }
+        public InMemoryProfileStore Store { get; } = new();
+        public SequencerService Sequencer { get; }
+        public Guid SequenceId { get; } = Guid.NewGuid();
+
+        private FlipNightRig(FlipNightPlan plan) {
+            _plan = plan;
+            _guiding = plan.Guiding;
+            Clock = new FakeNightClock(Meridian + plan.StartsAt);
+            // On the target, or at a place that crossed the meridian that long before the run starts.
+            var (startRa, startDec) = plan.MountStartsElsewherePastMeridian is { } past
+                ? (RaCrossingAt(plan.StartsAt - past), ElsewhereDecDeg)
+                : (TargetRaHours, plan.TargetDecDeg);
+            Mount = new FakeFlippingGemMount(plan.Mount, () => Clock.Now, LongitudeDeg, startRa, startDec,
+                startsOn: plan.MountStartsOn, ownFlipLimit: plan.MountOwnFlipLimit, canSetPierSide: plan.MountCanSetPierSide,
+                pointingError: plan.MountPointingError, starts: plan.MountStart, listsTrackingRates: plan.UnparksAndTracksFirst);
+            Mount.CommandReceived += command => {
+                Note("mount " + command);
+                if (command == "tracking=false") {
+                    Clock.Run(); // the executor's meridian wait counts real seconds from here
+                } else if (command == "tracking=true") {
+                    Clock.Stop(); // the wait is over: the sky stands still again
+                }
+            };
+
+            // The settings a daemon holds: the site and the safety policies in the store, mirrored onto the
+            // NINA-side profile by the real mapper. What the store does not hold is set on the profile.
+            var site = Store.GetSiteSettings() with { LatitudeDeg = LatitudeDeg, LongitudeDeg = LongitudeDeg };
+            if (plan.TargetBlock) {
+                // Resume's horizon guard reads the wall clock, not the night's: take the horizon out of it.
+                site = site with { DefaultHorizonAltitudeDeg = -90 };
+            }
+            Store.PutSiteSettings(site);
+            Store.PutSafetyPolicies(Store.GetSafetyPolicies() with {
+                MeridianFlipAuto = plan.AutoFlip,
+                MeridianPauseMin = plan.PauseMinutes,
+                CalibrationCaptureDefault = "never",
+                FlipSafetyEnabled = plan.FlipSafety,
+                FirstFlipConfirmed = plan.FirstFlipConfirmed,
+                FirstFlipCompletedUtc = plan.FirstFlipConfirmed ? EarlierFlip : null,
+                FirstFlipPierSideChanged = plan.FirstFlipConfirmed,
+                MeridianGuiderRecal = plan.GuiderRecal,
+                MeridianUseSideOfPier = plan.UseSideOfPier,
+            });
+            _profile = new StoreBackedProfileService(Store);
+            // Every store write maps the store onto this same profile object again (a completed flip is
+            // one). The mapper leaves these three alone on this branch; once it maps one of them it would
+            // put the store's value back mid-night, so they are set again after every store change, and
+            // DisposeAsync checks they held. When the store holds one of them, write it with
+            // Store.PutSafetyPolicies above instead, as NINA's switch is.
+            SetWhatTheStoreDoesNotHold();
+            Store.Changed += (_, _) => SetWhatTheStoreDoesNotHold();
+
+            // No background read (see the class comment): the service reads the mount when a command asks.
+            _telescope = new TelescopeService(profileService: _profile) { UtcNow = () => Clock.Now, RefreshPeriod = TimeSpan.FromHours(1) };
+
+            var camera = new Mock<ICameraMediator>();
+            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
+            var focuser = new Mock<IFocuserMediator>();
+            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = true, Temperature = 8.0 });
+            var dome = new Mock<IDomeMediator>();
+            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
+
+            var notifications = new Mock<INotificationService>();
+            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Returns((NotificationDto dto, CancellationToken _) => {
+                    lock (_gate) {
+                        _notifications.Add(dto);
+                    }
+                    return Task.CompletedTask;
+                });
+
+            IGuiderMediator guiderMediator;
+            if (plan.RealGuider) {
+                // The guider service the daemon runs, with the store, the sequencer and the inbox it has
+                // there, and the real guider client under it. Only the guider program is a fake.
+                Guider = new FakeNightGuider(calibrated: true, savedCalibration: plan.GuiderHasSavedCalibration);
+                Guider.CommandReceived += command => Note("guider " + command);
+                var supervisor = new Mock<IGuiderProcessSupervisor>();
+                _guiderService = new GuiderService(_profile,
+                    new GuiderRecoveryCoordinator(supervisor.Object, notifications.Object, new Mock<IDiagnosticsService>().Object,
+                        NullLogger<GuiderRecoveryCoordinator>.Instance),
+                    NullLogger<GuiderService>.Instance, supervisor.Object, ws: null, profileStore: Store,
+                    sequencerResolver: () => Sequencer, notifications: notifications.Object);
+                guiderMediator = _guiderService;
+            } else {
+                var guider = new Mock<IGuiderMediator>();
+                guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = true, Guiding = Guiding });
+                guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+                    .Returns(() => { SetGuiding(false, "guider stop"); return Task.FromResult(true); });
+                guider.Setup(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()))
+                    .Returns(() => { Note("guider select star"); return Task.FromResult(true); });
+                guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                    .Returns(() => { SetGuiding(true, "guider start"); return Task.FromResult(true); });
+                guiderMediator = guider.Object;
+            }
+
+            // Centring lands on the target it was handed (the plate solver is not under test), and the
+            // target is on record. One stand-in per caller, so the night's record says who asked.
+            var centering = CenteringStandIn("recentre");
+
+            var autofocus = new Mock<IAutofocusExecutor>();
+            autofocus.Setup(a => a.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => { Note("autofocus"); return Task.FromResult(true); });
+
+            var executor = new MeridianFlipExecutor(_profile, _telescope, guiderMediator, centering, dome.Object,
+                new Mock<IDomeFollower>().Object, Store, notifications.Object, new Mock<IEquipmentReconnector>().Object,
+                camera.Object, focuser.Object, autofocus.Object) {
+                UtcNow = () => Clock.Now,
+                // The 60 s "not confirmed" window, in real seconds.
+                FirstFlipConfirmWait = TimeSpan.FromMilliseconds(50),
+            };
+            if (plan.WatchdogStallWindow is { } stall) {
+                executor.WatchdogSampleInterval = TimeSpan.FromMilliseconds(50);
+                executor.WatchdogStallWindow = stall;
+            }
+
+            // The camera: a frame takes no real time, and the night moves on by its exposure.
+            var imaging = new Mock<IImagingMediator>();
+            imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
+                .Returns((CaptureSequence capture, CancellationToken _, IProgress<ApplicationStatus> _, string _) => {
+                    int number;
+                    lock (_gate) {
+                        number = _frames.Count + 1;
+                        _frames.Add(new FlipNightFrame(number, Clock.Now - Meridian, Mount.SideOfPier, Mount.Tracking, Mount.AtPark,
+                            Guider?.IsGuiding ?? _guiding, Mount.MechanicalSide));
+                        _timeline.Add("frame");
+                    }
+                    Guider?.Settled(); // an exposure has started, so the client is done listening for "settled"
+                    Clock.Advance(TimeSpan.FromSeconds(capture.ExposureTime));
+                    if (number == _plan.StallAfterFrame) {
+                        Clock.AdvanceTo(Meridian + _plan.StallUntil);
+                    }
+                    LetTheMountServiceCatchUp();
+                    return Task.FromResult(new Mock<IExposureData>().Object);
+                });
+
+            // The plan's own go-to of its target (Simple Mode's "Slew to RA/Dec", centred).
+            var planCentering = new Mock<ICenteringExecutor>();
+            planCentering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Coordinates target, IProgress<ApplicationStatus> _, CancellationToken token) =>
+                    await CentreAsync("centre on target", target, token) ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Slew));
+
+            // The filter wheel: a change takes no time and is on record. The profile knows the plan's filters,
+            // as it does once a wheel has connected.
+            var filterWheel = new Mock<IFilterWheelMediator>();
+            filterWheel.Setup(f => f.GetInfo()).Returns(new FilterWheelInfo { Connected = true });
+            filterWheel.Setup(f => f.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns((FilterInfo filter, IProgress<ApplicationStatus> _, CancellationToken _) => {
+                    Note("filter " + filter.Name);
+                    return Task.FromResult(filter);
+                });
+            if (plan.FilterFrames is not null) {
+                for (short slot = 0; slot < Filters.Count; slot++) {
+                    _profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo(Filters[slot], 0, slot));
+                }
+            }
+
+            var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: _telescope, profileService: _profile,
+                meridianFlipExecutor: executor, cameraMediator: camera.Object, imagingMediator: imaging.Object,
+                centeringExecutor: planCentering.Object, filterWheelMediator: filterWheel.Object);
+            MeridianFlipTrigger NewFlipTrigger() => new(_profile, _telescope, executor) { RecalibrateGuider = plan.RecalibrateGuiderAtFlip };
+            TakeExposure Frame() {
+                var frame = (TakeExposure)factory.Items.OfType<TakeExposure>().First().Clone();
+                frame.ExposureTime = plan.Exposure.TotalSeconds;
+                return frame;
+            }
+            SwitchFilter SwitchTo(string filter) {
+                var step = (SwitchFilter)factory.Items.OfType<SwitchFilter>().First().Clone();
+                step.Filter = _profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.First(f => f.Name == filter);
+                return step;
+            }
+            // One target block, as the client builds it (buildTargetBlock, imaging_run_body.dart): the
+            // centred go-to of the target, then its frames.
+            SequentialContainer TargetBlock(string name, double raHours, IReadOnlyList<int>? itsFilterFrames) {
+                var block = new SequentialContainer { Name = name };
+                var goTo = (SlewScopeToRaDec)factory.Items.OfType<SlewScopeToRaDec>().First().Clone();
+                // The plan carries the numbers with no frame of their own (they are read back as J2000);
+                // the centring stand-in takes them in the mount's frame.
+                goTo.Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(plan.TargetDecDeg), Epoch.J2000));
+                goTo.Center = true;
+                block.Items.Add(goTo);
+                if (itsFilterFrames is not { } filterFrames) {
+                    var frames = new SequentialContainer { Name = "Imaging" };
+                    frames.Triggers.Add(NewFlipTrigger());
+                    for (var i = 0; i < plan.Frames; i++) {
+                        frames.Items.Add(Frame());
+                    }
+                    block.Items.Add(frames);
+                    return block;
+                }
+                // A filter plan: the first Switch Filter belongs to the block; every loop is Loop x N
+                // around one Take Exposure. One loop carries the flip trigger itself. Two or more sit,
+                // with the Switch Filter steps between them, in one "Imaging" group that runs once and
+                // carries the target's one trigger; a plan made before that has the loops in the block,
+                // a trigger on each.
+                var perLoop = filterFrames.Count == 1 || plan.FlipTrigger == FlipTriggerPlace.OnePerFilterLoop;
+                var holder = block;
+                if (!perLoop) {
+                    holder = new SequentialContainer { Name = "Imaging" };
+                    holder.Conditions.Add(new LoopCondition { Iterations = 1 });
+                    holder.Triggers.Add(NewFlipTrigger());
+                }
+                for (var i = 0; i < filterFrames.Count; i++) {
+                    (i == 0 ? block : holder).Items.Add(SwitchTo(Filters[i]));
+                    if (i == 0 && !perLoop) {
+                        block.Items.Add(holder);
+                    }
+                    var loop = new SequentialContainer { Name = Filters[i] + " Imaging" };
+                    loop.Conditions.Add(new LoopCondition { Iterations = filterFrames[i] });
+                    loop.Items.Add(Frame());
+                    if (perLoop) {
+                        loop.Triggers.Add(NewFlipTrigger());
+                    }
+                    holder.Items.Add(loop);
+                }
+                return block;
+            }
+
+            // No deep-sky target container on purpose (see the class comment). With no target block the
+            // frames sit at the root, under the flip trigger.
+            var root = new SequentialContainer { Name = "Flip night" };
+            if (plan.UnparksAndTracksFirst) {
+                root.Items.Add((UnparkScope)factory.Items.OfType<UnparkScope>().First().Clone());
+                root.Items.Add((SetTracking)factory.Items.OfType<SetTracking>().First().Clone());
+            }
+            if (plan.TargetBlock) {
+                root.Items.Add(TargetBlock("Target", TargetRaHours, plan.FilterFrames));
+                foreach (var (target, index) in (plan.MoreTargets ?? Array.Empty<FlipNightTarget>()).Select((t, i) => (t, i))) {
+                    root.Items.Add(TargetBlock(string.Create(CultureInfo.InvariantCulture, $"Target {index + 2}"),
+                        RaCrossingAt(target.CrossesAt), target.FilterFrames ?? plan.FilterFrames));
+                }
+            } else {
+                root.Triggers.Add(NewFlipTrigger());
+                for (var i = 0; i < plan.Frames; i++) {
+                    root.Items.Add(Frame());
+                }
+            }
+            using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
+            var body = doc.RootElement.Clone();
+            var sequences = new Mock<ISequenceService>();
+            sequences.Setup(s => s.GetAsync(SequenceId, It.IsAny<CancellationToken>())).ReturnsAsync(new SequenceDto(
+                Id: SequenceId, Name: "Flip night", Description: null,
+                CreatedUtc: DateTimeOffset.UnixEpoch, ModifiedUtc: DateTimeOffset.UnixEpoch, Body: body, TemplateOrigin: null));
+
+            // Resume re-centres on the plan's target when the plan has one and a centring service is wired.
+            var resumeCentering = plan.TargetBlock ? CenteringStandIn("resume recentre") : null;
+            Sequencer = new SequencerService(new SequenceBodyDeserializer(factory), ws: new RecordingWs(this),
+                sequencesResolver: () => sequences.Object, checkpoint: null, profileStore: Store, notifications: notifications.Object,
+                centeringResolver: () => resumeCentering);
+        }
+
+        private void SetWhatTheStoreDoesNotHold() {
+            var flip = _profile.ActiveProfile.MeridianFlipSettings;
+            flip.SettleTime = 0; // the two 30 s settles, in real seconds
+            if (_plan.MinutesAfterMeridian is double after) {
+                flip.MinutesAfterMeridian = after;
+            }
+            _profile.ActiveProfile.TelescopeSettings.SettleTime = 0; // the 5 s after an ordinary go-to, in real seconds
+        }
+
+        private ICenteringService CenteringStandIn(string who) {
+            var centering = new Mock<ICenteringService>();
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Coordinates target, IProgress<PlateSolveProgress> _, IProgress<ApplicationStatus> _, CancellationToken token) =>
+                    new PlateSolveResult { Success = await CentreAsync(who, target, token), Coordinates = target });
+            return centering.Object;
+        }
+
+        // What every centring stand-in does: put the request on record and call it centred. On a night
+        // with a target block it first slews the mount there through the mount service, as centring
+        // does, and a slew the mount refuses is a centring that failed.
+        private async Task<bool> CentreAsync(string who, Coordinates target, CancellationToken token) {
+            lock (_gate) {
+                _timeline.Add(who);
+                _centred.Add((who, target));
+            }
+            if (!_plan.TargetBlock) {
+                return true;
+            }
+            var inTheMountsFrame = new Coordinates(Angle.ByHours(target.RA), Angle.ByDegree(target.Dec), Epoch.JNOW);
+            return await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, token);
+        }
+
+        /// <summary>Builds the rig and connects the real mount service to the fake mount.</summary>
+        public static async Task<FlipNightRig> ConnectAsync(FlipNightPlan plan) {
+            var rig = new FlipNightRig(plan);
+            await rig._telescope.ConnectAsync(new ConnectRequestDto(rig.Mount.Device), null, CancellationToken.None);
+            var deadline = Stopwatch.StartNew();
+            while (true) {
+                var info = rig.Telescope.GetInfo();
+                var readAsItStarts = plan.MountStart switch {
+                    FakeGemStart.Parked => info.AtPark,
+                    FakeGemStart.AtHome => info.AtHome,
+                    _ => info.TrackingEnabled,
+                };
+                // A plan that sets the tracking rate needs the mount's rates read, as a daemon has them
+                // long before a run starts: Set Tracking is skipped when its rate is not among them.
+                // Only such a night's mount lists its rates (see FakeFlippingGemMount).
+                var ratesRead = !plan.UnparksAndTracksFirst || info.TrackingModes.Contains(TrackingMode.Sidereal);
+                if (info.Connected && info.Coordinates is not null && readAsItStarts && ratesRead && !double.IsNaN(info.TimeToMeridianFlip)) {
+                    break;
+                }
+                if (deadline.Elapsed > TimeSpan.FromSeconds(15)) {
+                    await rig.DisposeAsync();
+                    Assert.Fail("the mount service never connected to the fake mount and read its position " +
+                        $"(connected {info.Connected}, position {info.Coordinates is not null}, as it starts {readAsItStarts}, " +
+                        $"tracking rates {ratesRead}, time to flip {!double.IsNaN(info.TimeToMeridianFlip)})");
+                }
+                await Task.Delay(20);
+            }
+            try {
+                if (plan.MountStart == FakeGemStart.AtHome) {
+                    await rig._telescope.ConfirmHomeAsync(CancellationToken.None); // the user's "the mount is at Home"
+                }
+                await rig.ConnectTheGuiderAsync();
+            } catch {
+                await rig.DisposeAsync();
+                throw;
+            }
+            return rig;
+        }
+
+        // Connects the real guider service to the guider program and, on a guided night, starts guiding
+        // through it, as a plan's own "start guiding" does before its first frame. What was sent up to
+        // here is setup, so the night's record starts empty.
+        private async Task ConnectTheGuiderAsync() {
+            if (_guiderService is null || Guider is null) {
+                return;
+            }
+            await _guiderService.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", Guider.Port), idempotencyKey: null, CancellationToken.None);
+            await Poll.UntilAsync(() => Task.FromResult(_guiderService.GetInfo().Connected), TimeSpan.FromSeconds(20),
+                "the guider service to connect to the guider program", TimeSpan.FromMilliseconds(20));
+            if (_plan.Guiding) {
+                Assert.That(await _guiderService.StartGuiding(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None),
+                    Is.True, "guiding started before the run");
+                Guider.Settled();
+                Assert.That(_guiderService.GetInfo().Guiding, Is.True, "the guider service reads the guider as guiding");
+            }
+            Guider.ClearCommands();
+            lock (_gate) {
+                _timeline.Clear();
+            }
+        }
+
+        /// <summary>The real guider service, as the sequencer sees it; null on a night with the stand-in.</summary>
+        public IGuiderMediator? GuiderMediator => _guiderService;
+
+        public ITelescopeMediator Telescope => _telescope;
+
+        public IMeridianFlipSettings FlipSettings => _profile.ActiveProfile.MeridianFlipSettings;
+
+        /// <summary>Every centring asked for, in order: who asked (<c>recentre</c> = the flip,
+        /// <c>centre on target</c> = the plan's own go-to, <c>resume recentre</c> = Resume) and the
+        /// target it was handed.</summary>
+        public IReadOnlyList<(string Who, Coordinates Target)> Centred {
+            get {
+                lock (_gate) {
+                    return _centred.ToArray();
+                }
+            }
+        }
+
+        public bool Guiding {
+            get {
+                if (Guider is not null) {
+                    return Guider.IsGuiding;
+                }
+                lock (_gate) {
+                    return _guiding;
+                }
+            }
+        }
+
+        /// <summary>Everything the mount, the guider, centring, autofocus and the camera were asked, in order:
+        /// <c>frame</c>, <c>mount &lt;command&gt;</c>, <c>guider stop</c>, <c>recentre</c>, <c>autofocus</c>,
+        /// <c>guider select star</c>, <c>guider start</c>; with a target block also <c>centre on target</c>
+        /// and <c>resume recentre</c>. With the real guider the guider entries are the messages the guider
+        /// program received instead: <c>guider &lt;message&gt;</c> (<see cref="FakeNightGuider.Commands"/>),
+        /// and <c>guider calibrated</c> / <c>guider settled</c> where the test let a held guider go on.</summary>
+        public IReadOnlyList<string> Timeline {
+            get {
+                lock (_gate) {
+                    return _timeline.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<FlipNightFrame> Frames {
+            get {
+                lock (_gate) {
+                    return _frames.ToArray();
+                }
+            }
+        }
+
+        public IReadOnlyList<NotificationDto> Notifications {
+            get {
+                lock (_gate) {
+                    return _notifications.ToArray();
+                }
+            }
+        }
+
+        /// <summary>The WebSocket event types the run published, in order.</summary>
+        public IReadOnlyList<string> Events {
+            get {
+                lock (_gate) {
+                    return _events.ToArray();
+                }
+            }
+        }
+
+        public string TimelineText => string.Join(", ", Timeline);
+
+        public Task StartAsync() => Sequencer.StartAsync(SequenceId,
+            new SequenceStartRequestDto(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false),
+            null, CancellationToken.None);
+
+        public async Task<SequenceRunStateDto> RunStateAsync() =>
+            await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None)
+                ?? throw new AssertionException("the sequence has no run");
+
+        /// <summary>Waits for the run to reach <paramref name="state"/>; fails with the night's timeline.
+        /// A wait for Completed fails at once when the run stops to wait for the user: nothing in the
+        /// run takes it on from there.</summary>
+        public Task<SequenceRunStateDto> WaitForStateAsync(SequenceRunState state, TimeSpan? timeout = null) =>
+            WaitForAsync(s => s.State == state, $"the run to be {state}", timeout,
+                stuck: state == SequenceRunState.Completed ? s => s.State == SequenceRunState.PausedAwaitingUser : null);
+
+        /// <summary>Waits until the run has ended or is waiting for the user, whichever comes.</summary>
+        public Task<SequenceRunStateDto> WaitForTheRunToSettleAsync() => WaitForAsync(
+            s => s.State is SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped or SequenceRunState.PausedAwaitingUser,
+            "the run to end or to wait for the user");
+
+        /// <param name="stuck">A state the run will not leave by itself: the wait ends there.</param>
+        public async Task<SequenceRunStateDto> WaitForAsync(Func<SequenceRunStateDto, bool> reached, string what, TimeSpan? timeout = null,
+                Func<SequenceRunStateDto, bool>? stuck = null) {
+            var waited = Stopwatch.StartNew();
+            SequenceRunStateDto? last = null;
+            var gaveUp = "timed out";
+            while (waited.Elapsed < (timeout ?? TimeSpan.FromSeconds(30))) {
+                last = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
+                if (last is not null && reached(last)) {
+                    return last;
+                }
+                if (last is { State: SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped }
+                        || (last is not null && stuck?.Invoke(last) == true)) {
+                    gaveUp = "gave up"; // the run will not get there
+                    break;
+                }
+                await Task.Delay(20);
+            }
+            throw new AssertionException(
+                $"{gaveUp} waiting for {what}; the run is {last?.State.ToString() ?? "not started"} " +
+                $"(reason {last?.ReasonCode ?? "none"}). Night so far: {TimelineText}. " +
+                $"Alerts: {string.Join(" | ", Notifications.Select(n => n.Title + ": " + n.Message))}");
+        }
+
+        /// <summary>With the real guider: the calibration the test held is over.</summary>
+        public void FinishTheGuidersCalibration() {
+            Note("guider calibrated");
+            Guider!.CompleteCalibration();
+        }
+
+        /// <summary>With the real guider: the settle the test held is over, the guider says "settled".</summary>
+        public void LetTheGuiderSettle() {
+            Note("guider settled");
+            Guider!.ReleaseSettle();
+        }
+
+        /// <summary>What a user does at the mount after a failed flip parked it: unpark it and turn tracking
+        /// back on, through the mount service. Returns once the service has read both from the mount.</summary>
+        public async Task UnparkAndTrackAsync() {
+            Assert.That(await _telescope.UnparkTelescope(new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True,
+                "the mount service unparked the mount");
+            Assert.That(_telescope.SetTrackingEnabled(true), Is.True, "the mount service turned tracking on");
+            await Poll.UntilAsync(() => {
+                var info = _telescope.GetInfo();
+                return Task.FromResult(!info.AtPark && info.TrackingEnabled);
+            }, TimeSpan.FromSeconds(10), "the mount service to read the mount as unparked and tracking", TimeSpan.FromMilliseconds(20));
+        }
+
+        /// <summary>
+        /// The run state at the moment the mount receives <paramref name="command"/>. The mount holds its
+        /// answer until the run state is <paramref name="settled"/> (the run's reports reach it through the
+        /// thread pool) or 10 s passed, so the flip cannot move on meanwhile and no timing decides the read.
+        /// Call the result once the run has got past the command: it fails, with the night's timeline, when
+        /// the mount never received it (a run that never flipped still completes on its frames alone).
+        /// The 10 s cap is reached only on a failing night (a passing run reports within milliseconds) and
+        /// the state then read fails the caller's own asserts; it is long so a slow runner's thread pool
+        /// does not fail a good night.
+        /// </summary>
+        public Func<Task<SequenceRunStateDto>> RunStateWhenTheMountReceives(string command, Func<SequenceRunStateDto, bool> settled) {
+            var seen = new TaskCompletionSource<SequenceRunStateDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Mount.CommandReceived += received => {
+                if (received != command || seen.Task.IsCompleted) {
+                    return;
+                }
+                var waited = Stopwatch.StartNew();
+                while (true) {
+                    var state = Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None).GetAwaiter().GetResult();
+                    if (state is not null && (settled(state) || waited.Elapsed > TimeSpan.FromSeconds(10))) {
+                        seen.TrySetResult(state);
+                        return;
+                    }
+                    Thread.Sleep(10);
+                }
+            };
+            return async () => {
+                if (await Task.WhenAny(seen.Task, Task.Delay(TimeSpan.FromSeconds(15))) != seen.Task) {
+                    throw new AssertionException($"the mount never received '{command}'. Night: {TimelineText}");
+                }
+                return await seen.Task;
+            };
+        }
+
+        /// <summary>
+        /// Stops the run and frees the rig. Under <c>await using</c> a throw from here would replace the test
+        /// body's own failure, so nothing here throws: every step runs even when one before it failed, and a
+        /// failed step, or flip settings that did not last the night, fails the test through
+        /// <see cref="FailWithoutThrowing"/>. A body that already threw keeps its exception as the test's.
+        /// </summary>
+        public async ValueTask DisposeAsync() {
+            await TeardownStepAsync("stopping the run", async () => {
+                var state = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
+                if (state is { State: not (SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped) }) {
+                    await Sequencer.AbortAsync(SequenceId, null, CancellationToken.None);
+                    // Let the run unwind before the mount goes away under it.
+                    for (var i = 0; i < 250; i++) {
+                        state = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
+                        if (state is null or { State: SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped }) {
+                            break;
+                        }
+                        await Task.Delay(20);
+                    }
+                }
+            });
+            await TeardownStepAsync("disposing the guider service", () => {
+                _guiderService?.Dispose();
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the fake guider", async () => {
+                if (Guider is not null) {
+                    await Guider.DisposeAsync();
+                }
+            });
+            // Read before the profile goes: did the hand-set settings last the night?
+            await TeardownStepAsync("reading the flip settings", () => {
+                var flip = FlipSettings;
+                var goToSettle = _profile.ActiveProfile.TelescopeSettings.SettleTime;
+                var held = flip.UseSideOfPier == _plan.UseSideOfPier && flip.SettleTime == 0 && goToSettle == 0
+                    && (_plan.MinutesAfterMeridian is not double after || flip.MinutesAfterMeridian == after);
+                if (!held) {
+                    FailWithoutThrowing(
+                        "the flip settings the rig set on the profile did not last the night, so the night did not test what its plan says: " +
+                        $"found UseSideOfPier {flip.UseSideOfPier}, MinutesAfterMeridian {flip.MinutesAfterMeridian}, SettleTime {flip.SettleTime}, " +
+                        $"go-to settle {goToSettle}; the plan asked for UseSideOfPier {_plan.UseSideOfPier}, MinutesAfterMeridian " +
+                        $"{_plan.MinutesAfterMeridian?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "(the profile's own)"}, SettleTime 0, go-to settle 0.");
+                }
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the mount service", () => {
+                _telescope.Dispose();
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the profile", () => {
+                _profile.Dispose();
+                return Task.CompletedTask;
+            });
+            await TeardownStepAsync("disposing the fake mount", () => Mount.DisposeAsync().AsTask());
+        }
+
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Test teardown: any failure is recorded on the test result, not swallowed, and the next step must still run.")]
+        private static async Task TeardownStepAsync(string step, Func<Task> run) {
+            try {
+                await run();
+            } catch (Exception e) {
+                FailWithoutThrowing($"tearing the rig down failed {step}: {e}");
+            }
+        }
+
+        /// <summary>Fails the current test without throwing: the failure is recorded on the test's result,
+        /// so it fails a test that otherwise passed and stands beside, not in place of, an exception the
+        /// body already threw. Written to the test output as well.</summary>
+        internal static void FailWithoutThrowing(string message) {
+            TestContext.Out.WriteLine("FAILED: " + message);
+            NUnit.Framework.Internal.TestExecutionContext.CurrentContext.CurrentResult.RecordAssertion(
+                NUnit.Framework.Interfaces.AssertionStatus.Failed, message);
+        }
+
+        private void Note(string what) {
+            lock (_gate) {
+                _timeline.Add(what);
+            }
+        }
+
+        // A frame moves the night on in no real time. An hour-angle side changes with the clock alone, so
+        // after a jump the mount service holds the side from before it; on a real night its 2 s background
+        // read sees the change within 2 s out of minutes. That read is off here, so ask for one: a wait
+        // for a slew that is not running reads the mount once.
+        private void LetTheMountServiceCatchUp() {
+            var waited = Stopwatch.StartNew();
+            while (!Mount.AtPark && _telescope.GetInfo().SideOfPier != Mount.SideOfPier) {
+                if (waited.Elapsed > TimeSpan.FromSeconds(15)) {
+                    throw new TimeoutException("the mount service never read the mount's new pier side");
+                }
+                _telescope.WaitForSlew(CancellationToken.None).GetAwaiter().GetResult();
+            }
+        }
+
+        private void SetGuiding(bool guiding, string what) {
+            lock (_gate) {
+                _guiding = guiding;
+                _timeline.Add(what);
+            }
+        }
+
+        private sealed class RecordingWs(FlipNightRig rig) : IWsBroadcaster {
+            public long CurrentSequence {
+                get {
+                    lock (rig._gate) {
+                        return rig._events.Count;
+                    }
+                }
+            }
+
+            public Task PublishAsync(OpenAstroAra.Server.Contracts.WsEvents.WsEvent eventType, JsonElement payload, CancellationToken ct) {
+                lock (rig._gate) {
+                    rig._events.Add(eventType);
+                }
+                return Task.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>
+    /// #1589 — Ara's meridian flip from end to end for the first time: a running sequence reaches an item
+    /// boundary, the trigger decides from the mount service's own flip time, the executor runs, the mount
+    /// service sends the flip GoTo to a mount over Alpaca, and the run carries on. Every case asserts on
+    /// what the mount received and what the run published. See <see cref="FlipNightRig"/> for what is real.
+    /// </summary>
+    [TestFixture]
+    [Category("IO")] // loopback HTTP and a real-time meridian wait: not part of the quick unit run
+    [Category("bench")] // loopback-only, runs in the default job too
+    public class MeridianFlipEndToEndTest {
+
+        // The night follows real time from the moment the mount stops tracking, so a time read after
+        // that is later than the boundary by however long the flip took.
+        private static readonly TimeSpan FlipSlack = TimeSpan.FromSeconds(30);
+
+        // "No pause": the store's pause is 0, so the profile's own window applies (5 to 10 minutes past
+        // the meridian) and the flip starts with no wait. One-minute frames from 3.5 minutes past the
+        // meridian put the boundaries at 3.5, 4.5 (too early), 5.5 (flip), then 6.5 to 10.5.
+        private static FlipNightPlan NoPause(FakeGemBehaviour mount) => new(mount, TimeSpan.FromMinutes(3.5));
+
+        private static readonly TimeSpan NoPauseFlipAt = TimeSpan.FromMinutes(5.5);
+        private const int NoPauseFramesBeforeFlip = 2;
+
+        // "Pause": the store's pause is on, so the run stops before the meridian, the mount waits with
+        // tracking off and flips once the target is "minutes after" past it. That wait is real time, so
+        // these nights shorten it: a stall puts the boundary 0.4 s before the meridian, and "minutes
+        // after" is 1.5 s (no stored setting reaches it; the profile's own is 5 minutes). The executor
+        // counts the 1.9 s down in whole seconds, so the GoTo leaves a second after the boundary, 0.6 s
+        // past the meridian. The mount stood still through the wait, so it comes back pointing 0.4 s
+        // east of the meridian, and stays there: the night's clock stops when it is told to track again.
+        private const double ShortMinutesAfter = 0.025;
+
+        private static FlipNightPlan ShortPause(FakeGemBehaviour mount) => new(mount, TimeSpan.FromMinutes(-10)) {
+            PauseMinutes = 1,
+            MinutesAfterMeridian = ShortMinutesAfter,
+            Frames = 5,
+            StallAfterFrame = 1,
+            StallUntil = TimeSpan.FromSeconds(-0.4),
+        };
+
+        private static readonly string[] FlipWithPierSideWrite = { "tracking=false", "tracking=true", "sideofpier=0", "goto" };
+        private static readonly string[] FlipWithPierSideWriteRefused = { "tracking=false", "tracking=true", "sideofpier=0 (refused)", "goto" };
+        private static readonly string[] FlipByGoToAlone = { "tracking=false", "tracking=true", "goto" };
+        private static readonly string[] FailedFlipThenPark = { "tracking=false", "tracking=true", "goto", "park" };
+        private static readonly string[] StoppedWait = { "tracking=false", "tracking=true" };
+        private static readonly string[] AbortAndPark = { "abortslew", "park" };
+        private static readonly string[] GuiderStop = { "guider stop" };
+        private static readonly string[] RecoveryWithGuider = { "recentre", "autofocus", "guider select star", "guider start" };
+        private static readonly string[] RecoveryUnguided = { "recentre", "autofocus" };
+        private static readonly string[] OneRecentre = { "recentre" };
+        private static readonly string[] AnnouncedThenAskedToConfirm = { FlipNightRig.AnnounceTitle, FlipNightRig.ConfirmTitle };
+        private static readonly string[] AnnouncedWarnedThenAskedToConfirm = {
+            FlipNightRig.AnnounceTitle, FlipNightRig.MayNotHaveFlippedTitle, FlipNightRig.ConfirmTitle,
+        };
+        private const string SwitchOffSoCheckByEye = "\"Use telescope side of pier\" is off for this profile, so check by eye";
+
+        private static IEnumerable<string> Frames(int count) => Enumerable.Repeat("frame", count);
+
+        private static IEnumerable<string> OnMount(string[] commands) => commands.Select(c => "mount " + c);
+
+        private static void AssertOneGoToBackToTheTarget(FlipNightRig night) {
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), night.TimelineText);
+            Assert.That(night.Mount.GoTos[0].RaHours, Is.EqualTo(FlipNightRig.TargetRaHours).Within(1e-6));
+            Assert.That(night.Mount.GoTos[0].DecDeg, Is.EqualTo(FlipNightRig.TargetDecDeg).Within(1e-6));
+        }
+
+        // The mount's reported side says nothing on an hour-angle-side mount (it follows the clock), so
+        // these look at the side the mount is really on.
+        private static void AssertTheMountReallyFlipped(FlipNightRig night, int framesBeforeFlip) {
+            Assert.That(night.Mount.MechanicalSide, Is.EqualTo(PierSide.pierEast), "the mount is on the other side, whatever it reports");
+            Assert.That(night.Frames.Take(framesBeforeFlip).Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierWest));
+            Assert.That(night.Frames.Skip(framesBeforeFlip).Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast),
+                "every frame after the flip was taken from the other side");
+        }
+
+        [Test]
+        public async Task A_run_with_no_pause_flips_a_mechanical_mount_once_inside_its_window_and_carries_on() {
+            // The mount lands a minute of right ascension off its GoTo target, so the place it points at
+            // after the flip slew is not the target: the re-centre has to be handed the target itself.
+            var pointingError = TimeSpan.FromMinutes(1);
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with { MountPointingError = pointingError });
+
+            await night.StartAsync();
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            // What the mount received: tracking off and on, the pier-side write, one GoTo back to the target.
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipWithPierSideWrite));
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.GoTos[0].TargetPastMeridian, Is.InRange(NoPauseFlipAt, NoPauseFlipAt + FlipSlack));
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast), "the mount changed side");
+            Assert.That(night.Telescope.GetInfo().SideOfPier, Is.EqualTo(PierSide.pierEast), "and the mount service saw it");
+            Assert.That(night.Mount.Tracking, Is.True);
+
+            // One re-centre, on the target the flip went back to, not on where the mount ended up.
+            Assert.That(TimeSpan.FromHours(night.Mount.RightAscensionHours - FlipNightRig.TargetRaHours),
+                Is.EqualTo(pointingError).Within(TimeSpan.FromSeconds(1)), "the mount landed off the target");
+            Assert.That(night.Centred.Select(c => c.Who), Is.EqualTo(OneRecentre));
+            Assert.That(night.Centred[0].Target.RA, Is.EqualTo(FlipNightRig.TargetRaHours).Within(1e-6));
+            Assert.That(night.Centred[0].Target.Dec, Is.EqualTo(FlipNightRig.TargetDecDeg).Within(1e-6));
+
+            // The flip's order, and the frames around it.
+            Assert.That(night.Timeline, Is.EqualTo(Frames(NoPauseFramesBeforeFlip)
+                .Concat(GuiderStop).Concat(OnMount(FlipWithPierSideWrite)).Concat(RecoveryWithGuider)
+                .Concat(Frames(8 - NoPauseFramesBeforeFlip))));
+            Assert.That(night.Frames.Take(NoPauseFramesBeforeFlip).Select(f => f.Side), Is.All.EqualTo(PierSide.pierWest));
+            Assert.That(night.Frames.Skip(NoPauseFramesBeforeFlip).Select(f => f.Side), Is.All.EqualTo(PierSide.pierEast));
+            Assert.That(night.Frames.Select(f => f.Tracking), Is.All.True);
+            Assert.That(night.Frames[^1].FromMeridian, Is.GreaterThan(TimeSpan.FromMinutes(night.FlipSettings.MaxMinutesAfterMeridian)),
+                "the run was asked again at boundaries inside the window and after it, and never flipped back");
+
+            // What the run and the profile published.
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(8));
+            Assert.That(done.ReasonCode, Is.Null);
+            Assert.That(night.Events, Does.Contain("sequence.complete").And.Not.Contain("sequence.paused"));
+            var recorded = night.Store.GetSafetyPolicies();
+            Assert.That(recorded.FirstFlipCompletedUtc, Is.InRange(FlipNightRig.Meridian + NoPauseFlipAt, FlipNightRig.Meridian + NoPauseFlipAt + FlipSlack),
+                "the completed flip is on record");
+            Assert.That(recorded.FirstFlipPierSideChanged, Is.True);
+            Assert.That(recorded.FirstFlipConfirmed, Is.False, "only the user confirms a flip");
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm));
+        }
+
+        [Test]
+        public async Task A_run_with_a_pause_waits_out_the_meridian_with_tracking_off_then_flips_a_mechanical_mount() {
+            // A confirmed profile and an unguided plan this time. The mount's own flip limit is a quarter
+            // of a second past the meridian: a GoTo sent before that would leave it where it is.
+            var plan = ShortPause(FakeGemBehaviour.Physical) with {
+                FirstFlipConfirmed = true, Guiding = false, MountOwnFlipLimit = TimeSpan.FromSeconds(0.25),
+            };
+            await using var night = await FlipNightRig.ConnectAsync(plan);
+
+            // What the run says at the end of the wait, read while the mount is being told to track again.
+            var endOfWait = night.RunStateWhenTheMountReceives("tracking=true", s => s.ReasonCode == "meridian");
+
+            await night.StartAsync();
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            var waiting = await endOfWait();
+            Assert.That(waiting.State, Is.EqualTo(SequenceRunState.Running));
+            Assert.That(waiting.ReasonCode, Is.EqualTo("meridian"), "the run says it is waiting on the meridian");
+            Assert.That(waiting.ReasonText, Does.Contain("Passing meridian"));
+            Assert.That(waiting.MeridianWaitSecondsLeft, Is.InRange(1, 2));
+
+            // The pier-side write comes while the mount still points east of the meridian (it stood still
+            // through the wait), so this mount refuses it and the GoTo alone flips it.
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipWithPierSideWriteRefused));
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.GoTos[0].SideBefore, Is.EqualTo(PierSide.pierWest));
+            Assert.That(night.Mount.GoTos[0].TargetPastMeridian, Is.InRange(plan.MountOwnFlipLimit, FlipSlack),
+                "the GoTo went out after the target crossed the meridian");
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast));
+            Assert.That(night.Mount.Tracking, Is.True);
+
+            Assert.That(night.Timeline, Is.EqualTo(Frames(1)
+                .Concat(OnMount(FlipWithPierSideWriteRefused)).Concat(RecoveryUnguided).Concat(Frames(4))), "an idle guider is left alone");
+            Assert.That(night.Frames[0].Side, Is.EqualTo(PierSide.pierWest));
+            Assert.That(night.Frames.Skip(1).Select(f => f.Side), Is.All.EqualTo(PierSide.pierEast));
+            Assert.That(night.Frames.Select(f => f.Tracking), Is.All.True);
+
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(5));
+            Assert.That(done.ReasonCode, Is.Null, "the wait is over, so is its reason");
+            Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.EqualTo(FlipNightRig.EarlierFlip),
+                "a confirmed profile keeps its own record");
+            Assert.That(night.Notifications, Is.Empty, "a confirmed profile flips without an alert");
+        }
+
+        [Test]
+        public async Task A_run_flips_an_hour_angle_side_mount_once_with_side_of_pier_off() {
+            // AlpacaBridge's iOptron and ZWO drivers: the side is the hour-angle sign. With NINA's switch
+            // off the trigger ignores it and the executor does not compare it before and after the GoTo.
+            // The mount says it takes a pier-side write, so only the switch keeps that write from being sent.
+            await using var night = await FlipNightRig.ConnectAsync(ShortPause(FakeGemBehaviour.HourAngle) with {
+                UseSideOfPier = false, MountCanSetPierSide = true,
+            });
+
+            await night.StartAsync();
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipByGoToAlone), "no pier-side write with the switch off");
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.GoTos[0].SideBefore, Is.EqualTo(PierSide.pierWest), "it stood still through the wait, east of the meridian");
+            Assert.That(night.Mount.GoTos[0].TargetPastMeridian, Is.InRange(TimeSpan.Zero, FlipSlack));
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast));
+            AssertTheMountReallyFlipped(night, framesBeforeFlip: 1);
+
+            Assert.That(night.Timeline, Is.EqualTo(Frames(1)
+                .Concat(GuiderStop).Concat(OnMount(FlipByGoToAlone)).Concat(RecoveryWithGuider).Concat(Frames(4))));
+            Assert.That(night.Frames.Skip(1).Select(f => f.Side), Is.All.EqualTo(PierSide.pierEast));
+
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(5));
+            // The side this mount reports did change (west through the wait, east on the target), but
+            // nothing read it: the flip is on record as one to check by eye.
+            var recorded = night.Store.GetSafetyPolicies();
+            Assert.That(recorded.FirstFlipCompletedUtc, Is.Not.Null, "the completed flip is on record");
+            Assert.That(recorded.FirstFlipPierSideChanged, Is.False, "the pier side was not compared");
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm));
+            Assert.That(night.Notifications[^1].Message, Does.Contain(SwitchOffSoCheckByEye));
+        }
+
+        // (whether the mount says it takes a pier-side write)
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_run_with_a_pause_flips_an_hour_angle_side_mount_once_with_side_of_pier_on(bool mountCanSetPierSide) {
+            // What the beta rigs run: an iOptron or ZWO mount, NINA's switch on (the default) and a
+            // pause before the meridian. The mount stood still through the wait, so
+            // it reads west when the flip starts and east once it is on the target, past the meridian.
+            await using var night = await FlipNightRig.ConnectAsync(ShortPause(FakeGemBehaviour.HourAngle) with {
+                MountCanSetPierSide = mountCanSetPierSide,
+            });
+
+            await night.StartAsync();
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            // A mount that takes the write is sent it and refuses it (it still points east of the
+            // meridian); either way one GoTo, sent after the target crossed, does the flip.
+            var commands = mountCanSetPierSide ? FlipWithPierSideWriteRefused : FlipByGoToAlone;
+            Assert.That(night.Mount.Commands, Is.EqualTo(commands));
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.GoTos[0].SideBefore, Is.EqualTo(PierSide.pierWest));
+            Assert.That(night.Mount.GoTos[0].TargetPastMeridian, Is.InRange(TimeSpan.Zero, FlipSlack), "the GoTo went out after the meridian");
+            AssertTheMountReallyFlipped(night, framesBeforeFlip: 1);
+            Assert.That(night.Mount.Tracking, Is.True);
+            Assert.That(night.Mount.AtPark, Is.False);
+
+            // The four frames after it meet boundaries past the meridian, where the mount reads east:
+            // no second flip, and the run completes.
+            Assert.That(night.Timeline, Is.EqualTo(Frames(1)
+                .Concat(GuiderStop).Concat(OnMount(commands)).Concat(RecoveryWithGuider).Concat(Frames(4))));
+            Assert.That(night.Frames[^1].FromMeridian, Is.GreaterThan(TimeSpan.FromMinutes(2)));
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(5));
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm), "no failure alert");
+            var recorded = night.Store.GetSafetyPolicies();
+            Assert.That(recorded.FirstFlipCompletedUtc, Is.Not.Null, "the completed flip is on record");
+            Assert.That(recorded.FirstFlipPierSideChanged, Is.True);
+        }
+
+        // (the store's flip safety)
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task With_side_of_pier_off_an_hour_angle_side_mount_flips_with_no_pause_and_the_run_carries_on(bool flipSafety) {
+            // With no pause the target is already past the meridian when the flip starts, so an hour-angle
+            // side reads east before the GoTo and east after it. With NINA's switch off the trigger goes
+            // by time alone and the executor compares nothing, so the run carries on, with flip safety
+            // on (the flight check, the watchdog and the re-centre check stay) or off.
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.HourAngle) with {
+                UseSideOfPier = false, FlipSafety = flipSafety,
+            });
+
+            await night.StartAsync();
+            var done = await night.WaitForTheRunToSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), night.TimelineText);
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipByGoToAlone));
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.GoTos[0].SideBefore, Is.EqualTo(PierSide.pierEast));
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast));
+            AssertTheMountReallyFlipped(night, NoPauseFramesBeforeFlip);
+            Assert.That(night.Mount.AtPark, Is.False);
+            Assert.That(night.Timeline, Is.EqualTo(Frames(NoPauseFramesBeforeFlip)
+                .Concat(GuiderStop).Concat(OnMount(FlipByGoToAlone)).Concat(RecoveryWithGuider)
+                .Concat(Frames(8 - NoPauseFramesBeforeFlip))));
+            Assert.That(night.Frames[^1].FromMeridian, Is.GreaterThan(TimeSpan.FromMinutes(night.FlipSettings.MaxMinutesAfterMeridian)),
+                "the run was asked again at boundaries inside the window and after it, and never flipped back");
+
+            // No "may not have flipped" warning and no failure: the same side twice means nothing here.
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(8));
+            Assert.That(night.Events, Does.Contain("sequence.complete").And.Not.Contain("sequence.paused"));
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm));
+            Assert.That(night.Notifications[^1].Message, Does.Contain(SwitchOffSoCheckByEye));
+            var recorded = night.Store.GetSafetyPolicies();
+            Assert.That(recorded.FirstFlipCompletedUtc, Is.Not.Null, "the flip is on record for the user to check by eye");
+            Assert.That(recorded.FirstFlipPierSideChanged, Is.False);
+        }
+
+        // (the mount keeps answering the side it started on; else it answers "unknown")
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task With_side_of_pier_off_a_mount_whose_pier_side_says_nothing_is_flipped_once(bool misreportsSide) {
+            // A mount that flips and whose driver says nothing useful about it. With NINA's switch on
+            // such a mount is flipped again at every boundary while the window is open; with it off the
+            // trigger goes by time and by its own memory of the flip. Flip safety stays on.
+            var mount = misreportsSide ? FakeGemBehaviour.MisreportsSide : FakeGemBehaviour.Unknown;
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(mount) with { UseSideOfPier = false });
+
+            await night.StartAsync();
+            var done = await night.WaitForTheRunToSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), night.TimelineText);
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipByGoToAlone));
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.GoTos[0].TargetPastMeridian, Is.InRange(NoPauseFlipAt, NoPauseFlipAt + FlipSlack));
+            AssertTheMountReallyFlipped(night, NoPauseFramesBeforeFlip);
+            Assert.That(night.Timeline, Is.EqualTo(Frames(NoPauseFramesBeforeFlip)
+                .Concat(GuiderStop).Concat(OnMount(FlipByGoToAlone)).Concat(RecoveryWithGuider)
+                .Concat(Frames(8 - NoPauseFramesBeforeFlip))), "one flip, though four more boundaries fall inside the window");
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(8));
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm));
+        }
+
+        [Test]
+        public async Task With_flip_safety_off_and_side_of_pier_on_a_mount_that_reports_the_same_side_is_flipped_and_the_user_is_told_to_check() {
+            // A driver that misreports: the mount flips and keeps answering the side it started on. With
+            // NINA's switch on the executor compares the side; with flip safety off the same side is a
+            // warning, not a failure. The flip comes before the last frame: at a later boundary the
+            // trigger would read the old side again and flip again, which is what the switch is for.
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.MisreportsSide) with {
+                FlipSafety = false, Frames = NoPauseFramesBeforeFlip + 1,
+            });
+
+            await night.StartAsync();
+            var done = await night.WaitForTheRunToSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), night.TimelineText);
+            Assert.That(night.Mount.Commands, Is.EqualTo(FlipByGoToAlone), "this mount takes no pier-side write");
+            AssertOneGoToBackToTheTarget(night);
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierWest), "the mount still answers its old side");
+            AssertTheMountReallyFlipped(night, NoPauseFramesBeforeFlip);
+            Assert.That(night.Timeline, Is.EqualTo(Frames(NoPauseFramesBeforeFlip)
+                .Concat(GuiderStop).Concat(OnMount(FlipByGoToAlone)).Concat(RecoveryWithGuider).Concat(Frames(1))));
+
+            Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedWarnedThenAskedToConfirm));
+            Assert.That(night.Notifications[1].Severity, Is.EqualTo(NotificationSeverity.Warning));
+            Assert.That(night.Notifications[1].Message, Does.Contain("same pier side (pierWest)").And.Contain("turn off \"Use telescope side of pier\""));
+            var recorded = night.Store.GetSafetyPolicies();
+            Assert.That(recorded.FirstFlipCompletedUtc, Is.Not.Null, "the flip is on record for the user to check by eye");
+            Assert.That(recorded.FirstFlipPierSideChanged, Is.False);
+        }
+
+        [Test]
+        public async Task A_mount_that_stays_on_its_side_is_parked_and_the_run_waits_for_the_user() {
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.NeverSwaps));
+
+            await night.StartAsync();
+            var paused = await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            await Task.Delay(300); // nothing moves on while it waits
+            paused = await night.RunStateAsync();
+
+            Assert.That(night.Mount.Commands, Is.EqualTo(FailedFlipThenPark), "the GoTo was sent, then the safe rest parked the mount");
+            Assert.That(night.Mount.AtPark, Is.True);
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierWest));
+
+            Assert.That(paused.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(paused.InstructionsCompleted, Is.EqualTo(NoPauseFramesBeforeFlip));
+            Assert.That(night.Frames, Has.Count.EqualTo(NoPauseFramesBeforeFlip), "no frame on the wrong side");
+            Assert.That(night.Events, Does.Contain("sequence.paused").And.Not.Contain("sequence.complete"));
+            Assert.That(night.Timeline, Does.Not.Contain("recentre").And.Not.Contain("autofocus").And.Not.Contain("guider start"),
+                "nothing re-centres or guides a mount that did not flip");
+            Assert.That(night.Guiding, Is.False, "the guider stays stopped");
+
+            var failure = night.Notifications.Single(n => n.Title == FlipNightRig.FailedTitle);
+            Assert.That(failure.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(failure.Message, Does.Contain("same pier side (pierWest)").And.Contain("the mount was parked"));
+            Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Null, "a failed flip is not on record");
+        }
+
+        [Test]
+        public async Task A_flip_slew_that_never_ends_is_stopped_by_the_watchdog_and_the_mount_parked() {
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.NeverArrives) with {
+                WatchdogStallWindow = TimeSpan.FromMilliseconds(400),
+            });
+
+            await night.StartAsync();
+            var paused = await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+
+            Assert.That(night.Mount.Commands.Take(3), Is.EqualTo(FlipByGoToAlone));
+            Assert.That(night.Mount.Commands.Skip(3), Is.EquivalentTo(AbortAndPark), "the slew was stopped and the mount parked");
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1));
+            Assert.That(night.Mount.AtPark, Is.True);
+            Assert.That(night.Mount.Slewing, Is.False);
+
+            Assert.That(paused.InstructionsCompleted, Is.EqualTo(NoPauseFramesBeforeFlip));
+            Assert.That(night.Frames, Has.Count.EqualTo(NoPauseFramesBeforeFlip), "no frame after the failed flip");
+            Assert.That(night.Timeline, Does.Not.Contain("recentre").And.Not.Contain("guider start"));
+            var failure = night.Notifications.Single(n => n.Title == FlipNightRig.FailedTitle);
+            Assert.That(failure.Message, Does.Contain("watchdog").And.Contain("stalled slew").And.Contain("the mount was parked"));
+            Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Null);
+        }
+
+        [Test]
+        public async Task Stopping_the_run_during_the_meridian_wait_sends_no_goto_and_turns_tracking_back_on() {
+            // The store's own defaults: the run stops 5 minutes before the meridian and would wait until
+            // 5 minutes after it. The boundary lands 30 s before the meridian; the user stops the run.
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(-20)) {
+                PauseMinutes = 5, StallAfterFrame = 1, StallUntil = TimeSpan.FromSeconds(-30),
+            });
+
+            await night.StartAsync();
+            var waiting = await night.WaitForAsync(s => s.ReasonCode == "meridian", "the run to report the meridian wait");
+            Assert.That(waiting.MeridianWaitSecondsLeft, Is.InRange(300, 331), "30 s to the meridian and 5 minutes after it");
+            Assert.That(night.Mount.Tracking, Is.False);
+
+            await night.Sequencer.StopAsync(night.SequenceId, null, CancellationToken.None);
+            var stopped = await night.WaitForStateAsync(SequenceRunState.Stopped);
+            await Poll.UntilAsync(() => Task.FromResult(night.Mount.Tracking), TimeSpan.FromSeconds(10),
+                "the mount to be told to track again after the stop", TimeSpan.FromMilliseconds(20));
+            await Task.Delay(300); // nothing follows
+
+            Assert.That(night.Mount.Commands, Is.EqualTo(StoppedWait), "tracking is back on, and no GoTo was sent");
+            Assert.That(night.Mount.GoTos, Is.Empty);
+            Assert.That(night.Mount.Tracking, Is.True);
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierWest));
+            Assert.That(stopped.InstructionsCompleted, Is.EqualTo(1));
+            Assert.That(night.Frames, Has.Count.EqualTo(1));
+            Assert.That(night.Timeline, Does.Not.Contain("recentre").And.Not.Contain("guider start"), "a stop restarts nothing");
+            Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Null);
+        }
+
+        [Test]
+        public async Task With_auto_flip_off_the_run_images_through_the_window_and_sends_the_mount_nothing() {
+            // The same night as the first case, where the flip does fire, with the one setting changed.
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with { AutoFlip = false });
+
+            await night.StartAsync();
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            Assert.That(night.Mount.Commands, Is.Empty, "no unasked mount motion, and tracking left alone");
+            Assert.That(night.Timeline, Is.EqualTo(Frames(8)));
+            Assert.That(night.Frames.Select(f => f.Side), Is.All.EqualTo(PierSide.pierWest));
+            Assert.That(night.Frames[^1].FromMeridian, Is.GreaterThan(TimeSpan.FromMinutes(night.FlipSettings.MaxMinutesAfterMeridian)));
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(8));
+            Assert.That(night.Notifications, Is.Empty);
+            Assert.That(night.Guiding, Is.True);
+        }
+    }
+}

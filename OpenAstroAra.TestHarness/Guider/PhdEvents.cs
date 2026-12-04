@@ -148,6 +148,24 @@ public static class PhdEvents {
         return e;
     }
 
+    /// <summary>One frame of the looping exposures (PHD2 sends it per frame while it only loops).</summary>
+    public static JsonObject LoopingExposures(int frame = 1) {
+        var e = Base("LoopingExposures");
+        e["Frame"] = frame;
+        return e;
+    }
+
+    /// <summary>The exposures stopped (after a <c>stop_capture</c>, or a stop on the guider itself).</summary>
+    public static JsonObject LoopingExposuresStopped() => Base("LoopingExposuresStopped");
+
+    /// <summary>A guide star was chosen at this image position.</summary>
+    public static JsonObject StarSelected(double x, double y) {
+        var e = Base("StarSelected");
+        e["X"] = x;
+        e["Y"] = y;
+        return e;
+    }
+
     /// <summary>Guiding paused.</summary>
     public static JsonObject Paused() => Base("Paused");
 
