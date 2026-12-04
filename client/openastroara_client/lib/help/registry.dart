@@ -1321,7 +1321,8 @@ const Map<String, Help> helpRegistry = {
     title: 'Solve tries',
     body:
         'How many times Ara takes a picture and tries to plate solve it before centering gives up.\n\n'
-        '5 is enough for most nights. Raise it if thin cloud often spoils a frame; lower it to give up sooner.',
+        '5 is enough for most nights. Raise it if thin cloud often spoils a frame; lower it to give up sooner.\n\n'
+        'After a meridian flip with Extra care on flips when you are away turned on, Ara always makes 5 tries, whatever this says.',
     relatedSettings: [
       'img.platesolve.retry_delay_sec',
       'img.platesolve.convergence_tolerance_arcsec',

@@ -247,6 +247,16 @@ void main() {
     expect(safety.puts.single.meridianFlipAuto, isTrue, reason: "the rest of the rig's copy goes back unchanged");
   });
 
+  testWidgets("an older rig's Stop before meridian off the list shows picked in the mount window (#1589)", (tester) async {
+    final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianPauseMin: 12));
+    await _pump(tester, _wire(), safety: safety);
+    await tester.pump(); // the safety section loads itself
+    final twelve = find.byKey(const Key('simple-mount-pause-12'));
+    expect(twelve, findsOneWidget, reason: "the rig's value is one of the chips");
+    expect(tester.widget<SimpleSegment>(twelve).selected, isTrue);
+    expect(safety.puts, isEmpty, reason: 'showing it saves nothing');
+  });
+
   testWidgets("a Stop before meridian save the rig refuses names that setting and shows the rig's value again (#1589)",
       (tester) async {
     final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianPauseMin: 5))
