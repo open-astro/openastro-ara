@@ -87,6 +87,32 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_stored_retry_delay_over_600_heals_to_600() {
+            var stored = ProfileSnapshotNormalizer.Defaults with {
+                PlateSolve = ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = 100000 },
+            };
+
+            var healed = ProfileSnapshotNormalizer.Normalize(stored);
+
+            Assert.That(healed.PlateSolve.RetryDelaySec, Is.EqualTo(600));
+            Assert.That(ProfileEndpoints.RetryDelayRangeError(healed.PlateSolve), Is.Null);
+        }
+
+        [TestCase(601)]
+        [TestCase(100000)]
+        public void A_retry_delay_over_600_is_refused_with_400(int seconds) {
+            var store = new Mock<IProfileStore>();
+
+            var result = ProfileEndpoints.PutPlateSolveSettings(
+                ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = seconds }, store.Object);
+
+            Assert.That(((ProblemHttpResult)result).StatusCode, Is.EqualTo(StatusCodes.Status400BadRequest));
+            Assert.That(ProfileEndpoints.RetryDelayRangeError(
+                ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = 600 }), Is.Null, "600 itself is allowed");
+            store.Verify(s => s.PutPlateSolveSettings(It.IsAny<PlateSolveSettingsDto>()), Times.Never);
+        }
+
+        [Test]
         public void A_negative_retry_delay_is_refused_with_400() {
             var store = new Mock<IProfileStore>();
 

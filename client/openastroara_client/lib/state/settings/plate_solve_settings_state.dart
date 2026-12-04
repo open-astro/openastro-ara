@@ -10,6 +10,10 @@ import '../../services/profile_api.dart';
 
 enum PlateSolveEngine { astap, astrometryNet, platesolve2 }
 
+/// #1589 — the longest wait between plate-solve tries the rig takes, in
+/// seconds (10 minutes).
+const kMaxRetryDelaySec = 600;
+
 class PlateSolveSettings {
   final PlateSolveEngine engine;
   final String pathOrEndpoint;
@@ -122,8 +126,10 @@ class PlateSolveSettingsNotifier extends SectionNotifier<PlateSolveSettings> {
     edit((c) => c.copyWith(maxIterations: v));
   }
 
+  /// #1589 — 0 to [kMaxRetryDelaySec] seconds, the rig's own limit.
   void setRetryDelaySec(int v) {
     if (v < 0) return;
+    if (v > kMaxRetryDelaySec) return;
     edit((c) => c.copyWith(retryDelaySec: v));
   }
 

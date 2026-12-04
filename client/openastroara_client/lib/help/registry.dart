@@ -1332,7 +1332,7 @@ const Map<String, Help> helpRegistry = {
     title: 'Wait between tries',
     body:
         'How long Ara waits before trying a failed plate solve again. 0 tries again right away.\n\n'
-        'Set a wait (in seconds) if passing cloud often spoils a frame and you would rather give it time to clear.',
+        'Set a wait (in seconds, up to 600) if passing cloud often spoils a frame and you would rather give it time to clear.',
     relatedSettings: ['img.platesolve.max_iterations'],
   ),
   'img.platesolve.convergence_tolerance_arcsec': Help(

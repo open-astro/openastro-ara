@@ -244,11 +244,17 @@ internal static class ProfileSections {
         heal: // #1121/#1136 - a stock solver path becomes the bundled /opt/openastroara/astap_cli once it is on disk.
             (v, fileExists) => SolverPathMigration.Migrate(HealPlateSolve(v), fileExists));
 
-    /// <summary>#1589 — the wait between solve tries is 0 or more, so the PUT check never refuses what a client
-    /// loaded (a hand-edited profile.json or an imported share file may hold a negative wait), and a profile
-    /// without the key (older than the key) reads 0.</summary>
-    internal static PlateSolveSettingsDto HealPlateSolve(PlateSolveSettingsDto v) =>
-        v.RetryDelaySec is not >= 0 ? v with { RetryDelaySec = 0 } : v;
+    /// <summary>#1589 — the longest wait between solve tries, in seconds (10 minutes).</summary>
+    internal const int MaxRetryDelaySec = 600;
+
+    /// <summary>#1589 — the wait between solve tries is 0 to <see cref="MaxRetryDelaySec"/>, so the PUT check
+    /// never refuses what a client loaded (a hand-edited profile.json or an imported share file may hold any
+    /// number), and a profile without the key (older than the key) reads 0.</summary>
+    internal static PlateSolveSettingsDto HealPlateSolve(PlateSolveSettingsDto v) => v.RetryDelaySec switch {
+        not >= 0 => v with { RetryDelaySec = 0 },
+        > MaxRetryDelaySec => v with { RetryDelaySec = MaxRetryDelaySec },
+        _ => v,
+    };
 
     /// <summary>A single enum; notify_only never auto-pauses a sequence (§51).</summary>
     public static readonly ProfileSection<DiagnosticsModeDto> DiagnosticsMode = new(

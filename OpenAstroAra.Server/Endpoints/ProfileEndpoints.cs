@@ -880,13 +880,14 @@ public static partial class ProfileEndpoints {
     }
 
     /// <summary>#1589 — the PUT check of the wait between plate-solve tries: null when <c>retry_delay_sec</c> is
-    /// absent or 0 or more, else the 400 detail. Extracted for unit tests.</summary>
+    /// absent or 0 to <see cref="ProfileSections.MaxRetryDelaySec"/>, else the 400 detail. Extracted for unit
+    /// tests.</summary>
     internal static string? RetryDelayRangeError(PlateSolveSettingsDto body) {
         ArgumentNullException.ThrowIfNull(body);
-        return body.RetryDelaySec is null or >= 0
+        return body.RetryDelaySec is null or (>= 0 and <= ProfileSections.MaxRetryDelaySec)
             ? null
             : string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"retry_delay_sec must be 0 or more (got {body.RetryDelaySec}).");
+                $"retry_delay_sec must be 0 to {ProfileSections.MaxRetryDelaySec} (got {body.RetryDelaySec}).");
     }
 
     /// <summary>#1215 — <c>PUT /profile/plate-solve</c> echoes what the store HOLDS, not the body as

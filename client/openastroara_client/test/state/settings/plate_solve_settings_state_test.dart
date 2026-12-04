@@ -146,6 +146,16 @@ void main() {
       );
     });
 
+    test('retryDelaySec takes at most 600 s, the rig\'s limit', () {
+      final n = container.read(plateSolveSettingsProvider.notifier);
+      n.setRetryDelaySec(600);
+      n.setRetryDelaySec(601);
+      expect(
+        container.read(plateSolveSettingsProvider).value!.retryDelaySec,
+        600,
+      );
+    });
+
     test('boolean toggles assign directly', () {
       final n = container.read(plateSolveSettingsProvider.notifier);
       n.setUseBlindFallback(false);
