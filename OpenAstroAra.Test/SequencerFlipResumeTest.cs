@@ -105,18 +105,21 @@ namespace OpenAstroAra.Test {
         private sealed class FlipRoutine(Bench bench) : IMeridianFlipExecutor {
             public int Flips;
 
-            public Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            public async Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
                 if (Interlocked.Increment(ref Flips) == 1) {
+                    if (bench.DuringTheFirstFlip is { } during) {
+                        await during();
+                    }
                     if (bench.GuidingLost) {
                         // The flip worked but guiding did not come back: the mount tracks on the new side.
                         bench.Mount = Tracking(hoursToFlip: 11);
                         throw new GuidingNotRestoredException();
                     }
                     bench.Mount = bench.AfterTheFailedFlip();
-                    return Task.FromResult(false);
+                    return false;
                 }
                 bench.Mount = Tracking(hoursToFlip: 11);
-                return Task.FromResult(true);
+                return true;
             }
 
             // The routine owns the guider: what it is asked about guiding is on the bench's record, with
@@ -188,6 +191,13 @@ namespace OpenAstroAra.Test {
             public Func<TelescopeInfo> AfterTheGoTo { get; set; } = () => Tracking(hoursToFlip: 0.2);
 
             public bool ParkWorks { get; set; } = true;
+
+            /// <summary>Runs inside the first flip, before it fails (the run is still Running there).</summary>
+            public Func<Task>? DuringTheFirstFlip { get; set; }
+
+            /// <summary>The mount service's tracking side (2026-12-03): the tracking watch a Resume re-arms, and
+            /// the tracking-on write a tracking_lost hold's Resume sends.</summary>
+            public Mock<ITelescopeService> TrackingService { get; } = new();
 
             /// <summary>Null = no safety monitor connected.</summary>
             public bool? SkyIsSafe { get; set; }
@@ -357,7 +367,7 @@ namespace OpenAstroAra.Test {
                     sequencesResolver: () => sequences.Object, checkpoint: null, unattendedShutdown: Shutdown, profileStore: Store,
                     notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
                     telescopeResolver: () => telescope.Object, safetyMonitorResolver: () => safety.Object,
-                    safetyReactionResolver: () => Safety) {
+                    safetyReactionResolver: () => Safety, telescopeServiceResolver: () => TrackingService.Object) {
                     UtcNow = () => Crossing + TimeSpan.FromMinutes(30), // long past any pause around the meridian
                 };
             }
@@ -488,6 +498,55 @@ namespace OpenAstroAra.Test {
             Assert.That(moving.CurrentInstructionDescription, Is.EqualTo(SequencerService.FlipRecoveryDescription));
             hold.SetResult(true);
             await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to finish");
+        }
+
+        private const string TrackingStopText = "The mount stopped tracking. Check the mount, then press Resume to turn tracking back on.";
+
+        // 2026-12-03 — the mount stopped tracking while the flip ran, and the tracking watch held the run for the
+        // user; then the flip failed and parked the mount.
+        private static void HoldForATrackingStopDuringTheFlip(Bench bench) =>
+            bench.DuringTheFirstFlip = async () => Assert.That(
+                await bench.Svc.HoldRunsForUserAsync(new[] { bench.Id }, SequencerService.TrackingLostReasonCode, TrackingStopText, CancellationToken.None),
+                Is.EqualTo(1), "precondition: the run is Running inside the flip");
+
+        [Test]
+        public async Task A_failed_flip_Resume_after_a_tracking_hold_goes_back_the_flip_way_re_arms_the_tracking_watch_and_clears_the_reason() {
+            using var bench = new Bench();
+            HoldForATrackingStopDuringTheFlip(bench);
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            Assert.That(paused.ReasonCode, Is.EqualTo(SequencerService.TrackingLostReasonCode), "precondition: the hold's reason stands");
+            var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Unpark = _ => hold.Task;
+
+            await bench.ResumeAsync();
+            var moving = await bench.WaitForAsync(s => s.State == SequenceRunState.Running, "the recovery to start");
+
+            Assert.That(moving.ReasonCode, Is.Null, "the tap settled the tracking hold: no stale tracking_lost (and its alarm) over the go-to");
+            bench.TrackingService.Verify(t => t.RearmTrackingWatch(), Times.Once,
+                "a mount that does not track after the go-to holds the run again");
+            hold.SetResult(true);
+            var done = await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to finish");
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }), "the flip's own way back: its go-to turns tracking on");
+            bench.TrackingService.Verify(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never,
+                "no tracking-on at the park position or past the meridian before the go-to");
+            Assert.That(done.ReasonCode, Is.Null);
+        }
+
+        [Test]
+        public async Task A_failed_flip_Resume_that_holds_after_a_tracking_hold_clears_the_reason_and_neither_turns_tracking_on_nor_re_arms() {
+            using var bench = new Bench();
+            HoldForATrackingStopDuringTheFlip(bench);
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            Assert.That(paused.ReasonCode, Is.EqualTo(SequencerService.TrackingLostReasonCode), "precondition: the hold's reason stands");
+            bench.SkyIsSafe = false;
+
+            var after = await bench.ResumeAndSettleAsync();
+
+            AssertHeld(bench, paused, after, SequencerService.SkyUnsafeParkedLine);
+            Assert.That(after.ReasonCode, Is.Null, "the flip's hold says why now; the tracking alarm the user answered does not ring on");
+            bench.TrackingService.Verify(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never,
+                "the mount stays parked");
+            bench.TrackingService.Verify(t => t.RearmTrackingWatch(), Times.Never, "the run did not go on");
         }
 
         [Test]

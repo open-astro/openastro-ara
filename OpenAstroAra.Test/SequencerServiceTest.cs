@@ -63,14 +63,14 @@ namespace OpenAstroAra.Test {
                 UnattendedShutdownService? unattendedShutdown = null,
                 IProfileStore? profileStore = null, ICalibrationService? calibration = null,
                 INotificationService? notifications = null, string? templateOrigin = null, ICameraService? camera = null,
-                IPolarAlignService? polarAlign = null) {
+                IPolarAlignService? polarAlign = null, ITelescopeService? telescope = null) {
             factory ??= HeadlessSequencerFactory.WithDefaults();
             var deserializer = new SequenceBodyDeserializer(factory);
             var fake = new FakeSequenceService(id, body, templateOrigin);
             return new SequencerService(deserializer, ws: ws, sequencesResolver: () => fake, checkpoint: null,
                 frames: frames, unattendedShutdown: unattendedShutdown,
                 profileStore: profileStore, calibrationResolver: () => calibration, notifications: notifications,
-                cameraResolver: () => camera, polarAlignResolver: () => polarAlign);
+                cameraResolver: () => camera, polarAlignResolver: () => polarAlign, telescopeServiceResolver: () => telescope);
         }
 
         [Test]
@@ -1388,6 +1388,185 @@ namespace OpenAstroAra.Test {
             Assert.That(capture.IsCancellationRequested, Is.True, "the light's capture is cancelled, not left to finish unguided");
             await svc.AbortAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
+        }
+
+        // ── 2026-12-03 rig: a mount that stopped tracking holds the run for the user ──
+
+        private const string TrackingText = "The mount stopped tracking. Check the mount, then press Resume.";
+
+        private static async Task<(SequencerService Svc, Guid Id, RecordingWsBroadcaster Ws)> LongWaitRunAsync(ITelescopeService? telescope = null) {
+            var id = Guid.NewGuid();
+            var ws = new RecordingWsBroadcaster();
+            var svc = BuildService(id, BuildBody(c => {
+                c.Items.Add(new WaitForTimeSpan { Time = 600 });
+            }), ws, telescope: telescope);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            return (svc, id, ws);
+        }
+
+        private static async Task<(SequencerService Svc, Guid Id, RecordingWsBroadcaster Ws)> TrackingHeldRunAsync(ITelescopeService? telescope = null) {
+            var (svc, id, ws) = await LongWaitRunAsync(telescope);
+            var paused = await svc.PauseActiveRunsAsync(adoptable: false, interruptFrames: true, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            Assert.That(await svc.HoldRunsForUserAsync(paused, SequencerService.TrackingLostReasonCode, TrackingText, CancellationToken.None),
+                Is.EqualTo(1));
+            return (svc, id, ws);
+        }
+
+        [Test]
+        public async Task HoldRunsForUserAsync_holds_a_daemon_paused_run_awaiting_the_user_with_its_reason() {
+            var (svc, id, ws) = await TrackingHeldRunAsync();
+
+            var state = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "only the user's Resume may go on");
+            Assert.That(state.ReasonCode, Is.EqualTo("tracking_lost"));
+            Assert.That(state.ReasonText, Is.EqualTo(TrackingText));
+            for (var i = 0; i < 100 && !ws.Records.Any(r => r.Type == "sequence.paused" && ReasonCodeOf(r.Payload) == "tracking_lost"); i++) {
+                await Task.Delay(20);
+            }
+            Assert.That(ws.Records.Any(r => r.Type == "sequence.paused" && ReasonCodeOf(r.Payload) == "tracking_lost"), Is.True,
+                "the client's alarm rings on this frame");
+            Assert.That(await svc.ResumeRunsAsync(new[] { id }, CancellationToken.None), Is.Zero, "no daemon resume releases it");
+
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        private static string? ReasonCodeOf(JsonElement payload) =>
+            payload.TryGetProperty("reason_code", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : null;
+
+        [Test]
+        public async Task HoldRunsForUserAsync_leaves_a_run_the_user_paused_alone() {
+            var (svc, id, _) = await LongWaitRunAsync();
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            Assert.That(await svc.HoldRunsForUserAsync(new[] { id }, SequencerService.TrackingLostReasonCode, TrackingText, CancellationToken.None),
+                Is.Zero);
+
+            var state = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Paused), "the user owns this pause");
+            Assert.That(state.ReasonCode, Is.Null);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task Resume_after_a_tracking_hold_clears_the_reason_and_turns_tracking_on_first() {
+            var telescope = new Mock<ITelescopeService>();
+            SequencerService? svcRef = null;
+            var idRef = Guid.Empty;
+            SequenceRunState? stateAtTrackingOn = null;
+            telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Callback(() => stateAtTrackingOn = svcRef!.GetRunStateAsync(idRef, CancellationToken.None).Result!.State)
+                .Returns(Task.CompletedTask);
+            var (svc, id, _) = await TrackingHeldRunAsync(telescope.Object);
+            (svcRef, idRef) = (svc, id);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(stateAtTrackingOn, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "tracking is on before the run goes on");
+            var state = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Running));
+            Assert.That(state.ReasonCode, Is.Null);
+            Assert.That(state.ReasonText, Is.Null);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task PauseRunsAsync_pauses_only_the_runs_it_is_given() {
+            // 2026-12-03 review — a tracking stop pauses only the runs that need tracking, never a darks run.
+            var (svc, id, _) = await LongWaitRunAsync();
+
+            Assert.That(await svc.PauseRunsAsync(new[] { Guid.NewGuid() }, interruptFrames: true, CancellationToken.None), Is.Empty);
+            await Task.Delay(100);
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Running),
+                "a run not named goes on");
+
+            Assert.That(await svc.PauseRunsAsync(new[] { id }, interruptFrames: true, CancellationToken.None), Is.EqualTo(new[] { id }));
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_user_resume_rearms_the_tracking_watch() {
+            var telescope = new Mock<ITelescopeService>();
+            var (svc, id, _) = await LongWaitRunAsync(telescope.Object);
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.RearmTrackingWatch(), Times.Once, "a mount still stopped after the Resume is caught again");
+            telescope.Verify(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never,
+                "an ordinary Resume leaves tracking alone");
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_tracking_hold_during_a_meridian_wait_keeps_its_reason_over_the_flip_reports_until_the_user_resumes() {
+            // 2026-12-03 + #1589 — the mount stops tracking at its own limit while the flip waits to pass the meridian.
+            // The hold lands at the next boundary, after the flip: the flip's wait and closing reports must not take
+            // the tracking_lost reason (and the client's safety alarm) away, and the user's Resume turns tracking on.
+            var coords = new OpenAstroAra.Astrometry.Coordinates(
+                OpenAstroAra.Astrometry.Angle.ByHours(5), OpenAstroAra.Astrometry.Angle.ByDegree(20),
+                OpenAstroAra.Astrometry.Epoch.J2000);
+            var mediator = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
+            mediator.Setup(t => t.GetCurrentPosition()).Returns(coords);
+            mediator.Setup(t => t.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo {
+                Connected = true, TrackingEnabled = true, TimeToMeridianFlip = 0, Coordinates = coords,
+            });
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource();
+            var executor = new Mock<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>();
+            executor
+                .Setup(x => x.MeridianFlip(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<TimeSpan>(),
+                    It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (OpenAstroAra.Astrometry.Coordinates _, TimeSpan _, IProgress<OpenAstroAra.Core.Model.ApplicationStatus> p, CancellationToken _) => {
+                    p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = MeridianFlipExecutor.WaitSource, Status = "Passing meridian — 00:10:00" });
+                    waiting.TrySetResult();
+                    await release.Task;
+                    p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = MeridianFlipExecutor.WaitSource, Status = "Passing meridian — 00:00:01" });
+                    p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
+                    return true;
+                });
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.MeridianFlipSettings.UseSideOfPier = false;
+            var factory = HeadlessSequencerFactory.WithDefaults(
+                telescopeMediator: mediator.Object, profileService: profile, meridianFlipExecutor: executor.Object);
+            var telescope = new Mock<ITelescopeService>();
+            var id = Guid.NewGuid();
+            var svc = BuildService(id, BuildBody(c => {
+                c.Triggers.Add(new OpenAstroAra.Sequencer.Trigger.MeridianFlip.MeridianFlipTrigger(
+                    profile, mediator.Object, executor.Object));
+                c.Items.Add(new Annotation { Name = "after the flip" });
+            }, factory), factory: factory, telescope: telescope.Object);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(await svc.HoldRunsForUserAsync(new[] { id }, SequencerService.TrackingLostReasonCode, TrackingText, CancellationToken.None),
+                Is.EqualTo(1), "precondition: the run is Running inside the flip");
+            release.SetResult();
+
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+            await Task.Delay(100); // progress reports are posted to the pool: let any late one land
+            var held = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(held!.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(held.ReasonCode, Is.EqualTo("tracking_lost"), "the flip's reports do not take the hold's reason");
+            Assert.That(held.ReasonText, Is.EqualTo(TrackingText));
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once, "the Resume turns tracking on");
+            telescope.Verify(t => t.RearmTrackingWatch(), Times.Once);
+            var done = await WaitForTerminalAsync(svc, id);
+            Assert.That(done!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(done.ReasonCode, Is.Null);
         }
 
         [Test]

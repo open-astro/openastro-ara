@@ -120,7 +120,9 @@ public sealed record SequenceRunStateDto(
     // autofocus); null otherwise. Cleared when the next instruction starts.
     double? CurrentInstructionProgress = null,
     // #1596 — why the run ended without imaging ("target_skipped") or is waiting on the meridian
-    // ("meridian"), or a flip the flight check refused ("meridian_refused", #1747); a Completed or Failed run
+    // ("meridian"), or a flip the flight check refused ("meridian_refused", #1747), or it is held because
+    // the mount stopped tracking ("tracking_lost", 2026-12-03: the client's safety alarm rings on it; it wins
+    // over "meridian" and "meridian_refused" until the user's Resume); a Completed or Failed run
     // with a step, trigger or condition that failed ("instruction_failed": "A step failed in <target>: <error>",
     // plus "N steps failed in all." when more than one did; it wins over "target_skipped"), and a Failed run
     // the engine ended or whose plan did not load ("run_failed": "The run stopped on an error: ..." or "The
