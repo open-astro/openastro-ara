@@ -107,6 +107,51 @@ namespace OpenAstroAra.Test {
             Assert.That(capturedSeq.Binning.X, Is.EqualTo(1));
         }
 
+        // A centre over mocked equipment: the settings start from a usable profile, configure() changes them,
+        // and Seen() is the CenterSolveParameter the centering solver was handed.
+        private static (CenteringService Sut, Func<CenterSolveParameter?> Seen) CentreWith(Action<Mock<IPlateSolveSettings>> configure) {
+            var settings = new Mock<IPlateSolveSettings>();
+            settings.SetupGet(s => s.ExposureTime).Returns(5);
+            settings.SetupGet(s => s.Binning).Returns((short)1);
+            settings.SetupGet(s => s.Threshold).Returns(1.0);
+            settings.SetupGet(s => s.SolveTimeoutSeconds).Returns(45);
+            settings.SetupGet(s => s.NumberOfAttempts).Returns(3);
+            settings.SetupGet(s => s.BlindFailoverEnabled).Returns(true);
+            configure(settings);
+            var profileService = new Mock<IProfileService>();
+            profileService.SetupGet(p => p.ActiveProfile.PlateSolveSettings).Returns(settings.Object);
+            profileService.SetupGet(p => p.ActiveProfile.TelescopeSettings.FocalLength).Returns(800);
+            profileService.SetupGet(p => p.ActiveProfile.CameraSettings.PixelSize).Returns(3.8);
+            CenterSolveParameter? seen = null;
+            var centeringSolver = new Mock<ICenteringSolver>();
+            centeringSolver
+                .Setup(s => s.Center(It.IsAny<CaptureSequence>(), It.IsAny<CenterSolveParameter>(),
+                    It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<CaptureSequence, CenterSolveParameter, IProgress<PlateSolveProgress>?, IProgress<ApplicationStatus>?, CancellationToken>(
+                    (_, p, _, _, _) => seen = p)
+                .ReturnsAsync(new PlateSolveResult { Success = true });
+            var factory = new Mock<IPlateSolverFactory>();
+            factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
+            factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
+            factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(),
+                    It.IsAny<IImagingMediator>(), It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(),
+                    It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
+                .Returns(centeringSolver.Object);
+            return (CreateSUT(profileService.Object, factory.Object), () => seen);
+        }
+
+        [Test]
+        public async Task CenterOnTarget_honours_the_blind_fallback_switch() {
+            // #1589 — the parameter defaults to blind fallback ON; with the user's switch off, centering must
+            // not fall back to slow whole-sky solves on a cloudy frame.
+            var (sut, seen) = CentreWith(s => s.SetupGet(x => x.BlindFailoverEnabled).Returns(false));
+            using var _ = sut;
+
+            await sut.CenterOnTarget(Target, null, null, CancellationToken.None);
+
+            Assert.That(seen()!.BlindFailoverEnabled, Is.False);
+        }
+
         [Test]
         public async Task CenterOnTarget_throws_on_a_null_target() {
             using var sut = CreateSUT(new Mock<IProfileService>().Object, new Mock<IPlateSolverFactory>().Object);
@@ -229,6 +274,26 @@ namespace OpenAstroAra.Test {
             Assert.That(seen!.FocalLength, Is.EqualTo(448 * 0.8).Within(1e-9), "reducer folded in, as for the centre solve");
             Assert.That(seen.PixelSize, Is.EqualTo(3.76));
             Assert.That(seen.Timeout, Is.EqualTo(TimeSpan.FromSeconds(45)), "#1136 — the profile's timeout reaches the rotation solve");
+        }
+
+        [Test]
+        public async Task CenterAndRotate_rotation_solve_honours_the_blind_fallback_switch() {
+            // #1589 — the rotation solve reads the same switch as the centre.
+            var h = new RotateHarness(rotationTolerance: 0.5, solvedAngles: 0.0);
+            Mock.Get(h.ProfileService.Object.ActiveProfile.PlateSolveSettings)
+                .SetupGet(s => s.BlindFailoverEnabled).Returns(false);
+            CaptureSolverParameter? seen = null;
+            h.CaptureSolver
+                .Setup(s => s.Solve(It.IsAny<CaptureSequence>(), It.IsAny<CaptureSolverParameter>(),
+                    It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<CaptureSequence, CaptureSolverParameter, IProgress<PlateSolveProgress>?, IProgress<ApplicationStatus>?, CancellationToken>(
+                    (_, p, _, _, _) => seen = p)
+                .ReturnsAsync(new PlateSolveResult { Success = true, PositionAngle = 0.0 });
+            using var sut = h.CreateSUT();
+
+            await sut.CenterAndRotateAsync(Target, 0.0, NoProgress, CancellationToken.None);
+
+            Assert.That(seen!.BlindFailoverEnabled, Is.False);
         }
 
         [Test]

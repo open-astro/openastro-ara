@@ -114,6 +114,9 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             DownSampleFactor = settings.DownSampleFactor,
             MaxObjects = settings.MaxObjects,
             Timeout = PlateSolveService.TimeoutFrom(settings),
+            // #1589 — the user's "Use blind solve as fallback" switch; the parameter's own default is on,
+            // so without this copy centering ran slow whole-sky solves even with the switch off.
+            BlindFailoverEnabled = settings.BlindFailoverEnabled,
             Binning = settings.Binning,
             Attempts = settings.NumberOfAttempts,
             // PlateSolveSettings.ReattemptDelay is in MINUTES (NINA's unit). Ara's default is 0 (retry at once);
