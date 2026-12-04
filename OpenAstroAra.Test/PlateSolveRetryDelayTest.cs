@@ -59,6 +59,19 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_stored_negative_retry_delay_heals_to_0() {
+            // A hand-edited profile.json or an imported share file: the heal leaves only a wait the PUT accepts.
+            var stored = ProfileSnapshotNormalizer.Defaults with {
+                PlateSolve = ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = -30 },
+            };
+
+            var healed = ProfileSnapshotNormalizer.Normalize(stored);
+
+            Assert.That(healed.PlateSolve.RetryDelaySec, Is.EqualTo(0));
+            Assert.That(ProfileEndpoints.RetryDelayRangeError(healed.PlateSolve), Is.Null);
+        }
+
+        [Test]
         public void A_negative_retry_delay_is_refused_with_400() {
             var store = new Mock<IProfileStore>();
 
