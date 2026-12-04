@@ -248,6 +248,8 @@ internal static class ProfileStoreMapper {
         settings.SlewToTarget = plateSolve.CenterAfterSlew;
         // NINA's centering Threshold is in arcMINUTES; the store stores arcseconds.
         settings.Threshold = plateSolve.ConvergenceToleranceArcsec / 60.0;
+        // NINA's ReattemptDelay is in MINUTES; the store keeps seconds (#1589).
+        settings.ReattemptDelay = plateSolve.RetryDelaySec / 60.0;
         // Engine/path selection maps onto the §31 solver wiring (not ported yet) — store-only here.
     }
 

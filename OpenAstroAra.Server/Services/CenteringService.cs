@@ -116,7 +116,8 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             Timeout = PlateSolveService.TimeoutFrom(settings),
             Binning = settings.Binning,
             Attempts = settings.NumberOfAttempts,
-            // NINA's PlateSolveSettings.ReattemptDelay is in MINUTES (options "Reattempt delay [min]", default 2).
+            // PlateSolveSettings.ReattemptDelay is in MINUTES (NINA's unit). Ara's default is 0 (retry at once);
+            // the store's retry_delay_sec sets it (#1589).
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),
         };
 

@@ -878,11 +878,24 @@ public static partial class ProfileEndpoints {
         return Results.Ok(body);
     }
 
+    /// <summary>#1589 — the PUT check of the wait between plate-solve tries: null when <c>retry_delay_sec</c> is
+    /// 0 or more, else the 400 detail. Extracted for unit tests.</summary>
+    internal static string? RetryDelayRangeError(PlateSolveSettingsDto body) {
+        ArgumentNullException.ThrowIfNull(body);
+        return body.RetryDelaySec >= 0
+            ? null
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"retry_delay_sec must be 0 or more (got {body.RetryDelaySec}).");
+    }
+
     /// <summary>#1215 — <c>PUT /profile/plate-solve</c> echoes what the store HOLDS, not the body as
     /// typed: the normalizer's stock-solver-path → bundled <c>astap_cli</c> migration runs on the
     /// write path, and a client that adopts the echo (the settings panels do) kept showing the typed
     /// path. Extracted so the echo rule is unit-testable with a real store.</summary>
     internal static IResult PutPlateSolveSettings(PlateSolveSettingsDto body, IProfileStore store) {
+        if (RetryDelayRangeError(body) is { } delayError) {
+            return Results.Problem(detail: delayError, statusCode: StatusCodes.Status400BadRequest);
+        }
         store.PutPlateSolveSettings(body);
         return Results.Ok(store.GetPlateSolveSettings());
     }

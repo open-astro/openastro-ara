@@ -157,7 +157,7 @@ class _ImagingPlateSolvePanelState extends ConsumerState<ImagingPlateSolvePanel>
           onChanged: n.setSyncToCoordinates,
         ),
         EditableNumberRow(
-          label: 'Max iterations',
+          label: 'Solve tries',
           helpKey: 'img.platesolve.max_iterations',
           currentValue: s.maxIterations.toString(),
           getCanonical: () => ref
@@ -168,6 +168,20 @@ class _ImagingPlateSolvePanelState extends ConsumerState<ImagingPlateSolvePanel>
           parse: (str) {
             final v = int.tryParse(str);
             if (v != null) n.setMaxIterations(v);
+          },
+        ),
+        EditableNumberRow(
+          label: 'Wait between tries (s)',
+          helpKey: 'img.platesolve.retry_delay_sec',
+          currentValue: s.retryDelaySec.toString(),
+          getCanonical: () => ref
+              .read(plateSolveSettingsProvider)
+              .value!
+              .retryDelaySec
+              .toString(),
+          parse: (str) {
+            final v = int.tryParse(str);
+            if (v != null) n.setRetryDelaySec(v);
           },
         ),
         EditableNumberRow(

@@ -455,7 +455,10 @@ public sealed record PlateSolveSettingsDto(
     bool CenterAfterSlew,
     bool SyncToCoordinates,
     int MaxIterations,
-    double ConvergenceToleranceArcsec);
+    double ConvergenceToleranceArcsec,
+    // #1589 — seconds to wait before trying a failed solve again (NINA's "reattempt delay", which it keeps in
+    // minutes and defaults to 2). 0 = try again at once. Trailing default so an older profile.json reads 0.
+    int RetryDelaySec = 0);
 
 /// <summary>
 /// §51 diagnostics-mode picker. Single-enum section; wrapped in a DTO

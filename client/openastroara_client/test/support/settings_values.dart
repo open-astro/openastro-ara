@@ -183,6 +183,7 @@ class TestPlateSolveSettings extends PlateSolveSettings {
     super.syncToCoordinates = true,
     super.maxIterations = 5,
     super.convergenceToleranceArcsec = 60,
+    super.retryDelaySec = 0,
   });
 }
 

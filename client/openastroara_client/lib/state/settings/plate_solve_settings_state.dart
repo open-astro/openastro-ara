@@ -23,6 +23,9 @@ class PlateSolveSettings {
   final int maxIterations;
   final double convergenceToleranceArcsec;
 
+  /// #1589 — seconds to wait before trying a failed solve again; 0 = at once.
+  final int retryDelaySec;
+
   // No defaults: the daemon's normalizer is the one owner (ADR 0012, ADR
   // 0015 rule 3), so a value is the rig's copy or the offline cache's.
   const PlateSolveSettings({
@@ -37,6 +40,7 @@ class PlateSolveSettings {
     required this.syncToCoordinates,
     required this.maxIterations,
     required this.convergenceToleranceArcsec,
+    required this.retryDelaySec,
   });
 
   PlateSolveSettings copyWith({
@@ -51,6 +55,7 @@ class PlateSolveSettings {
     bool? syncToCoordinates,
     int? maxIterations,
     double? convergenceToleranceArcsec,
+    int? retryDelaySec,
   }) =>
       PlateSolveSettings(
         engine: engine ?? this.engine,
@@ -65,6 +70,7 @@ class PlateSolveSettings {
         maxIterations: maxIterations ?? this.maxIterations,
         convergenceToleranceArcsec:
             convergenceToleranceArcsec ?? this.convergenceToleranceArcsec,
+        retryDelaySec: retryDelaySec ?? this.retryDelaySec,
       );
 }
 
@@ -114,6 +120,11 @@ class PlateSolveSettingsNotifier extends SectionNotifier<PlateSolveSettings> {
   void setMaxIterations(int v) {
     if (v < 1) return;
     edit((c) => c.copyWith(maxIterations: v));
+  }
+
+  void setRetryDelaySec(int v) {
+    if (v < 0) return;
+    edit((c) => c.copyWith(retryDelaySec: v));
   }
 
   void setConvergenceToleranceArcsec(double v) {

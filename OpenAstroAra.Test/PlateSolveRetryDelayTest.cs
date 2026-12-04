@@ -1,0 +1,74 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Moq;
+using NUnit.Framework;
+using OpenAstroAra.Profile;
+using OpenAstroAra.Server;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Endpoints;
+using OpenAstroAra.Server.Services;
+using System.Text.Json;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>#1589 — a failed plate solve is tried again at once unless the user sets a wait
+    /// (<c>retry_delay_sec</c>), not after NINA's 2-minute default.</summary>
+    [TestFixture]
+    public class PlateSolveRetryDelayTest {
+
+        [Test]
+        public void A_new_profile_retries_a_failed_solve_at_once() {
+            Assert.That(new PlateSolveSettings().ReattemptDelay, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void The_retry_delay_in_seconds_hydrates_as_NINA_minutes() {
+            var store = new InMemoryProfileStore();
+            using var svc = new StoreBackedProfileService(store);
+
+            store.PutPlateSolveSettings(ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = 90 });
+
+            Assert.That(svc.ActiveProfile.PlateSolveSettings.ReattemptDelay, Is.EqualTo(1.5), "90 s = 1.5 min");
+        }
+
+        [Test]
+        public void A_plate_solve_section_without_retry_delay_reads_0() {
+            const string json = """
+                {"engine": "astap", "path_or_endpoint": "", "index_download_path": "", "search_radius_deg": 30,
+                 "downsample_factor": 0, "timeout_seconds": 60, "use_blind_fallback": true, "center_after_slew": true,
+                 "sync_to_coordinates": true, "max_iterations": 5, "convergence_tolerance_arcsec": 60}
+                """;
+
+            var read = JsonSerializer.Deserialize<PlateSolveSettingsDto>(json, AraJsonSerializerContext.Default.Options);
+
+            Assert.That(read!.RetryDelaySec, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void A_negative_retry_delay_is_refused_with_400() {
+            var store = new Mock<IProfileStore>();
+
+            var result = ProfileEndpoints.PutPlateSolveSettings(
+                ProfileSnapshotNormalizer.Defaults.PlateSolve with { RetryDelaySec = -1 }, store.Object);
+
+            Assert.That(result, Is.InstanceOf<ProblemHttpResult>());
+            Assert.That(((ProblemHttpResult)result).StatusCode, Is.EqualTo(StatusCodes.Status400BadRequest));
+            Assert.That(((ProblemHttpResult)result).ProblemDetails.Detail, Does.Contain("retry_delay_sec"));
+            store.Verify(s => s.PutPlateSolveSettings(It.IsAny<PlateSolveSettingsDto>()), Times.Never);
+        }
+    }
+}

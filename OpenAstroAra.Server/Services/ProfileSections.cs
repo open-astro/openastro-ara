@@ -237,8 +237,8 @@ internal static class ProfileSections {
             DownsampleFactor: 0, // 0 = auto from the pixel scale (#1136)
             TimeoutSeconds: 60, UseBlindFallback: true,
             CenterAfterSlew: true, SyncToCoordinates: true, MaxIterations: 5,
-            ConvergenceToleranceArcsec: 60.0),
-        kept: ["Engine", "SearchRadiusDeg", "DownsampleFactor", "TimeoutSeconds", "UseBlindFallback", "CenterAfterSlew", "SyncToCoordinates", "MaxIterations", "ConvergenceToleranceArcsec"],
+            ConvergenceToleranceArcsec: 60.0, RetryDelaySec: 0),
+        kept: ["Engine", "SearchRadiusDeg", "DownsampleFactor", "TimeoutSeconds", "UseBlindFallback", "CenterAfterSlew", "SyncToCoordinates", "MaxIterations", "ConvergenceToleranceArcsec", "RetryDelaySec"],
         stripped: ["PathOrEndpoint", "IndexDownloadPath"],
         strip: v => v with { PathOrEndpoint = "", IndexDownloadPath = "" },
         heal: // #1121/#1136 - a stock solver path becomes the bundled /opt/openastroara/astap_cli once it is on disk.
