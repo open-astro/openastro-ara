@@ -1699,6 +1699,30 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_trigger_whose_own_step_fails_names_that_step_in_the_run_s_reason() {
+            // An autofocus trigger runs its steps in its own runner and does not throw itself: the runner's
+            // FAILED step is what fails the trigger, and the user reads that step's name, not a type name.
+            var id = Guid.NewGuid();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Triggers.Add(new RunnerStepFailsTrigger());
+            factory.Items.Add(new FailingRunnerStep { Name = "Focus run" });
+            var svc = BuildService(id, BuildBody(c => {
+                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
+                target.Target.TargetName = "M51";
+                target.Add(new RunnerStepFailsTrigger());
+                target.Add(new Annotation { Name = "image" });
+                c.Items.Add(target);
+            }, factory), factory: factory);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.ReasonCode, Is.EqualTo("instruction_failed"));
+            Assert.That(state.ReasonText, Does.EndWith(": Focus run failed"));
+            Assert.That(state.ReasonText, Does.Not.Contain(nameof(FailingRunnerStep)));
+        }
+
+        [Test]
         public async Task A_run_the_engine_fails_says_the_error_as_its_reason() {
             var id = Guid.NewGuid();
             var factory = HeadlessSequencerFactory.WithDefaults();
@@ -2728,6 +2752,33 @@ namespace OpenAstroAra.Test {
                 throw new InvalidOperationException("deliberate trigger failure");
 
             public override object Clone() => new ThrowingTrigger();
+        }
+
+        /// <summary>A trigger shaped like the autofocus triggers: its work is a step in its own runner, and
+        /// that step fails without the trigger's Execute throwing.</summary>
+        private sealed class RunnerStepFailsTrigger : OpenAstroAra.Sequencer.Trigger.SequenceTrigger {
+            public RunnerStepFailsTrigger() {
+                TriggerRunner.Add(new FailingRunnerStep { Name = "Focus run" });
+            }
+
+            public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) =>
+                Status != SequenceEntityStatus.FAILED;
+
+            public override Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+                TriggerRunner.Run(progress, token);
+
+            public override object Clone() => new RunnerStepFailsTrigger();
+        }
+
+        private sealed class FailingRunnerStep : OpenAstroAra.Sequencer.SequenceItem.SequenceItem {
+            public FailingRunnerStep() { }
+
+            private FailingRunnerStep(FailingRunnerStep cloneMe) : base(cloneMe) { }
+
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) =>
+                throw new InvalidOperationException("deliberate step failure");
+
+            public override object Clone() => new FailingRunnerStep(this) { Name = Name };
         }
 
         /// <summary>A step whose start-of-run hook throws: the engine itself fails the run.</summary>
