@@ -500,8 +500,9 @@ const Map<String, Help> helpRegistry = {
     key: 'safety.policies.meridian_pause_min',
     title: 'Stop before meridian',
     body:
-        'How many minutes before the meridian imaging stops. At that moment the run pauses, waits for the target to cross the meridian, and then flips, so the scope never reaches the pier while it is still exposing. '
-        'On a mount where the scope or camera can touch the pier, set this to the time the target takes to get from a safe angle to the meridian, and leave a little extra. 0 turns the early stop off: the flip then runs inside the after-meridian window.',
+        'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.\n\n'
+        'Pick 5, 10, 15, 20 or 30 minutes. At that moment imaging stops, the run waits for the target to cross the meridian, and then flips. There is no off setting. '
+        'If your mount stops tracking on its own near the meridian, or the scope or camera can touch the pier, pick a longer time.',
     relatedSettings: ['safety.policies.meridian_flip_auto'],
   ),
   'safety.policies.meridian_use_side_of_pier': Help(

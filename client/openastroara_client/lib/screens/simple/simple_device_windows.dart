@@ -1206,6 +1206,28 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
             ),
           ),
         );
+        // #1589 — "Stop before meridian": one of 5, 10, 15, 20 or 30 minutes,
+        // saved like the flip switch. An older rig's off-list value shows
+        // picked.
+        children.add(
+          _ChipsRow<int>(
+            label: context.l10n.deviceStopBeforeMeridian,
+            keyPrefix: 'simple-mount-pause',
+            options: [
+              for (final m in meridianPauseOptions(p.meridianPauseMin))
+                (m, context.l10n.deviceMinutesShort(m), '$m'),
+            ],
+            selected: p.meridianPauseMin,
+            onPick: (m) => _setPause(context, m),
+          ),
+        );
+        children.add(
+          Text(
+            context.l10n.deviceStopBeforeMeridianHint,
+            key: const Key('simple-mount-pause-hint'),
+            style: kSimpleCaption,
+          ),
+        );
         // #1589 — the rig's clearance limit, read-only here: it is measured
         // per rig and set in the full app.
         children.add(
@@ -1382,6 +1404,27 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       await ref
           .read(safetyPoliciesProvider.notifier)
           .changeAndSave((p) => p.copyWith(meridianFlipAuto: on));
+    } catch (e) {
+      notify(
+        l10n.deviceCouldntSaveMeridianFlip,
+        detail: e is SectionNotLoadedException || e is SectionConflictException
+            ? e.toString()
+            : failureReason(l10n, e),
+        error: true,
+      );
+    }
+  }
+
+  /// #1589 — "Stop before meridian", saved the way [_setFlip] saves the
+  /// flip: applied to the rig's copy and saved whole; not loaded, refused or
+  /// stale: nothing is sent, the rig's value shows again and it says why.
+  Future<void> _setPause(BuildContext context, int minutes) async {
+    final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
+    final l10n = context.l10n;
+    try {
+      await ref
+          .read(safetyPoliciesProvider.notifier)
+          .changeAndSave((p) => p.copyWith(meridianPauseMin: minutes));
     } catch (e) {
       notify(
         l10n.deviceCouldntSaveMeridianFlip,

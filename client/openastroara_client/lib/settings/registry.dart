@@ -312,10 +312,12 @@ const List<Setting> settingsRegistry = [
     id: 'safety.policies.meridian_pause_min',
     tier: SettingTier.advanced,
     label: 'Stop before meridian (min)',
-    description: 'Minutes before the meridian at which imaging stops and waits, so the scope clears the pier. The flip then runs once the meridian has passed.',
+    description: 'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.',
     keywords: ['meridian', 'flip', 'pause', 'stop', 'wait', 'minutes'],
     path: ['Settings', 'Unattended running', 'When to stop'],
-    type: SettingType.intRange(min: 0, max: 30),
+    // #1589 — the choices as the panel shows them, in minutes (no 0: the
+    // early stop is always on).
+    type: SettingType.enumValue(['5', '10', '15', '20', '30']),
     defaultValue: null,
     profilePath: 'safety.meridian_pause_min',
   ),
