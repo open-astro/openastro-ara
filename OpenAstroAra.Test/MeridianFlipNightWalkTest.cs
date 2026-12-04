@@ -311,6 +311,20 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Flips, Is.Empty, night.Log);
         }
 
+        // A mount that cannot say which side it is on, with NINA's switch on (the default). The trigger
+        // goes by time alone for it, so after the flip the window still reads open: only the trigger's
+        // own record of its flip keeps the boundaries left in the window from flipping again.
+        // (the store's pause in minutes)
+        [TestCase(5)]
+        [TestCase(0)]
+        public async Task Unreadable_pier_side_flips_once_and_not_again_while_the_window_is_open(int pauseMinutes) {
+            var night = new MeridianFlipNight(NightMountSide.Unreadable, pauseMinutes, useSideOfPier: true, Start);
+
+            await night.Walk(ShortFrame, End);
+
+            night.AssertFlippedOnce(goToNoLaterThan: MaxAfter(night));
+        }
+
         // NINA's switch off: the pier side is ignored, so an hour-angle side cannot mislead the trigger.
         [TestCase(NightMountSide.HourAngle)]
         [TestCase(NightMountSide.Physical)]

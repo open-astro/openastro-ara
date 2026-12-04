@@ -463,15 +463,19 @@ Ara assumes you're asleep while it works:
   (next item).
 - **Use telescope side of pier** (Settings → Unattended running → When to stop, on by default)
   lets Ara trust the pier side the mount reports: it skips a flip the mount says is already done
-  and checks the side changed after the flip. Turn it off if this mount reports the wrong side
-  or no side at all, or its driver works the side out from the hour angle (a flip that never
+  and checks the side changed after the flip. Turn it off if this mount reports the wrong side,
+  or its driver works the side out from the hour angle (a flip that never
   comes after the target crosses the meridian is the sign). Ara then flips by time alone and does
   not check the pier side afterwards, so watch a flip by eye. The other flip checks stay on.
+  A mount that reports no side at all needs no change. Ara treats it as if the switch were off:
+  it flips once for each target by time alone and cannot check the side afterwards, so watch a
+  flip by eye. If the flip go-to leaves such a mount on its old side (a mount set to flip later
+  than 5 minutes past the meridian can do this), Ara cannot tell and does not try again.
   A run built from Plan, a mosaic, Add to Sequence or the Simple Mode queue has one Meridian
   Flip trigger per target, which covers all its filters, so the next filter does not flip the
   same target again. A run from **Resume Target** or from a starter template has no Meridian
   Flip trigger: add one in the editor, on the row that holds the target's filter loops, or it
-  will not flip. With the switch off, the flip routine can
+  will not flip. With the switch off, or on a mount that reports no side, the flip routine can
   still run a second time while the target is less than 10 minutes past the meridian: when the
   same target is queued twice, when you stop a run and start it again, when a run made before
   this version changes filter (create the run again), or when mosaic panels sit very close

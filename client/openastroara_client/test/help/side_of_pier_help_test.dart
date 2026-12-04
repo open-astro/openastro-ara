@@ -33,6 +33,9 @@ void main() {
         reason: 'the Off bullet names: $repeat',
       );
     }
+    // A mount with no side of pier is flipped once per target with the switch
+    // on, so the help must not send its owner to the switch.
+    expect(help.body, contains('A mount that reports no side at all needs no change'));
     // The body names no mount brand; per-vendor driverNotes are free to.
     for (final brand in ['iOptron', 'ZWO', 'Sky-Watcher', 'Celestron']) {
       expect(
