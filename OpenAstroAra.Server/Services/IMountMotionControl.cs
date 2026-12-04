@@ -51,6 +51,11 @@ public interface IMountMotionControl {
     /// <c>findhome</c>, <c>polar_align</c>. Null when there is none, or it is no longer known.</summary>
     string? AbortReasonSince(long abortEpoch, string? except) => null;
 
+    /// <summary>#1589 — what raised every count after <paramref name="abortEpoch"/>, oldest first; empty when none came.
+    /// Null when some of them are no longer kept (the service keeps only the last few), so the caller cannot tell what
+    /// they were: a caller that must not miss a park reads null as one.</summary>
+    IReadOnlyList<string>? AbortReasonsSince(long abortEpoch) => null;
+
     /// <summary>The abort, with the caller named in the abort's log line and its <c>slew_aborted</c> event
     /// (<c>user_request</c> for Stop Mount; <c>polar_align</c> for the routine's own stop). The abort reaches the driver even
     /// when <paramref name="ct"/> is already cancelled.</summary>

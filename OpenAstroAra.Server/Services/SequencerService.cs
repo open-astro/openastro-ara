@@ -112,7 +112,12 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             Func<ICenteringService?>? centeringResolver = null,
             Func<OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor?>? autofocusResolver = null,
             Func<ICameraService?>? cameraResolver = null,
-            Func<IPolarAlignService?>? polarAlignResolver = null) {
+            Func<IPolarAlignService?>? polarAlignResolver = null,
+            // #1589 — Resume after a failed flip reads the mount, and asks the safety monitor and the safety
+            // reaction (monitor and weather limits together) before it moves the mount.
+            Func<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator?>? telescopeResolver = null,
+            Func<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator?>? safetyMonitorResolver = null,
+            Func<SafetyReactionService?>? safetyReactionResolver = null) {
         _deserializer = deserializer;
         _ws = ws;
         _sequencesResolver = sequencesResolver;
@@ -128,6 +133,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         _autofocusResolver = autofocusResolver;
         _cameraResolver = cameraResolver;
         _polarAlignResolver = polarAlignResolver;
+        _telescopeResolver = telescopeResolver;
+        _safetyMonitorResolver = safetyMonitorResolver;
+        _safetyReactionResolver = safetyReactionResolver;
     }
 
     public Task<SequenceRunStateDto?> GetRunStateAsync(Guid id, CancellationToken ct) =>
@@ -333,7 +341,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // and the stopped frame it would have filed is gone.
                 run.StopAfterFrame = false;
             }
-            run.Gate.RequestPause(afterFrame
+            // While Resume is still bringing the mount back or re-centring, the run is Running with its
+            // gate shut: the Pause is kept and the run stays paused when that work ends (#1589).
+            run.RequestUserPause(afterFrame
                 ? OpenAstroAra.Sequencer.Utility.FrameInterrupt.None
                 : OpenAstroAra.Sequencer.Utility.FrameInterrupt.All);
         }
@@ -371,6 +381,12 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
             run.AdoptablePause = false;
+            // The last tap wins: a Pause that was waiting for the end of a Resume's re-centre is dropped.
+            run.ForgetPauseDuringRefinement();
+            // #1589 — a failed flip left the mount at rest: bring it back first, or stay paused and say why.
+            if (TryResumeAfterFailedFlip(id, run, request)) {
+                return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey));
+            }
             // CAS BEFORE releasing the gate: while the engine is suspended it
             // cannot advance, so a successful Paused→Running here always gets its
             // sequence.resumed out — the resumed run can't race to Completed/
@@ -443,6 +459,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (run.Root is ISequenceContainer pausedRoot) {
                 run.PausedTarget = FindActiveTarget(pausedRoot);
             }
+            NoteMountStopsAtPause(run); // #1589 — a park after this one is not a failed flip's own
             if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser) {
                 // §58.12 — a failure left the rig needing a human; start the unattended-shutdown
                 // clock. Runs on the engine thread: the call only arms a timer.
@@ -560,7 +577,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // An adoptable pause is the star-lost watch's, and a guided link loss asks for the same (#2169):
             // a light in flight without guiding is stopped (not saved) and taken again on Resume. Every
             // other pause lets the frame finish.
-            run.Gate.RequestPause(interruptFrames: adoptable || interruptFrames);
+            run.RequestDaemonPause(interruptFrames: adoptable || interruptFrames); // kept through a Resume's re-centre (#1589)
             run.DaemonPaused = true;
             run.AdoptablePause = adoptable;
             paused.Add(id);
@@ -1717,7 +1734,73 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         private int _resumeRefinement;
         public bool ResumeRefinementInFlight => Volatile.Read(ref _resumeRefinement) == 1;
         public bool TryClaimResumeRefinement() => Interlocked.CompareExchange(ref _resumeRefinement, 1, 0) == 0;
-        public void ReleaseResumeRefinementClaim() => Volatile.Write(ref _resumeRefinement, 0);
+
+        /// <summary>Gives the claim up without opening the gate (a Stop, or a recovery that failed and
+        /// paused the run again). A Pause that was waiting for the refinement's end has nothing left to hold.</summary>
+        public void ReleaseResumeRefinementClaim() {
+            lock (_refinementEnd) {
+                _pauseDuringRefinement = false;
+                Volatile.Write(ref _resumeRefinement, 0);
+            }
+        }
+
+        // #1589 — a user's Pause that arrives while a resume refinement owns the gate. The run is Running
+        // with the gate already shut, so the request alone changes nothing and the refinement's end would
+        // open the gate over it. One lock orders the Pause against that end: the Pause is either kept
+        // here and honoured, or it lands on the opened gate as an ordinary pause.
+        private readonly object _refinementEnd = new();
+        private bool _pauseDuringRefinement;
+
+        public void RequestUserPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt frames) {
+            lock (_refinementEnd) {
+                if (ResumeRefinementInFlight) {
+                    _pauseDuringRefinement = true;
+                }
+                Gate.RequestPause(frames);
+            }
+        }
+
+        public void ForgetPauseDuringRefinement() {
+            lock (_refinementEnd) {
+                _pauseDuringRefinement = false;
+            }
+        }
+
+        /// <summary>The end of a resume refinement: the claim is given up and the gate opens. True = a
+        /// Pause arrived meanwhile, so the gate stays shut and the run is now Paused.</summary>
+        public bool EndResumeRefinement() {
+            lock (_refinementEnd) {
+                var held = _pauseDuringRefinement && TryTransition(SequenceRunState.Running, SequenceRunState.Paused);
+                _pauseDuringRefinement = false;
+                Volatile.Write(ref _resumeRefinement, 0);
+                if (!held) {
+                    Gate.Resume();
+                }
+                return held;
+            }
+        }
+
+        /// <summary>#1589 — a daemon pause (a safety reaction, Stop Mount) is kept through a resume refinement as a
+        /// user's Pause is: the refinement's end would otherwise open the gate over it.</summary>
+        public void RequestDaemonPause(bool interruptFrames) {
+            lock (_refinementEnd) {
+                if (ResumeRefinementInFlight) {
+                    _pauseDuringRefinement = true;
+                }
+                Gate.RequestPause(interruptFrames: interruptFrames);
+            }
+        }
+
+        /// <summary>#1589 — the mount's stop count when the run last paused (or when a failed flip recovery parked it
+        /// again); null when the mount service gives none. A park counted after it is not the failed flip's own.</summary>
+        public long? MountStopsAtPause {
+            get {
+                var stops = Interlocked.Read(ref _mountStopsAtPause);
+                return stops == long.MinValue ? null : stops;
+            }
+            set => Interlocked.Exchange(ref _mountStopsAtPause, value ?? long.MinValue);
+        }
+        private long _mountStopsAtPause = long.MinValue;
 
         // §38.9 — per-run Idempotency-Key replay cache for live edits: a retry
         // after a lost response returns the original Applied outcome instead of

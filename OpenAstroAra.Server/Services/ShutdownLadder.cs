@@ -204,6 +204,9 @@ public sealed partial class ShutdownLadder {
             if (mount.CanPark && !mount.AtPark) {
                 var parked = false;
                 try {
+                    // #1589 — counted as a park, as the app's park is (the mediator park alone is not): Resume after a
+                    // failed flip then knows this park is not the flip's own and does not undo it.
+                    (_telescope as ITelescopeService)?.FenceMotion(MountStopReasons.Park);
                     using var parkCts = new CancellationTokenSource(ParkTimeout);
                     var progress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
                     parked = await _telescope.ParkTelescope(progress, parkCts.Token).ConfigureAwait(false);

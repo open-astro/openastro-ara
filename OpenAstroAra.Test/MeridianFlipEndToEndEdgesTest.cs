@@ -124,7 +124,10 @@ namespace OpenAstroAra.Test {
         }
 
         // (how long after the failed flip the user presses Resume)
-        [TestCase(2.0)] // still inside the 5 to 10 minute window
+        // 3 minutes: still inside the 5 to 10 minute window. The target's place in today's sky is about 1.6
+        // minutes behind the plan's J2000 numbers, so only from about 2.1 minutes on is it past the mount's
+        // own 6-minute limit, where Resume's go-to turns the mount.
+        [TestCase(3.0)]
         [TestCase(90.0)] // long after it
         public async Task On_a_plan_with_a_target_a_resume_after_a_failed_flip_goes_back_to_the_target_before_the_next_frame(double minutesAway) {
             // A Simple Mode plan: the frames sit in a target block. The same failed flip as above (the

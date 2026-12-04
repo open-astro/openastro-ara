@@ -1070,7 +1070,13 @@ public partial class Program {
                 // Background frame saves: a run waits for its last frames before it ends.
                 () => sp.GetService<ICameraService>(),
                 // A run starting over an open Polar Align routine ends that routine first.
-                () => sp.GetService<IPolarAlignService>()));
+                () => sp.GetService<IPolarAlignService>(),
+                // #1589 — Resume after a failed flip: the mount it reads and brings back, and the safety
+                // monitor and safety reaction (weather limits too) it asks before it moves the mount. By
+                // hand, like the rest: left out, Resume moves nothing.
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                () => sp.GetService<SafetyReactionService>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
         // The same singleton as a hosted service so its IHostedService.StopAsync
         // cancels any in-flight sequence runs on daemon shutdown.

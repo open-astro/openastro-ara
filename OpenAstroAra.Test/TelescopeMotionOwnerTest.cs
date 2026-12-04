@@ -401,6 +401,36 @@ namespace OpenAstroAra.Test {
             });
         }
 
+        // #1589 — End Night's and the unattended shutdown's park goes through the mediator, which counts no stop by itself. The
+        // ladder counts it as a park, as the app's park is, so a Resume after a failed flip reads it as not the flip's own park
+        // and leaves the mount parked.
+        [Test]
+        public async Task The_shutdown_park_is_counted_as_a_park_so_Resume_after_a_failed_flip_does_not_undo_it() {
+            var parked = false;
+            await using var box = ScriptedAlpacaDevice.Start(path =>
+                    path.EndsWith("/atpark", StringComparison.Ordinal) ? (Volatile.Read(ref parked) ? "true" : "false")
+                    : Mount()(path),
+                putResponder: path => {
+                    if (path.EndsWith("/park", StringComparison.Ordinal)) {
+                        Volatile.Write(ref parked, true);
+                    }
+                    return null;
+                });
+            using var svc = await ConnectAsync(box);
+            await WaitForAsync(() => svc.GetInfo() is { CanPark: true }, "the mount's capabilities were never read");
+            var atPause = svc.AbortEpoch;
+
+            var rest = await new ShutdownLadder(telescope: svc).RestMountAsync();
+
+            Assert.Multiple(() => {
+                Assert.That(rest.Rest, Is.EqualTo(MountRest.Parked), rest.Step.Text);
+                Assert.That(Put(box, "park"), Is.True, "the shutdown park reached the mount");
+                Assert.That(svc.AbortEpoch, Is.Not.EqualTo(atPause), "the park was counted");
+                Assert.That(svc.AbortReasonSince(atPause, except: MountStopReasons.UserRequest), Is.EqualTo(MountStopReasons.Park),
+                    "counted as a park, which Resume does not undo");
+            });
+        }
+
         // #2048 ARA-2 — the owner never blocks a stop: Emergency Stop's and Stop Mount's AbortSlew, a pad stop (rate 0),
         // tracking off, and the safety and fault parks (they call the service's ParkAsync, not the REST park, which yields).
         [Test]

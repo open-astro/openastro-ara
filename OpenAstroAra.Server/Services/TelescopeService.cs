@@ -691,6 +691,19 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         return null;
     }
 
+    public IReadOnlyList<string>? AbortReasonsSince(long abortEpoch) {
+        lock (_abortReasonsGate) {
+            // Every count is queued with its reason under this lock (BumpAbortEpoch), one epoch apart: the reasons since are
+            // all kept exactly when the queue holds one for each count after abortEpoch.
+            var since = Interlocked.Read(ref _abortEpoch) - abortEpoch;
+            if (since <= 0) {
+                return [];
+            }
+            var kept = _abortReasons.Where(r => r.Epoch > abortEpoch).Select(r => r.Reason).ToList();
+            return kept.Count == since ? kept : null;
+        }
+    }
+
     // #2066 — the motion commands (a GoTo or slew, a park, a Find Home; REST, sequencer or mediator) and the abort-count
     // reading each carries. A REST command carries its request's reading (a stop counted since then drops it, so it is no
     // newer than that stop); a mediator one, the count when it is sent. A raced GoTo whose latest count is a stop is not

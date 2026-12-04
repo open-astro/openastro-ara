@@ -502,7 +502,11 @@ namespace OpenAstroAra.Test {
             var resumeCentering = plan.TargetBlock ? CenteringStandIn("resume recentre") : null;
             Sequencer = new SequencerService(new SequenceBodyDeserializer(factory), ws: new RecordingWs(this),
                 sequencesResolver: () => sequences.Object, checkpoint: null, profileStore: Store, notifications: notifications.Object,
-                centeringResolver: () => resumeCentering);
+                centeringResolver: () => resumeCentering,
+                // As the daemon wires it: Resume after a failed flip reads this mount and brings it back.
+                telescopeResolver: () => _telescope) {
+                UtcNow = () => Clock.Now, // the pause around the meridian is judged on the night's clock
+            };
         }
 
         private void SetWhatTheStoreDoesNotHold() {
