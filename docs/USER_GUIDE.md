@@ -494,9 +494,11 @@ Ara assumes you're asleep while it works:
   confirms on its own; an optics change, **Re-arm** or a new profile (also a duplicate) asks
   again. **Re-arm** also drops a completed flip you have not confirmed, for example after you
   re-balanced the rig.
-- **Set the meridian pause per rig.** **Stop before meridian** is when imaging stops before the
-  meridian. Where the camera or rotator can reach the tripod or pier, measure how long the target
-  takes from a safe angle to the meridian and add a margin.
+- **Set the meridian pause per rig.** **Stop before meridian** is how long before the meridian
+  Ara stops tracking, so it can flip before the mount stops on its own. Pick 5, 10, 15, 20 or 30
+  minutes; there is no off setting. Where the camera or rotator can reach the tripod or pier, or the
+  mount stops tracking on its own near the meridian, pick a longer time. Simple Mode's Mount window
+  has the same choice.
 - **Set a clearance limit where the camera can reach the mount** (#1589). Near the zenith a long
   imaging train or a rotator can swing into the pier or tripod even before any flip is due.
   Turn on **Clearance limit** under **Settings → Unattended running → When to stop** and set
