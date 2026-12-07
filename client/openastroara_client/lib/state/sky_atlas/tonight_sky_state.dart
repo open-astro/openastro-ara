@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/profile_api.dart';
 import '../../services/tonight_sky_api.dart';
+import '../../util/sky_tonight.dart';
 import '../../util/tonight_sky_local.dart';
 import '../planning/planning_prefs_state.dart';
 import '../planning/sky_model_calibration_state.dart';
@@ -200,8 +201,7 @@ class TonightSkyUpNowNotifier extends Notifier<bool> {
     if (_pinned) return state;
     // The site's own twilight line: the list's dark windows open there, so a
     // nautical -12 turned it on with nothing yet open (NM, 18:17 MST).
-    return isDarkNow(site, nowUtc: ref.read(clockProvider)(),
-        belowDeg: twilightSunAltitudeDeg(site.twilightDefinition));
+    return isDarkNow(site, nowUtc: ref.read(clockProvider)());
   }
 
   void toggle() {
@@ -224,19 +224,6 @@ final clockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 final skyClockProvider = StreamProvider<int>(
   (_) => Stream<int>.periodic(const Duration(minutes: 5), (i) => i),
 );
-
-/// True when the sun is below [belowDeg] (default −12°, nautical dark) at
-/// [site] right now; an unset site (0, 0) is never "dark" so the filter stays
-/// off there.
-bool isDarkNow(SiteSettings site, {DateTime? nowUtc, double belowDeg = -12}) {
-  if (site.latitudeDeg == 0 && site.longitudeDeg == 0) return false;
-  final sun = sunMoonAltitudeDeg(
-    (nowUtc ?? DateTime.now()).toUtc(),
-    site.latitudeDeg,
-    site.longitudeDeg,
-  ).sunAltDeg;
-  return sun < belowDeg;
-}
 
 final tonightSkyUpNowProvider = NotifierProvider<TonightSkyUpNowNotifier, bool>(
   TonightSkyUpNowNotifier.new,

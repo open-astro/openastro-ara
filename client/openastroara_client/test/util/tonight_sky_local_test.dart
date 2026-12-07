@@ -10,7 +10,7 @@ import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart'
-    show clockProvider, isDarkNow, skyClockProvider, tonightSkyUpNowProvider;
+    show clockProvider, skyClockProvider, tonightSkyUpNowProvider;
 import 'package:openastroara/util/imaging_regions.dart';
 import 'package:openastroara/util/tonight_sky_local.dart';
 
@@ -26,29 +26,6 @@ void main() {
     twilightDefinition: TwilightDefinition.astronomical,
     softWarningAltitudeDeg: 30,
   );
-  test('darkStart: the first minute tonight the sun is below the twilight line; null once dark', () {
-    // 20:00 UTC Jan 14 is 15:00 local, daylight at the site.
-    final at = darkStart(site, DateTime.utc(2026, 1, 14, 20))!;
-    double sun(DateTime t) =>
-        sunMoonAltitudeDeg(t, site.latitudeDeg, site.longitudeDeg).sunAltDeg;
-    expect(sun(at), lessThan(-18));
-    expect(
-      sun(at.subtract(const Duration(minutes: 1))),
-      greaterThanOrEqualTo(-18),
-    );
-    expect(
-      at.isAfter(DateTime.utc(2026, 1, 14, 23)) &&
-          at.isBefore(DateTime.utc(2026, 1, 15, 1)),
-      isTrue,
-      reason: 'early evening local: $at',
-    );
-    expect(
-      darkStart(site, DateTime.utc(2026, 1, 15, 3)),
-      isNull,
-      reason: 'already dark',
-    );
-  });
-
   group('Tonight\'s Best for the rest of tonight (#1875 slice 6)', () {
     const catalog = [
       PlanningDso(
@@ -113,77 +90,6 @@ void main() {
         isTrue,
       );
     });
-
-    test('restOfNightSpan runs from dark (or now) to the site dawn; hoursAboveInSpan counts 5-minute slots', () {
-      final now = DateTime.utc(2026, 1, 15, 3);
-      final span = restOfNightSpan(site, now)!;
-      expect(span.from, now);
-      expect(span.to, nightEnd(site, now));
-      final h = hoursAboveInSpan(span, 135.0, 41.3, site);
-      expect((h * 12) % 1, 0, reason: 'whole 5-minute slots');
-      expect(
-        restOfNightSpan(const SiteSettings(), now),
-        isNull,
-        reason: 'no site',
-      );
-    });
-  });
-
-  group('the dawn stop (#1560)', () {
-    double sun(DateTime t) =>
-        sunMoonAltitudeDeg(t, site.latitudeDeg, site.longitudeDeg).sunAltDeg;
-
-    test('a start in the dark stops at the site\'s dawn; nightEnd is the first minute back above the line', () {
-      final night = DateTime.utc(2026, 1, 15, 3);
-      expect(dawnStopFor(site, night), 'Astronomical Dawn');
-      final end = nightEnd(site, night)!;
-      expect(sun(end), greaterThanOrEqualTo(-18));
-      expect(sun(end.subtract(const Duration(minutes: 1))), lessThan(-18));
-      expect(
-        end.isAfter(DateTime.utc(2026, 1, 15, 10, 30)) &&
-            end.isBefore(DateTime.utc(2026, 1, 15, 12)),
-        isTrue,
-        reason: 'before sunrise local: $end',
-      );
-    });
-
-    test('a start at dusk (Wait for dark) gets it; a start a minute earlier, in daylight, does not', () {
-      final dark = darkStart(site, DateTime.utc(2026, 1, 14, 20))!;
-      expect(dawnStopFor(site, dark), 'Astronomical Dawn');
-      expect(dawnStopFor(site, dark.subtract(const Duration(minutes: 1))), isNull);
-    });
-
-    test('daylight and after dawn: no dawn stop (an indoor test runs on)', () {
-      expect(dawnStopFor(site, DateTime.utc(2026, 1, 14, 20)), isNull);
-      expect(dawnStopFor(site, DateTime.utc(2026, 1, 15, 11, 50)), isNull);
-      expect(nightEnd(site, DateTime.utc(2026, 1, 14, 20)), isNull);
-    });
-
-    test('follows the twilight definition', () {
-      SiteSettings at(TwilightDefinition d) => SiteSettings(
-          latitudeDeg: site.latitudeDeg, longitudeDeg: site.longitudeDeg, twilightDefinition: d);
-      final night = DateTime.utc(2026, 1, 15, 3);
-      expect(dawnStopFor(at(TwilightDefinition.civil), night), 'Civil Dawn');
-      expect(dawnStopFor(at(TwilightDefinition.nautical), night), 'Nautical Dawn');
-    });
-
-    test('no dawn to stop at: a site never astronomically dark (high-latitude summer), or no site', () {
-      const north = SiteSettings(
-          latitudeDeg: 51.477833, longitudeDeg: -0.001500, twilightDefinition: TwilightDefinition.astronomical);
-      expect(dawnStopFor(north, DateTime.utc(2026, 6, 21, 23)), isNull);
-      expect(dawnStopFor(const SiteSettings(), DateTime.utc(2026, 1, 15, 3)), isNull);
-    });
-  });
-
-  test('darkStart: none from the end of the night until sunrise (the daemon reads evening times then as yesterday)', () {
-    // 11:30 UTC Jan 15 is 06:30 local, morning twilight at the Atlanta-ish site (sunrise ~07:40).
-    expect(darkStart(site, DateTime.utc(2026, 1, 15, 11, 30)), isNull);
-    expect(scheduleAllowed(site, DateTime.utc(2026, 1, 15, 11, 30)), isFalse);
-    expect(
-      scheduleAllowed(site, DateTime.utc(2026, 1, 14, 20)),
-      isTrue,
-      reason: 'afternoon',
-    );
   });
 
   // RedCat-51-ish train on an APS-C-ish sensor.
@@ -1372,19 +1278,6 @@ void main() {
     expect(list.where((o) => o.type == '*' || o.type == '**'), isEmpty);
     // …but the curated WR 134 ring (a nebula) still ranks.
     expect(list.where((o) => o.id == 'REGION-WR134'), hasLength(1));
-  });
-
-  test('isDarkNow follows the sun at the site, never for an unset site', () {
-    const belen = SiteSettings(latitudeDeg: 34.67, longitudeDeg: -106.79);
-    // 22:43 MDT on 2026-09-25 = 04:43 UTC on the 26th: well after dusk.
-    expect(isDarkNow(belen, nowUtc: DateTime.utc(2026, 9, 26, 4, 43)), isTrue);
-    // 15:00 MDT = 21:00 UTC: broad daylight.
-    expect(isDarkNow(belen, nowUtc: DateTime.utc(2026, 9, 25, 21, 0)), isFalse);
-    // The (0, 0) "not set" sentinel is never dark.
-    expect(
-      isDarkNow(const SiteSettings(), nowUtc: DateTime.utc(2026, 9, 26, 4, 43)),
-      isFalse,
-    );
   });
 
   test(

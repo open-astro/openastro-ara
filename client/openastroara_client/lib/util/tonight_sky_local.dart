@@ -13,7 +13,11 @@ import 'filter_advice.dart';
 import 'imaging_regions.dart';
 import 'integration_budget.dart';
 import 'optimal_sub.dart';
+import 'sky_tonight.dart';
+import 'starter_tonight_catalog.dart';
 import 'star_model.dart' as stars;
+
+export 'starter_tonight_catalog.dart' show starterTonightCatalog;
 
 /// THE Tonight's Sky ranker (PORT_DECISIONS 2026-07-15 — planning compute
 /// lives in the client): a faithful Dart port of the removed daemon
@@ -21,11 +25,6 @@ import 'star_model.dart' as stars;
 /// Runs unconditionally, connected or not, over the mirrored openngc-dso
 /// catalog (dso_catalog_state.dart) — or the daemon's old 20-object starter
 /// list as the never-connected last resort.
-///
-/// TWIN ALERT: the daemon keeps a C# twin of the astronomy statics in
-/// OpenAstroAra.Server/Services/SiteAstrometry.cs (its 3am safety math) — any
-/// formula or constant change here MUST be mirrored there. The parity tests
-/// in test/util/ pin the constants and catch drift.
 ///
 /// Includes the NEXTGEN §1/§3.1 advisory stack (filter advice, optimal-sub
 /// figures, star-detectability tags) via the client-side ports in
@@ -104,55 +103,6 @@ const double _darkNebulaFactor = 0.6;
 // imaging_regions.photogenicTier.
 const double _unknownFieldFactor = 0.5;
 
-const int _windowStepMinutes = 5;
-const int _windowHalfSpanMinutes = 12 * 60;
-const double _siderealDegPerDay = 360.98564736629;
-
-PlanningDso _o(
-  String id,
-  String name,
-  String type,
-  double mag,
-  double ra,
-  double dec,
-) => PlanningDso(
-  id: id,
-  name: name,
-  type: type,
-  magnitude: mag,
-  raDeg: ra,
-  decDeg: dec,
-);
-
-/// The daemon's hardcoded starter catalog (TonightSkyService.Catalog),
-/// verbatim: J2000 positions, OpenNGC type codes where definite. The LAST
-/// resort — the cached openngc-dso mirror (dso_catalog_state.dart) supersedes
-/// it whenever this machine has connected to a daemon with the catalog
-/// installed.
-final List<PlanningDso> starterTonightCatalog = [
-  _o('M31', 'Andromeda Galaxy', 'galaxy', 3.4, 10.685, 41.269),
-  _o('M33', 'Triangulum Galaxy', 'galaxy', 5.7, 23.462, 30.660),
-  // OpenNGC type codes (not the old human-readable strings) so the §36.8
-  // type-based score factor applies on the starter path too (#858 review).
-  _o('M45', 'Pleiades', 'OCl', 1.6, 56.750, 24.117),
-  _o('M1', 'Crab Nebula', 'SNR', 8.4, 83.633, 22.014),
-  _o('M42', 'Orion Nebula', 'HII', 4.0, 83.822, -5.391),
-  _o('NGC2237', 'Rosette Nebula', 'HII', 9.0, 97.950, 5.050),
-  _o("M81", "Bode's Galaxy", 'galaxy', 6.9, 148.888, 69.065),
-  _o('M97', 'Owl Nebula', 'PN', 9.9, 168.699, 55.019),
-  _o('M104', 'Sombrero Galaxy', 'galaxy', 8.0, 189.998, -11.623),
-  _o('M63', 'Sunflower Galaxy', 'galaxy', 8.6, 198.955, 42.029),
-  _o('M51', 'Whirlpool Galaxy', 'galaxy', 8.4, 202.470, 47.195),
-  _o('M101', 'Pinwheel Galaxy', 'galaxy', 7.9, 210.802, 54.349),
-  _o('M13', 'Hercules Cluster', 'GCl', 5.8, 250.423, 36.461),
-  _o('M20', 'Trifid Nebula', 'nebula', 6.3, 270.600, -23.030),
-  _o('M8', 'Lagoon Nebula', 'HII', 6.0, 270.904, -24.387),
-  _o('M16', 'Eagle Nebula', 'HII', 6.0, 274.700, -13.807),
-  _o('M17', 'Omega Nebula', 'HII', 6.0, 275.196, -16.171),
-  _o('M57', 'Ring Nebula', 'PN', 8.8, 283.396, 33.029),
-  _o('M27', 'Dumbbell Nebula', 'PN', 7.4, 299.901, 22.721),
-  _o('NGC7000', 'North America Nebula', 'HII', 4.0, 314.750, 44.330),
-];
 
 /// Rank the starter catalog for [site] + [optics] at [atUtc], mirroring the
 /// daemon's inclusion gate (a non-star object is listed iff it has a
@@ -214,67 +164,21 @@ List<TonightSkyObject> computeTonightSkyLocal({
   final horizon = skyline?.minAltitudeDeg ?? site.defaultHorizonAltitudeDeg;
   final lat = site.latitudeDeg;
   final lon = site.longitudeDeg;
-  final lst0 = _localSiderealTimeDeg(at, lon);
+  final lst0 = localSiderealTimeDeg(at, lon);
   final fov = _fovArcmin(optics, mosaicTilesX, mosaicTilesY);
   final span = restOfNight ? restOfNightSpan(site, at) : null;
 
-  // The night sample grid, object-independent: LST + is-the-sky-dark at each
-  // 5-min sample across ±12 h. The grid is anchored on the NIGHT, not the
-  // wall clock: centering ±12 h on a daytime "now" clips the previous night's
-  // dusk out of the span minute by minute, so the same target scored lower at
-  // noon than at 9 AM (live repro: Eastern Veil 92 → 89 between 10:58 and
-  // 11:41). When the sun is up, anchor on the COMING solar midnight so the
-  // window always describes tonight; when the sun is already down, "now" sits
-  // inside the night and ±12 h covers all of it, so anchor there directly
-  // (this also keeps the current night scored through the small hours instead
-  // of skipping ahead to the next one).
-  final twilight = twilightSunAltitudeDeg(site.twilightDefinition);
-  final sunAtNow = _sunEquatorialDeg(at);
-  final sunHaNowDeg = _mod360(lst0 - sunAtNow.$1);
-  final sunAltNowDeg = _altitudeFromHourAngleDeg(sunAtNow.$2, lat, sunHaNowDeg);
-  // Sun hour angle 180° = solar midnight; advance to the next one. Snapped
-  // to a 5-min UTC boundary so two daytime asks land on the SAME grid — the
-  // midnight estimate drifts by seconds across the day (equation of time)
-  // and would otherwise jitter every window timestamp with it.
-  final rawAnchor = sunAltNowDeg < twilight
-      ? at
-      : at.add(
-          Duration(
-            milliseconds:
-                (_mod360(180.0 - sunHaNowDeg) / 360.0 * 24.0 * 3600000.0)
-                    .round(),
-          ),
-        );
-  final anchor = DateTime.fromMillisecondsSinceEpoch(
-    (rawAnchor.millisecondsSinceEpoch / (_windowStepMinutes * 60000)).round() *
-        _windowStepMinutes *
-        60000,
-    isUtc: true,
+  final (anchor, sampleUtc, sampleLstDeg, sunIsDown) = nightSampleGrid(site, at);
+  final sampleCount = sampleUtc.length;
+  final darkIndices = [
+    for (var i = 0; i < sampleCount; i++)
+      if (sunIsDown[i]) i,
+  ];
+  final darkTimes = List<DateTime>.unmodifiable(
+    darkIndices.map((i) => sampleUtc[i]),
   );
-  const stepsPerSide = _windowHalfSpanMinutes ~/ _windowStepMinutes;
-  const sampleCount = stepsPerSide * 2 + 1;
-  final sampleUtc = List<DateTime>.filled(sampleCount, at);
-  final sampleLstDeg = List<double>.filled(sampleCount, 0);
-  final sunIsDown = List<bool>.filled(sampleCount, false);
-  for (var i = 0; i < sampleCount; i++) {
-    final t = anchor.add(
-      Duration(minutes: (i - stepsPerSide) * _windowStepMinutes),
-    );
-    final lst = _localSiderealTimeDeg(t, lon);
-    final sun = _sunEquatorialDeg(t);
-    final sunAlt = _altitudeFromHourAngleDeg(
-      sun.$2,
-      lat,
-      _mod360(lst - sun.$1),
-    );
-    sampleUtc[i] = t;
-    sampleLstDeg[i] = lst;
-    sunIsDown[i] = sunAlt < twilight;
-  }
-
-  final sinLat = math.sin(_deg2rad(lat));
-  final cosLat = math.cos(_deg2rad(lat));
-  final sinHorizon = math.sin(_deg2rad(horizon));
+  final altitudeSines = List<double>.filled(sampleCount, 0);
+  final sinHorizon = math.sin(deg2rad(horizon));
 
   // Moon grid (feeds the post-sum moon factor, #1176, and the chip). "Up"
   // uses the TRUE horizon: moonlight washes the sky whenever
@@ -283,16 +187,16 @@ List<TonightSkyObject> computeTonightSkyLocal({
   final moonDecDeg = List<double>.filled(sampleCount, 0);
   final moonUp = List<bool>.filled(sampleCount, false);
   for (var i = 0; i < sampleCount; i++) {
-    final m = _moonEquatorialDeg(sampleUtc[i]);
+    final m = moonEquatorialDeg(sampleUtc[i]);
     moonRaDeg[i] = m.$1;
     moonDecDeg[i] = m.$2;
     moonUp[i] =
-        _altitudeFromHourAngleDeg(m.$2, lat, _mod360(sampleLstDeg[i] - m.$1)) >
+        altitudeFromHourAngleDeg(m.$2, lat, mod360(sampleLstDeg[i] - m.$1)) >
         0.0;
   }
   // Illumination at the anchor (tonight's midnight when planning by day) so
   // the advisory matches the night being scored, not the daytime moment.
-  final moonIlluminationPct = (_moonIlluminatedFraction(anchor) * 100.0)
+  final moonIlluminationPct = (moonIlluminatedFraction(anchor) * 100.0)
       .roundToDouble();
 
   // NEXTGEN §1/§3.1 advisory inputs — mirrors the server's Rank preamble.
@@ -386,35 +290,23 @@ List<TonightSkyObject> computeTonightSkyLocal({
       continue;
     }
     // Pre-filter: never clears the horizon at upper culmination → never up.
-    final peakAltDeg = _maxAltitudeDeg(o.decDeg, lat);
+    final peakAltDeg = maxAltitudeDeg(o.decDeg, lat);
     if (peakAltDeg < horizon) continue;
 
-    final sinDec = math.sin(_deg2rad(o.decDeg));
-    final cosDec = math.cos(_deg2rad(o.decDeg));
+    final target = TargetPosition(o.raDeg, o.decDeg, site);
     for (var i = 0; i < sampleCount; i++) {
       final hDeg = sampleLstDeg[i] - o.raDeg;
-      final hRad = _deg2rad(hDeg);
+      final hRad = deg2rad(hDeg);
       final cosH = math.cos(hRad);
-      final sinAlt = sinDec * sinLat + cosDec * cosLat * cosH;
+      final sinAlt = target.altitudeSine(cosH);
+      altitudeSines[i] = sinAlt;
       if (skyline == null) {
         up[i] = sinAlt >= sinHorizon && sunIsDown[i];
       } else if (!sunIsDown[i] || sinAlt < skyline.sinMinAltitude) {
         up[i] = false; // below even the lowest terrain — no azimuth needed
       } else {
-        // Per-azimuth terrain check: azimuth from North (Meeus A + 180°).
-        // Multiplied through by cosDec (≥ 0, so the angle is unchanged) —
-        // matches the daemon's AzimuthFromHourAngleDeg and avoids the
-        // tan(dec) division that blows up at the exact pole (#858 review).
-        final azDeg = _mod360(
-          _rad2deg(
-                math.atan2(
-                  math.sin(hRad) * cosDec,
-                  cosH * sinLat * cosDec - sinDec * cosLat,
-                ),
-              ) +
-              180.0,
-        );
-        final altDeg = _rad2deg(math.asin(sinAlt.clamp(-1.0, 1.0)));
+        final azDeg = target.azimuthDeg(hRad, cosH);
+        final altDeg = altitudeDegreesFromSine(sinAlt);
         up[i] = altDeg >= skyline.altitudeAt(azDeg);
       }
     }
@@ -427,7 +319,7 @@ List<TonightSkyObject> computeTonightSkyLocal({
     // bound is one step past the last up-sample (a single-sample window must
     // not report 0 h).
     final windowEnd = sampleUtc[run.$2].add(
-      const Duration(minutes: _windowStepMinutes),
+      const Duration(minutes: skySampleStepMinutes),
     );
     final integrationHours = windowEnd.difference(windowStart).inMinutes / 60.0;
     final remainStart = at.isAfter(windowStart) ? at : windowStart;
@@ -437,16 +329,10 @@ List<TonightSkyObject> computeTonightSkyLocal({
     );
 
     // Transit nearest atUtc: hour angle reaches 0 at the sidereal rate.
-    final h0 = _mod360(lst0 - o.raDeg);
-    final signedDeg = h0 <= 180.0 ? -h0 : 360.0 - h0;
-    final transitUtc = at.add(
-      Duration(
-        milliseconds: (signedDeg / _siderealDegPerDay * 24.0 * 3600000.0)
-            .round(),
-      ),
-    );
+    final h0 = mod360(lst0 - o.raDeg);
+    final transitUtc = nearestTransitUtc(at, h0);
 
-    final altNow = _altitudeFromHourAngleDeg(o.decDeg, lat, h0);
+    final altNow = altitudeFromHourAngleDeg(o.decDeg, lat, h0);
     final (score, framing, reasons, hoursScore) = _scoreObject(
       o,
       fov.$1,
@@ -463,16 +349,16 @@ List<TonightSkyObject> computeTonightSkyLocal({
     }
     final moonUpFraction = moonUpCount / (run.$2 - run.$1 + 1);
     final mid = (run.$1 + run.$2) ~/ 2;
-    final moonSeparationDeg = _angularSeparationDeg(
+    final moonSeparationDeg = angularSeparationDeg(
       o.raDeg,
       o.decDeg,
       moonRaDeg[mid],
       moonDecDeg[mid],
     );
-    final moonAltMidDeg = _altitudeFromHourAngleDeg(
+    final moonAltMidDeg = altitudeFromHourAngleDeg(
       moonDecDeg[mid],
       lat,
-      _mod360(sampleLstDeg[mid] - moonRaDeg[mid]),
+      mod360(sampleLstDeg[mid] - moonRaDeg[mid]),
     );
 
     // NEXTGEN §1 filter advice + §3.1 star tag — same zero-point reason
@@ -673,7 +559,19 @@ List<TonightSkyObject> computeTonightSkyLocal({
         remainingHours: double.parse(remainingHours.toStringAsFixed(2)),
         hoursLeft: span == null
             ? 0
-            : hoursAboveInSpan(span, o.raDeg, o.decDeg, site),
+            : hoursAboveInSpan(
+                span,
+                o.raDeg,
+                o.decDeg,
+                site,
+                floorDeg: kRankMinAltDeg,
+              ),
+        track: TargetTrack.fromAltitudeSamples(
+          target,
+          darkTimes,
+          darkIndices.map((i) => altitudeSines[i]),
+          slotWidth: const Duration(minutes: skySampleStepMinutes),
+        ),
         framing: framing,
         score: double.parse(finalScore.toStringAsFixed(1)),
         // The multiplicative adjustments scale the whole score, so the
@@ -810,7 +708,7 @@ double tonightMoonFactor({
 
   // 3. Peak altitude — sin(peak alt) tracks 1/airmass.
   final altScore =
-      _altitudeWeight * math.max(0.0, math.sin(_deg2rad(peakAltDeg)));
+      _altitudeWeight * math.max(0.0, math.sin(deg2rad(peakAltDeg)));
   reasons.add(
     'peak ${peakAltDeg.toStringAsFixed(0)}° (+${altScore.toStringAsFixed(0)})',
   );
@@ -914,304 +812,6 @@ TonightFraming _classifyFraming(
   );
 }
 
-// ── Astronomy (ports of the Meeus helpers in TonightSkyService.cs) ─────────
-
-/// When it gets dark tonight at [site] (the sun below its twilight line), to
-/// the minute; null when it is dark already, the site is unset, or it doesn't
-/// get dark in the next day (a polar summer).
-DateTime? darkStart(SiteSettings site, DateTime nowUtc) {
-  if (site.latitudeDeg == 0 && site.longitudeDeg == 0) return null;
-  final line = twilightSunAltitudeDeg(site.twilightDefinition);
-  bool dark(DateTime t) =>
-      sunMoonAltitudeDeg(t, site.latitudeDeg, site.longitudeDeg).sunAltDeg <
-      line;
-  final now = DateTime.utc(
-    nowUtc.year,
-    nowUtc.month,
-    nowUtc.day,
-    nowUtc.hour,
-    nowUtc.minute,
-  );
-  if (dark(now) || !scheduleAllowed(site, now)) return null;
-  for (var m = 1; m <= 24 * 60; m++) {
-    final t = now.add(Duration(minutes: m));
-    if (dark(t)) return t;
-  }
-  return null;
-}
-
-/// Whether a start later today can be scheduled: not while the sun is below
-/// the horizon and rising (the night's end, until sunrise), when the daemon's
-/// clock rolls over at sunrise and reads an evening time as yesterday's.
-bool scheduleAllowed(SiteSettings site, DateTime nowUtc) {
-  if (site.latitudeDeg == 0 && site.longitudeDeg == 0) return true;
-  double sun(DateTime t) => sunMoonAltitudeDeg(
-    t.toUtc(),
-    site.latitudeDeg,
-    site.longitudeDeg,
-  ).sunAltDeg;
-  final now = sun(nowUtc);
-  return !(now < 0 && sun(nowUtc.add(const Duration(minutes: 10))) > now);
-}
-
-/// When the dark that [startUtc] falls in ends at [site] (the sun back above
-/// its twilight line), to the minute; null when [startUtc] isn't dark, the
-/// site is unset, or the dark doesn't end within a day (a polar winter).
-DateTime? nightEnd(SiteSettings site, DateTime startUtc) {
-  if (site.latitudeDeg == 0 && site.longitudeDeg == 0) return null;
-  final line = twilightSunAltitudeDeg(site.twilightDefinition);
-  bool dark(DateTime t) =>
-      sunMoonAltitudeDeg(t, site.latitudeDeg, site.longitudeDeg).sunAltDeg <
-      line;
-  final start = startUtc.toUtc();
-  if (!dark(start)) return null;
-  for (var m = 1; m <= 24 * 60; m++) {
-    final t = start.add(Duration(minutes: m));
-    if (!dark(t)) return t;
-  }
-  return null;
-}
-
-/// The lowest altitude Plan's Tonight's Best counts a target as usable at.
-const double kRankMinAltDeg = 30;
-
-/// What is left of tonight at [site]: from the later of now and dark to the
-/// dawn of the site's twilight line (the same dawn the plan stops at, #1560).
-/// Null with no site, or when there is no night to run into.
-({DateTime from, DateTime to})? restOfNightSpan(
-  SiteSettings site,
-  DateTime nowUtc,
-) {
-  final from = darkStart(site, nowUtc) ?? nowUtc.toUtc();
-  final to = nightEnd(site, from);
-  return to == null ? null : (from: from, to: to);
-}
-
-/// Hours in [span] a position stands at or above [kRankMinAltDeg] at [site],
-/// counted in 5-minute slots.
-double hoursAboveInSpan(
-  ({DateTime from, DateTime to}) span,
-  double raDeg,
-  double decDeg,
-  SiteSettings site,
-) {
-  var slots = 0;
-  for (
-    var t = span.from;
-    t.isBefore(span.to);
-    t = t.add(const Duration(minutes: _windowStepMinutes))
-  ) {
-    if (altitudeDegAt(
-          raDeg,
-          decDeg,
-          latitudeDeg: site.latitudeDeg,
-          longitudeDeg: site.longitudeDeg,
-          utc: t,
-        ) >=
-        kRankMinAltDeg) {
-      slots++;
-    }
-  }
-  return slots * _windowStepMinutes / 60.0;
-}
-
-/// #1560 — the dawn a Simple Mode Session starting at [startUtc] stops at, as
-/// a `TimeCondition` provider label ('Civil Dawn' …), or null for none: a
-/// start in daylight (an indoor test runs on), or a night with no dawn for the
-/// daemon's provider to find.
-String? dawnStopFor(SiteSettings site, DateTime startUtc) {
-  if (nightEnd(site, startUtc) == null) return null;
-  return switch (site.twilightDefinition) {
-    TwilightDefinition.civil => 'Civil Dawn',
-    TwilightDefinition.nautical => 'Nautical Dawn',
-    TwilightDefinition.astronomical => 'Astronomical Dawn',
-  };
-}
-
-/// The sun altitude below which [twilight] counts as dark.
-double twilightSunAltitudeDeg(TwilightDefinition twilight) =>
-    switch (twilight) {
-      TwilightDefinition.civil => -6.0,
-      TwilightDefinition.nautical => -12.0,
-      TwilightDefinition.astronomical => -18.0,
-    };
-
-double _julianDate(DateTime utc) =>
-    utc.millisecondsSinceEpoch / 86400000.0 + 2440587.5;
-
-/// Sun RA/Dec (deg) — Meeus ch. 25 low-accuracy solar position (≈0.01°).
-(double, double) _sunEquatorialDeg(DateTime atUtc) {
-  final t = (_julianDate(atUtc) - 2451545.0) / 36525.0;
-  final l0 = _mod360(280.46646 + 36000.76983 * t + 0.0003032 * t * t);
-  final m = _deg2rad(_mod360(357.52911 + 35999.05029 * t - 0.0001537 * t * t));
-  final c =
-      (1.914602 - 0.004817 * t - 0.000014 * t * t) * math.sin(m) +
-      (0.019993 - 0.000101 * t) * math.sin(2 * m) +
-      0.000289 * math.sin(3 * m);
-  final lambda = _deg2rad(l0 + c);
-  final eps = _deg2rad(23.439);
-  final ra = math.atan2(math.cos(eps) * math.sin(lambda), math.cos(lambda));
-  final dec = math.asin((math.sin(eps) * math.sin(lambda)).clamp(-1.0, 1.0));
-  return (_mod360(_rad2deg(ra)), _rad2deg(dec));
-}
-
-/// Moon RA/Dec (deg) — Astronomical Almanac low-precision series (≈0.3°,
-/// geocentric; an advisory figure, not an ephemeris).
-(double, double) _moonEquatorialDeg(DateTime atUtc) {
-  final t = (_julianDate(atUtc) - 2451545.0) / 36525.0;
-  final lambda =
-      _mod360(218.32 + 481267.881 * t) +
-      6.29 * _sinDeg(135.0 + 477198.87 * t) -
-      1.27 * _sinDeg(259.3 - 413335.36 * t) +
-      0.66 * _sinDeg(235.7 + 890534.22 * t) +
-      0.21 * _sinDeg(269.9 + 954397.74 * t) -
-      0.19 * _sinDeg(357.5 + 35999.05 * t) -
-      0.11 * _sinDeg(186.5 + 966404.03 * t);
-  final beta =
-      5.13 * _sinDeg(93.3 + 483202.02 * t) +
-      0.28 * _sinDeg(228.2 + 960400.89 * t) -
-      0.28 * _sinDeg(318.3 + 6003.15 * t) -
-      0.17 * _sinDeg(217.6 - 407332.21 * t);
-  final l = _deg2rad(lambda);
-  final b = _deg2rad(beta);
-  final eps = _deg2rad(23.439);
-  final x = math.cos(b) * math.cos(l);
-  final y =
-      math.cos(eps) * math.cos(b) * math.sin(l) - math.sin(eps) * math.sin(b);
-  final z =
-      math.sin(eps) * math.cos(b) * math.sin(l) + math.cos(eps) * math.sin(b);
-  final ra = math.atan2(y, x);
-  final dec = math.asin(z.clamp(-1.0, 1.0));
-  return (_mod360(_rad2deg(ra)), _rad2deg(dec));
-}
-
-/// Illuminated disc fraction 0–1 (Meeus ch. 48, sun at infinity).
-/// Public sun/moon altitude snapshot for display surfaces (weather panel):
-/// geometric altitudes (deg) of the sun and moon at [atUtc] from the site.
-({double sunAltDeg, double moonAltDeg}) sunMoonAltitudeDeg(
-  DateTime atUtc,
-  double latitudeDeg,
-  double longitudeDeg,
-) {
-  final lst = _localSiderealTimeDeg(atUtc, longitudeDeg);
-  final sun = _sunEquatorialDeg(atUtc);
-  final moon = _moonEquatorialDeg(atUtc);
-  return (
-    sunAltDeg: _altitudeFromHourAngleDeg(
-      sun.$2,
-      latitudeDeg,
-      _mod360(lst - sun.$1),
-    ),
-    moonAltDeg: _altitudeFromHourAngleDeg(
-      moon.$2,
-      latitudeDeg,
-      _mod360(lst - moon.$1),
-    ),
-  );
-}
-
-/// SQM-derived sky metrics — pure functions of the meter reading, matching
-/// the formulas WeeWX's SQM extension publishes (verified against the live
-/// feed): Schaefer NELM, sky luminance in cd/m², and NSU relative to a
-/// 21.60 mag/arcsec² reference sky.
-({double nelm, double luminanceCdM2, double nsu}) sqmDerived(
-  double sqmMagArcsec2,
-) {
-  // Clamp to the physically plausible meter range (review r2): a garbage
-  // reading (e.g. 0) would overflow 10^(4.316 - sqm/5) to Infinity and
-  // propagate; real skies span ~16 (city) to ~22 (pristine) mag/arcsec².
-  final sqm = sqmMagArcsec2.clamp(5.0, 30.0);
-  final nelm =
-      7.93 - 5.0 * (math.log(math.pow(10, 4.316 - sqm / 5.0) + 1) / math.ln10);
-  final lum = 10.8e4 * math.pow(10, -0.4 * sqm);
-  final nsu = math.pow(10, (21.60 - sqm) / 2.5);
-  return (nelm: nelm, luminanceCdM2: lum.toDouble(), nsu: nsu.toDouble());
-}
-
-/// Public moon-phase snapshot for display surfaces (e.g. the weather panel):
-/// illuminated fraction [0..1] plus waxing/waning (from the fraction's trend
-/// over the next day) and a human phase name derived from both.
-({double illuminatedFraction, bool waxing, String phaseName}) moonPhase(
-  DateTime atUtc,
-) {
-  final f = _moonIlluminatedFraction(atUtc);
-  final waxing =
-      _moonIlluminatedFraction(atUtc.add(const Duration(hours: 24))) >= f;
-  final String name;
-  if (f < 0.03) {
-    name = 'new moon';
-  } else if (f > 0.97) {
-    name = 'full moon';
-  } else if (f < 0.35) {
-    name = waxing ? 'waxing crescent' : 'waning crescent';
-  } else if (f < 0.65) {
-    name = waxing ? 'first quarter' : 'last quarter';
-  } else {
-    name = waxing ? 'waxing gibbous' : 'waning gibbous';
-  }
-  return (illuminatedFraction: f, waxing: waxing, phaseName: name);
-}
-
-double _moonIlluminatedFraction(DateTime atUtc) {
-  final sun = _sunEquatorialDeg(atUtc);
-  final moon = _moonEquatorialDeg(atUtc);
-  final psi = _deg2rad(_angularSeparationDeg(sun.$1, sun.$2, moon.$1, moon.$2));
-  return (1.0 - math.cos(psi)) / 2.0;
-}
-
-double _angularSeparationDeg(
-  double ra1Deg,
-  double dec1Deg,
-  double ra2Deg,
-  double dec2Deg,
-) {
-  final d1 = _deg2rad(dec1Deg);
-  final d2 = _deg2rad(dec2Deg);
-  final cosSep =
-      math.sin(d1) * math.sin(d2) +
-      math.cos(d1) * math.cos(d2) * math.cos(_deg2rad(ra1Deg - ra2Deg));
-  return _rad2deg(math.acos(cosSep.clamp(-1.0, 1.0)));
-}
-
-/// Local apparent sidereal time (deg) — Meeus low-precision GMST +
-/// east-positive longitude.
-double _localSiderealTimeDeg(DateTime atUtc, double longitudeDeg) {
-  final d = _julianDate(atUtc) - 2451545.0;
-  final gmst = _mod360(280.46061837 + 360.98564736629 * d);
-  return _mod360(gmst + longitudeDeg);
-}
-
-/// A position's altitude above the site at [utc], in degrees.
-double altitudeDegAt(
-  double raDeg,
-  double decDeg, {
-  required double latitudeDeg,
-  required double longitudeDeg,
-  required DateTime utc,
-}) => _altitudeFromHourAngleDeg(
-  decDeg,
-  latitudeDeg,
-  _mod360(_localSiderealTimeDeg(utc, longitudeDeg) - raDeg),
-);
-
-double _altitudeFromHourAngleDeg(
-  double decDeg,
-  double latDeg,
-  double hourAngleDeg,
-) {
-  final dec = _deg2rad(decDeg);
-  final lat = _deg2rad(latDeg);
-  final h = _deg2rad(hourAngleDeg);
-  final sinAlt =
-      math.sin(dec) * math.sin(lat) +
-      math.cos(dec) * math.cos(lat) * math.cos(h);
-  return _rad2deg(math.asin(sinAlt.clamp(-1.0, 1.0)));
-}
-
-/// Geometric upper-culmination altitude: 90 − |φ − δ|.
-double _maxAltitudeDeg(double decDeg, double latDeg) =>
-    (90.0 - (latDeg - decDeg).abs()).clamp(-90.0, 90.0);
-
 /// Longest contiguous run of true, inclusive (start, end); (−1, −1) if none.
 (int, int) _longestRun(List<bool> flags) {
   var bestStart = -1, bestEnd = -1, curStart = -1;
@@ -1230,11 +830,6 @@ double _maxAltitudeDeg(double decDeg, double latDeg) =>
   return (bestStart, bestEnd);
 }
 
-double _mod360(double x) {
-  final r = x % 360.0;
-  return r < 0 ? r + 360.0 : r;
-}
-
 /// §36 custom terrain skyline: sorted (azimuth, altitude) vertices with
 /// wrap-around linear interpolation (the daemon interpolates the same way).
 class _HorizonSkyline {
@@ -1243,18 +838,18 @@ class _HorizonSkyline {
   final double sinMinAltitude;
 
   _HorizonSkyline(List<(double, double)> vertices)
-    : _sorted = vertices.map((v) => (_mod360(v.$1), v.$2)).toList()
+    : _sorted = vertices.map((v) => (mod360(v.$1), v.$2)).toList()
         ..sort((a, b) => a.$1.compareTo(b.$1)),
       minAltitudeDeg = vertices
           .map((v) => v.$2)
           .reduce((a, b) => a < b ? a : b),
       sinMinAltitude = math.sin(
-        _deg2rad(vertices.map((v) => v.$2).reduce((a, b) => a < b ? a : b)),
+        deg2rad(vertices.map((v) => v.$2).reduce((a, b) => a < b ? a : b)),
       );
 
   /// Interpolated skyline altitude at [azDeg] (0–360, wrapping north).
   double altitudeAt(double azDeg) {
-    final az = _mod360(azDeg);
+    final az = mod360(azDeg);
     if (_sorted.length == 1) return _sorted.first.$2;
     // Find the bracketing pair (wrapping past 360° back to the first vertex).
     for (var i = 0; i < _sorted.length; i++) {
@@ -1272,10 +867,6 @@ class _HorizonSkyline {
     return _sorted.first.$2; // unreachable with a well-formed polygon
   }
 }
-
-double _deg2rad(double d) => d * math.pi / 180.0;
-double _rad2deg(double r) => r * 180.0 / math.pi;
-double _sinDeg(double deg) => math.sin(_deg2rad(_mod360(deg)));
 
 String _adviceTag(TonightFilterAdvice approach) => switch (approach) {
   TonightFilterAdvice.narrowband => 'narrowband',

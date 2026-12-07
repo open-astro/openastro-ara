@@ -23,7 +23,7 @@ import 'sky_atlas/tonight_sky_state.dart';
 import '../l10n/l10n.dart';
 import 'app_locale_state.dart';
 import '../util/friendly_error.dart';
-import '../util/tonight_sky_local.dart'
+import '../util/sky_tonight.dart'
     show darkStart, dawnStopFor, scheduleAllowed;
 import '../widgets/sequencer/target_plan_dialog.dart'
     show planFrameCount, planOptionsAvailable;

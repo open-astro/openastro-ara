@@ -1,0 +1,262 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
+import 'package:openastroara/util/sky_tonight.dart';
+
+void main() {
+  const site = SiteSettings(latitudeDeg: 34, longitudeDeg: -84);
+
+  test(
+    'the coming dark and the dark under way report the same dusk and dawn',
+    () {
+      const site = SiteSettings(latitudeDeg: 34, longitudeDeg: -84);
+      final afternoon = DateTime.utc(2026, 1, 14, 20);
+      final night = DateTime.utc(2026, 1, 15, 3);
+      final coming = darkSpan(site, afternoon);
+      final underway = darkSpan(site, night);
+      expect(coming.start, darkStart(site, afternoon));
+      expect(coming.start, isNotNull);
+      expect(coming.end, isNotNull);
+      expect(underway.start, coming.start);
+      expect(underway.end, coming.end);
+      expect(coming.inProgress, isFalse);
+      expect(underway.inProgress, isTrue);
+    },
+  );
+
+  test('a target track gives altitude, compass bearing, peak, transit and hours above a floor', () {
+    const site = SiteSettings();
+    final transit = DateTime.utc(2000, 1, 1, 12);
+    final track = targetTrack(
+      site,
+      280.46061837,
+      0,
+      from: DateTime.utc(2000, 1, 1, 10),
+      to: DateTime.utc(2000, 1, 1, 14),
+      intervals: 4,
+    );
+    expect(track.samples, hasLength(5));
+    expect(track.samples.first.altitudeDeg, closeTo(59.92, 0.01));
+    expect(track.samples.first.azimuthDeg, closeTo(90, 0.01));
+    expect(track.samples.last.azimuthDeg, closeTo(270, 0.01));
+    expect(track.peak!.altitudeDeg, closeTo(90, 0.01));
+    expect(track.peak!.utc, transit);
+    expect(track.transitUtc, transit);
+    expect(track.hoursAbove(70), 3);
+    expect(track.hoursAbove(0), 4);
+  });
+  test('darkStart: the first minute tonight the sun is below the twilight line; null once dark', () {
+    // 20:00 UTC Jan 14 is 15:00 local, daylight at the site.
+    final at = darkStart(site, DateTime.utc(2026, 1, 14, 20))!;
+    double sun(DateTime t) =>
+        sunMoonAltitudeDeg(t, site.latitudeDeg, site.longitudeDeg).sunAltDeg;
+    expect(sun(at), lessThan(-18));
+    expect(
+      sun(at.subtract(const Duration(minutes: 1))),
+      greaterThanOrEqualTo(-18),
+    );
+    expect(
+      at.isAfter(DateTime.utc(2026, 1, 14, 23)) &&
+          at.isBefore(DateTime.utc(2026, 1, 15, 1)),
+      isTrue,
+      reason: 'early evening local: $at',
+    );
+    expect(
+      darkStart(site, DateTime.utc(2026, 1, 15, 3)),
+      isNull,
+      reason: 'already dark',
+    );
+  });
+
+  test('restOfNightSpan runs from dark (or now) to the site dawn; hoursAboveInSpan counts 5-minute slots', () {
+    final now = DateTime.utc(2026, 1, 15, 3);
+    final span = restOfNightSpan(site, now)!;
+    expect(span.from, now);
+    expect(span.to, nightEnd(site, now));
+    final h = hoursAboveInSpan(
+      span,
+      135.0,
+      41.3,
+      site,
+      floorDeg: kRankMinAltDeg,
+    );
+    expect((h * 12) % 1, 0, reason: 'whole 5-minute slots');
+    expect(
+      restOfNightSpan(const SiteSettings(), now),
+      isNull,
+      reason: 'no site',
+    );
+  });
+
+  group('the dawn stop (#1560)', () {
+    double sun(DateTime t) =>
+        sunMoonAltitudeDeg(t, site.latitudeDeg, site.longitudeDeg).sunAltDeg;
+
+    test('a start in the dark stops at the site\'s dawn; nightEnd is the first minute back above the line', () {
+      final night = DateTime.utc(2026, 1, 15, 3);
+      expect(dawnStopFor(site, night), 'Astronomical Dawn');
+      final end = nightEnd(site, night)!;
+      expect(sun(end), greaterThanOrEqualTo(-18));
+      expect(sun(end.subtract(const Duration(minutes: 1))), lessThan(-18));
+      expect(
+        end.isAfter(DateTime.utc(2026, 1, 15, 10, 30)) &&
+            end.isBefore(DateTime.utc(2026, 1, 15, 12)),
+        isTrue,
+        reason: 'before sunrise local: $end',
+      );
+    });
+
+    test('a start at dusk (Wait for dark) gets it; a start a minute earlier, in daylight, does not', () {
+      final dark = darkStart(site, DateTime.utc(2026, 1, 14, 20))!;
+      expect(dawnStopFor(site, dark), 'Astronomical Dawn');
+      expect(
+        dawnStopFor(site, dark.subtract(const Duration(minutes: 1))),
+        isNull,
+      );
+    });
+
+    test('daylight and after dawn: no dawn stop (an indoor test runs on)', () {
+      expect(dawnStopFor(site, DateTime.utc(2026, 1, 14, 20)), isNull);
+      expect(dawnStopFor(site, DateTime.utc(2026, 1, 15, 11, 50)), isNull);
+      expect(nightEnd(site, DateTime.utc(2026, 1, 14, 20)), isNull);
+    });
+
+    test('follows the twilight definition', () {
+      SiteSettings at(TwilightDefinition d) => SiteSettings(
+        latitudeDeg: site.latitudeDeg,
+        longitudeDeg: site.longitudeDeg,
+        twilightDefinition: d,
+      );
+      final night = DateTime.utc(2026, 1, 15, 3);
+      expect(dawnStopFor(at(TwilightDefinition.civil), night), 'Civil Dawn');
+      expect(
+        dawnStopFor(at(TwilightDefinition.nautical), night),
+        'Nautical Dawn',
+      );
+    });
+
+    test('no dawn to stop at: a site never astronomically dark (high-latitude summer), or no site', () {
+      const north = SiteSettings(
+        latitudeDeg: 51.477833,
+        longitudeDeg: -0.001500,
+        twilightDefinition: TwilightDefinition.astronomical,
+      );
+      expect(dawnStopFor(north, DateTime.utc(2026, 6, 21, 23)), isNull);
+      expect(
+        dawnStopFor(const SiteSettings(), DateTime.utc(2026, 1, 15, 3)),
+        isNull,
+      );
+    });
+  });
+
+  test('darkStart: none from the end of the night until sunrise (the daemon reads evening times then as yesterday)', () {
+    // 11:30 UTC Jan 15 is 06:30 local, morning twilight at the Atlanta-ish site (sunrise ~07:40).
+    expect(darkStart(site, DateTime.utc(2026, 1, 15, 11, 30)), isNull);
+    expect(scheduleAllowed(site, DateTime.utc(2026, 1, 15, 11, 30)), isFalse);
+    expect(
+      scheduleAllowed(site, DateTime.utc(2026, 1, 14, 20)),
+      isTrue,
+      reason: 'afternoon',
+    );
+  });
+
+  test('isDarkNow follows the sun at the site, never for an unset site', () {
+    const belen = SiteSettings(latitudeDeg: 34.67, longitudeDeg: -106.79);
+    // 22:43 MDT on 2026-09-25 = 04:43 UTC on the 26th: well after dusk.
+    expect(isDarkNow(belen, nowUtc: DateTime.utc(2026, 9, 26, 4, 43)), isTrue);
+    // 15:00 MDT = 21:00 UTC: broad daylight.
+    expect(isDarkNow(belen, nowUtc: DateTime.utc(2026, 9, 25, 21, 0)), isFalse);
+    // The (0, 0) "not set" sentinel is never dark.
+    expect(
+      isDarkNow(const SiteSettings(), nowUtc: DateTime.utc(2026, 9, 26, 4, 43)),
+      isFalse,
+    );
+  });
+
+  test('the altitude of a position from the site at a moment', () {
+    // At J2000.0 the sidereal time at longitude 0 is 280.46°: a star there with the site's declination is overhead.
+    final utc = DateTime.utc(2000, 1, 1, 12);
+    expect(
+      altitudeDegAt(280.46, -33, latitudeDeg: -33, longitudeDeg: 0, utc: utc),
+      closeTo(90, 0.1),
+    );
+    expect(
+      altitudeDegAt(100.46, -33, latitudeDeg: -33, longitudeDeg: 0, utc: utc),
+      closeTo(-24, 0.1),
+      reason: 'twelve hours from the meridian',
+    );
+    // Away from the epoch and off the prime meridian: the time and the site both count (review, #1708).
+    // The expected value is from the IAU 1982 sidereal-time polynomial, not this formula.
+    expect(
+      altitudeDegAt(
+        10.68,
+        41.27,
+        latitudeDeg: 40,
+        longitudeDeg: -75,
+        utc: DateTime.utc(2026, 11, 9, 3),
+      ),
+      closeTo(84.08, 0.05),
+    );
+  });
+
+  test('dusk and dawn follow each configured twilight definition', () {
+    const belen = SiteSettings(latitudeDeg: 34.67, longitudeDeg: -106.79);
+    final daylight = DateTime.utc(2026, 7, 19, 2);
+    final crossings = [
+      (TwilightDefinition.civil, 2, 48, 11, 40),
+      (TwilightDefinition.nautical, 3, 23, 11, 5),
+      (TwilightDefinition.astronomical, 4, 1, 10, 27),
+    ];
+    const minute = Duration(minutes: 1);
+    for (final (twilight, duskHour, duskMinute, dawnHour, dawnMinute)
+        in crossings) {
+      final site = belen.copyWith(twilightDefinition: twilight);
+      final dusk = DateTime.utc(2026, 7, 19, duskHour, duskMinute);
+      final dawn = DateTime.utc(2026, 7, 19, dawnHour, dawnMinute);
+      expect(darkStart(site, daylight), dusk, reason: twilight.name);
+      expect(nightEnd(site, dusk), dawn, reason: twilight.name);
+      expect(isDarkNow(site, nowUtc: dusk.subtract(minute)), isFalse);
+      expect(isDarkNow(site, nowUtc: dusk), isTrue);
+      expect(isDarkNow(site, nowUtc: dawn.subtract(minute)), isTrue);
+      expect(isDarkNow(site, nowUtc: dawn), isFalse);
+    }
+  });
+  group('sunMoonAltitudeDeg', () {
+    test('agrees with the WeeWX feed ephemeris within the low-precision '
+        'model tolerance', () {
+      // Same GNTO capture: solarAlt -28.198, lunarAlt 5.998 at the SQM
+      // timestamp (2026-08-03 04:53:14 UTC) for site 34.53N, -106.85E.
+      final at = DateTime.fromMillisecondsSinceEpoch(
+        1785732794102,
+        isUtc: true,
+      );
+      final alt = sunMoonAltitudeDeg(at, 34.53, -106.85);
+      expect(alt.sunAltDeg, closeTo(-28.198, 2.0));
+      expect(alt.moonAltDeg, closeTo(5.998, 2.0));
+    });
+
+    test(
+      'sun is below the horizon at local solar midnight and above at noon',
+      () {
+        // Greenwich equator: solar noon ≈ 12:00 UTC, midnight ≈ 00:00 UTC.
+        final noon = sunMoonAltitudeDeg(DateTime.utc(2026, 8, 3, 12), 0, 0);
+        final midnight = sunMoonAltitudeDeg(DateTime.utc(2026, 8, 3, 0), 0, 0);
+        expect(noon.sunAltDeg, greaterThan(50));
+        expect(midnight.sunAltDeg, lessThan(-50));
+      },
+    );
+  });
+
+  group('moonPhase', () {
+    test('fraction stays in [0,1] and the name matches the fraction band', () {
+      for (var day = 0; day < 30; day++) {
+        final p = moonPhase(DateTime.utc(2026, 8, 1).add(Duration(days: day)));
+        expect(p.illuminatedFraction, inInclusiveRange(0.0, 1.0));
+        if (p.illuminatedFraction < 0.03) {
+          expect(p.phaseName, 'new moon');
+        } else if (p.illuminatedFraction > 0.97) {
+          expect(p.phaseName, 'full moon');
+        }
+      }
+    });
+  });
+}
