@@ -537,6 +537,10 @@ jobs:
           # even under the label — only maintainer actions (like applying
           # the label) trigger successfully.
           allowed_non_write_users: "Jewber11,htly9981,Knetus56,zeroastroboy,diegopereiran"
+          # The action skips every fork PR unless this is "true" (the default flipped in v1.0.290, bumped by #2207;
+          # AlpacaBridge #3108). This job only runs on fork PRs: the safe-to-review label and the list above stay
+          # the gates.
+          allow_fork_prs: "true"
           # Keep the whole review in ONE top-level comment that updates in place,
           # instead of posting a new comment on every push.
           use_sticky_comment: true
