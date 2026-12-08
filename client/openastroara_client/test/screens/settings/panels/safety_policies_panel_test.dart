@@ -23,7 +23,7 @@ void main() {
     Widget panel, {
     bool loaded = true,
     SafetyPolicies rig = const TestSafetyPolicies(
-      meridianPauseMin: 12,
+      meridianPauseMin: 15,
       flatFramesPerFilter: 40,
     ),
   }) async {
@@ -79,7 +79,7 @@ void main() {
     'Unattended running: Save sends the edit made on the rig copy (ADR 0015)',
     (tester) async {
       final section = await pumpOnRig(tester, const SafetyPoliciesPanel());
-      expect(find.text('12'), findsOneWidget, reason: 'the rig\'s pause');
+      expect(find.text('15 min'), findsOneWidget, reason: 'the rig\'s pause');
       containerOf(tester, SafetyPoliciesPanel)
           .read(safetyPoliciesProvider.notifier)
           .setMeridianFlipAuto(false);
@@ -87,7 +87,7 @@ void main() {
       expect(section.puts.single.meridianFlipAuto, isFalse);
       expect(
         section.puts.single.meridianPauseMin,
-        12,
+        15,
         reason: 'the rest of the rig\'s copy goes back unchanged',
       );
       expect(find.text('Saved.'), findsOneWidget);
@@ -129,7 +129,7 @@ void main() {
       expect(section.puts.single.postFlatParkMount, isTrue);
       expect(
         section.puts.single.meridianPauseMin,
-        12,
+        15,
         reason: 'the rest of the rig\'s copy goes back unchanged',
       );
       expect(find.text('Saved.'), findsOneWidget);
@@ -158,6 +158,45 @@ void main() {
       await save(tester, SafetyPoliciesPanel);
       expect(section.puts.single.clearanceLimitEnabled, isTrue);
       expect(section.puts.single.clearanceMaxAltitudeDeg, 80.0);
+    },
+  );
+
+  Finder pausePicker() => find.descendant(
+    of: find.byKey(const Key('safety-meridian-pause')),
+    matching: find.byType(DropdownButton<int>),
+  );
+
+  testWidgets(
+    'Unattended running: Stop before meridian offers exactly 5, 10, 15, 20 and 30 min, and picking 15 saves it to the rig (#1589)',
+    (tester) async {
+      final section = await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianPauseMin: 5),
+      );
+      expect(
+        tester.widget<DropdownButton<int>>(pausePicker()).items!.map((i) => i.value),
+        [5, 10, 15, 20, 30],
+      );
+      await tester.tap(pausePicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15 min').last);
+      await tester.pumpAndSettle();
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.meridianPauseMin, 15);
+    },
+  );
+
+  testWidgets(
+    "Unattended running: an older rig's Stop before meridian off the list still shows (#1589)",
+    (tester) async {
+      await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianPauseMin: 12),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('12 min'), findsOneWidget);
     },
   );
 
@@ -225,7 +264,7 @@ void main() {
       expect(section.puts.single.meridianUseSideOfPier, isFalse);
       expect(
         section.puts.single.meridianPauseMin,
-        12,
+        15,
         reason: "the rest of the rig's copy goes back unchanged",
       );
     },

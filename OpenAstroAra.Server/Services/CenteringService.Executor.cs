@@ -127,6 +127,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
             DownSampleFactor = settings.DownSampleFactor,
             MaxObjects = settings.MaxObjects,
             Timeout = PlateSolveService.TimeoutFrom(settings),
+            BlindFailoverEnabled = settings.BlindFailoverEnabled, // #1589 — the user's blind-fallback switch, as for the centre
             Binning = settings.Binning,
             Attempts = settings.NumberOfAttempts,
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),

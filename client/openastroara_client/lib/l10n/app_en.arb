@@ -195,6 +195,17 @@
   "@deviceMeridianFlip": {
     "description": "Mount window row: the automatic meridian flip"
   },
+  "deviceStopBeforeMeridian": "Stop before meridian",
+  "@deviceStopBeforeMeridian": {"description": "Simple Mode Mount window: the row that picks how long before the meridian Ara stops tracking for the flip (#1589)"},
+  "deviceStopBeforeMeridianHint": "Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.",
+  "@deviceStopBeforeMeridianHint": {"description": "Simple Mode Mount window: the line under Stop before meridian (#1589)"},
+  "deviceCouldntSaveStopBeforeMeridian": "Couldn't save Stop before meridian",
+  "@deviceCouldntSaveStopBeforeMeridian": {"description": "Simple Mode Mount window: error when the Stop before meridian choice could not be saved (#1589)"},
+  "deviceMinutesShort": "{minutes} min",
+  "@deviceMinutesShort": {
+    "description": "Simple Mode Mount window: one Stop before meridian choice, in minutes (#1589)",
+    "placeholders": {"minutes": {"type": "int"}}
+  },
   "deviceClearanceLimit": "Clearance limit",
   "@deviceClearanceLimit": {"description": "Simple Mode Mount window: the row that shows the profile's clearance limit (#1589)"},
   "deviceClearanceLimitAt": "Stops at {limit}°",
@@ -1541,6 +1552,10 @@
   "@searchSettingMeridianFlip": {
     "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
   },
+  "searchSettingStopBeforeMeridian": "Stop before meridian",
+  "@searchSettingStopBeforeMeridian": {
+    "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
+  },
   "searchSettingFocuserStep": "Focuser step",
   "@searchSettingFocuserStep": {
     "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
@@ -1619,6 +1634,10 @@
   },
   "searchWordsMeridianFlip": "mount pier side",
   "@searchWordsMeridianFlip": {
+    "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type"
+  },
+  "searchWordsStopBeforeMeridian": "meridian flip pause wait minutes",
+  "@searchWordsStopBeforeMeridian": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type"
   },
   "searchWordsFocuser": "focus position knob move",

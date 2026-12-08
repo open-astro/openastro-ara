@@ -158,6 +158,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceMeridianFlip => 'Meridian flip';
 
   @override
+  String get deviceStopBeforeMeridian => 'Stop before meridian';
+
+  @override
+  String get deviceStopBeforeMeridianHint =>
+      'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.';
+
+  @override
+  String get deviceCouldntSaveStopBeforeMeridian =>
+      'Couldn\'t save Stop before meridian';
+
+  @override
+  String deviceMinutesShort(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
   String get deviceClearanceLimit => 'Clearance limit';
 
   @override
@@ -1166,6 +1182,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchSettingMeridianFlip => 'Meridian flip';
 
   @override
+  String get searchSettingStopBeforeMeridian => 'Stop before meridian';
+
+  @override
   String get searchSettingFocuserStep => 'Focuser step';
 
   @override
@@ -1224,6 +1243,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchWordsMeridianFlip => 'mount pier side';
+
+  @override
+  String get searchWordsStopBeforeMeridian =>
+      'meridian flip pause wait minutes';
 
   @override
   String get searchWordsFocuser => 'focus position knob move';

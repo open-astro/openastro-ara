@@ -100,9 +100,12 @@ Future<(ProviderContainer, _Mount)> _pump(WidgetTester tester, Map<String, dynam
     container: c,
     child: MaterialApp(
       home: Scaffold(
-        body: Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(width: width, child: SimpleMountWindow(inSettings: inSettings)),
+        // Scrolled, as both of its hosts in the shell scroll it.
+        body: SingleChildScrollView(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(width: width, child: SimpleMountWindow(inSettings: inSettings)),
+          ),
         ),
       ),
     ),
@@ -226,6 +229,47 @@ void main() {
     await tester.pump();
     expect(safety.puts.single.meridianFlipAuto, isFalse);
     expect(safety.puts.single.meridianUseSideOfPier, isFalse, reason: "the rig's value, not turned back on");
+  });
+
+  testWidgets('the mount window offers Stop before meridian as 5, 10, 15, 20 or 30 min and picking one saves meridian_pause_min (#1589)',
+      (tester) async {
+    final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianPauseMin: 5));
+    await _pump(tester, _wire(), safety: safety);
+    await tester.pump(); // the safety section loads itself
+    for (final m in [5, 10, 15, 20, 30]) {
+      expect(find.byKey(Key('simple-mount-pause-$m')), findsOneWidget);
+    }
+    expect(find.text('Stop before meridian'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('simple-mount-pause-20')));
+    await tester.tap(find.byKey(const Key('simple-mount-pause-20')));
+    await tester.pump();
+    expect(safety.puts.single.meridianPauseMin, 20);
+    expect(safety.puts.single.meridianFlipAuto, isTrue, reason: "the rest of the rig's copy goes back unchanged");
+  });
+
+  testWidgets("an older rig's Stop before meridian off the list shows picked in the mount window (#1589)", (tester) async {
+    final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianPauseMin: 12));
+    await _pump(tester, _wire(), safety: safety);
+    await tester.pump(); // the safety section loads itself
+    final twelve = find.byKey(const Key('simple-mount-pause-12'));
+    expect(twelve, findsOneWidget, reason: "the rig's value is one of the chips");
+    expect(tester.widget<SimpleSegment>(twelve).selected, isTrue);
+    expect(safety.puts, isEmpty, reason: 'showing it saves nothing');
+  });
+
+  testWidgets("a Stop before meridian save the rig refuses names that setting and shows the rig's value again (#1589)",
+      (tester) async {
+    final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianPauseMin: 5))
+      ..refuse = StateError('rig error');
+    final (c, _) = await _pump(tester, _wire(), safety: safety);
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('simple-mount-pause-20')));
+    await tester.tap(find.byKey(const Key('simple-mount-pause-20')));
+    await tester.pump();
+    await tester.pump();
+    expect(c.read(safetyPoliciesProvider).value!.meridianPauseMin, 5, reason: "the rig's value");
+    expect(find.textContaining("Couldn't save Stop before meridian"), findsOneWidget, reason: 'it names the setting');
+    expect(find.textContaining("Couldn't save the meridian flip"), findsNothing);
   });
 
   testWidgets("the mount window shows the rig's clearance limit: Off, or the altitude it stops at (#1589)", (tester) async {

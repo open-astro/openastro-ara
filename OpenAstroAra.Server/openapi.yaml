@@ -7367,6 +7367,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlateSolveSettingsDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '412':
           description: Precondition Failed
           content:
@@ -14675,6 +14681,13 @@ components:
             - number
             - string
           format: double
+        retry_delay_sec:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
     PolarAlignerCapabilitiesDto:
       required:
         - device_name

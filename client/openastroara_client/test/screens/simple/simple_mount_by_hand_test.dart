@@ -205,6 +205,10 @@ Future<(ProviderContainer, _Mount, _Solver, _Centre)> _pump(
   double textScale = 1,
   bool withPill = false,
 }) async {
+  // Tall enough that the pad and Check sit on screen under the meridian rows.
+  tester.view.physicalSize = const Size(800, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(const SizedBox());
   final mount = _Mount(wire);
   final solver = _Solver();

@@ -131,6 +131,31 @@ void main() {
       );
     });
 
+    test('retryDelaySec takes 0 or more, never below 0', () {
+      final n = container.read(plateSolveSettingsProvider.notifier);
+      n.setRetryDelaySec(30);
+      n.setRetryDelaySec(-1);
+      expect(
+        container.read(plateSolveSettingsProvider).value!.retryDelaySec,
+        30,
+      );
+      n.setRetryDelaySec(0);
+      expect(
+        container.read(plateSolveSettingsProvider).value!.retryDelaySec,
+        0,
+      );
+    });
+
+    test('retryDelaySec takes at most 600 s, the same limit as the rig', () {
+      final n = container.read(plateSolveSettingsProvider.notifier);
+      n.setRetryDelaySec(600);
+      n.setRetryDelaySec(601);
+      expect(
+        container.read(plateSolveSettingsProvider).value!.retryDelaySec,
+        600,
+      );
+    });
+
     test('boolean toggles assign directly', () {
       final n = container.read(plateSolveSettingsProvider.notifier);
       n.setUseBlindFallback(false);

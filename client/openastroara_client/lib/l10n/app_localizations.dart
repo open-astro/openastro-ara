@@ -369,6 +369,30 @@ abstract class AppLocalizations {
   /// **'Meridian flip'**
   String get deviceMeridianFlip;
 
+  /// Simple Mode Mount window: the row that picks how long before the meridian Ara stops tracking for the flip (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Stop before meridian'**
+  String get deviceStopBeforeMeridian;
+
+  /// Simple Mode Mount window: the line under Stop before meridian (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.'**
+  String get deviceStopBeforeMeridianHint;
+
+  /// Simple Mode Mount window: error when the Stop before meridian choice could not be saved (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save Stop before meridian'**
+  String get deviceCouldntSaveStopBeforeMeridian;
+
+  /// Simple Mode Mount window: one Stop before meridian choice, in minutes (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String deviceMinutesShort(int minutes);
+
   /// Simple Mode Mount window: the row that shows the profile's clearance limit (#1589)
   ///
   /// In en, this message translates to:
@@ -2070,6 +2094,12 @@ abstract class AppLocalizations {
   /// Simple Mode search panel: a setting's name as a result; should match its name in Settings
   ///
   /// In en, this message translates to:
+  /// **'Stop before meridian'**
+  String get searchSettingStopBeforeMeridian;
+
+  /// Simple Mode search panel: a setting's name as a result; should match its name in Settings
+  ///
+  /// In en, this message translates to:
   /// **'Focuser step'**
   String get searchSettingFocuserStep;
 
@@ -2186,6 +2216,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'mount pier side'**
   String get searchWordsMeridianFlip;
+
+  /// Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type
+  ///
+  /// In en, this message translates to:
+  /// **'meridian flip pause wait minutes'**
+  String get searchWordsStopBeforeMeridian;
 
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type
   ///

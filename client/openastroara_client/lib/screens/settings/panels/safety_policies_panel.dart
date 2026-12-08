@@ -195,13 +195,18 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           value: s.meridianFlipAuto,
           onChanged: n.setMeridianFlipAuto,
         ),
-        EditableNumberRow(
+        // #1589 — one of 5, 10, 15, 20 or 30 minutes (the rig refuses any
+        // other); an older rig's off-list value still shows.
+        SettingsDropdownRow<int>(
+          key: const Key('safety-meridian-pause'),
           label: 'Stop before meridian (min)',
           helpKey: 'safety.policies.meridian_pause_min',
-          currentValue: s.meridianPauseMin.toString(),
-          getCanonical: () => now().meridianPauseMin.toString(),
-          parse: (str) {
-            final v = int.tryParse(str);
+          value: s.meridianPauseMin,
+          items: {
+            for (final m in meridianPauseOptions(s.meridianPauseMin))
+              m: '$m min',
+          },
+          onChanged: (v) {
             if (v != null) n.setMeridianPauseMin(v);
           },
         ),

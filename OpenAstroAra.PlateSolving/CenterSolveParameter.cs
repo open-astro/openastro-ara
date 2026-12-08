@@ -17,5 +17,9 @@ namespace OpenAstroAra.PlateSolving {
     public class CenterSolveParameter : CaptureSolverParameter {
         public double Threshold { get; set; }
         public bool NoSync { get; set; }
+
+        /// <summary>Ara #1589 — a solve farther than this (degrees) from the target is not trusted: the
+        /// centering stops at once without syncing or slewing to it. Null = no bound (NINA's behaviour).</summary>
+        public double? MaxSolveOffsetDeg { get; set; }
     }
 }
