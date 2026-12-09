@@ -49,7 +49,7 @@ dependencies:
   # WebView (Android). Replaced the CEF OSR path, which stalled under sustained GPU
   # offscreen render on macOS and broke Flutter's GL context on Linux. See
   # lib/widgets/sky_atlas/stellarium_view.dart and PORT_DECISIONS.
-  webview_all: ^1.5.2
+  webview_all: ^1.5.5
   flutter_localizations:
     sdk: flutter
   intl: ^0.20.3
