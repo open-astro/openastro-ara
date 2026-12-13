@@ -544,6 +544,13 @@ public partial class Program {
             guider.PolarAlignmentLog = sp.GetService<IPolarAlignmentLog>();
             guider.ActiveRunSession = () => sp.GetService<ActiveRunSessionRegistry>()?.Current;
             guider.MountTracking = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t ? t.TrackingEnabled : null;
+            guider.MountPierSide = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
+                ? t.SideOfPier switch {
+                    OpenAstroAra.Core.Enums.PierSide.pierEast => "East",
+                    OpenAstroAra.Core.Enums.PierSide.pierWest => "West",
+                    _ => null,
+                }
+                : null;
             guider.MountPointing = () => {
                 var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
                 if (info is not { Connected: true } || !double.IsFinite(info.SiderealTime)) {

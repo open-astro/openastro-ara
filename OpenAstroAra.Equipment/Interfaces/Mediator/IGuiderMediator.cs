@@ -62,6 +62,11 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// <see cref="RecalibrateAndGuide"/>; later starts that night reuse the calibration.</summary>
         Task<bool> StartGuidingCalibratedTonight(IProgress<ApplicationStatus> progress, CancellationToken token);
 
+        /// <summary>#1589 field report: a run's Start Guiding. Like <see cref="StartGuiding"/>, but a calibration
+        /// taken on the other side of the pier is never reused: the guider calibrates again.</summary>
+        Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+            StartGuiding(forceCalibration, progress, token);
+
         Task<bool> StopGuiding(CancellationToken token);
 
         Task<bool> AutoSelectGuideStar(CancellationToken token);

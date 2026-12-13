@@ -114,7 +114,7 @@ public sealed partial class GuiderService : IGuiderMediator {
             calibrated = _calibratedNight == night;
         }
         if (calibrated) {
-            return await StartGuiding(forceCalibration: false, progress, token).ConfigureAwait(false);
+            return await StartGuidingOnThisPierSide(forceCalibration: false, progress, token).ConfigureAwait(false);
         }
         var started = await RecalibrateAndGuide(progress, token).ConfigureAwait(false);
         if (started) {
@@ -124,6 +124,47 @@ public sealed partial class GuiderService : IGuiderMediator {
         }
         return started;
     }
+
+    /// <summary>#1589 field report — the mount's side of the pier, "East" or "West"; null when it is unknown or
+    /// the mount is not connected. Program.cs wires it to the telescope.</summary>
+    public Func<string?>? MountPierSide { get; set; }
+
+    /// <summary>#1589 field report (2026-12-12): a park and return left the mount on the East side with a West
+    /// calibration. The guider's "Meridian flip reverses Dec" was off, so it flipped the calibration wrong and
+    /// Dec ran away at full pulses. A calibration from the other side is never reused: the guider calibrates
+    /// again. If that fails the run does not fall back to the other side's calibration.</summary>
+    public async Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
+            && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide) {
+            LogCalibrationFromOtherPierSide(calSide, mountSide);
+            if (!await StartGuiding(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+                return false;
+            }
+            await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
+            return true;
+        }
+        return await StartGuiding(forceCalibration, progress, token).ConfigureAwait(false);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read only: when the guider cannot say where its calibration was taken, the start goes on as before. Cancellation is rethrown.")]
+    private async Task<string?> CalibrationSideAsync(CancellationToken token) {
+        var guider = MediatorGuider();
+        if (guider is null) {
+            return null;
+        }
+        try {
+            return await guider.GetCalibrationDataAsync(token).ConfigureAwait(false) is { Calibrated: true, PierSide: { } side } ? side : null;
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    [LoggerMessage(EventId = 6390, Level = LogLevel.Warning,
+        Message = "The guider's calibration was taken on the {CalibrationSide} side of the pier and the mount is on the {MountSide} side: calibrating again")]
+    private partial void LogCalibrationFromOtherPierSide(string calibrationSide, string mountSide);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A diagnostics store fault must never undo a guiding start that worked; log-and-recover boundary like the other diagnostic helpers.")]

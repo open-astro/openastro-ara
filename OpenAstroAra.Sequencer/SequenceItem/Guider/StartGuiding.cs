@@ -82,7 +82,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                 try {
                     started = CalibrateEachNight
                         ? await guiderMediator.StartGuidingCalibratedTonight(progress, token)
-                        : await guiderMediator.StartGuiding(ForceCalibration, progress, token);
+                        : await guiderMediator.StartGuidingOnThisPierSide(ForceCalibration, progress, token);
                 } catch (OperationCanceledException) {
                     throw;
                 } catch (Exception ex) {

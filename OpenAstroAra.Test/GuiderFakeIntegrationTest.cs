@@ -2738,6 +2738,96 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_calibration_from_the_other_pier_side_is_never_reused() {
+            // #1589 field report (2026-12-12): a park and return put the mount on the East side with a West
+            // calibration; the guider flipped it with "Meridian flip reverses Dec" off and Dec ran away.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var guiding = 0;
+            var recalibrate = new List<bool>();
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", p => {
+                lock (recalibrate) { recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false); }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var mountSide = "West";
+            svc.MountPierSide = () => mountSide;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            Volatile.Write(ref guiding, 0);
+            mountSide = "East";
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("False,True"),
+                "the same side reuses the calibration; the other side calibrates again");
+        }
+
+        [Test]
+        public async Task The_nights_later_start_on_the_other_pier_side_calibrates_again() {
+            // #1589 field report: "calibrate each night" reused the night's West calibration on the East side.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var guiding = 0;
+            var recalibrate = new List<bool>();
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", p => {
+                lock (recalibrate) { recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false); }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var now = new DateTimeOffset(2026, 12, 12, 22, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            var mountSide = "West";
+            svc.MountPierSide = () => mountSide;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            Volatile.Write(ref guiding, 0);
+            mountSide = "East";
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True"), "the night's first start, then the other side");
+        }
+
+        [Test]
+        public async Task A_failed_calibration_on_the_other_pier_side_does_not_fall_back_to_the_old_one() {
+            // #1589 field report — the earlier calibration is the one that ran away; guiding on it is worse than
+            // pausing the run, so the start fails and the run's Start Guiding pauses with the guider's reason.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("restore_calibration", JsonValue.Create(true));
+            fake.OnRawRpc("guide", id => RpcError(id, 1, "calibration failed"));
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "East";
+            var now = new DateTimeOffset(2026, 12, 12, 22, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            var ok = await svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(ok, Is.False);
+            Assert.That(fake.ReceivedMethods, Does.Not.Contain("restore_calibration"), "the other side's calibration is not put back");
+            Assert.That(svc.LastStartError, Is.EqualTo("calibration failed"));
+        }
+
+        [Test]
         public async Task Any_calibration_that_completes_clears_the_calibration_warning() {
             // #1716: Simple Mode's Recalibrate now calibrates through the guider's own start.
             await using var fake = FakeGuider.Start();
