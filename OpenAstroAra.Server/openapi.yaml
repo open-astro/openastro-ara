@@ -304,6 +304,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExposureResponseDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: Conflict
           content:
