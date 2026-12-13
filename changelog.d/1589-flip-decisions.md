@@ -13,3 +13,7 @@
 ### Fixed
 
 - **Centering and plate solving follow Use blind solve as fallback** (plate solving, #1589): with the switch off, centering, Center and Rotate, the Solve button and center after drift no longer fall back to slow whole-sky solves.
+- **Guiding never reuses a calibration from the other side of the pier** (guiding, #1589): after a park and return left the mount on the other side, a run's Start Guiding reused the old calibration and Dec could run away. Ara now calibrates the guider again when the mount is on the other side from where the calibration was taken. If that calibration fails, the run pauses instead of guiding on the old one. A meridian flip still follows its own "after the flip" guider setting.
+- **Two guiding starts at once no longer mix up their errors** (guiding, #1589): a second Start Guiding now waits for the first one, so each start reports its own reason and the guider gets one guide request.
+- **Take One with a gain the camera cannot use says so** (imaging, #1589): an out-of-range gain, offset, binning or exposure now gets a plain "bad request" with the reason instead of a server error.
+- **A different camera in the same slot is noticed** (equipment, #1589): when a bridge gives a new camera the same ID as the old one, a new device name now counts as a gear change: you get the gear-change notice, the stored name is updated, and the calibrations measured through the old camera are cleared.

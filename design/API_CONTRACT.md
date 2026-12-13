@@ -26,6 +26,22 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-13 — #1589 field report: Take One answers 400 for a setting the camera cannot use; a new device name under the same UniqueID is a gear change
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/camera/exposure` gains a 400. The #1362 gear-change reconcile (the `equipment` inbox notice, `GET /api/v1/profile` `equipment_identity`). No new route, no wire shape change.
+
+**Decision:**
+- `POST /api/v1/equipment/camera/exposure` answers 400 `application/problem+json` when the camera service refuses the request as out of range: gain, offset, binning or exposure time. `detail` is the service's reason. Before, the exception passed the endpoint and the client got a 500. This is the same rule as `POST /equipment/filterwheel/installed` for a slot the wheel does not have.
+- The gear-change reconcile reads a different device name under the same `UniqueID` as a change, when both names are non-empty (case and spaces ignored). It then does what a new `UniqueID` does: stores the new name, clears the calibrations measured through the old device and posts the gear-change notice.
+
+**Reasoning:** a tester's report on `fix/1589-flip-decisions`, 2026-12-12. A gain out of range gave a 500. A bridge that numbers devices by slot gave a different camera the old camera's `UniqueID`: no notice, and the profile kept the old name.
+
+**Spec ref:** `OpenAstroAra.Server/Endpoints/EquipmentEndpoints.cs` (`StartExposureAsync`), `OpenAstroAra.Server/Services/EquipmentIdentityReconcile.cs` (`Decide`).
+
+**Related:** #1589, #1362, #1450; tests `NoStorageDiskTest.Take_one_with_a_gain_out_of_range_is_a_400_with_the_reason`, `EquipmentIdentityReconcilerTest.Decide_reads_a_new_device_name_under_the_same_id_as_a_swap`.
+
+---
+
 ## 2026-12-04 — #1589 meridian flip decisions: "Stop before meridian" is 5, 10, 15, 20 or 30 minutes
 
 **Endpoint(s) or area:** `PUT /api/v1/profile/safety` and the stored profile's `safety_policies.meridian_pause_min` (`GET /api/v1/profile/safety`, profile load, profile select, saved and imported profiles); `POST /api/v1/sequences/{id}/resume` after a failed flip. Plate solving: `GET`/`PUT /api/v1/profile/plate-solve` gain `retry_delay_sec`; centering (`POST /api/v1/platesolve/center`, sequence Center and Center and Rotate) and the post-flip re-center. No new route.
