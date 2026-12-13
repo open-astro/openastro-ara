@@ -208,6 +208,13 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         public const string SettleTimedOutError = "settle timed out — no SettleDone from the guider";
 
         private volatile string? _lastStartError;
+        // #1589 field report — one start at a time. Two overlapping starts shared the armed flag, the give-up
+        // callback and the error, so the second start's failure was reported against the first.
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+            Justification = "Never disposed on purpose: a start still running at Dispose releases it in its finally, and a disposed gate would throw there. It holds no wait handle (AvailableWaitHandle is never read).")]
+        private readonly SemaphoreSlim _startGate = new(1, 1);
+        // The running start's reason; published to _lastStartError only when that start ends.
+        private volatile string? _runStartError;
         // #1664 — set while a start runs; a SettleDone error after the guide RPC calls it with the reason.
         private volatile Action<string>? _startGivenUp;
         private volatile bool _startArmed;
@@ -856,25 +863,34 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         private async Task<bool> StartGuidingPrivate(bool forceCalibration, bool waitForSettle, IProgress<ApplicationStatus> progress, CancellationToken ct) {
-            _lastStartError = null;
-            using var givenUp = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            _startGivenUp = reason => {
-                _lastStartError = reason;
-                try { givenUp.Cancel(); } catch (ObjectDisposedException) { }
-            };
+            // A second start waits for the first; it then finds the guider guiding (or tries again with its own error).
+            await _startGate.WaitAsync(ct);
+            string? error = null;
             bool ok;
             try {
-                // The guider gave up (e.g. "Stopped capturing", its camera not connected): stop at once
-                // instead of waiting out the 30 s guide-star timeout.
-                ok = await StartGuidingCore(forceCalibration, waitForSettle, progress, givenUp.Token) && _lastStartError is null;
-            } catch (OperationCanceledException) when (!ct.IsCancellationRequested && _lastStartError is not null) {
-                ok = false;
+                _runStartError = null;
+                using var givenUp = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                _startGivenUp = reason => {
+                    _runStartError = reason;
+                    try { givenUp.Cancel(); } catch (ObjectDisposedException) { }
+                };
+                try {
+                    // The guider gave up (e.g. "Stopped capturing", its camera not connected): stop at once
+                    // instead of waiting out the 30 s guide-star timeout.
+                    ok = await StartGuidingCore(forceCalibration, waitForSettle, progress, givenUp.Token) && _runStartError is null;
+                } catch (OperationCanceledException) when (!ct.IsCancellationRequested && _runStartError is not null) {
+                    ok = false;
+                } finally {
+                    _startArmed = false;
+                    _startGivenUp = null;
+                }
+                error = ok ? null : _runStartError;
+                _lastStartError = error;
             } finally {
-                _startArmed = false;
-                _startGivenUp = null;
+                _startGate.Release();
             }
-            if (!ok && _lastStartError is not null) {
-                Logger.Warning($"Phd2 - Start guiding failed: {_lastStartError}");
+            if (!ok && error is not null) {
+                Logger.Warning($"Phd2 - Start guiding failed: {error}");
             }
             return ok;
         }
@@ -1040,7 +1056,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 await TryRefreshShiftLockParams();
                 return true;
             }
-            _lastStartError = string.IsNullOrWhiteSpace(guideMsgResponse.error.message) ? null : guideMsgResponse.error.message;
+            _runStartError = string.IsNullOrWhiteSpace(guideMsgResponse.error.message) ? null : guideMsgResponse.error.message;
             return false;
         }
 

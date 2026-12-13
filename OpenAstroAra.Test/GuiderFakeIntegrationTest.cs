@@ -2599,6 +2599,48 @@ namespace OpenAstroAra.Test {
             await Assert.CatchAsync<OperationCanceledException>(() => execute.WaitAsync(TimeSpan.FromSeconds(10))).ConfigureAwait(false);
         }
 
+        [Test]
+        public async Task Two_overlapping_starts_send_the_guider_one_guide_request() {
+            // #1589 field report — two starts at once shared one armed flag and one error, so the second start's
+            // failure was reported against the first. The second start now waits for the first and finds the
+            // guider guiding.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var armed = 0;
+            var guiding = 0;
+            var stoppedAnswers = 0;
+            fake.OnRpc("get_app_state", _ => {
+                if (Volatile.Read(ref guiding) != 0) { return JsonValue.Create("Guiding"); }
+                if (Volatile.Read(ref armed) != 0) {
+                    // Hold the first start here until a second one arrives (or 1.5 s pass), so two starts overlap.
+                    Interlocked.Increment(ref stoppedAnswers);
+                    var until = DateTime.UtcNow.AddSeconds(1.5);
+                    while (Volatile.Read(ref stoppedAnswers) < 2 && DateTime.UtcNow < until) { Thread.Sleep(20); }
+                }
+                return JsonValue.Create("Stopped");
+            });
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", _ => { Volatile.Write(ref guiding, 1); return JsonValue.Create(0); });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            Volatile.Write(ref armed, 1);
+
+            var first = svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None);
+            var second = svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None);
+            var both = Task.WhenAll(first, second);
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!both.IsCompleted && DateTime.UtcNow < deadline) {
+                await fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+
+            Assert.That(both.IsCompleted, Is.True, "both starts ended");
+            Assert.That(await first.ConfigureAwait(false), Is.True);
+            Assert.That(await second.ConfigureAwait(false), Is.True, "the second start found the guider guiding");
+            Assert.That(fake.ReceivedMethods.Count(m => m == "guide"), Is.EqualTo(1), "one guide request, not one per start");
+        }
+
         /// <summary>Reports on the caller's thread, so the status is set before the pause is requested.</summary>
         private sealed class SyncProgress(Action<OpenAstroAra.Core.Model.ApplicationStatus> report) : IProgress<OpenAstroAra.Core.Model.ApplicationStatus> {
             public void Report(OpenAstroAra.Core.Model.ApplicationStatus value) => report(value);
