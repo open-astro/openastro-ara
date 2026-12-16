@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/app_locale_state.dart';
+import '../../state/plan_edit_lost_state.dart';
 import '../../state/simple_live_stack_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
@@ -137,18 +137,17 @@ class SimpleQueueSheetNotifier extends Notifier<SimpleQueueSheet> {
   @override
   SimpleQueueSheet build() {
     ref.listen(simpleRunProvider, (was, run) {
+      bool listed(String name) => run.targets.any((t) => t.name == name);
+      final lost = ref.read(planEditLostProvider.notifier);
+      if (ref.read(planEditLostProvider) case final gone? when listed(gone)) {
+        lost.clear();
+      }
       final name = state.editing;
-      if (name == null || run.targets.any((t) => t.name == name)) return;
+      if (name == null || listed(name)) return;
       close();
       // An edit of ours that failed halfway says so itself.
       if (was?.busy ?? false) return;
-      ref
-          .read(simpleMessagesProvider.notifier)
-          .show(
-            SimpleMessageKind.warning,
-            l10nFor(ref.read(appLocaleProvider)).planEditedTargetGone(name),
-            origin: SimpleStatusOrigin.plan,
-          );
+      lost.lost(name);
     });
     return (adding: false, editing: null);
   }
@@ -161,6 +160,7 @@ class SimpleQueueSheetNotifier extends Notifier<SimpleQueueSheet> {
     if (target != null) {
       ref.read(simpleRunPlanProvider.notifier).load(target.steps);
     }
+    ref.read(planEditLostProvider.notifier).clear();
     state = (adding: true, editing: target?.name);
   }
 

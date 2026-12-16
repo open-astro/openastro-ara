@@ -19,6 +19,7 @@ import 'equipment/rotator_state.dart';
 import 'equipment/safety_monitor_state.dart';
 import 'equipment/switch_state.dart';
 import 'equipment/weather_state.dart';
+import 'plan_edit_lost_state.dart';
 import 'saved_server_state.dart';
 import 'sequencer/sequence_editor_state.dart';
 import 'sequencer/sequence_list_state.dart';
@@ -43,6 +44,10 @@ enum RigPromptKind {
 
   /// #1563 — a run is paused until somebody presses Resume.
   runWaits,
+
+  /// Another device took the target being edited here off the list of the
+  /// night, so the edit closed.
+  planTargetGone,
 }
 
 /// One open Prompt: its facts, and no sentence of the app's. The look that
@@ -54,6 +59,7 @@ class RigPrompt {
     this.device,
     this.sequenceId,
     this.rigWords,
+    this.target,
     this.switchUp = false,
   });
 
@@ -67,6 +73,9 @@ class RigPrompt {
   final String? sequenceId;
   final String? rigWords;
 
+  /// [RigPromptKind.planTargetGone]: its name on the list.
+  final String? target;
+
   /// [RigPromptKind.dew]: a switch box is connected, which may feed the dew
   /// heaters.
   final bool switchUp;
@@ -78,11 +87,12 @@ class RigPrompt {
       other.device == device &&
       other.sequenceId == sequenceId &&
       other.rigWords == rigWords &&
+      other.target == target &&
       other.switchUp == switchUp;
 
   @override
   int get hashCode =>
-      Object.hash(kind, device, sequenceId, rigWords, switchUp);
+      Object.hash(kind, device, sequenceId, rigWords, target, switchUp);
 }
 
 /// The open Prompts, oldest first: when one is raised, which two are the same,
@@ -121,6 +131,7 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     ref.listen(sequenceRunStateProvider, (_, _) => _onRuns());
     ref.listen(simpleCalibrationRunStateProvider, (_, _) => _onRuns());
     ref.listen(rigRunsProvider, (_, _) => _onRuns());
+    ref.listen(planEditLostProvider, (_, target) => _onPlanEdit(target));
     _watchDevice(EquipmentDeviceType.camera, cameraStatusProvider);
     _watchDevice(EquipmentDeviceType.mount, mountProvider);
     _watchDevice(EquipmentDeviceType.focuser, focuserProvider);
@@ -136,6 +147,7 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       _onDiagnostics(ref.read(diagnosticsStateProvider));
       _onCooler(ref.read(cameraStatusProvider).value);
       _onRuns();
+      _onPlanEdit(ref.read(planEditLostProvider));
     });
     return const [];
   }
@@ -199,6 +211,13 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     off
         ? _raise(const RigPrompt(RigPromptKind.coolerNotResponding))
         : _withdrawKind(RigPromptKind.coolerNotResponding);
+  }
+
+  void _onPlanEdit(String? lost) {
+    _withdrawKind(RigPromptKind.planTargetGone);
+    if (lost != null) {
+      _raise(RigPrompt(RigPromptKind.planTargetGone, target: lost));
+    }
   }
 
   void _watchDevice<T extends EquipmentDeviceStatus>(

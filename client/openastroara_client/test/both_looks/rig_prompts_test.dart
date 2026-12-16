@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/state/plan_edit_lost_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -27,6 +28,15 @@ void main() {
       link.send('diagnostics.cleared', {'event_type': 'dew_formation'});
       await settle(tester);
       expect(told, findsNothing);
+      await closeLook(tester, shell);
+    });
+
+    testWidgets('${look.title}: an edit another device closed is told', (tester) async {
+      final shell = await showLook(tester, look, FakeRig());
+      shell.read(planEditLostProvider.notifier).lost('M42');
+      await settle(tester);
+      expect(find.textContaining('M42 is no longer on the list'), findsOneWidget);
+      expect(find.byType(AlertDialog), look == Look.full ? findsOneWidget : findsNothing);
       await closeLook(tester, shell);
     });
   }

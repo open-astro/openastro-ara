@@ -40,6 +40,7 @@ const _mount = RigPrompt(
   RigPromptKind.deviceFailed,
   device: EquipmentDeviceType.mount,
 );
+const _gone = RigPrompt(RigPromptKind.planTargetGone, target: 'M42');
 const _waits = RigPrompt(
   RigPromptKind.runWaits,
   sequenceId: 's',
@@ -77,13 +78,14 @@ void main() {
     await pump(tester);
     expect(dialog, findsNothing);
     await rigSays(tester, [_dew]);
-    await rigSays(tester, [_dew, _cooler, _calibration, _mount, _waits]);
+    await rigSays(tester, [_dew, _cooler, _calibration, _mount, _gone, _waits]);
     expect(dialog, findsOneWidget);
     for (final words in [
       'Dew may be forming',
       'Cooler not responding',
       'The guider could not calibrate',
       "Mount didn't connect",
+      'M42 is no longer on the list',
     ]) {
       expect(find.textContaining(words), findsOneWidget);
       expect(

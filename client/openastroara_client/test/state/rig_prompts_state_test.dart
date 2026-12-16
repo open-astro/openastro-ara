@@ -14,6 +14,7 @@ import 'package:openastroara/state/diagnostics/diagnostics_state.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/equipment/switch_state.dart';
+import 'package:openastroara/state/plan_edit_lost_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart'
@@ -240,6 +241,20 @@ void main() {
     mount.report(EquipmentConnectionState.connected);
     await pumpEventQueue();
     expect(prompts(), isEmpty);
+  });
+
+  test('an edit whose target left the list is told until the next edit opens', () async {
+    await start();
+    final edit = c.read(planEditLostProvider.notifier);
+    edit.lost('M42');
+    await pumpEventQueue();
+    expect(prompts().single, const RigPrompt(RigPromptKind.planTargetGone, target: 'M42'));
+    edit.clear();
+    await pumpEventQueue();
+    expect(prompts(), isEmpty);
+    edit.lost('M42');
+    await pumpEventQueue();
+    expect(kinds(), [RigPromptKind.planTargetGone]);
   });
 
   test('a run that waits is told in the words of the rig, and goes when it moves on', () async {

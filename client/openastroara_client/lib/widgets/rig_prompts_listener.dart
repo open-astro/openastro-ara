@@ -218,6 +218,10 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
         l.simpleGuiderCalibrationFailed,
         const [],
       ),
+      RigPromptKind.planTargetGone => (
+        l.planEditedTargetGone(p.target!),
+        const [],
+      ),
       RigPromptKind.deviceFailed => (
         l.simpleDeviceDidNotConnect(rigPromptDeviceName(l, p.device!)),
         [

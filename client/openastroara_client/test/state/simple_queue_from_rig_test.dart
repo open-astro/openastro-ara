@@ -14,6 +14,7 @@ import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/plan_edit_lost_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
@@ -619,10 +620,11 @@ void main() {
       adding: false,
       editing: null,
     ));
-    expect(
-      tablet.read(simpleMessagesProvider).single.title,
-      'M42 is no longer on the list',
-    );
+    expect(tablet.read(planEditLostProvider), 'M42');
+    expect(tablet.read(simpleMessagesProvider), isEmpty);
+    await _queue(phone, _m42, _oiii);
+    await _open(tablet);
+    expect(tablet.read(planEditLostProvider), isNull);
   });
 
   test('a change made here while the rig answers is kept', () async {

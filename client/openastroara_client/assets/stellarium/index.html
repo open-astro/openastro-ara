@@ -379,6 +379,7 @@ function araSkySetHidden(s, hidden) {
 // opens to this server. At a dark site a tile that is not on disk can hang for
 // seconds, and six of them held up the command poll (a search, a goto) and the
 // star tiles with it. The engine loads every tile through XMLHttpRequest.
+// Only the photo route has '/dss-' in its path (DSS_BASE below), so nothing else waits.
 function araPhotoLanes(proto, max) {
   var open = proto.open, send = proto.send, abort = proto.abort;
   var loading = 0, waiting = [];

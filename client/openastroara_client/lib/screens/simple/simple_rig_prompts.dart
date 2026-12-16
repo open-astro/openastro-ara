@@ -203,6 +203,11 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
           SimpleMessageAction(l10n.planResume, () => _resume(prompt)),
         ],
       ),
+      RigPromptKind.planTargetGone => _messages.show(
+        SimpleMessageKind.warning,
+        l10n.planEditedTargetGone(prompt.target!),
+        origin: SimpleStatusOrigin.plan,
+      ),
     };
   }
 
