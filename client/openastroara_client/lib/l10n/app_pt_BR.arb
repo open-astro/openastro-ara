@@ -2670,5 +2670,20 @@
   "paHereCancel": "Cancelar",
   "paHereModeLabel": "Começar de",
   "paHereModeHome": "Home",
-  "paHereModeHere": "Aqui"
+  "paHereModeHere": "Aqui",
+  "flipAlertTitle": "A montagem está prestes a virar",
+  "flipAlertMovesIn": "A montagem se move em {time}",
+  "flipAlertMovesSoon": "A montagem se move em breve",
+  "flipAlertMoving": "A montagem está se movendo agora",
+  "flipAlertWhy": "Nenhuma virada de meridiano foi confirmada neste perfil ainda. Pare a sessão se o telescópio puder bater na montagem.",
+  "flipAlertStopRun": "Parar a sessão",
+  "flipAlertKeepGoing": "OK, continuar",
+  "flipAlertStopping": "Parando a sessão…",
+  "flipAlertStopped": "A sessão foi parada",
+  "flipAlertTrackingAgain": "A montagem voltou a rastrear, então o telescópio continua se movendo com o céu. Pare o rastreamento ou estacione a montagem se o telescópio puder bater nela.",
+  "flipAlertTrackingStopped": "A montagem parou de rastrear.",
+  "flipAlertParking": "A montagem está estacionando.",
+  "flipAlertStopTracking": "Parar rastreamento",
+  "flipAlertActionStopTracking": "parar o rastreamento",
+  "flipAlertActionPark": "estacionar a montagem"
 }

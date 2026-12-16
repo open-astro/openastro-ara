@@ -611,8 +611,11 @@ Ara assumes you're asleep while it works:
   filter that just finished.
 - **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert and
   comes 60 s later. The alert and the Run tab say how long it is until the mount moves, the wait for
-  the meridian included (often about 10 minutes); stop the run before then if the scope could hit the
-  mount. Watch one flip from
+  the meridian included (often about 10 minutes). The app shows the same countdown in a popup with a
+  sound, on every screen, also when you open the app during the wait. Press **Stop run** there if the
+  scope could hit the mount; the mount then tracks again, and the popup offers **Stop tracking** and
+  **Park**. **OK, keep going** closes it and the flip goes on. The sound follows the **Sound alert**
+  setting. A phone app in the background can't ring: only the notification reaches you there. Watch one flip from
   start to end. When it completes, Ara asks you to confirm it under **Settings → Unattended
   running → When to stop**: press **Confirm** if the scope cleared the mount and tripod and
   frames and guiding came back on target. If Ara saw no pier side change (the mount reported

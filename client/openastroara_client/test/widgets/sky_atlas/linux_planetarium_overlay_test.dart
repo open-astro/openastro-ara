@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
+import 'package:openastroara/state/alarm/flip_alert_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/widgets/sky_atlas/linux_planetarium_overlay.dart';
 
@@ -13,6 +14,11 @@ class _Alarm extends SafetyAlarmController {
   SafetyAlarmState build() => const SafetyAlarmState();
 
   void show(bool on) => state = state.copyWith(pending: on);
+}
+
+class _Alert extends FlipAlertNotifier {
+  @override
+  FlipAlert? build() => null;
 }
 
 void main() {
@@ -118,5 +124,29 @@ void main() {
     alarm.show(false);
     await t.pump();
     expect(calls.last, isTrue);
+  });
+
+  testWidgets('the native overlay hides under the flip alert, which no route announces (#1589)', (t) async {
+    final calls = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method == 'setVisible') calls.add('setVisible ${(call.arguments as Map)['visible']}');
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null));
+    final alert = _Alert();
+    await t.pumpWidget(ProviderScope(
+      overrides: [flipAlertProvider.overrideWith(() => alert)],
+      child: const MaterialApp(home: LinuxPlanetariumOverlay(url: 'http://127.0.0.1:1/')),
+    ));
+    await t.pump();
+    expect(calls.last, 'setVisible true');
+    alert.state = const FlipAlert(sequenceId: 's', runId: 'r');
+    await t.pump();
+    await t.pump();
+    expect(calls.last, 'setVisible false');
+    alert.state = null;
+    await t.pump();
+    await t.pump();
+    expect(calls.last, 'setVisible true');
   });
 }

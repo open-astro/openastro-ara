@@ -370,6 +370,10 @@ class SequenceRunStateInfo {
   /// #1597 — the next flip; null when no run is active.
   final MeridianFlipInfo? meridianFlip;
 
+  /// #1589 — a flip on a profile with no confirmed flip was announced and the
+  /// mount has not moved yet; false from an older daemon.
+  final bool meridianFlipUnconfirmed;
+
   /// #1557 — the run ends once the exposure in progress is filed.
   final bool stopAfterFrame;
 
@@ -401,6 +405,7 @@ class SequenceRunStateInfo {
     this.reasonText,
     this.meridianWaitSecondsLeft,
     this.meridianFlip,
+    this.meridianFlipUnconfirmed = false,
     this.stopAfterFrame = false,
     this.currentBlockName,
     this.planFramesDone = 0,
@@ -428,6 +433,7 @@ class SequenceRunStateInfo {
       reasonText: _str(json['reason_text']),
       meridianWaitSecondsLeft: _intOrNull(json['meridian_wait_seconds_left']),
       meridianFlip: MeridianFlipInfo.tryParse(json['meridian_flip']),
+      meridianFlipUnconfirmed: json['meridian_flip_unconfirmed'] == true,
       stopAfterFrame: json['stop_after_frame'] == true,
       currentBlockName: _str(json['current_block_name']),
       planFramesDone: _int(json['plan_frames_done']),
@@ -492,6 +498,9 @@ class SequenceRunStateInfo {
       meridianFlip: payload.containsKey('meridian_flip')
           ? MeridianFlipInfo.tryParse(payload['meridian_flip'])
           : meridianFlip,
+      meridianFlipUnconfirmed: payload.containsKey('meridian_flip_unconfirmed')
+          ? payload['meridian_flip_unconfirmed'] == true
+          : meridianFlipUnconfirmed,
       stopAfterFrame: payload.containsKey('stop_after_frame')
           ? payload['stop_after_frame'] == true
           : stopAfterFrame,
@@ -528,6 +537,7 @@ class SequenceRunStateInfo {
       other.currentBlockName == currentBlockName &&
       other.planFramesDone == planFramesDone &&
       other.meridianFlip == meridianFlip &&
+      other.meridianFlipUnconfirmed == meridianFlipUnconfirmed &&
       other.stopAfterFrame == stopAfterFrame;
 
   @override
@@ -552,6 +562,7 @@ class SequenceRunStateInfo {
       currentBlockName,
       planFramesDone,
       meridianFlip,
+      meridianFlipUnconfirmed,
       stopAfterFrame,
     ]);
 }

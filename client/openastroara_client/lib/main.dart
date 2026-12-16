@@ -35,6 +35,7 @@ import 'state/saved_server_state.dart';
 import 'state/pending_profile_drafts_state.dart';
 import 'theme/ara_theme.dart';
 import 'widgets/sky_atlas/sky_slot.dart';
+import 'widgets/flip_alert_layer.dart';
 import 'widgets/night_filter.dart';
 import 'widgets/night_hotkey.dart';
 import 'widgets/sky_atlas/linux_planetarium_overlay.dart';
@@ -122,7 +123,10 @@ class OpenAstroAraApp extends StatelessWidget {
               // pills, over every screen; every snackbar there is a pill.
               child: SimpleScaffoldMessenger(
                 child: SafetyAlarmLayer(
-                  child: child ?? const SizedBox.shrink(),
+                  // Under the safety alarm, in both shells.
+                  child: FlipAlertLayer(
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),

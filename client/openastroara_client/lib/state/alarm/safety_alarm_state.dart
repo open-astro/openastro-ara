@@ -202,6 +202,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   bool _toneTouched = false;
   Future<void>? _restoreDone;
 
+  /// Done once this device's saved tone and delay are in [state]: the flip
+  /// alert rings with them too.
+  Future<void> get restored => _restoreDone ?? Future<void>.value();
+
   // ─── test seams ───
   SafetyAlarmPlayer Function()? playerFactory;
 

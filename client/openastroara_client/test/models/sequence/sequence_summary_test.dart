@@ -106,6 +106,15 @@ void main() {
     expect(info(flip: due, stop: true), isNot(base));
   });
 
+  test('an unconfirmed flip is read from the state and from a live frame, and an older daemon keeps it false (#1589)', () {
+    final state = SequenceRunStateInfo.fromJson(const {'meridian_flip_unconfirmed': true});
+    expect(state.meridianFlipUnconfirmed, isTrue);
+    expect(SequenceRunStateInfo.fromJson(const {}).meridianFlipUnconfirmed, isFalse);
+    expect(state, isNot(const SequenceRunStateInfo()));
+    expect(state.applyWsProgress(const {'state': 'paused'}).meridianFlipUnconfirmed, isTrue);
+    expect(state.applyWsProgress(const {'meridian_flip_unconfirmed': false}).meridianFlipUnconfirmed, isFalse);
+  });
+
   group('SequenceRunStateInfo estimated seconds (#1068)', () {
     test('a progress frame keeps the frames filed so far, and takes a new count when it brings one', () {
       const info = SequenceRunStateInfo(framesCaptured: 8);
