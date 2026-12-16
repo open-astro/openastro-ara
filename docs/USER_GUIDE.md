@@ -630,6 +630,8 @@ Ara assumes you're asleep while it works:
 - **Guiding after a flip:** the first flip on a mount makes a full guider calibration (a few
   minutes). Ara compares it with the one from before the flip and saves whether this mount needs
   Dec reversed, as the guider's **Meridian flip reverses Dec**. Later flips reuse the calibration.
+  Ara learns this only from calibrations it saw being made, one on each side of the pier; otherwise
+  the next flip calibrates again.
   Ara never changes a value you set yourself. If Dec still runs away after a flip, change that
   setting and watch the next flip.
 - **Flip timer:** the Live screen counts down to when imaging stops for the flip, then to when the

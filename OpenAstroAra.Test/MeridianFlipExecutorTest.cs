@@ -1847,7 +1847,11 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>One guided flip that changes the pier side, on a store that keeps its settings.</summary>
-        private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt = true) {
+        /// <param name="measuredBefore">What Ara saw the guider measure before the flip, and on which side; null = nothing.</param>
+        /// <param name="measuredAfter">The same after the flip.</param>
+        /// <param name="heldBefore">What the guider holds before the flip, when that is not what Ara saw being measured.</param>
+        private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt,
+                MeasuredGuiderCalibration? measuredBefore, MeasuredGuiderCalibration? measuredAfter, GuiderCalibrationData? heldBefore = null) {
             var sut = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = mode }, AutofocusLogging(), null, 10);
             var kept = new GuiderAdvancedSettingsDto() with { CalFlipRequiresDecFlip = known };
             profileStore.Setup(p => p.GetGuiderAdvancedSettings()).Returns(() => kept);
@@ -1856,7 +1860,9 @@ namespace OpenAstroAra.Test {
                 Connected = true, TrackingEnabled = true, SideOfPier = callLog.Contains("Flip") ? PierSide.pierEast : PierSide.pierWest,
             });
             guider.Setup(g => g.GetCalibration(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => callLog.Contains("Flip") ? Calibration(99.0, -168.5) : Calibration(-80.1, 12.1));
+                .ReturnsAsync(() => callLog.Contains("Flip") ? measuredAfter?.Data : heldBefore ?? measuredBefore?.Data);
+            guider.Setup(g => g.GetMeasuredCalibration(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => callLog.Contains("Flip") ? measuredAfter : measuredBefore);
             guider.Setup(g => g.SetFlipReversesDec(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .Callback<bool, CancellationToken>((on, _) => callLog.Add($"SetFlipReversesDec({on})")).ReturnsAsync(guiderTakesIt);
             var calibrations = new List<bool>();
@@ -1864,6 +1870,45 @@ namespace OpenAstroAra.Test {
                 .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).ReturnsAsync(true);
             Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
             return (kept, calibrations);
+        }
+
+        private Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt = true) =>
+            FlipAndLearn(known, mode, guiderTakesIt, new(Calibration(-80.1, 12.1), "West"), new(Calibration(99.0, -168.5), "East"));
+
+        [TestCase("West")]
+        [TestCase(null)]
+        public async Task Two_calibrations_Ara_saw_measured_teach_the_Dec_direction_whatever_the_guider_says_of_its_side(string? pierSide) {
+            // The second flip of 2026-12-15. Guider 2.2 does not say which side its calibration is from.
+            var (kept, _) = await FlipAndLearn(null, "auto_restore", true,
+                new(Calibration(-83.9, 9.5) with { PierSide = pierSide }, "West"),
+                new(Calibration(96.1, -172.4) with { PierSide = pierSide is null ? null : "East" }, "East"));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
+        }
+
+        [Test]
+        public async Task A_calibration_the_guider_turned_itself_teaches_nothing() {
+            // The first flip of 2026-12-15 as "before": measured on the East side as -80.1/12.1, then turned by the guider to
+            // 99.9/12.1 when it guided on the West side. With a fresh calibration after this run's flip it reads as "keeps Dec".
+            var measured = new MeasuredGuiderCalibration(Calibration(-80.1, 12.1), "East");
+            var after = new MeasuredGuiderCalibration(Calibration(-80.1, 12.1), "East");
+            var (kept, calibrations) = await FlipAndLearn(null, "auto_restore", true, measured, after, heldBefore: Calibration(99.9, 12.1) with { PierSide = "West" });
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.Null, "the next flip calibrates again");
+            Assert.That(callLog, Has.None.StartsWith("SetFlipReversesDec"));
+        }
+
+        [TestCase("not seen before the flip")]
+        [TestCase("measured on the other side")]
+        [TestCase("not the one the guider holds")]
+        [TestCase("no new one after the flip")]
+        public async Task Without_a_measured_calibration_on_each_side_nothing_is_learned(string what) {
+            MeasuredGuiderCalibration before = new(Calibration(-80.1, 12.1), what == "measured on the other side" ? "East" : "West");
+            MeasuredGuiderCalibration after = new(Calibration(99.0, -168.5), "East");
+            var (kept, _) = await FlipAndLearn(null, "auto_restore", true,
+                what == "not seen before the flip" ? null : before,
+                what == "no new one after the flip" ? null : after,
+                heldBefore: what == "not the one the guider holds" ? Calibration(-60.0, 32.2) : before.Data);
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.Null);
         }
 
         [TestCase("auto_restore")]

@@ -34,6 +34,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         double? DeclinationDeg,
         string? PierSide = null);
 
+    /// <summary>A calibration as the guider held it the moment it completed, with the side of the pier the mount was on
+    /// ("East" or "West"), read from the mount because guider 2.2 does not say.</summary>
+    public sealed record MeasuredGuiderCalibration(GuiderCalibrationData Data, string? MountSide);
+
     public partial class PHD2Guider {
 
         /// <summary>#1364 — the stored calibration, or null when the guider is not connected or did not

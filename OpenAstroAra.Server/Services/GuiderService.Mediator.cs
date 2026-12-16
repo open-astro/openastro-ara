@@ -116,6 +116,7 @@ public sealed partial class GuiderService : IGuiderMediator {
             || !await StartGuidingCore(forceCalibration: false, progress, token).ConfigureAwait(false)) {
             return false;
         }
+        ForgetMeasuredCalibration(); // the guider holds the one put back, which Ara did not see measured
         await RecordCalibrationOutcomeQuietlyAsync(failed: true).ConfigureAwait(false);
         return true;
     }
@@ -345,8 +346,10 @@ public sealed partial class GuiderService : IGuiderMediator {
     public Task<bool> AutoSelectGuideStar(CancellationToken token) =>
         MediatorGuider()?.AutoSelectGuideStar() ?? Task.FromResult(false);
 
-    public Task<bool> ClearCalibration(CancellationToken token) =>
-        MediatorGuider()?.ClearCalibration(token) ?? Task.FromResult(false);
+    public Task<bool> ClearCalibration(CancellationToken token) {
+        ForgetMeasuredCalibration();
+        return MediatorGuider()?.ClearCalibration(token) ?? Task.FromResult(false);
+    }
 
     public Task<bool> SetShiftRate(SiderealShiftTrackingRate shiftTrackingRate, CancellationToken ct) =>
         MediatorGuider()?.SetShiftRate(shiftTrackingRate, ct) ?? Task.FromResult(false);

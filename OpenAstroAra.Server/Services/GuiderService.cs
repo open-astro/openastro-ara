@@ -880,6 +880,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             }
             guider = _guider!;
         }
+        NoteCalibrationMarker(guider, marker.Kind);
         if (marker.Kind == "calibration_complete") {
             // The Checklist's Guiding step: whoever started it, a calibration that completed is tonight's.
             // Off the guider's event thread, and in memory only: a profile write in the middle of a guide start

@@ -30,6 +30,39 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: the Dec direction is learned from measured calibrations only
+
+**Endpoint(s) or area:** `cal_flip_requires_dec_flip` of the guider's advanced settings, as a meridian flip writes it. No wire shape change.
+
+**Decision:** the daemon reads a calibration when the guider reports it complete and keeps it with the mount's pier side (`IGuiderMediator.GetMeasuredCalibration`). A flip learns "Meridian flip reverses Dec" only from two of these: one taken on the side the mount was on before the flip, which the guider still holds (both angles within 1°), and a new one after it. A clear, a failure, a restore, a new calibration or a new guider connection drops the record. Without both, the setting stays unknown and the next flip calibrates again.
+
+**Reasoning:** the guider turns a calibration from the other side by itself and rewrites its pier side, so the result looks like a calibration of a mount that keeps Dec. Comparing it with a real one would save the guider's own guess for good. Guider 2.2.0 does not say the pier side at all, so the mount's is used.
+
+**Spec ref:** `OpenAstroAra.Server/Services/GuiderService.NewTarget.cs`, `MeridianFlipExecutor.cs` (`ReadMeasuredBeforeFlip`, `LearnDecDirection`), `MeridianFlipPolicy.cs` (`IsStillThe`).
+
+**Related:** #1589; tests `MeridianFlipExecutorTest`, `GuiderNewTargetTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: every new target gets its own guider calibration
+
+**Endpoint(s) or area:** the Start Guiding instruction, Slew to RA/Dec and Slew to Alt/Az when they stopped guiding, `phd2.force_calibration_each_session`. No new route, no wire shape change. Amends the 2026-11-10 entry (`CalibrateEachNight`).
+
+**Decision:**
+- A run's start asks the guider for a new calibration (`recalibrate: true`) when the mount points more than 1° from where the last calibration was completed, or when the daemon did not see one complete and the guider is not guiding. In Full and Simple plans alike. A resume, dither, re-center, lost star or flip on the same target does not count as new.
+- That calibration has no fallback: when it fails, the run pauses with the guider's reason. `CalibrateEachNight` follows the same rule. The fallback to the earlier calibration stays for the flip's `RecalibrateGuider`, which is on the same target, and for a rig whose mount Ara does not see.
+- After a calibration was cleared by the daemon or failed, every next start recalibrates until one completes, or until the daemon itself put a good one back (`restore_calibration`).
+- `force_calibration_each_session` was stored and never read. When true, the night's first start (a night starts at local noon) calibrates on the same target too.
+- A slew that stopped guiding starts it again as Start Guiding does: it pauses the run when that fails.
+
+**Reasoning:** the owner's rule is one calibration per target. On the rig night of 2026-12-15 the new target was started with `recalibrate: false`, and the guider had loaded a cleared calibration again when its equipment connected. Guiding on an earlier target's calibration ran away in Dec. A mosaic whose panels are more than 1° apart calibrates per panel.
+
+**Spec ref:** `OpenAstroAra.Server/Services/GuiderService.NewTarget.cs`, `GuiderService.Mediator.cs` (`StartGuidingOnThisPierSide`, `StartGuidingCalibratedTonight`), `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs` (`RestartAfterSlew`).
+
+**Related:** #1589, #1716; tests `GuiderNewTargetTest`, `SlewScopeToRaDecCenteringTest`.
+
+---
+
 ## 2026-12-15 — #1589 rig night: a start of guiding ends with its calibration
 
 **Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` (`guider.operation_complete`), `guider.event`, the run state when Start Guiding or the meridian flip cannot guide. No new route, no wire shape change.

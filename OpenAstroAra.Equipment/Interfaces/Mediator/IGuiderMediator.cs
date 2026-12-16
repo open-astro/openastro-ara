@@ -81,6 +81,11 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// compares the ones from the two sides of the pier.</summary>
         Task<GuiderCalibrationData?> GetCalibration(CancellationToken token) => Task.FromResult<GuiderCalibrationData?>(null);
 
+        /// <summary>The latest calibration Ara saw the guider measure on this connection, or null: none yet, or a later one
+        /// was cleared, failed or put back. <see cref="GetCalibration"/> cannot say this: the guider turns a calibration
+        /// itself when it guides on the other side of the pier, and that looks just like a measured one.</summary>
+        Task<MeasuredGuiderCalibration?> GetMeasuredCalibration(CancellationToken token) => Task.FromResult<MeasuredGuiderCalibration?>(null);
+
         /// <summary>#1589: set the guider's "Meridian flip reverses Dec" now. False when it was not set.</summary>
         Task<bool> SetFlipReversesDec(bool reverses, CancellationToken token) => Task.FromResult(false);
 

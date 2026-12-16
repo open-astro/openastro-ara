@@ -260,7 +260,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 guidingStopped = true;
             }
             // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
-            var calibrationBeforeFlip = wasGuiding ? await ReadCalibration(token) : null;
+            var calibrationBeforeFlip = wasGuiding ? await ReadMeasuredBeforeFlip(token) : null;
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
@@ -632,19 +632,52 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         }
     }
 
+    /// <summary>The calibration the run guided on, when Ara saw it being measured on this side of the pier and the guider
+    /// still holds it. Null otherwise: a calibration from the other side that the guider turned itself has the angles of
+    /// a mount that keeps Dec, so a flip would learn the guider's own guess (rig night 2026-12-15: 99.9°/12.1°).</summary>
+    private async Task<MeasuredGuiderCalibration?> ReadMeasuredBeforeFlip(CancellationToken token) {
+        if (await ReadMeasured(token) is not { } measured || await ReadCalibration(token) is not { } held) {
+            return null;
+        }
+        var mountSide = telescopeMediator.GetInfo().SideOfPier switch {
+            PierSide.pierEast => "East",
+            PierSide.pierWest => "West",
+            _ => null,
+        };
+        return measured.MountSide is { } side && side == mountSide && MeridianFlipPolicy.IsStillThe(measured.Data, held) ? measured : null;
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Only used to learn the Dec direction: a guider fault here must never fail the flip. A Stop is rethrown.")]
+    private async Task<MeasuredGuiderCalibration?> ReadMeasured(CancellationToken token) {
+        try {
+            return await guiderMediator.GetMeasuredCalibration(token);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read the guider's measured calibration: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>#1589 — the guider calibrated on both sides of the pier: compare the two, keep the answer in the
     /// profile and give it to the guider, so later flips need no new calibration. A value that is set already
-    /// is never changed.</summary>
+    /// is never changed. Both have to be calibrations Ara saw being measured.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The flip worked and guiding is back: failing to keep the answer only means the next flip calibrates again. A Stop is rethrown.")]
-    private async Task LearnDecDirection(GuiderCalibrationData? before, CancellationToken token) {
+    private async Task LearnDecDirection(MeasuredGuiderCalibration? measuredBefore, CancellationToken token) {
         try {
             if (profileStore?.GetGuiderAdvancedSettings() is not { CalFlipRequiresDecFlip: null }) {
                 return;
             }
-            var after = await ReadCalibration(token);
+            var measuredAfter = await ReadMeasured(token);
+            if (measuredBefore is null || measuredAfter is null || ReferenceEquals(measuredBefore, measuredAfter) || measuredBefore.MountSide == measuredAfter.MountSide) {
+                Logger.Info("Meridian Flip - Ara did not see a calibration being measured on each side of the pier, so it does not learn whether a flip reverses Dec; the next flip calibrates again.");
+                return;
+            }
+            var (before, after) = (measuredBefore.Data, measuredAfter.Data);
             var angles = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"RA {before?.XAngleDeg:0.#}° → {after?.XAngleDeg:0.#}°, Dec {before?.YAngleDeg:0.#}° → {after?.YAngleDeg:0.#}°");
+                $"RA {before.XAngleDeg:0.#}° → {after.XAngleDeg:0.#}°, Dec {before.YAngleDeg:0.#}° → {after.YAngleDeg:0.#}°");
             if (MeridianFlipPolicy.FlipReversesDec(before, after) is not { } reverses) {
                 Logger.Info($"Meridian Flip - The two calibrations do not say whether a flip reverses Dec ({angles}); the next flip calibrates again.");
                 return;
