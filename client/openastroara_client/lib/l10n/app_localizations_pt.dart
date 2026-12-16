@@ -7264,7 +7264,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get safetyFirstFlipUnconfirmedStatus =>
-      'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.';
+      'Meridian flip not confirmed yet: every flip alerts you at least 60 s before the mount moves. Watch one flip from start to end, then confirm it here.';
 
   @override
   String safetyFirstFlipCompletedPierChanged(String when) {
@@ -7285,7 +7285,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get safetyFirstFlipRearmedSnack =>
-      'Re-armed. Every flip alerts and waits 60 s again until you confirm one.';
+      'Re-armed. Until you confirm a flip, each one alerts you at least 60 s before the mount moves.';
 
   @override
   String get refusalFirstFlipNotCompleted =>
@@ -17213,7 +17213,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get safetyFirstFlipUnconfirmedStatus =>
-      'Virada de meridiano ainda não confirmada: toda virada alerta e espera 60 s. Acompanhe uma virada do início ao fim e depois confirme aqui.';
+      'Virada de meridiano ainda não confirmada: toda virada avisa você pelo menos 60 s antes de a montagem se mover. Acompanhe uma virada do início ao fim e depois confirme aqui.';
 
   @override
   String safetyFirstFlipCompletedPierChanged(String when) {
@@ -17234,7 +17234,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get safetyFirstFlipRearmedSnack =>
-      'Rearmado. Toda virada volta a alertar e esperar 60 s até você confirmar uma.';
+      'Rearmado. Até você confirmar uma virada, cada uma avisa você pelo menos 60 s antes de a montagem se mover.';
 
   @override
   String get refusalFirstFlipNotCompleted =>

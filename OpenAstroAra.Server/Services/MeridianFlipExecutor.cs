@@ -1368,7 +1368,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 _ => "The mount did not report its pier side, so check by eye. ",
             })
             + "If the scope cleared the mount and the tripod, and frames and guiding came back, confirm the flip in "
-            + "Settings → Unattended running → When to stop. Until you do, every flip alerts you and comes 60 s later. "
+            + "Settings → Unattended running → When to stop. Until you do, every flip alerts you at least 60 s before the mount moves. "
             + "If Dec ran away after the flip, change the guider's \"Meridian flip reverses Dec\" for this mount and watch the next flip.");
     }
 

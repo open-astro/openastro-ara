@@ -102,8 +102,8 @@ class SafetyPolicies {
   final int expectedFlipSlewSeconds;
 
   // §58.8 — whether the user confirmed a completed meridian flip on this
-  // profile (true = later flips are silent). Until then every flip alerts and
-  // waits 60 s. The daemon owns it: the user confirms through
+  // profile (true = later flips are silent). Until then every flip alerts at
+  // least 60 s before the mount moves. The daemon owns it: the user confirms through
   // [ProfileApi.confirmFirstFlip] (#1589) after a flip completed, and re-arm
   // or an optics change clears it.
   final bool firstFlipConfirmed;

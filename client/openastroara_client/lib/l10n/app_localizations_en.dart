@@ -7264,7 +7264,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get safetyFirstFlipUnconfirmedStatus =>
-      'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.';
+      'Meridian flip not confirmed yet: every flip alerts you at least 60 s before the mount moves. Watch one flip from start to end, then confirm it here.';
 
   @override
   String safetyFirstFlipCompletedPierChanged(String when) {
@@ -7285,7 +7285,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get safetyFirstFlipRearmedSnack =>
-      'Re-armed. Every flip alerts and waits 60 s again until you confirm one.';
+      'Re-armed. Until you confirm a flip, each one alerts you at least 60 s before the mount moves.';
 
   @override
   String get refusalFirstFlipNotCompleted =>

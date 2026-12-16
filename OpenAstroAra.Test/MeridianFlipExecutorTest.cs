@@ -1011,7 +1011,7 @@ namespace OpenAstroAra.Test {
             var ask = published.Last();
             Assert.That(ask.Title, Is.EqualTo("Confirm this profile's meridian flip"));
             Assert.That(ask.Severity, Is.EqualTo(NotificationSeverity.Warning));
-            Assert.That(ask.Message, Does.Contain("When to stop"));
+            Assert.That(ask.Message, Does.Contain("When to stop").And.Contain("at least 60 s before the mount moves"));
         }
 
         [Test]
@@ -1049,7 +1049,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task With_safety_off_an_unchanged_pier_side_warns_at_the_slew_and_records_the_flip_to_check_by_eye() {
             // A driver that always reports one pier side is why flip safety can be off: its flips
-            // must still be confirmable, or every flip alerts and waits 60 s for good.
+            // must still be confirmable, or every flip alerts for good.
             SetupProfile(recenter: true);
             SetupSafety(Safety(enabled: false, firstFlipConfirmed: false));
             // The SetUp mount reports pierEast before and after the "flip".

@@ -610,8 +610,8 @@ Ara assumes you're asleep while it works:
   or one that has moved on to a flat panel or the zenith, flips to where the mount points.
 - A flip that comes due at a filter change runs before the change: it re-centers through the
   filter that just finished.
-- **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert and
-  comes 60 s later. The alert and the Run tab say how long it is until the mount moves, the wait for
+- **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert at
+  least 60 s before the mount moves. The alert and the Run tab say how long it is until the mount moves, the wait for
   the meridian included (often about 10 minutes). The app shows the same countdown in a popup with a
   sound, on every screen, also when you open the app during the wait. Press **Stop run** there if the
   scope could hit the mount; the mount then tracks again, and the popup offers **Stop tracking** and

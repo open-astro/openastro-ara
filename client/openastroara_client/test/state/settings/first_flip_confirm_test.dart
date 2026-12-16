@@ -151,7 +151,7 @@ void main() {
   testWidgets('Confirm is enabled only after a completed flip', (tester) async {
     await pumpPanel(tester, const TestSafetyPolicies());
     expect(confirmEnabled(tester), isFalse, reason: 'no completed flip yet');
-    expect(find.textContaining('every flip alerts and waits 60 s'), findsOneWidget);
+    expect(find.textContaining('at least 60 s before the mount moves'), findsOneWidget);
 
     await pumpPanel(
       tester,

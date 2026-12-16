@@ -12042,7 +12042,7 @@ abstract class AppLocalizations {
   /// Settings → Unattended running → When to stop, first-flip row (#1589): no flip confirmed and none completed since the last re-arm
   ///
   /// In en, this message translates to:
-  /// **'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.'**
+  /// **'Meridian flip not confirmed yet: every flip alerts you at least 60 s before the mount moves. Watch one flip from start to end, then confirm it here.'**
   String get safetyFirstFlipUnconfirmedStatus;
 
   /// Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported a new pier side. {when} is a local date and time like 2026-11-20 23:15
@@ -12072,7 +12072,7 @@ abstract class AppLocalizations {
   /// Settings → Unattended running → When to stop, first-flip row (#1589): snackbar after Re-arm succeeds; the confirmation and any completed-flip record are cleared
   ///
   /// In en, this message translates to:
-  /// **'Re-armed. Every flip alerts and waits 60 s again until you confirm one.'**
+  /// **'Re-armed. Until you confirm a flip, each one alerts you at least 60 s before the mount moves.'**
   String get safetyFirstFlipRearmedSnack;
 
   /// Refusal (first-flip-not-completed, #1589): the user pressed Confirm for the profile's meridian flip, but no flip has run to the end since the last re-arm or optics change
