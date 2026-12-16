@@ -206,7 +206,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     private void ForgetOwedStops() {
-        Lease.BeginAll(); // the disconnect sends an AbortSlew
+        Lease.BeginAll(); // the disconnect sends an AbortSlew: a start that lands behind it is stopped (StartEndedAsync)
         lock (_abortReasonsGate) {
             _owedAbort = null;
         }
@@ -1056,7 +1056,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // #2067 — no answer from the driver (it refused nothing): the motor may have started, and the caller is told
                 // that it did not.
                 LogMoveAxisStartUnanswered(_logger, ex, axis, effective, Stopwatch.GetElapsedTime(began).TotalSeconds);
-                await StartEndedAsync(command, effective, leaseMs: null, stop: true).ConfigureAwait(false);
+                await StartEndedAsync(client, command, effective, leaseMs: null, stop: true).ConfigureAwait(false);
             }
             throw;
         }
@@ -1068,7 +1068,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // after the AbortSlew, so stop the axis again rather than leave it running. Not when a newer move has the mount.
         var raced = starts && unlessAbortedSince is long asked && Interlocked.Read(ref _abortEpoch) != asked;
         if (starts) {
-            await StartEndedAsync(command, effective, leaseMs, stop: raced).ConfigureAwait(false);
+            await StartEndedAsync(client, command, effective, leaseMs, stop: raced).ConfigureAwait(false);
         }
         if (raced) {
             throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(unlessAbortedSince!.Value)}) while this move started; the axis is stopped again");
@@ -1086,12 +1086,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     /// <summary>#2067 — a start came back from the driver, or never will: its lease runs from here. When a stop was sent since,
     /// or <paramref name="stop"/>, the motor may run behind that stop, and the axis is stopped again now (and until the mount
-    /// takes it): whoever sent the start or the stop believes that it stands.</summary>
-    private async Task StartEndedAsync(AxisCommand start, double rate, int? leaseMs, bool stop) {
+    /// takes it): whoever sent the start or the stop believes that it stands. On <paramref name="client"/>, which the start went
+    /// out on, when the user disconnected the mount meanwhile.</summary>
+    private async Task StartEndedAsync(ITelescopeDevice client, AxisCommand start, double rate, int? leaseMs, bool stop) {
         var stopDue = Lease.Ended(start, rate, leaseMs, LeaseClock.GetUtcNow(), stop);
         ArmLeaseTimer(true);
         if (stopDue) {
-            await Task.Run(CheckLeases, CancellationToken.None).ConfigureAwait(false);
+            await Task.Run(() => CheckLeases(client), CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -1132,8 +1133,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     /// <summary>#1649 — stops every leased axis whose renewals stopped, and sends a stop the mount did not take, or an abort it
     /// is owed, again (#2067) (the timer's tick; internal for tests).</summary>
-    internal void CheckLeases() {
-        if (TakeDueStops() is { } due) {
+    internal void CheckLeases() => CheckLeases(startedOn: null);
+
+    private void CheckLeases(ITelescopeDevice? startedOn) {
+        if (TakeDueStops(startedOn) is { } due) {
             SendStops(due.Client, due.Axes, due.Abort, due.Sent);
         }
     }
@@ -1148,11 +1151,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     /// <summary>The stops that are due, taken in one step: a GoTo, park or Find Home sent from here on waits for them
-    /// (<c>Sent</c>, <see cref="SendMotion"/>). Null when none is.</summary>
-    private (ITelescopeDevice Client, IReadOnlyList<AxisCommand> Axes, OwedAbort? Abort, TaskCompletionSource Sent)? TakeDueStops() {
+    /// (<c>Sent</c>, <see cref="SendMotion"/>). Null when none is. With no mount connected they go to <paramref name="startedOn"/>,
+    /// if the user let go of it: a driver that took its start takes its stop.</summary>
+    private (ITelescopeDevice Client, IReadOnlyList<AxisCommand> Axes, OwedAbort? Abort, TaskCompletionSource Sent)? TakeDueStops(ITelescopeDevice? startedOn = null) {
         ITelescopeDevice? client;
         lock (_gate) {
-            client = _lifecycle.Live;
+            client = _lifecycle.Live ?? (startedOn is null || _lifecycle.IsCurrent(startedOn) ? null : startedOn);
         }
         if (client is not null) { // a mount that is gone (a §42.3 trip) keeps its leases: the stop goes out once it is back
             lock (_abortReasonsGate) {

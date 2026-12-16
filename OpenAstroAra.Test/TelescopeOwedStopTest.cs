@@ -300,6 +300,38 @@ namespace OpenAstroAra.Test {
             Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1));
         }
 
+        // The user disconnects the mount while a pad press hangs on the link: the disconnect's AbortSlew is ahead of it, and no
+        // reconnect may follow. The driver that takes the start then takes its stop.
+        [Test]
+        public async Task A_start_that_ends_after_the_user_disconnected_is_stopped_at_once(
+                [Values] bool answered, [Values(null, 1000)] int? leaseMs, [Values] bool released) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (sent, answer) = HangNextStart(device, answered);
+            using var __ = answer;
+            var start = svc.MoveAxisAsync(0, 1.0, leaseMs, CancellationToken.None);
+            await sent.WaitAsync(Limit);
+            if (released) {
+                await SendAsync(svc, device, "stop");
+            }
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => device.Disposed, "the disconnect never ended");
+            var stops = device.MoveAxisStops;
+
+            answer.Set();
+            if (answered) {
+                await start;
+            } else {
+                await Assert.ThatAsync(() => start, Throws.InstanceOf<TimeoutException>());
+            }
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "the motor runs on with nobody to stop it");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "taken: once is enough");
+        }
+
         // ── a stop the mount did not take ────────────────────────────────────────────────────
 
         // The link drops under a pad move: its lease runs out, and each stop fails. One is sent until the mount takes it.

@@ -346,6 +346,32 @@ namespace OpenAstroAra.Test {
             Assert.That(box.Puts, Has.Count.EqualTo(1), "sent once");
         }
 
+        // #2067 — a disconnect does not cut a start short: its answer says that the motor runs, and the stop still goes out then.
+        [Test]
+        public async Task A_motor_start_on_its_way_outlives_the_disconnect_and_so_does_its_stop() {
+            using var reached = new ManualResetEventSlim();
+            using var answer = new ManualResetEventSlim();
+            await using var box = ScriptedAlpacaDevice.Start(Mount(), path => {
+                if (path.EndsWith("/moveaxis", StringComparison.Ordinal)) {
+                    reached.Set();
+                    answer.Wait(TimeSpan.FromSeconds(20));
+                }
+                return null;
+            });
+            var mount = AlpacaTelescopeDevice.Create(Device(box));
+            var start = Task.Run(() => mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 3.0));
+            Assert.That(reached.Wait(TimeSpan.FromSeconds(10)), Is.True);
+
+            mount.Dispose();
+            await Task.Delay(200);
+            var cutShort = start.IsCompleted;
+            answer.Set();
+
+            Assert.That(cutShort, Is.False);
+            await start;
+            Assert.DoesNotThrow(() => mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0));
+        }
+
         // #2067 — nothing was sent on a connection the box refused (a driver that restarts), so that command is tried once more;
         // one that may have reached the mount never is.
         [TestCase(true, 1, 2)]

@@ -144,11 +144,9 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public bool Connected => client.Connected;
     public void Stop() => AbortSlew();
     public void Disconnect() => client.Connected = false;
-    public void Dispose() {
-        client.Dispose();
-        motion.Dispose();
-        starts.Dispose();
-    }
+    /// <summary>#2067 — the motor commands' clients are left to the garbage collector: disposing them cuts a start short that is
+    /// on its way to the mount, and then nobody knows when the motor runs, nor has a client to stop it with.</summary>
+    public void Dispose() => client.Dispose();
     public bool Slewing => client.Slewing;
     public double RightAscension => client.RightAscension;
     public double Declination => client.Declination;
