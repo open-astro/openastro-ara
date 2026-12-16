@@ -39,30 +39,30 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void Decide_records_a_first_sighting_and_ignores_a_blank_live_id() {
-            Assert.That(EquipmentIdentityReconcile.Decide(null, new("ZWO EAF", "EAF_1")), Is.EqualTo(EquipmentIdentityOutcome.FirstSeen));
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored(""), new("ZWO EAF", "EAF_1")), Is.EqualTo(EquipmentIdentityOutcome.FirstSeen));
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1"), new("ZWO EAF", "")), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
-            Assert.That(EquipmentIdentityReconcile.Decide(null, null), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, null, new("ZWO EAF", "EAF_1")), Is.EqualTo(EquipmentIdentityOutcome.FirstSeen));
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored(""), new("ZWO EAF", "EAF_1")), Is.EqualTo(EquipmentIdentityOutcome.FirstSeen));
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("EAF_1"), new("ZWO EAF", "")), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, null, null), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
         }
 
         [Test]
         public void Decide_compares_ids_ordinally_after_trimming() {
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1", "ZWO EAF"), new("ZWO EAF", " EAF_1 ")), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1"), new("ZWO EAF", "eaf_1")), Is.EqualTo(EquipmentIdentityOutcome.Changed));
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1"), new("Pegasus FocusCube", "PEG_FC3_77")), Is.EqualTo(EquipmentIdentityOutcome.Changed));
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("EAF_1", "ZWO EAF"), new("ZWO EAF", " EAF_1 ")), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("EAF_1"), new("ZWO EAF", "eaf_1")), Is.EqualTo(EquipmentIdentityOutcome.Changed));
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("EAF_1"), new("Pegasus FocusCube", "PEG_FC3_77")), Is.EqualTo(EquipmentIdentityOutcome.Changed));
         }
 
         [Test]
         public void Decide_reads_a_new_device_name_under_the_same_id_as_a_swap() {
             // #1589 field report: a different camera in the same slot answered with the slot's UniqueID; no
             // warning, and the profile kept the old name.
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", "ZWO ASI2600MC Pro"), new("ZWO ASI294MC Pro", "CAM_0")),
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("CAM_0", "ZWO ASI2600MC Pro"), new("ZWO ASI294MC Pro", "CAM_0")),
                 Is.EqualTo(EquipmentIdentityOutcome.Changed));
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", "ZWO ASI2600MC Pro"), new(" zwo asi2600mc pro ", "CAM_0")),
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("CAM_0", "ZWO ASI2600MC Pro"), new(" zwo asi2600mc pro ", "CAM_0")),
                 Is.EqualTo(EquipmentIdentityOutcome.Unchanged), "case and spaces are not a new device");
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", ""), new("ZWO ASI294MC Pro", "CAM_0")),
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("CAM_0", ""), new("ZWO ASI294MC Pro", "CAM_0")),
                 Is.EqualTo(EquipmentIdentityOutcome.Unchanged), "no stored name: nothing to compare");
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", "ZWO ASI2600MC Pro"), new("", "CAM_0")),
+            Assert.That(EquipmentIdentityReconcile.Decide(GearSlot.Camera, Stored("CAM_0", "ZWO ASI2600MC Pro"), new("", "CAM_0")),
                 Is.EqualTo(EquipmentIdentityOutcome.Unchanged), "no live name: nothing to compare");
         }
 
@@ -265,6 +265,55 @@ namespace OpenAstroAra.Test {
             rig.GuiderLive.Verify(g => g.ClearCalibrationAsync(It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(rig.Posted.Single().Title, Is.EqualTo("Guide camera changed: ZWO ASI120MM Mini → QHY5III585M"));
             Assert.That(rig.Posted.Single().Message, Does.Contain("guide focal length").And.Contain("dark library"));
+        }
+
+        // Rig night 2026-12-15: AlpacaBridge calls the mount "iOptron Telescope" until it has read the model, and
+        // reads the model again on every connect. Both names answered for this id within half a second.
+        private const string NightMountId = "2606a1f5-8294-46b5-ae21-5a270430f567";
+
+        [Test]
+        public async Task A_mount_that_answers_with_the_bridges_generic_name_is_the_same_mount() {
+            using var rig = Rig.Start();
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("iOptron HAE29C EQ", NightMountId), CancellationToken.None).ConfigureAwait(false);
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = true });
+
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("iOptron Telescope", NightMountId), CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().CalFlipRequiresDecFlip, Is.True, "the learned Dec answer is still this mount's");
+            rig.GuiderLive.Verify(g => g.ClearCalibrationAsync(It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(rig.Posted, Is.Empty);
+            Assert.That(rig.Identity(GearSlot.Telescope)!.Name, Is.EqualTo("iOptron HAE29C EQ"), "the model already known is kept");
+
+            // Kept on purpose: another model after the generic name is still seen as another mount.
+            var swap = await rig.Svc.ObserveAsync(GearSlot.Telescope, new("iOptron HEM27", NightMountId), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(swap, Is.EqualTo(EquipmentIdentityOutcome.Changed));
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().CalFlipRequiresDecFlip, Is.Null);
+            rig.GuiderLive.Verify(g => g.ClearCalibrationAsync(It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(rig.Posted.Single().Title, Is.EqualTo("Mount changed: iOptron HAE29C EQ → iOptron HEM27"));
+        }
+
+        [Test]
+        public async Task A_mount_first_seen_under_the_generic_name_takes_its_model_name_quietly() {
+            using var rig = Rig.Start();
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("iOptron Telescope", NightMountId), CancellationToken.None).ConfigureAwait(false);
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = true });
+
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("iOptron HAE29C EQ", NightMountId), CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(rig.Identity(GearSlot.Telescope)!.Name, Is.EqualTo("iOptron HAE29C EQ"));
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().CalFlipRequiresDecFlip, Is.True);
+            rig.GuiderLive.Verify(g => g.ClearCalibrationAsync(It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(rig.Posted, Is.Empty);
+        }
+
+        [Test]
+        public void Only_the_same_makers_generic_mount_name_under_the_same_id_is_excused() {
+            static EquipmentIdentityOutcome Decide(GearSlot slot, string stored, string live, string liveId = "ID_0") =>
+                EquipmentIdentityReconcile.Decide(slot, Stored("ID_0", stored), new(live, liveId));
+            Assert.That(Decide(GearSlot.Telescope, "ZWO AM5", "iOptron Telescope"), Is.EqualTo(EquipmentIdentityOutcome.Changed), "another maker");
+            Assert.That(Decide(GearSlot.Telescope, "iOptron HAE29C EQ", "iOptron Telescope", "ID_1"), Is.EqualTo(EquipmentIdentityOutcome.Changed), "another id");
+            Assert.That(Decide(GearSlot.Telescope, "Zeta Two", "Telescope"), Is.EqualTo(EquipmentIdentityOutcome.Changed), "no maker at all");
+            Assert.That(Decide(GearSlot.Camera, "iOptron HAE29C EQ", "iOptron Telescope"), Is.EqualTo(EquipmentIdentityOutcome.Changed), "the mount slot only");
         }
 
         [Test]
