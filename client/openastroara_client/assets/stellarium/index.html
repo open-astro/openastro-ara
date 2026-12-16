@@ -33,6 +33,11 @@
     font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Roboto, "Segoe UI", sans-serif;
     color: var(--txt); -webkit-font-smoothing: antialiased; font-size: 13px; }
   #stel-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+  /* Dark until the first sky has drawn (araFirstSky): the engine opens on a
+     bright blue day sky and fades the stars in. */
+  :root:not(.drawn) #stel-canvas { opacity: 0; }
+  #stel-canvas { transition: opacity .25s ease-out; }
+  @media (prefers-reduced-motion: reduce) { #stel-canvas { transition: none; } }
   .ui { position: absolute; z-index: 10; }
   /* ?bare=1 (Simple Mode): sky only, the app's own panels float over it. The
      one exception is the framing box's own controls (#f-bare, #frame). */
@@ -343,6 +348,7 @@
 // only once the first sky has drawn, so the tiles are loaded before it stops.
 var araSky = {
   hidden: false, ready: false, awakeUntil: 0, held: [],
+  loading: 0, loadedAt: 0, lastFrame: 0, drewMs: 0,
   raf: window.requestAnimationFrame.bind(window),
   now: function () { return Date.now(); }
 };
@@ -375,12 +381,24 @@ function araSkySetHidden(s, hidden) {
   if (!hidden) araSkyRun(s);
 }
 
+// Whether the first sky has drawn, asked on every frame until it says yes: the
+// engine's opening fades have run and every file it asked for has come. Counted
+// in time spent drawing (a frame counts 100 ms at most), not on the clock: a
+// slow page says so later, and a hidden one, which draws no frame, never.
+function araFirstSky(s, now) {
+  if (s.lastFrame) s.drewMs += Math.min(now - s.lastFrame, 100);
+  s.lastFrame = now;
+  if (s.loading > 0) s.loadedAt = s.drewMs;
+  return (s.drewMs >= 600 && s.drewMs - s.loadedAt >= 150) || s.drewMs >= 4000;
+}
+
 // Sky photos (DSS2) take at most [max] of the six connections the browser
-// opens to this server. At a dark site a tile that is not on disk can hang for
+// opens to this server: one is the command poll, which is held open. At a dark site a tile that is not on disk can hang for
 // seconds, and six of them held up the command poll (a search, a goto) and the
 // star tiles with it. The engine loads every tile through XMLHttpRequest.
-// Only the photo route has '/dss-' in its path (DSS_BASE below), so nothing else waits.
-function araPhotoLanes(proto, max) {
+// Only the photo route has '/dss-' in its path (DSS_BASE below), so nothing else
+// waits; [s] counts those others in `loading`.
+function araPhotoLanes(proto, max, s) {
   var open = proto.open, send = proto.send, abort = proto.abort;
   var loading = 0, waiting = [];
   function next() {
@@ -396,7 +414,11 @@ function araPhotoLanes(proto, max) {
     return open.apply(this, arguments);
   };
   proto.send = function () {
-    if (!this.araPhoto) return send.apply(this, arguments);
+    if (!this.araPhoto) {
+      s.loading++;
+      this.addEventListener('loadend', function () { s.loading--; });
+      return send.apply(this, arguments);
+    }
     waiting.push(this);
     next();
   };
@@ -405,7 +427,7 @@ function araPhotoLanes(proto, max) {
     return abort.call(this);
   };
 }
-araPhotoLanes(XMLHttpRequest.prototype, 4);
+araPhotoLanes(XMLHttpRequest.prototype, 3, araSky);
 </script>
 <script src="./stellarium-web-engine.js"></script>
 <script>
@@ -418,7 +440,8 @@ if (qp('bare', '0') === '1') document.documentElement.classList.add('bare');
 // Simple Mode: the app's own cards, pick, search and framing flow, and no page
 // panels. The sky it draws is the full UI's, with the same saved layer choices;
 // it has no control for them, so it never writes them back. (The name is from the
-// dark chart it drew until 2026-12-16.)
+// dark chart it drew until 2026-12-16.) The URL holds the look the page loads
+// in; Switch look changes it here (setLook), the page stays.
 var CHART = document.documentElement.classList.contains('bare');
 
 // Config from the URL (the Flutter app injects these when it loads the page).
@@ -429,14 +452,14 @@ var ELEV = parseFloat(qp('elev', '0'));
 // Validate the scheme (http/https only) so a malformed or externally-influenced
 // query value can't turn a mount-control fetch into a javascript:/data: deputy.
 // NB: we deliberately do NOT pin to localhost — the daemon is commonly on the LAN.
-var API = (function () {
-  var raw = qp('api', '');
+function apiBase(raw) {
   if (!raw) return '';
   try {
     var u = new URL(raw);
     return (u.protocol === 'http:' || u.protocol === 'https:') ? raw : '';
   } catch (e) { return ''; }
-})();
+}
+var API = apiBase(qp('api', ''));
 
 // Per-run secret the loopback server (StellariumServer) baked into our page URL.
 // It's required as the X-Ara-Token header on the /araevent + /aracmd control
@@ -468,11 +491,12 @@ var pinnedMs = null;
 // at 2 s it was 30 GETs a minute against the daemon for as long as the
 // Planning tab was open (#1111).
 function loadSite() {
-  if (!API || !stel) return;
-  fetch(API + '/api/v1/profile/site')
+  if (!API || !stel || araSky.hidden) return;                    // shown again, it asks at once
+  var from = API;
+  fetch(from + '/api/v1/profile/site')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (s) {
-      if (!s) return;
+      if (!s || from !== API) return;                            // another rig by now
       var la = +s.latitude_deg, lo = +s.longitude_deg, el = +s.elevation_m || 0;
       if (isNaN(la) || isNaN(lo) || (la === LAT && lo === LON && el === ELEV)) return;
       LAT = la; LON = lo; ELEV = el;
@@ -689,10 +713,31 @@ function renderInfo(sel) {
   // and pops a clear "why it's blocked" message, so the user understands the gate
   // rather than facing a dead greyed-out button. Stop/Home are mount controls,
   // independent of the selection — available whenever the daemon is reachable.
+  renderMountButtons();
+  el.style.display = 'block';
+}
+
+function renderMountButtons() {
   document.getElementById('i-goto').disabled = !(API && selRaHours != null);
   document.getElementById('i-stop').disabled = !API;
   document.getElementById('i-home').disabled = !API;
-  el.style.display = 'block';
+}
+
+// Another rig, or none: what the page asks and moves is that one from here on.
+function setApi(raw) {
+  var next = apiBase(raw);
+  if (next === API) return;
+  API = next;
+  renderMountButtons();
+  renderFramePanel();
+  loadSite();
+  if (frameOn) loadOptics();
+}
+
+// Tell the app something; [obj].type says what.
+function say(obj) {
+  return fetch('/araevent', { method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(obj) }).catch(function () {});
 }
 
 function unixMsFromMjd(mjd) { return (mjd - 40587.0) * 86400000.0; }
@@ -818,21 +863,49 @@ function updateStarScale() {
   stel.core.star_relative_scale = 0.6 + (1.1 - 0.6) * t;
 }
 
+var curKey = ' ';
+function selKey(sel) {
+  if (!sel) return null;
+  // Key on the whole designation list so two different objects whose first
+  // designation happens to be blank still count as distinct (re-render).
+  try { var d = sel.designations(); return (d && d.length) ? d.join('|') : 'obj'; } catch (e) { return 'obj'; }
+}
+// Re-render the info panel only when the selection actually differs (cheap key
+// compare avoids per-frame churn).
+function syncSelection() {
+  var sel = stel.core.selection || null;
+  var k = selKey(sel);
+  if (k !== curKey) { curKey = k; renderInfo(sel); }
+}
+
+// Switch look: the same sky at the same place, zoom and layers, under the other
+// look's controls. What was being done there ends there:
+// - the framing box is put away. Simple Mode's Add to queue takes the box that
+//   is on, and it has no control for a mosaic, so a box left on by the full UI
+//   would turn or shift a Target nobody framed. Framing opens a new one.
+// - Simple Mode's pick stays marked in the full UI, but a pick made in the full
+//   UI is put down again: Simple Mode's pick is what its Plan shutter starts.
+var simpleKey = null;                       // what Simple Mode had picked when it was left
+function setLook(bare) {
+  if (bare === CHART) return;
+  if (frameOn) toggleFrame(false);
+  frameRotDeg = 0; frameCols = frameRows = 1;
+  syncSelection();
+  if (!bare) simpleKey = curKey;
+  else if (curKey !== simpleKey) {
+    curKey = null;
+    stel.core.selection = 0;
+    renderInfo(null);                       // still the full UI here: nothing is posted
+    frameRaDeg = frameDecDeg = null; frameTargetName = '';
+  }
+  placePick = null;
+  CHART = bare;
+  document.documentElement.classList.toggle('bare', bare);
+  renderFramePanel();
+  araIdleThrottle.wake();
+}
+
 function wireSelection() {
-  var curKey = ' ';
-  function selKey(sel) {
-    if (!sel) return null;
-    // Key on the whole designation list so two different objects whose first
-    // designation happens to be blank still count as distinct (re-render).
-    try { var d = sel.designations(); return (d && d.length) ? d.join('|') : 'obj'; } catch (e) { return 'obj'; }
-  }
-  // Re-render the info panel only when the selection actually differs (cheap key
-  // compare avoids per-frame churn).
-  function syncSelection() {
-    var sel = stel.core.selection || null;
-    var k = selKey(sel);
-    if (k !== curKey) { curKey = k; renderInfo(sel); }
-  }
   // stel.change fires for JS-side state changes (e.g. selecting via the search bar
   // sets core.selection in JS) — that path shows the panel fine. But when you CLICK
   // a star/object the ENGINE sets core.selection internally, which does not reliably
@@ -1399,9 +1472,10 @@ var pushedOptics = null;   // a Flutter-pushed `optics` command outranks the URL
 function loadOptics() {
   var fallback = pushedOptics || urlOptics();
   if (!API) return Promise.resolve(applyOptics(fallback));
-  return fetch(API + '/api/v1/profile/optics')
+  var from = API;
+  return fetch(from + '/api/v1/profile/optics')
     .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (o) { return applyOptics(o || fallback); })
+    .then(function (o) { return from === API ? applyOptics(o || fallback) : optics; })
     .catch(function () { return applyOptics(fallback); });
 }
 
@@ -1838,7 +1912,7 @@ function wireFrame() {
   document.getElementById('f-rotcam').onclick = openRotateCamera;
   document.getElementById('f-snap').onclick = snapToCatalogueAngle;
   // Pick up optics edited in Options → Imaging → Optics without reopening Frame.
-  setInterval(function () { if (frameOn) loadOptics(); }, 3000);
+  setInterval(function () { if (frameOn && !araSky.hidden) loadOptics(); }, 3000);
 }
 
 // Add the framed target to the sequence. The page can't build the daemon's NINA
@@ -1910,6 +1984,21 @@ function startPitch(fov, w, h) {
   var halfHeight = 2 * Math.tan(fov / 4) * (h > w && w > 0 ? h / w : 1);
   return 2 * Math.atan(halfHeight * (1 - 2 * 0.3) / 2);
 }
+// The first view. It is aimed again at a new size while nobody has moved it: the
+// page can load before it has a size, and a phone stands upright.
+var startView = null;
+function aimStart() {
+  var o = stel.core.observer;
+  o.pitch = startPitch(90 * D2R, window.innerWidth, window.innerHeight);
+  startView = [o.yaw, o.pitch];
+}
+function onResize() {
+  araIdleThrottle.wake();                   // the engine fits its canvas on the next frame
+  if (!stel || !startView) return;
+  var o = stel.core.observer;
+  if (Math.abs(o.yaw - startView[0]) > 1e-4 || Math.abs(o.pitch - startView[1]) > 1e-4) startView = null;
+  else aimStart();
+}
 function fovIsUsable(fov) { return isFinite(fov) && fov > 0 && fov <= MAX_FOV; }
 // Diagnostics reach Flutter only when it asked (debug builds pass ?debug=1).
 var DEBUG = qp('debug', '') === '1';
@@ -1973,72 +2062,90 @@ function clampFov() {
 }
 window.onerror = function (msg, src, line) { debugEvent({ error: String(msg), line: line }); };
 
-// Poll the loopback server for Flutter-originated commands (search, Tonight,
-// goto, zoom) and dispatch them. ~3/sec is plenty and stays cheap on loopback.
+// Ask the loopback server for a Flutter-originated command (search, goto, zoom,
+// the look, the rig) and run it. The server holds the question open until it has
+// one, so it arrives at once, also in a hidden page with its timers slowed.
+// Resolves to whether there was one.
 function pollCmd() {
-  fetch('/aracmd', { cache: 'no-store', headers: araHeaders() })
+  return fetch('/aracmd?wait=1&page=' + encodeURIComponent(qp('page', '')), { cache: 'no-store', headers: araHeaders() })
     .then(function (r) { return r.json(); })
     .then(function (c) {
-      if (!c || !c.type) return;
-      debugEvent({ cmd: c.type });
-      if (c.type === 'visibility') { araSkySetHidden(araSky, !!c.hidden); return; }
-      if (araSky.hidden) araSkyWake(araSky, 1500);
-      if (c.type === 'search') doSearch(c.q || '');
-      else if (c.type === 'zoom') zoomBy(c.factor);
-      // Observer site pushed from Flutter: every edit made in this client's
-      // Options arrives here at once, online or offline. loadSite's slow poll
-      // only covers an edit made on another client.
-      else if (c.type === 'site' && isFinite(+c.lat) && isFinite(+c.lon)) {
-        var la = +c.lat, lo = +c.lon, el = +c.elev || 0;
-        if (!(la === LAT && lo === LON && el === ELEV)) {
-          LAT = la; LON = lo; ELEV = el;
-          stel.core.observer.latitude = LAT * D2R;
-          stel.core.observer.longitude = LON * D2R;
-          stel.core.observer.elevation = ELEV;
-          setObserverTime();
-          var sel0 = stel.core.selection; if (sel0) renderInfo(sel0);
-        }
-      }
-      // Clear framing in Simple Mode's plan: the box goes and its angle with it.
-      else if (c.type === 'frameOff') { frameRotDeg = 0; toggleFrame(false); }
-      else if (c.type === 'optics') { pushedOptics = c; applyOptics(c); }
-      else if (c.type === 'prefs' && c.prefs && stel) { applyDisplayPrefs(c.prefs, false); }
-      // The daemon's latest solve → the amber scope box ({clear:true} removes it).
-      else if (c.type === 'scopeBox') {
-        scopeBox = c.clear ? null : { ra: +c.ra, dec: +c.dec, paDeg: +c.paDeg || 0, fovWDeg: +c.fovWDeg, fovHDeg: +c.fovHDeg };
-        updateScopeBox();
-      }
-      else if (c.type === 'goto' && c.ra != null) {
-        if (selectForGoto(c)) return;
-        stel.core.selection = 0;
-        pickPlace(c);
-        // A framing goto (Tonight's Sky row tap) opens the framing overlay so
-        // the box lands ON the object (setFrameTarget inside pointRaDec
-        // replaces the open-seed centre); a plain goto stays centre-only.
-        if (c.frame) toggleFrame(true);
-        // `dss: true` (the session planner's "Show on the planetarium") turns
-        // the DSS2 photo layer on so the user sees the real field; the
-        // Display panel dot + stored prefs follow, same as a manual toggle.
-        // Not in Simple Mode: it follows the saved choice and cannot make one.
-        if (c.dss && !CHART && !dispState('dss')) { setLayer('dss', true); renderDisplayPanel(); postDisplayPrefs(); }
-        // `rot` (degrees) presets the framing dial — the session planner's
-        // per-slot rotation lands on the box so the user sees the layout
-        // they dialled, and Create Run here carries the same angle.
-        if (c.rot != null && isFinite(+c.rot)) {
-          frameRotDeg = ((Math.round(+c.rot) % 360) + 360) % 360;
-          renderFramePanel();
-        }
-        // A planned mosaic presets the grid the same way (cols/rows 1–8,
-        // overlap 0–50 — the Frame panel's own bounds).
-        if (c.cols != null && c.rows != null) {
-          frameCols = Math.max(1, Math.min(8, Math.round(+c.cols) || 1));
-          frameRows = Math.max(1, Math.min(8, Math.round(+c.rows) || 1));
-          if (c.overlap != null && isFinite(+c.overlap)) frameOverlap = Math.max(0, Math.min(50, Math.round(+c.overlap)));
-        }
-        pointRaDec(c.ra, c.dec, c.name);
-      }
-    })
-    .catch(function () {});
+      if (!c || !c.type) return false;
+      runCmd(c);
+      return true;
+    });
+}
+function runCmd(c) {
+  debugEvent({ cmd: c.type });
+  if (c.type === 'visibility') { setHidden(!!c.hidden); return; }
+  if (c.type === 'look') { setLook(!!c.bare); return; }
+  if (c.type === 'api') { setApi(c.url); return; }
+  if (araSky.hidden) araSkyWake(araSky, 1500);
+  if (c.type === 'search') doSearch(c.q || '');
+  else if (c.type === 'zoom') zoomBy(c.factor);
+  // Observer site pushed from Flutter: every edit made in this client's
+  // Options arrives here at once, online or offline. loadSite's slow poll
+  // only covers an edit made on another client.
+  else if (c.type === 'site' && isFinite(+c.lat) && isFinite(+c.lon)) {
+    var la = +c.lat, lo = +c.lon, el = +c.elev || 0;
+    if (!(la === LAT && lo === LON && el === ELEV)) {
+      LAT = la; LON = lo; ELEV = el;
+      stel.core.observer.latitude = LAT * D2R;
+      stel.core.observer.longitude = LON * D2R;
+      stel.core.observer.elevation = ELEV;
+      setObserverTime();
+      var sel0 = stel.core.selection; if (sel0) renderInfo(sel0);
+    }
+  }
+  // Clear framing in Simple Mode's plan: the box goes and its angle with it.
+  else if (c.type === 'frameOff') { frameRotDeg = 0; toggleFrame(false); }
+  else if (c.type === 'optics') { pushedOptics = c; applyOptics(c); }
+  else if (c.type === 'prefs' && c.prefs && stel) { applyDisplayPrefs(c.prefs, false); }
+  // The daemon's latest solve → the amber scope box ({clear:true} removes it).
+  else if (c.type === 'scopeBox') {
+    scopeBox = c.clear ? null : { ra: +c.ra, dec: +c.dec, paDeg: +c.paDeg || 0, fovWDeg: +c.fovWDeg, fovHDeg: +c.fovHDeg };
+    updateScopeBox();
+  }
+  else if (c.type === 'goto' && c.ra != null) {
+    if (selectForGoto(c)) return;
+    stel.core.selection = 0;
+    pickPlace(c);
+    // A framing goto (Tonight's Sky row tap) opens the framing overlay so
+    // the box lands ON the object (setFrameTarget inside pointRaDec
+    // replaces the open-seed centre); a plain goto stays centre-only.
+    if (c.frame) toggleFrame(true);
+    // `dss: true` (the session planner's "Show on the planetarium") turns
+    // the DSS2 photo layer on so the user sees the real field; the
+    // Display panel dot + stored prefs follow, same as a manual toggle.
+    // Not in Simple Mode: it follows the saved choice and cannot make one.
+    if (c.dss && !CHART && !dispState('dss')) { setLayer('dss', true); renderDisplayPanel(); postDisplayPrefs(); }
+    // `rot` (degrees) presets the framing dial — the session planner's
+    // per-slot rotation lands on the box so the user sees the layout
+    // they dialled, and Create Run here carries the same angle.
+    if (c.rot != null && isFinite(+c.rot)) {
+      frameRotDeg = ((Math.round(+c.rot) % 360) + 360) % 360;
+      renderFramePanel();
+    }
+    // A planned mosaic presets the grid the same way (cols/rows 1–8,
+    // overlap 0–50 — the Frame panel's own bounds).
+    if (c.cols != null && c.rows != null) {
+      frameCols = Math.max(1, Math.min(8, Math.round(+c.cols) || 1));
+      frameRows = Math.max(1, Math.min(8, Math.round(+c.rows) || 1));
+      if (c.overlap != null && isFinite(+c.overlap)) frameOverlap = Math.max(0, Math.min(50, Math.round(+c.overlap)));
+    }
+    pointRaDec(c.ra, c.dec, c.name);
+  }
+}
+
+// Put away (the app shows something else there) or shown again: then at once,
+// at the time it is now, from the place the rig has now.
+function setHidden(hidden) {
+  var was = araSky.hidden;
+  araSkySetHidden(araSky, hidden);
+  if (hidden || !was) return;
+  araIdleThrottle.wake();
+  if (pinnedMs === null && !frameOn) setObserverTime();
+  loadSite();
 }
 
 // Take over touch delivery to the engine. Its own glue forwards each touch's
@@ -2092,12 +2199,37 @@ function wireTouch() {
 }
 
 function wireCmds() {
-  setInterval(pollCmd, 350);
+  (function next() {
+    var asked = Date.now();
+    function later() { setTimeout(next, 350); }
+    pollCmd().then(function (had) { if (had || Date.now() - asked > 1000) next(); else later(); }, later);
+  })();
+}
+
+// The first sky: show it, and tell the app, once it has really drawn. A page
+// that gets no frame (hidden, not on a screen yet) has nothing to wait for: it
+// says so after a moment, and stays dark until it has drawn.
+function watchFirstSky() {
+  function ready() {
+    if (araSky.ready) return;
+    araSky.ready = true;
+    say({ type: 'ready' });
+  }
+  (function watch() {
+    if (!araFirstSky(araSky, performance.now())) {
+      araIdleThrottle.wake();               // at full rate until it is there
+      window.requestAnimationFrame(watch);
+      return;
+    }
+    document.documentElement.classList.add('drawn');
+    document.getElementById('status').style.display = 'none';
+    ready();
+  })();
+  setTimeout(function () { if (!araSky.drewMs) ready(); }, 1500);
 }
 
 function wireControls() {
   ['timebar', 'layers'].forEach(function (id) { document.getElementById(id).style.display = ''; });
-  document.getElementById('status').style.display = 'none';
 
   var nowBtn = document.getElementById('t-now');
   function setNow() { pinnedMs = null; nowBtn.classList.add('on'); setObserverTime(); }
@@ -2333,7 +2465,8 @@ StelWebEngine({
     // the stored key for the next launch).
     try { applyDisplayPrefs(JSON.parse(qp('prefs', '{}')), true); } catch (e) {}
     s.zoomTo(90 * D2R, 0);
-    core.observer.pitch = startPitch(90 * D2R, window.innerWidth, window.innerHeight);
+    aimStart();
+    window.addEventListener('resize', onResize);
 
     // Self-init the observer from the URL params, then start the clock + controls.
     core.observer.latitude = LAT * D2R;
@@ -2349,16 +2482,11 @@ StelWebEngine({
     wireCatalogs();
     loadSite();                              // pull the real site from the daemon
     setInterval(loadSite, 30000);            // slow net for edits made on another client
-    // Tell the app the sky has drawn, so Simple Mode shows it only now and never
-    // the tiles filling in. A timer, not frames: a hidden web view (Simple Mode
-    // loads it offstage) may run no animation frames.
-    // shortcut: a fixed 800 ms settle, not the engine's tile queue; read the
-    // queue if pop-in still shows on a slow device.
-    setTimeout(function () {
-      araSky.ready = true;
-      fetch('/araevent', { method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ type: 'ready' }) }).catch(function () {});
-    }, 800);
+    // The graphics of a page can be taken away while it lives (low memory, a
+    // driver reset) and the engine can't go on: the app loads the page again.
+    document.getElementById('stel-canvas').addEventListener('webglcontextlost', function () { say({ type: 'lost' }); });
+    say({ type: 'up' });
+    watchFirstSky();
   }
 });
 </script>

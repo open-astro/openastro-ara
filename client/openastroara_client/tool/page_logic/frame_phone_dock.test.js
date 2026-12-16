@@ -18,6 +18,7 @@ const DECK_AND_ROW = INSET + 192 + 8 + 56 + 8;
 
 function mediaMatches(cond, w, h) {
   return cond.split(/\s+and\s+/).every((part) => {
+    if (part === '(prefers-reduced-motion: reduce)') return false;
     const m = part.match(/^\((max-width|min-width|max-height|orientation):\s*([a-z0-9]+?)(px)?\)$/);
     if (!m) throw new Error(`unknown media condition ${part}`);
     if (m[1] === 'orientation') return (h >= w ? 'portrait' : 'landscape') === m[2];
