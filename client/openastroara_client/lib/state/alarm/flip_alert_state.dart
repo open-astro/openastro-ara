@@ -210,11 +210,15 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
     };
     // An older daemon never sends the flag: no alert.
     if (!over && !payload.containsKey('meridian_flip_unconfirmed')) return;
-    _heard++;
-    _onRun(
-      SequenceRunStateInfo(sequenceId: sequenceId, runId: runId).applyWsProgress(payload),
-      over: over,
-    );
+    final run = SequenceRunStateInfo(sequenceId: sequenceId, runId: runId).applyWsProgress(payload);
+    if (event.replayed) {
+      // From the gap of a lost link: an end still counts, but seconds left are
+      // long past. The read that the new link started tells the flip of now.
+      if (!over && run.meridianFlipUnconfirmed) return;
+    } else {
+      _heard++;
+    }
+    _onRun(run, over: over);
   }
 
   /// The active runs as they stand, for an app that connected in the wait or

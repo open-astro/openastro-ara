@@ -130,8 +130,9 @@ class FlipRig {
 
   void link(ProviderContainer c, bool up) => c.read(_link.notifier).set(up);
 
-  void send(String type, [Map<String, dynamic> payload = const {}]) =>
-      events.add(WsEvent(type: type, ts: DateTime.utc(2026, 12, 16, 2, 44), seq: _seq++, payload: payload));
+  void send(String type, [Map<String, dynamic> payload = const {}, bool replayed = false]) => events.add(
+    WsEvent(type: type, ts: DateTime.utc(2026, 12, 16, 2, 44), seq: _seq++, payload: payload, replayed: replayed),
+  );
 
   /// A run frame as the daemon sends it.
   void frame({
@@ -141,6 +142,7 @@ class FlipRig {
     int? left = 636,
     String state = 'running',
     String type = 'sequence.progress',
+    bool replayed = false,
   }) => send(type, {
     'sequence_id': id,
     'run_id': run,
@@ -148,7 +150,7 @@ class FlipRig {
     'reason_code': left == null ? null : 'meridian',
     'meridian_wait_seconds_left': left,
     'meridian_flip_unconfirmed': flag,
-  });
+  }, replayed);
 
   /// The rig runs [id]; a client that connects now reads this.
   void runs(String id, {String run = 'run-1', bool flag = true, int? left}) {

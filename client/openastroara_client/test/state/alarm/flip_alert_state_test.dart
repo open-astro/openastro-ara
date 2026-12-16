@@ -154,6 +154,50 @@ void main() {
     });
   });
 
+  for (final answered in [true, false]) {
+    test('frames sent again after a long gap neither raise nor set back ${answered ? 'an answered flip' : 'the count'}', () {
+      run((async, rig, c) {
+        rig.frame(left: 636);
+        settle(async);
+        if (answered) unawaited(act(c, FlipAlertAction.keepGoing));
+        var raised = 0;
+        c.listen(flipAlertProvider, (was, now) => raised += was == null && now != null ? 1 : 0);
+        rig.link(c, false);
+        async.elapse(const Duration(minutes: 6));
+        rig.runs('seq-1', left: 276);
+        rig.link(c, true);
+        for (var s = 635; s >= 277; s--) {
+          rig.frame(left: s, replayed: true);
+        }
+        settle(async);
+        if (!answered) expect(left(c), const Duration(seconds: 276));
+        async.elapse(const Duration(seconds: 1));
+        rig.frame(left: 275);
+        settle(async);
+        expect(raised, 0);
+        expect(c.read(flipAlertProvider), answered ? isNull : isNotNull);
+        if (!answered) expect(left(c), const Duration(seconds: 275));
+      });
+    });
+  }
+
+  test('a flip that ended in the gap frees the alert for the next one, which the rig then tells', () {
+    run((async, rig, c) {
+      rig.frame(left: 60);
+      settle(async);
+      unawaited(act(c, FlipAlertAction.keepGoing));
+      rig.link(c, false);
+      async.elapse(const Duration(minutes: 4));
+      rig.runs('seq-1', left: 100);
+      rig.link(c, true);
+      rig.frame(left: 1, replayed: true);
+      rig.frame(flag: false, left: null, replayed: true);
+      rig.frame(left: 101, replayed: true);
+      settle(async);
+      expect(left(c), const Duration(seconds: 100));
+    });
+  });
+
   test('a paused run keeps the alert, its count and its sound', () {
     run((async, rig, c) {
       rig.frame(left: 576);
