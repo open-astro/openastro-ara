@@ -268,6 +268,8 @@ void main() {
         rig.frame(state: 'stopped', flag: false, left: null);
         settle(async);
         expect(c.read(flipAlertProvider)!.stage, FlipAlertStage.stopping);
+        expect(c.read(flipAlertProvider)!.moving, isFalse, reason: 'the run stopped in time');
+        expect(c.read(flipAlertProvider)!.flipOff, isTrue);
         unawaited(act(c, FlipAlertAction.stopTracking));
         settle(async);
         expect(rig.mount.commands, isEmpty);
@@ -299,6 +301,21 @@ void main() {
         settle(async);
         expect(rig.sequences.stops, ['seq-1', 'seq-1']);
         expect(c.read(flipAlertProvider)!.failure, isNull);
+      });
+    });
+
+    test('that comes too late says that the mount moves, until the run ends', () {
+      run((async, rig, c) {
+        rig.frame(left: 1);
+        settle(async);
+        unawaited(act(c, FlipAlertAction.stopRun));
+        settle(async);
+        rig.frame(flag: false, left: null); // the run still runs: the mount moves
+        settle(async);
+        rig.frame(state: 'stopped', flag: false, left: null);
+        settle(async);
+        final alert = c.read(flipAlertProvider)!;
+        expect((alert.stage, alert.moving, alert.flipOff), (FlipAlertStage.stopping, true, false));
       });
     });
 

@@ -48,6 +48,7 @@ class FlipAlert {
     this.movesAt,
     this.stage = FlipAlertStage.coming,
     this.moving = false,
+    this.flipOff = false,
     this.mount = FlipAlertMount.tracking,
     this.busy = false,
     this.failed,
@@ -66,6 +67,9 @@ class FlipAlert {
   /// The mount moved before Stop run got through.
   final bool moving;
 
+  /// Stop run got through before the mount moved: this flip does not come.
+  final bool flipOff;
+
   final FlipAlertMount mount;
 
   /// A mount command is on its way.
@@ -80,6 +84,7 @@ class FlipAlert {
     DateTime? movesAt,
     FlipAlertStage? stage,
     bool? moving,
+    bool? flipOff,
     FlipAlertMount? mount,
     bool busy = false,
     FlipAlertAction? failed,
@@ -90,6 +95,7 @@ class FlipAlert {
     movesAt: movesAt ?? this.movesAt,
     stage: stage ?? this.stage,
     moving: moving ?? this.moving,
+    flipOff: flipOff ?? this.flipOff,
     mount: mount ?? this.mount,
     busy: busy,
     failed: failed,
@@ -251,10 +257,18 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
           // say that the run was not stopped.
           if (over || !alert.moving) _show(null);
         case FlipAlertStage.stopping:
+          // The flag falls when the mount moves and when the run is stopped;
+          // the run's state says which.
+          final ending = switch (run.state) {
+            SequenceRunState.aborting => true,
+            final s => s != null && !s.isActive,
+          };
           _show(
             over
                 ? alert._with(stage: FlipAlertStage.stopped)
-                : alert._with(moving: true),
+                : ending && !alert.moving
+                ? alert._with(flipOff: true)
+                : alert._with(moving: !alert.flipOff),
           );
         case FlipAlertStage.stopped:
           break;

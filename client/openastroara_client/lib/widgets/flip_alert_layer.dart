@@ -165,7 +165,7 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
                                   ),
                                 ),
                               ),
-                              if (!stopped)
+                              if (!stopped && !alert.flipOff)
                                 Text(
                                   alert.moving
                                       ? l10n.flipAlertMoving

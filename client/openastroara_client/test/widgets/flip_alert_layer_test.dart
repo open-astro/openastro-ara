@@ -110,6 +110,12 @@ void main() {
     expect(rig.sequences.stops, ['seq-1']);
     expect(find.text('Stopping the run…'), findsOneWidget);
     expect(find.byKey(const Key('flip-alert-park')), findsNothing);
+    expect(find.textContaining('The mount moves in'), findsOneWidget, reason: 'the rig has not answered yet');
+
+    rig.frame(state: 'stopped', flag: false, left: null);
+    await _settle(tester);
+    expect(find.text('Stopping the run…'), findsOneWidget);
+    expect(find.byKey(const Key('flip-alert-countdown')), findsNothing, reason: 'no flip is coming');
 
     rig.frame(type: 'sequence.stopped', state: 'stopped', flag: false, left: null);
     await _settle(tester);
