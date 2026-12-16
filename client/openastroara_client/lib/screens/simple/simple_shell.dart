@@ -120,6 +120,7 @@ import '../../widgets/imaging/guiding_strip.dart';
 import '../../widgets/imaging/histogram_curve.dart';
 import '../../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
 import '../../widgets/sky_atlas/over_sky.dart';
+import '../../widgets/sky_atlas/sky_slot.dart';
 import '../../widgets/sky_atlas/stellarium_view.dart';
 import '../../widgets/sky_atlas/target_preview.dart'
     show SurveyThumb, surveyPicture;
@@ -243,6 +244,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   // The Sky Map asked for but not drawn yet: shown anyway when this runs out.
   Timer? _skyWait;
   bool _skyWaitOver = false;
+
+  /// The wallpaper stood in for a sky that was still loading: it fades out.
+  bool _skyCurtain = false;
   late bool _hadFrame;
   _Popover _popover = _Popover.none;
 
@@ -1178,6 +1182,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
     final skyShown =
         skyAsked && (ref.watch(planetariumReadyProvider) || _skyWaitOver);
+    if (skyAsked && !skyShown) {
+      _skyCurtain = true;
+    } else if (!skyAsked || reduceMotionOf(context)) {
+      _skyCurtain = false;
+    }
     final linkUp = ref.watch(serverLinkUpProvider);
     // #1559 — the next drop starts with the bar again.
     ref.listen(serverLinkUpProvider, (_, up) {
@@ -1530,26 +1539,21 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               key: const Key('simple-frame'),
                               behavior: HitTestBehavior.opaque,
                               onTap: () => _tapImage(!showSky),
-                              // The sky loads with Simple Mode and stays
-                              // loaded, offstage with its tickers off while
-                              // a frame or the wallpaper shows: opening it
-                              // no longer starts the web view, the engine and
-                              // its tiles again, and it shows only once it has
-                              // drawn (or after 3 s), so the tiles are never
-                              // seen filling in (user, 2026-11-13). Put away,
-                              // the page rests and draws nothing
-                              // (PlanetariumShownListener).
+                              // The sky is the app's one page, loaded at the
+                              // launch and kept (SkySlot): opening it, or
+                              // coming from the full UI, starts nothing again.
+                              // It shows only once it has drawn (or after
+                              // 3 s), so the tiles are never seen filling in
+                              // (user, 2026-11-13).
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  Offstage(
-                                    offstage: !skyShown,
-                                    child: TickerMode(
-                                      enabled: skyShown,
-                                      child: KeyedSubtree(
-                                        key: const Key('simple-planetarium'),
-                                        child: widget.planetarium,
-                                      ),
+                                  SkySlot(
+                                    shown: skyShown,
+                                    wanted: skyAsked,
+                                    child: KeyedSubtree(
+                                      key: const Key('simple-planetarium'),
+                                      child: widget.planetarium,
                                     ),
                                   ),
                                   if (!showSky) ...[
@@ -1579,11 +1583,25 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           ),
                                         ),
                                       ),
-                                  ] else if (!skyShown) ...[
-                                    const SimpleWallpaper(
-                                      key: Key('simple-wallpaper'),
+                                  ] else if (!skyShown || _skyCurtain) ...[
+                                    IgnorePointer(
+                                      ignoring: skyShown,
+                                      child: AnimatedOpacity(
+                                        opacity: skyShown ? 0 : 1,
+                                        duration: const Duration(
+                                          milliseconds: 220,
+                                        ),
+                                        onEnd: () {
+                                          if (mounted && skyShown) {
+                                            setState(() => _skyCurtain = false);
+                                          }
+                                        },
+                                        child: const SimpleWallpaper(
+                                          key: Key('simple-wallpaper'),
+                                        ),
+                                      ),
                                     ),
-                                    if (!wallpaper)
+                                    if (!skyShown && !wallpaper)
                                       Center(
                                         child: Text(
                                           context.l10n.shellLoadingSky,

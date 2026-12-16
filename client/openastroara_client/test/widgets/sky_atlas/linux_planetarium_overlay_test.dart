@@ -41,7 +41,7 @@ void main() {
           child: ValueListenableBuilder<Size>(
             valueListenable: size,
             builder: (context, s, _) =>
-                SizedBox.fromSize(size: s, child: const LinuxPlanetariumOverlay(url: 'http://127.0.0.1:1/')),
+                SizedBox.fromSize(size: s, child: const LinuxPlanetariumOverlay()),
           ),
         ),
       ),
@@ -58,12 +58,12 @@ void main() {
     await t.pump();
     calls.clear();
 
-    // Back to Planning: shown first, then the current bounds, even though the
-    // hidden resize already sent them once.
+    // Back to Planning: in its place, shown, then the current bounds again,
+    // even though the hidden resize already sent them once.
     container.read(selectedTabIndexProvider.notifier).select(0);
     await t.pump();
     await t.pump();
-    expect(calls, ['setVisible true', 'setBounds 800.0x600.0']);
+    expect(calls, ['setBounds 800.0x600.0', 'setVisible true', 'setBounds 800.0x600.0']);
   });
 
   testWidgets('loaded offstage with its tickers off, the native overlay hides', (t) async {
@@ -81,7 +81,7 @@ void main() {
         home: ValueListenableBuilder<bool>(
           valueListenable: ticking,
           builder: (context, on, _) =>
-              TickerMode(enabled: on, child: const LinuxPlanetariumOverlay(url: 'http://127.0.0.1:1/')),
+              TickerMode(enabled: on, child: const LinuxPlanetariumOverlay()),
         ),
       ),
     ));
@@ -106,7 +106,7 @@ void main() {
     addTearDown(container.dispose);
     await t.pumpWidget(UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: LinuxPlanetariumOverlay(url: 'http://127.0.0.1:1/')),
+      child: const MaterialApp(home: LinuxPlanetariumOverlay()),
     ));
     await t.pump();
     expect(calls.last, isTrue);

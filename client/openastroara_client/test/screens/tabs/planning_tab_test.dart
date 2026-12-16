@@ -11,7 +11,7 @@ import 'package:openastroara/widgets/sky_atlas/stellarium_view.dart';
 // apply. We assert the tab's one job: that it builds the planetarium renderer.
 //
 // We call `build()` directly rather than mounting the tab, because mounting
-// StellariumView runs its initState — which spins up a real loopback HTTP server
+// StellariumView starts the app's sky page — a real loopback HTTP server
 // and a CEF/WKWebView platform view that aren't available (and leak timers) in
 // the headless test env. Calling build() exercises the tab's contract without
 // that I/O.

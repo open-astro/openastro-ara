@@ -1,3 +1,4 @@
+import '../services/profile_api.dart';
 import '../state/settings/optics_settings_state.dart';
 import '../state/settings/site_settings_state.dart';
 import '../state/sky_atlas/site_location_state.dart';
@@ -45,4 +46,28 @@ Map<String, num>? planetariumOpticsFor(OpticsSettings? o) {
     'sensor_height_px': o.sensorHeightPx,
     'pixel_size_um': o.pixelSizeUm,
   };
+}
+
+/// What this device last knew of its active profile, to start the page on
+/// before the rig has answered: [cache] is the profile cache as it is stored.
+/// A section that is missing or can't be read is null.
+({SiteLocation? site, Map<String, num>? optics}) planetariumSeedFrom(
+  Map<String, dynamic> cache,
+) {
+  final sections = cache['sections'];
+  final profile = sections is Map ? sections[cache['active_id']] : null;
+  T? read<T>(String key, T Function(Map<String, dynamic>) from) {
+    final section = profile is Map ? profile[key] : null;
+    if (section is! Map) return null;
+    try {
+      return from(Map<String, dynamic>.from(section));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  return (
+    site: planetariumSiteFor(null, read('site', ProfileApi.siteSettingsFromJson)),
+    optics: planetariumOpticsFor(read('optics', ProfileApi.opticsFromJson)),
+  );
 }

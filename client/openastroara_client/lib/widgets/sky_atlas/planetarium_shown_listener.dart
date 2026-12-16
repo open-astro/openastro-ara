@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 /// Calls [onChanged] with whether the planetarium is on screen: now, and on
-/// each change. Simple Mode keeps the sky loaded offstage with its tickers
-/// off while a frame shows, so the page can rest then and draw nothing.
+/// each change. The sky stays loaded with its tickers off while the app shows
+/// something else (see `SkySlot`), so the page can rest then and draw nothing.
 class PlanetariumShownListener extends StatefulWidget {
   const PlanetariumShownListener({
     super.key,

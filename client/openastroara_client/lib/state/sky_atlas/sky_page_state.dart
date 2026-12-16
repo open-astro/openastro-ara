@@ -1,0 +1,427 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:webview_all/webview_all.dart';
+
+import '../../services/bundled_catalogs.dart';
+import '../../services/planetarium_overlay.dart';
+import '../../services/planetarium_prefs_service.dart';
+import '../../services/stellarium_server.dart';
+import '../../util/planetarium_seed.dart';
+import '../night_mode_state.dart';
+import '../prefs_sync.dart';
+import '../profile_cache_state.dart';
+import '../simple_mode_state.dart';
+import 'dso_catalog_state.dart';
+import 'plan_framing_state.dart';
+import 'planetarium_prefs_sync.dart';
+import 'planetarium_selection_state.dart';
+import 'site_location_state.dart';
+import 'sky_atlas_state.dart';
+
+/// The planetarium page as it is on screen: [slot] keeps its native view alive
+/// while it moves from one look to the other; [view] is null on Linux, where
+/// the page draws in a window of its own ([PlanetariumOverlay]).
+@immutable
+class SkyPage {
+  const SkyPage({required this.slot, this.view});
+  final GlobalKey slot;
+  final WebViewController? view;
+}
+
+/// The app's one planetarium page. It is loaded once, soon after the launch,
+/// and belongs to the app, not to a look: Switch look, the launch screens and
+/// the tabs only move it, so it never loads again and stays where the person
+/// left it.
+///
+/// What it starts on is what this device knows (the last profile's site and
+/// optics, the saved layers): no wait for the rig. What changes afterwards
+/// (the look, the rig, its site and optics) it is told with [tell], and it
+/// changes as it stands.
+///
+/// It loads again only when it died (the system killed a hidden page, the
+/// graphics were lost, it stopped answering), and then once it is wanted.
+///
+/// Its language is not told: the page has no translated text.
+class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
+  /// Linux draws the page in a window of its own.
+  @visibleForTesting
+  static bool ownWindow = Platform.isLinux;
+
+  final _layers = PlanetariumPrefsService();
+  final _toSequence = StreamController<Map<String, Object?>>.broadcast();
+
+  /// The last word on each thing the page can be told.
+  final _now = <String, Map<String, Object?>>{};
+
+  StellariumServer? _server;
+  Future<void>? _started;
+  Timer? _watch;
+  bool _wanted = false, _shown = false, _up = false, _dead = false;
+  int _tries = 0, _polls = 0, _silent = 0;
+  String? _lastDebugLine;
+
+  @override
+  AsyncValue<SkyPage> build() {
+    ref.listen(simpleModeActiveProvider, (_, simple) {
+      tell({'type': 'look', 'bare': simple});
+    });
+    ref.listen(nightModeProvider, (_, _) => _applyNight());
+    final life = _OnResume(_revive);
+    WidgetsBinding.instance.addObserver(life);
+    ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(life);
+      _watch?.cancel();
+      unawaited(_toSequence.close());
+      // Only ours: another container (a test's) may have its own by now.
+      if (StellariumServer.catalogListResolver == _catalogs) {
+        StellariumServer.catalogListResolver = null;
+      }
+      if (StellariumServer.catalogObjectsResolver == _catalog) {
+        StellariumServer.catalogObjectsResolver = null;
+      }
+    });
+    return const AsyncLoading();
+  }
+
+  /// The targets the page's framing card sends to the sequence; the look that
+  /// shows adds them, since it has the place to say so.
+  Stream<Map<String, Object?>> get toSequence => _toSequence.stream;
+
+  /// Loads the page, the first time.
+  Future<void> start() => _started ??= _start();
+
+  Future<void> _start() async {
+    try {
+      final server = await StellariumServer.start();
+      if (!ref.mounted) return;
+      _server = server;
+      StellariumServer.catalogListResolver = _catalogs;
+      StellariumServer.catalogObjectsResolver = _catalog;
+      final events = server.events.listen(_said);
+      ref.onDispose(events.cancel);
+      await _load();
+    } catch (e, st) {
+      debugPrint('SkyPage: start failed: $e\n$st');
+      _started = null; // the next look that opens tries again
+      if (ref.mounted) state = AsyncError(e, st);
+    }
+  }
+
+  // Catalogs overlays are answered from the client's bundled set.
+  Future<List<Map<String, Object?>>> _catalogs() async => catalogOverlayInfos();
+  Future<List<Map<String, Object?>>?> _catalog(String id, int limit) async =>
+      catalogOverlayObjects(
+        id,
+        await ref.read(bundledCatalogProvider.future),
+        limit: limit,
+      );
+
+  /// A one-shot command (a goto, a search, a zoom). A page that is still
+  /// loading finds it when it is up.
+  void send(Map<String, Object?> command) => unawaited(
+    Future.value(
+      _started,
+    ).then((_) => _server?.pushCommand(jsonEncode(command))),
+  );
+
+  /// How a thing is now, named by its `type`. Said once, and again to a page
+  /// that had to load again.
+  void tell(Map<String, Object?> now) {
+    final type = now['type']! as String;
+    if (mapEquals(_now[type], now)) return;
+    _now[type] = now;
+    _push(now);
+  }
+
+  void _push(Map<String, Object?> now) =>
+      _server?.pushCommand(jsonEncode(now), key: now['type']! as String);
+
+  /// Whether the page is on screen. Put away, it draws nothing.
+  void shown(bool on) {
+    _shown = on;
+    tell({'type': 'visibility', 'hidden': !on});
+  }
+
+  /// Whether somebody asked for the sky: a page that died loads again then.
+  void want(bool on) {
+    if (on == _wanted) return;
+    _wanted = on;
+    _silent = 0;
+    _watch?.cancel();
+    _watch = on ? Timer.periodic(_tick, (_) => _listenForIt()) : null;
+    // Not now: a widget that builds asks this.
+    if (on) scheduleMicrotask(_revive);
+  }
+
+  // A living page polls at least every 5 s. One that is silent for 20 s of the
+  // app's own time (none passes while the computer sleeps) hangs or is gone;
+  // each try gives the next one twice as long.
+  static const _tick = Duration(seconds: 5);
+
+  void _listenForIt() {
+    final polls = _server?.polls ?? 0;
+    final expected =
+        state.hasValue &&
+        _inFront &&
+        (_shown || !ref.read(planetariumReadyProvider));
+    if (!expected || polls != _polls) {
+      _polls = polls;
+      _silent = 0;
+    } else if (++_silent >= 4 << _tries) {
+      _died('it stopped answering');
+    }
+  }
+
+  static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    _ => false,
+  };
+
+  void _died(String why) {
+    if (_dead || !ref.mounted) return;
+    debugPrint('SkyPage: $why');
+    _dead = true;
+    _silent = 0;
+    _server?.newPage(); // the dead one takes no more commands
+    _forget();
+    state = const AsyncLoading(); // and lets go of its web view
+    _revive();
+  }
+
+  // What went with the page: its picture, the object marked on it and the
+  // framing box. A plan must not be made from a box nobody sees any more.
+  void _forget() {
+    ref.read(planetariumReadyProvider.notifier).set(false);
+    ref.read(planetariumSelectionProvider.notifier).set(null);
+    ref.read(planFramingProvider.notifier).set(PlanFraming.none);
+  }
+
+  void _revive() {
+    if (!_dead || !_wanted || !_inFront || !ref.mounted) return;
+    if (_tries >= 3) {
+      state = AsyncError('the planetarium page keeps failing', StackTrace.empty);
+      return;
+    }
+    _tries++;
+    _dead = false;
+    unawaited(_load());
+  }
+
+  /// Makes the web view and loads the page in it, on what is known now.
+  Future<void> _load() async {
+    final layers = await _layers.load();
+    if (!_now.containsKey('site') || !_now.containsKey('optics')) {
+      final cached = planetariumSeedFrom(
+        await ref.read(profileCacheServiceProvider).load(),
+      );
+      if (cached.site case final site?) {
+        _now.putIfAbsent('site', () => siteCommandFor(site));
+      }
+      if (cached.optics case final optics?) {
+        _now.putIfAbsent('optics', () => {'type': 'optics', ...optics});
+      }
+    }
+    if (!ref.mounted) return;
+    final server = _server!;
+    final site = _now['site'];
+    final optics = _now['optics'];
+    final query = {
+      'lat': '${site?['lat'] ?? 0}',
+      'lon': '${site?['lon'] ?? 0}',
+      'elev': '${site?['elev'] ?? 0}',
+      'api': '${_now['api']?['url'] ?? ''}',
+      // Offline framing: the page's optics fetch has no daemon to ask.
+      if (optics != null) 'optics': jsonEncode(optics),
+      // The saved Display toggles and Catalogs overlays; none on a first run.
+      'prefs': jsonEncode(layers),
+      // Per-run secret the page must echo as X-Ara-Token on the loopback
+      // control channels; see StellariumServer._isAuthorized.
+      'token': server.token,
+      'page': '${server.newPage()}',
+      // The page posts renderer telemetry back (FOV, canvas, errors).
+      if (kDebugMode) 'debug': '1',
+      if (ref.read(simpleModeActiveProvider)) 'bare': '1',
+    };
+    final url = Uri.parse('${server.baseUrl}/index.html')
+        .replace(queryParameters: query);
+    _up = false;
+    for (final type in ['visibility', 'scopeBox']) {
+      if (_now[type] case final now?) _push(now);
+    }
+    // Linux: Flutter's GTK embedder can't give an embedded web view a shared GL
+    // surface (flutter/flutter#88168); creating one blanks the whole app. A
+    // native WebKitWebView lies over the app there instead.
+    if (ownWindow) {
+      _applyNight();
+      unawaited(const PlanetariumOverlay().setUrl('$url'));
+      state = AsyncData(SkyPage(slot: GlobalKey(debugLabel: 'the sky')));
+      return;
+    }
+    try {
+      final view = await _newView();
+      if (!ref.mounted) return;
+      // On screen BEFORE the load, which is not awaited: on a platform whose
+      // loadRequest only completes once the platform view exists, that would be
+      // a permanent loading screen.
+      state = AsyncData(
+        SkyPage(slot: GlobalKey(debugLabel: 'the sky'), view: view),
+      );
+      unawaited(view.loadRequest(url));
+    } catch (e, st) {
+      debugPrint('SkyPage: webview init failed: $e\n$st');
+      _dead = true; // asked for again, it is tried again
+      if (ref.mounted) state = AsyncError(e, st);
+    }
+  }
+
+  // Minimal on purpose: webview_all notes some setters are unimplemented on
+  // certain platforms, and calling one would abort the whole load.
+  Future<WebViewController> _newView() async {
+    final view = WebViewController();
+    Future<void> set(Future<void> Function() one) async {
+      try {
+        await one();
+      } on Object catch (e) {
+        debugPrint('SkyPage: not supported here: $e');
+      }
+    }
+
+    // Android's WebView starts with JavaScript off (Android tablet, 2026-09-22).
+    await set(() => view.setJavaScriptMode(JavaScriptMode.unrestricted));
+    // The system may kill a page it finds too large, a hidden one first. What
+    // is left of it can't be used again on every platform, so a new view is.
+    await set(
+      () => view.setOnProcessFailed((failure) {
+        if (failure.recovery != WebViewProcessRecovery.none) {
+          _died('the web process ended (${failure.kind.name})');
+        }
+      }),
+    );
+    if (kDebugMode) {
+      await set(
+        () => view.setOnConsoleMessage(
+          (m) => debugPrint('SkyPage console: ${m.message}'),
+        ),
+      );
+    }
+    return view;
+  }
+
+  void _said(Map<String, Object?> event) {
+    switch (event['type']) {
+      case 'debug':
+        // The page posts its canvas size every second: print only a change.
+        final line = '$event';
+        if (kDebugMode && line != _lastDebugLine) debugPrint('SkyPage debug: $line');
+        _lastDebugLine = line;
+      case 'up':
+        _applyNight(); // its document is there to tint now
+        if (_up) unawaited(_tellAll());
+        _up = true;
+      case 'ready':
+        _tries = 0;
+        ref.read(planetariumReadyProvider.notifier).set(true);
+      case 'lost':
+        _died('the graphics context was lost');
+      // Simple Mode: the page's selection, for Sky's card and Plan's sheet.
+      case 'selection':
+        ref
+            .read(planetariumSelectionProvider.notifier)
+            .fromPage(event['object']);
+      case 'displayPref':
+        if (event['layers'] case final Map layers) {
+          final chosen = {
+            for (final MapEntry(:key, :value) in layers.entries)
+              if (key is String && value is bool) key: value,
+          };
+          unawaited(
+            _layers.save(chosen).then((_) async {
+              if (!ref.mounted) return;
+              await ref
+                  .read(prefsSyncProvider)
+                  .push(planetariumSyncedPref(_layers), chosen);
+            }),
+          );
+        }
+      // The framing box as the page has it (on or off, moved, dialed): the
+      // Rotate camera panel reads the planned angle from here. `rotateCamera`
+      // is the panel's own button in the page's Framing card.
+      case 'framing' || 'rotateCamera':
+        ref.read(planFramingProvider.notifier).set(PlanFraming.fromEvent(event));
+        if (event['type'] == 'rotateCamera') {
+          ref.read(skyAtlasModeProvider.notifier).set(SkyAtlasMode.rotateCamera);
+        }
+      case 'addToSequence':
+        _toSequence.add(event);
+    }
+  }
+
+  /// The page loaded itself again (Linux, after a crash) on the URL it first
+  /// had: everything that changed since is said once more.
+  Future<void> _tellAll() async {
+    _forget();
+    _now.values.forEach(_push);
+    send({'type': 'prefs', 'prefs': await _layers.load()});
+  }
+
+  /// #1644: the layers another device chose, for the open page too.
+  Future<void> syncLayers() async {
+    final before = await _layers.load();
+    if (!ref.mounted) return;
+    final synced = await ref
+        .read(prefsSyncProvider)
+        .reconcile(planetariumSyncedPref(_layers));
+    if (synced == null || mapEquals(before, {...before, ...synced})) return;
+    send({'type': 'prefs', 'prefs': synced});
+  }
+
+  // Flutter can't paint over a native web view, so a red layer goes into the
+  // page instead; on Linux the native side does the same.
+  void _applyNight() {
+    final on = ref.read(nightModeProvider).value ?? false;
+    if (ownWindow) {
+      unawaited(const PlanetariumOverlay().setNightMode(on));
+      return;
+    }
+    state.value?.view?.runJavaScript(on ? _tint : _noTint).ignore();
+  }
+
+  static const _tint = '''
+    ;(function(){
+      if(document.getElementById('ara-night')) return;
+      var el=document.createElement('div'); el.id='ara-night';
+      el.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;mix-blend-mode:multiply;background:rgba(255,0,0,0.35);';
+      document.body.appendChild(el);
+    })();
+  ''';
+  static const _noTint = '''
+    ;(function(){var el=document.getElementById('ara-night'); if(el) el.remove();})();
+  ''';
+}
+
+class _OnResume with WidgetsBindingObserver {
+  _OnResume(this.then);
+  final VoidCallback then;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) then();
+  }
+}
+
+final skyPageProvider = NotifierProvider<SkyPageNotifier, AsyncValue<SkyPage>>(
+  SkyPageNotifier.new,
+);
+
+/// The page's command for the observer's place.
+Map<String, Object?> siteCommandFor(SiteLocation site) => {
+  'type': 'site',
+  'lat': site.latitudeDeg,
+  'lon': site.longitudeDeg,
+  'elev': site.elevationM,
+};

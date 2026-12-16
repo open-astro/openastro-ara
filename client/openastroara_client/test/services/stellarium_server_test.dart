@@ -882,7 +882,7 @@ void main() {
       expect(page, isNot(contains('setInterval(loadSite, 2000)')));
       // The push path the comment relies on must still exist on both ends.
       expect(page, contains("c.type === 'site'"));
-      final dart = File('lib/widgets/sky_atlas/stellarium_view.dart')
+      final dart = File('lib/state/sky_atlas/sky_page_state.dart')
           .readAsStringSync();
       expect(dart, contains("'type': 'site'"));
     });
@@ -911,7 +911,7 @@ void main() {
       // wiring no harness runs: the frame hook is installed before the engine
       // asks for its first frame, the page hears 'visibility', a command
       // wakes it, the first drawn sky lets it rest, and the selection poll
-      // sleeps with it. And the view sends 'visibility'.
+      // sleeps with it. (test/both_looks/one_sky_test.dart: the app says it.)
       final page = File('assets/stellarium/index.html')
           .readAsStringSync()
           .replaceAll('\r\n', '\n');
@@ -920,43 +920,27 @@ void main() {
       );
       expect(hook, greaterThan(0));
       expect(hook, lessThan(page.indexOf('stellarium-web-engine.js"></script>')));
-      expect(page, contains("if (c.type === 'visibility') { araSkySetHidden(araSky, !!c.hidden); return; }"));
+      expect(page, contains("if (c.type === 'visibility') { setHidden(!!c.hidden); return; }"));
       expect(page, contains('if (araSky.hidden) araSkyWake(araSky, 1500);'));
       expect(page, contains('araSky.ready = true;'));
       expect(page, contains('if (!araSkyResting(araSky)) syncSelection();'));
       expect(page, isNot(contains('setInterval(syncSelection, 150)')));
-      final dart = File('lib/widgets/sky_atlas/stellarium_view.dart')
-          .readAsStringSync();
-      expect(dart, contains("_pushCmd({'type': 'visibility', 'hidden': !shown})"));
-      expect(dart, contains('PlanetariumShownListener('));
     });
   });
 
   group('planetarium page ready (PR #1856)', () {
-    test('the page posts ready once its sky has drawn, and the view lets the Sky Map show', () {
-      // Simple Mode shows the sky only once planetariumReadyProvider is true
-      // (or after a 3 s fallback). Without the page's POST or the view's
-      // handler, every open waits the full 3 s behind "Loading the sky…".
-      // No harness runs index.html; this guard keeps the two ends in step.
+    test('the page says up, ready and lost where the app listens for them', () {
+      // tool/page_logic/first_sky.test.js runs when `ready` is said, and
+      // test/both_looks/one_sky_test.dart what the app does with each. This
+      // pins the wiring no harness runs: the engine's start says `up` and then
+      // watches for the first sky, which stays dark until it has drawn.
       final page = File('assets/stellarium/index.html')
           .readAsStringSync()
           .replaceAll('\r\n', '\n');
-      final ready = page.indexOf("body: JSON.stringify({ type: 'ready' })");
-      expect(ready, greaterThan(0), reason: 'the page posts ready');
-      expect(page.lastIndexOf("fetch('/araevent'", ready), greaterThan(0));
-      expect(page.lastIndexOf('araSky.ready = true;', ready), greaterThan(0),
-          reason: 'the same timer lets the page rest');
-      // CRLF on a Windows checkout (`* text=auto`), as for the page above.
-      final dart = File('lib/widgets/sky_atlas/stellarium_view.dart')
-          .readAsStringSync()
-          .replaceAll('\r\n', '\n');
-      expect(dart, contains("if (event['type'] == 'ready') {\n      ref.read(planetariumReadyProvider.notifier).set(true);"));
-      // A new page load starts not ready: one reset per platform path (the
-      // web view and the Linux overlay).
-      expect(
-        'ref.read(planetariumReadyProvider.notifier).set(false);'.allMatches(dart).length,
-        2,
-      );
+      expect(page, contains("    say({ type: 'up' });\n    watchFirstSky();\n"));
+      expect(page, contains("addEventListener('webglcontextlost', function () { say({ type: 'lost' }); });"));
+      expect(page, contains(':root:not(.drawn) #stel-canvas { opacity: 0; }'));
+      expect(page, contains('@media (prefers-reduced-motion: reduce) { #stel-canvas { transition: none; } }'));
     });
   });
 

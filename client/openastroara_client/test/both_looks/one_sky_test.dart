@@ -1,0 +1,440 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:openastroara/screens/simple/simple_shell.dart';
+import 'package:openastroara/services/profile_cache_service.dart';
+import 'package:openastroara/services/stellarium_server.dart';
+import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/night_mode_state.dart';
+import 'package:openastroara/state/profile_cache_state.dart';
+import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/state/simple_mode_state.dart';
+import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
+import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
+import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
+import 'package:openastroara/widgets/emergency_stop_button.dart';
+import 'package:webview_all/webview_all.dart'
+    show WebViewPlatform, WebViewProcessRecovery;
+
+import 'fake_rig.dart';
+import 'looks.dart';
+import 'no_web_view.dart';
+
+// The app has one sky page for both looks: these tests count web views and page
+// loads, and read what the page is told, over the app's real root.
+
+late NoWebView _web;
+late StellariumServer _server;
+
+final _native = find.byKey(const Key('native-sky'));
+final _nativeAnywhere = find.byKey(const Key('native-sky'), skipOffstage: false);
+final _switch = find.byKey(const Key('switch-look'));
+
+Future<void> _press(WidgetTester tester, Finder what) async {
+  await tester.tap(what);
+  await settle(tester);
+}
+
+/// What the page is told, since the last time it asked.
+Future<List<Map<String, Object?>>> _told(WidgetTester tester) async {
+  final told = <Map<String, Object?>>[];
+  await tester.runAsync(() async {
+    for (;;) {
+      final next = jsonDecode(await _server.nextCommand(hold: Duration.zero)) as Map;
+      if (next.isEmpty) return;
+      told.add(next.cast());
+    }
+  });
+  return told;
+}
+
+/// The page says [type].
+Future<void> _says(
+  WidgetTester tester,
+  String type, [
+  Map<String, Object?> more = const {},
+]) async {
+  _server.said({'type': type, ...more});
+  await settle(tester);
+}
+
+Map<String, Object?> _sel(String name) => {
+  'object': {'name': name, 'kind': 'G', 'raHours': 0.7, 'decDeg': 41.3, 'maxAltDeg': 80},
+};
+
+/// The app starts through its own launch, in [look].
+Future<ProviderContainer> _start(
+  WidgetTester tester,
+  Look look, {
+  int tab = kRunTabIndex,
+}) async {
+  _web = NoWebView();
+  WebViewPlatform.instance = _web;
+  await _told(tester); // what an earlier test left
+  final c = await showLook(
+    tester, look, FakeRig(),
+    launch: true, tab: tab, frame: false,
+  );
+  await settle(tester);
+  return c;
+}
+
+void main() {
+  setUpAll(() async {
+    await prepareLooks();
+    _server = await StellariumServer.start();
+  });
+  setUp(() => SkyPageNotifier.ownWindow = false);
+  tearDown(() => SkyPageNotifier.ownWindow = Platform.isLinux);
+
+  testWidgets('one page for both looks: five switches load nothing and make no view', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    expect(_native, findsOneWidget);
+    final view = tester.element(_native);
+    await _told(tester);
+    for (var i = 0; i < 5; i++) {
+      final from = c.read(simpleModeActiveProvider);
+      await tester.tap(_switch);
+      for (var n = 0; n < 50 && c.read(simpleModeActiveProvider) == from; n++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      // The frame that shows the other look shows the sky in it.
+      await tester.pump();
+      final simple = !from;
+      expect(find.byType(SimpleShell), simple ? findsOneWidget : findsNothing);
+      expect(_native.hitTestable(), findsOneWidget);
+      expect(find.byKey(const Key('simple-wallpaper')), findsNothing);
+      expect(find.byKey(const Key('simple-sky-loading')), findsNothing);
+      expect(identical(tester.element(_native), view), isTrue);
+      await settle(tester);
+      final looks = (await _told(tester)).where((t) => t['type'] == 'look');
+      expect(looks, [
+        {'type': 'look', 'bare': simple},
+      ]);
+      expect(_web.shown, 1);
+    }
+    expect((_web.views, _web.loaded.length, _web.embedded), (1, 1, 1));
+    await closeLook(tester, c);
+  });
+
+  for (final look in [Look.simple, Look.phone, Look.full]) {
+    testWidgets('${look.title}: the page is loaded before anyone asks for the sky', (
+      tester,
+    ) async {
+      final c = await _start(tester, look);
+      expect(_web.loaded, hasLength(1));
+      expect(_web.loaded.single.queryParameters['bare'], look == Look.full ? isNull : '1');
+      expect(_native, findsNothing, reason: 'ready, and put away');
+      expect(_nativeAnywhere, findsOneWidget);
+      if (look == Look.full) {
+        // Opened on another tab: Planning has it at once.
+        c.read(selectedTabIndexProvider.notifier).select(kPlanningTabIndex);
+        await tester.pump();
+        expect(_native, findsOneWidget);
+      }
+      expect((_web.views, _web.loaded.length, _web.embedded), (1, 1, 1));
+      await closeLook(tester, c);
+    });
+  }
+
+  testWidgets('the page loads under the launch screens, with no word from the rig', (
+    tester,
+  ) async {
+    _web = NoWebView();
+    WebViewPlatform.instance = _web;
+    final c = await showLook(tester, Look.simple, _SilentRig(), launch: true);
+    expect(find.byType(SimpleShell), findsNothing, reason: 'the rig has not answered');
+    expect(_web.loaded, hasLength(1));
+    expect(_web.shown, 1);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('it starts on the place and the optics this device last knew', (
+    tester,
+  ) async {
+    _web = NoWebView();
+    WebViewPlatform.instance = _web;
+    final folder = Directory.systemTemp.createTempSync('one_sky');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final c = ProviderContainer(
+      overrides: [
+        profileCacheServiceProvider.overrideWithValue(
+          ProfileCacheService(supportDir: () async => folder),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    await tester.runAsync(() async {
+      final rig = rigAnswers();
+      File('${folder.path}/profile_cache.json').writeAsStringSync(
+        jsonEncode({
+          'active_id': 'p',
+          'sections': {
+            'p': {
+              'site': rig['/api/v1/profile/site'],
+              'optics': {
+                ...rig['/api/v1/profile/optics']! as Map,
+                'focal_length_mm': 400.0,
+                'sensor_width_px': 6248,
+                'sensor_height_px': 4176,
+                'pixel_size_um': 3.76,
+              },
+            },
+          },
+        }),
+      );
+      await c.read(skyPageProvider.notifier).start();
+    });
+    final asked = _web.loaded.single.queryParameters;
+    expect((asked['lat'], asked['lon'], asked['api']), ('41.0', '-74.0', ''));
+    expect((jsonDecode(asked['optics']!) as Map)['focal_length_mm'], 400);
+  });
+
+  testWidgets('night mode tints the page once it is up, and follows', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    await c.read(nightModeProvider.notifier).set(true);
+    await settle(tester);
+    expect(_web.scripts.last, contains('createElement'));
+    _web.scripts.clear();
+    await _says(tester, 'up');
+    expect(_web.scripts.single, contains('createElement'));
+    await c.read(nightModeProvider.notifier).set(false);
+    await settle(tester);
+    expect(_web.scripts.last, contains('el.remove()'));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a page that loaded itself again hears everything once more', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await _says(tester, 'up');
+    await _press(tester, _switch);
+    await _told(tester);
+    await _says(tester, 'up');
+    final again = [for (final t in await _told(tester)) t['type']];
+    expect(again, containsAll(['look', 'api', 'site', 'visibility', 'prefs']));
+    expect(_web.loaded, hasLength(1));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('not drawn yet, it is painted under a cover; drawn, it rests offstage', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    c.read(planetariumReadyProvider.notifier).set(false);
+    await tester.pump();
+    expect(_native, findsOneWidget, reason: 'most web views draw only what is painted');
+    expect(_native.hitTestable(), findsNothing, reason: 'under the cover');
+    expect(find.byKey(const Key('simple-wallpaper')), findsOneWidget);
+    expect((await _told(tester)).where((t) => t['type'] == 'visibility').last['hidden'], isTrue);
+    await _says(tester, 'ready');
+    expect(_native, findsNothing);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('the sky is asked for before it has drawn: it fades in over the wallpaper, or cuts with reduced motion', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    final wallpaper = find.byKey(const Key('simple-wallpaper'));
+    for (final reduced in [false, true]) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduced);
+      c.read(planetariumReadyProvider.notifier).set(false);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('simple-sky')));
+      await tester.pump();
+      expect(find.byKey(const Key('simple-sky-loading')), findsOneWidget);
+      c.read(planetariumReadyProvider.notifier).set(true);
+      await tester.pump();
+      expect(find.byKey(const Key('simple-sky-loading')), findsNothing);
+      expect(wallpaper, reduced ? findsNothing : findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(wallpaper, findsNothing);
+      expect(_native.hitTestable(), findsOneWidget);
+      await _press(tester, find.byKey(const Key('simple-sky')));
+    }
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a framing box is put away by Switch look, at once', (tester) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await _says(tester, 'framing', {
+      'on': true, 'raDeg': 10.0, 'decDeg': 41.0, 'rotationDeg': 30, 'name': 'M 31',
+      'targetRaDeg': 10.0, 'targetDecDeg': 41.0,
+    });
+    expect(c.read(planFramingProvider).on, isTrue);
+    unawaited(c.read(simpleModeProvider.notifier).set(true));
+    await tester.pump();
+    expect(c.read(planFramingProvider).on, isFalse, reason: 'not when the page gets to it');
+    await closeLook(tester, c);
+  });
+
+  testWidgets("a pick in Simple Mode stays its own through the full UI and back", (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    await _says(tester, 'selection', _sel('M 31'));
+    await _press(tester, _switch);
+    await _press(tester, _switch);
+    expect(c.read(planetariumSelectionProvider)?.name, 'M 31');
+    await closeLook(tester, c);
+  });
+
+  testWidgets('each look sends its gotos to the one page, once, after any number of switches', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    for (var i = 0; i < 3; i++) {
+      await _told(tester);
+      final goto = {'type': 'goto', 'ra': 10.0 + i, 'dec': 41.0, 'name': 'M 31'};
+      c.read(planetariumCommandProvider.notifier).send(goto);
+      await settle(tester);
+      expect((await _told(tester)).where((t) => t['type'] == 'goto'), [goto]);
+      await _press(tester, _switch);
+    }
+    await closeLook(tester, c);
+  });
+
+  testWidgets('the rig, its site and its optics reach the page; the same again is not said twice', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    final told = await _told(tester);
+    Map<String, Object?> last(String type) =>
+        told.lastWhere((t) => t['type'] == type);
+    expect(last('api')['url'], 'http://rig.test:5555');
+    expect(last('site')['lat'], 41.0);
+    await _press(tester, _switch);
+    final again = [for (final t in await _told(tester)) t['type']];
+    expect(again, isNot(anyOf(contains('api'), contains('site'), contains('optics'))));
+    expect(_web.loaded, hasLength(1));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a page the system killed while it was put away loads again when it is asked for', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    _web.fail(WebViewProcessRecovery.recreate);
+    await settle(tester);
+    expect(c.read(planetariumReadyProvider), isFalse);
+    expect(_web.shown, 0);
+    expect(_web.loaded, hasLength(1), reason: 'not behind the picture');
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    expect((_web.views, _web.loaded.length, _web.shown), (2, 2, 1));
+    expect(_web.loaded.last.queryParameters['api'], 'http://rig.test:5555');
+    expect(_web.loaded.last.queryParameters['lat'], '41.0');
+    await _says(tester, 'up');
+    await _says(tester, 'ready');
+    expect(_native, findsOneWidget);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a page that died in view loads again at once, and one that keeps dying is given up', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    for (var i = 2; i <= 4; i++) {
+      await _says(tester, 'lost');
+      expect(_web.loaded, hasLength(i));
+    }
+    await _says(tester, 'lost');
+    expect(_web.loaded, hasLength(4));
+    expect(find.text('Planetarium unavailable'), findsOneWidget);
+    expect(_web.shown, 0);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a page in view that stops asking loads again after 20 s; a living one does not', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    for (var i = 0; i < 12; i++) {
+      await _told(tester); // it asks
+      await tester.pump(const Duration(seconds: 5));
+    }
+    expect(_web.loaded, hasLength(1));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect(_web.loaded, hasLength(2));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('on Linux the native window loads the page once, and is out of the way while the look changes', (
+    tester,
+  ) async {
+    SkyPageNotifier.ownWindow = true;
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('org.openastro.openastroara/planetarium');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, (_) async => null));
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    bool visible() =>
+        (calls.lastWhere((c) => c.method == 'setVisible').arguments as Map)['visible'] as bool;
+    Rect place() {
+      final a = calls.lastWhere((c) => c.method == 'setBounds').arguments as Map;
+      return Rect.fromLTWH(a['x'], a['y'], a['width'], a['height']);
+    }
+
+    expect(visible(), isTrue);
+    for (var i = 0; i < 4; i++) {
+      calls.clear();
+      await tester.tap(_switch);
+      // The frame in which the look changes: hidden in it, not after it.
+      for (var n = 0; n < 50 && calls.isEmpty; n++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect((calls.first.method, (calls.first.arguments as Map)['visible']), ('setVisible', false));
+      await settle(tester);
+      expect(visible(), isTrue);
+      // In its new place before it shows there.
+      final order = [for (final c in calls) c.method];
+      final show = calls.lastIndexWhere(
+        (c) => c.method == 'setVisible' && (c.arguments as Map)['visible'] == true,
+      );
+      expect(order.sublist(0, show), contains('setBounds'));
+      for (final button in [find.byType(EmergencyStopButton), _switch]) {
+        expect(place().overlaps(tester.getRect(button.first)), isFalse);
+      }
+      expect(order, isNot(contains('setUrl')));
+    }
+    expect(_web.views, 0);
+    await closeLook(tester, c);
+  });
+}
+
+/// A rig that is on the list and never answers.
+class _SilentRig extends FakeRig {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => _Silent();
+}
+
+class _Silent implements HttpClient {
+  @override
+  dynamic noSuchMethod(Invocation i) =>
+      i.isSetter || i.memberName == #close ? null : Completer<HttpClientRequest>().future;
+}

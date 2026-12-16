@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../simple_mode_state.dart';
+
 /// §36 — the planetarium page's framing box as Flutter last heard it: the
 /// page owns the geometry (the dial, the frame centre that follows the view)
 /// and posts a `framing` event over the loopback channel whenever it changes.
@@ -73,7 +75,12 @@ class PlanFraming {
 
 class PlanFramingNotifier extends Notifier<PlanFraming> {
   @override
-  PlanFraming build() => PlanFraming.none;
+  PlanFraming build() {
+    // Switch look puts the box away, on the page too (setLook): until the page
+    // has said so, the other look must not plan with it.
+    ref.watch(simpleModeActiveProvider);
+    return PlanFraming.none;
+  }
   void set(PlanFraming f) => state = f;
 }
 
