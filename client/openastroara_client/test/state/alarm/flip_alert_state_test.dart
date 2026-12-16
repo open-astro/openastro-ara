@@ -348,6 +348,49 @@ void main() {
       });
     });
 
+    for (final (how, lost) in [
+      ('before the rig says the run has stopped', true),
+      ('after it', false),
+    ]) {
+      test('whose answer is lost $how still ends in the stopped alert', () {
+        run((async, rig, c) {
+          final gate = rig.sequences.stopGate = Completer<void>();
+          rig.sequences.stopError = TimeoutException('no answer');
+          rig.frame();
+          settle(async);
+          unawaited(act(c, FlipAlertAction.stopRun));
+          settle(async);
+          if (lost) gate.complete();
+          settle(async);
+          rig.frame(state: 'stopped', flag: false, left: null);
+          settle(async);
+          if (!lost) gate.complete();
+          settle(async);
+          final alert = c.read(flipAlertProvider)!;
+          expect((alert.stage, alert.flipOff, alert.failed), (FlipAlertStage.stopping, true, null));
+          rig.frame(type: 'sequence.stopped', state: 'stopped', flag: false, left: null);
+          settle(async);
+          expect(c.read(flipAlertProvider)?.stage, FlipAlertStage.stopped);
+        });
+      });
+    }
+
+    test('whose answer is lost with the link shows the stopped alert when the link is back', () {
+      run((async, rig, c) {
+        rig.sequences.stopError = TimeoutException('no answer');
+        rig.frame();
+        settle(async);
+        unawaited(act(c, FlipAlertAction.stopRun));
+        settle(async);
+        expect(c.read(flipAlertProvider)!.failed, FlipAlertAction.stopRun);
+        rig.link(c, false);
+        async.elapse(const Duration(seconds: 20));
+        rig.link(c, true); // no active run in the list
+        settle(async);
+        expect(c.read(flipAlertProvider)?.stage, FlipAlertStage.stopped);
+      });
+    });
+
     test('that comes too late says that the mount moves, until the run ends', () {
       run((async, rig, c) {
         rig.frame(left: 1);

@@ -255,18 +255,27 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
     if (over || !run.meridianFlipUnconfirmed) {
       if (_answeredRun == run.runId) _answeredRun = _answeredMoves = null;
       if (!same) return;
+      // The flag falls when the mount moves and when the run is stopped; the
+      // run's state says which.
+      final ending = switch (run.state) {
+        SequenceRunState.aborting => true,
+        final s => s != null && !s.isActive,
+      };
       switch (alert.stage) {
+        // Stop run got no answer, yet the run stops: it was heard after all.
+        case FlipAlertStage.coming
+            when alert.failed == FlipAlertAction.stopRun && !alert.moving && (over || ending):
+          _show(
+            alert._with(
+              stage: over ? FlipAlertStage.stopped : FlipAlertStage.stopping,
+              flipOff: true,
+            ),
+          );
         case FlipAlertStage.coming:
           // Out of the way of the Stop Mount button, unless it still has to
           // say that the run was not stopped.
           if (over || !alert.moving) _show(null);
         case FlipAlertStage.stopping:
-          // The flag falls when the mount moves and when the run is stopped;
-          // the run's state says which.
-          final ending = switch (run.state) {
-            SequenceRunState.aborting => true,
-            final s => s != null && !s.isActive,
-          };
           _show(
             over
                 ? alert._with(stage: FlipAlertStage.stopped)
@@ -313,8 +322,9 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
       if (!ref.mounted) return;
       final now = state;
       if (now?.runId != alert.runId || now?.stage != FlipAlertStage.stopping) return;
+      if (now!.flipOff) return; // only the answer was lost: the run stops
       _show(
-        now!._with(
+        now._with(
           stage: FlipAlertStage.coming,
           failed: FlipAlertAction.stopRun,
           failure: e,
