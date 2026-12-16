@@ -276,6 +276,7 @@ jobs:
           ## Verified before this PR opened
 
           - \`flutter pub get\`
+          - \`flutter gen-l10n\` (a change to \`lib/l10n\` in this PR is the new SDK's generator output)
           - \`flutter analyze\`
           - \`flutter test\`
 
