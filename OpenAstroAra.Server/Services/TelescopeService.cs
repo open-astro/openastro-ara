@@ -195,14 +195,21 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     public Task<bool> ForgetAsync(CancellationToken ct) {
-        Lease.CancelAll(); // #2067 — a lease waits for its mount to come back: this one will not
+        ForgetOwedStops(); // #2067 — a lease waits for its mount to come back: this one will not
         return _lifecycle.ForgetAsync();
     }
 
     public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) {
         ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
-        Lease.CancelAll(); // a user disconnect ends the leases; a §42.3 trip keeps them (an expiry stops the reconnected mount)
+        ForgetOwedStops(); // a user disconnect ends the leases; a §42.3 trip keeps them (an expiry stops the reconnected mount)
         return _lifecycle.DisconnectAsync(idempotencyKey);
+    }
+
+    private void ForgetOwedStops() {
+        Lease.CancelAll();
+        lock (_abortReasonsGate) {
+            _owedAbort = null;
+        }
     }
 
     // Caller holds the gate (adopt, disconnect and trip): a fresh, ended or tripped session forgets the last one's reads.
@@ -264,7 +271,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // #2071 — a clock push is running (the app's time sync just after it connects), or a host clock step is
             // about to start one: wait for it, as a sequencer GoTo does, instead of refusing a GoTo the push is about
             // to allow. A GoTo is noted as a move from its request (#2066), so a stop during the wait wins over it.
-            return SlewOnceMountClockSettledAsync(client, ra, dec, sync, idempotencyKey, sync ? null : NoteMotionRequested().Token, ct);
+            return SlewOnceMountClockSettledAsync(ra, dec, sync, idempotencyKey, sync ? null : NoteMotionRequested().Token, ct);
         }
         // A sync moves nothing, so guiding carries on, and it is allowed while the position is
         // unverified (#2070). The checks above still throw synchronously.
@@ -278,14 +285,14 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         return SlewAfterGuidingStoppedAsync(client, ra, dec, idempotencyKey, NoteMotionRequested().Token, ct);
     }
 
-    private async Task<OperationAcceptedDto> SlewOnceMountClockSettledAsync(ITelescopeDevice requested, double ra, double dec, bool sync,
+    private async Task<OperationAcceptedDto> SlewOnceMountClockSettledAsync(double ra, double dec, bool sync,
             string? idempotencyKey, long? motion, CancellationToken ct) {
         string? clockRefusal;
         try {
             clockRefusal = await MountClockRefusalAfterPushAsync(ct).ConfigureAwait(false);
         } catch {
             if (motion is { } m) {
-                NoteMotionFailed(m, requested);
+                NoteMotionFailed(m);
             }
             throw;
         }
@@ -297,7 +304,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
         if (clockRefusal is not null || client is null) {
             if (motion is { } m) {
-                NoteMotionFailed(m, client ?? requested);
+                NoteMotionFailed(m);
             }
             if (clockRefusal is not null) {
                 LogMountOpRejectedClock(sync ? "telescope.sync" : "telescope.slew", clockRefusal);
@@ -317,7 +324,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             await ThrowIfPoseUnverifiedAsync(client, "slew", ct).ConfigureAwait(false);
             await StopGuidingBeforeMountMoveAsync("slew").ConfigureAwait(false);
         } catch {
-            NoteMotionFailed(motion, client);
+            NoteMotionFailed(motion);
             throw;
         }
         return DispatchSlew(client, ra, dec, sync: false, idempotencyKey, motion);
@@ -427,13 +434,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // stopping tracking on this refusal.
             await ThrowIfPoseUnverifiedAsync(client, "park", ct).ConfigureAwait(false);
         } catch {
-            NoteMotionFailed(motion, client);
+            NoteMotionFailed(motion);
             throw;
         }
         // #2066 (ARA-2) — the user's park: the owner was checked when it was accepted, and Polar Align may have taken the
         // mount during the checks. Checked again and counted in one step with the owner, before the park ends anything:
         // refused once Polar Align has it, and Polar Align cannot take it while the park is on its way (to its send).
-        var dispatch = yieldToOwner ? BeginRestMotionDispatchOrRefuse("telescope.park", "park", motion, client) : null;
+        var dispatch = yieldToOwner ? BeginRestMotionDispatchOrRefuse("telescope.park", "park", motion) : null;
         try {
             // #2066 — a park ends any routine that drives the motors (Polar Align): it counts as a stop, so the routine starts
             // no further move and fails at its next check. A Stop Mount that landed since the request still wins (below).
@@ -449,7 +456,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                     // issue the park. The park itself stops tracking once the mount reaches the park position.
                     // #2073 — a stop that landed after this park was accepted wins: the park is dropped rather
                     // than turning tracking back on and moving the mount after the stop.
-                    SettleOnThrow(motion, c, () => {
+                    SettleOnThrow(motion, () => {
                         var poseMove = BeginPoseMove(); // #2173 — the park's own motion, while its call runs and after
                         var parkSent = false;
                         try {
@@ -477,7 +484,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }, CancellationToken.None);
         } catch {
             dispatch?.Dispose();
-            NoteMotionFailed(motion, client);
+            NoteMotionFailed(motion);
             throw;
         }
         return Accepted("telescope.park", idempotencyKey);
@@ -512,7 +519,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         } catch (TimeoutException) {
             freshCanFindHome = null;
         } catch {
-            NoteMotionFailed(motion, client);
+            NoteMotionFailed(motion);
             throw;
         }
         // #2173 review — a read that failed or timed out (a slow link) falls back to the connect's capability read, so a
@@ -522,12 +529,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             try {
                 await ThrowIfPoseUnverifiedAsync(client, "findhome", ct, canFindHome: false).ConfigureAwait(false);
             } catch {
-                NoteMotionFailed(motion, client);
+                NoteMotionFailed(motion);
                 throw;
             }
         }
         // #2066 (ARA-2) — the user's Find Home (nothing else calls this) is counted in the dispatch as the user's park is.
-        var dispatch = BeginRestMotionDispatchOrRefuse("telescope.findhome", "home", motion, client);
+        var dispatch = BeginRestMotionDispatchOrRefuse("telescope.findhome", "home", motion);
         try {
             // #2066 — like a park, a Find Home ends any routine that drives the motors (Polar Align). Its send ends the leases
             // (SendMotion): one that a refused renewal left to run out must not send MoveAxis 0 in the middle of the homing.
@@ -556,13 +563,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                             // watchdog) wins, as it does over a park or a GoTo: the homing is dropped rather than moving the mount
                             // after the stop.
                             if (AbortedSince(fence)) {
-                                NoteMotionFailed(motion, c);
+                                NoteMotionFailed(motion);
                                 LogFindHomeDroppedAfterAbort(StoppedSinceWords(fence));
                                 return;
                             }
                             atSend = canFindHome ? ReadPoseBestEffort(c) : default; // #2173 — where the search starts
                             homeEpoch = SessionEpoch; // #2173 — a reconnect after this voids the search
-                            sent = SendMotion(motion, c, "Find Home", c.FindHome);
+                            sent = SendMotion(motion, "Find Home", c.FindHome);
                             if (!sent) {
                                 LogFindHomeDroppedAfterAbort(StoppedSinceWords(fence));
                             }
@@ -582,7 +589,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }, CancellationToken.None);
         } catch {
             dispatch.Dispose();
-            NoteMotionFailed(motion, client);
+            NoteMotionFailed(motion);
             throw;
         }
         return Accepted("telescope.findhome", idempotencyKey);
@@ -714,7 +721,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // What follows says GoTo; #2067 — it holds for a park and a Find Home that a stop overtook too.
     // A raced GoTo whose latest count is a stop is not aborted again when a command at least as new as that stop reached the mount: the user moved the mount after the stop,
     // and an AbortSlew now would stop the newer move. A command whose call is on the wire when the raced GoTo returns may yet
-    // be refused, so the GoTo's second abort is kept back (_deferredReAbort) until it settles: sent if the command fails and
+    // be refused, so the GoTo's second abort is kept back (_owedAbort) until it settles: sent if the command fails and
     // nothing else as new is left. A command still in its checks (a guider stop, a pose or system read, a pier-side settle)
     // does not hold the abort back: that would leave the mount driving on to the stopped GoTo's target for as long as the
     // checks take. The abort goes out at once, and every command waits for an abort on its way (_reAbortSent) before its own
@@ -726,11 +733,25 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public bool OnTheWire { get; set; }
     }
 
+    /// <summary>#2067 — an AbortSlew that a stop still owes the mount: the second one behind a move that the stop overtook, or the
+    /// flip watchdog's. <see cref="CheckLeases"/> sends it, again and again until the mount takes an AbortSlew, or a move at least
+    /// as new as the stop (<paramref name="epoch"/>, its count).</summary>
+    private sealed class OwedAbort(long epoch, string reason, string? what) {
+        public long Epoch => epoch;
+        public string Reason => reason;
+        /// <summary>The move it stops, for the log; null for the watchdog's.</summary>
+        public string? What => what;
+        /// <summary>When it is due; <see cref="DateTimeOffset.MaxValue"/> while one is on its way.</summary>
+        public DateTimeOffset At { get; set; }
+    }
+
+    internal DateTimeOffset? OwedAbortDue => _owedAbort?.At; // for tests
+
     private long _acceptedMotionFrom = -1;
     private readonly Dictionary<long, PendingMotion> _pendingMotions = new();
     private long _nextMotionToken;
-    private (long Epoch, string Reason)? _deferredReAbort;
-    // #2067 — also a lease's stop (CheckLeases) and the flip watchdog's (StopSlew): what a GoTo, a park, a Find Home or a routine's motor start waits for.
+    private volatile OwedAbort? _owedAbort; // written under _abortReasonsGate
+    // #2067 — also a lease's stop and the flip watchdog's (TakeDueStops): what a GoTo, a park, a Find Home or a routine's motor start waits for.
     private Task _reAbortSent = Task.CompletedTask;
 
     /// <summary>How long a motion command waits for a raced GoTo's second abort, or a lease's stop, to reach the mount before
@@ -762,27 +783,21 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 return;
             }
             _acceptedMotionFrom = Math.Max(_acceptedMotionFrom, note.From);
-            if (_deferredReAbort is { } deferred && note.From >= deferred.Epoch) {
-                _deferredReAbort = null;
+            if (_owedAbort is { } owed && note.From >= owed.Epoch) {
+                _owedAbort = null;
             }
         }
     }
 
     /// <summary>#2066 — the command was refused or dropped and moved nothing. A raced GoTo's second abort that waited on it
     /// is sent now, unless another command as new is still on its way or reached the mount.</summary>
-    private void NoteMotionFailed(long token, ITelescopeDevice client) {
-        string reason;
-        TaskCompletionSource sent;
+    private void NoteMotionFailed(long token) {
         lock (_abortReasonsGate) {
-            if (!_pendingMotions.Remove(token) || _deferredReAbort is not { } deferred || NewerMotion(deferred.Epoch) != NewerMotionState.None) {
+            if (!_pendingMotions.Remove(token) || _owedAbort is null) {
                 return;
             }
-            _deferredReAbort = null;
-            reason = deferred.Reason;
-            sent = ReAbortOnItsWayLocked();
         }
-        LogDeferredReAbortSent(reason);
-        _ = SendReAbortAsync(client, reason, sent);
+        _ = Task.Run(CheckLeases, CancellationToken.None);
     }
 
     /// <summary>#2066 — a raced GoTo's second abort, or the flip watchdog's stop (#2067), is going out: a command that starts its call from now on waits for it
@@ -791,15 +806,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reAbortSent = _reAbortSent.IsCompleted ? sent.Task : Task.WhenAll(_reAbortSent, sent.Task);
         return sent;
-    }
-
-    /// <summary>#2066 — sends that abort, which is already counted, and lets the commands waiting on it go (<paramref name="sent"/>).</summary>
-    private async Task SendReAbortAsync(ITelescopeDevice client, string reason, TaskCompletionSource sent) {
-        try {
-            await AbortSlewCoreAsync(client, reason, rethrow: false, counted: true).ConfigureAwait(false);
-        } finally {
-            sent.TrySetResult();
-        }
     }
 
     /// <summary>#2066 — sends a noted motion command and settles its note: sent when the call returns, failed when it throws.
@@ -814,7 +820,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// motor that nothing stops.</para>
     /// <para>A stop that came while the command was on its way may have reached the mount first, which then moves after it: the
     /// mount is stopped again (<see cref="StopAgainIfOvertaken"/>). <paramref name="what"/> names the command in the log.</para></summary>
-    private bool SendMotion(long token, ITelescopeDevice client, string what, Action send) {
+    private bool SendMotion(long token, string what, Action send) {
         var axes = Lease.BeginAll(moves: true);
         var (stops, asked) = NoteMotionOnTheWire(token);
         try {
@@ -827,7 +833,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         } catch (Exception ex) {
             NotReplaced();
             if (AlpacaTelescopeDevice.IsNoAnswer(ex)) {
-                StopAgainIfOvertaken(client, what, asked); // the mount may have taken it
+                StopAgainIfOvertaken(what, asked); // the mount may have taken it
             }
             throw;
         }
@@ -835,7 +841,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             Lease.Stopped(axis);
         }
         NoteMotionSent(token);
-        StopAgainIfOvertaken(client, what, asked);
+        StopAgainIfOvertaken(what, asked);
         return true;
 
         void NotReplaced() {
@@ -843,7 +849,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 Lease.Refused(axis);
             }
             ArmLeaseTimer(true);
-            NoteMotionFailed(token, client);
+            NoteMotionFailed(token);
         }
     }
 
@@ -855,10 +861,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         var (stops, asked) = NoteMotionOnTheWire(token);
         WaitForReAbort(stops);
         if (!TryEnableTrackingUnlessAborted(client, asked, out var trackingTurnedOn)) {
-            NoteMotionFailed(token, client);
+            NoteMotionFailed(token);
             return false;
         }
-        if (SendMotion(token, client, what, send)) {
+        if (SendMotion(token, what, send)) {
             return true;
         }
         TurnTrackingOffAgain(client, trackingTurnedOn);
@@ -873,11 +879,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// is on the wire may yet be refused: the second abort is kept back, and sent if it is (<see cref="NoteMotionFailed"/>).
     /// One still in its checks does not hold the abort back: it goes out now, and that move waits for it. One that failed
     /// stands in for nothing.</summary>
-    private void StopAgainIfOvertaken(ITelescopeDevice client, string what, long asked) {
+    private void StopAgainIfOvertaken(string what, long asked) {
         if (!AbortedSince(asked)) {
             return;
         }
-        var (move, stop, newer, abortSent) = StoppedSince(asked);
+        var (move, stop, newer) = OweAbortSince(asked, what);
+        ArmLeaseTimer(true);
         if (move is not null) {
             LogNotAbortedAgainMoveWins(what, move);
         } else if (newer == NewerMotionState.Sent) {
@@ -890,9 +897,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // the wire): the stop's reason is lost. Abort anyway, under a stand-in reason, and say so.
                 LogAbortReasonUnknown(what);
             }
-            var by = stop ?? MountStopReasons.UserRequest;
-            LogAbortedAgain(what, by);
-            SendReAbortAsync(client, by, abortSent!).GetAwaiter().GetResult(); // on the command's own thread, which its call blocked too
+            CheckLeases(); // on the command's own thread, which its call blocked too
         }
     }
 
@@ -918,11 +923,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     /// <summary>#2066 — runs a noted move's steps; a throw before its send settles the note as failed (never left on its way).</summary>
-    private void SettleOnThrow(long token, ITelescopeDevice client, Action steps) {
+    private void SettleOnThrow(long token, Action steps) {
         try {
             steps();
         } catch {
-            NoteMotionFailed(token, client); // a no-op once SendMotion settled it
+            NoteMotionFailed(token); // a no-op once SendMotion settled it
             throw;
         }
     }
@@ -939,10 +944,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// <summary>#2066 — what a raced GoTo whose PUT returned after the counts since <paramref name="abortEpoch"/> does.
     /// <c>Move</c> is the park or Find Home, when nothing else was counted: no stop. <c>Stop</c> is the latest count that is
     /// a stop, the reason the re-abort carries (null when it is no longer kept). <c>Newer</c>: a motion command at least as
-    /// new as that stop reached the mount (<c>Sent</c>), or its call is on the wire (<c>Pending</c>: the second abort is kept
-    /// back, and sent if that command fails). <c>AbortSent</c>: the GoTo is to be aborted again, and every command that
-    /// starts its call from now on waits until this is completed.</summary>
-    private (string? Move, string? Stop, NewerMotionState Newer, TaskCompletionSource? AbortSent) StoppedSince(long abortEpoch) {
+    /// new as that stop reached the mount (<c>Sent</c>), or its call is on the wire (<c>Pending</c>). Unless it was sent, the
+    /// second abort is owed from here on (<see cref="OwedAbort"/>): it waits for a command on the wire, and goes out if that
+    /// command fails.</summary>
+    private (string? Move, string? Stop, NewerMotionState Newer) OweAbortSince(long abortEpoch, string what) {
         lock (_abortReasonsGate) {
             string? stop = null;
             var stopEpoch = _abortReasons.Peek().Epoch - 1; // the last count no longer kept, when none of the kept ones is a stop
@@ -952,14 +957,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 }
             }
             if (stop is null && stopEpoch <= abortEpoch) {
-                return (_abortReasons.Last().Reason, null, NewerMotionState.None, null);
+                return (_abortReasons.Last().Reason, null, NewerMotionState.None);
             }
             var newer = NewerMotion(stopEpoch);
-            if (newer == NewerMotionState.Pending) {
-                _deferredReAbort = (stopEpoch, stop ?? MountStopReasons.UserRequest);
+            if (newer != NewerMotionState.Sent) {
+                _owedAbort = new OwedAbort(stopEpoch, stop ?? MountStopReasons.UserRequest, what);
             }
-            // Decided here, under the gate: a command that starts its call after this waits for the abort (SendMotion).
-            return (null, stop, newer, newer == NewerMotionState.None ? ReAbortOnItsWayLocked() : null);
+            return (null, stop, newer);
         }
     }
 
@@ -1141,33 +1145,51 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     internal static bool IsSuperseded(Exception ex) =>
         ex.Message.Contains("superseded", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>#1649 — stops every leased axis whose renewals stopped, and sends a stop the mount did not take again (#2067)
-    /// (the timer's tick; internal for tests).</summary>
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Timer-callback boundary: the expired-lease stop is a blocking ASCOM MoveAxis(0) that can throw arbitrary driver/HTTP exceptions; an exception escaping a timer callback crashes the process. The failure is logged and the next axis is still stopped. CA1031's log-and-recover boundary applies.")]
+    /// <summary>#1649 — stops every leased axis whose renewals stopped, and sends a stop the mount did not take, or an abort it
+    /// is owed, again (#2067) (the timer's tick; internal for tests).</summary>
     internal void CheckLeases() {
+        if (TakeDueStops() is { } due) {
+            SendStops(due.Client, due.Axes, due.Abort, due.Sent);
+        }
+    }
+
+    /// <summary>The stops that are due, taken in one step: a GoTo, park or Find Home sent from here on waits for them
+    /// (<c>Sent</c>, <see cref="SendMotion"/>). Null when none is.</summary>
+    private (ITelescopeDevice Client, IReadOnlyList<AxisCommand> Axes, OwedAbort? Abort, TaskCompletionSource Sent)? TakeDueStops() {
         ITelescopeDevice? client;
         lock (_gate) {
             client = _lifecycle.Live;
         }
-        IReadOnlyList<AxisCommand> expired;
-        TaskCompletionSource? sent = null;
-        lock (_abortReasonsGate) {
-            // A mount that is gone (a §42.3 trip) keeps its leases: the stop goes out once it is back.
-            expired = client is null ? [] : Lease.TakeExpired(LeaseClock.GetUtcNow());
-            if (expired.Count > 0) {
-                sent = ReAbortOnItsWayLocked(); // in one step: a GoTo sent from here on waits for these stops (SendMotion)
+        if (client is not null) { // a mount that is gone (a §42.3 trip) keeps its leases: the stop goes out once it is back
+            lock (_abortReasonsGate) {
+                var now = LeaseClock.GetUtcNow();
+                var axes = Lease.TakeExpired(now);
+                // The abort not while a newer move is on the wire: the mount may take that one.
+                if (_owedAbort is { } abort && abort.At <= now && NewerMotion(abort.Epoch) == NewerMotionState.None) {
+                    abort.At = DateTimeOffset.MaxValue;
+                    return (client, axes, abort, ReAbortOnItsWayLocked());
+                }
+                if (axes.Count > 0) {
+                    return (client, axes, null, ReAbortOnItsWayLocked());
+                }
             }
         }
-        if (!Lease.Any) {
-            ArmLeaseTimer(false);
+        ArmLeaseTimer(false);
+        return null;
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Timer-callback boundary: the expired-lease stop is a blocking ASCOM MoveAxis(0) that can throw arbitrary driver/HTTP exceptions; an exception escaping a timer callback crashes the process. The failure is logged and the next axis is still stopped. CA1031's log-and-recover boundary applies.")]
+    private void SendStops(ITelescopeDevice client, IReadOnlyList<AxisCommand> axes, OwedAbort? abort, TaskCompletionSource sent) {
+        if (abort is not null) {
+            if (abort.What is { } what) {
+                LogAbortedAgain(what, abort.Reason);
+            }
+            AbortSlewCoreAsync(client, abort.Reason, rethrow: false, counted: true).GetAwaiter().GetResult();
         }
-        if (client is null || expired.Count == 0) {
-            return;
-        }
-        foreach (var command in expired) {
+        foreach (var command in axes) {
             if (!Lease.IsLatest(command)) {
-                continue; // while the other axis's stop went out, this one got a newer command: a stop now would end that
+                continue; // while the abort or the other axis's stop went out, this one got a newer command: a stop now would end that
             }
             try {
                 NoteMountCommand(w => w.NoteMotionCommanded());
@@ -1180,14 +1202,14 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 OweStop(command, ex);
             }
         }
-        sent!.TrySetResult();
+        sent.TrySetResult();
         RefreshCacheOnce();
     }
 
     private void ArmLeaseTimer(bool on) {
         lock (_gate) {
             // Re-checked under the gate: a renewal racing this tick's "nothing left" must keep the timer.
-            if (_lifecycle.IsDisposed || (!on && Lease.Any)) {
+            if (_lifecycle.IsDisposed || (!on && (Lease.Any || _owedAbort is not null))) {
                 return;
             }
             var period = on ? LeaseCheckInterval : Timeout.InfiniteTimeSpan;
@@ -1348,9 +1370,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         if (!counted) {
             BumpAbortEpoch(reason);
         }
-        lock (_abortReasonsGate) {
-            _deferredReAbort = null; // #2066 — this AbortSlew stops a raced GoTo whose second abort was kept back
-        }
+        var owed = _owedAbort; // #2066 — once the mount took this AbortSlew, it settles one that was owed before it
         var axes = Lease.BeginAll(moves: false);
         // Some mounts stop tracking on an abort: the stop is the user's, not a tracking loss.
         NoteMountCommand(w => w.NoteStopCommanded());
@@ -1376,10 +1396,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             foreach (var axis in axes) {
                 Lease.Stopped(axis);
             }
+            SettleOwedAbort(owed, again: false);
         } catch (Exception ex) {
             foreach (var axis in axes) {
                 OweStop(axis, ex); // #2067 — it ended the leases, so nothing else would stop a motor that runs
             }
+            SettleOwedAbort(owed, again: ex is not (ASCOM.ParkedException or ASCOM.NotImplementedException));
             bool noteStillLatched;
             lock (_gate) {
                 noteStillLatched = SlewWatch.ClearAbortNote();
@@ -1411,6 +1433,25 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         RefreshCacheOnce();
     }
 
+    /// <summary>#2067 — an AbortSlew that was sent while <paramref name="owed"/> was owed is over: it is owed no more, or, when the
+    /// mount did not take it, due <paramref name="again"/> soon.</summary>
+    private void SettleOwedAbort(OwedAbort? owed, bool again) {
+        lock (_abortReasonsGate) {
+            if (owed is null || _owedAbort != owed) {
+                return;
+            }
+            if (again) {
+                owed.At = LeaseClock.GetUtcNow() + OwedStopRetry;
+            } else {
+                _owedAbort = null;
+            }
+        }
+        if (again) {
+            ArmLeaseTimer(true);
+            LogAbortOwed(OwedStopRetry.TotalSeconds);
+        }
+    }
+
     private ITelescopeDevice RequireConnectedClient() {
         ITelescopeDevice? client;
         lock (_gate) {
@@ -1430,7 +1471,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             using var dispatch = TryBeginMotionDispatch(out var owner);
             if (dispatch is null) {
                 if (motion is long owned) {
-                    NoteMotionFailed(owned, client); // #2066 — dropped: it moved nothing, so a kept-back second abort may go out
+                    NoteMotionFailed(owned); // #2066 — dropped: it moved nothing, so a kept-back second abort may go out
                 }
                 LogSlewDroppedOwned(sync ? "sync" : "slew", raHours, decDeg, owner!);
                 ClearPendingSlewTarget();
@@ -1465,7 +1506,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // The reason goes in the one-line message too (#2073), not only in the exception (@x).
             LogSlewFailed(ex, raHours, decDeg, ex.Message);
             if (motion is long failed) {
-                NoteMotionFailed(failed, client); // #2066 — a no-op once the PUT was settled
+                NoteMotionFailed(failed); // #2066 — a no-op once the PUT was settled
             }
             // The dispatch failed — no episode will open for this command, so its noted target
             // must not ride an unrelated later episode's slew_started (#836 r2).
@@ -2404,7 +2445,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope slew to RA {Ra}h Dec {Dec}° dropped: the mount was stopped after the GoTo was accepted")]
     private partial void LogSlewDroppedAfterAbort(double ra, double dec);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope {What}: a stop ({By}) landed while it was being sent; the mount was aborted again")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope {What}: a stop ({By}) landed while it was being sent; the mount is aborted again")]
     private partial void LogAbortedAgain(string what, string by);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope {What}: a {Move} came while it was being sent; it is not aborted again, so the {Move} is not stopped")]
@@ -2416,8 +2457,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope {What}: a newer move sent after the stop that landed while this one was being sent is still on its way; this one is aborted again only if that move fails")]
     private partial void LogReAbortKeptBack(string what);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope: the move sent after a stop failed, so the move that raced the stop is aborted again now ({By})")]
-    private partial void LogDeferredReAbortSent(string by);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope: the mount did not take the AbortSlew it is owed; it is sent again in {Seconds:F1} s, until the mount takes one or a newer move (#2067)")]
+    private partial void LogAbortOwed(double seconds);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Telescope: a move waits for a stop already on its way to reach the mount first")]
     private partial void LogMoveWaitsForReAbort();

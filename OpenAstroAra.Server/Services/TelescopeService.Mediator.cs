@@ -518,12 +518,13 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // #836 r4 follow-up from PORT_TODO).
         // #2067 — counted and on its way before this returns: the park that follows it is the newer command, so this stop
         // neither drops it nor reaches the mount after it (SendMotion).
-        TaskCompletionSource sent;
         lock (_abortReasonsGate) {
-            BumpAbortEpoch(MountStopReasons.Watchdog);
-            sent = ReAbortOnItsWayLocked();
+            _owedAbort = new OwedAbort(BumpAbortEpoch(MountStopReasons.Watchdog), MountStopReasons.Watchdog, what: null);
         }
-        _ = Task.Run(() => SendReAbortAsync(client, MountStopReasons.Watchdog, sent), CancellationToken.None);
+        ArmLeaseTimer(true);
+        if (TakeDueStops() is { } due) {
+            _ = Task.Run(() => SendStops(due.Client, due.Axes, due.Abort, due.Sent), CancellationToken.None);
+        }
     }
 
     public async Task WaitForSlew(CancellationToken token) {
@@ -612,7 +613,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     // unattended on a model whose limits may be wrong too: tracking stops, as the safety park's does.
                     stopTrackingOnRefusal: op == "telescope.park").ConfigureAwait(false);
             } catch {
-                NoteMotionFailed(motion!.Value, client);
+                NoteMotionFailed(motion!.Value);
                 throw;
             }
         }
@@ -638,7 +639,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 if (motion is not long token) {
                     action(client);
                 } else if (!(op == "telescope.findhome"
-                        ? SendMotion(token, client, op, () => action(client))
+                        ? SendMotion(token, op, () => action(client))
                         : SendMotionTracking(token, client, op, () => action(client)))) {
                     // No op fault: a fault parks the mount, and the mount was just told to stop.
                     throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");

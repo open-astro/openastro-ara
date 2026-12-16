@@ -805,6 +805,109 @@ namespace OpenAstroAra.Test {
             Assert.That(early, Is.EqualTo(1), "the other move could still be taken");
         }
 
+        /// <summary>A GoTo, park or Find Home that Stop Mount overtook has landed, and the second abort behind it failed
+        /// (<paramref name="answer"/>), as every further one does until the test clears <c>OnAbort</c>.</summary>
+        private static async Task RaceAStopWhoseSecondAbortFailsAsync(TelescopeService svc, FakeTelescopeDevice device, string move, Exception answer) {
+            using var reached = new ManualResetEventSlim();
+            using var landed = new ManualResetEventSlim();
+            void Hold() {
+                reached.Set();
+                landed.Wait(Limit);
+            }
+            (device.OnPark, device.OnFindHome, device.OnSlew) = (Hold, Hold, (_, _) => Hold());
+            await AskForAsync(svc, move);
+            await WaitForAsync(() => reached.IsSet, "the move never went out");
+            await svc.AbortSlewAsync(CancellationToken.None).WaitAsync(Limit);
+            device.OnAbort = () => throw answer;
+            landed.Set();
+            await WaitForAsync(() => device.Aborts == 2, "no second abort");
+            (device.OnPark, device.OnFindHome, device.OnSlew) = (null, null, null);
+            await WaitForAsync(() => svc.OwedAbortDue != DateTimeOffset.MaxValue, "the second abort never ended");
+        }
+
+        [Test]
+        public async Task A_second_abort_the_mount_did_not_take_is_sent_again_until_it_takes_one(
+                [Values("goto", "park", "home")] string move, [Values] bool refused) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await RaceAStopWhoseSecondAbortFailsAsync(svc, device, move,
+                refused ? new ASCOM.DriverException("Mount communications compromised") : new TimeoutException("no answer"));
+
+            for (var again = 3; again <= 4; again++) {
+                clock.Advance(TimeSpan.FromSeconds(0.9));
+                svc.CheckLeases();
+                Assert.That(device.Aborts, Is.EqualTo(again - 1), "not at once");
+                clock.Advance(TimeSpan.FromSeconds(1.1));
+                svc.CheckLeases();
+                Assert.That(device.Aborts, Is.EqualTo(again), "2 s later at most");
+            }
+            device.OnAbort = null;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(device.Aborts, Is.EqualTo(5), "the fifth was taken: nothing is owed any more");
+        }
+
+        [TestCase("a newer GoTo")]
+        [TestCase("Stop Mount")]
+        [TestCase("a parked mount")]
+        [TestCase("a disconnect")]
+        public async Task An_owed_second_abort_is_dropped_once_something_settled_it(string by) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await RaceAStopWhoseSecondAbortFailsAsync(svc, device, "goto", new TimeoutException("no answer"));
+            device.OnAbort = null;
+
+            switch (by) {
+                case "a newer GoTo":
+                    await svc.SlewAsync(new SlewRequestDto(7.0, 40.0), null, CancellationToken.None);
+                    await WaitForAsync(() => device.Slews == 2 && svc.OwedAbortDue is null, "no GoTo");
+                    break;
+                case "Stop Mount":
+                    await svc.AbortSlewAsync(CancellationToken.None);
+                    break;
+                case "a parked mount":
+                    device.OnAbort = () => throw new ASCOM.ParkedException("parked");
+                    clock.Advance(TimeSpan.FromSeconds(2));
+                    svc.CheckLeases();
+                    break;
+                default:
+                    await svc.DisconnectAsync(null, CancellationToken.None);
+                    await ConnectAsync(svc);
+                    await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected, "never back");
+                    break;
+            }
+            var aborts = device.Aborts;
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(device.Aborts, Is.EqualTo(aborts), "an AbortSlew now would stop what came after");
+        }
+
+        // Nobody else stops the stalled slew when the watchdog's stop is lost.
+        [Test]
+        public async Task The_watchdogs_stop_is_sent_again_until_the_mount_takes_it() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            device.OnAbort = () => throw new TimeoutException("no answer");
+
+            svc.StopSlew();
+            await WaitForAsync(() => device.Aborts == 1 && svc.OwedAbortDue != DateTimeOffset.MaxValue, "no stop");
+            device.OnAbort = null;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(device.Aborts, Is.EqualTo(2), "sent again once, and taken");
+            Assert.That(svc.AbortEpoch, Is.EqualTo(1), "one stop");
+        }
+
         // The flip watchdog stops a stalled slew without waiting, and its park follows at once: that stop is older than the park.
         // It neither drops the park nor lands on it.
         [Test]
