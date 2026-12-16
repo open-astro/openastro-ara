@@ -154,6 +154,15 @@ namespace OpenAstroAra.Test {
                 return Server.BroadcastAsync(PhdEvents.CalibrationFailed(reason));
             }
 
+            /// <summary>Guider 3.0.0 gives the camera's own reason in the same event and ends the request itself.</summary>
+            public async Task FailCameraAsync(string reason) {
+                lock (_gate) { _state = "Stopped"; _requestOpen = false; }
+                await Server.BroadcastAsync(PhdEvents.CalibrationFailed(reason)).ConfigureAwait(false);
+                await Server.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
+                await Server.BroadcastAsync(PhdEvents.LoopingExposuresStopped()).ConfigureAwait(false);
+                await Server.BroadcastAsync(PhdEvents.SettleDone(1, reason)).ConfigureAwait(false);
+            }
+
             public async Task CompleteCalibrationAsync() {
                 lock (_gate) { _state = "Guiding"; }
                 await Server.BroadcastAsync(PhdEvents.CalibrationComplete()).ConfigureAwait(false);
@@ -231,6 +240,35 @@ namespace OpenAstroAra.Test {
             await _fake.CompleteCalibrationAsync().ConfigureAwait(false);
             Assert.That(await next.WaitAsync(Soon).ConfigureAwait(false), Is.True, "nothing of the failed start reaches the next one");
             Assert.That(_fake.Count("guide refused"), Is.Zero);
+        }
+
+        [Test]
+        public async Task A_camera_fault_during_a_calibration_may_be_tried_once_more() {
+            const string cameraReason = "camera error: the server closed the connection";
+            using var guider = await ConnectAsync().ConfigureAwait(false);
+            var start = guider.StartGuiding(true, NoProgress, CancellationToken.None);
+            await CalibratingAsync().ConfigureAwait(false);
+            await _fake.StepWestAsync(5).ConfigureAwait(false);
+            await _fake.FailCameraAsync(cameraReason).ConfigureAwait(false);
+
+            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.False);
+            Assert.That(guider.LastStartError, Is.EqualTo(cameraReason));
+            Assert.That(guider.LastStartFailure, Is.EqualTo(GuiderStartFailure.Other), "only a calibration's own answer is final");
+            Assert.That(guider.CalibrationRun.State, Is.EqualTo("failed"));
+        }
+
+        // Every failure of the calibration itself in guider 2.2.0 and 3.0.0 (scope.cpp, stepguider.cpp).
+        [TestCase("DEC Calibration Failed: star did not move enough")]
+        [TestCase("Backlash Clearing Failed: star did not move enough")]
+        [TestCase("Calibration failed: the Dec guide mode was changed from Off during calibration")]
+        public async Task The_calibrations_own_answer_is_final(string reason) {
+            using var guider = await ConnectAsync().ConfigureAwait(false);
+            var start = guider.StartGuiding(true, NoProgress, CancellationToken.None);
+            await CalibratingAsync().ConfigureAwait(false);
+            await _fake.FailCalibrationAsync(reason).ConfigureAwait(false);
+
+            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.False);
+            Assert.That(guider.LastStartFailure, Is.EqualTo(GuiderStartFailure.CalibrationFailed));
         }
 
         [Test]

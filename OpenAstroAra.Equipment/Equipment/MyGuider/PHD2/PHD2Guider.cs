@@ -1629,7 +1629,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         if (_startArmed) {
                             // The guider's request stays open after a failed calibration and no SettleDone comes, so
                             // this is the only word of it (rig night 2026-12-15: 301 s of silence).
-                            GiveUpStart(string.IsNullOrWhiteSpace(reason) ? "calibration failed" : reason, GuiderStartFailure.CalibrationFailed);
+                            GiveUpStart(string.IsNullOrWhiteSpace(reason) ? "calibration failed" : reason,
+                                IsCalibrationsOwnFailure(reason) ? GuiderStartFailure.CalibrationFailed : GuiderStartFailure.Other);
                         }
                         RaiseMarker(new PhdGuiderMarkerEventArgs { Kind = "calibration_failed", Error = reason });
                         break;

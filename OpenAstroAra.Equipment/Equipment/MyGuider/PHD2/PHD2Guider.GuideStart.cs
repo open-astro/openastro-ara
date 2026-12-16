@@ -79,6 +79,13 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         private static bool IsCalibrationStoppedOnPurpose(string? reason) =>
             reason?.Contains("manually stopped", StringComparison.OrdinalIgnoreCase) == true;
 
+        /// <summary>The calibration itself did not work ("RA Calibration Failed: …", "Backlash Clearing Failed: …"), so the same
+        /// one gives the same answer. Guider 3.0.0 also sends the event for a camera that failed ("camera error: …"); 2.2.0
+        /// says that one as a settle error. Asking once more may get past it.</summary>
+        private static bool IsCalibrationsOwnFailure(string? reason) =>
+            reason is not null && (reason.Contains("Calibration Failed", StringComparison.OrdinalIgnoreCase)
+                || reason.StartsWith("Backlash Clearing Failed", StringComparison.OrdinalIgnoreCase));
+
         /// <summary>The guider refuses a guide while an earlier guide or dither request is open.</summary>
         private static bool IsRefusedByOpenRequest(string? error) =>
             error?.StartsWith("Cannot initiate guide while", StringComparison.OrdinalIgnoreCase) == true;

@@ -154,7 +154,7 @@ A Resume that arrives while a start of guiding still runs (star, calibration, se
 - "Calibration manually stopped" is a stop, not a failure: no `calibration_failed` marker. The `SettleDone` error that answers the daemon's own stop is not a warning, and a start ended that way reports "guiding was stopped".
 - A calibration without a step for 90 s, or three times its longest step if that is longer (at most 5 minutes), ends the start. A calibration that steps on has no limit, and the time to wait for guiding no longer counts it.
 - A second start waits for the running one only while that one shows signs of life (2 minutes).
-- Start Guiding and the flip's guider step do not ask a second time after a calibration that failed or a guider that was stopped (`IGuiderMediator.LastStartEndedForGood`). Every other refusal keeps its one quiet retry.
+- Start Guiding and the flip's guider step do not ask a second time after a calibration that failed or a guider that was stopped (`IGuiderMediator.LastStartEndedForGood`). Every other refusal keeps its one quiet retry, also a guide camera that failed during the calibration: guider 3.0.0 reports that with `CalibrationFailed` too, with its "camera error: …" reason.
 
 **Reasoning:** on the rig night of 2026-12-15 the calibration failed after 203 s, Ara noticed 301 s later, and its second try was refused with "Cannot initiate guide while guide is in progress". Guider 2.2.0 and 3.0.0 both send no `SettleDone` after a failed calibration and both calibrate on without end when the star is lost.
 
