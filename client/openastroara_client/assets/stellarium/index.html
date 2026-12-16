@@ -516,6 +516,12 @@ function setObserverTime() {
   stel.core.observer.utc = mjdFromUnixMs(ms);
   renderClock();
 }
+// The Now button: the sky follows the clock again.
+function goNow() {
+  pinnedMs = null;
+  document.getElementById('t-now').classList.add('on');
+  setObserverTime();
+}
 function renderClock() {
   var el = document.getElementById('clock');
   var ms = pinnedMs === null ? Date.now() : pinnedMs;
@@ -756,18 +762,29 @@ function unixMsFromMjd(mjd) { return (mjd - 40587.0) * 86400000.0; }
 
 // Is it unsafe to slew the mount to the current selection right now? Returns a
 // human-readable reason if so (target never rises here, or is below the horizon
-// at this moment), or null when it's safe to slew. Drives the GoTo block message.
+// at this moment, whatever hour the sky shows), or null when it's safe to slew.
+// Drives the GoTo block message.
 function horizonBlockReason() {
   var nm = (document.getElementById('i-name').textContent || 'This target').trim();
   if (!selVisible) {
     return '⚠ ' + nm + ' never rises above the horizon from your site — slew blocked.';
   }
-  if (selAltDeg != null && selAltDeg <= 0) {
+  var alt = altitudeAt(selRaHours, selDecDeg, Date.now());
+  if (alt <= 0) {
     var rise = selRiseStr ? ' Rises ~' + selRiseStr + '.' : '';
-    return '⚠ ' + nm + ' is below your horizon now (alt ' + Math.round(selAltDeg) + '°).' + rise
+    return '⚠ ' + nm + ' is below your horizon now (alt ' + Math.round(alt) + '°).' + rise
       + ' Slew blocked — it would point the mount at the ground.';
   }
   return null;
+}
+
+// How high a JNOW place stands at the site at [ms], in degrees, without
+// refraction. The card's own altitude (selAltDeg) is the one at the hour the sky
+// shows, read when the object was picked.
+function altitudeAt(raHours, decDeg, ms) {
+  var siderealDeg = 15 * (18.697374558 + 24.06570982441908 * (mjdFromUnixMs(ms) - 51544.5)) + LON;
+  var h = (siderealDeg - raHours * 15) * D2R, lat = LAT * D2R, dec = decDeg * D2R;
+  return Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(h)) / D2R;
 }
 
 // ---- Mount moves ----
@@ -1006,6 +1023,8 @@ function syncSelection() {
 
 // Switch look: the same sky at the same place, zoom and layers, under the other
 // look's controls. What was being done there ends there:
+// - the hour chosen on the time bar: only the full UI has one, and a sky of
+//   another hour would show an object as up that is not.
 // - the framing box is put away. Simple Mode's Add to queue takes the box that
 //   is on, and it has no control for a mosaic, so a box left on by the full UI
 //   would turn or shift a Target nobody framed. Framing opens a new one.
@@ -1017,6 +1036,7 @@ function setLook(bare, turn) {
   if (bare === CHART) return;
   dropMove('look');
   LOOK_TURN = turn;
+  goNow();
   if (frameOn) toggleFrame(false);
   frameRotDeg = 0; frameCols = frameRows = 1;
   syncSelection();
@@ -2316,9 +2336,8 @@ function wireControls() {
   ['timebar', 'layers'].forEach(function (id) { document.getElementById(id).style.display = ''; });
 
   var nowBtn = document.getElementById('t-now');
-  function setNow() { pinnedMs = null; nowBtn.classList.add('on'); setObserverTime(); }
   function pin(ms) { pinnedMs = ms; nowBtn.classList.remove('on'); setObserverTime(); }
-  document.getElementById('t-now').onclick = setNow;
+  nowBtn.onclick = goNow;
   document.getElementById('t-1h').onclick = function () { pin((pinnedMs === null ? Date.now() : pinnedMs) - 3600000); };
   document.getElementById('t+1h').onclick = function () { pin((pinnedMs === null ? Date.now() : pinnedMs) + 3600000); };
   document.getElementById('t-tonight').onclick = function () {

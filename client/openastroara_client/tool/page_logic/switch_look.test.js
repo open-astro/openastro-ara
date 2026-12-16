@@ -19,7 +19,7 @@ function page(chart, sel) {
     toggleFrame(on) { calls.push(['toggleFrame', on]); p.frameOn = on; },
     renderFramePanel() { calls.push(['renderFramePanel', p.CHART]); },
     renderInfo(s) { calls.push(['renderInfo', s && s.designations()[0], p.CHART]); },
-    dropMove() {}, LOOK_TURN: 0,
+    dropMove() {}, goNow() {}, LOOK_TURN: 0,
     araIdleThrottle: { wake() {} },
     document: { documentElement: { classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } } },
   });
