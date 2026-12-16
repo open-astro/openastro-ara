@@ -72,10 +72,10 @@ namespace OpenAstroAra.Server.Services {
         /// seen (4 s).</summary>
         internal TimeSpan StopUnseenFor { get; set; } = TimeSpan.FromSeconds(6);
 
-        /// <summary>How long a command that starts the RA motor or renews its lease may take: longer than the stalls seen (4 s)
-        /// and than the telescope client waits (<see cref="AlpacaTelescopeDevice.MotionTimeoutSeconds"/>). Past it the motor may
-        /// run with no lease, so the turn stops the mount and ends the run. In real time, as
-        /// <see cref="StopCommandTimeout"/>.</summary>
+        /// <summary>How long a command that starts the RA motor or renews its lease may take: longer than the stalls seen (4 s).
+        /// Past it the turn stops the mount and ends the run. The telescope client waits longer for a start, so one may still
+        /// land after that stop; the telescope service then stops the axis as soon as the start ends
+        /// (<see cref="MoveAxisLease.Ended"/>). In real time, as <see cref="StopCommandTimeout"/>.</summary>
         internal TimeSpan MotorCommandTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
         /// <summary>A mount whose driver goes on reporting Slewing counts as still once it has been at the same place this
