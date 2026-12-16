@@ -99,6 +99,19 @@ test('Framing opens where the box was composed while the picked object is in it'
   near((await p.framing()).raDeg, 11.2);
 });
 
+test('a box moved over the sky is told where it came to rest: a plan shoots there', async () => {
+  const p = await open(true);
+  await p.pick('M 31');
+  await p.click('f-bare');
+  near((await p.framing()).raDeg, 10.685);
+  p.stel.core.observer.yaw = 11.5 * D2R;
+  p.w.followFrame();
+  await p.pass(500);
+  const f = await p.framing();
+  near(f.raDeg, 11.5);
+  near(f.targetRaDeg, 10.685);
+});
+
 test('Framing in the full UI opens where the sky is, as before', async () => {
   const p = await open(false);
   await p.pick('M 31');

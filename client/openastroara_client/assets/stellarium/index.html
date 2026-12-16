@@ -1710,6 +1710,7 @@ function followFrame() {
   _frameBuildTimer = setTimeout(function () {
     _frameBuildTimer = null;
     rebuildFrameGeo();
+    postFraming();                          // a plan shoots where the box came to rest
   }, 180);
   return c;
 }
