@@ -84,15 +84,19 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     // #2067 — MoveAxis and AbortSlew go out on a client of their own: the library gives both 100 s and then sends them
     // again, so one that hung could reach the mount minutes after the move or the stop it belonged to.
     private readonly AlpacaTelescope motion;
+    // A start has one too, with the library's 100 s: a driver carries it out however long its link takes (AlpacaBridge: 12 s
+    // and more), and only its answer says that the motor runs from now on.
+    private readonly AlpacaTelescope starts;
 
-    private AlpacaTelescopeDevice(AlpacaTelescope client, AlpacaTelescope motion) {
+    private AlpacaTelescopeDevice(AlpacaTelescope client, AlpacaTelescope motion, AlpacaTelescope starts) {
         this.client = client;
         this.motion = motion;
+        this.starts = starts;
     }
 
     public static ITelescopeDevice Create(DiscoveredDeviceDto device) => Create(device, MotionTimeoutSeconds);
 
-    /// <summary>How long the driver gets to answer a MoveAxis or an AbortSlew: longer than the stalls seen on the rig (4 s).
+    /// <summary>How long the driver gets to answer a MoveAxis 0 or an AbortSlew: longer than the stalls seen on the rig (4 s).
     /// It is sent once (<see cref="SendMotion"/>); the caller decides what comes next.</summary>
     internal const int MotionTimeoutSeconds = 8;
 
@@ -106,7 +110,9 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         var motion = new AlpacaTelescope(AlpacaDeviceAddress.Scheme(device), host, device.IpPort, device.AlpacaDeviceNumber,
             longDeviceResponseTimeout: motionTimeoutSeconds, clientNumber: client.ClientConfiguration.ClientNumber,
             strictCasing: false, logger: null, numberOfRetries: 0);
-        return new AlpacaTelescopeDevice(client, motion);
+        var starts = new AlpacaTelescope(AlpacaDeviceAddress.Scheme(device), host, device.IpPort, device.AlpacaDeviceNumber,
+            clientNumber: client.ClientConfiguration.ClientNumber, strictCasing: false, logger: null, numberOfRetries: 0);
+        return new AlpacaTelescopeDevice(client, motion, starts);
     }
 
     /// <summary>The wait before the second try of a motor command whose connection was refused.</summary>
@@ -133,6 +139,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         _ = client.InterfaceVersion;
         // The library tests the connection on a client's first use, for up to 1 s: here, not on a stop. It does not throw.
         _ = motion.InterfaceVersion;
+        _ = starts.InterfaceVersion;
     }
     public bool Connected => client.Connected;
     public void Stop() => AbortSlew();
@@ -140,6 +147,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public void Dispose() {
         client.Dispose();
         motion.Dispose();
+        starts.Dispose();
     }
     public bool Slewing => client.Slewing;
     public double RightAscension => client.RightAscension;
@@ -181,7 +189,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public IAxisRates AxisRates(TelescopeAxis axis) => client.AxisRates(axis);
     public string Action(string name, string parameters) => client.Action(name, parameters);
     public PointingState DestinationSideOfPier(double raHours, double decDegrees) => client.DestinationSideOfPier(raHours, decDegrees);
-    public void MoveAxis(TelescopeAxis axis, double rate) => SendMotion(() => motion.MoveAxis(axis, rate));
+    public void MoveAxis(TelescopeAxis axis, double rate) => SendMotion(() => (rate == 0 ? motion : starts).MoveAxis(axis, rate));
     public void AbortSlew() => SendMotion(motion.AbortSlew);
     public TelescopeState? ReadState() => client.TelescopeState;
     public void Park() => client.Park();

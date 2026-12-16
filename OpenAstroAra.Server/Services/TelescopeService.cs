@@ -1040,6 +1040,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         NoteMountCommand(w => w.NoteMotionCommanded());
         NotePoseAxis(axis, moving: starts); // #2070
         var command = Lease.Begin(axis, starts);
+        if (starts && leaseMs is int unansweredMs) {
+            // #2067 — its lease runs from its answer, or from here once the time a stop gets is over: the motor may run by then.
+            Lease.Owe(command, LeaseClock.GetUtcNow() + TimeSpan.FromSeconds(AlpacaTelescopeDevice.MotionTimeoutSeconds) + TimeSpan.FromMilliseconds(MoveAxisLease.Clamp(unansweredMs)));
+            ArmLeaseTimer(true);
+        }
         var began = Stopwatch.GetTimestamp();
         try {
             await Task.Run(() => client.MoveAxis(axisEnum, effective), CancellationToken.None).ConfigureAwait(false);
@@ -1057,12 +1062,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 OweStop(command, ex);
             } else if (ex is ASCOM.DriverException) {
                 RestoreLease(command);
-            } else if (leaseMs is int unansweredMs && Lease.Owe(command, LeaseClock.GetUtcNow().AddMilliseconds(MoveAxisLease.Clamp(unansweredMs)))) {
-                // #2067 — no answer from the driver (it refused nothing): the motor may have started. Its lease runs from
-                // here, so the axis is stopped even when the caller is gone. Not once a stop or another move was sent since:
-                // that stop saw to it, and a MoveAxis 0 now would end the other move.
-                ArmLeaseTimer(true);
+            } else {
+                // #2067 — no answer from the driver (it refused nothing): the motor may have started, and the caller is told
+                // that it did not.
                 LogMoveAxisStartUnanswered(_logger, ex, axis, effective, Stopwatch.GetElapsedTime(began).TotalSeconds);
+                await StartEndedAsync(command, effective, leaseMs: null, stop: true).ConfigureAwait(false);
             }
             throw;
         }
@@ -1072,15 +1076,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
         // An abort that landed between the check above and the driver call: the move may have reached the mount
         // after the AbortSlew, so stop the axis again rather than leave it running. Not when a newer move has the mount.
-        if (starts && unlessAbortedSince is long racedSince && Interlocked.Read(ref _abortEpoch) != racedSince) {
-            if (Lease.Started(command, effective, null, LeaseClock.GetUtcNow())) {
-                await MoveAxisAsync(axis, 0, null, CancellationToken.None).ConfigureAwait(false);
-            }
-            throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(racedSince)}) while this move started; the axis is stopped again");
-        }
+        var raced = starts && unlessAbortedSince is long asked && Interlocked.Read(ref _abortEpoch) != asked;
         if (starts) {
-            Lease.Started(command, effective, leaseMs, LeaseClock.GetUtcNow());
-            ArmLeaseTimer(true);
+            await StartEndedAsync(command, effective, leaseMs, stop: raced).ConfigureAwait(false);
+        }
+        if (raced) {
+            throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(unlessAbortedSince!.Value)}) while this move started; the axis is stopped again");
         }
         // #2067 — the caller has its answer before the read-back: on a slow link that takes many times as long as the command.
         _ = Task.Run(() => {
@@ -1091,6 +1092,17 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 LogMoveAxisSlow(_logger, axis, effective, driverTook.TotalSeconds, readBackTook.TotalSeconds);
             }
         }, CancellationToken.None);
+    }
+
+    /// <summary>#2067 — a start came back from the driver, or never will: its lease runs from here. When a stop was sent since,
+    /// or <paramref name="stop"/>, the motor may run behind that stop, and the axis is stopped again now (and until the mount
+    /// takes it): whoever sent the start or the stop believes that it stands.</summary>
+    private async Task StartEndedAsync(AxisCommand start, double rate, int? leaseMs, bool stop) {
+        var stopDue = Lease.Ended(start, rate, leaseMs, LeaseClock.GetUtcNow(), stop);
+        ArmLeaseTimer(true);
+        if (stopDue) {
+            await Task.Run(CheckLeases, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>#2067 — how soon a stop the mount did not take is sent again (after the failed one ended).</summary>
@@ -1283,15 +1295,15 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static partial void LogMoveAxisSlow(ILogger logger, int axis, double rate, double driverSeconds, double readBackSeconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped when its lease runs out, unless another command comes first (#2067).")]
+        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped, unless a newer move has it (#2067).")]
     private static partial void LogMoveAxisStartUnanswered(ILogger logger, Exception ex, int axis, double rate, double seconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "MoveAxis lease on axis {Axis} expired with no renewal; stopped the axis (#1649).")]
+        Message = "Axis {Axis} was stopped: its MoveAxis lease ran out with no renewal, its start came back after a stop or not at all, or an earlier stop failed (#1649, #2067).")]
     private static partial void LogMoveAxisLeaseExpired(ILogger logger, int axis);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error,
-        Message = "MoveAxis lease on axis {Axis} expired, but stopping the axis failed (#1649).")]
+        Message = "Axis {Axis} was to be stopped (its MoveAxis lease ran out, or an earlier stop did not hold), but that failed (#1649, #2067).")]
     private static partial void LogMoveAxisLeaseStopFailed(ILogger logger, Exception ex, int axis);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,

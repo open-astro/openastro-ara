@@ -31,7 +31,8 @@ public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun
 /// <para>#2067 — every command that goes out to an axis is numbered (<see cref="Begin"/>), so what came of it changes the
 /// deadline only while no newer command was sent: an old command that fails late never stops a newer move. A stop the
 /// mount did not take stays owed (<see cref="Owe"/>) on an axis Ara started, until a stop is taken or a newer command
-/// replaces it. One that gave way to a move the mount then refuses is owed again.</para> Thread-safe.</summary>
+/// replaces it. One that gave way to a move the mount then refuses is owed again. A start may reach the mount long after the
+/// stops that were sent behind it: when it ends, the axis is stopped again (<see cref="Ended"/>).</para> Thread-safe.</summary>
 public sealed class MoveAxisLease {
 
     public const int MinMs = 250;
@@ -39,7 +40,6 @@ public sealed class MoveAxisLease {
 
     private sealed class AxisState {
         public long Number;   // the last command sent
-        public long LastMove; // the last one that moves the mount
         public bool MayRun;   // Ara started this axis, and no stop was taken since
         public bool StopSent; // the last command sent is a stop
         public (DateTimeOffset Deadline, double Rate)? Held;
@@ -76,19 +76,25 @@ public sealed class MoveAxisLease {
         }
     }
 
-    /// <summary>The mount took a start: the motor runs, and its deadline (with <paramref name="leaseMs"/>) runs from now.
-    /// False, with nothing changed, when a newer move was sent since.</summary>
-    public bool Started(AxisCommand command, double rate, int? leaseMs, DateTimeOffset now) {
+    /// <summary>A start that the mount took, or may have taken, is over: the motor runs. Its deadline (with
+    /// <paramref name="leaseMs"/>) runs from now, unless the axis is to be stopped: a stop was sent since, which the mount may
+    /// have taken before the start, or <paramref name="stop"/>. True when that stop is due, at once. False, with nothing
+    /// changed, when the last command sent is a newer move.</summary>
+    public bool Ended(AxisCommand command, double rate, int? leaseMs, DateTimeOffset now, bool stop) {
         lock (_gate) {
             var axis = StateLocked(command.Axis);
-            if (axis.LastMove != command.Number) {
+            if (axis.Number != command.Number && !axis.StopSent) {
                 return false;
             }
-            axis.MayRun = true; // also after a stop the mount took before the start reached it
+            axis.MayRun = true;
+            if (stop || axis.StopSent) {
+                axis.Held = (DateTimeOffset.MinValue, double.NaN);
+                return true;
+            }
             if (leaseMs is int ms) {
                 Renew(command.Axis, rate, ms, now);
             }
-            return true;
+            return false;
         }
     }
 
@@ -118,7 +124,7 @@ public sealed class MoveAxisLease {
         }
     }
 
-    /// <summary>A start that got no answer, or a stop the mount did not take: the axis may run, so it is stopped at
+    /// <summary>A start that has no answer yet, or a stop the mount did not take: the axis may run, so it is stopped at
     /// <paramref name="at"/>. At no rate, so a renewal asks the driver instead of extending a move nobody saw start. False
     /// when a newer command was sent since, or Ara has no motor running there.</summary>
     public bool Owe(AxisCommand command, DateTimeOffset at) {
@@ -150,7 +156,8 @@ public sealed class MoveAxisLease {
         }
     }
 
-    public void CancelAll() => BeginAll(moves: false);
+    /// <summary>Forgets every axis: the mount is let go of, also by a start that is still on its way to it.</summary>
+    public void CancelAll() => BeginAll(moves: true);
 
     /// <summary>The axes whose deadline is at or before <paramref name="now"/>, each with the stop that goes out to it
     /// now; their deadlines end as they are returned.</summary>
@@ -172,9 +179,6 @@ public sealed class MoveAxisLease {
         var stopDue = state.StopSent && state.MayRun;
         var command = new AxisCommand(axis, ++state.Number, state.MayRun, state.Held ?? (stopDue ? (DateTimeOffset.MinValue, double.NaN) : null));
         state.StopSent = !moves;
-        if (moves) {
-            state.LastMove = command.Number;
-        }
         state.Held = null;
         return command;
     }

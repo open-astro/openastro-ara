@@ -284,9 +284,8 @@ namespace OpenAstroAra.Test {
             Assert.That(box.Gets.Any(g => g.EndsWith("/devicestate", StringComparison.Ordinal)), Is.EqualTo(version == "4"), "an older driver is not asked for it");
         }
 
-        // #2067 — the Alpaca client waits 100 s for a MoveAxis or an AbortSlew and then sends it again: a command that hung
-        // would reach the mount long after the run that sent it. Each gets one short try.
-        [TestCase("start")]
+        // #2067 — the Alpaca client waits 100 s for a stop and then sends it again: the caller would learn too late that the
+        // mount did not take it. Each gets one short try.
         [TestCase("stop")]
         [TestCase("abort")]
         public async Task A_motor_command_with_no_answer_ends_in_seconds_and_is_never_sent_again(string command) {
@@ -301,7 +300,6 @@ namespace OpenAstroAra.Test {
 
             Assert.Throws<TimeoutException>(() => {
                 switch (command) {
-                    case "start": mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 3.0); break;
                     case "stop": mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0); break;
                     default: mount.AbortSlew(); break;
                 }
@@ -310,6 +308,21 @@ namespace OpenAstroAra.Test {
             Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(6)));
             release.Set();
             await Task.Delay(TimeSpan.FromMilliseconds(500));
+            Assert.That(box.Puts, Has.Count.EqualTo(1), "sent once");
+        }
+
+        // #2067 — a start cut short still reaches the mount: the motor then starts with nobody left to see it. Its own answer is
+        // waited for past the stops' time limit.
+        [Test]
+        public async Task A_motor_start_is_waited_for_past_the_time_a_stop_gets() {
+            await using var box = ScriptedAlpacaDevice.Start(Mount(), path => {
+                Thread.Sleep(TimeSpan.FromSeconds(3));
+                return null;
+            });
+            using var mount = AlpacaTelescopeDevice.Create(Device(box), motionTimeoutSeconds: 1);
+
+            Assert.DoesNotThrow(() => mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 3.0));
+
             Assert.That(box.Puts, Has.Count.EqualTo(1), "sent once");
         }
 
@@ -358,13 +371,13 @@ namespace OpenAstroAra.Test {
 
         // #2067 — the library tests the connection on a client's first use (up to 1 s): not on the first stop.
         [Test]
-        public async Task The_client_the_motor_commands_go_out_on_is_used_once_as_the_mount_connects() {
+        public async Task The_clients_the_motor_commands_go_out_on_are_used_once_as_the_mount_connects() {
             await using var box = ScriptedAlpacaDevice.Start(Mount());
             using var mount = AlpacaTelescopeDevice.Create(Device(box));
 
             mount.Connect();
 
-            Assert.That(box.Gets.Count(g => g.EndsWith("/interfaceversion", StringComparison.Ordinal)), Is.EqualTo(2), "one by each client");
+            Assert.That(box.Gets.Count(g => g.EndsWith("/interfaceversion", StringComparison.Ordinal)), Is.EqualTo(3), "one by each client");
         }
 
         // AlpacaBridge ties a running motor to the client that started it, and a connection to its client.
@@ -374,19 +387,21 @@ namespace OpenAstroAra.Test {
             using var mount = AlpacaTelescopeDevice.Create(Device(box));
 
             mount.Connect();
+            mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 1.0);
             mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0);
             mount.Tracking = true;
 
             var clients = box.Puts.Select(p => p.Body.Split('&').Single(field => field.StartsWith("ClientID=", StringComparison.OrdinalIgnoreCase))).ToArray();
-            Assert.That(clients, Has.Length.GreaterThanOrEqualTo(2));
+            Assert.That(clients, Has.Length.GreaterThanOrEqualTo(3));
             Assert.That(clients.Distinct().ToArray(), Has.Length.EqualTo(1), string.Join(", ", clients));
         }
 
-        // #2067 — a start whose answer never came may have started the motor: no lease ran for it yet. One does now, so the axis
-        // is stopped even when the routine that started it is gone; a start the driver refused needs none.
-        [TestCase(true)]
-        [TestCase(false)]
-        public async Task A_leased_start_with_no_answer_is_stopped_when_its_lease_runs_out(bool noAnswer) {
+        // #2067 — a start whose answer never came may have started the motor, and whoever asked for it is told it failed: the axis
+        // is stopped at once, with a lease or without. A start the driver refused needs none.
+        [TestCase(true, 3000)]
+        [TestCase(true, null)]
+        [TestCase(false, 3000)]
+        public async Task A_start_with_no_answer_is_stopped_at_once(bool noAnswer, int? leaseMs) {
             using var device = new FakeTelescopeDevice { MoveAxisThrows = noAnswer ? new TimeoutException("no answer") : new ASCOM.DriverException("refused") };
             var clock = new ManualClock();
             using var svc = new TelescopeService { DeviceFactory = _ => device, LeaseClock = clock, LeaseCheckInterval = Timeout.InfiniteTimeSpan };
@@ -398,15 +413,10 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(20);
             }
 
-            await Assert.ThatAsync(() => svc.MoveAxisAsync(0, 1.0, 3000, CancellationToken.None), Throws.Exception);
-            device.MoveAxisThrows = null;
-            clock.Advance(TimeSpan.FromSeconds(2.9));
-            svc.CheckLeases();
-            Assert.That(device.MoveAxisStops, Is.Zero, "inside the lease");
-            clock.Advance(TimeSpan.FromSeconds(0.2));
-            svc.CheckLeases();
+            await Assert.ThatAsync(() => svc.MoveAxisAsync(0, 1.0, leaseMs, CancellationToken.None), Throws.Exception);
 
             Assert.That(device.MoveAxisStops, Is.EqualTo(noAnswer ? 1 : 0));
+            clock.Advance(TimeSpan.FromSeconds(60));
             svc.CheckLeases();
             Assert.That(device.MoveAxisStops, Is.EqualTo(noAnswer ? 1 : 0), "once");
         }

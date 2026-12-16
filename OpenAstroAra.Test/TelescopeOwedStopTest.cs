@@ -59,9 +59,9 @@ namespace OpenAstroAra.Test {
             return (svc, clock);
         }
 
-        /// <summary>The next start on the RA axis hangs: <c>Sent</c> completes as it reaches the driver, and it fails with no
-        /// answer (as the Alpaca client's time limit does) once the test ends <c>Answer</c>.</summary>
-        private static (Task Sent, ManualResetEventSlim Answer) HangNextStart(FakeTelescopeDevice device) {
+        /// <summary>The next start on the RA axis hangs: <c>Sent</c> completes as it reaches the driver. Once the test ends
+        /// <c>Answer</c> it fails with no answer (a connection that broke), or is <paramref name="answered"/>.</summary>
+        private static (Task Sent, ManualResetEventSlim Answer) HangNextStart(FakeTelescopeDevice device, bool answered = false) {
             var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var answer = new ManualResetEventSlim();
             device.OnMoveAxis = (axis, rate) => {
@@ -69,7 +69,9 @@ namespace OpenAstroAra.Test {
                     device.OnMoveAxis = null;
                     sent.TrySetResult();
                     answer.Wait(Limit);
-                    throw new TimeoutException("no answer");
+                    if (!answered) {
+                        throw new TimeoutException("no answer");
+                    }
                 }
             };
             return (sent.Task, answer);
@@ -107,16 +109,77 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        // ── a start with no answer ───────────────────────────────────────────────────────────
+        // ── a start whose answer is late, or never comes ─────────────────────────────────────
 
-        [TestCase("stop")]
-        [TestCase("abort")]
-        [TestCase("polar align's stop")]
+        // AlpacaBridge carries a start out when the link lets it, 12 s later or more, whatever came after it: the stop that
+        // overtook it stopped nothing. Only the start's own end says the motor may run, so the axis is stopped again then.
+        [Test]
+        public async Task A_start_that_ends_after_a_stop_is_stopped_again(
+                [Values("stop", "abort", "polar align's stop", "lease")] string stop, [Values] bool answered, [Values] bool routine) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (sent, answer) = HangNextStart(device, answered);
+            using var __ = answer;
+            var start = svc.MoveAxisAsync(0, 1.0, 3000, routine ? svc.AbortEpoch : null, CancellationToken.None);
+            await sent.WaitAsync(Limit);
+
+            if (stop == "lease") {
+                clock.Advance(TimeSpan.FromSeconds(10.9));
+                svc.CheckLeases();
+                Assert.That(device.MoveAxisStops, Is.Zero, "a stalled link may answer in time");
+                clock.Advance(TimeSpan.FromSeconds(0.2));
+                svc.CheckLeases();
+                Assert.That(device.MoveAxisStops, Is.EqualTo(1), "nobody heard from the start for 8 s and its lease");
+            } else {
+                await SendAsync(svc, device, stop);
+            }
+            var stops = device.MoveAxisStops;
+            answer.Set();
+            if (!answered) {
+                await Assert.ThatAsync(() => start, Throws.InstanceOf<TimeoutException>());
+            } else if (routine && stop is not ("lease" or "stop")) {
+                await Assert.ThatAsync(() => start, Throws.InvalidOperationException);
+            } else {
+                await start;
+            }
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "the motor runs since the start landed");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "taken: once is enough");
+        }
+
+        // Until the first start of a held pad is answered, each renewal goes out as a start too: the stalled link delivers them
+        // in any order, and each one that lands behind the release is stopped.
+        [Test]
+        public async Task Every_start_that_lands_behind_the_stop_is_stopped_again([Values(true, false)] bool newestFirst) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device);
+            using var __ = svc;
+            var (firstSent, first) = HangNextStart(device, answered: true);
+            using var ___ = first;
+            var one = svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            await firstSent.WaitAsync(Limit);
+            var (secondSent, second) = HangNextStart(device, answered: true);
+            using var ____ = second;
+            var two = svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            await secondSent.WaitAsync(Limit);
+            await SendAsync(svc, device, "stop");
+
+            foreach (var (answer, start) in newestFirst ? new[] { (second, two), (first, one) } : [(first, one), (second, two)]) {
+                var stops = device.MoveAxisStops;
+                answer.Set();
+                await start.WaitAsync(Limit);
+                Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "the motor runs again");
+            }
+        }
+
         [TestCase("start")]
         [TestCase("goto")]
         [TestCase("park")]
         [TestCase("home")]
-        public async Task A_start_that_fails_with_no_answer_after_a_later_command_stops_nothing(string later) {
+        public async Task A_start_that_fails_with_no_answer_after_a_newer_move_stops_nothing(string later) {
             using var device = new FakeTelescopeDevice();
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
