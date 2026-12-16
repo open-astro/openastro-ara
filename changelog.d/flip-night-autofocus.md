@@ -1,0 +1,2 @@
+### Fixed (autofocus)
+- **Smart Focus keeps a good short check after the temperature changed**: when the focuser stood a little off focus, one of the two check shots rose less than the other. Ara refused that check and ran the full sweep, about 25 shots and 3 minutes in the middle of a run. It now moves to the focus position the check shots point at, takes a picture there, and is done in 5 shots. If that picture reads worse or has too few stars, the full sweep still runs.

@@ -1388,6 +1388,13 @@ position.
 or a lucky frame, says "in focus" just as readily (2026-10-03: four one-shot runs at 0.957–0.985 while
 the sweep's own curve was far from a clean V).
 
+**Addendum 2026-12-15:** a lopsided bracket is accepted. One side must still read ≥ 1.3× the centre, the
+other only ≥ 1.1×. When the weaker side is under 1.3×, the centre is off focus, so the run rests at the
+vertex when shot 4 there reads at most 1.03× the centre; a worse or untrustworthy shot 4 falls back with
+`bracket_failed`. With both sides ≥ 1.3× nothing changes. On the rig a focuser 24-28 steps off after
+normal temperature drift read 1.21× and 2.4× on a ±79 bracket: refused twice, 25 shots each time, for a
+position within 6 steps of the vertex. No new field, event or reason.
+
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 
 **Where:** `GET /api/v1/equipment/guider/focus` (`GuideFocusStatusDto`).

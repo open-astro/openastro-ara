@@ -39,10 +39,12 @@ namespace OpenAstroAra.Server.Services;
 ///    samples no longer rebuild a map → Classic, silently (mode is visible in `autofocus.started`).
 ///  * Shot 1 has &lt; <see cref="SmartMinStars"/> stars, or its features predict no magnitude
 ///    (starless / more defocused than anything calibrated) → `autofocus.fallback_classic` + Classic.
-///  * Shot 1 reads in focus: bracket it, shots 2-3 at ± the calibration's half-width. Either side not
-///    clearly worse, or the parabola's vertex outside the bracket → `bracket_failed` + Classic. Otherwise
-///    shot 4 at the vertex when it sits off the centre (kept only when clearly sharper than the centre),
-///    then shot 5, a confirmation frame at the final position.
+///  * Shot 1 reads in focus: bracket it, shots 2-3 at ± the calibration's half-width. Neither side clearly
+///    worse, one side flat, or the parabola's vertex outside the bracket → `bracket_failed` + Classic.
+///    Otherwise shot 4 at the vertex when it sits off the centre, then shot 5, a confirmation frame at the
+///    final position. With both sides clearly worse, shot 4 is kept only when clearly sharper than the
+///    centre. With a lopsided bracket (the near side rose less, as when the temperature moved focus) the
+///    centre is off focus: the run rests at the vertex, or runs Classic when shot 4 reads worse there.
 ///  * Shot 2 worse than shot 1 (direction guess wrong — magnitude-only map, §59.2): reverse with HALF
 ///    the magnitude, shot 3. Still worse → restore the start position, `fallback_classic`, Classic.
 ///  * Shot 2 improved but missed the target: continue by ±20% of the move, shot 3, keep the better of
@@ -61,9 +63,17 @@ public sealed partial class AutofocusSweepService {
     internal const int SmartMaxShots = 5;
     /// <summary>The vertex shot must beat the centre shot by this much to move focus there.</summary>
     internal const double VertexImprovementFactor = 0.97;
-    /// <summary>A bracket shot must read at least this × the centre HFR to count as "clearly worse" —
+    /// <summary>The bracket's stronger side must read at least this × the centre HFR ("clearly worse") —
     /// the bracket sits where the calibration says HFR has doubled, so 1.3 leaves room for seeing.</summary>
     internal const double BracketRiseFactor = 1.3;
+    /// <summary>The bracket's weaker side must read at least this × the centre HFR. A start a few steps off
+    /// focus moves one side up the V and the other down it: 24-28 steps of temperature drift on a ±79 bracket
+    /// read 2.3-2.4× and 1.21× (2026-12-15), and the V through them put focus within 6 steps of where the
+    /// full sweep then found it. Two shots 5 steps apart differed by 1.5 % that night, so 1.1 is a rise.</summary>
+    internal const double BracketWeakRiseFactor = 1.1;
+    /// <summary>After a lopsided bracket, the shot at the vertex may read at most this × the centre HFR (shot
+    /// noise); worse than that, the three shots did not describe the V and the full sweep runs.</summary>
+    internal const double VertexNoiseFactor = 1.03;
     /// <summary>A bracket shot under this × the centre HFR means the centre is NOT the minimum.</summary>
     internal const double BracketDropFactor = 0.97;
 
@@ -173,8 +183,10 @@ public sealed partial class AutofocusSweepService {
                 var verdict = BracketVerdict(shot1.Hfr, plus, minus);
                 LogSmartBracket(bracket, shot1.Hfr, plus.Hfr, minus.Hfr, verdict ?? "confirmed");
                 // Shot 4 — the V through the three shots has a vertex; when it sits off the centre, go
-                // there and let the frame decide: the new position is kept only when it is clearly
-                // sharper than the centre shot. A vertex outside the bracket is not a V at all.
+                // there and let the frame decide. Both sides clearly up: the centre is near enough to focus
+                // that the new position must prove itself sharper. A lopsided bracket says the centre is off
+                // focus, so the vertex stands unless its frame contradicts the V. A vertex outside the
+                // bracket is not a V at all.
                 var minusOffset = minusPosition - startPosition;
                 var plusOffset = plusPosition - startPosition;
                 var vertexOffset = verdict is null ? ParabolaVertexOffset(minusOffset, minus.Hfr, shot1.Hfr, plusOffset, plus.Hfr) : null;
@@ -197,7 +209,17 @@ public sealed partial class AutofocusSweepService {
                     var vertexShot = await TakeSmartShotAsync(4, vertexPosition, settings, progress, token).ConfigureAwait(false);
                     vertexShotTaken = new FocusPoint(vertexPosition, vertexShot.Hfr, vertexShot.Features.StarCount);
                     finalShots = 4;
-                    var accepted = vertexShot.Trustworthy && vertexShot.Hfr < shot1.Hfr * VertexImprovementFactor;
+                    var lopsided = Math.Min(plus.Hfr, minus.Hfr) < shot1.Hfr * BracketRiseFactor;
+                    if (lopsided && (!vertexShot.Trustworthy || vertexShot.Hfr > shot1.Hfr * VertexNoiseFactor)) {
+                        LogSmartVertex(vertexSteps, vertexShot.Hfr, shot1.Hfr, "refused");
+                        var contradicted = vertexShot.Trustworthy
+                            ? $"the shot at its vertex reads worse than the centre ({vertexShot.Hfr:0.##} vs {shot1.Hfr:0.##})"
+                            : UntrustworthyReason(vertexShot, "the shot at its vertex");
+                        var back = await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                        return await FallBackAsync($"the ±{bracket}-step bracket did not confirm focus: {contradicted}",
+                            "bracket_failed", back, restore: false).ConfigureAwait(false);
+                    }
+                    var accepted = lopsided || (vertexShot.Trustworthy && vertexShot.Hfr < shot1.Hfr * VertexImprovementFactor);
                     LogSmartVertex(vertexSteps, vertexShot.Hfr, shot1.Hfr, accepted ? "kept" : "centre kept");
                     final = accepted ? vertexPosition : await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
                 }
@@ -347,7 +369,9 @@ public sealed partial class AutofocusSweepService {
         return Math.Max(1, settings.StepSize * Math.Max(1, settings.Steps) / 2);
     }
 
-    /// <summary>Null when both bracket shots confirm the centre is the minimum; otherwise why not.</summary>
+    /// <summary>Null when the bracket shots place the minimum between them: neither side reads better than the
+    /// centre, one is clearly worse (<see cref="BracketRiseFactor"/>) and the other at least rises
+    /// (<see cref="BracketWeakRiseFactor"/>); otherwise why not.</summary>
     internal static string? BracketVerdict(double centreHfr, double plusHfr, bool plusTrustworthy, double minusHfr, bool minusTrustworthy) {
         if (!plusTrustworthy || !minusTrustworthy) {
             return "a bracket shot had too few stars";
@@ -358,8 +382,8 @@ public sealed partial class AutofocusSweepService {
         if (minusHfr < centreHfr * BracketDropFactor) {
             return $"HFR is lower on the − side ({minusHfr:0.##} vs {centreHfr:0.##})";
         }
-        if (plusHfr < centreHfr * BracketRiseFactor || minusHfr < centreHfr * BracketRiseFactor) {
-            return $"no clear rise either side ({minusHfr:0.##} / {centreHfr:0.##} / {plusHfr:0.##})";
+        if (Math.Max(plusHfr, minusHfr) < centreHfr * BracketRiseFactor || Math.Min(plusHfr, minusHfr) < centreHfr * BracketWeakRiseFactor) {
+            return $"no clear rise on both sides ({minusHfr:0.##} / {centreHfr:0.##} / {plusHfr:0.##})";
         }
         return null;
     }
