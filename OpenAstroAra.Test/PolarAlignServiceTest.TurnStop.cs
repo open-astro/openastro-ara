@@ -76,10 +76,13 @@ namespace OpenAstroAra.Test {
 
         // The second case is a mount whose driver never reports Slewing while a motor runs (ASCOM leaves room for it, and
         // AlpacaBridge drops it as soon as the stop went out): its position says the same.
-        [TestCase(true)]
-        [TestCase(false)]
-        public async Task A_mount_that_stops_at_once_waits_no_longer_after_a_turn_than_its_settle(bool reportsSlewing) {
+        // A driver that puts no time on its answers may serve an old one: the mount must be seen still for 4.5 s.
+        [TestCase(true, true, 2.5)]
+        [TestCase(false, true, 2.5)]
+        [TestCase(true, false, 4.5)]
+        public async Task A_mount_that_stops_at_once_waits_no_longer_after_a_turn_than_its_settle(bool reportsSlewing, bool stamped, double seconds) {
             var mount = PolledGemAt(-4.0);
+            mount.StampsReadings = stamped;
             mount.SlewingFalseAfter = reportsSlewing ? null : TimeSpan.Zero;
             var ws = new WsRecorder();
             var (svc, frames) = NewTurnStopService(mount, ws);
@@ -87,6 +90,7 @@ namespace OpenAstroAra.Test {
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
             var stops = RaStops(mount).Length;
+            mount.StampsReadings = false; // the exit runs in real time, in which the fake's clock stands still
             await StopQuicklyAsync(svc).ConfigureAwait(false);
 
             var turns = RaTurns(mount);
@@ -94,7 +98,7 @@ namespace OpenAstroAra.Test {
             foreach (var turn in turns) {
                 var frame = frames.Frames.First(f => f.Turns == turn.Index + 1);
                 Assert.That(frame.Moving, Is.False);
-                Assert.That((frame.At - turn.EndedAt!.Value).TotalSeconds, Is.InRange(2.5, 2.8), "the 2.5 s settle, with the check inside it");
+                Assert.That((frame.At - turn.EndedAt!.Value).TotalSeconds, Is.InRange(seconds, seconds + 0.3), "the 2.5 s settle, with the check inside it, or the longer check");
             }
             Assert.That(stops, Is.EqualTo(2), "one stop a turn");
         }
@@ -126,9 +130,10 @@ namespace OpenAstroAra.Test {
 
         // The link to the mount stalls for 4 s (the longest seen on the rig) just as the turn's stop goes out, and that stop
         // never gets through: the driver goes on serving the state it sampled last, at one place, not slewing. With a time
-        // stamp on it the two readings are seen to be one sample. Without one, a stop the driver refused still cannot be
-        // taken for one that worked.
+        // stamp on it the two readings are seen to be one sample. Without one, only readings further apart than such a stall
+        // say that the mount stands.
         [TestCase(false, true)]
+        [TestCase(false, false)]
         [TestCase(true, true)]
         [TestCase(true, false)]
         public async Task An_old_reading_served_while_the_link_stalls_is_not_taken_for_a_mount_that_stands_still(bool refused, bool stamped) {
@@ -248,6 +253,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_mount_at_one_place_that_still_says_Slewing_is_waited_for() {
             var mount = PolledGemAt(-4.0);
+            mount.StampsReadings = true;
             mount.OnFreshRead = _ => {
                 var first = RaTurns(mount).FirstOrDefault();
                 mount.SlewingStuck = first?.EndedAt is { } ended && RaTurns(mount).Length == 1 && mount.Now - ended < TimeSpan.FromSeconds(3);
@@ -257,6 +263,7 @@ namespace OpenAstroAra.Test {
             using var _ = svc;
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            mount.StampsReadings = false; // the exit runs in real time, in which the fake's clock stands still
             mount.OnFreshRead = null;
             await StopQuicklyAsync(svc).ConfigureAwait(false);
 
@@ -363,7 +370,7 @@ namespace OpenAstroAra.Test {
             using var _ = svc;
             svc.StopCommandTimeout = TimeSpan.FromMilliseconds(100);
             svc.StopVerifyWindow = TimeSpan.FromMilliseconds(500);
-            svc.TurnStopWindow = TimeSpan.FromSeconds(4); // the exit waits for the stop too, in real time
+            svc.TurnStopWindow = TimeSpan.FromSeconds(6); // the exit waits for the stop too, in real time
             if (atDone) {
                 // The second turn's stop hangs: the next move is Done's Find Home.
                 frames.OnFrame = n => mount.HangNextStop = n == 2 ? stuck : mount.HangNextStop;
@@ -1207,6 +1214,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_turn_logs_how_long_each_motor_command_and_the_wait_for_the_mount_took() {
             var mount = PolledGemAt(-4.0);
+            mount.StampsReadings = true;
             var logger = new CapturingLogger();
             var ws = new WsRecorder();
             var (svc, _) = NewTurnStopService(mount, ws, logger);
@@ -1222,6 +1230,7 @@ namespace OpenAstroAra.Test {
             Assert.That(firstTurn, Has.Some.Match(@"motor lease renewal took \d+\.\d\d s"), all);
             Assert.That(firstTurn, Has.Some.Match(@"MoveAxis primary 0 took \d+\.\d\d s"), all);
             Assert.That(firstTurn, Has.Some.Match(@"stood still 2\.\d s after the stop \(1 stop sends\)"), all);
+            mount.StampsReadings = false; // the exit runs in real time, in which the fake's clock stands still
             await StopQuicklyAsync(svc).ConfigureAwait(false);
         }
     }

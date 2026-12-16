@@ -45,7 +45,7 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>
         /// Stops the mount and watches it until it stands still. The stops and the readings go out side by side: on a link
         /// where each answer takes seconds, neither holds up the other.
-        /// <para><b>Still</b> is two new samples of the mount, <see cref="StopVerifyStillFor"/> or more apart, that both say not
+        /// <para><b>Still</b> is two new samples of the mount, <see cref="StillTime"/> or more apart, that both say not
         /// slewing, at the same place (<see cref="StillWatch"/>), the second one <see cref="StopVerifyNotBefore"/> or more after the
         /// mount took a stop. The place is compared because Slewing alone does not tell: a driver need not report it for a
         /// MoveAxis, and AlpacaBridge takes it back as soon as the stop went out. Where the mount says it is plays no part.
@@ -182,13 +182,13 @@ namespace OpenAstroAra.Server.Services {
                 if (took > StopVerifyStillFor && !still.Turning && !slewing && still.SamePlaceFor is null) {
                     // A slow link: the next reading then confirms the stop. One asked for at once could not, and would take
                     // seconds to say so. Two polls more, as the answers do not all take as long.
-                    nextRead = now + StopVerifyStillFor + (2 * StopVerifyPoll);
+                    nextRead = now + StillTime(answer) + (2 * StopVerifyPoll);
                 }
                 if (taken.FirstAt is not { } at) {
                     return atExit && !slewing && still.SamePlaceFor >= TurnSamePlaceFor;
                 }
                 var since = now - clock.GetElapsedTime(began, at);
-                return (stillFor >= StopVerifyStillFor && since >= StopVerifyNotBefore)
+                return (stillFor >= StillTime(answer) && since >= StopVerifyNotBefore)
                     || (!atExit && still.SamePlaceFor >= TurnSamePlaceFor && since >= TurnSamePlaceFor);
             }
 
@@ -250,6 +250,13 @@ namespace OpenAstroAra.Server.Services {
             public DateTimeOffset? SampledNotBefore => SampledAt - SampledWithin;
         }
 
+        /// <summary>How long the mount must be seen at one place, not slewing: <see cref="StopVerifyStillFor"/> between two samples
+        /// of it, three times that for a driver that does not say when it sampled the mount. That one may answer from an old
+        /// poll, and its answers must lie further apart than a slow poll or the stalls seen (4 s). A stamp is taken at its word:
+        /// an AlpacaBridge before 7.0 stamps each answer with the time it was asked, and may serve one position for up to 30 s
+        /// after it connected to the mount.</summary>
+        private TimeSpan StillTime(StillReading? reading) => reading is { SampledAt: null } ? 3 * StopVerifyStillFor : StopVerifyStillFor;
+
         /// <summary>Two reads closer than this in RA and in Dec (degrees) count as standing still.</summary>
         internal const double StopStillDeg = 0.05;
 
@@ -264,7 +271,8 @@ namespace OpenAstroAra.Server.Services {
         /// <para>A driver may answer from its last poll of the mount, and goes on serving that one state while the link to the
         /// mount stalls (AlpacaBridge, for up to 30 s). Where the driver says when it sampled the mount, the same sample served
         /// again says nothing new, and the still time is the time between the samples, not between the answers. A driver that
-        /// does not say is taken at its word: each answer is a new sample. A failed or missing reading, as an old sample, never
+        /// does not say is taken at its word: each answer is a new sample, but the mount must stand longer (<see cref="StillTime"/>).
+        /// A failed or missing reading, as an old sample, never
         /// counts as still and takes nothing back either: the samples before and after it, at the same place, still say that
         /// the mount did not move between them.</para>
         /// </summary>
