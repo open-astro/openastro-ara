@@ -31,7 +31,7 @@ public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun
 /// <para>#2067 — every command that goes out to an axis is numbered (<see cref="Begin"/>), so what came of it changes the
 /// deadline only while no newer command was sent: an old command that fails late never stops a newer move. A stop the
 /// mount did not take stays owed (<see cref="Owe"/>) on an axis Ara started, until a stop is taken or a newer command
-/// replaces it.</para> Thread-safe.</summary>
+/// replaces it. One that gave way to a move the mount then refuses is owed again.</para> Thread-safe.</summary>
 public sealed class MoveAxisLease {
 
     public const int MinMs = 250;
@@ -41,6 +41,7 @@ public sealed class MoveAxisLease {
         public long Number;   // the last command sent
         public long LastMove; // the last one that moves the mount
         public bool MayRun;   // Ara started this axis, and no stop was taken since
+        public bool StopSent; // the last command sent is a stop
         public (DateTimeOffset Deadline, double Rate)? Held;
     }
 
@@ -100,7 +101,15 @@ public sealed class MoveAxisLease {
         }
     }
 
-    /// <summary>The mount refused a command that would have moved it: the axis goes on as before it.</summary>
+    /// <summary>No newer command was sent to the axis since.</summary>
+    public bool IsLatest(AxisCommand command) {
+        lock (_gate) {
+            return LatestLocked(command) is not null;
+        }
+    }
+
+    /// <summary>The mount refused a command that would have moved it: the axis goes on as before it. A stop that was on its
+    /// way then, or had yet to go out, is due again: what came of it did not count any more.</summary>
     public void Refused(AxisCommand command) {
         lock (_gate) {
             if (LatestLocked(command) is { } axis) {
@@ -160,7 +169,9 @@ public sealed class MoveAxisLease {
     }
 
     private static AxisCommand NextLocked(int axis, AxisState state, bool moves) {
-        var command = new AxisCommand(axis, ++state.Number, state.MayRun, state.Held);
+        var stopDue = state.StopSent && state.MayRun;
+        var command = new AxisCommand(axis, ++state.Number, state.MayRun, state.Held ?? (stopDue ? (DateTimeOffset.MinValue, double.NaN) : null));
+        state.StopSent = !moves;
         if (moves) {
             state.LastMove = command.Number;
         }

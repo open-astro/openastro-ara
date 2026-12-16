@@ -397,5 +397,154 @@ namespace OpenAstroAra.Test {
 
             Assert.That(device.MoveAxisStarts, Is.EqualTo(1));
         }
+
+        // The user drags the pad to another speed and the driver replaced that command before it reached the mount: the motor
+        // runs on as before, and so does what was to stop it (its lease, or the stop it is owed).
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_start_the_driver_superseded_leaves_the_axis_its_lease_or_its_owed_stop(bool stopOwed) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            if (stopOwed) {
+                device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
+                clock.Advance(TimeSpan.FromSeconds(1.1));
+                svc.CheckLeases();
+            }
+            device.OnMoveAxis = (_, rate) => {
+                if (rate != 0) {
+                    throw new ASCOM.DriverException("Motion superseded before dispatch");
+                }
+            };
+            var stops = device.MoveAxisStops;
+
+            await svc.MoveAxisAsync(0, 2.0, 1000, CancellationToken.None);
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "stopped, and once");
+        }
+
+        /// <summary>Both axes turn and both leases ran out: the RA axis's stop is on its way and hangs until the test sets
+        /// <c>Answer</c>. <c>Sent</c> holds what went out to the Dec axis from here on.</summary>
+        private static async Task<(Task Checking, ManualResetEventSlim Answer, ConcurrentQueue<double> Sent)> HangTheFirstOfTwoLeaseStopsAsync(
+                TelescopeService svc, FakeTelescopeDevice device, ManualMountClock clock, bool stopFails = false) {
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            await svc.MoveAxisAsync(1, 1.0, 1000, CancellationToken.None);
+            var hung = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var answer = new ManualResetEventSlim();
+            var sent = new ConcurrentQueue<double>();
+            device.OnMoveAxis = (axis, rate) => {
+                if (axis == 1) {
+                    sent.Enqueue(rate);
+                } else if (rate == 0 && hung.TrySetResult()) {
+                    answer.Wait(Limit);
+                    if (stopFails) {
+                        throw new TimeoutException("no answer");
+                    }
+                }
+            };
+            clock.Advance(TimeSpan.FromSeconds(1.1));
+            var checking = Task.Run(svc.CheckLeases);
+            await hung.Task.WaitAsync(Limit);
+            return (checking, answer, sent);
+        }
+
+        [Test]
+        public async Task A_lease_stop_that_waits_behind_the_other_axiss_is_not_sent_once_the_pad_moves_its_axis_again() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (checking, answer, sent) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock);
+            using var __ = answer;
+
+            await svc.MoveAxisAsync(1, 2.0, 1000, CancellationToken.None);
+            answer.Set();
+            await checking.WaitAsync(Limit);
+            Assert.That(string.Join(" ", sent), Is.EqualTo("2"), "the old stop would end the new press");
+
+            clock.Advance(TimeSpan.FromSeconds(1.1));
+            svc.CheckLeases();
+            Assert.That(string.Join(" ", sent), Is.EqualTo("2 0"), "the new press has its own lease");
+        }
+
+        [Test]
+        public async Task A_park_waits_for_the_one_lease_stop_on_its_way_and_no_other_is_sent() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (checking, answer, sent) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock);
+            using var __ = answer;
+
+            await svc.ParkAsync(new ParkRequestDto(), null, CancellationToken.None);
+            await Task.Delay(300); // the park's own checks; it waits for the stop by then
+            Assert.That(device.Parks, Is.Zero, "the stop on its way goes first");
+            answer.Set();
+            await checking.WaitAsync(Limit);
+            await WaitForAsync(() => device.Parks == 1, "no park");
+
+            Assert.That(sent, Is.Empty, "a second stop could land on the park");
+        }
+
+        // A lease's stop fails, or waits its turn, while a newer move is on its way, and the mount refuses that move: the motor
+        // still runs, and the stop is still owed.
+        [TestCase(0)]
+        [TestCase(1)]
+        public async Task A_lease_stop_that_gave_way_to_a_move_the_mount_refused_is_sent_after_all(int axis) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (checking, answer, _) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock, stopFails: true);
+            using var __ = answer;
+            var hook = device.OnMoveAxis;
+            device.OnMoveAxis = (_, _) => throw new ASCOM.DriverException("Mount communications compromised");
+            await Assert.ThatAsync(() => svc.MoveAxisAsync(axis, 2.0, 1000, CancellationToken.None), Throws.InstanceOf<ASCOM.DriverException>());
+            device.OnMoveAxis = hook;
+            answer.Set();
+            await checking.WaitAsync(Limit);
+            var stopped = new ConcurrentQueue<int>();
+            device.OnMoveAxis = (a, rate) => {
+                if (rate == 0) {
+                    stopped.Enqueue(a);
+                }
+            };
+
+            for (var i = 0; i < 3; i++) {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                svc.CheckLeases();
+            }
+
+            Assert.That(stopped, Has.Member(axis), "nothing else stops that motor");
+            Assert.That(stopped, Is.Unique, "each is taken once");
+        }
+
+        // A driver with no DeviceState is asked for each property by itself. On a slow link four answers one after the other
+        // would take longer than Polar Align gives one reading, so they are asked for together.
+        [Test]
+        public async Task ReadNow_asks_for_the_separate_properties_at_the_same_time() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device, refreshMs: 60_000); // no read of the refresh in between
+            using var __ = svc;
+            using var all = new CountdownEvent(4);
+            var alone = new ConcurrentQueue<string>();
+            device.OnRead = what => {
+                if (!all.IsSet) {
+                    all.Signal();
+                }
+                if (!all.Wait(TimeSpan.FromSeconds(3))) {
+                    alone.Enqueue(what);
+                }
+            };
+
+            var now = await svc.ReadNowAsync(CancellationToken.None).WaitAsync(Limit);
+            device.OnRead = null;
+
+            Assert.That(alone, Is.Empty, "answered before the others were asked for");
+            Assert.That(now, Is.Not.Null);
+            Assert.That((now!.RaHours, now.DecDegrees, now.Slewing), Is.EqualTo((device.Ra, device.Dec, (bool?)false)));
+        }
     }
 }

@@ -55,16 +55,20 @@ public sealed partial class TelescopeService {
                 var frame = knownSystem ?? await Task.Run(() => ReadEquatorialSystem(client), ct).ConfigureAwait(false) ?? EquatorialCoordinateType.Other;
                 return stamped with { ReadAtUtc = readAt, SessionEpoch = session, Frame = MapEpoch(frame) };
             }
-            var (ra, dec, slewing, side, system) = await Task.Run(() => (
-                client.RightAscension,
-                client.Declination,
-                ReadOrNull(() => client.Slewing),
-                readPierSide ? ReadSideOfPier(client).SideOfPier : PierSide.pierUnknown,
-                knownSystem ?? ReadEquatorialSystem(client) ?? EquatorialCoordinateType.Other), ct).ConfigureAwait(false);
+            // #2067 — all at once: one after the other they take four times as long on a slow link, longer than Polar Align
+            // gives a reading.
+            var raRead = Task.Run(() => client.RightAscension, ct);
+            var decRead = Task.Run(() => client.Declination, ct);
+            var slewingRead = Task.Run(() => ReadOrNull(() => client.Slewing), ct);
+            var sideRead = Task.Run(() => readPierSide ? ReadSideOfPier(client).SideOfPier : PierSide.pierUnknown, ct);
+            var systemRead = Task.Run(() => knownSystem ?? ReadEquatorialSystem(client) ?? EquatorialCoordinateType.Other, ct);
+            await Task.WhenAll(raRead, decRead, slewingRead, sideRead, systemRead).ConfigureAwait(false);
+            var (ra, dec) = (await raRead.ConfigureAwait(false), await decRead.ConfigureAwait(false));
             if (!double.IsFinite(ra) || !double.IsFinite(dec)) {
                 return null;
             }
-            return new MountReading(ra, dec, slewing, side, readAt, session, MapEpoch(system));
+            return new MountReading(ra, dec, await slewingRead.ConfigureAwait(false), await sideRead.ConfigureAwait(false), readAt, session,
+                MapEpoch(await systemRead.ConfigureAwait(false)));
         } catch (OperationCanceledException) {
             throw;
         } catch (Exception) {
@@ -74,8 +78,9 @@ public sealed partial class TelescopeService {
 
     /// <summary>#2067 — the driver's state in one answer with its own time stamp (ASCOM DeviceState): position, Slewing, pier
     /// side and stamp belong together, and the stamp tells an old state from a new one. Null when the driver has none, or
-    /// refuses it, or answers with one that makes no sense, or gives no position or no stamp in it: each property is then read by itself. A call that got no answer
-    /// throws: the reading failed. A Slewing the driver leaves out is one it could not tell (null).</summary>
+    /// refuses it, or answers with one that makes no sense, or gives no position or no stamp in it: each property is then
+    /// read by itself. A call that got no answer throws: the reading failed. A Slewing the driver leaves out is one it could
+    /// not tell (null).</summary>
     private static MountReading? ReadStampedState(ITelescopeDevice client, bool readPierSide) {
         var asked = Stopwatch.GetTimestamp();
         TelescopeState? state;

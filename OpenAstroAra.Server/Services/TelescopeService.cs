@@ -989,13 +989,15 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // it reached the mount: the newer command decides, so this is not a failure (rig,
             // 2026-11-11: a short pad press read "Couldn't move the mount").
             LogMoveAxisSuperseded(_logger, axis, effective);
+            if (starts) {
+                RestoreLease(command);
+            }
             return;
         } catch (Exception ex) {
             if (!starts) {
                 OweStop(command, ex);
             } else if (ex is ASCOM.DriverException) {
-                Lease.Refused(command); // the axis goes on as before: a stop it was owed still is
-                ArmLeaseTimer(true);
+                RestoreLease(command);
             } else if (leaseMs is int unansweredMs && Lease.Owe(command, LeaseClock.GetUtcNow().AddMilliseconds(MoveAxisLease.Clamp(unansweredMs)))) {
                 // #2067 — no answer from the driver (it refused nothing): the motor may have started. Its lease runs from
                 // here, so the axis is stopped even when the caller is gone. Not once a stop or another move was sent since:
@@ -1049,6 +1051,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
+    /// <summary>#2067 — the mount did not carry out this start: the axis goes on as before it, and so does its lease or the
+    /// stop it was owed. Nothing changes when Ara sent the axis a newer command.</summary>
+    private void RestoreLease(AxisCommand start) {
+        Lease.Refused(start);
+        ArmLeaseTimer(true);
+    }
+
     /// <summary>#2067 — a routine's motor start waits, as a GoTo does, for a lease's stop that is on its way to the mount.</summary>
     private Task WaitForLeaseStopAsync() {
         Task sent;
@@ -1091,6 +1100,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             return;
         }
         foreach (var command in expired) {
+            if (!Lease.IsLatest(command)) {
+                continue; // while the other axis's stop went out, this one got a newer command: a stop now would end that
+            }
             try {
                 NoteMountCommand(w => w.NoteMotionCommanded());
                 NotePoseAxis(command.Axis, moving: false); // #2070

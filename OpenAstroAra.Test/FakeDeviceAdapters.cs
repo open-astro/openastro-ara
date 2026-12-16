@@ -329,6 +329,7 @@ namespace OpenAstroAra.Test {
 
         public bool Slewing {
             get {
+                OnRead?.Invoke("slewing");
                 ThrowIfLatched();
                 if (SlewingReadFails) {
                     throw new InvalidOperationException("Slewing read timed out");
@@ -336,15 +337,18 @@ namespace OpenAstroAra.Test {
                 return IsSlewing;
             }
         }
+        /// <summary>#2067 — runs on each read of RA, Dec, Slewing and the pier side (<c>ra</c>, <c>dec</c>, <c>slewing</c>,
+        /// <c>pier</c>), before it answers: a test holds the answer back.</summary>
+        public volatile Action<string>? OnRead;
         /// <summary>#2173 — the Slewing read throws (a slow link mid-slew), while every other read answers.</summary>
         public volatile bool SlewingReadFails;
         /// <summary>#2173 — runs on each GoTo with its target (RA hours, Dec degrees), after it is counted.</summary>
         public volatile Action<double, double>? OnSlew;
-        public double RightAscension { get { ThrowIfLatched(); ThrowIfReadFails(); return Ra; } }
+        public double RightAscension { get { OnRead?.Invoke("ra"); ThrowIfLatched(); ThrowIfReadFails(); return Ra; } }
         /// <summary>The RA the mount reports (5 h unless a test points it elsewhere).</summary>
         public double Ra { get => Volatile.Read(ref _ra); set => Volatile.Write(ref _ra, value); }
         private double _ra = 5.0;
-        public double Declination { get { ThrowIfLatched(); return DecReads.TryDequeue(out var once) ? once : Dec; } }
+        public double Declination { get { OnRead?.Invoke("dec"); ThrowIfLatched(); return DecReads.TryDequeue(out var once) ? once : Dec; } }
         /// <summary>#2173 — Dec values the next reads answer once each (a bad read), before <see cref="Dec"/> again.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<double> DecReads { get; } = new();
         public double TargetRightAscension => throw new InvalidOperationException("no target set");
@@ -369,7 +373,7 @@ namespace OpenAstroAra.Test {
         public volatile bool ReportsArrival;
         private volatile bool _atPark, _atHome;
         public bool IsPulseGuiding => false;
-        public PointingState SideOfPier { get => Side; set => Interlocked.Increment(ref _pierSideWrites); }
+        public PointingState SideOfPier { get { OnRead?.Invoke("pier"); return Side; } set => Interlocked.Increment(ref _pierSideWrites); }
         /// <summary>#2173 — the pier side the mount reports (Normal = pierEast unless a test turns it).</summary>
         public volatile PointingState Side = PointingState.Normal;
         public EquatorialCoordinateType EquatorialSystem => CoordinateSystem;
