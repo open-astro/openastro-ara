@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -17,6 +19,7 @@ import 'package:openastroara/widgets/fit_pane.dart';
 import 'package:openastroara/widgets/focus/bahtinov_focus_card.dart';
 import 'package:openastroara/widgets/focus/focusing_pane.dart';
 import 'package:openastroara/widgets/focus/guide_focus_card.dart';
+import 'package:openastroara/widgets/focus/focus_frame_view.dart';
 import 'package:openastroara/widgets/focus/v_curve_chart.dart';
 import 'package:openastroara/widgets/focus/focus_section.dart';
 import 'package:openastroara/l10n/l10n.dart';
@@ -142,6 +145,8 @@ const _guideLive = GuideFocusStatus(
   bestSeq: 9,
   recent: [GuideFocusSample(seq: 13, hfr: 2.31, stars: 6, peakAdu: 20000, fwhm: 4.0), GuideFocusSample(seq: 14, hfr: 2.31, stars: 6, peakAdu: 21000, fwhm: 3.9)],
 );
+
+final _png = Uint8List.fromList(const [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3, 253, 227, 85, 242, 156, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -274,6 +279,23 @@ void main() {
     expect(find.text('Only 2 of 9 probes had measurable stars. The focuser is back at 10000.'), findsOneWidget);
     expect(find.text('Nothing measured'), findsOneWidget);
   });
+
+  for (final state in [AutofocusRunStates.failed, AutofocusRunStates.cancelled]) {
+    for (final window in const [Size(1280, 640), Size(800, 1200)]) {
+      testWidgets('a $state run that measured nothing shows its advice beside its picture at ${window.width.toInt()} px', (t) async {
+        final pane = await _window(t, window);
+        final run = AutofocusRun(state: state, reason: 'no probe had measurable stars', probes: const [
+          AutofocusProbe(index: 1, phase: 'coarse', position: 10000, hfr: 0, stars: 1, kept: false),
+        ]);
+        await t.pumpWidget(_harness(autofocus: AutofocusLive(run: run, frame: _png), pane: pane));
+        await t.pump();
+        expect(find.text('Nothing measured'), findsOneWidget);
+        expect(find.textContaining('rough-focus by hand'), findsOneWidget);
+        expect(find.byType(FocusFrameView), findsOneWidget);
+        expect(find.byType(VCurveChart), findsNothing, reason: 'there is nothing to plot');
+      });
+    }
+  }
 
   testWidgets('an OAG waits for the main telescope until told otherwise', (t) async {
     await t.pumpWidget(_harness(oag: true));
