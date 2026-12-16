@@ -124,7 +124,7 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const ModalBarrier(dismissible: false, color: Colors.black54),
+              const ModalBarrier(dismissible: false, color: AraColors.barrierPalette),
               SafeArea(
                 child: Center(
                   child: SingleChildScrollView(
