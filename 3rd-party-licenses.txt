@@ -179,7 +179,7 @@ License source: https://github.com/lduchosal/ipnetwork/blob/master/LICENSE
 Project:        https://github.com/lduchosal/ipnetwork
 
 ------------------------------------------------------------------------
-Package:        K4os.Compression.LZ4 1.3.9
+Package:        K4os.Compression.LZ4 1.3.10
 Authors:        Milosz Krajewski
 Copyright:      Milosz Krajewski
 License:        MIT
@@ -538,7 +538,7 @@ License source: https://licenses.nuget.org/MIT
 Project:        https://dot.net/
 
 ------------------------------------------------------------------------
-Package:        Scalar.AspNetCore 3.4.4
+Package:        Scalar.AspNetCore 3.5.2
 Authors:        Scalar
 License:        MIT
 License source: https://licenses.nuget.org/MIT
