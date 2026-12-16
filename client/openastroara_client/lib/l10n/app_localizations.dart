@@ -13649,6 +13649,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The lights already have matching bias frames. Tick it to shoot them again.'**
   String get calibrationBiasAgain;
+
+  /// A press in the sky page that was not carried out: the person switched between Simple Mode and the full UI before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31
+  ///
+  /// In en, this message translates to:
+  /// **'{what} was not sent, because you switched look first.'**
+  String skyNotSentLook(String what);
+
+  /// A press in the sky page that was not carried out: the app went to another rig, or to none, before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31
+  ///
+  /// In en, this message translates to:
+  /// **'{what} was not sent, because the rig changed first.'**
+  String skyNotSentRig(String what);
+
+  /// A press in the sky page that was not carried out: the sky page failed before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31
+  ///
+  /// In en, this message translates to:
+  /// **'{what} was not sent, because the sky had to load again.'**
+  String skyNotSentPage(String what);
 }
 
 class _AppLocalizationsDelegate

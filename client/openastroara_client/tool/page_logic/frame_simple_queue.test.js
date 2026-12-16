@@ -16,7 +16,7 @@ function page(chart) {
   const p = loadPageFunctions(
     ['setFrameTarget', 'toggleFrame', 'updateFrame', 'postFraming', 'framingPayload', 'cleanName', 'addFrameToSequence'],
     {
-      CHART: chart, API: 'http://daemon', D2R: Math.PI / 180,
+      CHART: chart, LOOK_TURN: 0, API: 'http://daemon', D2R: Math.PI / 180,
       frameOn: true, frameRotDeg: 55, frameRaDeg: 10.685, frameDecDeg: 41.269, frameTargetName: 'M 31',
       frameTargetRaDeg: null, frameTargetDecDeg: null,
       frameCols: 1, frameRows: 1, frameOverlap: 10, frameCatPaDeg: 35,

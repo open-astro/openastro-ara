@@ -938,7 +938,7 @@ void main() {
           .readAsStringSync()
           .replaceAll('\r\n', '\n');
       expect(page, contains("    say({ type: 'up' });\n    watchFirstSky();\n"));
-      expect(page, contains("addEventListener('webglcontextlost', function () { say({ type: 'lost' }); });"));
+      // `lost`: tool/page_logic/mount_moves.test.js.
       expect(page, contains(':root:not(.drawn) #stel-canvas { opacity: 0; }'));
       expect(page, contains('@media (prefers-reduced-motion: reduce) { #stel-canvas { transition: none; } }'));
     });

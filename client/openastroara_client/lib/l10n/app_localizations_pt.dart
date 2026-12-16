@@ -8292,6 +8292,21 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get calibrationBiasAgain =>
       'The lights already have matching bias frames. Tick it to shoot them again.';
+
+  @override
+  String skyNotSentLook(String what) {
+    return '$what was not sent, because you switched look first.';
+  }
+
+  @override
+  String skyNotSentRig(String what) {
+    return '$what was not sent, because the rig changed first.';
+  }
+
+  @override
+  String skyNotSentPage(String what) {
+    return '$what was not sent, because the sky had to load again.';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -16662,4 +16677,19 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get calibrationBiasAgain =>
       'Os lights já têm bias correspondentes. Marque para capturá-los de novo.';
+
+  @override
+  String skyNotSentLook(String what) {
+    return '$what não foi enviado, porque você trocou de visual antes.';
+  }
+
+  @override
+  String skyNotSentRig(String what) {
+    return '$what não foi enviado, porque o setup mudou antes.';
+  }
+
+  @override
+  String skyNotSentPage(String what) {
+    return '$what não foi enviado, porque o céu precisou carregar de novo.';
+  }
 }

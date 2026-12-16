@@ -8292,4 +8292,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get calibrationBiasAgain =>
       'The lights already have matching bias frames. Tick it to shoot them again.';
+
+  @override
+  String skyNotSentLook(String what) {
+    return '$what was not sent, because you switched look first.';
+  }
+
+  @override
+  String skyNotSentRig(String what) {
+    return '$what was not sent, because the rig changed first.';
+  }
+
+  @override
+  String skyNotSentPage(String what) {
+    return '$what was not sent, because the sky had to load again.';
+  }
 }

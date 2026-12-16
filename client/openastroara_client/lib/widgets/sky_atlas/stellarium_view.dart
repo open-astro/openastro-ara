@@ -3,12 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/server.dart';
 import '../../services/dso_catalog_service.dart';
 import '../../state/rotation/rotation_assist_state.dart';
 import '../../state/sky_atlas/dso_catalog_state.dart';
 import '../../state/client_settings_state.dart';
-import '../../state/saved_server_state.dart';
 import '../../state/sequencer/create_imaging_run.dart';
 import '../../state/settings/loaded_section.dart';
 import '../../state/settings/optics_settings_state.dart';
@@ -79,13 +77,10 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
     // What the page shows follows the app while a look is open. Each is said
     // once, so opening the other look says nothing new.
     //
-    // The rig and where it stands also while the sky is put away (a listener
+    // Where the rig stands also while the sky is put away (a listener
     // of [ref] waits then), so that the sky does not jump when it shows.
     final app = ProviderScope.containerOf(context, listen: false);
     _rig = [
-      app.listen<AraServer?>(activeServerProvider, (_, server) {
-        _page.tell({'type': 'api', 'url': server?.baseUrl ?? ''});
-      }, fireImmediately: true),
       // Its site and optics, or this device's copy of them offline; an edit
       // in Options at once (the page asks the rig too, only slowly).
       app.listen<LoadedSection<SiteSettings>>(siteSettingsProvider, (_, next) {
@@ -98,6 +93,10 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
       ) {
         final optics = planetariumOpticsFor(next.value);
         if (optics != null) _page.tell({'type': 'optics', ...optics});
+      }, fireImmediately: true),
+      app.listen<SkyUnsent?>(skyUnsentProvider, (_, unsent) {
+        // A frame late: the look may be opening, or on its way out.
+        if (unsent != null) scheduleMicrotask(_tellUnsent);
       }, fireImmediately: true),
     ];
     // The by-hand rotation readout: every solve becomes the amber scope box on
@@ -129,6 +128,19 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
     unawaited(_toSequence.cancel());
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _tellUnsent() {
+    if (!mounted) return;
+    final unsent = ref.read(skyUnsentProvider);
+    if (unsent == null) return;
+    ref.read(skyUnsentProvider.notifier).set(null);
+    final l10n = context.l10n;
+    userNotifier(context)(switch (unsent.why) {
+      'look' => l10n.skyNotSentLook(unsent.what),
+      'rig' => l10n.skyNotSentRig(unsent.what),
+      _ => l10n.skyNotSentPage(unsent.what),
+    }, refused: true);
   }
 
   // The framing card's "Create Run": the page owns the framing geometry but not

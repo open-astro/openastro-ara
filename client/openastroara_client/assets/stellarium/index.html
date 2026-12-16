@@ -443,6 +443,7 @@ if (qp('bare', '0') === '1') document.documentElement.classList.add('bare');
 // dark chart it drew until 2026-12-16.) The URL holds the look the page loads
 // in; Switch look changes it here (setLook), the page stays.
 var CHART = document.documentElement.classList.contains('bare');
+var LOOK_TURN = +qp('turn', '0') || 0;      // the app counts the switches; this is the last one seen here
 
 // Config from the URL (the Flutter app injects these when it loads the page).
 var LAT = parseFloat(qp('lat', '0'));
@@ -619,6 +620,8 @@ function pickPlace(c) {
 
 function renderInfo(sel) {
   var el = document.getElementById('info');
+  // "Slew anyway" is a question about the object it was asked on.
+  if (move && move.armedUntil && move.key !== curKey) { move.dropped = true; endMove(); }
   if (!sel) { el.style.display = 'none'; selRaHours = selDecDeg = selAltDeg = null; selRiseStr = null; postSelection(placePick ? placeSelection(placePick) : null); return; }
   placePick = null;
   selAltDeg = null; selRiseStr = null;
@@ -718,16 +721,25 @@ function renderInfo(sel) {
 }
 
 function renderMountButtons() {
-  document.getElementById('i-goto').disabled = !(API && selRaHours != null);
+  function show(id, word, can) {
+    var btn = document.getElementById(id), m = move;
+    // A move speaks on its own button, and GoTo's only on its object's card.
+    var mine = m && m.button === id && (id !== 'i-goto' || m.key === curKey);
+    btn.textContent = mine && m.text ? m.text : word;
+    btn.disabled = !(API && can) || !!(mine && m.busy);
+  }
+  show('i-goto', 'GoTo', selRaHours != null);
+  show('i-home', 'Home', true);
   document.getElementById('i-stop').disabled = !API;
-  document.getElementById('i-home').disabled = !API;
 }
 
 // Another rig, or none: what the page asks and moves is that one from here on.
 function setApi(raw) {
   var next = apiBase(raw);
   if (next === API) return;
+  dropMove('rig');
   API = next;
+  endMove();                                // the buttons are the new rig's
   renderMountButtons();
   renderFramePanel();
   loadSite();
@@ -758,6 +770,51 @@ function horizonBlockReason() {
   return null;
 }
 
+// ---- Mount moves ----
+// The page outlives a look and a rig, so a move can too. It takes its object and
+// its rig at the press and goes nowhere else. [move] is the last one pressed, the
+// one the GoTo and Home buttons speak for:
+//   api, raHours, decDeg, name     where it goes
+//   button, key, turn              its button, and the object and the look it was
+//                                  pressed on
+//   text, busy                     what the button says of it
+//   sent, dropped, armedUntil      how far it came ("Slew anyway" waits to be
+//                                  pressed until then)
+// Only one waits to be sent: a newer press and Stop take it away, Switch look and
+// another rig too, and then the person is told, by the app, since the page shows
+// no message in Simple Mode.
+var move = null, moveTimer = null;
+function pressMove(button) {
+  if (move && !move.sent) move.dropped = true;
+  endMove();
+  return (move = {
+    button: button, key: curKey, turn: LOOK_TURN, api: API, raHours: selRaHours, decDeg: selDecDeg,
+    name: button === 'i-goto' ? document.getElementById('i-name').textContent : '',
+    text: '', busy: false, sent: false, dropped: false, armedUntil: 0
+  });
+}
+// The buttons speak for no move any more; one that was sent goes on.
+function endMove() {
+  if (moveTimer) { clearTimeout(moveTimer); moveTimer = null; }
+  if (move && move.armedUntil) hideSearchMsg();
+  move = null;
+  renderMountButtons();
+}
+function dropMove(why) {
+  var m = move;
+  if (!m || m.sent) return Promise.resolve();
+  m.dropped = true;
+  endMove();
+  return why ? say({ type: 'moveDropped', what: m.button === 'i-goto' ? 'GoTo' : 'Home', name: m.name, why: why })
+    : Promise.resolve();
+}
+function sayOnButton(m, text, busy, forMs) {
+  if (m !== move) return;
+  m.text = text; m.busy = busy;
+  if (forMs) moveTimer = setTimeout(endMove, forMs);
+  renderMountButtons();
+}
+
 // Is a sequence run in progress? cb(true|false). Asked BEFORE the unpark + slew
 // below so a refused GoTo never touches the mount (rig night 2026-10-18: a
 // Planning GoTo mid-dither stopped guiding and parked the run with no warning).
@@ -765,9 +822,9 @@ function horizonBlockReason() {
 // parked awaiting the user counts; an aborting one, anything else, or no
 // daemon does not. Reads the first page of sequences (newest first); a run on
 // a sequence past it is caught by the daemon's own 409, which arms the button
-// the same way (see the GoTo handler).
-function runInProgress(cb) {
-  fetch(API + '/api/v1/sequences?limit=50')
+// the same way (see pressGoto).
+function runInProgress(api, cb) {
+  fetch(api + '/api/v1/sequences?limit=50')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (page) {
       var items = page && page.items ? page.items : [];
@@ -777,21 +834,24 @@ function runInProgress(cb) {
     .catch(function () { cb(false); });
 }
 
-// Unpark then slew the mount to a JNOW RA/Dec, reporting a short status string via
-// cb. A parked mount silently ignores slews, so unpark first. Daemon JSON is
-// snake_case (SnakeCaseLower policy). Used by the object panel's GoTo. `force`
-// repeats a slew the daemon refused with 409 run_in_progress after the user
-// said yes (the GoTo button armed as "Slew anyway").
-function slewMount(raHours, decDeg, cb, force) {
-  fetch(API + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
+// Unpark then slew the mount of [m].api to [m]'s JNOW RA/Dec, reporting a short
+// status string via cb. A parked mount silently ignores slews, so unpark first; a
+// move dropped meanwhile ends there, with no word. Daemon JSON is snake_case
+// (SnakeCaseLower policy). `force` repeats a slew the daemon refused with 409
+// run_in_progress after the user said yes (the GoTo button armed as "Slew anyway").
+function slewMount(m, cb, force) {
+  fetch(m.api + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
     .catch(function () {})
     .then(function () {
-      return fetch(API + '/api/v1/equipment/telescope/slew', {
+      if (m.dropped) return;
+      m.sent = true;
+      return fetch(m.api + '/api/v1/equipment/telescope/slew', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ right_ascension_hours: raHours, declination_degrees: decDeg, sync: false, force: !!force }),
+        body: JSON.stringify({ right_ascension_hours: m.raHours, declination_degrees: m.decDeg, sync: false, force: !!force }),
       });
     }).then(function (r) {
-      if (r.status === 409) { cb('Run in progress', true, true); return; }
+      if (!r) return;
+      if (r.status === 409) { m.sent = false; cb('Run in progress', true, true); return; }
       if (!r.ok) { cb(r.status === 500 ? 'No mount' : 'Slew failed', true); return; }
       // The daemon answers 202 the moment the slew is QUEUED (TelescopeService
       // runs it in the background), so "✓" here would claim a slew that hasn't
@@ -799,9 +859,75 @@ function slewMount(raHours, decDeg, cb, force) {
       // tracking / idle — the daemon has no 'unparking') until a slew has
       // come and gone, then report the outcome.
       cb('Slewing…', false);
-      waitForSlewEnd(function (outcome) { cb(outcome, true); });
+      waitForSlewEnd(m.api, function (outcome) { cb(outcome, true); });
     }).catch(function () {
       cb('No mount', true);
+    });
+}
+
+function pressGoto() {
+  if (!API || selRaHours == null) return;
+  // Safety gate: never slew to a target at or below the horizon — the mount
+  // would swing to point at (or into) the ground, risking a pier/tripod strike.
+  // Block with a clear reason instead of slewing.
+  var block = horizonBlockReason();
+  if (block) { showSearchMsg(block, 6000); return; }
+  if (move && Date.now() < move.armedUntil) {
+    var yes = move;
+    hideSearchMsg();
+    yes.armedUntil = 0;
+    if (moveTimer) { clearTimeout(moveTimer); moveTimer = null; }
+    sendGoto(yes, true);
+    return;
+  }
+  var m = pressMove('i-goto');
+  runInProgress(m.api, function (running) {
+    if (m.dropped) return;
+    if (running) armGoto(m); else sendGoto(m, false);
+  });
+}
+// A GoTo during a sequence run asks first: the button arms as "Slew anyway" for
+// ten seconds (the page has no dialogs), a second press slews with force, and
+// the run then parks awaiting the user as the daemon's own rule says. The
+// question is about one object: with another one picked by now it is not asked.
+function armGoto(m) {
+  if (m !== move) return;                   // a newer press, or a 409 that came after another rig
+  if (m.turn !== LOOK_TURN) { dropMove('look'); return; }
+  if (m.key !== curKey) {
+    endMove();
+    showSearchMsg('⚠ No slew to ' + m.name + ': a sequence run is in progress.', 10000);
+    return;
+  }
+  showSearchMsg('⚠ A sequence run is in progress: slewing now stops guiding and pauses the run awaiting you. Press "Slew anyway" within 10 s to go ahead.', 10000);
+  m.armedUntil = Date.now() + 10000;
+  sayOnButton(m, 'Slew anyway', false, 10000);
+}
+function sendGoto(m, force) {
+  sayOnButton(m, 'Slewing…', true);
+  slewMount(m, function (text, done, refusedForRun) {
+    // The daemon's own 409 (a run the pre-check did not see) arms the button the same way.
+    if (refusedForRun) { armGoto(m); return; }
+    // Interim "Slewing…": the button stays disabled until the mount settles.
+    sayOnButton(m, text, true, done ? 2200 : 0);
+  }, force);
+}
+
+// Home: send the mount to its home position. Unpark first (a parked mount
+// ignores the command), then FindHome.
+function pressHome() {
+  if (!API) return;
+  var m = pressMove('i-home');
+  sayOnButton(m, 'Homing…', true);
+  fetch(m.api + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
+    .catch(function () {})
+    .then(function () {
+      if (m.dropped) return;
+      m.sent = true;
+      return fetch(m.api + '/api/v1/equipment/telescope/home', { method: 'POST' });
+    }).then(function (r) {
+      if (r) sayOnButton(m, r.ok ? 'Homing ✓' : (r.status === 500 ? 'No mount' : 'Not supported'), true, 2200);
+    }).catch(function () {
+      sayOnButton(m, 'No mount', true, 2200);
     });
 }
 
@@ -818,10 +944,10 @@ function slewMount(raHours, decDeg, cb, force) {
 // ends on "Slew sent", never a false ✓. A mount that ends parked is reported
 // as such. Bounded (~2 min) and a failed poll falls
 // back to "Slew sent" rather than inventing a result.
-function waitForSlewEnd(cb) {
+function waitForSlewEnd(api, cb) {
   var tries = 0, sawSlewing = false;
   function tick() {
-    fetch(API + '/api/v1/equipment/telescope')
+    fetch(api + '/api/v1/equipment/telescope')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (t) {
         var st = t && t.runtime ? t.runtime.state : null;
@@ -887,8 +1013,10 @@ function syncSelection() {
 //   is still the one to frame on the way back, and a pick made in the full UI
 //   meanwhile is put down.
 var simplePick = { key: null, place: null, raDeg: null, decDeg: null, name: '' };
-function setLook(bare) {
+function setLook(bare, turn) {
   if (bare === CHART) return;
+  dropMove('look');
+  LOOK_TURN = turn;
   if (frameOn) toggleFrame(false);
   frameRotDeg = 0; frameCols = frameRows = 1;
   syncSelection();
@@ -934,81 +1062,25 @@ function wireSelection() {
   document.getElementById('i-center').onclick = function () {
     if (stel.core.selection) stel.pointAndLock(stel.core.selection, 0.5);
   };
-  // A GoTo during a sequence run asks first: the button arms as "Slew anyway" for
-  // ten seconds (the page has no dialogs), a second press slews with force, and
-  // the run then parks awaiting the user as the daemon's own rule says.
-  var gotoArmedUntil = 0, gotoArmTimer = null;
-  function disarmGoto(btn) {
-    gotoArmedUntil = 0;
-    if (gotoArmTimer) { clearTimeout(gotoArmTimer); gotoArmTimer = null; }
-    btn.textContent = 'GoTo'; btn.disabled = !(API && selRaHours != null);
-  }
-  document.getElementById('i-goto').onclick = function () {
-    if (!API || selRaHours == null) return;
-    // Safety gate: never slew to a target at or below the horizon — the mount
-    // would swing to point at (or into) the ground, risking a pier/tripod strike.
-    // Block with a clear reason instead of slewing.
-    var block = horizonBlockReason();
-    if (block) { showSearchMsg(block, 6000); return; }
-    var btn = document.getElementById('i-goto');
-    var forced = Date.now() < gotoArmedUntil;
-    function arm() {
-      showSearchMsg('⚠ A sequence run is in progress: slewing now stops guiding and pauses the run awaiting you. Press "Slew anyway" within 10 s to go ahead.', 10000);
-      gotoArmedUntil = Date.now() + 10000;
-      btn.textContent = 'Slew anyway'; btn.disabled = false;
-      gotoArmTimer = setTimeout(function () { disarmGoto(btn); }, 10000);
-    }
-    function go(force) {
-      btn.textContent = 'Slewing…'; btn.disabled = true;
-      slewMount(selRaHours, selDecDeg, function (text, done, refusedForRun) {
-        // The daemon's own 409 (a run the pre-check did not see) arms the button the same way.
-        if (refusedForRun) { arm(); return; }
-        btn.textContent = text;
-        if (!done) return; // interim "Slewing…": the button stays disabled until the mount settles
-        setTimeout(function () { disarmGoto(btn); }, 2200);
-      }, force);
-    }
-    if (forced) { disarmGoto(btn); go(true); return; }
-    runInProgress(function (running) {
-      if (running) { arm(); return; }
-      go(false);
-    });
-  };
+  document.getElementById('i-goto').onclick = pressGoto;
 
   // Stop — abort the mount's current slew (halts all axes). Always available when
   // the daemon is reachable; you want to be able to stop regardless of selection.
   document.getElementById('i-stop').onclick = function () {
     if (!API) return;
+    dropMove();                             // one that waits goes nowhere any more
+    endMove();
     var btn = document.getElementById('i-stop');
-    var label = btn.textContent;
     btn.textContent = 'Stopping…'; btn.disabled = true;
     fetch(API + '/api/v1/equipment/telescope/abort', { method: 'POST' })
       .then(function (r) { btn.textContent = r.ok ? 'Stopped ✓' : 'No mount'; })
       .catch(function () { btn.textContent = 'No mount'; })
       .then(function () {
-        setTimeout(function () { btn.textContent = label; btn.disabled = !API; }, 2200);
+        setTimeout(function () { btn.textContent = 'Stop'; btn.disabled = !API; }, 2200);
       });
   };
 
-  // Home — send the mount to its home position. Unpark first (a parked mount
-  // ignores the command), then FindHome.
-  document.getElementById('i-home').onclick = function () {
-    if (!API) return;
-    var btn = document.getElementById('i-home');
-    var label = btn.textContent;
-    btn.textContent = 'Homing…'; btn.disabled = true;
-    fetch(API + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
-      .catch(function () {})
-      .then(function () {
-        return fetch(API + '/api/v1/equipment/telescope/home', { method: 'POST' });
-      }).then(function (r) {
-        btn.textContent = r.ok ? 'Homing ✓' : (r.status === 500 ? 'No mount' : 'Not supported');
-      }).catch(function () {
-        btn.textContent = 'No mount';
-      }).then(function () {
-        setTimeout(function () { btn.textContent = label; btn.disabled = !API; }, 2200);
-      });
-  };
+  document.getElementById('i-home').onclick = pressHome;
 }
 
 // ---- Search + Tonight's Sky ---------------------------------------------
@@ -1019,7 +1091,11 @@ var _msgTimer = null;
 function showSearchMsg(msg, ms) {
   var el = document.getElementById('searchmsg');
   el.textContent = msg; el.style.display = 'block';
-  clearTimeout(_msgTimer); _msgTimer = setTimeout(function () { el.style.display = 'none'; }, ms || 3500);
+  clearTimeout(_msgTimer); _msgTimer = setTimeout(hideSearchMsg, ms || 3500);
+}
+function hideSearchMsg() {
+  clearTimeout(_msgTimer);
+  document.getElementById('searchmsg').style.display = 'none';
 }
 
 // Resolve a typed query to an engine object. Tries the raw text, a "NAME …"
@@ -1956,6 +2032,8 @@ function addFrameToSequence() {
       panels: panels,
       // #1146 — the grid behind the panels, so Flutter can record the mosaic project.
       cols: frameCols, rows: frameRows, overlapPercent: frameOverlap,
+      // The look and the rig it was pressed in: for another one it is not made.
+      turn: LOOK_TURN, api: API,
     }),
   }).then(function (r) {
     btn.textContent = r.ok ? (API ? 'Created ✓' : 'Draft saved ✓') : "Couldn't create";
@@ -2083,8 +2161,9 @@ function pollCmd() {
 function runCmd(c) {
   debugEvent({ cmd: c.type });
   if (c.type === 'visibility') { setHidden(!!c.hidden); return; }
-  if (c.type === 'look') { setLook(!!c.bare); return; }
+  if (c.type === 'look') { setLook(!!c.bare, c.turn); return; }
   if (c.type === 'api') { setApi(c.url); return; }
+  if (c.type === 'stopped') { dropMove(); return; }   // Emergency Stop, pressed in the app
   if (araSky.hidden) araSkyWake(araSky, 1500);
   if (c.type === 'search') doSearch(c.q || '');
   else if (c.type === 'zoom') zoomBy(c.factor);
@@ -2489,7 +2568,9 @@ StelWebEngine({
     setInterval(loadSite, 30000);            // slow net for edits made on another client
     // The graphics of a page can be taken away while it lives (low memory, a
     // driver reset) and the engine can't go on: the app loads the page again.
-    document.getElementById('stel-canvas').addEventListener('webglcontextlost', function () { say({ type: 'lost' }); });
+    document.getElementById('stel-canvas').addEventListener('webglcontextlost', function () {
+      dropMove('page').then(function () { say({ type: 'lost' }); });
+    });
     say({ type: 'up' });
     watchFirstSky();
   }

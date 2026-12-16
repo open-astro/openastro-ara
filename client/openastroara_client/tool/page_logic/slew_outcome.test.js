@@ -14,7 +14,6 @@ function daemon({ states, post = { ok: true, status: 202 } }) {
   let i = 0;
   const calls = [];
   const sandbox = loadPageFunctions(['slewMount', 'waitForSlewEnd'], {
-    API: 'http://daemon',
     JSON,
     Math,
     setTimeout: (f) => Promise.resolve().then(f),
@@ -36,7 +35,7 @@ function daemon({ states, post = { ok: true, status: 202 } }) {
 function goTo(d) {
   return new Promise((resolve) => {
     const labels = [];
-    d.sandbox.slewMount(5.5, -5.4, (text, done) => {
+    d.sandbox.slewMount({ api: 'http://daemon', raHours: 5.5, decDeg: -5.4 }, (text, done) => {
       labels.push(text);
       if (done) resolve(labels);
     });

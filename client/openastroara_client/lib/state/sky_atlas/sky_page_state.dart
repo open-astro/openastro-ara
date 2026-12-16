@@ -12,9 +12,11 @@ import '../../services/planetarium_overlay.dart';
 import '../../services/planetarium_prefs_service.dart';
 import '../../services/stellarium_server.dart';
 import '../../util/planetarium_seed.dart';
+import '../alarm/local_emergency_stop_state.dart';
 import '../night_mode_state.dart';
 import '../prefs_sync.dart';
 import '../profile_cache_state.dart';
+import '../saved_server_state.dart';
 import '../simple_mode_state.dart';
 import 'dso_catalog_state.dart';
 import 'plan_framing_state.dart';
@@ -63,13 +65,23 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   Timer? _watch;
   bool _wanted = false, _shown = false, _up = false, _dead = false;
   int _tries = 0, _polls = 0, _silent = 0;
+
+  /// The switches of look so far. The page says which one it has followed, so
+  /// what it said before one it had not heard of yet is known for old.
+  int _turn = 0;
   String? _lastDebugLine;
 
   @override
   AsyncValue<SkyPage> build() {
     ref.listen(simpleModeActiveProvider, (_, simple) {
-      tell({'type': 'look', 'bare': simple});
+      tell({'type': 'look', 'bare': simple, 'turn': ++_turn});
     });
+    // Here and not in a look: a mount move that waits in the page must hear of
+    // another rig also while the launch screens choose it.
+    ref.listen(activeServerProvider, (_, server) {
+      tell({'type': 'api', 'url': server?.baseUrl ?? ''});
+    }, fireImmediately: true);
+    ref.listen(localEmergencyStopProvider, (_, _) => send({'type': 'stopped'}));
     ref.listen(nightModeProvider, (_, _) => _applyNight());
     final life = _OnResume(_revive);
     WidgetsBinding.instance.addObserver(life);
@@ -246,6 +258,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       // The page posts renderer telemetry back (FOV, canvas, errors).
       if (kDebugMode) 'debug': '1',
       if (ref.read(simpleModeActiveProvider)) 'bare': '1',
+      'turn': '$_turn',
     };
     final url = Uri.parse('${server.baseUrl}/index.html')
         .replace(queryParameters: query);
@@ -357,9 +370,29 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
           ref.read(skyAtlasModeProvider.notifier).set(SkyAtlasMode.rotateCamera);
         }
       case 'addToSequence':
-        _toSequence.add(event);
+        // For the look and the rig it was pressed in, as a mount move is.
+        final api = event['api'];
+        final why = (event['turn'] ?? _turn) != _turn
+            ? 'look'
+            : api != null && api != (_now['api']?['url'] ?? '')
+            ? 'rig'
+            : null;
+        if (why == null) {
+          _toSequence.add(event);
+        } else {
+          _unsent({...event, 'what': 'Create Run', 'why': why});
+        }
+      case 'moveDropped':
+        _unsent(event);
     }
   }
+
+  void _unsent(Map<String, Object?> event) => ref
+      .read(skyUnsentProvider.notifier)
+      .set((
+        what: ['what', 'name'].map((k) => event[k] ?? '').join(' ').trim(),
+        why: '${event['why']}',
+      ));
 
   /// The page loaded itself again (Linux, after a crash) on the URL it first
   /// had: everything that changed since is said once more.
@@ -416,6 +449,22 @@ class _OnResume with WidgetsBindingObserver {
 
 final skyPageProvider = NotifierProvider<SkyPageNotifier, AsyncValue<SkyPage>>(
   SkyPageNotifier.new,
+);
+
+/// A button of the sky page that was pressed and not carried out: its caption
+/// with the object, and what came first ('look', 'rig' or 'page': it failed).
+typedef SkyUnsent = ({String what, String why});
+
+/// Held until a look shows it (`StellariumView`): the page has no message that is
+/// seen in every look, and there may be no look open.
+class SkyUnsentNotifier extends Notifier<SkyUnsent?> {
+  @override
+  SkyUnsent? build() => null;
+  void set(SkyUnsent? unsent) => state = unsent;
+}
+
+final skyUnsentProvider = NotifierProvider<SkyUnsentNotifier, SkyUnsent?>(
+  SkyUnsentNotifier.new,
 );
 
 /// The page's command for the observer's place.

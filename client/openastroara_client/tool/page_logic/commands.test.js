@@ -60,14 +60,14 @@ test('put away, a word about the look, the rig or being shown draws nothing; a g
   const calls = [];
   const note = (n) => (...a) => calls.push([n, ...a]);
   const p = loadPageFunctions(['runCmd'], {
-    isFinite, Math, araSky: { hidden: true }, stel: { core: { selection: 1 } },
+    isFinite, Math, dropMove: note('drop'), araSky: { hidden: true }, stel: { core: { selection: 1 } },
     debugEvent() {}, setHidden: note('hidden'), setLook: note('look'), setApi: note('api'),
     araSkyWake: note('wake'), selectForGoto: () => false, pickPlace() {}, pointRaDec: note('point'),
   });
   p.runCmd({ type: 'visibility', hidden: false });
-  p.runCmd({ type: 'look', bare: true });
+  p.runCmd({ type: 'look', bare: true, turn: 1 });
   p.runCmd({ type: 'api', url: 'http://rig.test:5555' });
-  assert.deepEqual(calls, [['hidden', false], ['look', true], ['api', 'http://rig.test:5555']]);
+  assert.deepEqual(calls, [['hidden', false], ['look', true, 1], ['api', 'http://rig.test:5555']]);
   p.runCmd({ type: 'goto', ra: 1, dec: 2, name: 'M 31' });
   assert.deepEqual(calls.slice(3).map((c) => c[0]), ['wake', 'point']);
 });
@@ -77,7 +77,7 @@ function rig(api, hidden = false) {
   const answers = [];
   const buttons = {};
   const p = loadPageFunctions(['apiBase', 'setApi', 'loadSite', 'renderMountButtons', 'setHidden', 'araSkySetHidden', 'araSkyRun'], {
-    URL, D2R: 1, API: api, LAT: 1, LON: 2, ELEV: 3, selRaHours: 5, frameOn: false, pinnedMs: null,
+    URL, D2R: 1, dropMove() {}, endMove() { p.renderMountButtons(); }, move: null, API: api, LAT: 1, LON: 2, ELEV: 3, selRaHours: 5, frameOn: false, pinnedMs: null,
     araSky: { hidden, held: [], raf() {} }, araIdleThrottle: { wake() { asked.push('wake'); } },
     stel: { core: { observer: {}, selection: null } },
     document: { getElementById: (id) => (buttons[id] ||= {}) },

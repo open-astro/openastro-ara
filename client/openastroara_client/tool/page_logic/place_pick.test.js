@@ -12,7 +12,7 @@ function page(chart) {
   const posted = [];
   const p = loadPageFunctions(['placeSelection', 'pickPlace', 'renderInfo', 'selectForGoto'], {
     D2R, CHART: chart, LAT: 41, placePick: null,
-    selRaHours: null, selDecDeg: null, selAltDeg: null, selRiseStr: null,
+    move: null, selRaHours: null, selDecDeg: null, selAltDeg: null, selRiseStr: null,
     document: { getElementById: () => ({ style: {} }) },
     postSelection: (o) => posted.push(o),
     resolveQuery: (q) => ({ q }),

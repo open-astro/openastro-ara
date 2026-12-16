@@ -10,9 +10,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/profile_cache_service.dart';
 import 'package:openastroara/services/stellarium_server.dart';
+import 'package:openastroara/models/server.dart';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
 import 'package:openastroara/state/profile_cache_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
@@ -74,12 +77,13 @@ Future<ProviderContainer> _start(
   WidgetTester tester,
   Look look, {
   int tab = kRunTabIndex,
+  FakeRig? rig,
 }) async {
   _web = NoWebView();
   WebViewPlatform.instance = _web;
   await _told(tester); // what an earlier test left
   final c = await showLook(
-    tester, look, FakeRig(),
+    tester, look, rig ?? FakeRig(),
     launch: true, tab: tab, frame: false,
   );
   await settle(tester);
@@ -119,7 +123,7 @@ void main() {
       await settle(tester);
       final looks = (await _told(tester)).where((t) => t['type'] == 'look');
       expect(looks, [
-        {'type': 'look', 'bare': simple},
+        {'type': 'look', 'bare': simple, 'turn': i + 1},
       ]);
       expect(_web.shown, 1);
     }
@@ -318,13 +322,90 @@ void main() {
     final told = await _told(tester);
     Map<String, Object?> last(String type) =>
         told.lastWhere((t) => t['type'] == type);
-    expect(last('api')['url'], 'http://rig.test:5555');
+    expect(_web.loaded.single.queryParameters['api'], 'http://rig.test:5555');
     expect(last('site')['lat'], 41.0);
     await _press(tester, _switch);
     final again = [for (final t in await _told(tester)) t['type']];
     expect(again, isNot(anyOf(contains('api'), contains('site'), contains('optics'))));
     expect(_web.loaded, hasLength(1));
     await closeLook(tester, c);
+  });
+
+  for (final (why, says) in [
+    ('look', 'you switched look first'),
+    ('rig', 'the rig changed first'),
+    ('page', 'the sky had to load again'),
+  ]) {
+    testWidgets('a move the page dropped ($why) is told in the look that shows', (
+      tester,
+    ) async {
+      final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+      for (final name in ['M 31', 'M 13']) {
+        await _says(tester, 'moveDropped', {'what': 'GoTo', 'name': name, 'why': why});
+        expect(find.text('GoTo $name was not sent, because $says.'), findsOneWidget);
+        expect(c.read(skyUnsentProvider), isNull, reason: 'told once');
+        await _press(tester, _switch);
+      }
+      await closeLook(tester, c);
+    });
+  }
+
+  testWidgets('a move dropped while no look is open is kept for the next one', (
+    tester,
+  ) async {
+    _web = NoWebView();
+    WebViewPlatform.instance = _web;
+    final c = await showLook(tester, Look.simple, _SilentRig(), launch: true);
+    await _says(tester, 'moveDropped', {'what': 'Home', 'name': '', 'why': 'rig'});
+    expect(c.read(skyUnsentProvider), (what: 'Home', why: 'rig'));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('Create Run makes no run for another look or rig than it was pressed in', (
+    tester,
+  ) async {
+    final rig = FakeRig();
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex, rig: rig);
+    Future<List<String>> create(int turn, String api) async {
+      rig.told.clear();
+      await _says(tester, 'addToSequence', {
+        'raDeg': 10.0, 'decDeg': 41.0, 'name': 'M 31', 'turn': turn, 'api': api,
+      });
+      return [for (final path in rig.told) if (path.contains('/sequences')) path];
+    }
+
+    expect(await create(0, 'http://other.test:5555'), isEmpty);
+    expect(find.textContaining('Create Run M 31 was not sent'), findsOneWidget);
+    expect(await create(1, 'http://rig.test:5555'), isEmpty);
+    expect(await create(0, 'http://rig.test:5555'), isNotEmpty);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('Emergency Stop takes a move that waits in the page away', (tester) async {
+    final c = await _start(tester, Look.simple);
+    await _told(tester);
+    c.read(localEmergencyStopProvider.notifier).pressed();
+    await settle(tester);
+    expect(await _told(tester), contains(equals({'type': 'stopped'})));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('the page hears of another rig at once, the launch screens up or not', (
+    tester,
+  ) async {
+    for (final rig in [FakeRig(), _SilentRig()]) {
+      _web = NoWebView();
+      WebViewPlatform.instance = _web;
+      final c = await showLook(tester, Look.simple, rig, launch: true);
+      await settle(tester);
+      await _told(tester);
+      await _otherRig(tester, c);
+      expect(
+        await _told(tester),
+        contains(equals({'type': 'api', 'url': 'http://other.test:5555'})),
+      );
+      await closeLook(tester, c);
+    }
   });
 
   testWidgets('a page the system killed while it was put away loads again when it is asked for', (
@@ -425,6 +506,14 @@ void main() {
     expect(_web.views, 0);
     await closeLook(tester, c);
   });
+}
+
+/// The app goes to another rig.
+Future<void> _otherRig(WidgetTester tester, ProviderContainer c) async {
+  const other = AraServer(hostname: 'other.test', port: 5555);
+  await c.read(savedServersProvider.notifier).add(other);
+  expect(c.read(activeServerProvider), other);
+  await settle(tester);
 }
 
 /// A rig that is on the list and never answers.

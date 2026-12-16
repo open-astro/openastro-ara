@@ -62,10 +62,13 @@ class _Prefs extends SimpleModePrefsService {
 }
 
 class _Servers extends SavedServerService {
+  final _all = [const AraServer(hostname: 'rig.test', port: 5555)];
   @override
-  Future<List<AraServer>> loadAll() async => const [
-    AraServer(hostname: 'rig.test', port: 5555),
-  ];
+  Future<List<AraServer>> loadAll() async => [..._all];
+  @override
+  Future<void> add(AraServer server) async => _all
+    ..remove(server)
+    ..add(server);
 }
 
 class _StartOnTab extends SelectedTabIndexNotifier {
