@@ -364,6 +364,9 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       // The framing box as the page has it (on or off, moved, dialed): the
       // Rotate camera panel reads the planned angle from here. `rotateCamera`
       // is the panel's own button in the page's Framing card.
+      // Said before the page heard of a switch, it is about a box that is gone.
+      case 'framing' || 'rotateCamera' when (event['turn'] ?? _turn) != _turn:
+        break;
       case 'framing' || 'rotateCamera':
         ref.read(planFramingProvider.notifier).set(PlanFraming.fromEvent(event));
         if (event['type'] == 'rotateCamera') {

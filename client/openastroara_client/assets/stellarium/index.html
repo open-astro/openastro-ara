@@ -1053,10 +1053,17 @@ function markAgain(key) {
   stel.core.selection = o || 0;
   curKey = o ? selKey(o) : null;
 }
+// [turn] counts the app's switches. The app keeps only its last word, so a page that
+// could not read for a while may be told the look it has: there and back, then, as
+// the app went, which has ended what was going on as well.
 function setLook(bare, turn) {
-  if (bare === CHART) return;
+  if (bare === CHART && turn === LOOK_TURN) return;
   dropMove('look');
   LOOK_TURN = turn;
+  if (bare === CHART) changeLook(!bare);
+  changeLook(bare);
+}
+function changeLook(bare) {
   goNow();
   if (frameOn) toggleFrame(false);
   frameRotDeg = 0; frameCols = frameRows = 1;
@@ -1827,7 +1834,7 @@ function updateFrame() {
 var _framingPosted = '', _framingTimer = null;
 function framingPayload() {
   return {
-    type: 'framing', on: !!frameOn,
+    type: 'framing', on: !!frameOn, turn: LOOK_TURN,
     raDeg: frameRaDeg == null ? null : +frameRaDeg.toFixed(3),
     decDeg: frameDecDeg == null ? null : +frameDecDeg.toFixed(3),
     rotationDeg: frameRotDeg, name: cleanName(frameTargetName) || '',
@@ -1972,6 +1979,7 @@ function aimAtTarget() {
 
 function toggleFrame(on) {
   frameOn = (on == null) ? !frameOn : on;
+  _framingPosted = '';                      // the app may have put the box away itself: say it anew
   if (frameOn) probeDssPhotos();
   document.getElementById('frame-btn').classList.toggle('on', frameOn);
   document.getElementById('f-crosshair').classList.toggle('on', frameOn);

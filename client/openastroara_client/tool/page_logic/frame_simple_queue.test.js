@@ -36,7 +36,7 @@ test('Simple Mode posts its framing to Flutter: on, angle and name', () => {
   p.updateFrame();
   flush();
   assert.equal(posts.length, 1);
-  assert.deepEqual(posts[0], { type: 'framing', on: true, raDeg: 10.685, decDeg: 41.269, rotationDeg: 55, name: 'M 31' });
+  assert.deepEqual(posts[0], { type: 'framing', on: true, turn: 0, raDeg: 10.685, decDeg: 41.269, rotationDeg: 55, name: 'M 31' });
 });
 
 test('Simple Mode: a new Target posts Framing off', () => {

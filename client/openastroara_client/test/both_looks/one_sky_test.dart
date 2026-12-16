@@ -289,6 +289,39 @@ void main() {
     await closeLook(tester, c);
   });
 
+  testWidgets('there and back before the page reads: one word, with how many switches it is', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    await _told(tester);
+    for (final turn in [2, 4]) {
+      await _press(tester, _switch);
+      await _press(tester, _switch);
+      expect((await _told(tester)).where((t) => t['type'] == 'look'), [
+        {'type': 'look', 'bare': true, 'turn': turn},
+      ]);
+    }
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a framing the page said before it heard of the switch is an old one', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    final box = {
+      'on': true, 'raDeg': 10.0, 'decDeg': 41.0, 'rotationDeg': 30, 'name': 'M 31',
+    };
+    await _press(tester, _switch);
+    for (final type in ['framing', 'rotateCamera']) {
+      await _says(tester, type, {...box, 'turn': 0});
+      expect(c.read(planFramingProvider).on, isFalse, reason: type);
+    }
+    expect(c.read(skyAtlasModeProvider), isNot(SkyAtlasMode.rotateCamera));
+    await _says(tester, 'framing', {...box, 'turn': 1});
+    expect(c.read(planFramingProvider).on, isTrue);
+    await closeLook(tester, c);
+  });
+
   testWidgets("a pick in Simple Mode stays its own through the full UI and back", (
     tester,
   ) async {

@@ -136,3 +136,36 @@ test('a pick the sky finds no more is still the one to frame', async () => {
   near(p.w.frameTargetRaDeg, 10.685);
   assert.equal(p.said('selection').length, 1);
 });
+
+// The app replaces a switch the page has not read yet by the next one, so a page
+// that could not read for a while sees the look it already has.
+for (const simple of [true, false]) {
+  test(`away and back in one go, unread (${simple ? 'Simple' : 'full UI'}): what was going on has ended too`, async () => {
+    const p = await open(simple);
+    await p.pick('M 31');
+    await p.click(simple ? 'f-bare' : 'frame-btn');
+    assert.equal((await p.framing()).on, true);
+    const said = p.said('framing').length;
+    await p.go(simple ? SIMPLE : FULL, 1);
+    assert.equal(p.w.CHART, simple);
+    assert.equal(p.w.frameOn, false);
+    await p.framing();
+    const [f] = p.said('framing').slice(said);
+    assert.deepEqual([f.on, f.turn], [false, 2]);
+    assert.equal(marked(p), simple ? 'M 31' : null);
+    assert.equal(p.said('selection').length, simple ? 1 : 0);
+  });
+}
+
+test('a box opened again just after it was put away is told again, though it is the same', async () => {
+  const p = await open(true);
+  await p.pick('M 31');
+  await p.click('f-bare');
+  assert.equal((await p.framing()).on, true);
+  await p.cmd({ type: 'frameOff' });
+  await p.click('f-bare');
+  const said = p.said('framing').length;
+  await p.framing();
+  assert.equal(p.said('framing').length, said + 1);
+  assert.equal(p.said('framing').at(-1).on, true);
+});
