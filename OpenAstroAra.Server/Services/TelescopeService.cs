@@ -973,6 +973,14 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // 2026-11-11: a short pad press read "Couldn't move the mount").
             LogMoveAxisSuperseded(_logger, axis, effective);
             return;
+        } catch (Exception ex) when (effective != 0 && leaseMs is not null && ex is not ASCOM.DriverException) {
+            // #2067 — no answer from the driver (it refused nothing): the motor may have started. Its lease runs from here, so
+            // the axis is stopped even when the caller is gone. At no rate, so a renewal asks the driver instead of
+            // extending a move nobody saw start.
+            Lease.Renew(axis, double.NaN, leaseMs.Value, LeaseClock.GetUtcNow());
+            ArmLeaseTimer(true);
+            LogMoveAxisStartUnanswered(_logger, ex, axis, effective, Stopwatch.GetElapsedTime(began).TotalSeconds);
+            throw;
         }
         var driverTook = Stopwatch.GetElapsedTime(began);
         // An abort that landed between the check above and the driver call: the move may have reached the mount
@@ -1136,6 +1144,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
         Message = "MoveAxis on axis {Axis} at {Rate}°/s was slow: the driver took it in {DriverSeconds:F2} s, the read-back took {ReadBackSeconds:F2} s (#2067).")]
     private static partial void LogMoveAxisSlow(ILogger logger, int axis, double rate, double driverSeconds, double readBackSeconds);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped when its lease runs out, unless a stop comes first (#2067).")]
+    private static partial void LogMoveAxisStartUnanswered(ILogger logger, Exception ex, int axis, double rate, double seconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
         Message = "MoveAxis lease on axis {Axis} expired with no renewal; stopped the axis (#1649).")]

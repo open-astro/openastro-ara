@@ -135,8 +135,9 @@ namespace OpenAstroAra.Test {
 
         private static async Task<(ScriptedAlpacaDevice Box, TelescopeService Svc, ManualClock Clock)> ArmedAsync(
                 Func<string, string?>? putResponder = null, Microsoft.Extensions.Logging.ILogger<TelescopeService>? logger = null,
-                TimeProvider? poseClock = null) {
-            var box = ScriptedAlpacaDevice.Start(Mount(), putResponder);
+                TimeProvider? poseClock = null, Func<string, string?>? gets = null) {
+            var mount = Mount();
+            var box = ScriptedAlpacaDevice.Start(path => gets?.Invoke(path) ?? mount(path), putResponder);
             box.RespondWithQuery((path, _) => path.EndsWith("/axisrates", StringComparison.Ordinal)
                 ? "[{\"Minimum\":0.002,\"Maximum\":4.0}]" : null);
             var clock = new ManualClock();
@@ -236,6 +237,120 @@ namespace OpenAstroAra.Test {
             Assert.That(now.SideOfPier, Is.EqualTo(PierSide.pierWest), "pointing state 1 (through the pole)");
             Assert.That(stamp.Now - now.ReadAtUtc, Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(3)), "stamped when the read began, before its slow Dec");
             Assert.That(now.SessionEpoch, Is.EqualTo(svc.SessionEpoch).And.Not.Zero, "the session the read came from");
+        }
+
+        // #2067 — AlpacaBridge answers from its last poll of the mount, however old, and says in DeviceState when that was: the
+        // position, Slewing and the stamp come from that one answer.
+        [Test]
+        public async Task ReadNow_takes_the_position_and_its_time_from_the_drivers_one_stamped_state() {
+            var (box, svc, _) = await ArmedAsync(gets: path => path.EndsWith("/interfaceversion", StringComparison.Ordinal) ? "4" : null);
+            await using var _ = box;
+            using var __ = svc;
+            var mount = Mount();
+            box.Respond(path => {
+                if (path.EndsWith("/devicestate", StringComparison.Ordinal)) {
+                    Thread.Sleep(50);
+                    return """[{"Name":"Declination","Value":88.5},{"Name":"RightAscension","Value":7.5},{"Name":"SideOfPier","Value":1},{"Name":"Slewing","Value":true},{"Name":"TimeStamp","Value":"2026-12-16T01:39:07.250Z"}]""";
+                }
+                return mount(path);
+            });
+
+            var now = await svc.ReadNowAsync(CancellationToken.None);
+
+            Assert.That(now, Is.Not.Null);
+            Assert.That((now!.RaHours, now.DecDegrees, now.Slewing, now.SideOfPier), Is.EqualTo((7.5, 88.5, (bool?)true, PierSide.pierWest)));
+            Assert.That(now.SampledAtUtc, Is.EqualTo(new DateTimeOffset(2026, 12, 16, 1, 39, 7, 250, TimeSpan.Zero)));
+            Assert.That(now.SampledWithin, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(50)), "the driver may stamp its answer at the end of it");
+        }
+
+        [TestCase("4", "[]")]
+        [TestCase("4", "!error:busy")]
+        [TestCase("3", "[]")]
+        public async Task ReadNow_reads_each_property_when_the_driver_gives_no_stamped_state(string version, string state) {
+            var (box, svc, _) = await ArmedAsync(gets: path => path.EndsWith("/interfaceversion", StringComparison.Ordinal) ? version
+                : path.EndsWith("/devicestate", StringComparison.Ordinal) ? state : null);
+            await using var _ = box;
+            using var __ = svc;
+
+            var now = await svc.ReadNowAsync(CancellationToken.None);
+
+            Assert.That(now, Is.Not.Null);
+            Assert.That((now!.RaHours, now.DecDegrees, now.Slewing), Is.EqualTo((6.0, 45.0, (bool?)false)));
+            Assert.That(now.SampledAtUtc, Is.Null);
+            Assert.That(box.Gets.Any(g => g.EndsWith("/devicestate", StringComparison.Ordinal)), Is.EqualTo(version == "4"), "an older driver is not asked for it");
+        }
+
+        // #2067 — the Alpaca client waits 100 s for a MoveAxis or an AbortSlew and then sends it again: a command that hung
+        // would reach the mount long after the run that sent it. Each gets one short try.
+        [TestCase("start")]
+        [TestCase("stop")]
+        [TestCase("abort")]
+        public async Task A_motor_command_with_no_answer_ends_in_seconds_and_is_never_sent_again(string command) {
+            Assert.That(AlpacaTelescopeDevice.MotionTimeoutSeconds, Is.InRange(5, 10), "past the 4 s stalls seen on the rig");
+            using var release = new ManualResetEventSlim();
+            await using var box = ScriptedAlpacaDevice.Start(Mount(), path => {
+                release.Wait(TimeSpan.FromSeconds(20));
+                return null;
+            });
+            using var mount = AlpacaTelescopeDevice.Create(Device(box), motionTimeoutSeconds: 1);
+            var watch = Stopwatch.StartNew();
+
+            Assert.Throws<TimeoutException>(() => {
+                switch (command) {
+                    case "start": mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 3.0); break;
+                    case "stop": mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0); break;
+                    default: mount.AbortSlew(); break;
+                }
+            });
+
+            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(6)));
+            release.Set();
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            Assert.That(box.Puts, Has.Count.EqualTo(1), "sent once");
+        }
+
+        // AlpacaBridge ties a running motor to the client that started it, and a connection to its client.
+        [Test]
+        public async Task The_mount_sees_one_client_for_its_connection_and_its_motor_commands() {
+            await using var box = ScriptedAlpacaDevice.Start(Mount());
+            using var mount = AlpacaTelescopeDevice.Create(Device(box));
+
+            mount.Connect();
+            mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0);
+            mount.Tracking = true;
+
+            var clients = box.Puts.Select(p => p.Body.Split('&').Single(field => field.StartsWith("ClientID=", StringComparison.OrdinalIgnoreCase))).ToArray();
+            Assert.That(clients, Has.Length.GreaterThanOrEqualTo(2));
+            Assert.That(clients.Distinct().ToArray(), Has.Length.EqualTo(1), string.Join(", ", clients));
+        }
+
+        // #2067 — a start whose answer never came may have started the motor: no lease ran for it yet. One does now, so the axis
+        // is stopped even when the routine that started it is gone; a start the driver refused needs none.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_leased_start_with_no_answer_is_stopped_when_its_lease_runs_out(bool noAnswer) {
+            using var device = new FakeTelescopeDevice { MoveAxisThrows = noAnswer ? new TimeoutException("no answer") : new ASCOM.DriverException("refused") };
+            var clock = new ManualClock();
+            using var svc = new TelescopeService { DeviceFactory = _ => device, LeaseClock = clock, LeaseCheckInterval = Timeout.InfiniteTimeSpan };
+            await svc.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("fake", "Fake mount", DeviceType.Telescope, "fake", "127.0.0.1", 1, 0, false)),
+                null, CancellationToken.None);
+            var sw = Stopwatch.StartNew();
+            while ((await svc.GetAsync(CancellationToken.None))?.Capabilities?.MoveAxisRateBandsDegPerSec is not { Count: > 0 }) {
+                Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(15)), "capabilities never published");
+                await Task.Delay(20);
+            }
+
+            await Assert.ThatAsync(() => svc.MoveAxisAsync(0, 1.0, 3000, CancellationToken.None), Throws.Exception);
+            device.MoveAxisThrows = null;
+            clock.Advance(TimeSpan.FromSeconds(2.9));
+            svc.CheckLeases();
+            Assert.That(device.MoveAxisStops, Is.Zero, "inside the lease");
+            clock.Advance(TimeSpan.FromSeconds(0.2));
+            svc.CheckLeases();
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(noAnswer ? 1 : 0));
+            svc.CheckLeases();
+            Assert.That(device.MoveAxisStops, Is.EqualTo(noAnswer ? 1 : 0), "once");
         }
 
         // #2083 — the rate a routine's turn runs at comes from the mount's AxisRates, at or below the request: a request

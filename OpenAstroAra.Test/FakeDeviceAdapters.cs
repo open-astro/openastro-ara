@@ -438,7 +438,15 @@ namespace OpenAstroAra.Test {
                 : throw new ASCOM.NotImplementedException(name);
         }
         public PointingState DestinationSideOfPier(double raHours, double decDegrees) => PointingState.Normal;
-        public void MoveAxis(TelescopeAxis axis, double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
+        /// <summary>#2067 — a MoveAxis that starts an axis throws this, after it is counted (the driver refused it, or its answer never came).</summary>
+        public volatile Exception? MoveAxisThrows;
+        public void MoveAxis(TelescopeAxis axis, double rate) {
+            CountMoveAxis(rate);
+            if (rate != 0 && MoveAxisThrows is { } thrown) {
+                throw thrown;
+            }
+        }
+        private void CountMoveAxis(double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
         public override void Stop() => AbortSlew();
         public void AbortSlew() => Interlocked.Increment(ref _aborts);
         public void Park() { _atPark = true; Interlocked.Increment(ref _parks); }

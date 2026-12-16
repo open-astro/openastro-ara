@@ -13,8 +13,10 @@
 #endregion "copyright"
 
 using ASCOM.Common.DeviceInterfaces;
+using ASCOM.Common.DeviceStateClasses;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,6 +51,10 @@ public sealed partial class TelescopeService {
         }
         var readAt = PoseClock.GetUtcNow();
         try {
+            if (await Task.Run(() => ReadStampedState(client, readPierSide), ct).ConfigureAwait(false) is { } stamped) {
+                var frame = knownSystem ?? await Task.Run(() => ReadEquatorialSystem(client), ct).ConfigureAwait(false) ?? EquatorialCoordinateType.Other;
+                return stamped with { ReadAtUtc = readAt, SessionEpoch = session, Frame = MapEpoch(frame) };
+            }
             var (ra, dec, slewing, side, system) = await Task.Run(() => (
                 client.RightAscension,
                 client.Declination,
@@ -64,6 +70,30 @@ public sealed partial class TelescopeService {
         } catch (Exception) {
             return null;
         }
+    }
+
+    /// <summary>#2067 — the driver's state in one answer with its own time stamp (ASCOM DeviceState): position, Slewing, pier
+    /// side and stamp belong together, and the stamp tells an old state from a new one. Null when the driver has none, or
+    /// refuses it, or gives no position or no stamp in it: each property is then read by itself. A call that got no answer
+    /// throws: the reading failed. A Slewing the driver leaves out is one it could not tell (null).</summary>
+    private static MountReading? ReadStampedState(ITelescopeDevice client, bool readPierSide) {
+        var asked = Stopwatch.GetTimestamp();
+        TelescopeState? state;
+        try {
+            state = client.ReadState();
+        } catch (ASCOM.DriverException) {
+            return null;
+        }
+        if (state is not { RightAscension: double ra, Declination: double dec, TimeStamp: DateTime stamp }
+                || stamp <= DateTime.UnixEpoch || !double.IsFinite(ra) || !double.IsFinite(dec)) {
+            return null;
+        }
+        var within = Stopwatch.GetElapsedTime(asked);
+        var side = !readPierSide ? PierSide.pierUnknown : state.SideOfPier is { } p ? MapPointingState(p) : ReadSideOfPier(client).SideOfPier;
+        return new MountReading(ra, dec, state.Slewing, side, ReadAtUtc: default, SessionEpoch: 0) {
+            SampledAtUtc = new DateTimeOffset(AlpacaTelescopeDevice.AsUtc(stamp)),
+            SampledWithin = within,
+        };
     }
 
     /// <inheritdoc />

@@ -18,6 +18,9 @@ using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using TelescopeAxes = OpenAstroAra.Core.Enums.TelescopeAxes;
@@ -65,6 +68,16 @@ namespace OpenAstroAra.Server.Services {
         /// a late reading still counts. The next stop does not wait for it.</summary>
         internal TimeSpan TurnReadTimeout { get; set; } = TimeSpan.FromSeconds(6);
 
+        /// <summary>How long a command that starts the RA motor or renews its lease may take: longer than the stalls seen (4 s)
+        /// and than the telescope client waits (<see cref="AlpacaTelescopeDevice.MotionTimeoutSeconds"/>). Past it the motor may
+        /// run with no lease, so the turn stops the mount and ends the run. In real time, as
+        /// <see cref="StopCommandTimeout"/>.</summary>
+        internal TimeSpan MotorCommandTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+        /// <summary>A mount whose driver goes on reporting Slewing counts as still once it has been at the same place this
+        /// long after a stop it took: longer than the stalls seen.</summary>
+        internal TimeSpan TurnSamePlaceFor { get; set; } = TimeSpan.FromSeconds(6);
+
         /// <summary>The clock a turn is timed on (its monotonic timestamp and its timers), the one the wait for the mount's
         /// Find Home is paced on, and the one a stop's send is stamped on, against the sample times of the readings that
         /// confirm it (<see cref="UntrustedForStillness"/>). A test sets its own.</summary>
@@ -94,7 +107,7 @@ namespace OpenAstroAra.Server.Services {
         /// the mount stands still (<see cref="StopTurnAsync"/>). The motion is marked from before
         /// the motor starts until the settle is over, so a Stop meanwhile sends AbortSlew. A stop from outside (Stop Mount,
         /// Emergency Stop, a park) ends the run and gets no renewal; every exit stops the motor, unless a takeover fenced
-        /// the run's stops; a motor command the mount refuses fails the run with <c>slew_failed</c>.</summary>
+        /// the run's stops; a motor command the mount refuses, or does not answer, fails the run with <c>slew_failed</c>.</summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "A refused motor command is this routine's slew_failed with a recovery sentence, never internal_error.")]
         private async Task TurnRaAsync(double signedDeltaDeg, int gen, CancellationToken ct) {
@@ -107,7 +120,7 @@ namespace OpenAstroAra.Server.Services {
             // a stop too, and the telescope service refuses a motor command that would start under a count read before it.
             var abortEpoch = RunAbortEpoch(gen);
             var stopped = false;
-            if (!await LateStopsLandedAsync(ct).ConfigureAwait(false)) {
+            if (!await MayMoveAfterLateCommandsAsync(ct).ConfigureAwait(false)) {
                 throw new RoutineFailedException("slew_failed", MountNotAnsweringMessage);
             }
             LogTurn(degrees, rate, runFor.TotalSeconds);
@@ -155,6 +168,10 @@ namespace OpenAstroAra.Server.Services {
                 // The mount layer's own refusal (an unverified position): its sentence says what to do.
                 LogTurnRefused(ex);
                 throw new RoutineFailedException("slew_failed", ex.Message);
+            } catch (Exception ex) when (ex is TimeoutException or HttpRequestException or SocketException or IOException) {
+                // No answer: the mount may have taken the command, so the motor may run. The stop below and the run's exit see to it.
+                LogMotorNotAnswered(ex);
+                throw new RoutineFailedException("slew_failed", MotorNoAnswerMessage, mountNotStopped: true);
             } catch (Exception ex) {
                 // The user gets the recovery; the driver's own text goes to the log.
                 LogTurnRefused(ex);
@@ -176,38 +193,42 @@ namespace OpenAstroAra.Server.Services {
         /// The end of a turn, as NINA ends its own (<c>MoveAxis 0</c>, then wait while the mount reports Slewing): stop the
         /// RA motor and wait until the mount stands still, then for the rest of <see cref="AxisSettle"/>. Still means two
         /// fresh readings at least <see cref="StopVerifyStillFor"/> apart that both say not slewing, at the same place, the
-        /// second one <see cref="StopVerifyNotBefore"/> or more after the stop. The place is compared because Slewing alone does not
-        /// tell: a driver need not report it for a MoveAxis, and AlpacaBridge takes it back as soon as the stop went out. Where
+        /// second one <see cref="StopVerifyNotBefore"/> or more after a stop the mount took (a refused or unanswered one confirms
+        /// nothing). Two answers from one sample of the mount are one reading (<see cref="StillWatch"/>). The place is compared
+        /// because Slewing alone does not tell: a driver need not report it for a MoveAxis, and AlpacaBridge takes it back as
+        /// soon as the stop went out. A driver that goes on reporting it at one place for <see cref="TurnSamePlaceFor"/> is not
+        /// believed (some do while the mount tracks). Where
         /// the mount says it is plays no part. Meanwhile the stop is sent again every <see cref="StopResendAfter"/>, and at
-        /// once after one that got no answer within <see cref="StopCommandTimeout"/>, while the last reading does not find the
-        /// mount standing. A late or failed reading is read again and fails nothing. The run ends when the mount still turns
-        /// after <see cref="StopSends"/> stops, or is not seen still within <see cref="TurnStopWindow"/>; its exit then sends
-        /// AbortSlew and confirms the stop.
+        /// once after one that got no answer within <see cref="StopCommandTimeout"/>, until the mount took one and the last
+        /// reading finds it standing. A late or failed reading is read again and fails nothing. The run ends when the mount
+        /// still turns after <see cref="StopSends"/> stops, or is not seen still within <see cref="TurnStopWindow"/>; its exit
+        /// then sends AbortSlew and confirms the stop.
         /// </summary>
         private async Task StopTurnAsync(int gen, CancellationToken ct) {
             var began = Clock.GetTimestamp();
             var still = new StillWatch();
             var sends = 0;
             TimeSpan firstSent = default, lastSent = default, lastRoundSent = default, nextSend = default;
+            var taken = 0L; // when the mount first took a stop (its time stamp on Clock), also one that answered late
             var readSinceLastRound = 0; // the good readings asked for after StopSends stops had gone out: turning on takes two
-            Task<(double RaDeg, double DecDeg, bool Slewing)?>? reading = null;
+            Task<StillReading?>? reading = null;
             TimeSpan askedAt = default;
             TimeSpan Elapsed() => Clock.GetElapsedTime(began);
+            TimeSpan? TakenAt() => Interlocked.Read(ref taken) is var at and not 0 ? Clock.GetElapsedTime(began, at) : null;
+            bool StopsAreDone() => still.Standing && TakenAt() is not null;
+            void StopTaken() => Interlocked.CompareExchange(ref taken, Math.Max(1, Clock.GetTimestamp()), 0);
             while (true) {
                 if (Elapsed() >= TurnStopWindow) {
                     LogTurnNotStopped(sends, Elapsed().TotalSeconds);
                     throw new RoutineFailedException("slew_failed", TurnNotSeenStillMessage, mountNotStopped: true);
                 }
-                if (!still.Standing && Elapsed() >= nextSend) {
+                if (!StopsAreDone() && Elapsed() >= nextSend) {
                     if (still.Turning && readSinceLastRound >= 2) {
                         LogTurnNotStopped(sends, Elapsed().TotalSeconds);
                         throw new RoutineFailedException("slew_failed", TurnKeptTurningMessage, mountNotStopped: true);
                     }
-                    var sent = await SendTurnStopAsync(gen).ConfigureAwait(false);
-                    if (RunStopsFenced(gen)) {
-                        // A takeover gave up waiting for this run and fenced it: the mount is its own, no stop from here.
-                        throw new OperationCanceledException("the run was fenced as the turn ended");
-                    }
+                    var sent = await SendTurnStopAsync(gen, StopTaken).ConfigureAwait(false);
+                    ThrowIfRunEnded(gen); // a takeover or a Stop may have ended the run meanwhile: nothing more from here
                     if (sent == StopSent.NotSent) {
                         nextSend = Elapsed() + StopVerifyPoll; // the mount is not connected: again as soon as it is back
                     } else {
@@ -224,13 +245,13 @@ namespace OpenAstroAra.Server.Services {
                     }
                 }
                 if (sends > 0 && reading is null) {
-                    // Asked for after a stop went out, so whatever it says the mount sampled after it.
+                    // Asked for after a stop went out. What it says may still be older: StillWatch tells by the sample's time.
                     askedAt = Elapsed();
                     reading = ReadStillnessAsync(DateTimeOffset.MinValue, TurnReadTimeout);
                 }
                 var wait = StopVerifyPoll;
                 if (reading is { IsCompleted: false }) {
-                    var next = still.Standing || nextSend > TurnStopWindow ? TurnStopWindow : nextSend;
+                    var next = StopsAreDone() || nextSend > TurnStopWindow ? TurnStopWindow : nextSend;
                     await Task.WhenAny(reading, Task.Delay(WholeMilliseconds(next - Elapsed()), Clock, ct)).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     wait = TimeSpan.Zero;
@@ -240,12 +261,18 @@ namespace OpenAstroAra.Server.Services {
                     var read = await reading.ConfigureAwait(false);
                     var stillFor = still.Note(read, askedAt, readAt);
                     reading = null;
-                    if (read is not null && sends >= StopSends && askedAt >= lastRoundSent) {
+                    if (still.NewSample && sends >= StopSends && askedAt >= lastRoundSent) {
                         readSinceLastRound++;
                     }
-                    if (stillFor >= StopVerifyStillFor && readAt - firstSent >= StopVerifyNotBefore) {
-                        LogTurnStood((readAt - firstSent).TotalSeconds, sends);
-                        break;
+                    if (TakenAt() is { } takenAt) {
+                        if (stillFor >= StopVerifyStillFor && readAt - takenAt >= StopVerifyNotBefore) {
+                            LogTurnStood((readAt - firstSent).TotalSeconds, sends);
+                            break;
+                        }
+                        if (still.SamePlaceFor >= TurnSamePlaceFor && readAt - takenAt >= TurnSamePlaceFor) {
+                            LogTurnStoodSlewing((readAt - firstSent).TotalSeconds, sends);
+                            break;
+                        }
                     }
                     wait = StopVerifyPoll;
                 }
@@ -262,9 +289,13 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>One MoveAxis 0 on the RA axis, with its time limit (<see cref="StopCommandAsync"/>): never throws, and is
-        /// not sent once the run's stops are fenced (a late one would land on the park or the move that came after).</summary>
-        private Task<StopSent> SendTurnStopAsync(int gen) =>
-            StopCommandAsync("MoveAxis primary 0", () => RunAxisAsync(TelescopeAxes.Primary, 0), RunFence(gen));
+        /// not sent once the run's stops are fenced (a late one would land on the park or the move that came after).
+        /// <paramref name="taken"/> is called when the mount took it, however late.</summary>
+        private Task<StopSent> SendTurnStopAsync(int gen, Action? taken = null) =>
+            StopCommandAsync("MoveAxis primary 0", async () => {
+                await RunAxisAsync(TelescopeAxes.Primary, 0).ConfigureAwait(false);
+                taken?.Invoke();
+            }, RunFence(gen));
 
         internal const string TurnKeptTurningMessage =
             "the mount kept turning after Ara told it to stop, so polar alignment ended. Check the mount, send it Home, then start again";
@@ -272,8 +303,11 @@ namespace OpenAstroAra.Server.Services {
         internal const string TurnNotSeenStillMessage =
             "Ara could not see the mount stand still after a turn, so polar alignment ended. Check the mount and its connection, send it Home, then start again";
 
+        internal const string MotorNoAnswerMessage =
+            "the mount did not answer when Ara started its motor, so Ara sent it a stop and ended polar alignment. Check the mount and its connection, send it Home, then start again";
+
         internal const string MountNotAnsweringMessage =
-            "the mount did not answer an earlier stop, so Ara did not turn it. Check the mount and its connection, then start again";
+            "the mount did not answer an earlier command, so Ara did not turn it. Check the mount and its connection, then start again";
 
         /// <summary>The next wait of a turn with <paramref name="left"/> to run: to its end or to the next lease renewal,
         /// whichever comes first, in whole milliseconds rounded up (a timer waits whole milliseconds: a wait rounded down
@@ -299,11 +333,17 @@ namespace OpenAstroAra.Server.Services {
             _motionControl.MoveAxisAsync((int)axis, rate, rate == 0 ? null : (int)AxisMoveLease.TotalMilliseconds, rate == 0 ? null : abortEpoch, CancellationToken.None);
 
         /// <summary>A command that starts the RA motor or renews its lease, with the time it took in the log, so a turn
-        /// that took too long says which command hung.</summary>
+        /// that took too long says which command hung. One with no answer within <see cref="MotorCommandTimeout"/> throws
+        /// <see cref="TimeoutException"/> and is noted as on its way (<see cref="NoteLateCommand"/>).</summary>
         private async Task RunMotorAsync(string what, double rate, long? abortEpoch) {
             var began = Stopwatch.GetTimestamp();
+            Task? sent = null;
             try {
-                await RunAxisAsync(TelescopeAxes.Primary, rate, abortEpoch).ConfigureAwait(false);
+                sent = RunAxisAsync(TelescopeAxes.Primary, rate, abortEpoch);
+                await sent.WaitAsync(MotorCommandTimeout).ConfigureAwait(false);
+            } catch (TimeoutException) when (sent is { IsCompleted: false }) {
+                NoteLateCommand(what, sent, began);
+                throw;
             } finally {
                 var seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
                 LogMountCommandTook(what, seconds);
@@ -321,6 +361,12 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(EventId = 4554, Level = LogLevel.Warning, Message = "§45 polar-align: the mount refused the RA motor turn")]
         private partial void LogTurnRefused(Exception exception);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the mount did not answer the RA motor command — the motor may run; the mount is stopped and the run ends")]
+        private partial void LogMotorNotAnswered(Exception exception);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the mount has not moved since the stop but still reports Slewing, {Seconds:F1} s after it ({Sends} stop sends) — taken as standing still")]
+        private partial void LogTurnStoodSlewing(double seconds, int sends);
 
         [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align: the mount stood still {Seconds:F1} s after the stop ({Sends} stop sends)")]
         private partial void LogTurnStood(double seconds, int sends);

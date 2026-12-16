@@ -134,4 +134,15 @@ internal sealed class MotionHold : IDisposable {
 /// failed), its reported pier side, when the read began (<paramref name="ReadAtUtc"/>; a read is never younger than
 /// that), and the mount session (<see cref="IMountMotionControl.SessionEpoch"/>) it was read in.</summary>
 public sealed record MountReading(double RaHours, double DecDegrees, bool? Slewing, PierSide SideOfPier,
-    DateTimeOffset ReadAtUtc, long SessionEpoch, Epoch Frame = Epoch.JNOW);
+    DateTimeOffset ReadAtUtc, long SessionEpoch, Epoch Frame = Epoch.JNOW) {
+
+    /// <summary>#2067 — the time the driver itself gives for the state this reading comes from (ASCOM DeviceState's
+    /// <c>TimeStamp</c>), on the driver's clock: a driver that answers from its last poll of the mount (AlpacaBridge) serves
+    /// an old state while the link to the mount stalls, and only this tells. Compare it with other readings' stamps only,
+    /// never with the daemon's clock. Null when the driver gives none.</summary>
+    public DateTimeOffset? SampledAtUtc { get; init; }
+
+    /// <summary>The mount was sampled at most this long before <see cref="SampledAtUtc"/>: how long the driver took to answer,
+    /// since it may stamp its answer at the end of it.</summary>
+    public TimeSpan SampledWithin { get; init; }
+}
