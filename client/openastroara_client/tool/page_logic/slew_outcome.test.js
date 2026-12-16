@@ -16,6 +16,7 @@ function daemon({ states, post = { ok: true, status: 202 } }) {
   const sandbox = loadPageFunctions(['slewMount', 'waitForSlewEnd'], {
     JSON,
     Math,
+    mayMove: async () => true,
     setTimeout: (f) => Promise.resolve().then(f),
     fetch: (url, init) => {
       calls.push((init && init.method) || 'GET');

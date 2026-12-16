@@ -34,28 +34,40 @@ function element(id) {
 }
 
 // A J2000 place; JNOW is the same one. [tilt] degrees is what the sky has turned
-// since: the height of a place is its declination less that.
+// since: the height of a place is its declination less that. As in the engine, a
+// new time or site counts only from the next frame, getInfo or _observer_update.
 function engine(sky) {
+  let turned = 0;
+  const update = () => { turned = sky.tilt(core.observer.utc, core.observer) * D2R; };
   const at = (ra, dec) => ({ ra, dec });
   const obj = (name) => ({
     designations: () => [name],
-    getInfo: (k) => (k === 'radec' ? at(OBJECTS[name][0] * D2R, OBJECTS[name][1] * D2R) : k === 'type' ? 'G' : null),
+    getInfo: (k) => (update(), k === 'radec' ? at(OBJECTS[name][0] * D2R, OBJECTS[name][1] * D2R) : k === 'type' ? 'G' : null),
     computeVisibility: () => [],
     jsonData: { model_data: { angle: OBJECTS[name][2] } },
   });
   const layer = () => ({ visible: false, hints_visible: false, addDataSource() {} });
   const core = {
-    fov: 1, lock: 0, time_speed: 1, selection: 0, observer: { yaw: 0, pitch: 0 },
+    fov: 1, lock: 0, time_speed: 1, selection: 0,
+    // As the engine: another time or place is told at once, each number by itself.
+    observer: new Proxy({ yaw: 0, pitch: 0 }, {
+      set(o, k, v) {
+        const other = o[k] !== v;
+        o[k] = v;
+        if (other && k !== 'yaw' && k !== 'pitch' && sky.changed) sky.changed();
+        return true;
+      },
+    }),
     stars: layer(), skycultures: layer(), dsos: layer(), landscapes: layer(), milkyway: layer(), dss: layer(),
     minor_planets: layer(), planets: layer(), comets: layer(), satellites: layer(), atmosphere: layer(),
     constellations: {}, lines: { azimuthal: {}, equatorial: {} },
   };
   const look = (v) => { core.observer.yaw = v.ra; core.observer.pitch = v.dec; };
   return {
-    core, obj,
+    core, obj, _observer_update: update,
     setFont() {}, change(cb) { sky.changed = cb; }, _core_on_mouse() {},
     s2c: at, c2s: (v) => [v.ra, v.dec], anp: (x) => x, anpm: (x) => x,
-    convertFrame: (o, from, to, v) => at(v.ra, v.dec + (to === 'OBSERVED' ? -1 : from === 'OBSERVED' ? 1 : 0) * sky.tilt(o.utc) * D2R),
+    convertFrame: (o, from, to, v) => at(v.ra, v.dec + (to === 'OBSERVED' ? -1 : from === 'OBSERVED' ? 1 : 0) * turned),
     a2tf: () => ({ hours: 0, minutes: 0, seconds: 0 }), a2af: () => ({ sign: '+', degrees: 0, arcminutes: 0, arcseconds: 0 }),
     getObj: (q) => (OBJECTS[q] ? obj(q) : null),
     createLayer: () => ({ add() {} }), createObj: () => ({}),
@@ -66,8 +78,10 @@ function engine(sky) {
 
 /// The page, loaded on [query] in the look it names, with its engine up.
 /// [answer] gives the network's answer to (method, url): a value for its JSON,
-/// `{ status }`, or a promise of either. [tilt] turns the sky with the time.
-async function openPage(query = {}, { answer = () => undefined, tilt = () => 0 } = {}) {
+/// `{ status }`, or a promise of either; [app] so for what the page tells the app
+/// (200 without one). [tilt] turns the sky with the time
+/// and the observer.
+async function openPage(query = {}, { answer = () => undefined, app = () => undefined, tilt = () => 0 } = {}) {
   const els = {}, timers = [], posts = [], asked = [], stubs = [];
   const sky = { tilt };
   let now = Date.UTC(2026, 11, 16, 22), stel, ready, nextTimer = 1;
@@ -99,7 +113,9 @@ async function openPage(query = {}, { answer = () => undefined, tilt = () => 0 }
       asked.push(`${method} ${url}`);
       if (url === '/araevent') {
         posts.push({ ...JSON.parse(init.body), header: init.headers['X-Ara-Page'] });
-        return { ok: true, status: 200 };
+        const a = await app(posts.at(-1));
+        const status = (a && a.status) || 200;
+        return { ok: status < 300, status, json: async () => a };
       }
       if (url.startsWith('/aracmd')) return new Promise(() => {});
       const a = await answer(method, url, init.body && JSON.parse(init.body));
@@ -118,7 +134,7 @@ async function openPage(query = {}, { answer = () => undefined, tilt = () => 0 }
     /// What the app was told, of one type.
     said: (type) => posts.filter((p) => p.type === type),
     /// The app's command, as its poll brings it.
-    async cmd(c) { w.runCmd(c); await settle(); },
+    async cmd(c) { stel._observer_update(); w.runCmd(c); await settle(); },
     async click(id) { byId(id).click(); await settle(); },
     /// A tap on an object (null: none), found by the page's own poll.
     async pick(name) { stel.core.selection = name ? stel.obj(name) : 0; w.syncSelection(); await settle(); },

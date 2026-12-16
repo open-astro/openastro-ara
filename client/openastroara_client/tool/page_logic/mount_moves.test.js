@@ -12,9 +12,10 @@ const M31 = 10.685 / 15, M42 = 83.822 / 15;
 
 // The full UI with M 31 picked, on a rig whose answers wait for [let_] to let
 // them through: `let_('sequences')`. [run]: the state of the run in progress.
-async function open({ run, slew = 202, waits = ['sequences', 'unpark', 'home'] } = {}) {
+async function open({ run, slew = 202, waits = ['sequences', 'unpark', 'home'], app } = {}) {
   const sent = [], held = [];
   const p = await openPage({ api: A, optics: JSON.stringify(OPTICS) }, {
+    app,
     answer(method, url, body) {
       const what = url.split('/').pop().split('?')[0];
       if (method === 'POST') sent.push(`${url.slice(0, A.length)} ${what}` + (body ? ` ${body.right_ascension_hours.toFixed(3)} ${body.force}` : ''));
@@ -195,13 +196,141 @@ test('the daemon refuses with 409: Slew anyway sends the same object', async () 
   assert.equal(p.el('i-goto').textContent, 'GoTo', 'for ten seconds');
 });
 
-test('a page that lost its graphics drops the move before it says so', async () => {
+test('a page that lost its graphics moves nothing any more; the app, which knows of the move, tells', async () => {
   const p = await open();
   await p.click('i-goto');
   p.el('stel-canvas').fire('webglcontextlost');
   await p.let_('sequences');
   assert.deepEqual(p.sent, []);
-  assert.deepEqual(p.posts.slice(-2).map((m) => m.type), ['moveDropped', 'lost']);
+  assert.deepEqual(p.posts.slice(-2).map((m) => m.type), ['move', 'lost']);
+});
+
+// What the app hears of a move: which one waits, and when none does any more. It
+// tells the person when the page ends with one that waits.
+const heard = (p) => p.posts.filter((m) => /^move/.test(m.type)).map((m) => `${m.type} ${m.id}`);
+
+test('the app hears of a GoTo at the press, with its object, look and rig, and is asked before the slew', async () => {
+  const p = await open();
+  await p.cmd(look(true, 1)); await p.cmd(look(false, 2));
+  await p.pick('M 31');
+  await p.click('i-goto');
+  assert.deepEqual({ ...p.said('move')[0], header: 0 },
+    { type: 'move', id: 1, what: 'GoTo', name: 'M 31', turn: 2, api: A, header: 0 });
+  await p.let_('sequences');
+  assert.deepEqual(heard(p), ['move 1']);
+  await p.let_('unpark');
+  assert.deepEqual(heard(p), ['move 1', 'moveNow 1']);
+  assert.equal(slews(p).length, 1);
+});
+
+for (const button of ['i-goto', 'i-home']) {
+  for (const [how, no, why] of [
+    ['for another look, which the page has not read of yet', { status: 409, why: 'look' }, 'look'],
+    ['after an Emergency Stop it has not read of yet', { status: 409, why: '' }, null],
+    ['because another page has its place', { status: 410 }, null],
+  ]) {
+    test(`${button}: the app says no ${how}: the mount does not move`, async () => {
+      const p = await open({ waits: [], app: (e) => (e.type === 'moveNow' ? no : undefined) });
+      await p.click(button);
+      assert.deepEqual(p.sent, [`${A} unpark`]);
+      assert.deepEqual(told(p).map((t) => t[2]), why ? [why] : []);
+      assert.equal(p.el(button).disabled, false);
+    });
+  }
+}
+
+test('the app does not answer: the mount does not move', async () => {
+  const p = await open({ waits: [], app: (e) => { if (e.type === 'moveNow') throw new Error('gone'); } });
+  await p.click('i-goto');
+  assert.deepEqual(slews(p), []);
+  assert.equal(p.el('i-goto').textContent, 'GoTo');
+});
+
+test('a look that changes while the app is asked: not sent, and told once', async () => {
+  let yes;
+  const p = await open({ waits: [], app: (e) => (e.type === 'moveNow' ? new Promise((r) => { yes = r; }) : undefined) });
+  await p.click('i-goto');
+  await p.cmd(look(true, 1));
+  yes();
+  await p.settle();
+  assert.deepEqual(slews(p), []);
+  assert.deepEqual(told(p), [['GoTo', 'M 31', 'look']]);
+});
+
+test('a move that waits no more is said so: by Stop, a newer press, or a question nobody answered', async () => {
+  const p = await open({ run: 'running' });
+  await p.click('i-goto');
+  await p.click('i-stop');
+  await p.let_('sequences');
+  assert.deepEqual(heard(p), ['move 1', 'moveOver 1']);
+  await p.click('i-home');
+  await p.click('i-goto');
+  await p.let_('unpark');
+  await p.let_('sequences');
+  assert.equal(p.el('i-goto').textContent, 'Slew anyway');
+  assert.deepEqual(heard(p).slice(2), ['move 2', 'moveOver 2', 'move 3', 'move 3']);
+  await p.pass(10000);
+  assert.equal(heard(p).at(-1), 'moveOver 3');
+  assert.deepEqual(told(p), []);
+});
+
+test("the daemon's 409: the GoTo waits again, and Slew anyway asks the app anew", async () => {
+  const p = await open({ slew: 409, waits: [] });
+  await p.click('i-goto');
+  assert.deepEqual(heard(p), ['move 1', 'moveNow 1', 'move 1']);
+  await p.click('i-goto');
+  assert.equal(heard(p)[3], 'moveNow 1');
+  assert.deepEqual(slews(p).map((s) => s.split(' ').at(-1)), ['false', 'true']);
+});
+
+// The daemon's 409 can come seconds after the slew was sent.
+for (const [what, act, says] of [
+  ['Emergency Stop', (p) => p.cmd({ type: 'stopped' }), []],
+  ['Stop', (p) => p.click('i-stop'), []],
+  ['another rig', (p) => p.cmd({ type: 'api', url: B }), [['GoTo', 'M 31', 'rig']]],
+  ['Stop, and then another rig', async (p) => { await p.click('i-stop'); await p.cmd({ type: 'api', url: B }); }, []],
+  ['a press of Home', (p) => p.click('i-home'), []],
+]) {
+  test(`a refusal that comes after ${what}: Slew anyway is not offered`, async () => {
+    const p = await open({ slew: 409, waits: ['slew', 'home'] });
+    await p.click('i-goto');
+    await act(p);
+    await p.let_('slew');
+    assert.equal(p.el('i-goto').textContent, 'GoTo');
+    assert.equal(p.el('i-home').textContent, what.includes('Home') ? 'Homing…' : 'Home');
+    assert.notEqual(p.el('searchmsg').style.display, 'block');
+    assert.deepEqual(told(p), says);
+  });
+}
+
+test('another site (a profile, an edit) while a GoTo waits: its horizon check was for the other one', async () => {
+  const p = await open();
+  await p.click('i-goto');
+  await p.cmd({ type: 'site', lat: 41, lon: -74, elev: 0 });
+  assert.deepEqual(told(p), [], 'the same site said again');
+  await p.cmd({ type: 'site', lat: -35, lon: 149, elev: 0 });
+  await p.let_('sequences');
+  assert.deepEqual(p.sent, []);
+  assert.deepEqual(told(p), [['GoTo', 'M 31', 'rig']]);
+});
+
+test("Stop is free at once for another rig, and the last rig's answer says nothing there", async () => {
+  const p = await open({ waits: ['abort'] });
+  const stop = p.el('i-stop');
+  await p.click('i-stop');
+  assert.deepEqual([stop.textContent, stop.disabled], ['Stopping…', true]);
+  await p.cmd({ type: 'api', url: B });
+  assert.deepEqual([stop.textContent, stop.disabled], ['Stop', false]);
+  await p.click('i-stop');
+  await p.let_('abort');
+  assert.equal(stop.textContent, 'Stopping…', "the first rig's");
+  await p.pass(2500);
+  assert.equal(stop.textContent, 'Stopping…');
+  await p.let_('abort');
+  assert.equal(stop.textContent, 'Stopped ✓');
+  await p.pass(2500);
+  assert.deepEqual([stop.textContent, stop.disabled], ['Stop', false]);
+  assert.deepEqual(p.sent, [`${A} abort`, `${B} abort`]);
 });
 
 test('everything the page says carries its number', async () => {

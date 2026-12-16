@@ -84,8 +84,8 @@ function rig(api, hidden = false) {
   const asked = [];
   const answers = [];
   const buttons = {};
-  const p = loadPageFunctions(['apiBase', 'setApi', 'loadSite', 'renderMountButtons', 'setHidden', 'araSkySetHidden', 'araSkyRun'], {
-    URL, D2R: 1, dropMove() {}, endMove() { p.renderMountButtons(); }, move: null, API: api, LAT: 1, LON: 2, ELEV: 3, selRaHours: 5, frameOn: false, pinnedMs: null,
+  const p = loadPageFunctions(['apiBase', 'setApi', 'loadSite', 'setSite', 'renderMountButtons', 'setHidden', 'araSkySetHidden', 'araSkyRun'], {
+    URL, D2R: 1, dropMove() {}, endMove() { p.renderMountButtons(); }, samePick() {}, aimAt() {}, frameRaDeg: null, move: null, stopping: null, API: api, LAT: 1, LON: 2, ELEV: 3, selRaHours: 5, frameOn: false, pinnedMs: null,
     araSky: { hidden, held: [], raf() {} }, araIdleThrottle: { wake() { asked.push('wake'); } },
     stel: { core: { observer: {}, selection: null } },
     document: { getElementById: (id) => (buttons[id] ||= {}) },

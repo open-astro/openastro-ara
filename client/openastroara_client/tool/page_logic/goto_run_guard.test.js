@@ -12,6 +12,7 @@ function page({ sequences, slewStatus = 202 }) {
     JSON,
     Math,
     Date,
+    mayMove: async () => true,
     setTimeout: (f) => Promise.resolve().then(f),
     fetch: (url, init) => {
       if (init && init.method === 'POST') {

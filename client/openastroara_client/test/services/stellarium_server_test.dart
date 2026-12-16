@@ -130,26 +130,34 @@ void main() {
       expect(await poll('?page=$page'), (200, '{"type":"goto"}'));
     });
 
+    var answered = '';
+    Future<int> say(String type, int? page) async {
+      final client = HttpClient();
+      try {
+        final req = await client.postUrl(
+          Uri.parse('${server.baseUrl}/araevent'),
+        );
+        req.headers.set('x-ara-token', server.token);
+        if (page != null) req.headers.set('x-ara-page', '$page');
+        req.write('{"type":"$type"}');
+        final res = await req.close();
+        answered = await res.transform(utf8.decoder).join();
+        return res.statusCode;
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    test('the app can refuse what the page is about to do, and the page hears why', () async {
+      server.refuses = (e) => e['type'] == 'moveNow' ? 'look' : null;
+      final page = server.newPage();
+      expect((await say('ready', page), answered), (HttpStatus.ok, ''));
+      expect((await say('moveNow', page), answered), (HttpStatus.conflict, '{"why":"look"}'));
+    });
+
     test('what a page that was replaced says is not believed', () async {
       final said = <Object?>[];
       final events = server.events.listen((e) => said.add(e['type']));
-      Future<int> say(String type, int? page) async {
-        final client = HttpClient();
-        try {
-          final req = await client.postUrl(
-            Uri.parse('${server.baseUrl}/araevent'),
-          );
-          req.headers.set('x-ara-token', server.token);
-          if (page != null) req.headers.set('x-ara-page', '$page');
-          req.write('{"type":"$type"}');
-          final res = await req.close();
-          await res.drain<void>();
-          return res.statusCode;
-        } finally {
-          client.close(force: true);
-        }
-      }
-
       final old = server.newPage();
       expect(await say('up', old), HttpStatus.ok);
       final page = server.newPage();

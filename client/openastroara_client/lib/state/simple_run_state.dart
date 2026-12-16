@@ -42,9 +42,9 @@ import '../util/dedupe_catalog.dart' show separationArcmin;
 import '../util/friendly_error.dart';
 import '../util/sky_tonight.dart'
     show
-        altitudeDegAt,
         darkStart,
         dawnStopFor,
+        nextRiseUtc,
         restOfNightSpan,
         scheduleAllowed;
 import '../widgets/sequencer/target_plan_dialog.dart'
@@ -761,8 +761,7 @@ bool simpleQueueIsTonights(
   return nowUtc.isBefore(over);
 }
 
-/// When a position below the horizon at [nowUtc] next rises at [site], to
-/// five minutes; null when it is up, never rises, or the site is unset.
+/// [nextRiseUtc] at [site]; null also when that is unset.
 DateTime? simpleNextRise(
   double raDeg,
   double decDeg,
@@ -772,21 +771,13 @@ DateTime? simpleNextRise(
   if (site == null || (site.latitudeDeg == 0 && site.longitudeDeg == 0)) {
     return null;
   }
-  bool up(DateTime t) =>
-      altitudeDegAt(
-        raDeg,
-        decDeg,
-        latitudeDeg: site.latitudeDeg,
-        longitudeDeg: site.longitudeDeg,
-        utc: t,
-      ) >
-      0;
-  if (up(nowUtc)) return null;
-  for (var m = 5; m <= 24 * 60; m += 5) {
-    final t = nowUtc.add(Duration(minutes: m));
-    if (up(t)) return t;
-  }
-  return null;
+  return nextRiseUtc(
+    raDeg,
+    decDeg,
+    latitudeDeg: site.latitudeDeg,
+    longitudeDeg: site.longitudeDeg,
+    nowUtc: nowUtc,
+  );
 }
 
 class SimpleRunNotifier extends Notifier<SimpleRun> {

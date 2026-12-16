@@ -313,6 +313,32 @@ double altitudeDegAt(
   mod360(localSiderealTimeDeg(utc, longitudeDeg) - raDeg),
 );
 
+/// When a position below the horizon at [nowUtc] next rises, to five minutes;
+/// null when it is up or never rises there.
+DateTime? nextRiseUtc(
+  double raDeg,
+  double decDeg, {
+  required double latitudeDeg,
+  required double longitudeDeg,
+  required DateTime nowUtc,
+}) {
+  bool up(DateTime t) =>
+      altitudeDegAt(
+        raDeg,
+        decDeg,
+        latitudeDeg: latitudeDeg,
+        longitudeDeg: longitudeDeg,
+        utc: t,
+      ) >
+      0;
+  if (up(nowUtc)) return null;
+  for (var m = 5; m <= 24 * 60; m += 5) {
+    final t = nowUtc.add(Duration(minutes: m));
+    if (up(t)) return t;
+  }
+  return null;
+}
+
 double altitudeFromHourAngleDeg(
   double decDeg,
   double latDeg,

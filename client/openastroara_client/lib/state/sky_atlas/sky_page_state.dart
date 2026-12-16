@@ -24,6 +24,7 @@ import 'planetarium_prefs_sync.dart';
 import 'planetarium_selection_state.dart';
 import 'site_location_state.dart';
 import 'sky_atlas_state.dart';
+import 'tonight_sky_state.dart' show clockProvider;
 
 /// The planetarium page as it is on screen: [slot] keeps its native view alive
 /// while it moves from one look to the other; [view] is null on Linux, where
@@ -77,10 +78,15 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   /// The last rig there was, also while none is chosen.
   String? _rig;
 
+  /// The mount move that was pressed in the page and is not sent yet, as the page
+  /// said it. None is sent before [_refuses] let it.
+  Map<String, Object?>? _move;
+
   @override
   AsyncValue<SkyPage> build() {
     ref.listen(simpleModeActiveProvider, (_, simple) {
       tell({'type': 'look', 'bare': simple, 'turn': ++_turn});
+      _pickStands();
       _askedAgain();
     });
     // Here and not in a look: a mount move that waits in the page must hear of
@@ -97,7 +103,10 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       }
       _rig = url;
     }, fireImmediately: true);
-    ref.listen(localEmergencyStopProvider, (_, _) => send({'type': 'stopped'}));
+    ref.listen(localEmergencyStopProvider, (_, _) {
+      _move = null;
+      send({'type': 'stopped'});
+    });
     ref.listen(nightModeProvider, (_, _) => _applyNight());
     final life = _OnResume(() => unawaited(_cameBack()));
     WidgetsBinding.instance.addObserver(life);
@@ -107,6 +116,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       unawaited(_events?.cancel());
       unawaited(_toSequence.close());
       // Only ours: another container (a test's) may have its own by now.
+      if (_server?.refuses == _refuses) _server?.refuses = null;
       if (StellariumServer.catalogListResolver == _catalogs) {
         StellariumServer.catalogListResolver = null;
       }
@@ -143,6 +153,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     _server = server;
     unawaited(_events?.cancel());
     _events = server.events.listen(_said);
+    server.refuses = _refuses;
   }
 
   // Catalogs overlays are answered from the client's bundled set.
@@ -169,7 +180,28 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     if (mapEquals(_now[type], now)) return;
     _now[type] = now;
     _push(now);
+    if (type == 'site') _pickStands();
   }
+
+  // Simple Mode's pick outlives a look, a rig and a site as the page does, and its
+  // altitude is of the place and the hour it was picked at. The page says better
+  // numbers for a pick it knows; this is for every pick, and at once.
+  void _pickStands() => scheduleMicrotask(() {
+    if (!ref.mounted) return;
+    final site = _now['site'];
+    ref
+        .read(planetariumSelectionProvider.notifier)
+        .standAt(
+          site == null
+              ? null
+              : SiteLocation(
+                  latitudeDeg: site['lat']! as double,
+                  longitudeDeg: site['lon']! as double,
+                  elevationM: site['elev']! as double,
+                ),
+          ref.read(clockProvider)().toUtc(),
+        );
+  });
 
   void _push(Map<String, Object?> now) =>
       _server?.pushCommand(jsonEncode(now), key: now['type']! as String);
@@ -246,9 +278,12 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     _revive();
   }
 
-  // What went with the page: its picture, the object marked on it and the
-  // framing box. A plan must not be made from a box nobody sees any more.
+  // What went with the page: its picture, the object marked on it, the framing
+  // box and a move that was not sent, which the page can tell nobody any more. A
+  // plan must not be made from a box nobody sees.
   void _forget() {
+    if (_move case final move?) _unsent({...move, 'why': 'page'});
+    _move = null;
     ref.read(planetariumReadyProvider.notifier).set(false);
     ref.read(planetariumSelectionProvider.notifier).set(null);
     ref.read(planFramingProvider.notifier).set(PlanFraming.none);
@@ -408,7 +443,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       case 'selection':
         ref
             .read(planetariumSelectionProvider.notifier)
-            .fromPage(event['object']);
+            .fromPage(event['object'], again: event['again'] == true);
       case 'displayPref':
         if (event['layers'] case final Map layers) {
           final chosen = {
@@ -437,20 +472,38 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
         }
       case 'addToSequence':
         // For the look and the rig it was pressed in, as a mount move is.
-        final api = event['api'];
-        final why = (event['turn'] ?? _turn) != _turn
-            ? 'look'
-            : api != null && api != (_now['api']?['url'] ?? '')
-            ? 'rig'
-            : null;
-        if (why == null) {
-          _toSequence.add(event);
-        } else {
+        if (_changedSince(event) case final why?) {
           _unsent({...event, 'what': 'Create Run', 'why': why});
+        } else {
+          _toSequence.add(event);
         }
-      case 'moveDropped':
-        _unsent(event);
+      case 'move':
+        _move = event;
+      case 'moveOver' || 'moveDropped':
+        if (_move?['id'] == event['id']) _move = null;
+        if (event['type'] == 'moveDropped') _unsent(event);
     }
+  }
+
+  // Which of the look and the rig is not the one the page pressed [event] in.
+  String? _changedSince(Map<String, Object?> event) {
+    final api = event['api'];
+    return (event['turn'] ?? _turn) != _turn
+        ? 'look'
+        : api != null && api != (_now['api']?['url'] ?? '')
+        ? 'rig'
+        : null;
+  }
+
+  // The page asks before it moves a mount. It may have slept, or not have read yet
+  // what changed here. Refused, it tells why itself; for nothing (`''`) after an
+  // Emergency Stop, which took the move away.
+  String? _refuses(Map<String, Object?> event) {
+    if (event['type'] != 'moveNow') return null;
+    final move = _move;
+    if (move == null || move['id'] != event['id']) return '';
+    _move = null;
+    return _changedSince(move);
   }
 
   void _unsent(Map<String, Object?> event) => ref

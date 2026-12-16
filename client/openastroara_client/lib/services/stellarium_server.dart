@@ -249,6 +249,10 @@ class StellariumServer {
   /// Events the planetarium page posts back to Flutter (e.g. `addToSequence`).
   Stream<Map<String, Object?>> get events => _events.stream;
 
+  /// Asked about each event before it is answered: why the page must not go on
+  /// with what it says it will do now (409, `{"why": …}`), or null.
+  String? Function(Map<String, Object?> event)? refuses;
+
   /// What the page would have posted.
   @visibleForTesting
   void said(Map<String, Object?> event) => _events.add(event);
@@ -612,6 +616,7 @@ class StellariumServer {
           await response.close();
           return;
         }
+        String? why;
         try {
           // The page posts tiny JSON events; cap the body so a buggy or compromised
           // page can't make us buffer an arbitrarily large payload (loopback-only,
@@ -637,13 +642,16 @@ class StellariumServer {
           // Guard against a dispose() that closed the controller while this
           // request was mid-flight — add to a closed StreamController throws.
           if (decoded is Map && !_events.isClosed) {
-            _events.add(Map<String, Object?>.from(decoded));
+            final event = Map<String, Object?>.from(decoded);
+            why = refuses?.call(event);
+            _events.add(event);
           }
         } catch (_) {
           /* ignore malformed or oversized event bodies */
         }
         response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
-        response.statusCode = HttpStatus.ok;
+        response.statusCode = why == null ? HttpStatus.ok : HttpStatus.conflict;
+        if (why != null) response.write(jsonEncode({'why': why}));
         await response.close();
         return;
       }

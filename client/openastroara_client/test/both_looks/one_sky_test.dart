@@ -20,10 +20,13 @@ import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
+import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/site_location_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:webview_all/webview_all.dart'
     show WebViewPlatform, WebViewProcessRecovery;
@@ -68,11 +71,45 @@ Future<void> _says(
 ]) async {
   _server.said({'type': type, ...more});
   await settle(tester);
+  if (type == 'lost') await _serverAnswers(tester);
+}
+
+/// Before a page loads again the app asks its local server for a sign of life,
+/// over a real socket: real time for that.
+Future<void> _serverAnswers(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+  await settle(tester);
 }
 
 Map<String, Object?> _sel(String name) => {
   'object': {'name': name, 'kind': 'G', 'raHours': 0.7, 'decDeg': 41.3, 'maxAltDeg': 80},
 };
+
+/// A request of the page with number [page], over the real loopback socket: the
+/// status, and why not.
+Future<(int, Object?)> _asks(
+  WidgetTester tester,
+  String page, [
+  Map<String, Object?>? event,
+]) async => (await tester.runAsync(
+  () => HttpOverrides.runWithHttpOverrides(() async {
+    final client = HttpClient();
+    final request = event == null
+        ? await client.getUrl(Uri.parse('${_server.baseUrl}/aracmd?page=$page'))
+        : await client.postUrl(Uri.parse('${_server.baseUrl}/araevent'));
+    request.headers
+      ..set('x-ara-token', _server.token)
+      ..set('x-ara-page', page);
+    if (event != null) request.write(jsonEncode(event));
+    final response = await request.close();
+    final body = await utf8.decodeStream(response);
+    client.close();
+    return (response.statusCode, body.isEmpty ? null : (jsonDecode(body) as Map)['why']);
+  }, _RealHttp()),
+))!;
+
+/// What the page that was loaded last was given in its address.
+String _given(String name) => _web.loaded.last.queryParameters[name]!;
 
 const _box = <String, Object?>{
   'on': true, 'raDeg': 10.0, 'decDeg': 41.0, 'rotationDeg': 30, 'name': 'M 31',
@@ -336,6 +373,78 @@ void main() {
     await closeLook(tester, c);
   });
 
+  // M 31's place for the sky, and one that never rises at 41 N, the rig's site.
+  Map<String, Object?> standing(double decDeg, {required double altDeg, bool again = false}) => {
+    'object': {..._sel('M 31')['object']! as Map, 'decDeg': decDeg, 'altDeg': altDeg},
+    if (again) 'again': true,
+  };
+  // The shutter is greyed out while its tap only says why not.
+  bool canStart(WidgetTester tester) =>
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: find.byKey(const Key('simple-shutter')),
+              matching: find.byType(Icon),
+            ),
+          )
+          .color ==
+      AraColors.textPrimary;
+
+  for (final (who, pick) in <(String, Future<void> Function(WidgetTester, ProviderContainer))>[
+    ('tapped in the sky', (tester, c) => _says(tester, 'selection', standing(-80, altDeg: 43))),
+    ('made in the app', (tester, c) async {
+      c.read(planetariumSelectionProvider.notifier).set(
+        PlanetariumSelection.tryFromJson(standing(-80, altDeg: 43)['object']),
+      );
+      await settle(tester);
+    }),
+  ]) {
+    testWidgets('a pick $who that was up then, and is not now: after the full UI, Plan does not start it', (
+      tester,
+    ) async {
+      final c = await _start(tester, Look.simple);
+      await pick(tester, c);
+      c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.plan);
+      await settle(tester);
+      expect(canStart(tester), isTrue);
+      await _press(tester, _switch);
+      await _press(tester, _switch);
+      final sel = c.read(planetariumSelectionProvider)!;
+      expect((sel.name, sel.belowHorizon, sel.neverRises), ('M 31', true, true));
+      expect(canStart(tester), isFalse);
+      await closeLook(tester, c);
+    });
+  }
+
+  testWidgets('a pick stands anew at the next site, in either look', (tester) async {
+    final c = await _start(tester, Look.simple);
+    final page = c.read(skyPageProvider.notifier);
+    Map<String, Object?> at(double lat) => siteCommandFor(
+      SiteLocation(latitudeDeg: lat, longitudeDeg: 149, elevationM: 0),
+    );
+    await _says(tester, 'selection', standing(80, altDeg: 43));
+    page.tell(at(-35));
+    await settle(tester);
+    expect(c.read(planetariumSelectionProvider)!.neverRises, isTrue);
+    await _press(tester, _switch);
+    page.tell(at(60));
+    await settle(tester);
+    expect(c.read(planetariumSelectionProvider)!.belowHorizon, isFalse);
+    expect(c.read(planetariumSelectionProvider)!.maxAltDeg, 70);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('what the page says again of its pick is taken, and is never a new pick', (tester) async {
+    final c = await _start(tester, Look.simple);
+    await _says(tester, 'selection', standing(41.3, altDeg: 43));
+    await _says(tester, 'selection', standing(41.3, altDeg: -5, again: true));
+    expect(c.read(planetariumSelectionProvider)!.altDeg, -5);
+    c.read(planetariumSelectionProvider.notifier).set(null); // it went into the queue
+    await _says(tester, 'selection', standing(41.3, altDeg: -5, again: true));
+    expect(c.read(planetariumSelectionProvider), isNull);
+    await closeLook(tester, c);
+  });
+
   testWidgets('each look sends its gotos to the one page, once, after any number of switches', (
     tester,
   ) async {
@@ -394,6 +503,114 @@ void main() {
     final c = await showLook(tester, Look.simple, _SilentRig(), launch: true);
     await _says(tester, 'moveDropped', {'what': 'Home', 'name': '', 'why': 'rig'});
     expect(c.read(skyUnsentProvider), (what: 'Home', why: 'rig'));
+    await closeLook(tester, c);
+  });
+
+  // The app knows which move waits in the page, and has the last word before it goes.
+  Map<String, Object?> goto(int id, {int turn = 0}) => {
+    'id': id, 'what': 'GoTo', 'name': 'M 31', 'turn': turn, 'api': 'http://rig.test:5555',
+  };
+  final toldOfIt = find.textContaining('GoTo M 31 was not sent');
+
+  testWidgets('a move goes when nothing changed since the press, once', (tester) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await _says(tester, 'move', goto(1));
+    expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': 1}), (200, null));
+    expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': 1}), (409, ''));
+    // Sent: a page that ends now takes nothing with it.
+    await _says(tester, 'lost');
+    expect(toldOfIt, findsNothing);
+    await closeLook(tester, c);
+  });
+
+  for (final (what, change, why) in <(String, Future<void> Function(WidgetTester, ProviderContainer), String)>[
+    ('the look changed', (tester, c) => _press(tester, _switch), 'look'),
+    ('the rig changed', _otherRig, 'rig'),
+    ('Emergency Stop was pressed', (tester, c) async => c.read(localEmergencyStopProvider.notifier).pressed(), ''),
+    ('another object was pressed', (tester, c) => _says(tester, 'move', goto(2)), ''),
+  ]) {
+    testWidgets('a move does not go when $what, read by the page or not', (tester) async {
+      final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+      await _says(tester, 'move', goto(1));
+      await change(tester, c);
+      expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': 1}), (409, why));
+      await closeLook(tester, c);
+    });
+  }
+
+  for (final (how, end) in <(String, Future<void> Function(WidgetTester))>[
+    ('was killed', (tester) async => _web.fail(WebViewProcessRecovery.recreate)),
+    ('lost its graphics', (tester) => _says(tester, 'lost')),
+    ('stopped answering', (tester) async {
+      // In small steps: the wait for the server's answer is on this clock.
+      for (var i = 0; i < 60 && _web.closed.isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await _serverAnswers(tester);
+    }),
+    ('loaded itself again', (tester) async {
+      await _says(tester, 'up');
+    }),
+  ]) {
+    testWidgets('a page that $how with a move that waits: the person is told, once', (tester) async {
+      final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+      final told = <SkyUnsent>[];
+      c.listen(skyUnsentProvider, (_, next) {
+        if (next != null) told.add(next);
+      });
+      await _says(tester, 'up');
+      await _told(tester);
+      await _says(tester, 'move', goto(2));
+      expect(told, isEmpty);
+      await end(tester);
+      await settle(tester);
+      expect(told, hasLength(1));
+      await _says(tester, 'lost');
+      expect(told, [(what: 'GoTo M 31', why: 'page')]);
+      await closeLook(tester, c);
+    });
+  }
+
+  testWidgets('a page that ends after its move was over tells nothing more', (tester) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    final told = <SkyUnsent>[];
+    c.listen(skyUnsentProvider, (_, next) {
+      if (next != null) told.add(next);
+    });
+    for (final (how, says) in [('moveOver', 0), ('moveDropped', 1)]) {
+      await _says(tester, 'move', goto(1));
+      await _says(tester, how, {...goto(1), 'why': 'look'});
+      await _says(tester, 'lost');
+      expect(told, hasLength(says), reason: how);
+    }
+    await closeLook(tester, c);
+  });
+
+  testWidgets('each page has its own number and the switches so far; the one before it is refused', (tester) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    expect(_given('turn'), '0');
+    for (var i = 0; i < 3; i++) {
+      await _press(tester, _switch);
+    }
+    final first = _given('page');
+    expect((await _asks(tester, first)).$1, 200);
+    await _press(tester, _switch);
+    await _says(tester, 'lost');
+    expect(_web.loaded, hasLength(2));
+    expect(_given('turn'), '4');
+    expect(_given('page'), isNot(first));
+    expect((await _asks(tester, _given('page'))).$1, 200, reason: 'its own number is the one that counts');
+    expect((await _asks(tester, first)).$1, 410);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a page that is gone is refused also while no other has its place', (tester) async {
+    final c = await _start(tester, Look.simple);
+    expect((await _asks(tester, _given('page'))).$1, 200);
+    _web.fail(WebViewProcessRecovery.recreate);
+    await settle(tester);
+    expect(_web.loaded, hasLength(1), reason: 'nobody asks for the sky');
+    expect((await _asks(tester, _given('page'))).$1, 410);
     await closeLook(tester, c);
   });
 
@@ -487,6 +704,10 @@ void main() {
       '_now': 'look, rig, profile: replaced; dead page: said again',
       '_turn': 'look: counted on; else kept, and in the new page\'s address',
       '_rig': 'rig: replaced; else kept',
+      // Of the person's doings. The pick and the framing box are providers of their
+      // own: the box ends with a look, the pick stands anew (look, rig, profile),
+      // both end with the page.
+      '_move': 'look, rig, profile: the page drops it, or _refuses; dead page: told, cleared',
       // The page that is up.
       '_up': 'dead page: cleared', '_dead': 'dead page: set until one loads',
       '_server': 'kept; dead page: a new one when it answers no more',
@@ -632,14 +853,23 @@ void main() {
     await _says(tester, 'ready');
     expect(c.read(planetariumReadyProvider), isTrue, reason: 'and it is listened to');
     await closeLook(tester, c);
-    // That one was started under this test's clock, which ends with it.
-    var gone = false;
-    unawaited(_server.dispose().then((_) => gone = true));
-    for (var i = 0; i < 50 && !gone; i++) {
-      await settle(tester);
-    }
-    expect(gone, isTrue);
-    _server = (await tester.runAsync(StellariumServer.start))!;
+    await _freshServer(tester);
+  });
+
+  testWidgets('a page whose local server is gone is over the moment the app comes back, the sky shown or not', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    await _says(tester, 'ready');
+    await _says(tester, 'selection', _sel('M 31'));
+    await tester.runAsync(() => _server.loseSocket());
+    await _awayAndBack(tester);
+    expect(c.read(planetariumReadyProvider), isFalse);
+    expect(c.read(planetariumSelectionProvider), isNull);
+    expect(_web.closed, [1]);
+    expect(_web.loaded, hasLength(1), reason: 'nobody asks for the sky');
+    await closeLook(tester, c);
+    await _freshServer(tester);
   });
 
   testWidgets('a page in view that stops asking loads again after 20 s; a living one does not', (
@@ -655,7 +885,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
-    await settle(tester);
+    await _serverAnswers(tester);
     expect(_web.loaded, hasLength(2));
     await closeLook(tester, c);
   });
@@ -719,6 +949,18 @@ Future<void> _awayAndBack(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// A server for the next test, after one that lost its own: that one was started,
+/// or lost its socket, under this test's clock, which ends with it.
+Future<void> _freshServer(WidgetTester tester) async {
+  var gone = false;
+  unawaited(_server.dispose().then((_) => gone = true));
+  for (var i = 0; i < 50 && !gone; i++) {
+    await settle(tester);
+  }
+  expect(gone, isTrue);
+  _server = (await tester.runAsync(StellariumServer.start))!;
+}
+
 /// The app goes to another rig.
 Future<void> _otherRig(WidgetTester tester, ProviderContainer c) async {
   const other = AraServer(hostname: 'other.test', port: 5555);
@@ -726,6 +968,8 @@ Future<void> _otherRig(WidgetTester tester, ProviderContainer c) async {
   expect(c.read(activeServerProvider), other);
   await settle(tester);
 }
+
+class _RealHttp extends HttpOverrides {}
 
 /// A rig that is on the list and never answers.
 class _SilentRig extends FakeRig {

@@ -10,14 +10,17 @@ const SIMPLE = { type: 'look', bare: true }, FULL = { type: 'look', bare: false 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`);
 
 // The page in Simple Mode or the full UI, and [go]: Switch look, as the app says it.
-async function open(simple) {
-  const p = await openPage({ optics: OPTICS, ...(simple ? { bare: '1' } : {}) });
+async function open(simple, more) {
+  const p = await openPage({ optics: OPTICS, ...(simple ? { bare: '1' } : {}) }, more);
   let turn = 0;
   // The app counts every switch; the page may have read none between two of them.
   p.go = (look, missed = 0) => p.cmd({ ...look, turn: (turn += 1 + missed) });
   p.framing = async () => { await p.pass(300); return p.said('framing').at(-1); };
   return p;
 }
+const START = Date.UTC(2026, 11, 16, 22) / 86400e3 + 40587;   // the page's first hour, as its engine counts
+// What the app was told is picked, and whether that was only said again.
+const picks = (p) => p.said('selection').map((s) => [s.object && s.object.name, s.again]);
 const marked = (p) => (p.stel.core.selection ? p.stel.core.selection.designations()[0] : null);
 const shownOnSky = (p) => [p.stel.core.observer.yaw / D2R, p.stel.core.observer.pitch / D2R];
 
@@ -57,15 +60,50 @@ for (const simple of [true, false]) {
   });
 }
 
-test("Simple Mode's pick stays marked through the full UI and back, and is not said again", async () => {
+test("Simple Mode's pick stays marked through the full UI and back, and is said again, as no new pick", async () => {
   const p = await open(true);
   await p.pick('M 31');
   await p.go(FULL);
   assert.equal(p.el('i-name').textContent, 'M 31', 'its card is the full UI\'s');
+  assert.equal(p.said('selection').length, 1);
   await p.go(SIMPLE);
   assert.equal(marked(p), 'M 31');
-  assert.equal(p.said('selection').length, 1);
+  assert.deepEqual(picks(p), [['M 31', undefined], ['M 31', true]]);
 });
+
+// An altitude is of a place and an hour. The app starts what is up, so it has to
+// hear where its pick stands when either changed, whatever look that was in.
+const SITE = { type: 'site', lat: -35, lon: 149, elev: 0 };
+const PLACE = { type: 'goto', ra: 30, dec: 20, name: 'Comet', place: true, select: true };
+for (const [what, pick, name] of [
+  ['object', (p) => p.pick('M 31'), 'M 31'], ['place', (p) => p.cmd(PLACE), 'Comet'],
+]) {
+  test(`a picked ${what}, at another site or a later hour: the app gets its altitude of now`, async () => {
+    // The sky turns 10 degrees an hour; what is picked stands at its dec less that.
+    const p = await open(true, { tilt: (mjd, at) => (mjd - START) * 240 + (at.latitude < 0 ? 5 : 0) });
+    await pick(p);
+    const first = p.said('selection').at(-1).object;
+    await p.go(FULL);
+    await p.pass(6 * 3600e3);
+    await p.go(SIMPLE);
+    let { object, again } = p.said('selection').at(-1);
+    assert.deepEqual([object.name, again], [name, true]);
+    near(object.altDeg, first.altDeg - 60);
+    // Another site: in Simple Mode, and in the full UI.
+    const said = p.said('selection').length;
+    await p.cmd(SITE);
+    assert.equal(p.said('selection').length, said + 1);
+    ({ object, again } = p.said('selection').at(-1));
+    assert.deepEqual([object.name, again], [name, true]);
+    near(object.maxAltDeg, 90 - Math.abs(-35 - object.decDeg));
+    near(object.altDeg, first.altDeg - 65);
+    await p.go(FULL);
+    await p.cmd({ ...SITE, lat: 60 });
+    assert.equal(p.said('selection').length, said + 1, 'the full UI has its own card');
+    await p.go(SIMPLE);
+    near(p.said('selection').at(-1).object.maxAltDeg, 90 - Math.abs(60 - object.decDeg));
+  });
+}
 
 test("a pick made in the full UI is put down, and Simple Mode's own is marked and framed again", async () => {
   const p = await open(true);
@@ -78,7 +116,7 @@ test("a pick made in the full UI is put down, and Simple Mode's own is marked an
   await p.pass(1000);
   assert.equal(marked(p), 'M 31');
   assert.deepEqual(shownOnSky(p), view, 'the sky stays where it was');
-  assert.equal(p.said('selection').length, 1, 'the app has this pick: it is not said again');
+  assert.deepEqual(picks(p), [['M 31', undefined], ['M 31', true]], 'never the one of the full UI');
   await p.click('f-bare');
   const f = await p.framing();
   assert.deepEqual([f.on, f.name], [true, 'M 31']);
@@ -109,6 +147,23 @@ test('a box moved over the sky is told where it came to rest: a plan shoots ther
   await p.pass(500);
   const f = await p.framing();
   near(f.raDeg, 11.5);
+  near(f.targetRaDeg, 10.685);
+});
+
+test('a box that is on stays on its place in the sky when the site changes', async () => {
+  // The view keeps its place over the ground, so there it has another sky.
+  const p = await open(true, { tilt: (t, at) => (at.latitude < 0 ? 30 : 0) });
+  await p.pick('M 31');
+  await p.click('f-bare');
+  p.stel.core.observer.yaw = 11 * D2R;
+  p.w.followFrame();
+  near((await p.framing()).raDeg, 11);
+  await p.cmd(SITE);
+  p.w.followFrame();
+  await p.pass(1000);
+  const f = await p.framing();
+  assert.deepEqual([f.on, f.name], [true, 'M 31']);
+  near(f.raDeg, 11); near(f.decDeg, 41.269);
   near(f.targetRaDeg, 10.685);
 });
 
@@ -166,7 +221,7 @@ for (const simple of [true, false]) {
     const [f] = p.said('framing').slice(said);
     assert.deepEqual([f.on, f.turn], [false, 2]);
     assert.equal(marked(p), simple ? 'M 31' : null);
-    assert.equal(p.said('selection').length, simple ? 1 : 0);
+    assert.deepEqual(picks(p), simple ? [['M 31', undefined], ['M 31', true]] : []);
   });
 }
 
