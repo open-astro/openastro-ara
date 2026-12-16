@@ -75,6 +75,18 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             return response?.error is null && (response?.result ?? false);
         }
 
+        /// <summary>#1589: set "Meridian flip reverses Dec" on the running guider. It is read at the next flip of
+        /// a calibration, so guiding that runs now is not changed.</summary>
+        public async Task<bool> SetFlipReversesDecAsync(bool reverses, CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return false;
+            }
+            var response = await SendMessage<GenericPhdMethodResponse>(
+                new Phd2NamedSetter("set_mount_options", new() { ["CalFlipRequiresDecFlip"] = reverses }), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            return response is not null && response.error is null;
+        }
+
         /// <summary>Drop the stored calibration so the next guide start calibrates again.</summary>
         public async Task ClearCalibrationAsync(CancellationToken ct) {
             ct.ThrowIfCancellationRequested();

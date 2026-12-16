@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
@@ -1733,6 +1734,70 @@ namespace OpenAstroAra.Test {
             Assert.That(await skip.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
             Assert.That(calibrations, Is.Empty, "skip: guiding is not resumed");
             Assert.That(callLog, Does.Not.Contain("AutoSelectGuideStar"));
+        }
+
+        // ── #1589 rig night 2026-12-15: Ara learns whether a flip reverses Dec ──
+
+        private static GuiderCalibrationData Calibration(double raDeg, double decDeg, bool calibrated = true) =>
+            new(calibrated, raDeg, decDeg, 0.585, 1.056, "+", "-", 58.4);
+
+        // The first row is that night's West calibration and an East one on the same mount.
+        [TestCase(-80.1, 12.1, 99.0, -168.5, true)]
+        [TestCase(-80.1, 12.1, 99.9, 12.1, false)]
+        [TestCase(170.0, -95.0, -8.0, 88.0, true)]
+        [TestCase(-80.1, 12.1, -79.0, -168.5, null)] // RA did not turn round
+        [TestCase(-80.1, 12.1, 99.9, 100.0, null)]   // Dec is neither kept nor turned round
+        public void Two_calibrations_say_whether_a_flip_reverses_Dec(double ra1, double dec1, double ra2, double dec2, bool? expected) {
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(Calibration(ra1, dec1), Calibration(ra2, dec2)), Is.EqualTo(expected));
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(Calibration(ra1, dec1), Calibration(ra2, dec2, calibrated: false)), Is.Null);
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(null, Calibration(ra2, dec2)), Is.Null);
+        }
+
+        /// <summary>One guided flip that changes the pier side, on a store that keeps its settings.</summary>
+        private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt = true) {
+            var sut = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = mode }, AutofocusLogging(), null, 10);
+            var kept = new GuiderAdvancedSettingsDto() with { CalFlipRequiresDecFlip = known };
+            profileStore.Setup(p => p.GetGuiderAdvancedSettings()).Returns(() => kept);
+            profileStore.Setup(p => p.PutGuiderAdvancedSettings(It.IsAny<GuiderAdvancedSettingsDto>())).Callback<GuiderAdvancedSettingsDto>(v => kept = v);
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = callLog.Contains("Flip") ? PierSide.pierEast : PierSide.pierWest,
+            });
+            guider.Setup(g => g.GetCalibration(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => callLog.Contains("Flip") ? Calibration(99.0, -168.5) : Calibration(-80.1, 12.1));
+            guider.Setup(g => g.SetFlipReversesDec(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, CancellationToken>((on, _) => callLog.Add($"SetFlipReversesDec({on})")).ReturnsAsync(guiderTakesIt);
+            var calibrations = new List<bool>();
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).ReturnsAsync(true);
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            return (kept, calibrations);
+        }
+
+        [TestCase("auto_restore")]
+        [TestCase("full")]
+        public async Task The_first_flip_calibrates_again_and_keeps_the_Dec_direction_it_learns(string mode) {
+            var (kept, calibrations) = await FlipAndLearn(known: null, mode);
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
+            Assert.That(callLog, Does.Contain("SetFlipReversesDec(True)"), "the running guider gets it too");
+        }
+
+        [Test]
+        public async Task A_known_Dec_direction_needs_no_new_calibration_and_is_never_changed() {
+            var (kept, calibrations) = await FlipAndLearn(known: false, "auto_restore");
+            Assert.That(calibrations, Is.EqualTo(OnlyFalse));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.False);
+
+            callLog.Clear();
+            (kept, calibrations) = await FlipAndLearn(known: false, "full");
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.False, "the user's value stays");
+        }
+
+        [Test]
+        public async Task A_Dec_direction_the_guider_does_not_take_is_not_kept() {
+            var (kept, _) = await FlipAndLearn(known: null, "auto_restore", guiderTakesIt: false);
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.Null, "the next flip calibrates again");
         }
 
         [Test]

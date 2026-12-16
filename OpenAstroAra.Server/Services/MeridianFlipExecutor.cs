@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
@@ -242,6 +243,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 await StopAutoguider(token);
                 guidingStopped = true;
             }
+            // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
+            var calibrationBeforeFlip = wasGuiding ? await ReadCalibration(token) : null;
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
@@ -282,14 +285,18 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // own restore, reverse-Dec), full (a full recalibration), or skip.
             var guiderMode = MeridianFlipPolicy.GuiderPlan(safety).Mode;
             if (wasGuiding && guiderMode != MeridianFlipPolicy.GuiderSkip) {
+                var calibrateAgain = MustCalibrateAfterFlip(guiderMode);
                 // #1589: on a plan that does not recalibrate the answer was dropped here, and the run went on
                 // unguided with no alert.
-                if (await GuidingRefusedAfterFlip(recalibrateGuider, guiderMode == MeridianFlipPolicy.GuiderFull, progress, token) is { } refusal) {
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, calibrateAgain, progress, token) is { } refusal) {
                     var what = (recalibrateGuider
                         ? "guiding did not start again on a new calibration or on an earlier one"
                         : "guiding did not start again") + (refusal.Length > 0 ? $" ({refusal})" : string.Empty);
                     Logger.Error($"Meridian Flip - After the flip, {what}.");
                     await GuidingDidNotComeBack(what, progress);
+                } else if (calibrateAgain && !recalibrateGuider && pierSide == PierSideCheck.Changed) {
+                    // Not after RecalibrateAndGuide: that may have put the earlier calibration back.
+                    await LearnDecDirection(calibrationBeforeFlip, token);
                 }
             } else if (wasGuiding) {
                 Logger.Info("Meridian Flip - guiding not resumed (meridian_guider_recal = skip).");
@@ -428,7 +435,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(guiderMediator.LastStartError);
             } else {
                 Logger.Info("Meridian Flip - The run was guided before the flip: starting guiding again before the next frame.");
-                if (await GuidingRefusedAfterFlip(recalibrateGuider, guiderMode == MeridianFlipPolicy.GuiderFull, progress, token) is not { } refusal) {
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, MustCalibrateAfterFlip(guiderMode), progress, token) is not { } refusal) {
                     await Settle(profileService.ActiveProfile.MeridianFlipSettings.SettleTime, progress, token);
                     progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
                     return true;
@@ -563,6 +570,67 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             Logger.Info($"Meridian Flip - The guider flips its calibration from the pier side; \"Meridian flip reverses Dec\" = {(decFlip is { } v ? v.ToString() : "the guider's own value")}.");
         } catch (Exception ex) {
             Logger.Warning($"Meridian Flip - Could not read the guider's Dec flip setting: {ex.Message}");
+        }
+    }
+
+    /// <summary>#1589 — true when the guider must calibrate again after a flip: the profile says so, or nobody
+    /// knows yet whether a flip reverses Dec on this mount. The guider then guesses "no", and on a mount where
+    /// the answer is "yes" every Dec correction goes the wrong way (rig night 2026-12-15).</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A profile-store fault must not fail the flip: the answer is then unknown, and a new calibration is right on every mount.")]
+    private bool MustCalibrateAfterFlip(string guiderMode) {
+        if (guiderMode == MeridianFlipPolicy.GuiderFull) {
+            return true;
+        }
+        try {
+            return profileStore?.GetGuiderAdvancedSettings() is { CalFlipRequiresDecFlip: null };
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read whether a flip reverses Dec ({ex.Message}); calibrating the guider again.");
+            return true;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Only used to learn the Dec direction: a guider fault here must never fail the flip. A Stop is rethrown.")]
+    private async Task<GuiderCalibrationData?> ReadCalibration(CancellationToken token) {
+        try {
+            return await guiderMediator.GetCalibration(token);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read the guider's calibration: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>#1589 — the guider calibrated on both sides of the pier: compare the two, keep the answer in the
+    /// profile and give it to the guider, so later flips need no new calibration. A value that is set already
+    /// is never changed.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The flip worked and guiding is back: failing to keep the answer only means the next flip calibrates again. A Stop is rethrown.")]
+    private async Task LearnDecDirection(GuiderCalibrationData? before, CancellationToken token) {
+        try {
+            if (profileStore?.GetGuiderAdvancedSettings() is not { CalFlipRequiresDecFlip: null }) {
+                return;
+            }
+            var after = await ReadCalibration(token);
+            var angles = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"RA {before?.XAngleDeg:0.#}° → {after?.XAngleDeg:0.#}°, Dec {before?.YAngleDeg:0.#}° → {after?.YAngleDeg:0.#}°");
+            if (MeridianFlipPolicy.FlipReversesDec(before, after) is not { } reverses) {
+                Logger.Info($"Meridian Flip - The two calibrations do not say whether a flip reverses Dec ({angles}); the next flip calibrates again.");
+                return;
+            }
+            // The guider first: the profile must not say "known" while the guider still has its own guess.
+            if (!await guiderMediator.SetFlipReversesDec(reverses, token)) {
+                Logger.Warning("Meridian Flip - The guider did not take \"Meridian flip reverses Dec\"; the next flip calibrates again.");
+                return;
+            }
+            profileStore.PutGuiderAdvancedSettings(profileStore.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = reverses });
+            Logger.Info($"Meridian Flip - Learned from this flip: \"Meridian flip reverses Dec\" = {reverses} ({angles}).");
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not keep the Dec direction learned from this flip: {ex.Message}");
         }
     }
 

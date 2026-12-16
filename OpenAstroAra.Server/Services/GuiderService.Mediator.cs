@@ -200,6 +200,12 @@ public sealed partial class GuiderService : IGuiderMediator {
         }
     }
 
+    public Task<GuiderCalibrationData?> GetCalibration(CancellationToken token) =>
+        MediatorGuider()?.GetCalibrationDataAsync(token) ?? Task.FromResult<GuiderCalibrationData?>(null);
+
+    public Task<bool> SetFlipReversesDec(bool reverses, CancellationToken token) =>
+        MediatorGuider()?.SetFlipReversesDecAsync(reverses, token) ?? Task.FromResult(false);
+
     public Task<bool> StopGuiding(CancellationToken token) =>
         MediatorGuider()?.StopGuiding(token) ?? Task.FromResult(false);
 

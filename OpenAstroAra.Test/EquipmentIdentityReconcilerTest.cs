@@ -221,11 +221,13 @@ namespace OpenAstroAra.Test {
             await rig.ConnectAsync(DeviceType.Telescope).ConfigureAwait(false);
             rig.Store.PutTrackingCalibration(Tracking());
             rig.Store.PutFocusCalibration(Focus());
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = true });
 
             rig.Offer("192.0.2.10", 11111, new() { ["telescope/0"] = new("OnStep", "ONSTEP_9") });
             await rig.ConnectAsync(DeviceType.Telescope).ConfigureAwait(false);
 
             Assert.That(rig.Store.GetTrackingCalibration(), Is.Null);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().CalFlipRequiresDecFlip, Is.Null, "it was the old mount's answer (#1589)");
             Assert.That(rig.Store.GetFocusCalibration(), Is.Not.Null);
             rig.GuiderLive.Verify(g => g.ClearCalibrationAsync(It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(rig.Posted.Single().Title, Is.EqualTo("Mount changed: EQMOD → OnStep"));
