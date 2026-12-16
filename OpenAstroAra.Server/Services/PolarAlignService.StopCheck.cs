@@ -55,12 +55,15 @@ namespace OpenAstroAra.Server.Services {
         /// command could land on the move that comes after the run, so the mount is watched until it landed or the window ends.</para>
         /// <para><b>The stop is sent again</b> until the mount took one of each command: at once when a round got no answer at
         /// all, else <see cref="StopResendAfter"/> after the last. From then on only when a new sample shows motion, at most every
-        /// <see cref="StopResendAfter"/>. A late or failed reading, or an old sample served again, says nothing either way.</para>
+        /// <see cref="StopResendAfter"/>; and while nobody can see the mount: two readings in a row failed, or no new sample came in
+        /// for <see cref="TurnReadTimeout"/>. A driver can take a stop that the mount never carries out, and then only another
+        /// one helps. One late or failed reading, or an old sample served again, says nothing either way.</para>
         /// <para><b>The end</b>: <paramref name="reachWithin"/> to get the first round to the mount, then
         /// <paramref name="window"/>, whatever the readings say. Sooner only when the mount is seen moving on after
         /// <see cref="StopSends"/> rounds. A reading asked for inside the window counts, also when it comes in after it.</para>
         /// </summary>
-        /// <param name="send">Sends one round; true asks for an AbortSlew whatever the run knows of its own motions.</param>
+        /// <param name="send">Sends one round; true, from the second one on, asks for an AbortSlew whatever the run
+        /// knows of its own motions and the driver says of Slewing.</param>
         /// <param name="resent">Told of each round after the first: how many so far, and the seconds since the first.</param>
         /// <param name="givenUp">Asked on every pass; it may throw.</param>
         private async Task<(StopSeen Seen, int Sends, long LastSent)> WatchUntilStillAsync(
@@ -77,6 +80,8 @@ namespace OpenAstroAra.Server.Services {
             var movedOn = 0; // new samples in a row, asked for after the last round, that found the mount somewhere else
             var slewing = true; // what the last reading said; none does not say that it stands
             var stood = false; // still, but for a command on its way
+            TimeSpan lastNew = default; // when the last new sample came in
+            var failed = 0; // readings in a row that failed
             var askedClear = true; // no command was on its way when the reading was asked for
             Task<StopSent>? stop = null;
             Task<StillReading?>? reading = null;
@@ -104,13 +109,14 @@ namespace OpenAstroAra.Server.Services {
                         : stood ? StopSeen.StillWithCommandsLate : StopSeen.NotSeen).ConfigureAwait(false);
                 }
                 // Another stop for a mount that stands would only put one more command on its way.
-                var sendWanted = stop is null && now < deadline && (sends == 0 || moving || !(taken.All || stood));
+                var blind = failed >= 2 || now - lastNew >= TurnReadTimeout;
+                var sendWanted = stop is null && now < deadline && (sends == 0 || moving || (!stood && (blind || !taken.All)));
                 if (sendWanted && now >= nextSend) {
                     if (moving && sends >= StopSends && movedOn >= 2 && (!atExit || LateCommandNames().Length == 0)) {
                         return await EndAsync(StopSeen.Moving).ConfigureAwait(false);
                     }
                     moving = false;
-                    stop = send(taken, sends > 0 && slewing);
+                    stop = send(taken, sends > 0);
                     sendWanted = false;
                     if (stop.IsCompleted) {
                         continue;
@@ -151,7 +157,7 @@ namespace OpenAstroAra.Server.Services {
                 (lastSent, lastSentAt, movedOn) = (clock.GetTimestamp(), now, 0);
                 nextSend = sent == StopSent.NoAnswer && taken.FirstAt is null ? now : now + StopResendAfter;
                 if (++sends == 1) {
-                    (firstSent, firstSentUtc, nextRead) = (now, Clock.GetUtcNow(), atExit ? now + StopVerifyPoll : now);
+                    (firstSent, lastNew, firstSentUtc, nextRead) = (now, now, Clock.GetUtcNow(), atExit ? now + StopVerifyPoll : now);
                 } else {
                     resent(sends, (now - firstSent).TotalSeconds);
                 }
@@ -163,9 +169,11 @@ namespace OpenAstroAra.Server.Services {
                 var stillFor = still.Note(answer, askedAt, now);
                 slewing = answer is not { Slewing: false };
                 nextRead = now + StopVerifyPoll;
+                failed = answer is null ? failed + 1 : 0;
                 if (!still.NewSample) {
                     return false;
                 }
+                lastNew = now;
                 var moves = still.Turning || (atExit && slewing);
                 if (moves) {
                     (moving, stood) = (true, false);

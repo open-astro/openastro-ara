@@ -842,6 +842,17 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         // ── ITelescopeMediator ──────────────────────────────────────────────────────────────
 
+        /// <summary>The daemon's cache is from before the last tracking write and the end of the last turn: on a slow link one
+        /// refresh of it takes many seconds. The driver asked now (<see cref="ReadTrackingNowAsync"/>) knows better.</summary>
+        public bool DaemonCacheLags { get; set; }
+
+        public Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) {
+            lock (_lock) {
+                IntegrateLocked();
+                return Task.FromResult<(bool?, bool?)>(_connected ? (_tracking, ReportedSlewingLocked(SampleLocked())) : (null, null));
+            }
+        }
+
         public TelescopeInfo GetInfo() {
             lock (_lock) {
                 IntegrateLocked();
@@ -852,8 +863,8 @@ namespace OpenAstroAra.Test.PolarAlign {
                 return new TelescopeInfo {
                     Connected = true,
                     SiderealTime = AraLstDeg / 15.0,
-                    TrackingEnabled = _tracking,
-                    Slewing = !SlewingReadFails && !_slewReadsThrow && ReportedSlewingLocked(s),
+                    TrackingEnabled = DaemonCacheLags && _trackingWrites > 0 ? !_tracking : _tracking,
+                    Slewing = (DaemonCacheLags && _everMoved) || (!SlewingReadFails && !_slewReadsThrow && ReportedSlewingLocked(s)),
                     SideOfPier = PierSource is PierSideSource.Unknown or PierSideSource.Error ? PierSide.pierUnknown : s.Side,
                     AtPark = _atPark,
                     AtHome = ReportedAtHomeLocked(),

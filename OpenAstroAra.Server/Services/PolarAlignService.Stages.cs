@@ -429,7 +429,7 @@ namespace OpenAstroAra.Server.Services {
         /// tracking off on purpose (NINA turns tracking on before its measurement too). Distinct from the turn's "tracking
         /// dropped" (<see cref="KeepTrackingOnForTurnAsync"/>), which is a mid-run fault.</summary>
         private async Task EnsureTrackingOnAsync(int gen, CancellationToken ct) {
-            if (_mount.GetInfo().TrackingEnabled) {
+            if (await IsTrackingAsync(ct).ConfigureAwait(false)) {
                 return;
             }
             await TurnTrackingOnOrFailAsync(gen, ct).ConfigureAwait(false);

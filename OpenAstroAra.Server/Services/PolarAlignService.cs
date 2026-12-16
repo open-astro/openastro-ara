@@ -701,7 +701,7 @@ namespace OpenAstroAra.Server.Services {
         /// during one: the iOptron reports tracking off while it moves.</summary>
         private async Task KeepTrackingOnForTurnAsync(int gen, CancellationToken ct) {
             ThrowIfStoppedFromOutside(gen); // a stop from outside since the Start: no switch-on, no turn
-            if (_mount.GetInfo().TrackingEnabled) {
+            if (await IsTrackingAsync(ct).ConfigureAwait(false)) {
                 return;
             }
             LogTrackingDropped();
@@ -741,7 +741,7 @@ namespace OpenAstroAra.Server.Services {
                 return false;
             }
             var deadline = DateTimeOffset.UtcNow + TrackingConfirmTimeout;
-            while (!_mount.GetInfo().TrackingEnabled) {
+            while (!await IsTrackingAsync(ct).ConfigureAwait(false)) {
                 if (DateTimeOffset.UtcNow >= deadline) {
                     return false;
                 }
@@ -1044,7 +1044,7 @@ namespace OpenAstroAra.Server.Services {
                 var s = await capture(frameId, hint, settings, timing, ct).ConfigureAwait(false);
                 // #2072 — the readout below assumes a camera fixed in alt/az: every frame, solved or not, ends the run
                 // when the mount reads tracking on.
-                var tracking = RequireTrackingOff(frameId);
+                var tracking = await RequireTrackingOffAsync(frameId, ct).ConfigureAwait(false);
                 if (!s.Success) {
                     consecutiveFailures++;
                     await CompleteFrameAsync(gen, frameId, s, timing, consecutiveFailures).ConfigureAwait(false);

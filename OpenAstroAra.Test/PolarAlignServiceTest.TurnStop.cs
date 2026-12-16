@@ -544,6 +544,7 @@ namespace OpenAstroAra.Test {
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
             UseTheDaemonsLimits(svc, faster: 10);
             mount.RefusesAxisStops = true;
+            mount.RefuseAbort = _ => true;
 
             var watch = Stopwatch.StartNew();
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -770,7 +771,8 @@ namespace OpenAstroAra.Test {
             var took = watch.Elapsed;
             await Task.Delay(300).ConfigureAwait(false);
 
-            Assert.That(mount.Stops.Count(s => s is { Kind: StopKind.AxisStop, Axis: 1 } && s.At >= from), Is.EqualTo(2), "Stop's own round, and the exit's");
+            Assert.That(mount.Stops.Count(s => s is { Kind: StopKind.AxisStop, Axis: 1 } && s.At >= from), stops ? Is.EqualTo(2) : Is.InRange(3, 4),
+                "Stop's own round, and the exit's: one, or while nobody sees the mount the two or three that fit in one window");
             Assert.That(mount.TrackingWriteCount - trackingWrites, Is.EqualTo(1), "the exit's own: the run was not given up on");
             Assert.That(took, Is.GreaterThan(svc.RunUnwindGrace * 2));
             Assert.That(took, Is.LessThan(svc.EndWorstCase));
@@ -838,6 +840,25 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // Something else moved the mount while the user adjusted, its driver says not slewing, and it heeds only an AbortSlew. The
+        // first round sends none, as the run started no motion; the next one does.
+        [Test]
+        public async Task A_stop_that_is_sent_again_is_an_AbortSlew_too_whatever_the_driver_says_of_Slewing() {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            UseASlowLink(mount, svc, 0, 0);
+            mount.SlewingFalseAfter = TimeSpan.Zero;
+            mount.MoveAxisStopIgnored = int.MaxValue;
+            mount.MoveAxis(OpenAstroAra.Core.Enums.TelescopeAxes.Primary, 3.0);
+
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(mount.IsMoving, Is.False, mount.Describe());
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
+        }
+
         // The first stop is answered 13 s late, and the readings fail for 10 s more: 23 s after the turn, 10 s after the stop.
         [Test]
         public async Task The_time_the_first_stop_took_does_not_count_in_the_wait_for_a_still_mount() {
@@ -897,26 +918,67 @@ namespace OpenAstroAra.Test {
 
         // ── a stop that was taken is not sent again for nothing ──────────────────────────────
 
-        [Test]
-        public async Task A_stop_the_mount_took_is_sent_again_only_when_a_reading_shows_it_turning() {
-            // The readings fail for 8 s after the first turn: there is nothing to say that the mount turns.
+        // One failed reading says nothing. Two in a row leave only the driver's word that the mount stopped.
+        [TestCase(1)]
+        [TestCase(8)]
+        public async Task A_stop_the_mount_took_is_sent_again_while_no_reading_comes_in_but_not_for_one_that_failed(int failures) {
             var mount = PolledGemAt(-4.0);
-            mount.OnFreshRead = _ => {
-                var first = RaTurns(mount).FirstOrDefault(t => t.EndedAt is not null);
-                mount.FreshReadsFail = first is not null && mount.Now - first.EndedAt!.Value < TimeSpan.FromSeconds(8) ? 1 : 0;
-            };
+            FailReadings(mount, first: 1, failures, () => !mount.IsMoving && RaTurns(mount).Length == 1);
             var ws = new WsRecorder();
-            var (svc, frames) = NewTurnStopService(mount, ws);
-            using var _ = svc;
+            var (svc, _) = NewTurnStopService(mount, ws);
+            using var __ = svc;
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
-            var stops = RaStops(mount).Length;
+            var turns = RaTurns(mount);
+            var stops = RaStops(mount).Count(s => s.At < turns[1].StartedAt);
             mount.OnFreshRead = null;
-            mount.FreshReadsFail = 0;
             await StopQuicklyAsync(svc).ConfigureAwait(false);
 
-            Assert.That((frames.Frames.First(f => f.Turns == 1).At - RaTurns(mount)[0].EndedAt!.Value).TotalSeconds, Is.GreaterThan(8.0));
-            Assert.That(stops, Is.EqualTo(2), "one stop a turn");
+            Assert.That(stops, Is.EqualTo(failures == 1 ? 1 : 2), "8 readings 250 ms apart: until the next round is due. " + mount.Describe());
+        }
+
+        /// <summary>What the check of a stop is left with after the user pressed Stop.</summary>
+        public enum Readings { Good, AllFail, OldSample }
+
+        // In real time, ten times as fast. The driver takes the first stops and says so, but the mount does not carry them out.
+        // Where no new reading says that it moves on, the next stop has to go out all the same: it is the one that stops the mount.
+        [Test]
+        public async Task A_mount_that_obeys_only_a_later_stop_is_stopped_whatever_the_readings_say(
+                [Values] Readings readings, [Values(0.0, 2.0)] double seconds) {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = await InFirstGemTurnAsync(mount, ws).ConfigureAwait(false);
+            UseASlowLink(mount, svc, seconds, polls: readings == Readings.OldSample ? 1 : 0);
+            mount.MoveAxisStopIgnored = int.MaxValue;
+            mount.AbortIgnored = 2;
+            if (readings == Readings.AllFail) {
+                mount.FreshReadsFail = int.MaxValue;
+            } else if (readings == Readings.OldSample) {
+                mount.StallReadingsAtNextStop = TimeSpan.FromHours(1);
+            }
+            var pressed = mount.Now;
+
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(mount.IsMoving, Is.False, mount.Describe());
+            var took = (RaTurns(mount).Single().EndedAt!.Value - pressed).TotalSeconds * 10;
+            Assert.That(took, Is.LessThan(readings == Readings.OldSample || seconds > 0 ? 18.0 : 8.0), "seconds of the daemon's from Stop until the mount stands");
+        }
+
+        // The cache of the daemon is from before the last turn and the last write: on a slow link one refresh takes that long.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_run_goes_on_when_the_daemons_cache_lags_behind_the_mount(bool trackingAtStart) {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0, tracking: trackingAtStart);
+            mount.DaemonCacheLags = true;
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, 3).WaitAsync(SignalTimeout).ConfigureAwait(false);
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero, "the live frames too");
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
         // The first stop was taken and answered late; the second, sent meanwhile, never got an answer: the link gave up on it,
@@ -1047,7 +1109,8 @@ namespace OpenAstroAra.Test {
             Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo(PolarAlignService.MountDidNotStop));
             Assert.That(frames.Frames, Has.Count.EqualTo(1), "no frame after the turn");
             var turn = RaTurns(mount).Single();
-            Assert.That(RaStops(mount).Count(s => s.At < turn.EndedAt + svc.TurnStopWindow), Is.EqualTo(1), "the mount took it, and nothing says that it turns. " + mount.Describe());
+            Assert.That(RaStops(mount).Count(s => s.At < turn.EndedAt + svc.TurnStopWindow), Is.GreaterThanOrEqualTo(PolarAlignService.StopSends),
+                "nobody can see whether the mount carried it out. " + mount.Describe());
             Assert.That(mount.Now - turn.EndedAt!.Value, Is.InRange(svc.TurnStopWindow, svc.TurnStopWindow + TimeSpan.FromSeconds(1)));
         }
 

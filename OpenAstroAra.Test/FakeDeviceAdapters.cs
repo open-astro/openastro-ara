@@ -337,8 +337,8 @@ namespace OpenAstroAra.Test {
                 return IsSlewing;
             }
         }
-        /// <summary>#2067 — runs on each read of RA, Dec, Slewing and the pier side (<c>ra</c>, <c>dec</c>, <c>slewing</c>,
-        /// <c>pier</c>), before it answers: a test holds the answer back.</summary>
+        /// <summary>#2067 — runs on each read of RA, Dec, Slewing, Tracking and the pier side (<c>ra</c>, <c>dec</c>,
+        /// <c>slewing</c>, <c>tracking</c>, <c>pier</c>), before it answers: a test holds the answer back.</summary>
         public volatile Action<string>? OnRead;
         /// <summary>#2173 — the Slewing read throws (a slow link mid-slew), while every other read answers.</summary>
         public volatile bool SlewingReadFails;
@@ -354,7 +354,7 @@ namespace OpenAstroAra.Test {
         public double TargetRightAscension => throw new InvalidOperationException("no target set");
         public double TargetDeclination => throw new InvalidOperationException("no target set");
         public DriveRate TrackingRate { get => DriveRate.Sidereal; set { } }
-        public bool Tracking { get { ThrowIfLatched(); return TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
+        public bool Tracking { get { OnRead?.Invoke("tracking"); ThrowIfLatched(); return TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
         /// <summary>#2173 review — runs on each Tracking write, after it lands (a stop that races the GoTo's enable).</summary>
         public volatile Action<bool>? OnTrackingWrite;
         public bool AtPark { get { ThrowIfLatched(); return ReportsArrival && _atPark; } }
@@ -464,16 +464,20 @@ namespace OpenAstroAra.Test {
         }
         public void Park() {
             Interlocked.Increment(ref _parks);
+            OnPark?.Invoke();
             if (ParkThrows is { } thrown) {
                 throw thrown;
             }
             _atPark = true;
         }
+        /// <summary>#2067 — runs on each Park and each FindHome, after it is counted: a test holds the answer back.</summary>
+        public volatile Action? OnPark, OnFindHome;
         /// <summary>#2067 — Park throws this (counted first).</summary>
         public volatile Exception? ParkThrows;
         public void Unpark() { }
         public void FindHome() {
             Interlocked.Increment(ref _homes);
+            OnFindHome?.Invoke();
             if (FindHomeThrows is { } thrown) {
                 throw thrown; // #2173 — the driver's FindHome failed: the mount did not home
             }

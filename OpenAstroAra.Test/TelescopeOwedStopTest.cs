@@ -474,21 +474,25 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_park_waits_for_the_one_lease_stop_on_its_way_and_no_other_is_sent() {
+        public async Task A_park_waits_for_the_lease_stops_on_their_way_and_none_lands_on_it() {
             using var device = new FakeTelescopeDevice();
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
-            var (checking, answer, sent) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock);
+            var (checking, answer, _) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock);
             using var __ = answer;
+            var stopsAtPark = -1;
+            device.OnPark = () => stopsAtPark = device.MoveAxisStops;
 
             await svc.ParkAsync(new ParkRequestDto(), null, CancellationToken.None);
             await Task.Delay(300); // the park's own checks; it waits for the stop by then
             Assert.That(device.Parks, Is.Zero, "the stop on its way goes first");
             answer.Set();
             await checking.WaitAsync(Limit);
-            await WaitForAsync(() => device.Parks == 1, "no park");
+            await WaitForAsync(() => stopsAtPark >= 0, "no park");
+            clock.Advance(TimeSpan.FromSeconds(10));
+            svc.CheckLeases();
 
-            Assert.That(sent, Is.Empty, "a second stop could land on the park");
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stopsAtPark), "a stop after the park would end it");
         }
 
         // A lease's stop fails, or waits its turn, while a newer move is on its way, and the mount refuses that move: the motor
@@ -528,6 +532,8 @@ namespace OpenAstroAra.Test {
         [TestCase("home")]
         [TestCase("goto")]
         [TestCase("plan's goto")]
+        [TestCase("plan's park")]
+        [TestCase("plan's home")]
         public async Task A_Stop_Mount_pressed_while_a_move_waits_for_a_lease_stop_drops_the_move(string move) {
             using var device = new FakeTelescopeDevice { TrackingOn = false };
             var (svc, clock) = await ConnectedAsync(device);
@@ -535,13 +541,7 @@ namespace OpenAstroAra.Test {
             var (checking, answer, _) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock);
             using var __ = answer;
 
-            Task? plan = null;
-            switch (move) {
-                case "park": await svc.ParkAsync(new ParkRequestDto(), null, CancellationToken.None); break;
-                case "home": await svc.FindHomeAsync(null, CancellationToken.None); break;
-                case "goto": await svc.SlewAsync(new SlewRequestDto(6.0, 40.0), null, CancellationToken.None); break;
-                default: plan = svc.SlewToCoordinatesAsync(new Coordinates(Angle.ByHours(6.0), Angle.ByDegree(40.0), Epoch.JNOW), CancellationToken.None); break;
-            }
+            var plan = await AskForAsync(svc, move);
             await Task.Delay(400); // the move's own checks; it waits for the stop by then
             Assert.That(device.Parks + device.Homes + device.Slews, Is.Zero, "the stop on its way goes first");
             await svc.AbortSlewAsync(CancellationToken.None);
@@ -554,7 +554,108 @@ namespace OpenAstroAra.Test {
 
             Assert.That(device.Parks + device.Homes + device.Slews, Is.Zero, "the mount was stopped after the move was sent");
             Assert.That(device.Aborts, Is.EqualTo(1));
-            Assert.That(move == "plan's goto" || !device.TrackingOn, Is.True, "tracking is as the stop left it");
+            Assert.That(device.TrackingOn, Is.False, "tracking is as the stop left it");
+        }
+
+        /// <summary>Asks for a move the user's way; a plan's own is returned, still under way.</summary>
+        private static async Task<Task?> AskForAsync(TelescopeService svc, string move) {
+            switch (move) {
+                case "park": await svc.ParkAsync(new ParkRequestDto(), null, CancellationToken.None); return null;
+                case "home": await svc.FindHomeAsync(null, CancellationToken.None); return null;
+                case "goto": await svc.SlewAsync(new SlewRequestDto(6.0, 40.0), null, CancellationToken.None); return null;
+                case "plan's park": return svc.ParkTelescope(new Progress<ApplicationStatus>(), CancellationToken.None);
+                case "plan's home": return svc.FindHome(new Progress<ApplicationStatus>(), CancellationToken.None);
+                default: return svc.SlewToCoordinatesAsync(new Coordinates(Angle.ByHours(6.0), Angle.ByDegree(40.0), Epoch.JNOW), CancellationToken.None);
+            }
+        }
+
+        // A GoTo and a park turn tracking on first. On a slow link that read and that write take seconds, and the user presses
+        // Stop Mount meanwhile: the move must not follow the stop, and tracking stays as the stop left it.
+        [Test]
+        public async Task A_Stop_Mount_pressed_while_a_move_turns_tracking_on_drops_the_move(
+                [Values("goto", "park", "plan's goto", "plan's park")] string move, [Values] bool onTheWrite) {
+            using var device = new FakeTelescopeDevice { TrackingOn = false };
+            var (svc, _) = await ConnectedAsync(device, refreshMs: 60_000); // no read of the refresh in between
+            using var __ = svc;
+            using var reached = new ManualResetEventSlim();
+            using var answer = new ManualResetEventSlim();
+            void Hold() {
+                reached.Set();
+                answer.Wait(Limit);
+            }
+            if (onTheWrite) {
+                device.OnTrackingWrite = on => { if (on) { Hold(); } };
+            } else {
+                device.OnRead = what => { if (what == "tracking" && !reached.IsSet) { Hold(); } };
+            }
+
+            var plan = await AskForAsync(svc, move);
+            await WaitForAsync(() => reached.IsSet, "tracking was never asked for");
+            var stop = svc.AbortSlewAsync(CancellationToken.None);
+            await WaitForAsync(() => device.Aborts == 1, "the stop waits for nothing");
+            answer.Set();
+            await stop.WaitAsync(Limit);
+            if (plan is not null) {
+                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<SequenceEntityFailedException>(), "the plan's step fails: the mount was stopped");
+            }
+            await Task.Delay(300);
+
+            Assert.That(device.Parks + device.Slews, Is.Zero, "the move undid the stop");
+            Assert.That(device.TrackingOn, Is.False, "tracking is as the stop left it");
+        }
+
+        // The move is on its way to the mount when the stop overtakes it: the mount takes the stop first, and would then move. So it
+        // may when the move gets no answer.
+        [Test]
+        public async Task A_stop_that_overtakes_a_move_on_its_way_is_sent_again_after_it(
+                [Values("goto", "park", "home", "plan's goto", "plan's park", "plan's home")] string move, [Values] bool answered) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device);
+            using var __ = svc;
+            using var reached = new ManualResetEventSlim();
+            using var answer = new ManualResetEventSlim();
+            void Hold() {
+                reached.Set();
+                answer.Wait(Limit);
+                if (!answered) {
+                    throw new TimeoutException("no answer");
+                }
+            }
+            (device.OnPark, device.OnFindHome, device.OnSlew) = (Hold, Hold, (_, _) => Hold());
+
+            var plan = await AskForAsync(svc, move);
+            await WaitForAsync(() => reached.IsSet, "the move never went out");
+            await svc.AbortSlewAsync(CancellationToken.None).WaitAsync(Limit);
+            var before = device.Aborts;
+            answer.Set();
+            await WaitForAsync(() => device.Aborts > before, "the mount moves on after the stop");
+            await Task.Delay(200);
+
+            Assert.That((before, device.Aborts), Is.EqualTo((1, 2)), "once more, after the move");
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            if (plan is not null) {
+                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<SequenceEntityFailedException>());
+            }
+        }
+
+        // The same, but the user sent a GoTo after that stop: the second stop would end the newer move.
+        [Test]
+        public async Task A_park_that_a_stop_overtook_does_not_stop_the_GoTo_sent_after_that_stop() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device);
+            using var __ = svc;
+            using var answer = new ManualResetEventSlim();
+            device.OnPark = () => answer.Wait(Limit);
+
+            await svc.ParkAsync(new ParkRequestDto(), null, CancellationToken.None);
+            await WaitForAsync(() => device.Parks == 1, "no park");
+            await svc.AbortSlewAsync(CancellationToken.None).WaitAsync(Limit);
+            await svc.SlewAsync(new SlewRequestDto(6.0, 40.0), null, CancellationToken.None);
+            await WaitForAsync(() => device.Slews == 1, "no GoTo");
+            answer.Set();
+            await Task.Delay(300);
+
+            Assert.That(device.Aborts, Is.EqualTo(1));
         }
 
         // The flip watchdog stops a stalled slew without waiting, and its park follows at once: that stop is older than the park.
@@ -607,6 +708,20 @@ namespace OpenAstroAra.Test {
             svc.CheckLeases();
 
             Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "sent once, and taken");
+        }
+
+        // The daemon's cache still says what it read at the connect; Polar Align waits for what it just told the mount.
+        [Test]
+        public async Task ReadTrackingNow_asks_the_driver_and_not_the_cache() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device, refreshMs: 60_000);
+            using var __ = svc;
+            (device.TrackingOn, device.IsSlewing) = (false, true);
+
+            Assert.That(svc.GetInfo().TrackingEnabled, Is.True, "the cache");
+            Assert.That(await svc.ReadTrackingNowAsync(CancellationToken.None).WaitAsync(Limit), Is.EqualTo(((bool?)false, (bool?)true)));
+            device.SlewingReadFails = true;
+            Assert.That(await svc.ReadTrackingNowAsync(CancellationToken.None).WaitAsync(Limit), Is.EqualTo(((bool?)false, (bool?)null)), "a failed read is unknown");
         }
 
         // A driver with no DeviceState is asked for each property by itself. On a slow link four answers one after the other

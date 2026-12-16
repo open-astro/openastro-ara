@@ -338,6 +338,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // refused before anything reaches the mount. There is no horizon check here; the callers that need
     // one (the REST GoTo, TargetRecenter, the resume refinement) apply HorizonGuard themselves.
     private Task<bool> GotoAsync(Coordinates coords, CancellationToken token) {
+        var asked = AbortEpoch; // #2067 — a stop from here on wins over this GoTo, however long its checks take
         ITelescopeDevice client;
         bool parked;
         lock (_gate) {
@@ -419,16 +420,14 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             }
             try {
                 return await RunMountOpAsync("telescope.slew",
-                    c => {
-                        TryEnableTracking(c);
-                        // Async goto: returns immediately, Slewing goes true; the settle-wait below
-                        // confirms arrival. Same call the REST SlewInBackground path uses.
-                        c.SlewToCoordinatesAsync(targetRa, targetDec);
-                    },
+                    // Async goto: returns immediately, Slewing goes true; the settle-wait below
+                    // confirms arrival. Same call the REST SlewInBackground path uses.
+                    c => c.SlewToCoordinatesAsync(targetRa, targetDec),
                     c => !ReadSlewing(c) && PointingNear(c, targetRa, targetDec),
                     token,
                     SlewSettleMaxPolls,
-                    gotoTargetDecDeg: targetDec).ConfigureAwait(false);
+                    gotoTargetDecDeg: targetDec,
+                    asked: asked).ConfigureAwait(false);
             } finally {
                 // Consume-or-clear (#836 r2/r5): when the op returns — success, failure, or throw —
                 // this command's episode is over. Either the poll consumed the target (clear is a
@@ -464,9 +463,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     }
 
     public Task<bool> ParkTelescope(IProgress<ApplicationStatus> progress, CancellationToken token) =>
-        // TryEnableTracking before Park here too (not just the REST path): some mounts (iOptron) won't
-        // park from a stationary state, so an end-of-sequence auto-park would silently no-op otherwise.
-        RunMountOpAsync("telescope.park", c => { TryEnableTracking(c); c.Park(); },
+        RunMountOpAsync("telescope.park", c => c.Park(),
             c => ReadAtPark(c) && !ReadSlewing(c), token);
 
     public Task<bool> UnparkTelescope(IProgress<ApplicationStatus> progress, CancellationToken token) =>
@@ -584,7 +581,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Sequencer mount-op boundary: the blocking ASCOM call can throw arbitrary driver/HTTP exceptions and a concurrent Disconnect/Dispose can dispose the captured client mid-op; genuine sequencer cancellation is rethrown, and any other escape (including a device/HTTP-timeout OCE) is logged, published as a §42.4 fault, and rethrown as SequenceEntityFailedException so the instruction's retry/failure machinery engages (§42.2). CA1031's catch-classify-rethrow boundary applies.")]
     private async Task<bool> RunMountOpAsync(string op, Action<ITelescopeDevice> action, Func<ITelescopeDevice, bool> isDone, CancellationToken ct, int settleMaxPolls = MountOpSettleMaxPolls,
-            double? gotoTargetDecDeg = null) {
+            double? gotoTargetDecDeg = null, long? asked = null) {
+        var abortEpoch = asked ?? AbortEpoch; // #2067 — a stop since then drops the move
         var client = ConnectedClientOrNull();
         if (client is null) {
             return false; // not connected: the instruction's Validate has already blocked this
@@ -602,9 +600,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             "telescope.findhome" => BeginMotionDispatchOrThrow(op, "Find Home"),
             _ => null,
         };
-        // #2066 — a raced REST GoTo's second abort must not stop this move: noted here, it counts from its send (SendMotion,
-        // which first waits for a second abort already on its way) and is settled when its call returns or throws.
-        long? motion = op is "telescope.slew" or "telescope.park" or "telescope.findhome" ? NoteMotionDispatched(abortEpoch: null) : null;
+        // #2066 — a raced move's second abort must not stop this one: noted here, settled when its call returns or throws.
+        // SendMotion first waits for a second abort already on its way.
+        long? motion = op is "telescope.slew" or "telescope.park" or "telescope.findhome" ? NoteMotionDispatched(abortEpoch) : null;
         // #2070 — a park or a model Home from a position that is not trusted is refused BEFORE the try:
         // inside it the catch-all would publish an op fault, and op faults escalate to an abort-and-park.
         if (op is "telescope.park" or "telescope.findhome") {
@@ -630,21 +628,20 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             NoteMountCommand(op is "telescope.park" or "telescope.findhome"
                 ? w => w.NoteParkCommanded()
                 : w => w.NoteMotionCommanded());
-            // #2066 — the move's checks are done: from here a raced GoTo keeps its second abort back for it (SendMotion,
-            // on the op's thread, waits first for one already on its way).
+            // #2066 — the move's checks are done: from here a raced move keeps its second abort back for this one.
             if (motion is long sending) {
                 _ = NoteMotionOnTheWire(sending);
             }
             // Race the blocking ASCOM call against both the sequencer token and a wall-clock bound so
             // a hung HTTP call can't pin the sequence thread. The abandoned op is observed.
             var opTask = Task.Run(() => {
-                if (motion is long token) {
-                    if (!SendMotion(token, client, () => action(client))) {
-                        // No op fault: a fault parks the mount, and the mount was just told to stop.
-                        throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");
-                    }
-                } else {
+                if (motion is not long token) {
                     action(client);
+                } else if (!(op == "telescope.findhome"
+                        ? SendMotion(token, client, op, () => action(client))
+                        : SendMotionTracking(token, client, op, () => action(client)))) {
+                    // No op fault: a fault parks the mount, and the mount was just told to stop.
+                    throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");
                 }
             }, CancellationToken.None);
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct)) {

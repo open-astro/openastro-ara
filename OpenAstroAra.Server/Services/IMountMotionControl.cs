@@ -85,6 +85,11 @@ public interface IMountMotionControl {
     /// <see cref="MountReading.Slewing"/>, a failed pier-side read <c>pierUnknown</c>.</summary>
     Task<MountReading?> ReadNowAsync(CancellationToken ct) => Task.FromResult<MountReading?>(null);
 
+    /// <summary>#2067 — whether the mount tracks and whether it slews, both asked of the driver now: the daemon's refresh cache
+    /// is as old as a whole refresh takes, many seconds on a slow link. Null for one the driver did not answer. No
+    /// default body: one that says nothing would quietly put the routine back on the cache.</summary>
+    Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct);
+
     /// <summary>#2067, #2083 — the rate <see cref="MoveAxisAsync"/> runs <paramref name="axis"/> at for a routine that asks
     /// for <paramref name="requested"/> degrees per second: the fastest rate the mount offers at or below it, sign kept,
     /// never one above it (NINA's rule: a rate is never rounded up). Null when the mount offers no rate at or below it, or

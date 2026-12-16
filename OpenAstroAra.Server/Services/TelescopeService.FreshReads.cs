@@ -76,6 +76,16 @@ public sealed partial class TelescopeService {
         }
     }
 
+    /// <inheritdoc />
+    public async Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) {
+        if (ConnectedClientOrNull() is not { } client) {
+            return (null, null);
+        }
+        var tracking = Task.Run(() => ReadOrNull(() => client.Tracking), ct);
+        var slewing = Task.Run(() => ReadOrNull(() => client.Slewing), ct);
+        return (await tracking.ConfigureAwait(false), await slewing.ConfigureAwait(false));
+    }
+
     /// <summary>#2067 — the driver's state in one answer with its own time stamp (ASCOM DeviceState): position, Slewing, pier
     /// side and stamp belong together, and the stamp tells an old state from a new one. Null when the driver has none, or
     /// refuses it, or answers with one that makes no sense, or gives no position or no stamp in it: each property is then
@@ -136,7 +146,7 @@ public sealed partial class TelescopeService {
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: a failed Slewing read is 'unknown' (null), never a failed reading.")]
+        Justification = "Per-field read boundary: a failed Slewing or Tracking read is 'unknown' (null), never a failed reading.")]
     private static bool? ReadOrNull(Func<bool> read) {
         try {
             return read();
