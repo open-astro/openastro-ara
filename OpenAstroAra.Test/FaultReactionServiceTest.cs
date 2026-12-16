@@ -109,10 +109,10 @@ namespace OpenAstroAra.Test {
 
         private void SetPolicy(bool hotReconnect = true, string onCameraLost = "reconnect_then_pause",
                 string onMountLost = "reconnect_then_abort_park", string onGuiderLost = "pause_and_retry",
-                string onTrackingLost = "reenable_then_pause") =>
+                string onTrackingLost = "reenable_then_pause", int meridianPauseMin = 5, bool meridianFlipAuto = true) =>
             profiles.Setup(p => p.GetSafetyPolicies()).Returns(new SafetyPoliciesDto(
                 OnUnsafe: "pause_and_park", AutoResumeWhenSafe: true, ResumeDelayMin: 1,
-                MeridianFlipAuto: true, MeridianPauseMin: 2, MeridianRecenter: true, MeridianRecalGuider: false,
+                MeridianFlipAuto: meridianFlipAuto, MeridianPauseMin: meridianPauseMin, MeridianRecenter: true, MeridianRecalGuider: false,
                 OnAltitudeLimit: "pause_sequence", ParkIfNoMoreTargets: true, OnGuiderLost: onGuiderLost,
                 GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: false,
                 HotReconnectEnabled: hotReconnect, OnCameraLost: onCameraLost, OnMountLost: onMountLost) {
@@ -731,7 +731,7 @@ namespace OpenAstroAra.Test {
             telescope.Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new TelescopeDto("t1", "Mount", EquipmentConnectionState.Connected, null,
                     new TelescopeStateDto("tracking", null, null, Tracking: true, Parked: false, AtHome: false)));
-            TrackingStoppedAt(hourAngle: -1);
+            TrackingStoppedAt(hourAngle: -2); // 2 h east: far from the meridian
 
             service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
             await service.WhenIdleAsync();
@@ -753,7 +753,7 @@ namespace OpenAstroAra.Test {
 
             telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Never,
                 "turning tracking on past the mount's limit could drive it into the pier");
-            Assert.That(HeldText(), Does.Contain("before Ara's flip time"));
+            Assert.That(HeldText(), Does.Contain("Stop before meridian"));
             Assert.That(ActionPayload("gave_up").GetProperty("terminal").GetString(), Is.EqualTo("pause_sequence"));
             lock (posted) {
                 Assert.That(posted.Any(n => n.Title == "Mount stopped tracking: run paused" && n.Message == heldTexts[0]), Is.True);
@@ -783,14 +783,87 @@ namespace OpenAstroAra.Test {
             sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        // ── #1589: a stop near the meridian names both fixes ──
+
+        private const string StopBeforeMeridianText =
+            "The mount stopped tracking on its own before Ara paused for the flip. In Ara, set \"Stop before meridian\" to a longer time "
+            + "(Settings → Unattended running → When to stop, or the Mount window in Simple Mode), or set the mount's own meridian "
+            + "limit later. Then press Resume.";
+
+        private const string ReenableFailedText =
+            "The mount stopped tracking and did not start again when Ara turned it back on. "
+            + "Check the mount, then press Resume to try again.";
+
         [Test]
-        public async Task The_meridian_text_names_a_limit_past_Aras_latest_flip() {
-            TrackingStoppedAt(hourAngle: 0.01, flipMaxMinutes: 30); // Ara may flip up to 30 min = 7.5° past
+        public async Task A_stop_just_past_the_meridian_with_auto_flip_names_Stop_before_meridian() {
+            TrackingStoppedAt(hourAngle: 0.01);
 
             service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
             await service.WhenIdleAsync();
 
-            Assert.That(HeldText(), Does.Contain("10°"));
+            Assert.That(HeldText(), Is.EqualTo(StopBeforeMeridianText));
+            Assert.That(PostedMessage("Mount stopped tracking: run paused"), Is.EqualTo(StopBeforeMeridianText));
+        }
+
+        [Test]
+        public async Task A_stop_20_min_east_whose_reenable_fails_names_Stop_before_meridian() {
+            SetPolicy(meridianPauseMin: 15);
+            TrackingStoppedAt(hourAngle: -20 / 60.0); // before Ara's 15 min pause: the mount's own limit came first
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.AtLeastOnce,
+                "east of the meridian Ara still tries to turn tracking back on");
+            Assert.That(HeldText(), Is.EqualTo(StopBeforeMeridianText));
+        }
+
+        [Test]
+        public async Task A_stop_45_min_east_names_only_the_mount_limit_because_no_pause_choice_reaches_it() {
+            SetPolicy(meridianPauseMin: 5);
+            TrackingStoppedAt(hourAngle: -0.75); // 45 min east: even the largest pause (30 min) comes after this stop
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            Assert.That(HeldText(), Is.EqualTo(
+                "The mount stopped tracking on its own before Ara paused for the flip. Set the mount's own meridian limit later, "
+                + "then press Resume."));
+        }
+
+        [Test]
+        public async Task A_stop_90_min_east_keeps_the_did_not_start_again_text() {
+            SetPolicy(meridianPauseMin: 15);
+            TrackingStoppedAt(hourAngle: -1.5); // more than an hour before Ara's pause: not the meridian limit
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            Assert.That(HeldText(), Is.EqualTo(ReenableFailedText));
+        }
+
+        [Test]
+        public async Task At_the_largest_pause_a_meridian_stop_names_only_the_mount_limit() {
+            SetPolicy(meridianPauseMin: 30);
+            TrackingStoppedAt(hourAngle: 0.01);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            Assert.That(HeldText(), Is.EqualTo(
+                "The mount stopped tracking on its own before Ara paused for the flip. Set the mount's own meridian limit later, "
+                + "then press Resume."));
+        }
+
+        [Test]
+        public async Task With_auto_flip_off_a_stop_past_the_meridian_says_at_or_past_the_meridian() {
+            SetPolicy(meridianFlipAuto: false);
+            TrackingStoppedAt(hourAngle: 0.01);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            Assert.That(HeldText(), Does.Contain("at or past the meridian").And.Not.Contain("Stop before meridian"));
         }
 
         // ── 2026-12-03 review ──
@@ -927,13 +1000,13 @@ namespace OpenAstroAra.Test {
             sequencer.Verify(s => s.HoldRunsForUserAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(weatherRun)),
                 SequencerService.TrackingLostReasonCode, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once,
                 "its later auto-resume must not image a still mount");
-            Assert.That(PostedMessage("Mount stopped tracking: run paused"), Does.Contain("before Ara's flip time"));
+            Assert.That(PostedMessage("Mount stopped tracking: run paused"), Does.Contain("Stop before meridian"));
         }
 
         [Test]
         public async Task A_stop_east_of_the_meridian_with_no_reenable_says_so() {
             SetPolicy(hotReconnect: false); // no tries: on_tracking_lost has nothing to retry with
-            TrackingStoppedAt(hourAngle: -1);
+            TrackingStoppedAt(hourAngle: -2); // 2 h east: far from the meridian
 
             service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
             await service.WhenIdleAsync();

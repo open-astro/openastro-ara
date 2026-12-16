@@ -277,6 +277,18 @@ namespace OpenAstroAra.Test {
             Assert.That(done.InstructionsCompleted, Is.EqualTo(FramesInAll));
         }
 
+        [Test]
+        public async Task A_flip_calibrates_the_guider_again_while_nobody_knows_whether_it_reverses_Dec() {
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with { FlipReversesDec = null });
+
+            await night.StartAsync();
+            var settled = await night.WaitForTheRunToSettleAsync();
+
+            Assert.That(settled.State, Is.EqualTo(SequenceRunState.Completed), night.TimelineText);
+            Assert.That(night.Guider!.Commands, Is.EqualTo(new[] { Stop, Loop, FindStar, GuideWithANewCalibration }), night.TimelineText);
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True);
+        }
+
         // The profile's setting: not set (the default, the guider keeps its own calibration) and "full"
         // (calibrate again). Neither is a Simple Mode plan: the flip trigger does not recalibrate.
         [TestCase(null)]

@@ -51,7 +51,7 @@ namespace OpenAstroAra.Profile {
             exposureTime = 2.0d;
             threshold = 1.0d;
             rotationTolerance = 1.0d;
-            reattemptDelay = 2;
+            reattemptDelay = 0; // Ara: retry a failed solve at once (NINA waits 2 min); users can set a wait (#1589)
             numberOfAttempts = 10;
             filter = null;
             downSampleFactor = 0;

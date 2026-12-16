@@ -448,7 +448,7 @@ const Map<String, Help> helpRegistry = {
         '* **On** (recommended): the mount flips automatically when the target reaches the configured meridian-limit (set per-mount by the mount-safety policy). Exposure pauses, mount flips, plate-solve re-centers, guider re-calibrates, exposure resumes.\n'
         '* **Off**: the run does not flip and does not pause at the meridian-limit. It keeps imaging, so on a German mount stop the run yourself before the scope reaches the pier.\n\n'
         'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.\n\n'
-        'Some mounts have their own meridian limit: iOptron, ZWO AM, and AlpacaBridge\'s Sky-Watcher limit. Set it to stop at least 5° past the meridian (20 minutes; AlpacaBridge\'s Sky-Watcher limit is in minutes, so enter 20 or more), later than Ara\'s flip. A mount that stops first stops tracking before Ara can flip: Ara then pauses the run and sounds the alarm. A mount set to flip by itself at its limit should flip later than Ara too.',
+        'Some mounts have their own meridian limit: iOptron, ZWO AM, and AlpacaBridge\'s Sky-Watcher limit. Set it to stop at least 5° past the meridian (20 minutes; AlpacaBridge\'s Sky-Watcher limit is in minutes, so enter 20 or more), later than Ara\'s flip. A mount that stops first stops tracking before Ara can flip: Ara then pauses the run and sounds the alarm. The other fix is a longer Stop before meridian, so Ara pauses before the mount\'s limit. A mount set to flip by itself at its limit should flip later than Ara too.',
     relatedSettings: [
       'safety.policies.meridian_pause_min',
       'safety.policies.meridian_use_side_of_pier',
@@ -500,8 +500,9 @@ const Map<String, Help> helpRegistry = {
     key: 'safety.policies.meridian_pause_min',
     title: 'Stop before meridian',
     body:
-        'How many minutes before the meridian imaging stops. At that moment the run pauses, waits for the target to cross the meridian, and then flips, so the scope never reaches the pier while it is still exposing. '
-        'On a mount where the scope or camera can touch the pier, set this to the time the target takes to get from a safe angle to the meridian, and leave a little extra. 0 turns the early stop off: the flip then runs inside the after-meridian window.',
+        'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.\n\n'
+        'Pick 5, 10, 15, 20 or 30 minutes. At that moment imaging stops, the run waits for the target to cross the meridian, and then flips. There is no off setting. '
+        'If your mount stops tracking on its own near the meridian, or the scope or camera can touch the pier, pick a longer time.',
     relatedSettings: ['safety.policies.meridian_flip_auto'],
   ),
   'safety.policies.meridian_use_side_of_pier': Help(
@@ -1317,11 +1318,23 @@ const Map<String, Help> helpRegistry = {
   ),
   'img.platesolve.max_iterations': Help(
     key: 'img.platesolve.max_iterations',
-    title: 'Max centering iterations',
+    title: 'Solve tries',
     body:
-        'Center-after-slew loops solve→slew→solve→slew until the target is within tolerance OR this many iterations have run.\n\n'
-        '5 is enough for most mounts (each iteration typically halves the pointing error). Bump to 8-10 for cone-error setups where pointing improves slowly; drop to 2-3 for fast precision mounts that converge in one pass.',
-    relatedSettings: ['img.platesolve.convergence_tolerance_arcsec'],
+        'How many times Ara takes a picture and tries to plate solve it before centering gives up.\n\n'
+        '5 is enough for most nights. Raise it if thin cloud often spoils a frame; lower it to give up sooner.\n\n'
+        'After a meridian flip with Extra care on flips when you are away turned on, Ara always makes 5 tries, whatever this says.',
+    relatedSettings: [
+      'img.platesolve.retry_delay_sec',
+      'img.platesolve.convergence_tolerance_arcsec',
+    ],
+  ),
+  'img.platesolve.retry_delay_sec': Help(
+    key: 'img.platesolve.retry_delay_sec',
+    title: 'Wait between tries',
+    body:
+        'How long Ara waits before trying a failed plate solve again. 0 tries again right away.\n\n'
+        'Set a wait (in seconds, up to 600) if passing cloud often spoils a frame and you would rather give it time to clear.',
+    relatedSettings: ['img.platesolve.max_iterations'],
   ),
   'img.platesolve.convergence_tolerance_arcsec': Help(
     key: 'img.platesolve.convergence_tolerance_arcsec',

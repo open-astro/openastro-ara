@@ -8110,6 +8110,17 @@ void main() {
     expect(simpleMemory(1536 * 1048576), '1.5 GB');
   });
 
+  test('Simple search finds Stop before meridian in the Mount section, only when a mount is there (#1589)', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    List<(String, String)> settings(Set<String>? sections) => simpleSearch(en, 'pause',
+            sections: sections ?? const {'Rig', 'Devices'})
+        .whereType<SimpleSettingHit>()
+        .map((h) => (h.title, h.section))
+        .toList();
+    expect(settings({'Rig', 'Devices', 'Mount'}), contains(('Stop before meridian', 'Mount')));
+    expect(settings(null).map((h) => h.$1), isNot(contains('Stop before meridian')), reason: 'no mount');
+  });
+
   test('Simple search: settings only for the devices there, modes by name, each imaged target once', () {
     final en = lookupAppLocalizations(const Locale('en'));
     expect(simpleSearch(en, 'c'), isEmpty, reason: 'two characters at least');

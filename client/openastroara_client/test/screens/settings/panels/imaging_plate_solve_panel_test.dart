@@ -249,4 +249,57 @@ void main() {
       );
     },
   );
+  testWidgets('the Wait between tries row saves retry_delay_sec', (
+    tester,
+  ) async {
+    // #1589 — a failed solve is tried again at once unless the user sets a wait.
+    final daemon = _NormalisingDaemon();
+    final api = ProfileApi(
+      const AraServer(hostname: 'rig', port: 8080),
+      dio: Dio()..httpClientAdapter = daemon,
+    );
+    tester.view.physicalSize = const Size(1600, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          activeServerProvider.overrideWithValue(
+            const AraServer(hostname: 'rig', port: 8080),
+          ),
+          profileApiProvider.overrideWithValue(api),
+          plateSolveDatabaseStatusProvider.overrideWith((ref) async => null),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(0.5)),
+            child: child!,
+          ),
+          home: const Scaffold(body: ImagingPlateSolvePanel()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Solve tries'), findsOneWidget);
+
+    final waitField = find.descendant(
+      of: find.ancestor(
+        of: find.text('Wait between tries (s)'),
+        matching: find.byType(EditableNumberRow),
+      ),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(waitField, '30');
+    await tester.pump();
+
+    final panel = tester.state(
+      find.byType(ImagingPlateSolvePanel),
+    ) as PanelSaveRegistration;
+    await tester.runAsync(panel.panelSave);
+    await tester.pumpAndSettle();
+
+    expect(daemon.requests, contains('PUT /api/v1/profile/plate-solve'));
+    expect(daemon.stored['retry_delay_sec'], 30);
+  });
 }

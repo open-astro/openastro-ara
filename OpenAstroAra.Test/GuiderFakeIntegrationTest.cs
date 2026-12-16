@@ -2599,6 +2599,48 @@ namespace OpenAstroAra.Test {
             await Assert.CatchAsync<OperationCanceledException>(() => execute.WaitAsync(TimeSpan.FromSeconds(10))).ConfigureAwait(false);
         }
 
+        [Test]
+        public async Task Two_overlapping_starts_send_the_guider_one_guide_request() {
+            // #1589 field report — two starts at once shared one armed flag and one error, so the second start's
+            // failure was reported against the first. The second start now waits for the first and finds the
+            // guider guiding.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var armed = 0;
+            var guiding = 0;
+            var stoppedAnswers = 0;
+            fake.OnRpc("get_app_state", _ => {
+                if (Volatile.Read(ref guiding) != 0) { return JsonValue.Create("Guiding"); }
+                if (Volatile.Read(ref armed) != 0) {
+                    // Hold the first start here until a second one arrives (or 1.5 s pass), so two starts overlap.
+                    Interlocked.Increment(ref stoppedAnswers);
+                    var until = DateTime.UtcNow.AddSeconds(1.5);
+                    while (Volatile.Read(ref stoppedAnswers) < 2 && DateTime.UtcNow < until) { Thread.Sleep(20); }
+                }
+                return JsonValue.Create("Stopped");
+            });
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", _ => { Volatile.Write(ref guiding, 1); return JsonValue.Create(0); });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            Volatile.Write(ref armed, 1);
+
+            var first = svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None);
+            var second = svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None);
+            var both = Task.WhenAll(first, second);
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!both.IsCompleted && DateTime.UtcNow < deadline) {
+                await fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+
+            Assert.That(both.IsCompleted, Is.True, "both starts ended");
+            Assert.That(await first.ConfigureAwait(false), Is.True);
+            Assert.That(await second.ConfigureAwait(false), Is.True, "the second start found the guider guiding");
+            Assert.That(fake.ReceivedMethods.Count(m => m == "guide"), Is.EqualTo(1), "one guide request, not one per start");
+        }
+
         /// <summary>Reports on the caller's thread, so the status is set before the pause is requested.</summary>
         private sealed class SyncProgress(Action<OpenAstroAra.Core.Model.ApplicationStatus> report) : IProgress<OpenAstroAra.Core.Model.ApplicationStatus> {
             public void Report(OpenAstroAra.Core.Model.ApplicationStatus value) => report(value);
@@ -2693,6 +2735,96 @@ namespace OpenAstroAra.Test {
 
             Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False,True"));
             diagnostics.Verify(d => d.ClearOpenEventsByTypeAsync(CalibrationFailed, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+
+        [Test]
+        public async Task A_calibration_from_the_other_pier_side_is_never_reused() {
+            // #1589 field report (2026-12-12): a park and return put the mount on the East side with a West
+            // calibration; the guider flipped it with "Meridian flip reverses Dec" off and Dec ran away.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var guiding = 0;
+            var recalibrate = new List<bool>();
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", p => {
+                lock (recalibrate) { recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false); }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var mountSide = "West";
+            svc.MountPierSide = () => mountSide;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            Volatile.Write(ref guiding, 0);
+            mountSide = "East";
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("False,True"),
+                "the same side reuses the calibration; the other side calibrates again");
+        }
+
+        [Test]
+        public async Task The_nights_later_start_on_the_other_pier_side_calibrates_again() {
+            // #1589 field report: "calibrate each night" reused the night's West calibration on the East side.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var guiding = 0;
+            var recalibrate = new List<bool>();
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", p => {
+                lock (recalibrate) { recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false); }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var now = new DateTimeOffset(2026, 12, 12, 22, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            var mountSide = "West";
+            svc.MountPierSide = () => mountSide;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            Volatile.Write(ref guiding, 0);
+            mountSide = "East";
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True"), "the night's first start, then the other side");
+        }
+
+        [Test]
+        public async Task A_failed_calibration_on_the_other_pier_side_does_not_fall_back_to_the_old_one() {
+            // #1589 field report — the earlier calibration is the one that ran away; guiding on it is worse than
+            // pausing the run, so the start fails and the run's Start Guiding pauses with the guider's reason.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("restore_calibration", JsonValue.Create(true));
+            fake.OnRawRpc("guide", id => RpcError(id, 1, "calibration failed"));
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "East";
+            var now = new DateTimeOffset(2026, 12, 12, 22, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            var ok = await svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(ok, Is.False);
+            Assert.That(fake.ReceivedMethods, Does.Not.Contain("restore_calibration"), "the other side's calibration is not put back");
+            Assert.That(svc.LastStartError, Is.EqualTo("calibration failed"));
         }
 
         [Test]

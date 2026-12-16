@@ -211,6 +211,8 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
                 break;
             case GearSlot.Telescope:
                 _store.PutTrackingCalibration(null);
+                // #1589 — it is the mount's answer: kept for another mount, Dec could run away after a flip.
+                _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = null });
                 break;
             case GearSlot.GuideCamera:
                 var state = _store.GetCalibrationState();

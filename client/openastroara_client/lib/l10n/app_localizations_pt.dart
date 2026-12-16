@@ -158,6 +158,22 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceMeridianFlip => 'Meridian flip';
 
   @override
+  String get deviceStopBeforeMeridian => 'Stop before meridian';
+
+  @override
+  String get deviceStopBeforeMeridianHint =>
+      'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.';
+
+  @override
+  String get deviceCouldntSaveStopBeforeMeridian =>
+      'Couldn\'t save Stop before meridian';
+
+  @override
+  String deviceMinutesShort(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
   String get deviceClearanceLimit => 'Clearance limit';
 
   @override
@@ -1166,6 +1182,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get searchSettingMeridianFlip => 'Meridian flip';
 
   @override
+  String get searchSettingStopBeforeMeridian => 'Stop before meridian';
+
+  @override
   String get searchSettingFocuserStep => 'Focuser step';
 
   @override
@@ -1224,6 +1243,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get searchWordsMeridianFlip => 'mount pier side';
+
+  @override
+  String get searchWordsStopBeforeMeridian =>
+      'meridian flip pause wait minutes';
 
   @override
   String get searchWordsFocuser => 'focus position knob move';
@@ -7184,6 +7207,19 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get polarAlignErrorHomeFailed =>
       'The mount did not go Home. Check the mount, send it Home, then start again.';
+
+  @override
+  String liveFlipImagingStops(String time) {
+    return 'Imaging stops for the flip in $time';
+  }
+
+  @override
+  String liveFlipMountMoves(String time) {
+    return 'Waiting for the meridian, mount moves in $time';
+  }
+
+  @override
+  String get liveFlipInProgress => 'Meridian flip in progress';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -7339,6 +7375,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceMeridianFlip => 'Virada de meridiano';
+
+  @override
+  String get deviceStopBeforeMeridian => 'Parar antes do meridiano';
+
+  @override
+  String get deviceStopBeforeMeridianHint =>
+      'O Ara para o acompanhamento este tempo antes do meridiano, para virar antes que a montagem pare sozinha.';
+
+  @override
+  String get deviceCouldntSaveStopBeforeMeridian =>
+      'Não foi possível salvar Parar antes do meridiano';
+
+  @override
+  String deviceMinutesShort(int minutes) {
+    return '$minutes min';
+  }
 
   @override
   String get deviceClearanceLimit => 'Limite de folga';
@@ -8368,6 +8420,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get searchSettingMeridianFlip => 'Virada de meridiano';
 
   @override
+  String get searchSettingStopBeforeMeridian => 'Parar antes do meridiano';
+
+  @override
   String get searchSettingFocuserStep => 'Passo do focalizador';
 
   @override
@@ -8427,6 +8482,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get searchWordsMeridianFlip => 'montagem lado do pilar flip';
+
+  @override
+  String get searchWordsStopBeforeMeridian =>
+      'meridiano virada pausa espera minutos';
 
   @override
   String get searchWordsFocuser => 'foco posição botão mover';
@@ -14422,4 +14481,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignErrorHomeFailed =>
       'A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.';
+
+  @override
+  String liveFlipImagingStops(String time) {
+    return 'A captura é pausada para a virada em $time';
+  }
+
+  @override
+  String liveFlipMountMoves(String time) {
+    return 'Aguardando o meridiano, a montagem se move em $time';
+  }
+
+  @override
+  String get liveFlipInProgress => 'Virada de meridiano em andamento';
 }

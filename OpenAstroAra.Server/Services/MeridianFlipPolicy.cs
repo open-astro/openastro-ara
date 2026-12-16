@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Globalization;
@@ -65,6 +66,31 @@ public static class MeridianFlipPolicy {
             return (mode, mode != GuiderSkip);
         }
         return (GuiderAutoRestore, safety.MeridianRecalGuider);
+    }
+
+    /// <summary>How far (degrees) an axis may be from 0 or 180 and still count as "kept" or "turned round".</summary>
+    private const double FlipAngleToleranceDeg = 30;
+
+    /// <summary>
+    /// #1589 — whether a meridian flip reverses Dec on this mount, from a calibration on each side of the
+    /// pier. The flip turns the camera round, so RA must come out turned by 180°: anything else means the
+    /// camera was rotated or a calibration is bad, and nothing is learned. The guider keeps the Dec angle
+    /// unless its "Meridian flip reverses Dec" is on, so a Dec angle that turned by 180° needs it on and one
+    /// that stayed needs it off. Null = the two calibrations do not say.
+    /// </summary>
+    public static bool? FlipReversesDec(GuiderCalibrationData? before, GuiderCalibrationData? after) {
+        if (before is not { Calibrated: true, XAngleDeg: { } ra1, YAngleDeg: { } dec1 }
+            || after is not { Calibrated: true, XAngleDeg: { } ra2, YAngleDeg: { } dec2 }) {
+            return null;
+        }
+        static double Turn(double from, double to) => Math.Abs(Math.IEEERemainder(to - from, 360));
+        if (Turn(ra1, ra2) < 180 - FlipAngleToleranceDeg) {
+            return null;
+        }
+        var dec = Turn(dec1, dec2);
+        return dec >= 180 - FlipAngleToleranceDeg ? true
+            : dec <= FlipAngleToleranceDeg ? false
+            : null;
     }
 
     /// <summary>

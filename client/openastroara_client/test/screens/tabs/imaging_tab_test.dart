@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/screens/tabs/imaging_tab.dart';
+import 'package:openastroara/widgets/imaging/flip_timer_banner.dart';
 import 'package:openastroara/widgets/imaging/guiding_strip.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
@@ -129,6 +130,17 @@ Future<void> _takeOneUntilSettled(
 }
 
 void main() {
+  testWidgets('the Live tab has the flip timer, also while Take One captures', (
+    tester,
+  ) async {
+    final rig = await _pumpTab(tester);
+    expect(find.byType(FlipTimerBanner), findsOneWidget);
+    rig.progress.beginExposing(const Duration(seconds: 30));
+    await tester.pump();
+    expect(find.byType(FlipTimerBanner), findsOneWidget);
+    await _teardown(tester, rig);
+  });
+
   testWidgets('the guiding strip is sized from the Live tab height', (tester) async {
     final rig = await _pumpTab(tester);
     final tab = tester.getSize(find.byType(ImagingTab)).height;

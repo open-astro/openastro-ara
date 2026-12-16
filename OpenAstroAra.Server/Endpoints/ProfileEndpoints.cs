@@ -347,6 +347,11 @@ public static partial class ProfileEndpoints {
             if (ClearanceLimitRangeError(body) is { } clearanceError) {
                 return Results.Problem(detail: clearanceError, statusCode: StatusCodes.Status400BadRequest);
             }
+            // #1589 — "Stop before meridian" is one of 5, 10, 15, 20 or 30 minutes. The load-time heal snaps a
+            // stored value onto that list, so a client always loads one this check accepts.
+            if (MeridianPauseRangeError(body) is { } pauseError) {
+                return Results.Problem(detail: pauseError, statusCode: StatusCodes.Status400BadRequest);
+            }
             // §58.8 — FirstFlipConfirmed and the completed-flip record are DAEMON-owned, not
             // client-editable: the flip executor records a completed flip out-of-band and the
             // user confirms it through the dedicated endpoint, so a client Save PUTting back a
@@ -482,6 +487,7 @@ public static partial class ProfileEndpoints {
         profile.MapPut("/plate-solve", PutPlateSolveSettings)
             .Accepts<PlateSolveSettingsDto>("application/json")
             .Produces<PlateSolveSettingsDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .WithSection(ProfileSections.PlateSolve)
             .WithName("PutPlateSolveSettings")
             .WithSummary("Replace the active profile's plate-solve settings.");
@@ -820,6 +826,16 @@ public static partial class ProfileEndpoints {
                 $"clearance_max_altitude_deg must be above 0 and under 90 degrees (got {limit}).");
     }
 
+    /// <summary>#1589 — the PUT check of "Stop before meridian": null when <c>meridian_pause_min</c> is one of
+    /// <see cref="MeridianPause.Choices"/>, else the 400 detail. Extracted for unit tests.</summary>
+    internal static string? MeridianPauseRangeError(SafetyPoliciesDto body) {
+        ArgumentNullException.ThrowIfNull(body);
+        return MeridianPause.IsAllowed(body.MeridianPauseMin)
+            ? null
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"meridian_pause_min must be one of {string.Join(", ", MeridianPause.Choices)} (got {body.MeridianPauseMin}).");
+    }
+
     /// <summary>§58.8 (#1589) — the user's confirm of a completed flip: the policies with
     /// <c>FirstFlipConfirmed</c> set and the record kept; <paramref name="current"/> itself when it
     /// is already confirmed (no write); null when no completed flip is on record (refused).</summary>
@@ -863,11 +879,29 @@ public static partial class ProfileEndpoints {
         return Results.Ok(body);
     }
 
+    /// <summary>#1589 — the PUT check of the wait between plate-solve tries: null when <c>retry_delay_sec</c> is
+    /// absent or 0 to <see cref="ProfileSections.MaxRetryDelaySec"/>, else the 400 detail. Extracted for unit
+    /// tests.</summary>
+    internal static string? RetryDelayRangeError(PlateSolveSettingsDto body) {
+        ArgumentNullException.ThrowIfNull(body);
+        return body.RetryDelaySec is null or (>= 0 and <= ProfileSections.MaxRetryDelaySec)
+            ? null
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"retry_delay_sec must be 0 to {ProfileSections.MaxRetryDelaySec} (got {body.RetryDelaySec}).");
+    }
+
     /// <summary>#1215 — <c>PUT /profile/plate-solve</c> echoes what the store HOLDS, not the body as
     /// typed: the normalizer's stock-solver-path → bundled <c>astap_cli</c> migration runs on the
     /// write path, and a client that adopts the echo (the settings panels do) kept showing the typed
     /// path. Extracted so the echo rule is unit-testable with a real store.</summary>
     internal static IResult PutPlateSolveSettings(PlateSolveSettingsDto body, IProfileStore store) {
+        if (RetryDelayRangeError(body) is { } delayError) {
+            return Results.Problem(detail: delayError, statusCode: StatusCodes.Status400BadRequest);
+        }
+        // #1589 — an app older than retry_delay_sec sends no such key: keep the stored wait, never reset it to 0.
+        if (body.RetryDelaySec is null) {
+            body = body with { RetryDelaySec = store.GetPlateSolveSettings().RetryDelaySec ?? 0 };
+        }
         store.PutPlateSolveSettings(body);
         return Results.Ok(store.GetPlateSolveSettings());
     }

@@ -455,7 +455,7 @@ Ara assumes you're asleep while it works:
 - **Meridian flips** run a guarded pipeline when flip safety (**Extra care on flips when you are
   away**) is on, the default: a pre-flight check (predicted altitude, mount health, required
   equipment), an in-slew watchdog (stall and timeout), a pier-side check as soon as the flip slew
-  ends, a post-flip plate-solve gate when **Re-center after flip** is on (imaging does not resume on an unverified pointing), and a
+  ends, a post-flip plate-solve gate when **Re-center after flip** is on (up to 5 plate solves, with the **Wait between tries** setting between them, 0 by default; a solve that says the scope is more than 2° from the target stops it at once, and imaging does not resume on an unverified pointing), and a
   safe-rest fallback (park or stop tracking, guider stopped) if anything fails. If the mount
   reports the same pier side after the slew, the flip fails before Ara re-centers or restarts
   guiding. With flip safety off, Ara warns you at once and continues. For a mount that
@@ -494,9 +494,11 @@ Ara assumes you're asleep while it works:
   confirms on its own; an optics change, **Re-arm** or a new profile (also a duplicate) asks
   again. **Re-arm** also drops a completed flip you have not confirmed, for example after you
   re-balanced the rig.
-- **Set the meridian pause per rig.** **Stop before meridian** is when imaging stops before the
-  meridian. Where the camera or rotator can reach the tripod or pier, measure how long the target
-  takes from a safe angle to the meridian and add a margin.
+- **Set the meridian pause per rig.** **Stop before meridian** is how long before the meridian
+  Ara stops tracking, so it can flip before the mount stops on its own. Pick 5, 10, 15, 20 or 30
+  minutes; there is no off setting. Where the camera or rotator can reach the tripod or pier, or the
+  mount stops tracking on its own near the meridian, pick a longer time. Simple Mode's Mount window
+  has the same choice.
 - **Set a clearance limit where the camera can reach the mount** (#1589). Near the zenith a long
   imaging train or a rotator can swing into the pier or tripod even before any flip is due.
   Turn on **Clearance limit** under **Settings → Unattended running → When to stop** and set
@@ -508,9 +510,13 @@ Ara assumes you're asleep while it works:
   mount on its own. Slew to a lower target before you turn tracking back on. The limit is off on
   a new profile and on an upgraded one, it is one value per profile (it does not follow the
   rotator angle), and Simple Mode's Mount window shows it.
-- **Guiding after a flip:** the guider flips its calibration from the mount's pier side. If Dec
-  runs away after a flip, change the guider's **Meridian flip reverses Dec** for this mount and
-  watch the next flip.
+- **Guiding after a flip:** the first flip on a mount makes a full guider calibration (a few
+  minutes). Ara compares it with the one from before the flip and saves whether this mount needs
+  Dec reversed, as the guider's **Meridian flip reverses Dec**. Later flips reuse the calibration.
+  Ara never changes a value you set yourself. If Dec still runs away after a flip, change that
+  setting and watch the next flip.
+- **Flip timer:** the Live screen counts down to when imaging stops for the flip, then to when the
+  mount moves.
 - **If guiding does not start again after a flip**, Ara asks the guider a second time (a Simple
   Mode plan asks for a new calibration first and for the earlier one second). If the guider's link
   dropped during the flip, Ara first waits for the guider to reconnect by itself, for up to the

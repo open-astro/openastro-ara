@@ -147,6 +147,10 @@ namespace OpenAstroAra.Test {
         /// <summary>The flip trigger's <c>RecalibrateGuider</c>, which a Simple Mode plan turns on.</summary>
         public bool RecalibrateGuiderAtFlip { get; init; }
 
+        /// <summary>The profile's "Meridian flip reverses Dec". Null = nobody knows yet: the first flip calibrates
+        /// the guider again (#1589). These nights know it unless they say otherwise.</summary>
+        public bool? FlipReversesDec { get; init; } = false;
+
         /// <summary>Real guider only: whether its profile holds an earlier calibration to put back.</summary>
         public bool GuiderHasSavedCalibration { get; init; } = true;
 
@@ -303,6 +307,7 @@ namespace OpenAstroAra.Test {
                 MeridianGuiderRecal = plan.GuiderRecal,
                 MeridianUseSideOfPier = plan.UseSideOfPier,
             });
+            Store.PutGuiderAdvancedSettings(Store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = plan.FlipReversesDec });
             _profile = new StoreBackedProfileService(Store);
             // Every store write maps the store onto this same profile object again (a completed flip is
             // one). The mapper leaves these three alone on this branch; once it maps one of them it would
@@ -551,6 +556,11 @@ namespace OpenAstroAra.Test {
             centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
                     It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns(async (Coordinates target, IProgress<PlateSolveProgress> _, IProgress<ApplicationStatus> _, CancellationToken token) =>
+                    new PlateSolveResult { Success = await CentreAsync(who, target, token), Coordinates = target });
+            // #1589 — the flip-safety recenter calls the options overload (5 tries, a 2° bound).
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Coordinates target, CenterOptions _, IProgress<PlateSolveProgress> _, IProgress<ApplicationStatus> _, CancellationToken token) =>
                     new PlateSolveResult { Success = await CentreAsync(who, target, token), Coordinates = target });
             return centering.Object;
         }

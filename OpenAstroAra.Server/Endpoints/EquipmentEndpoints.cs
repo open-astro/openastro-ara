@@ -236,6 +236,9 @@ public static partial class EquipmentEndpoints {
         }
         try {
             return Results.Accepted(value: await svc.StartExposureAsync(request, key, ct));
+        } catch (ArgumentOutOfRangeException ex) {
+            // A gain, offset, binning or exposure the camera cannot take is a bad request, not a 500.
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             // #1584: camera not connected / an exposure already in flight is a state conflict, not a 500.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
@@ -357,6 +360,7 @@ public static partial class EquipmentEndpoints {
         camera.MapPost("/exposure", async ([FromBody] ExposureRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
             await StartExposureAsync(request, key, svc, ct))
             .Produces<ExposureResponseDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
         camera.MapPost("/exposure/abort", async (ICameraService svc, CancellationToken ct) => {
             await svc.AbortExposureAsync(ct); return Results.Accepted();

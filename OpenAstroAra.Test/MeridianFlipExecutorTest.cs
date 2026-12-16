@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
@@ -103,6 +104,10 @@ namespace OpenAstroAra.Test {
             centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
                     It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("Recenter")).ReturnsAsync(new PlateSolveResult { Success = true });
+            // #1589 — the flip-safety recenter (one centre, 5 tries, a 2° bound) calls the options overload.
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = SafeTarget });
 
             dome = new Mock<IDomeMediator>();
             dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
@@ -648,43 +653,76 @@ namespace OpenAstroAra.Test {
 
         // ─── §58.9 Layer 3 — post-flip verification gate ───
 
+        /// <summary>#1589 — the safety recenter's one centre call, with what it returns.</summary>
+        private void SetupSafetyRecenter(PlateSolveResult result) =>
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ReturnsAsync(result);
+
         [Test]
-        public async Task Recenter_that_never_verifies_fails_the_flip_after_three_attempts() {
+        public async Task Recenter_with_safety_makes_one_centre_of_5_solve_tries_with_a_2_degree_bound_and_pauses_when_it_fails() {
+            // #1589 owner decision: 5 solve tries back to back, then alert and pause.
             SetupProfile(recenter: true);
             SetupSafety(Safety());
-            SetupHealthyTrackingMount();
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupHealthyTrackingMount();   // CanPark false → safe rest stops tracking
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.False, "no verified pointing → imaging must not resume");
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(),
+                It.Is<CenterOptions>(o => o.Attempts == 5 && o.MaxSolveOffsetDeg == 2.0), It.IsAny<IProgress<PlateSolveProgress>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
             centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
-            Assert.That(published.Single().Message, Does.Contain("verification failed"));
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(False)"), "safe rest ran");
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("did not succeed after 5 tries"));
         }
 
         [Test]
-        public async Task A_solve_far_from_the_target_is_not_trusted_but_a_close_retry_passes() {
+        public async Task A_post_flip_centre_that_solves_but_never_settles_says_it_could_not_centre_not_that_solving_failed() {
+            // Centering gives up after its re-slews with the last solve's coordinates: the solves worked.
             SetupProfile(recenter: true);
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
-            // First solve says the scope is ~30° away (don't trust it); the retry lands 0.5° out.
-            var wayOff = new Coordinates(Angle.ByHours(5), Angle.ByDegree(59), Epoch.J2000);
-            var close = new Coordinates(Angle.ByHours(5), Angle.ByDegree(88.5), Epoch.J2000);
-            centering.SetupSequence(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = wayOff })
-                .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = close });
+            SetupSafetyRecenter(new PlateSolveResult {
+                Success = false, Coordinates = new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000),
+            });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
-            Assert.That(ok, Is.True, "the in-bounds retry verifies the pointing");
-            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+            Assert.That(ok, Is.False, "an unverified pointing still fails the flip");
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("could not be centred").And.Not.Contain("did not succeed"));
+        }
+
+        [Test]
+        public async Task A_solve_more_than_2_degrees_off_fails_the_flip_at_once_and_names_the_offset() {
+            // #1589 owner decision: a solve that says the scope is more than 2° off alerts and pauses at once.
+            // Centering refused it before any sync or slew (CenteringSolver); the flip makes no second call.
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            SetupSafetyRecenter(new CenteringSolveResult(new PlateSolveResult { Success = false },
+                    new OpenAstroAra.Equipment.Model.CaptureSequence(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []) {
+                OffsetRefused = true,
+                RefusedOffsetDeg = 30.04,
+            });
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("the scope is 30° from the target"));
         }
 
         [Test]
@@ -719,9 +757,7 @@ namespace OpenAstroAra.Test {
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });   // Layer 3 fails → Layer 4
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });   // Layer 3 fails → Layer 4
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -771,9 +807,7 @@ namespace OpenAstroAra.Test {
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);   // parkable, but this attempt fails
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -789,9 +823,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: true);
             SetupSafety(Safety());
             SetupHealthyTrackingMount();   // CanPark defaults to false
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -869,9 +901,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: true);
             SetupSafety(Safety(firstFlipConfirmed: false));
             SetupHealthyTrackingMount();
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
@@ -1704,6 +1734,70 @@ namespace OpenAstroAra.Test {
             Assert.That(await skip.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
             Assert.That(calibrations, Is.Empty, "skip: guiding is not resumed");
             Assert.That(callLog, Does.Not.Contain("AutoSelectGuideStar"));
+        }
+
+        // ── #1589 rig night 2026-12-15: Ara learns whether a flip reverses Dec ──
+
+        private static GuiderCalibrationData Calibration(double raDeg, double decDeg, bool calibrated = true) =>
+            new(calibrated, raDeg, decDeg, 0.585, 1.056, "+", "-", 58.4);
+
+        // The first row is that night's West calibration and an East one on the same mount.
+        [TestCase(-80.1, 12.1, 99.0, -168.5, true)]
+        [TestCase(-80.1, 12.1, 99.9, 12.1, false)]
+        [TestCase(170.0, -95.0, -8.0, 88.0, true)]
+        [TestCase(-80.1, 12.1, -79.0, -168.5, null)] // RA did not turn round
+        [TestCase(-80.1, 12.1, 99.9, 100.0, null)]   // Dec is neither kept nor turned round
+        public void Two_calibrations_say_whether_a_flip_reverses_Dec(double ra1, double dec1, double ra2, double dec2, bool? expected) {
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(Calibration(ra1, dec1), Calibration(ra2, dec2)), Is.EqualTo(expected));
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(Calibration(ra1, dec1), Calibration(ra2, dec2, calibrated: false)), Is.Null);
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(null, Calibration(ra2, dec2)), Is.Null);
+        }
+
+        /// <summary>One guided flip that changes the pier side, on a store that keeps its settings.</summary>
+        private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt = true) {
+            var sut = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = mode }, AutofocusLogging(), null, 10);
+            var kept = new GuiderAdvancedSettingsDto() with { CalFlipRequiresDecFlip = known };
+            profileStore.Setup(p => p.GetGuiderAdvancedSettings()).Returns(() => kept);
+            profileStore.Setup(p => p.PutGuiderAdvancedSettings(It.IsAny<GuiderAdvancedSettingsDto>())).Callback<GuiderAdvancedSettingsDto>(v => kept = v);
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = callLog.Contains("Flip") ? PierSide.pierEast : PierSide.pierWest,
+            });
+            guider.Setup(g => g.GetCalibration(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => callLog.Contains("Flip") ? Calibration(99.0, -168.5) : Calibration(-80.1, 12.1));
+            guider.Setup(g => g.SetFlipReversesDec(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, CancellationToken>((on, _) => callLog.Add($"SetFlipReversesDec({on})")).ReturnsAsync(guiderTakesIt);
+            var calibrations = new List<bool>();
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).ReturnsAsync(true);
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            return (kept, calibrations);
+        }
+
+        [TestCase("auto_restore")]
+        [TestCase("full")]
+        public async Task The_first_flip_calibrates_again_and_keeps_the_Dec_direction_it_learns(string mode) {
+            var (kept, calibrations) = await FlipAndLearn(known: null, mode);
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
+            Assert.That(callLog, Does.Contain("SetFlipReversesDec(True)"), "the running guider gets it too");
+        }
+
+        [Test]
+        public async Task A_known_Dec_direction_needs_no_new_calibration_and_is_never_changed() {
+            var (kept, calibrations) = await FlipAndLearn(known: false, "auto_restore");
+            Assert.That(calibrations, Is.EqualTo(OnlyFalse));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.False);
+
+            callLog.Clear();
+            (kept, calibrations) = await FlipAndLearn(known: false, "full");
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.False, "the user's value stays");
+        }
+
+        [Test]
+        public async Task A_Dec_direction_the_guider_does_not_take_is_not_kept() {
+            var (kept, _) = await FlipAndLearn(known: null, "auto_restore", guiderTakesIt: false);
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.Null, "the next flip calibrates again");
         }
 
         [Test]

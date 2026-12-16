@@ -8767,9 +8767,9 @@ Once the slew is in flight, a server-side watchdog samples mount state every 5 s
 
 After the slew completes, before *any* imaging resumes:
 
-- **Plate-solve mandatory** — up to 3 retries (per §58.4)
+- **Plate-solve mandatory** — up to 5 solve tries back to back (owner decision 2026-12-04, #1589; was 3 retries)
 - **If all retries fail: imaging does NOT resume.** Sequence paused, urgent notification fires. Better to lose the rest of the night than to image with a misaimed scope.
-- **Solved position must be within sanity bounds** of the intended target (default ± 2°). If solve succeeds but says "you're 30° off where you should be," fail rather than trust it.
+- **Solved position must be within sanity bounds** of the intended target (default ± 2°). If solve succeeds but says "you're 30° off where you should be," fail at once rather than trust it: no sync, no slew, no further tries.
 
 **Layer 4: Safe rest state on any failure**
 

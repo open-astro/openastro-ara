@@ -319,6 +319,14 @@ namespace OpenAstroAra.Test {
                         Note("centre");
                         return Task.FromResult(new PlateSolveResult { Success = true });
                     });
+                // #1589 — the flip-safety recenter calls the options overload (5 tries, a 2° bound).
+                centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                        It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                    .Returns((Coordinates target, CenterOptions _, IProgress<PlateSolveProgress>? _, IProgress<ApplicationStatus>? _, CancellationToken _) => {
+                        Interlocked.Increment(ref _centred);
+                        Note("centre");
+                        return Task.FromResult(new PlateSolveResult { Success = true, Coordinates = target });
+                    });
 
                 var notifications = new Mock<INotificationService>();
                 notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))

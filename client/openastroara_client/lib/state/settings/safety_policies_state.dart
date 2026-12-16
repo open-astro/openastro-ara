@@ -24,6 +24,18 @@ enum GuiderRecalMode { autoRestore, full, skip }
 /// §48.2 — the sequence-start "capture calibration tonight?" behaviour.
 enum CalibrationCaptureDefault { ask, panelAtEnd, skyAtTwilight, never }
 
+/// #1589 — the "Stop before meridian" choices, in minutes. The rig refuses any
+/// other value and reads an older one as the next choice up.
+const kMeridianPauseChoices = [5, 10, 15, 20, 30];
+
+/// What a "Stop before meridian" picker offers: [kMeridianPauseChoices], plus
+/// [current] when it is off the list (an older rig), so the picker still shows
+/// the rig's value.
+List<int> meridianPauseOptions(int current) => [
+  ...kMeridianPauseChoices,
+  if (!kMeridianPauseChoices.contains(current)) current,
+]..sort();
+
 class SafetyPolicies {
   // On unsafe weather.
   final UnsafeAction onUnsafe;

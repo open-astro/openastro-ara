@@ -341,6 +341,7 @@ const rigDefaults = <String, Map<String, Object?>>{
     'sync_to_coordinates': true,
     'max_iterations': 5,
     'convergence_tolerance_arcsec': 60,
+    'retry_delay_sec': 0,
   },
   'polar-align': {
     'exposure_seconds': 1.0,

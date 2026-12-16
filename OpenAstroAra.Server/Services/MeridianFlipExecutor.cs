@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
@@ -242,6 +243,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 await StopAutoguider(token);
                 guidingStopped = true;
             }
+            // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
+            var calibrationBeforeFlip = wasGuiding ? await ReadCalibration(token) : null;
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
@@ -282,14 +285,18 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // own restore, reverse-Dec), full (a full recalibration), or skip.
             var guiderMode = MeridianFlipPolicy.GuiderPlan(safety).Mode;
             if (wasGuiding && guiderMode != MeridianFlipPolicy.GuiderSkip) {
+                var calibrateAgain = MustCalibrateAfterFlip(guiderMode);
                 // #1589: on a plan that does not recalibrate the answer was dropped here, and the run went on
                 // unguided with no alert.
-                if (await GuidingRefusedAfterFlip(recalibrateGuider, guiderMode == MeridianFlipPolicy.GuiderFull, progress, token) is { } refusal) {
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, calibrateAgain, progress, token) is { } refusal) {
                     var what = (recalibrateGuider
                         ? "guiding did not start again on a new calibration or on an earlier one"
                         : "guiding did not start again") + (refusal.Length > 0 ? $" ({refusal})" : string.Empty);
                     Logger.Error($"Meridian Flip - After the flip, {what}.");
                     await GuidingDidNotComeBack(what, progress);
+                } else if (calibrateAgain && !recalibrateGuider && pierSide == PierSideCheck.Changed) {
+                    // Not after RecalibrateAndGuide: that may have put the earlier calibration back.
+                    await LearnDecDirection(calibrationBeforeFlip, token);
                 }
             } else if (wasGuiding) {
                 Logger.Info("Meridian Flip - guiding not resumed (meridian_guider_recal = skip).");
@@ -428,7 +435,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(guiderMediator.LastStartError);
             } else {
                 Logger.Info("Meridian Flip - The run was guided before the flip: starting guiding again before the next frame.");
-                if (await GuidingRefusedAfterFlip(recalibrateGuider, guiderMode == MeridianFlipPolicy.GuiderFull, progress, token) is not { } refusal) {
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, MustCalibrateAfterFlip(guiderMode), progress, token) is not { } refusal) {
                     await Settle(profileService.ActiveProfile.MeridianFlipSettings.SettleTime, progress, token);
                     progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
                     return true;
@@ -566,6 +573,67 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         }
     }
 
+    /// <summary>#1589 — true when the guider must calibrate again after a flip: the profile says so, or nobody
+    /// knows yet whether a flip reverses Dec on this mount. The guider then guesses "no", and on a mount where
+    /// the answer is "yes" every Dec correction goes the wrong way (rig night 2026-12-15).</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A profile-store fault must not fail the flip: the answer is then unknown, and a new calibration is right on every mount.")]
+    private bool MustCalibrateAfterFlip(string guiderMode) {
+        if (guiderMode == MeridianFlipPolicy.GuiderFull) {
+            return true;
+        }
+        try {
+            return profileStore?.GetGuiderAdvancedSettings() is { CalFlipRequiresDecFlip: null };
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read whether a flip reverses Dec ({ex.Message}); calibrating the guider again.");
+            return true;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Only used to learn the Dec direction: a guider fault here must never fail the flip. A Stop is rethrown.")]
+    private async Task<GuiderCalibrationData?> ReadCalibration(CancellationToken token) {
+        try {
+            return await guiderMediator.GetCalibration(token);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read the guider's calibration: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>#1589 — the guider calibrated on both sides of the pier: compare the two, keep the answer in the
+    /// profile and give it to the guider, so later flips need no new calibration. A value that is set already
+    /// is never changed.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The flip worked and guiding is back: failing to keep the answer only means the next flip calibrates again. A Stop is rethrown.")]
+    private async Task LearnDecDirection(GuiderCalibrationData? before, CancellationToken token) {
+        try {
+            if (profileStore?.GetGuiderAdvancedSettings() is not { CalFlipRequiresDecFlip: null }) {
+                return;
+            }
+            var after = await ReadCalibration(token);
+            var angles = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"RA {before?.XAngleDeg:0.#}° → {after?.XAngleDeg:0.#}°, Dec {before?.YAngleDeg:0.#}° → {after?.YAngleDeg:0.#}°");
+            if (MeridianFlipPolicy.FlipReversesDec(before, after) is not { } reverses) {
+                Logger.Info($"Meridian Flip - The two calibrations do not say whether a flip reverses Dec ({angles}); the next flip calibrates again.");
+                return;
+            }
+            // The guider first: the profile must not say "known" while the guider still has its own guess.
+            if (!await guiderMediator.SetFlipReversesDec(reverses, token)) {
+                Logger.Warning("Meridian Flip - The guider did not take \"Meridian flip reverses Dec\"; the next flip calibrates again.");
+                return;
+            }
+            profileStore.PutGuiderAdvancedSettings(profileStore.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = reverses });
+            Logger.Info($"Meridian Flip - Learned from this flip: \"Meridian flip reverses Dec\" = {reverses} ({angles}).");
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not keep the Dec direction learned from this flip: {ex.Message}");
+        }
+    }
+
     // Best-effort dome sync after the flip slew (§58.4). No-ops when no dome is connected (the common case);
     // a sync failure logs a warning and continues rather than failing the flip.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -594,22 +662,24 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         }
     }
 
-    // §58.9 Layer 3 — the retry count and post-solve sanity bound ("solved position must be within
-    // ± 2° of the intended target"; both per-spec defaults, a profile knob only if someone asks).
-    private const int RecenterAttemptsWithSafety = 3;
-    private const double RecenterSanityBoundDeg = 2.0;
+    // §58.9 Layer 3 — the post-flip gate (owner decisions 2026-12-04, #1589): 5 solve tries back to back
+    // (the wait between them is the profile's, 0 by default), and a solve more than 2° from the target stops
+    // the flip at once.
+    internal const int RecenterSolveTriesWithSafety = 5;
+    internal const double RecenterSanityBoundDeg = 2.0;
 
     // Post-flip re-center via mandatory plate-solve + sync (§28 centering).
     //
     // With §58.9 safety OFF (or no server collaborators): best-effort — a failed centre logs +
     // continues (matches NINA), a stubborn solve doesn't abort an otherwise-good flip.
     //
-    // With safety ON this is the Layer-3 verification gate: up to 3 attempts, and the solved
-    // position must land within ± 2° of the intended target. All attempts failed (or a solve that
-    // says "you're 30° off") → the flip FAILS and imaging does not resume — better to lose the
-    // rest of the night than to image with a misaimed scope. NB the gate hardens the existing
-    // recenter step, so it engages only when Recenter is enabled (the default): with Recenter off
-    // there is no solve to verify — the §58.9 "plate-solve mandatory" presumes recenter-on.
+    // With safety ON this is the Layer-3 verification gate: ONE centre with up to 5 solve tries and
+    // a 2° bound that centering checks BEFORE it syncs or slews (checked after the centre, a wrong
+    // solve had already been synced into the mount). A solve that says "you're 30° off" fails the flip
+    // at once; 5 failed tries fail it too. Either way imaging does not resume — better to lose the rest
+    // of the night than to image with a misaimed scope. NB the gate hardens the existing recenter step,
+    // so it engages only when Recenter is enabled (the default): with Recenter off there is no solve to
+    // verify — the §58.9 "plate-solve mandatory" presumes recenter-on.
     private async Task Recenter(Coordinates target, SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
         Logger.Info("Meridian Flip - Re-centering after the flip.");
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Re-centering" });
@@ -630,28 +700,27 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             return;
         }
 
-        for (var attempt = 1; attempt <= RecenterAttemptsWithSafety; attempt++) {
-            token.ThrowIfCancellationRequested();
-            var result = await centeringService.CenterOnTarget(target, null, progress, token);
-            if (result is { Success: true }) {
-                // The sanity bound needs the solved position; a solver that reports success without
-                // coordinates can't prove where the scope points, so it does NOT pass the gate.
-                if (result.Coordinates is { } solved) {
-                    var offsetDeg = (target - solved).Distance.Degree;
-                    if (offsetDeg <= RecenterSanityBoundDeg) {
-                        Logger.Info($"Meridian Flip - Layer-3 verification passed on attempt {attempt}: solved {offsetDeg:0.##}° from the target (bound {RecenterSanityBoundDeg}°).");
-                        return;
-                    }
-                    Logger.Error($"Meridian Flip - Layer-3 verification: the solve says the scope is {offsetDeg:0.#}° from the intended target (bound {RecenterSanityBoundDeg}°) — not trusting it.");
-                } else {
-                    Logger.Error("Meridian Flip - Layer-3 verification: the centering reported success but carried no solved coordinates; cannot verify the pointing.");
-                }
-            } else {
-                Logger.Warning($"Meridian Flip - Layer-3 re-center attempt {attempt}/{RecenterAttemptsWithSafety} failed.");
-            }
+        var options = new CenterOptions(Attempts: RecenterSolveTriesWithSafety, MaxSolveOffsetDeg: RecenterSanityBoundDeg);
+        var verified = await centeringService.CenterOnTarget(target, options, null, progress, token);
+        if (verified is OpenAstroAra.PlateSolving.CenteringSolveResult { OffsetRefused: true } refused) {
+            var offsetDeg = refused.RefusedOffsetDeg ?? double.NaN;
+            Logger.Error($"Meridian Flip - Layer-3 verification: the solve says the scope is {offsetDeg:0.#}° from the target (bound {RecenterSanityBoundDeg}°). Not trusting it.");
+            throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Post-flip check failed: the plate solve says the scope is {offsetDeg:0.#}° from the target (more than {RecenterSanityBoundDeg:0}°). Imaging will not resume on a pointing that may be wrong."));
         }
-        throw new InvalidOperationException(
-            $"post-flip verification failed: the plate-solve re-center did not confirm the pointing within {RecenterSanityBoundDeg}° after {RecenterAttemptsWithSafety} attempts. Imaging will not resume on an unverified pointing.");
+        if (verified is { Success: false, Coordinates: not null }) {
+            // The solves worked, but the scope was still off the target after centering's re-slews: the mount
+            // did not settle (a sync it ignored, backlash), not a sky or focus problem.
+            Logger.Error("Meridian Flip - Layer-3 verification: the solves worked but the scope never centred within the profile tolerance.");
+            throw new InvalidOperationException(
+                "Post-flip check failed: the plate solves worked, but the scope could not be centred on the target after repeated slews. Imaging will not resume on an unverified pointing.");
+        }
+        if (verified is not { Success: true, Coordinates: not null }) { // no coordinates = nothing verified
+            Logger.Error($"Meridian Flip - Layer-3 verification: the re-center did not succeed after {RecenterSolveTriesWithSafety} solve tries.");
+            throw new InvalidOperationException(
+                $"Post-flip check failed: the plate solve did not succeed after {RecenterSolveTriesWithSafety} tries. Imaging will not resume on an unverified pointing.");
+        }
+        Logger.Info($"Meridian Flip - Layer-3 verification passed: centred within the profile tolerance (bound {RecenterSanityBoundDeg}°).");
     }
 
     /// <summary>The guide star for the new side. A pick that fails is not a failed flip: the guiding start

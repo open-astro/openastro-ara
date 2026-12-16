@@ -99,6 +99,19 @@ namespace OpenAstroAra.PlateSolving {
                     var positionWithOffset = position - offset;
                     Logger.Info($"Centering Solver - Scope Position: {position}; Offset: {offset}; Centering Coordinates: {parameterCoordinates}; Solved: {resultCoordinates}; Separation {result.Separation}; Threshold: {parameter.Threshold}");
 
+                    // Ara #1589 — a solve too far from the target is not trusted: no sync (it would corrupt the
+                    // mount's pointing) and no re-slew. The caller is told it was refused, not merely failed.
+                    var offsetDeg = Math.Abs(result.Separation.Distance.Degree);
+                    if (parameter.MaxSolveOffsetDeg is { } maxOffsetDeg && offsetDeg > maxOffsetDeg) {
+                        Logger.Error($"Centering Solver - the solve is {offsetDeg:0.##}° from the target, more than the {maxOffsetDeg}° bound. Not syncing or slewing to it.");
+                        result.Success = false;
+                        centeringAttempt.Stop();
+                        return new CenteringSolveResult(result, seq, startTime, DateTimeOffset.UtcNow, centeringAttempts) {
+                            OffsetRefused = true,
+                            RefusedOffsetDeg = offsetDeg,
+                        };
+                    }
+
                     solveProgress?.Report(new PlateSolveProgress() { PlateSolveResult = result });
 
                     if (Math.Abs(result.Separation.Distance.ArcMinutes) > parameter.Threshold) {
@@ -201,6 +214,13 @@ namespace OpenAstroAra.PlateSolving {
         }
 
         public IReadOnlyCollection<CenteringMeasurement> Attempts { get => attempts; }
+
+        /// <summary>Ara #1589 — the solve was farther from the target than <see cref="CenterSolveParameter.MaxSolveOffsetDeg"/>,
+        /// so centering stopped without syncing or slewing (<see cref="PlateSolveResult.Success"/> is false).</summary>
+        public bool OffsetRefused { get; init; }
+
+        /// <summary>Ara #1589 — how far (degrees) the refused solve was from the target; null unless <see cref="OffsetRefused"/>.</summary>
+        public double? RefusedOffsetDeg { get; init; }
         public CaptureSequence CaptureSequence { get; set; }
         public DateTimeOffset StartTime { get; }
         public DateTimeOffset EndTime { get; set; }

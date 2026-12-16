@@ -721,6 +721,7 @@ class ProfileApi {
     maxIterations: (j['max_iterations'] as num).toInt(),
     convergenceToleranceArcsec: (j['convergence_tolerance_arcsec'] as num)
         .toDouble(),
+    retryDelaySec: (j['retry_delay_sec'] as num).toInt(),
   );
 
   // Strict like the readers above: an unknown frame type, autofocus method or
@@ -1368,6 +1369,7 @@ class ProfileApi {
         'sync_to_coordinates': v.syncToCoordinates,
         'max_iterations': v.maxIterations,
         'convergence_tolerance_arcsec': v.convergenceToleranceArcsec,
+        'retry_delay_sec': v.retryDelaySec,
       };
 
   static String _plateSolveEngineToString(PlateSolveEngine e) {
