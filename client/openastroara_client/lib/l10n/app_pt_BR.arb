@@ -1972,5 +1972,8 @@
   "polarVerdictRoughMeaning": "As estrelas vão derivar em exposições longas. Ajuste de novo para chegar mais perto.",
   "polarVerdictFarOffMeaning": "A montagem está longe do polo. Ajuste de novo.",
   "polarAdjustAgain": "Ajustar de novo",
-  "polarAlignErrorHomeFailed": "A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo."
+  "polarAlignErrorHomeFailed": "A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.",
+  "liveFlipImagingStops": "A captura é pausada para a virada em {time}",
+  "liveFlipMountMoves": "Aguardando o meridiano, a montagem se move em {time}",
+  "liveFlipInProgress": "Virada de meridiano em andamento"
 }

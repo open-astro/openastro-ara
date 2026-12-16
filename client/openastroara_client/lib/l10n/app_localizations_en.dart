@@ -7207,4 +7207,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get polarAlignErrorHomeFailed =>
       'The mount did not go Home. Check the mount, send it Home, then start again.';
+
+  @override
+  String liveFlipImagingStops(String time) {
+    return 'Imaging stops for the flip in $time';
+  }
+
+  @override
+  String liveFlipMountMoves(String time) {
+    return 'Waiting for the meridian, mount moves in $time';
+  }
+
+  @override
+  String get liveFlipInProgress => 'Meridian flip in progress';
 }

@@ -7207,6 +7207,19 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get polarAlignErrorHomeFailed =>
       'The mount did not go Home. Check the mount, send it Home, then start again.';
+
+  @override
+  String liveFlipImagingStops(String time) {
+    return 'Imaging stops for the flip in $time';
+  }
+
+  @override
+  String liveFlipMountMoves(String time) {
+    return 'Waiting for the meridian, mount moves in $time';
+  }
+
+  @override
+  String get liveFlipInProgress => 'Meridian flip in progress';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -14468,4 +14481,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignErrorHomeFailed =>
       'A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.';
+
+  @override
+  String liveFlipImagingStops(String time) {
+    return 'A captura é pausada para a virada em $time';
+  }
+
+  @override
+  String liveFlipMountMoves(String time) {
+    return 'Aguardando o meridiano, a montagem se move em $time';
+  }
+
+  @override
+  String get liveFlipInProgress => 'Virada de meridiano em andamento';
 }

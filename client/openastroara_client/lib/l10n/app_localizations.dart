@@ -11954,6 +11954,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The mount did not go Home. Check the mount, send it Home, then start again.'**
   String get polarAlignErrorHomeFailed;
+
+  /// Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian
+  ///
+  /// In en, this message translates to:
+  /// **'Imaging stops for the flip in {time}'**
+  String liveFlipImagingStops(String time);
+
+  /// Live tab flip timer: the mount stands still until the target is past the meridian, then moves
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the meridian, mount moves in {time}'**
+  String liveFlipMountMoves(String time);
+
+  /// Live tab flip timer: the flip has started and no wait is counting down
+  ///
+  /// In en, this message translates to:
+  /// **'Meridian flip in progress'**
+  String get liveFlipInProgress;
 }
 
 class _AppLocalizationsDelegate

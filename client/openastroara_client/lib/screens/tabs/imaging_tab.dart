@@ -10,6 +10,7 @@ import '../../widgets/imaging/exposure_controls_panel.dart';
 import '../../widgets/imaging/fault_panel.dart';
 import '../../widgets/imaging/frame_viewer.dart';
 import '../../widgets/imaging/exposure_timer_banner.dart';
+import '../../widgets/imaging/flip_timer_banner.dart';
 import '../../widgets/imaging/guiding_strip.dart';
 import '../../widgets/imaging/histogram_strip.dart';
 import '../../widgets/imaging/solve_panel.dart';
@@ -108,6 +109,9 @@ class ImagingTab extends ConsumerWidget {
                     padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
                     child: ExposureTimerBanner(),
                   ),
+                // How long until the run's meridian flip, also while a Take
+                // One has the card above.
+                const FlipTimerBanner(),
                 // Solve sits directly under Take One with the panel's top
                 // border as the separator — plate-solve the frame you just
                 // took without scrolling.
