@@ -22,6 +22,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
@@ -360,6 +361,41 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
 
             await block.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
             return slews;
+        }
+
+        [Test]
+        public async Task The_go_to_to_the_next_target_runs_before_a_flip_of_the_last_one() {
+            Assert.That(await RunSecondTargetAsync(goToIsNext: true), Is.EqualTo(1));
+            Assert.That(flippedTo, Is.Null, "the next step moves the mount away from the meridian, and the trigger is asked again after it");
+        }
+
+        [TestCase("close by")]
+        [TestCase("on the same meridian")]
+        [TestCase("mount parked after a failed flip")]
+        [TestCase("inside a block")]
+        public async Task Only_a_go_to_that_leads_away_from_the_meridian_comes_before_the_flip(string how) {
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo { Connected = true, TrackingEnabled = true, TimeToMeridianFlip = 0.01, Coordinates = MountReads });
+            var flip = NewTrigger();
+            ISequenceItem next = GoTo(how switch {
+                "close by" => First,
+                "on the same meridian" => new Coordinates(First.RADegrees, 20, Epoch.J2000, Coordinates.RAType.Degrees),
+                _ => Second,
+            });
+            if (how == "inside a block") {
+                var block = new SequentialContainer { Name = "second" };
+                block.Add(new WaitForTimeSpan { Status = SequenceEntityStatus.DISABLED });
+                block.Add(next);
+                next = block;
+            } else if (how.StartsWith("mount", StringComparison.Ordinal)) {
+                executor.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+                var block = Imaging(out _);
+                new SequenceRootContainer { PauseGate = new OpenAstroAra.Sequencer.Utility.PauseGate() }.Add(block);
+                await Flip(flip, block);
+                telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo { Connected = true, AtPark = true, TimeToMeridianFlip = 0.01, Coordinates = MountReads });
+            }
+
+            Assert.That(flip.ShouldTrigger(null, next), Is.EqualTo(how != "inside a block"));
+            Assert.That(flip.ShouldTrigger(null, new WaitForTimeSpan()), Is.True, "precondition: the flip is due");
         }
 
         [Test]
