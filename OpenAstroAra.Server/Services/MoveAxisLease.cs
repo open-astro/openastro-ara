@@ -19,8 +19,8 @@ using System.Linq;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>#2067 — one command sent to an axis: its number, and what held on the axis before it (whether the motor may
-/// have run, and its deadline), for a command the mount then refuses.</summary>
-public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun, (DateTimeOffset Deadline, double Rate)? Held);
+/// have run, its deadline, and whether the last command was a stop), for a command the mount then refuses.</summary>
+public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun, (DateTimeOffset Deadline, double Rate)? Held, bool AfterStop);
 
 /// <summary>#1649 — per-axis MoveAxis deadlines for a leased direction-pad press. The client renews
 /// while the press lasts; an axis whose deadline passes is handed back once by
@@ -42,6 +42,7 @@ public sealed class MoveAxisLease {
         public long Number;   // the last command sent
         public bool MayRun;   // Ara started this axis, and no stop was taken since
         public bool StopSent; // the last command sent is a stop
+        public bool Landed;   // a start ended behind a newer move, and no stop was taken since
         public (DateTimeOffset Deadline, double Rate)? Held;
     }
 
@@ -84,6 +85,7 @@ public sealed class MoveAxisLease {
         lock (_gate) {
             var axis = StateLocked(command.Axis);
             if (axis.Number != command.Number && !axis.StopSent) {
+                axis.Landed = true;
                 return false;
             }
             axis.MayRun = true;
@@ -102,7 +104,7 @@ public sealed class MoveAxisLease {
     public void Stopped(AxisCommand command) {
         lock (_gate) {
             if (LatestLocked(command) is { } axis) {
-                axis.MayRun = false;
+                axis.MayRun = axis.Landed = false;
             }
         }
     }
@@ -115,11 +117,15 @@ public sealed class MoveAxisLease {
     }
 
     /// <summary>The mount refused a command that would have moved it: the axis goes on as before it. A stop that was on its
-    /// way then, or had yet to go out, is due again: what came of it did not count any more.</summary>
+    /// way then, or had yet to go out, is due again: what came of it did not count any more. So is one that an older start
+    /// landed behind.</summary>
     public void Refused(AxisCommand command) {
         lock (_gate) {
             if (LatestLocked(command) is { } axis) {
-                (axis.MayRun, axis.Held) = (command.MayHaveRun, command.Held);
+                (axis.MayRun, axis.Held, axis.StopSent) = (command.MayHaveRun, command.Held, command.AfterStop);
+                if (axis.Landed && axis.StopSent) {
+                    (axis.MayRun, axis.Held) = (true, (DateTimeOffset.MinValue, double.NaN));
+                }
             }
         }
     }
@@ -177,7 +183,7 @@ public sealed class MoveAxisLease {
 
     private static AxisCommand NextLocked(int axis, AxisState state, bool moves) {
         var stopDue = state.StopSent && state.MayRun;
-        var command = new AxisCommand(axis, ++state.Number, state.MayRun, state.Held ?? (stopDue ? (DateTimeOffset.MinValue, double.NaN) : null));
+        var command = new AxisCommand(axis, ++state.Number, state.MayRun, state.Held ?? (stopDue ? (DateTimeOffset.MinValue, double.NaN) : null), state.StopSent);
         state.StopSent = !moves;
         state.Held = null;
         return command;

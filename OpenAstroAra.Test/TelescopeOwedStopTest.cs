@@ -175,6 +175,57 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // A press that a stop overtook has nothing else to stop it when it lands, least of all one with no lease (an older app):
+        // a newer press or GoTo stands in for it only when the mount takes that one.
+        [Test]
+        public async Task A_start_behind_a_stop_is_stopped_again_though_a_newer_move_was_refused(
+                [Values(null, 1000)] int? leaseMs, [Values("stop", "abort")] string stop, [Values] bool isGoto, [Values] bool landsFirst) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (sent, answer) = HangNextStart(device, answered: true);
+            using var __ = answer;
+            var start = svc.MoveAxisAsync(0, 1.0, leaseMs, CancellationToken.None);
+            await sent.WaitAsync(Limit);
+            await SendAsync(svc, device, stop);
+            using var reached = new ManualResetEventSlim();
+            using var refuse = new ManualResetEventSlim();
+            void Refuse() {
+                reached.Set();
+                refuse.Wait(Limit);
+                throw new ASCOM.DriverException("Motion superseded before dispatch");
+            }
+            device.OnMoveAxis = (_, rate) => { if (rate != 0) { Refuse(); } };
+            device.OnSlew = (_, _) => Refuse();
+            Task newer = isGoto ? svc.SlewAsync(new SlewRequestDto(6.0, 40.0), null, CancellationToken.None)
+                : svc.MoveAxisAsync(0, -1.0, null, CancellationToken.None);
+            await WaitForAsync(() => reached.IsSet, "the newer move never went out");
+            var stops = device.MoveAxisStops;
+
+            async Task LandAsync() {
+                answer.Set();
+                await start.WaitAsync(Limit);
+            }
+            if (landsFirst) {
+                await LandAsync();
+                Assert.That(device.MoveAxisStops, Is.EqualTo(stops), "the mount may take the newer move yet");
+            }
+            refuse.Set();
+            await newer.WaitAsync(Limit);
+            if (!landsFirst) {
+                await LandAsync();
+            }
+            await WaitForAsync(() => {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                svc.CheckLeases();
+                return device.MoveAxisStops > stops;
+            }, "nothing else stops that motor");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "taken: once is enough");
+        }
+
         [TestCase("start")]
         [TestCase("goto")]
         [TestCase("park")]
