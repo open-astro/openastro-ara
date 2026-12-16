@@ -1188,6 +1188,45 @@ namespace OpenAstroAra.Test {
                 Has.Some.StartsWith(MeridianFlipExecutor.FirstFlipWaitText));
         }
 
+        // The two flips of 2026-12-15 (9 min 36 s and 11 min 3 s from the wait to the flip), and a flip with no wait.
+        [TestCase("00:09:35.8500000", 636, "The mount moves in about 10 min 36 s.", "the mount moves in 10:36")]
+        [TestCase("00:11:02.7400000", 723, "The mount moves in about 12 min 3 s.", "the mount moves in 12:03")]
+        [TestCase("00:00:00", 60, "The mount moves in 60 s.", "the mount moves in 1:00")]
+        public async Task An_unconfirmed_flip_is_announced_with_the_real_time_until_the_mount_moves(string timeToFlip, int secondsLeft, string alert, string status) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+            sut.FirstFlipConfirmWait = TimeSpan.FromSeconds(60);
+            using var cts = new CancellationTokenSource();
+            var progress = new RecordingProgress { Then = _ => cts.Cancel() }; // the first report is enough
+
+            await Assert.CatchAsync<OperationCanceledException>(
+                () => sut.MeridianFlip(SafeTarget, TimeSpan.Parse(timeToFlip, System.Globalization.CultureInfo.InvariantCulture), progress, cts.Token));
+
+            var announced = published.Single();
+            Assert.That(announced.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(announced.Message, Does.Contain(alert).And.Not.Contain("starts in"));
+            var first = progress.Reports.Single();
+            Assert.That(first, Is.TypeOf<MeridianFlipExecutor.WaitStatus>(), "the run status counts down from here");
+            Assert.That((first.Source, ((MeridianFlipExecutor.WaitStatus)first).SecondsLeft), Is.EqualTo((MeridianFlipExecutor.WaitSource, secondsLeft)));
+            Assert.That(first.Status, Does.StartWith(MeridianFlipExecutor.FirstFlipWaitText).And.EndWith(status), "the same number as the countdown");
+        }
+
+        [Test]
+        public async Task The_countdown_of_an_unconfirmed_flip_runs_on_from_the_notice_into_the_meridian_wait() {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+            sut.FirstFlipConfirmWait = TimeSpan.FromSeconds(1);
+            var progress = new RecordingProgress();
+
+            await sut.MeridianFlip(SafeTarget, TimeSpan.FromSeconds(2), progress, CancellationToken.None);
+
+            Assert.That(progress.Reports.OfType<MeridianFlipExecutor.WaitStatus>().Select(w => w.SecondsLeft).Take(2), Is.EqualTo(Enumerable.Range(2, 2).Reverse()));
+        }
+
         [Test]
         public async Task A_confirmed_profile_flips_without_the_announce() {
             SetupProfile(recenter: false);

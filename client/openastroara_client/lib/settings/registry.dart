@@ -670,7 +670,7 @@ const List<Setting> settingsRegistry = [
     id: 'safety.policies.first_flip_confirmed',
     tier: SettingTier.advanced,
     label: 'Meridian flip confirmation',
-    description: 'Until you confirm a meridian flip on this profile, every flip posts a critical alert and waits 60 seconds before it starts — stop the run in that window if the scope could hit the mount. After a flip runs to the end, press Confirm here if the scope cleared the mount and the tripod and frames and guiding came back. Ara never confirms on its own; changing the optics train (or the Re-arm button here) asks again.',
+    description: 'Until you confirm a meridian flip on this profile, every flip posts a critical alert and comes 60 seconds later. The alert says when the mount moves — stop the run before then if the scope could hit the mount. After a flip runs to the end, press Confirm here if the scope cleared the mount and the tripod and frames and guiding came back. Ara never confirms on its own; changing the optics train (or the Re-arm button here) asks again.',
     keywords: [
       'meridian',
       'flip',

@@ -26,6 +26,7 @@ using OpenAstroAra.Server.Contracts;
 using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 // Both the server contracts and the equipment interfaces define a DeviceType; the reconnector
@@ -106,7 +107,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     }
     // §58.8 — the unconfirmed-flip proceed-on-timeout window (spec: ~60 s).
     internal TimeSpan FirstFlipConfirmWait { get; set; } = TimeSpan.FromSeconds(60);
-    internal const string FirstFlipWaitText = "Meridian flip — not confirmed yet, starting in";
+    internal const string FirstFlipWaitText = "Meridian flip — not confirmed yet, the mount moves in";
 
     /// <summary>#1589 — what the §58.5 side-of-pier check read right after the flip slew.</summary>
     internal enum PierSideCheck {
@@ -247,7 +248,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // refuse is noise) and BEFORE any state is touched, so a user who stops the sequence
         // during the window leaves the mount exactly as it was. The window is no consent (#1589):
         // only the user confirms, after a flip completed.
-        await AnnounceUnconfirmedFlip(safety, progress, token);
+        await AnnounceUnconfirmedFlip(safety, timeToFlip, progress, token);
 
         // Track what we actually touched so the catch blocks only undo real state changes: don't resume a
         // guider we never stopped, don't "restore" tracking we never disabled (either would log a misleading
@@ -1286,24 +1287,37 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// proceed-on-timeout window. The user's "no" is stopping the sequence during the window
     /// (cancellation propagates). It writes nothing (#1589): the window is no consent, so every
     /// flip announces until the user confirms a completed one. No-ops without the profile store
-    /// (legacy construction) or once confirmed.</summary>
-    private async Task AnnounceUnconfirmedFlip(SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    /// (legacy construction) or once confirmed.
+    /// <paramref name="timeToFlip"/>, the wait for the meridian, comes after the window: on 2026-12-15 the alert said
+    /// "starts in 60 s" and the mount moved 10 min 36 s later, so every number here counts to the mount's move.</summary>
+    private async Task AnnounceUnconfirmedFlip(SafetyPoliciesDto? safety, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
         if (profileStore is null || safety is null || safety.FirstFlipConfirmed) {
             return;
         }
-        Logger.Info($"Meridian Flip - This profile's flips are not confirmed (§58.8): announcing, then proceeding in {FirstFlipConfirmWait.TotalSeconds:0}s unless the sequence is stopped.");
+        Logger.Info($"Meridian Flip - This profile's flips are not confirmed (§58.8): announcing, then proceeding in {FirstFlipConfirmWait.TotalSeconds:0}s unless the sequence is stopped. The mount moves {Spoken(FirstFlipConfirmWait + timeToFlip)} from now.");
         await NotifyCritical("Meridian flip not confirmed on this profile",
-            $"This profile's meridian flips are not confirmed yet. A flip starts in {FirstFlipConfirmWait.TotalSeconds:0} s. "
-            + "Stop the run if the scope could hit the mount. "
+            $"This profile's meridian flips are not confirmed yet. The mount moves in {(timeToFlip > TimeSpan.Zero ? "about " : string.Empty)}{Spoken(FirstFlipConfirmWait + timeToFlip)}. "
+            + "Stop the run before then if the scope could hit the mount. "
             + "Confirm a completed flip in Settings → Unattended running → When to stop.");
         // #1783 — report the countdown so the run status shows the wait, not the last exposure.
         var remaining = FirstFlipConfirmWait;
         while (remaining > TimeSpan.Zero) {
-            progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = $"{FirstFlipWaitText} {TimeSpan.FromSeconds(Math.Ceiling(remaining.TotalSeconds)):m\\:ss}" });
+            var left = (int)Math.Ceiling((remaining + timeToFlip).TotalSeconds);
+            progress.Report(new WaitStatus {
+                Source = WaitSource,
+                Status = string.Create(CultureInfo.InvariantCulture, $"{FirstFlipWaitText} {left / 60}:{left % 60:00}"),
+                SecondsLeft = left,
+            });
             var step = remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1);
             await Task.Delay(step, token);
             remaining -= step;
         }
+    }
+
+    /// <summary>"60 s", "10 min 36 s": seconds alone up to a minute and a half.</summary>
+    private static string Spoken(TimeSpan time) {
+        var s = (int)Math.Ceiling(time.TotalSeconds);
+        return s <= 90 ? string.Create(CultureInfo.InvariantCulture, $"{s} s") : string.Create(CultureInfo.InvariantCulture, $"{s / 60} min {s % 60} s");
     }
 
     /// <summary>#1589 — record a flip that ran to the end on a profile with no confirmed flip, so the
@@ -1341,7 +1355,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 _ => "The mount did not report its pier side, so check by eye. ",
             })
             + "If the scope cleared the mount and the tripod, and frames and guiding came back, confirm the flip in "
-            + "Settings → Unattended running → When to stop. Until you do, every flip alerts and waits 60 s. "
+            + "Settings → Unattended running → When to stop. Until you do, every flip alerts you and comes 60 s later. "
             + "If Dec ran away after the flip, change the guider's \"Meridian flip reverses Dec\" for this mount and watch the next flip.");
     }
 

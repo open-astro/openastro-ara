@@ -30,6 +30,22 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: an unconfirmed flip counts down to the mount's move
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames during the notice of an unconfirmed flip (§58.8), and the text of its critical notification. No new keys, codes or events.
+
+**Decision:** during the 60 s notice the run status is the meridian wait: `reason_code` `meridian`, `meridian_wait_seconds_left` = what is left of the notice plus the wait for the meridian after it, and `reason_text` "Meridian flip — not confirmed yet, the mount moves in 10:36". Before, the notice had no reason and no seconds, and its text counted 60 s down. The wait then goes on from the same number as "Passing meridian — …". The notification says "The mount moves in about 10 min 36 s" ("in 60 s" when no wait follows): a duration, since the rig's clock and time zone may differ from the app's. Nothing about the timing of the flip changes.
+
+**Reasoning:** on the rig the alert said "A flip starts in 60 s" and the mount moved 10 min 36 s later (12 min 3 s at the second flip).
+
+**Compatibility:** `meridian` and the seconds are read by clients already. During the notice the mount still tracks and the guider still guides.
+
+**Spec ref:** §58.8; `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`AnnounceUnconfirmedFlip`).
+
+**Related:** #1589, #1747, #1783; test `MeridianFlipExecutorTest`.
+
+---
+
 ## 2026-12-15 — #1589 rig night: guiding started from the panel while a run waits
 
 **Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` and `POST /api/v1/sequences/{id}/resume`. No new routes, keys, codes or events; `openapi.yaml` does not change.

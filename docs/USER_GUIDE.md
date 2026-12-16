@@ -610,7 +610,9 @@ Ara assumes you're asleep while it works:
 - A flip that comes due at a filter change runs before the change: it re-centers through the
   filter that just finished.
 - **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert and
-  waits 60 s; stop the run in that window if the scope could hit the mount. Watch one flip from
+  comes 60 s later. The alert and the Run tab say how long it is until the mount moves, the wait for
+  the meridian included (often about 10 minutes); stop the run before then if the scope could hit the
+  mount. Watch one flip from
   start to end. When it completes, Ara asks you to confirm it under **Settings → Unattended
   running → When to stop**: press **Confirm** if the scope cleared the mount and tripod and
   frames and guiding came back on target. If Ara saw no pier side change (the mount reported

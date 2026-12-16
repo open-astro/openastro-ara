@@ -1421,7 +1421,8 @@ namespace OpenAstroAra.Test {
             });
 
             await night.StartAsync();
-            var waiting = await night.WaitForAsync(s => s.ReasonCode == "meridian", "the run to report the meridian wait");
+            // Past the notice of an unconfirmed flip, which counts down to the same moment with the mount still tracking.
+            var waiting = await night.WaitForAsync(s => s.ReasonText?.StartsWith("Passing meridian", StringComparison.Ordinal) == true, "the run to report the meridian wait");
             Assert.That(waiting.MeridianWaitSecondsLeft, Is.InRange(300, 331), "30 s to the meridian and 5 minutes after it");
             Assert.That(night.Mount.Tracking, Is.False);
 
