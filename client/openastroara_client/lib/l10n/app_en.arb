@@ -9876,7 +9876,7 @@
   "skyNotSentLook": "{what} was not sent, because you switched look first.",
   "@skyNotSentLook": {"description": "A press in the sky page that was not carried out: the person switched between Simple Mode and the full UI before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31", "placeholders": {"what": {"type": "String"}}},
   "skyNotSentRig": "{what} was not sent, because the rig changed first.",
-  "@skyNotSentRig": {"description": "A press in the sky page that was not carried out: the app went to another rig, or to none, before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31", "placeholders": {"what": {"type": "String"}}},
+  "@skyNotSentRig": {"description": "A press in the sky page that was not carried out: the app went to another rig, or to none, or the site changed, before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31", "placeholders": {"what": {"type": "String"}}},
   "skyNotSentPage": "{what} was not sent, because the sky had to load again.",
   "@skyNotSentPage": {"description": "A press in the sky page that was not carried out: the sky page failed before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31", "placeholders": {"what": {"type": "String"}}}
 }
