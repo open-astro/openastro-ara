@@ -384,7 +384,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                     // A kept probe's feature vector (the calibration sample) also gives the run record its
                     // rim-vs-core asymmetry, the per-probe side signal the pane shows (#1139).
                     var features = kept ? FocusFeatureExtractor.Extract(result) : null;
-                    await RecordProbeAsync("fine", reached, hfr, stars, kept, totalProbes, kept ? frame : null, features?.MedianRimCoreAsymmetry).ConfigureAwait(false);
+                    await RecordProbeAsync("fine", reached, hfr, stars, kept, totalProbes, frame, features?.MedianRimCoreAsymmetry).ConfigureAwait(false);
                     if (!kept) {
                         continue;
                     }
@@ -558,14 +558,16 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         return PublishAutofocusEventAsync(WsEventCatalog.AutofocusFailed, payload);
     }
 
-    /// <summary>One probe into the run record + the §59.15 <c>step_complete</c> event; a kept fine probe's
-    /// frame is rendered as the run's current picture. Smart shots record but don't publish here (they
+    /// <summary>One probe into the run record + the §59.15 <c>step_complete</c> event; its
+    /// <paramref name="frame"/>, when given, is rendered as the run's current picture. The picture carries the
+    /// HFR only of a kept fine or Smart probe: a dropped one measured nothing to trust, and a coarse one is
+    /// measured on the binned frame, another scale. Smart shots record but don't publish here (they
     /// have their own <c>shot_complete</c>).</summary>
     private async Task RecordProbeAsync(string phase, int position, double hfr, int stars, bool kept, int totalSteps, AnalysisFrame? frame,
             double? asymmetry = null) {
         var probe = _tracker?.AddProbe(phase, position, hfr, stars, kept, asymmetry);
         if (frame is not null) {
-            RenderFrameQuietly(frame, position, hfr);
+            RenderFrameQuietly(frame, position, kept && phase != "coarse" ? hfr : double.NaN);
         }
         if (phase == "smart") {
             return;

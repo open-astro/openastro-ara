@@ -82,4 +82,5 @@ public sealed record AutofocusRunDto(
     bool HasFrame,
     long FrameSeq,
     int? FramePosition,
+    // Null when nothing trustworthy was measured on the pictured frame (a dropped or coarse-search probe).
     double? FrameHfr);

@@ -718,6 +718,7 @@
   "focusCardFailedReason": "Falhou: {reason}",
   "focusCardSeeLogs": "veja Suporte → Logs",
   "focusCardRestoredPosition": "focalizador de volta em {position}",
+  "focusFrameWaiting": "A primeira imagem aparece aqui.",
   "focusCardNoRunYet": "Nenhum foco automático nesta sessão ainda.",
   "filterDropdownLabel": "Filtro",
   "filterDropdownDidntMove": "Não foi possível trocar o filtro - a roda não começou a se mover.",

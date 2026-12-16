@@ -241,6 +241,13 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
   });
 
+  testWidgets('a run without a picture yet promises the first one, measurable or not', (t) async {
+    const running = AutofocusRun(state: AutofocusRunStates.running, phase: 'coarse');
+    await t.pumpWidget(_harness(autofocus: const AutofocusLive(run: running)));
+    await t.pump();
+    expect(find.text('The first picture appears here.'), findsOneWidget);
+  });
+
   testWidgets('a running Smart Focus run counts its shots in Progress', (t) async {
     const running = AutofocusRun(
       state: AutofocusRunStates.running,

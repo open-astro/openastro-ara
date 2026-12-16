@@ -36,6 +36,8 @@ namespace OpenAstroAra.Server.Services;
 /// </summary>
 public sealed class AutofocusRunTracker {
 
+    /// <summary>The <see cref="Trigger"/> of a run the user started (the focuser's autofocus endpoint).</summary>
+    public const string ManualTrigger = "manual";
     /// <summary>The <see cref="Trigger"/> of a run the sequencer started: a plan step, a trigger, a flip or Resume.</summary>
     public const string SequenceTrigger = "sequence";
 
@@ -196,13 +198,14 @@ public sealed class AutofocusRunTracker {
         }
     }
 
-    /// <summary>Attach a rendered frame (JPEG) of the probe at <paramref name="position"/>.</summary>
+    /// <summary>Attach a rendered frame (JPEG) of the probe at <paramref name="position"/>. An
+    /// <paramref name="hfr"/> that is not a measurement (NaN, 0) leaves the picture without one.</summary>
     public void SetFrame(byte[] jpeg, int position, double hfr) {
         lock (_gate) {
             _frame = jpeg;
             _frameSeq++;
             _framePosition = position;
-            _frameHfr = Finite(hfr);
+            _frameHfr = double.IsFinite(hfr) && hfr > 0 ? Finite(hfr) : null;
         }
     }
 

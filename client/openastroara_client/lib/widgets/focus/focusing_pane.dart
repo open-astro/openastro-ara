@@ -397,7 +397,7 @@ class MainFocusCard extends ConsumerWidget {
                     ? null
                     : 'at ${run.framePosition}${run.frameHfr != null && run.frameHfr! > 0 ? ' · HFR ${run.frameHfr!.toStringAsFixed(2)}' : ''}',
                 emptyText: run.isRunning
-                    ? 'The first measurable probe appears here.'
+                    ? l10n.focusFrameWaiting
                     : 'No frame from this run.',
               );
               if (width >= AraBreakpoints.sideBySide(context)) {

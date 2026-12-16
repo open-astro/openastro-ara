@@ -4362,6 +4362,12 @@ abstract class AppLocalizations {
   /// **'focuser restored to {position}'**
   String focusCardRestoredPosition(String position);
 
+  /// Autofocus running, no camera picture yet; shown where the picture will be
+  ///
+  /// In en, this message translates to:
+  /// **'The first picture appears here.'**
+  String get focusFrameWaiting;
+
   /// Focus panel, main telescope card (Simple Mode Focus and full UI): phase line before any run
   ///
   /// In en, this message translates to:

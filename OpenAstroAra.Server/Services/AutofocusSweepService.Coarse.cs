@@ -156,7 +156,11 @@ public sealed partial class AutofocusSweepService {
                 sharpUnbinned.Add(position);
             }
             // The coarse metric reports no star count (∞ = too few to measure); the run record shows it as 0.
-            await RecordProbeAsync("coarse", reached, hfr, 0, double.IsFinite(hfr), CoarseMaxProbes, null).ConfigureAwait(false);
+            // A frame nothing could be measured on is always shown: big blurred discs tell the user why (2026-12-15).
+            // The others only when the user started the run and is watching: a picture cost ~1.2 s on that rig.
+            var measurable = double.IsFinite(hfr);
+            var shown = !measurable || _tracker?.Trigger == AutofocusRunTracker.ManualTrigger;
+            await RecordProbeAsync("coarse", reached, hfr, 0, measurable, CoarseMaxProbes, shown ? frame : null).ConfigureAwait(false);
             return hfr;
         }
 

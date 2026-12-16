@@ -2545,6 +2545,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get focusFrameWaiting => 'The first picture appears here.';
+
+  @override
   String get focusCardNoRunYet => 'No autofocus yet this session.';
 
   @override

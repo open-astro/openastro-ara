@@ -2545,6 +2545,9 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get focusFrameWaiting => 'The first picture appears here.';
+
+  @override
   String get focusCardNoRunYet => 'No autofocus yet this session.';
 
   @override
@@ -12464,6 +12467,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String focusCardRestoredPosition(String position) {
     return 'focalizador de volta em $position';
   }
+
+  @override
+  String get focusFrameWaiting => 'A primeira imagem aparece aqui.';
 
   @override
   String get focusCardNoRunYet => 'Nenhum foco automático nesta sessão ainda.';
