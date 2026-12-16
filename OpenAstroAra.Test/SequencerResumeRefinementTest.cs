@@ -25,6 +25,7 @@ using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -103,8 +104,10 @@ namespace OpenAstroAra.Test {
         private static (SequencerService Svc, Mock<ICenteringService> Centering, FakeAutofocus Af) BuildService(
                 Guid id, Func<CancellationToken, Task<PlateSolveResult>>? centerBehaviour = null,
                 IProfileStore? profileStore = null, Func<HeadlessSequencerFactory, JsonElement>? bodyBuilder = null,
-                Microsoft.Extensions.Logging.ILogger<SequencerService>? logger = null, bool wireServices = true) {
+                Microsoft.Extensions.Logging.ILogger<SequencerService>? logger = null, bool wireServices = true,
+                UnattendedShutdownService? shutdown = null) {
             var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Items.Add(new AsksDuringTheSolveItem());
             var body = (bodyBuilder ?? DsoBody)(factory);
             var store = new FakeStore(id, body);
             var centering = new Mock<ICenteringService>();
@@ -122,7 +125,8 @@ namespace OpenAstroAra.Test {
                 ws: null, sequencesResolver: () => store, checkpoint: null,
                 profileStore: profileStore, logger: logger,
                 centeringResolver: wireServices ? () => centering.Object : null,
-                autofocusResolver: wireServices ? () => af : null);
+                autofocusResolver: wireServices ? () => af : null,
+                unattendedShutdown: shutdown);
             return (svc, centering, af);
         }
 
@@ -590,6 +594,118 @@ namespace OpenAstroAra.Test {
 
             var terminal = await WaitForTerminalAsync(svc, id);
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Stopped));
+        }
+
+        /// <summary>A step in a parallel branch that is still at work when Resume starts the plate solve, then
+        /// needs the user: a failure, or the plan's own prompt.</summary>
+        [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
+        private sealed class AsksDuringTheSolveItem : OpenAstroAra.Sequencer.SequenceItem.SequenceItem {
+            internal const string Says = "Dither failed — check the guider, then press Resume to try again";
+            internal static TaskCompletionSource Solving = new();
+            internal static TaskCompletionSource Asked = new();
+            internal static PauseKind Kind;
+
+            public AsksDuringTheSolveItem() { }
+
+            private AsksDuringTheSolveItem(AsksDuringTheSolveItem cloneMe) : base(cloneMe) { }
+
+            public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+                await Solving.Task.WaitAsync(token);
+                progress.Report(new ApplicationStatus { Status = Says });
+                await Task.Delay(300, token); // the report is posted to the pool
+                var gate = ItemUtility.GetPauseGate(Parent)!;
+                gate.RequestPause(Kind);
+                Asked.TrySetResult();
+                await gate.WaitWhilePausedAsync(token);
+            }
+
+            public override object Clone() => new AsksDuringTheSolveItem(this);
+        }
+
+        private static JsonElement ParallelBody(HeadlessSequencerFactory factory, bool asksAgain) {
+            var root = new SequentialContainer { Name = "resume-test root" };
+            var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target A" };
+            var both = new ParallelContainer { Name = "side by side" };
+            var prompted = new SequentialContainer { Name = "prompted" };
+            prompted.Items.Add(new WaitForUser { Text = "Switch to the Ha filter" });
+            prompted.Items.Add(new Annotation { Name = "after the prompt" });
+            both.Items.Add(prompted);
+            if (asksAgain) both.Items.Add(new AsksDuringTheSolveItem());
+            dso.Items.Add(both);
+            root.Items.Add(dso);
+            using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
+            return doc.RootElement.Clone();
+        }
+
+        private static async Task<SequenceRunStateDto> WaitForStateAsync(SequencerService svc, Guid id, SequenceRunState state) {
+            SequenceRunStateDto? s = null;
+            for (var i = 0; i < 250 && s?.State != state; i++) {
+                await Task.Delay(20);
+                s = await svc.GetRunStateAsync(id, CancellationToken.None);
+            }
+            Assert.That(s?.State, Is.EqualTo(state));
+            return s!;
+        }
+
+        /// <summary>The run is past its first prompt and Resume re-centres; the parallel step now needs the user.
+        /// The plate solve ends when the test sets the returned source.</summary>
+        private static async Task<(SequencerService Svc, TaskCompletionSource<PlateSolveResult> Solve)> AskDuringTheSolveAsync(
+                Guid id, PauseKind kind, UnattendedShutdownService? shutdown = null) {
+            AsksDuringTheSolveItem.Solving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            AsksDuringTheSolveItem.Asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            AsksDuringTheSolveItem.Kind = kind;
+            var hold = new TaskCompletionSource<PlateSolveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (svc, _, _) = BuildService(id, _ => {
+                AsksDuringTheSolveItem.Solving.TrySetResult();
+                return hold.Task;
+            }, bodyBuilder: f => ParallelBody(f, asksAgain: true), shutdown: shutdown);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            await AsksDuringTheSolveItem.Asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            return (svc, hold);
+        }
+
+        [TestCase(PauseKind.AwaitingUser, true)]
+        [TestCase(PauseKind.Prompt, false)]
+        public async Task A_parallel_failure_during_the_re_centre_holds_the_run(PauseKind kind, bool startsTheClock) {
+            // The re-centre's end opened the gate over it: the run went on past the failure with nobody told.
+            using var shutdown = new UnattendedShutdownService();
+            var id = Guid.NewGuid();
+            var (svc, solve) = await AskDuringTheSolveAsync(id, kind, shutdown);
+            solve.SetResult(new PlateSolveResult { Success = true });
+
+            var held = await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+            Assert.That(held.CurrentInstructionDescription, Is.EqualTo(AsksDuringTheSolveItem.Says), "the step's own words stay");
+            Assert.That(shutdown.IsCountingDown, Is.EqualTo(startsTheClock), "only a failure starts the unattended clock");
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: false, Refocus: false), null, CancellationToken.None);
+            Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed), "the next Resume goes on");
+        }
+
+        [Test]
+        public async Task A_second_tap_settles_that_failure() {
+            var id = Guid.NewGuid();
+            var (svc, solve) = await AskDuringTheSolveAsync(id, PauseKind.AwaitingUser);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None); // the last tap wins, as over a Pause
+            solve.SetResult(new PlateSolveResult { Success = true });
+
+            Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+        }
+
+        [Test]
+        public async Task A_re_centre_after_a_prompt_does_not_ask_again() {
+            var id = Guid.NewGuid();
+            var (svc, centering, _) = BuildService(id, bodyBuilder: f => ParallelBody(f, asksAgain: false));
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(centering.Invocations, Has.Count.EqualTo(1), "precondition: it re-centred");
         }
 
         /// <summary>Minimal store: serves the body; live-edit persistence unused here.</summary>

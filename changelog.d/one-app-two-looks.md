@@ -84,6 +84,10 @@
 - The full UI's Sequence tab has **Skip this target** too while one is in hand. It asks first as well. **Skip** beside it still ends only the step in hand. On a rig whose software is older, Ara says to update the rig and the run stays as it is.
 - After a mount stop, Simple Mode's plan panel has **Verify position**: one picture, solved, that shows where the mount points. Nothing moves. Skip this target and Stop plan… are there too.
 
+### Fixed (Resume while another step runs)
+
+- A step that fails, or that asks for you, while Resume centers the target again now keeps the plan paused and says why. The plan used to go on over it. After a failure, the unattended shutdown starts its countdown too.
+
 ### Fixed (skipping a target)
 - **Skip this target** in the full UI's *Mount stopped* window skips the target. Before, it skipped one frame and the plan went on with the same target.
 - **Skip target**, as the choice for when guiding is lost, does the same. Before, the plan took the next frame of the same target without guiding. The flats and the Calibration block at the end of the night are left alone: they need no guiding.

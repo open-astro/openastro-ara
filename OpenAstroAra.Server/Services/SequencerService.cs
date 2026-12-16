@@ -508,7 +508,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         if (run.ResumeRefinementInFlight) {
             // A target skipped while Resume brings the mount back walks the engine on to the next entry. The
-            // gate there is shut by Resume's own task, which opens it (or pauses the run) when it ends.
+            // gate there is shut by Resume's own task, which opens it when it ends, or pauses the run: for a
+            // Pause, or for a parallel step that needs the user meanwhile (RunState.EndResumeRefinement).
             return;
         }
         var kind = run.Gate.PendingKind;
@@ -2095,14 +2096,20 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // nor release the gate early.
         private int _resumeRefinement;
         public bool ResumeRefinementInFlight => Volatile.Read(ref _resumeRefinement) == 1;
-        public bool TryClaimResumeRefinement() => Interlocked.CompareExchange(ref _resumeRefinement, 1, 0) == 0;
+        public bool TryClaimResumeRefinement() {
+            if (Interlocked.CompareExchange(ref _resumeRefinement, 1, 0) != 0) {
+                return false;
+            }
+            // This Resume settles what had stopped the run; whatever needs the user from here on is kept for its end.
+            Gate.SettleKind();
+            return true;
+        }
 
         /// <summary>Gives the claim up without opening the gate (a Stop, or a recovery that failed and
         /// paused the run again). A Pause that was waiting for the refinement's end has nothing left to hold.</summary>
         public void ReleaseResumeRefinementClaim() {
             lock (_refinementEnd) {
                 _pauseDuringRefinement = false;
-                _holdDuringRefinement = false;
                 Volatile.Write(ref _resumeRefinement, 0);
             }
         }
@@ -2113,9 +2120,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // here and honoured, or it lands on the opened gate as an ordinary pause.
         private readonly object _refinementEnd = new();
         private bool _pauseDuringRefinement;
-        // 2026-12-03 — the kept pause is a hold for the user (a tracking stop): the refinement's end lands it in
-        // PausedAwaitingUser, not an ordinary Paused that nobody owns.
-        private bool _holdDuringRefinement;
 
         public void RequestUserPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt frames) {
             lock (_refinementEnd) {
@@ -2129,25 +2133,30 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         public void ForgetPauseDuringRefinement() {
             lock (_refinementEnd) {
                 _pauseDuringRefinement = false;
-                _holdDuringRefinement = false;
+                if (ResumeRefinementInFlight) {
+                    Gate.SettleKind();
+                }
             }
         }
 
-        /// <summary>The end of a resume refinement: the claim is given up and the gate opens. Not null = a
-        /// Pause (or a hold for the user) arrived meanwhile, so the gate stays shut and the run is now in the
-        /// returned state: Paused, or PausedAwaitingUser for a hold.</summary>
-        public SequenceRunState? EndResumeRefinement() {
+        /// <summary>The end of a resume refinement: the claim is given up and the gate opens. Not null = a Pause,
+        /// a hold for the user, or a parallel step that needs the user (a failure, a prompt) came meanwhile: the
+        /// gate stays shut and the run is paused for that kind.</summary>
+        public OpenAstroAra.Sequencer.Utility.PauseKind? EndResumeRefinement() {
             lock (_refinementEnd) {
-                var to = _holdDuringRefinement ? SequenceRunState.PausedAwaitingUser : SequenceRunState.Paused;
-                var held = _pauseDuringRefinement && TryTransition(SequenceRunState.Running, to);
+                var held = _pauseDuringRefinement || Gate.PendingKind > OpenAstroAra.Sequencer.Utility.PauseKind.User ? PauseForPendingKind() : null;
                 _pauseDuringRefinement = false;
-                _holdDuringRefinement = false;
                 Volatile.Write(ref _resumeRefinement, 0);
-                if (!held) {
-                    Gate.Resume();
-                }
-                return held ? to : null;
+                // The gate itself answers last: a step that failed since the line above keeps it shut too.
+                return held is not null || Gate.TryResume() ? held : PauseForPendingKind();
             }
+        }
+
+        // Null when the run is not Running any more: it ended, or OnPauseEntered paused it first.
+        private OpenAstroAra.Sequencer.Utility.PauseKind? PauseForPendingKind() {
+            var kind = Gate.PendingKind;
+            var to = kind > OpenAstroAra.Sequencer.Utility.PauseKind.User ? SequenceRunState.PausedAwaitingUser : SequenceRunState.Paused;
+            return TryTransition(SequenceRunState.Running, to) ? kind : null;
         }
 
         /// <summary>2026-12-03 — a daemon hold for the user (a tracking stop). While a resume refinement owns the
@@ -2156,7 +2165,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             lock (_refinementEnd) {
                 if (ResumeRefinementInFlight) {
                     _pauseDuringRefinement = true;
-                    _holdDuringRefinement = true;
                 }
                 Gate.RequestPause(OpenAstroAra.Sequencer.Utility.FrameInterrupt.Lights, OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
             }

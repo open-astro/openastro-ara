@@ -582,6 +582,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_skip_after_a_failed_recovery_restarts_the_clock() {
+            using var bench = new Bench(nextTarget: true);
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.Unpark = _ => Task.FromResult(false);
+            Assert.That((await bench.ResumeAndSettleAsync()).State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "precondition: the mount did not come back");
+
+            Assert.That(await bench.Svc.SkipTargetAsync(bench.Id, null, CancellationToken.None), Is.Not.Null);
+            for (var i = 0; i < 100 && !bench.Shutdown.IsCountingDown; i++) {
+                await Task.Delay(20);
+            }
+
+            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the tap stopped the clock; the run still waits for the user");
+        }
+
+        [Test]
         public async Task Resume_after_the_last_target_was_skipped_leaves_the_mount_parked() {
             using var bench = new Bench();
             await bench.RunUntilTheFlipFailedAsync();

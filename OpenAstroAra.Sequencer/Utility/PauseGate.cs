@@ -139,10 +139,25 @@ namespace OpenAstroAra.Sequencer.Utility {
             exposureInterrupt?.Cancel();
         }
 
+        /// <summary>The user settled what asked for this pause, but the gate stays shut for now:
+        /// <see cref="PendingKind"/> then tells only of what asks after this.</summary>
+        public void SettleKind() {
+            lock (_lock) { _kind = PauseKind.User; }
+        }
+
         /// <summary>Release all waiters and disarm. Harmless when not paused.</summary>
-        public void Resume() {
+        public void Resume() => Release(evenIfTheUserIsNeeded: true);
+
+        /// <summary><see cref="Resume"/>, unless a step needs the user (<see cref="PendingKind"/> above
+        /// <see cref="PauseKind.User"/>): then the gate stays shut and this is false.</summary>
+        public bool TryResume() => Release(evenIfTheUserIsNeeded: false);
+
+        private bool Release(bool evenIfTheUserIsNeeded) {
             TaskCompletionSource? toComplete;
             lock (_lock) {
+                if (_kind > PauseKind.User && !evenIfTheUserIsNeeded) {
+                    return false;
+                }
                 toComplete = _resume;
                 _resume = null;
                 _kind = PauseKind.User;
@@ -160,6 +175,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                 }
             }
             toComplete?.TrySetResult();
+            return true;
         }
 
         /// <summary>Completes once a pause is requested; for a long step that must not hold a pause back.</summary>

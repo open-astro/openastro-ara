@@ -581,6 +581,7 @@ public sealed partial class SequencerService {
             // The alert comes last, after the claim: the next tap never waits on the notification store.
             var pausedAgain = run.TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser);
             if (pausedAgain) {
+                run.Gate.RequestPause(OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser); // the claim had settled the kind
                 run.SetDescription(line);
                 _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
                 WriteCheckpointIfOwner(run, id);
