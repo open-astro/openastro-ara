@@ -1069,7 +1069,8 @@ function setLook(bare, turn) {
 function changeLook(bare) {
   goNow();
   if (frameOn) toggleFrame(false);
-  frameRotDeg = 0; frameCols = frameRows = 1;
+  frameRotDeg = 0; frameCols = frameRows = 1; frameOverlap = 10;
+  hideDisplay(); hideCatalogs(); hideSearchMsg();
   syncSelection();
   if (!bare) {
     simplePick = { key: curKey, place: placePick, frame: frameTarget() };
@@ -1611,7 +1612,7 @@ function loadOptics() {
   return fetch(from + '/api/v1/profile/optics')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (o) { return from === API ? applyOptics(o || fallback) : optics; })
-    .catch(function () { return applyOptics(fallback); });
+    .catch(function () { return from === API ? applyOptics(fallback) : optics; });
 }
 
 // Remember the target to frame (J2000). Called on every search / selection so

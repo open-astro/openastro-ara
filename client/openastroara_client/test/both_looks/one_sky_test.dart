@@ -16,6 +16,8 @@ import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
 import 'package:openastroara/state/profile_cache_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
@@ -70,6 +72,10 @@ Future<void> _says(
 
 Map<String, Object?> _sel(String name) => {
   'object': {'name': name, 'kind': 'G', 'raHours': 0.7, 'decDeg': 41.3, 'maxAltDeg': 80},
+};
+
+const _box = <String, Object?>{
+  'on': true, 'raDeg': 10.0, 'decDeg': 41.0, 'rotationDeg': 30, 'name': 'M 31',
 };
 
 /// The app starts through its own launch, in [look].
@@ -308,16 +314,13 @@ void main() {
     tester,
   ) async {
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
-    final box = {
-      'on': true, 'raDeg': 10.0, 'decDeg': 41.0, 'rotationDeg': 30, 'name': 'M 31',
-    };
     await _press(tester, _switch);
     for (final type in ['framing', 'rotateCamera']) {
-      await _says(tester, type, {...box, 'turn': 0});
+      await _says(tester, type, {..._box, 'turn': 0});
       expect(c.read(planFramingProvider).on, isFalse, reason: type);
     }
     expect(c.read(skyAtlasModeProvider), isNot(SkyAtlasMode.rotateCamera));
-    await _says(tester, 'framing', {...box, 'turn': 1});
+    await _says(tester, 'framing', {..._box, 'turn': 1});
     expect(c.read(planFramingProvider).on, isTrue);
     await closeLook(tester, c);
   });
@@ -423,6 +426,92 @@ void main() {
     await closeLook(tester, c);
   });
 
+  testWidgets("another rig does not get the last one's optics and camera box, nor does a page that loads then", (
+    tester,
+  ) async {
+    // Rigs that say nothing: what goes, goes with the last one.
+    final c = await _start(tester, Look.simple, rig: _SilentRig());
+    final page = c.read(skyPageProvider.notifier);
+    page.tell(const {
+      'type': 'optics', 'focal_length_mm': 400, 'reducer_factor': 1,
+      'sensor_width_px': 6000, 'sensor_height_px': 4000, 'pixel_size_um': 3.76,
+    });
+    page.tell(const {
+      'type': 'scopeBox', 'ra': 10, 'dec': 41, 'paDeg': 0, 'fovWDeg': 1, 'fovHDeg': 1,
+    });
+    await _told(tester);
+    await _otherRig(tester, c);
+    final told = [for (final t in await _told(tester)) t['type']];
+    expect(told, containsAllInOrder(['api', 'optics']));
+    expect(told, contains('scopeBox'));
+    await _says(tester, 'lost');
+    page.want(true);
+    await settle(tester);
+    page.want(false);
+    expect(_web.loaded, hasLength(2));
+    expect(
+      jsonDecode(_web.loaded.last.queryParameters['optics']!),
+      isNot(contains('focal_length_mm')),
+    );
+    expect(
+      (await _told(tester)).where((t) => t['type'] == 'scopeBox').last,
+      {'type': 'scopeBox', 'clear': true},
+    );
+    await closeLook(tester, c);
+  });
+
+  testWidgets("a profile whose optics are not set takes the last profile's away", (tester) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    final optics = c.read(opticsSettingsProvider.notifier);
+    OpticsSettings of(double focalLengthMm) => OpticsSettings(
+      focalLengthMm: focalLengthMm, reducerFactor: 1, sensorWidthPx: 6000,
+      sensorHeightPx: 4000, pixelSizeUm: 3.76, apertureMm: 80, telescopeName: '',
+    );
+    for (final (focal, says) in [(400.0, contains('focal_length_mm')), (0.0, {'type': 'optics'})]) {
+      await _told(tester);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      optics.state = LoadedSection(value: of(focal), source: SectionSource.rig);
+      await settle(tester);
+      expect((await _told(tester)).where((t) => t['type'] == 'optics').last, says);
+    }
+    await closeLook(tester, c);
+  });
+
+  // The notifier and its page live as long as the app. A new field here fails
+  // until somebody has decided what becomes of it; the page's own are listed in
+  // tool/page_logic/page_state.test.js.
+  test('what the sky page state remembers, and what becomes of it', () {
+    const fates = {
+      // The last word on each thing. A look and a profile say theirs anew; another
+      // rig takes optics and scopeBox away; a page that loads again hears it all.
+      '_now': 'look, rig, profile: replaced; dead page: said again',
+      '_turn': 'look: counted on; else kept, and in the new page\'s address',
+      '_rig': 'rig: replaced; else kept',
+      // The page that is up.
+      '_up': 'dead page: cleared', '_dead': 'dead page: set until one loads',
+      '_server': 'kept; dead page: a new one when it answers no more',
+      '_events': 'goes with _server',
+      '_tries': 'look, ready, and the sky asked for again: cleared',
+      '_polls': 'watch on the page: counts on', '_silent': 'dead page, sky asked for: cleared',
+      '_watch': 'runs while the sky is asked for',
+      '_wanted': 'said by the look that shows', '_shown': 'said by the look that shows',
+      // The app's.
+      '_started': 'kept', '_layers': 'kept', '_toSequence': 'kept', '_lastDebugLine': 'kept',
+      '_tick': 'never written', '_tint': 'never written', '_noTint': 'never written',
+    };
+    final source = File('lib/state/sky_atlas/sky_page_state.dart').readAsStringSync();
+    final body = source.substring(
+      source.indexOf('class SkyPageNotifier'),
+      source.indexOf('class _OnResume'),
+    );
+    final fields = {
+      for (final line in body.split('\n'))
+        if (RegExp(r'^  \w').hasMatch(line))
+          for (final name in RegExp(r' (_\w+)(?:;| =(?!>))').allMatches(line)) name[1],
+    };
+    expect(fields, fates.keys.toSet());
+  });
+
   testWidgets('the page hears of another rig at once, the launch screens up or not', (
     tester,
   ) async {
@@ -445,8 +534,16 @@ void main() {
     tester,
   ) async {
     final c = await _start(tester, Look.simple);
+    await _says(tester, 'ready');
+    await _says(tester, 'selection', _sel('M 31'));
+    await _says(tester, 'framing', _box);
+    expect(c.read(planFramingProvider).on, isTrue);
+    expect(c.read(planetariumSelectionProvider)?.name, 'M 31');
     _web.fail(WebViewProcessRecovery.recreate);
     await settle(tester);
+    // No plan is made from a box nobody sees.
+    expect(c.read(planFramingProvider), PlanFraming.none);
+    expect(c.read(planetariumSelectionProvider), isNull);
     expect(_web.closed, isEmpty, reason: 'loading anything there would start a process again');
     expect(c.read(planetariumReadyProvider), isFalse);
     expect(_web.shown, 0);

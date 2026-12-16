@@ -74,6 +74,9 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   int _turn = 0;
   String? _lastDebugLine;
 
+  /// The last rig there was, also while none is chosen.
+  String? _rig;
+
   @override
   AsyncValue<SkyPage> build() {
     ref.listen(simpleModeActiveProvider, (_, simple) {
@@ -83,7 +86,16 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     // Here and not in a look: a mount move that waits in the page must hear of
     // another rig also while the launch screens choose it.
     ref.listen(activeServerProvider, (_, server) {
-      tell({'type': 'api', 'url': server?.baseUrl ?? ''});
+      final url = server?.baseUrl ?? '';
+      tell({'type': 'api', 'url': url});
+      if (url.isEmpty) return;
+      // Another telescope and camera. The new rig's are said when they are
+      // loaded; its site the page asks for at once, by itself.
+      if (_rig != null && _rig != url) {
+        tell(const {'type': 'optics'});
+        tell(const {'type': 'scopeBox', 'clear': true});
+      }
+      _rig = url;
     }, fireImmediately: true);
     ref.listen(localEmergencyStopProvider, (_, _) => send({'type': 'stopped'}));
     ref.listen(nightModeProvider, (_, _) => _applyNight());

@@ -91,8 +91,10 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
         _,
         next,
       ) {
-        final optics = planetariumOpticsFor(next.value);
-        if (optics != null) _page.tell({'type': 'optics', ...optics});
+        // Loaded and not set up, it is said too: the last profile's box goes.
+        if (next.value case final optics?) {
+          _page.tell({'type': 'optics', ...?planetariumOpticsFor(optics)});
+        }
       }, fireImmediately: true),
       app.listen<SkyUnsent?>(skyUnsentProvider, (_, unsent) {
         // A frame late: the look may be opening, or on its way out.
