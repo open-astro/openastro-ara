@@ -1207,7 +1207,9 @@ namespace OpenAstroAra.Test {
             var announced = published.Single();
             Assert.That(announced.Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(announced.Message, Does.Contain(alert).And.Not.Contain("starts in"));
-            var first = progress.Reports.Single();
+            Assert.That(progress.Reports, Has.Count.EqualTo(2));
+            Assert.That((progress.Reports[1].Source, progress.Reports[1].Status), Is.EqualTo(("MeridianFlip", string.Empty)), "a Pause or a Stop during the notice ends the wait on the run status");
+            var first = progress.Reports[0];
             Assert.That(first, Is.TypeOf<MeridianFlipExecutor.WaitStatus>(), "the run status counts down from here");
             Assert.That((first.Source, ((MeridianFlipExecutor.WaitStatus)first).SecondsLeft), Is.EqualTo((MeridianFlipExecutor.WaitSource, secondsLeft)));
             Assert.That(first.Status, Does.StartWith(MeridianFlipExecutor.FirstFlipWaitText).And.EndWith(status), "the same number as the countdown");
@@ -1225,6 +1227,7 @@ namespace OpenAstroAra.Test {
             await sut.MeridianFlip(SafeTarget, TimeSpan.FromSeconds(2), progress, CancellationToken.None);
 
             Assert.That(progress.Reports.OfType<MeridianFlipExecutor.WaitStatus>().Select(w => w.SecondsLeft).Take(2), Is.EqualTo(Enumerable.Range(2, 2).Reverse()));
+            Assert.That(progress.Reports.OfType<MeridianFlipExecutor.WaitStatus>().Select(w => w.Unconfirmed), Is.All.True, "through the notice and the wait");
         }
 
         [Test]
@@ -1234,10 +1237,13 @@ namespace OpenAstroAra.Test {
             SetupHealthyTrackingMount();
             var sut = CreateSafetySUT();
 
-            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+            var progress = new RecordingProgress();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.FromSeconds(1), progress, CancellationToken.None);
 
             Assert.That(ok, Is.True);
             Assert.That(published, Is.Empty, "a confirmed profile's flip is silent");
+            Assert.That(progress.Reports.OfType<MeridianFlipExecutor.WaitStatus>().Select(w => w.Unconfirmed), Is.Not.Empty.And.All.False);
             profileStore.Verify(p => p.UpdateSafetyPolicies(It.IsAny<Func<SafetyPoliciesDto, SafetyPoliciesDto?>>()), Times.Never);
         }
 

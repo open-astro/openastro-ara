@@ -104,6 +104,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// <summary>#1747 - the wait's report carries its whole seconds left for the run status.</summary>
     internal sealed class WaitStatus : ApplicationStatus {
         public int SecondsLeft { get; init; }
+
+        /// <summary>#1589 - no flip is confirmed on this profile, so the user may want to stop the run before the mount
+        /// moves. True through the notice and the wait for the meridian after it.</summary>
+        public bool Unconfirmed { get; init; }
     }
     // §58.8 — the unconfirmed-flip proceed-on-timeout window (spec: ~60 s).
     internal TimeSpan FirstFlipConfirmWait { get; set; } = TimeSpan.FromSeconds(60);
@@ -266,7 +270,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
-            await PassMeridian(timeToFlip, () => trackingDisabled = true, progress, token);
+            await PassMeridian(timeToFlip, FlipsUnconfirmed(safety), () => trackingDisabled = true, progress, token);
 
             // Snapshot the pier side BEFORE the flip so §58.5 can verify it actually changed afterward — a
             // mount that reports the same (non-unknown) pier side after the slew likely didn't flip.
@@ -542,7 +546,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // crosses the meridian before the flip slew. timeToFlip is 0 when the meridian was already passed by
     // pause_after, in which case this returns immediately after toggling tracking. onTrackingDisabled fires
     // only after the disable call returns, so the caller's restore-tracking guard reflects the real state.
-    private async Task PassMeridian(TimeSpan timeToFlip, Action onTrackingDisabled, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    private async Task PassMeridian(TimeSpan timeToFlip, bool unconfirmed, Action onTrackingDisabled, IProgress<ApplicationStatus> progress, CancellationToken token) {
         Logger.Info("Meridian Flip - Stopping tracking to pass the meridian.");
         telescopeMediator.SetTrackingEnabled(false);
         onTrackingDisabled();
@@ -553,6 +557,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 Source = WaitSource,
                 Status = $"Passing meridian — {remaining:hh\\:mm\\:ss}",
                 SecondsLeft = (int)Math.Ceiling(remaining.TotalSeconds),
+                Unconfirmed = unconfirmed,
             });
             var delta = await CoreUtil.Delay(1000, token);
             remaining -= delta;
@@ -1291,7 +1296,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// <paramref name="timeToFlip"/>, the wait for the meridian, comes after the window: on 2026-12-15 the alert said
     /// "starts in 60 s" and the mount moved 10 min 36 s later, so every number here counts to the mount's move.</summary>
     private async Task AnnounceUnconfirmedFlip(SafetyPoliciesDto? safety, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (profileStore is null || safety is null || safety.FirstFlipConfirmed) {
+        if (!FlipsUnconfirmed(safety)) {
             return;
         }
         Logger.Info($"Meridian Flip - This profile's flips are not confirmed (§58.8): announcing, then proceeding in {FirstFlipConfirmWait.TotalSeconds:0}s unless the sequence is stopped. The mount moves {Spoken(FirstFlipConfirmWait + timeToFlip)} from now.");
@@ -1307,12 +1312,20 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 Source = WaitSource,
                 Status = string.Create(CultureInfo.InvariantCulture, $"{FirstFlipWaitText} {left / 60}:{left % 60:00}"),
                 SecondsLeft = left,
+                Unconfirmed = true,
             });
             var step = remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1);
-            await Task.Delay(step, token);
+            try {
+                await Task.Delay(step, token);
+            } catch (OperationCanceledException) {
+                progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty }); // a Pause or a Stop: no flip is coming now
+                throw;
+            }
             remaining -= step;
         }
     }
+
+    private bool FlipsUnconfirmed(SafetyPoliciesDto? safety) => profileStore is not null && safety is { FirstFlipConfirmed: false };
 
     /// <summary>"60 s", "10 min 36 s": seconds alone up to a minute and a half.</summary>
     private static string Spoken(TimeSpan time) {

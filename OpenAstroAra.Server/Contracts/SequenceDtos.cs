@@ -132,6 +132,9 @@ public sealed record SequenceRunStateDto(
     string? ReasonText = null,
     // #1747 — whole seconds left on the meridian wait; set only with ReasonCode "meridian", null otherwise.
     int? MeridianWaitSecondsLeft = null,
+    // #1589 — a flip is coming on a profile with no confirmed flip: true from its alert until the mount moves, through
+    // the notice and the wait for the meridian, so a client that connects late can still warn. False otherwise.
+    bool MeridianFlipUnconfirmed = false,
     // #1597 — the next meridian flip as the run's trigger sees it; null when no run is active.
     MeridianFlipStatusDto? MeridianFlip = null,
     // #1557 — the run ends as Stopped once the exposure in progress is filed.

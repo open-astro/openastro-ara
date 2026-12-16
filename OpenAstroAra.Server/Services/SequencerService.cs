@@ -1434,10 +1434,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     // left, and a refusal has its own code so no client reads it as a wait.
                     // 2026-12-03 — a tracking_lost hold is kept over all three (SetMeridianReason).
                     if (status.Source == MeridianFlipExecutor.WaitSource) {
-                        run.SetMeridianReason("meridian", status.Status, (status as MeridianFlipExecutor.WaitStatus)?.SecondsLeft);
+                        var wait = status as MeridianFlipExecutor.WaitStatus;
+                        run.MeridianFlipUnconfirmed = wait?.Unconfirmed == true;
+                        run.SetMeridianReason("meridian", status.Status, wait?.SecondsLeft);
                     } else if (status.Source == MeridianFlipExecutor.RefusedSource) {
+                        run.MeridianFlipUnconfirmed = false;
                         run.SetMeridianReason("meridian_refused", status.Status);
                     } else if (status.Source == "MeridianFlip") {
+                        run.MeridianFlipUnconfirmed = false;
                         run.SetMeridianReason(null, null);
                     }
                     run.SetDescription(DescribeStatus(status));
@@ -1781,6 +1785,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             payload["reason_code"] = reasonCode;
             payload["reason_text"] = reasonText;
             payload["meridian_wait_seconds_left"] = meridianWaitSecondsLeft;
+            payload["meridian_flip_unconfirmed"] = run.MeridianFlipUnconfirmed;
             var (estimatedTotal, estimatedRemaining) = run.EstimatedSeconds();
             payload["estimated_total_seconds"] = estimatedTotal;
             payload["estimated_remaining_seconds"] = estimatedRemaining;
@@ -2310,6 +2315,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         private string? _reasonCode;
         private string? _reasonText;
         private int? _meridianWaitSecondsLeft;
+        private bool _meridianFlipUnconfirmed;
+
+        /// <summary>#1589 — an unconfirmed flip was announced and the mount has not moved yet. Apart from the reason slot,
+        /// which a tracking_lost hold keeps. Never true on a run that is over: a late report can land after its end.</summary>
+        public bool MeridianFlipUnconfirmed {
+            get { lock (_gate) { return _meridianFlipUnconfirmed && !IsTerminal(State) && State != SequenceRunState.Aborting; } }
+            set { lock (_gate) { _meridianFlipUnconfirmed = value; } }
+        }
 
         public (string? Code, string? Text, int? MeridianWaitSecondsLeft) Reason {
             get { lock (_gate) { return (_reasonCode, _reasonText, _meridianWaitSecondsLeft); } }
@@ -2481,7 +2494,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     CurrentInstructionProgress: CurrentInstructionProgress,
                     ReasonCode: _reasonCode,
                     ReasonText: _reasonText,
-                    MeridianWaitSecondsLeft: _meridianWaitSecondsLeft);
+                    MeridianWaitSecondsLeft: _meridianWaitSecondsLeft,
+                    MeridianFlipUnconfirmed: MeridianFlipUnconfirmed);
             }
             var plan = PlanSnapshot();
             return dto with { MeridianFlip = MeridianFlipStatus(), PlanFramesDone = plan?.FramesDone ?? 0, CurrentBlockName = plan?.CurrentBlockName };

@@ -30,6 +30,22 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: `meridian_flip_unconfirmed` on the run status
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` (`SequenceRunStateDto`) and every `sequence.*` frame that carries the run status gain `meridian_flip_unconfirmed` (bool, default false).
+
+**Decision:** true from the alert of a flip on a profile with no confirmed flip (§58.8) until the mount moves: through the 60 s notice and the wait for the meridian after it. False at the flip slew, when a Pause, Stop or refusal ends the flip, on a run that is over, and always on a profile with a confirmed flip. `meridian_wait_seconds_left` counts to the same moment. The field does not depend on `reason_code`: while a `tracking_lost` hold keeps the reason, the seconds are null and this field still says what is coming.
+
+**Reasoning:** the alert is one notification. On the rig the mount moved 10 min 36 s after it, and a client that connected in between, or whose user closed the alert, had nothing to warn with. A client can keep a warning with a Stop button up while this is true.
+
+**Compatibility:** additive. A client reads a missing field as false (an older daemon).
+
+**Spec ref:** §58.8; `MeridianFlipExecutor.WaitStatus.Unconfirmed`, `SequencerService` (`ToDto`, `EmitAsync`).
+
+**Related:** #1589, #1747; tests `SequencerServiceTest`, `MeridianFlipExecutorTest`.
+
+---
+
 ## 2026-12-15 — #1589 rig night: an unconfirmed flip counts down to the mount's move
 
 **Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames during the notice of an unconfirmed flip (§58.8), and the text of its critical notification. No new keys, codes or events.
