@@ -8,7 +8,7 @@ import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/safety_policies_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../state/settings/site_settings_state.dart';
-import '../../../util/tonight_sky_local.dart'
+import '../../../util/sky_tonight.dart'
     show moonPhase, sqmDerived, sunMoonAltitudeDeg;
 import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/equipment/equipment_time_format.dart';

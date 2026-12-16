@@ -80,17 +80,6 @@ final planConfirmationProvider =
       PlanConfirmationNotifier.new,
     );
 
-enum TonightWindowState { none, upcoming, open, passed }
-
-TonightWindowState windowStateFor(TonightSkyObject o, DateTime nowUtc) {
-  final start = o.windowStartUtc;
-  final end = o.windowEndUtc;
-  if (start == null || end == null) return TonightWindowState.none;
-  if (nowUtc.isBefore(start)) return TonightWindowState.upcoming;
-  if (nowUtc.isAfter(end)) return TonightWindowState.passed;
-  return TonightWindowState.open;
-}
-
 /// Local HH:MM of the earliest still-to-come window start, or null.
 String? _nextOpening(List<TonightSkyObject> all, DateTime nowUtc) {
   DateTime? next;

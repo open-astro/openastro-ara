@@ -50,8 +50,9 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../l10n/l10n.dart';
 import 'simple_live_stack_row.dart';
-import '../../util/tonight_sky_local.dart'
-    show altitudeDegAt, darkStart, hoursAboveInSpan, nightEnd;
+import '../../util/sky_tonight.dart'
+    show altitudeDegAt, hoursAboveInSpan, kRankMinAltDeg,
+        maxAltitudeDeg, restOfNightSpan;
 import '../../widgets/settings/section_load_state.dart';
 import '../../widgets/platform_context_menu.dart';
 import '../../widgets/sequencer/target_plan_dialog.dart'
@@ -182,24 +183,6 @@ PlanetariumSelection simpleSelectionOf(
   ),
 );
 
-/// A position's altitude above the site at [utc], in degrees. Pure —
-/// unit-tested.
-// shortcut: takes the J2000 position as today's, under half a degree off;
-// enough for above or below the horizon, not for pointing.
-double simpleAltitudeDeg(
-  double raDeg,
-  double decDeg, {
-  required double latitudeDeg,
-  required double longitudeDeg,
-  required DateTime utc,
-}) => altitudeDegAt(
-  raDeg,
-  decDeg,
-  latitudeDeg: latitudeDeg,
-  longitudeDeg: longitudeDeg,
-  utc: utc,
-);
-
 /// A picked catalog object as the selection, at the site and time now;
 /// [designation] as in [simpleSelectionOfDso].
 PlanetariumSelection simplePickDso(
@@ -252,14 +235,14 @@ PlanetariumSelection simpleSelectionOfDso(
     decJ2000Deg: d.decDeg,
     altDeg: longitudeDeg == null || utc == null
         ? null
-        : simpleAltitudeDeg(
+        : altitudeDegAt(
             d.raDeg,
             d.decDeg,
             latitudeDeg: latitudeDeg,
             longitudeDeg: longitudeDeg,
             utc: utc,
           ),
-    maxAltDeg: 90 - (latitudeDeg - d.decDeg).abs(),
+    maxAltDeg: maxAltitudeDeg(d.decDeg, latitudeDeg),
     designations: _pickedFirst(designation, [d.id, ...d.aliases]),
   );
 }
@@ -841,9 +824,10 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         when m == minute && identical(s, site)) {
       return (dawn, dark);
     }
-    final darkAt = darkStart(site, minute.toUtc());
-    final dawn = nightEnd(site, darkAt ?? minute.toUtc())?.toLocal();
-    final dark = darkAt == null && dawn != null;
+    final span = restOfNightSpan(site, minute);
+    final dawn = span?.to.toLocal();
+    // Dark already: the span then starts at [minute] itself, a whole minute.
+    final dark = span?.from.isAtSameMomentAs(minute) ?? false;
     _night = (minute, site, dawn, dark);
     return (dawn, dark);
   }
@@ -1034,7 +1018,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     // hours.
     double? hoursOf(double raDeg, double decDeg) => span == null || site == null
         ? null
-        : hoursAboveInSpan(span, raDeg, decDeg, site);
+        : hoursAboveInSpan(span, raDeg, decDeg, site, floorDeg: kRankMinAltDeg);
     final siteSet =
         site != null && (site.latitudeDeg != 0 || site.longitudeDeg != 0);
     final selHours = sel == null
@@ -2050,10 +2034,7 @@ class _NightDone extends ConsumerWidget {
     final site = ref.watch(siteSettingsProvider).value;
     final dawn = start == null || run.dawnStop == null
         ? null
-        : nightEnd(
-            site,
-            darkStart(site, start.toUtc()) ?? start.toUtc(),
-          );
+        : restOfNightSpan(site, start)?.to;
     final longestSub = run.steps.fold(
       0.0,
       (s, p) => math.max(s, p.exposureSeconds),

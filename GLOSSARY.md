@@ -131,6 +131,9 @@ _Avoid_: Weather tile
 **Enlarged tile**:
 A Monitor tile a tap has widened over the whole grid, clear of Emergency Stop; a second tap shrinks it, a long press opens the window that owns it. Widget state of Monitor, not kept when it closes.
 
+**Sky Tonight**:
+For a site and a date, when it is dark and where a Target is during that dark. The Sky Album's **Night** identifies the observing night a light belongs to.
+
 **Tonight's Best**:
 Simple Mode's page of the Targets ranked for the rest of tonight, with sort, filters and Image this, opened from the left rail's Best item, the phone deck's Best word or See all on Plan's Tonight's Best row. A page pushed over the shell like Monitor, not a Screen.
 _Avoid_: Suggestions, Best list
