@@ -84,11 +84,6 @@ NUGET_OVERRIDES: dict[str, dict[str, str]] = {
         "(port changes MIT; original DotNetZip/Ionic.Zlib code Ms-PL)",
         "version": "1.0.0",
     },
-    "K4os.Compression.LZ4": {
-        "license": "MIT",
-        "source": "https://github.com/MiloszKrajewski/K4os.Compression.LZ4/blob/master/LICENSE",
-        "version": "1.3.8",
-    },
     "Makaretu.Dns": {
         "license": "MIT",
         "source": "https://github.com/richardschneider/net-dns (README: MIT)",
