@@ -57,9 +57,9 @@ namespace OpenAstroAra.Server.Services {
         internal TimeSpan AxisSettle { get; set; } = TimeSpan.FromSeconds(2.5);
 
         /// <summary>How long a turn waits, from the answer to its first stop (or that stop's time limit), to see the mount stand
-        /// still before it ends the run. Generous: the mount's replies stall 1 to 4 s over Wi-Fi, and three readings that each
-        /// take <see cref="TurnReadTimeout"/> fit in it, so one of them may fail. A mount seen turning on ends the run sooner
-        /// (<see cref="StopSends"/> stops). The run's exit gives a mount it has seen still as long.</summary>
+        /// still before it ends the run. Generous: the mount's replies stall 1 to 4 s over Wi-Fi. Two good readings are enough
+        /// (<see cref="WaitBeforeNextRead"/>), and where each takes 5 s a failed one fits in as well. A mount seen turning on
+        /// ends the run sooner (<see cref="StopSends"/> stops). The run's exit gives a mount it has seen still as long.</summary>
         internal TimeSpan TurnStopWindow { get; set; } = TimeSpan.FromSeconds(20);
 
         /// <summary>How long one reading after a turn may take before another is asked for: longer than the stalls seen, so
@@ -213,7 +213,7 @@ namespace OpenAstroAra.Server.Services {
             var readSinceLastRound = 0; // the good readings asked for after StopSends stops had gone out: turning on takes two
             Task<StopSent>? stop = null; // the stop on its way
             Task<StillReading?>? reading = null; // the reading on its way
-            TimeSpan askedAt = default;
+            TimeSpan askedAt = default, nextRead = default;
             TimeSpan Elapsed() => Clock.GetElapsedTime(began);
             TimeSpan? TakenAt() => Interlocked.Read(ref taken) is var at and not 0 ? Clock.GetElapsedTime(began, at) : null;
             bool StopIsWanted() => stop is null && (TakenAt() is null || still.Turning);
@@ -255,7 +255,7 @@ namespace OpenAstroAra.Server.Services {
                         continue;
                     }
                 }
-                if (sends > 0 && reading is null) {
+                if (sends > 0 && reading is null && Elapsed() >= nextRead) {
                     // Asked for after a stop went out. What it says may still be older: StillWatch tells by the sample's time.
                     askedAt = Elapsed();
                     reading = ReadStillnessAsync(DateTimeOffset.MinValue, TurnReadTimeout);
@@ -264,6 +264,7 @@ namespace OpenAstroAra.Server.Services {
                     var readAt = Elapsed();
                     var stillFor = still.Note(await reading.ConfigureAwait(false), askedAt, readAt);
                     reading = null;
+                    nextRead = readAt + WaitBeforeNextRead(still, readAt - askedAt);
                     if (still.NewSample && sends >= StopSends && askedAt >= lastRoundSent) {
                         readSinceLastRound++;
                     }
@@ -280,7 +281,8 @@ namespace OpenAstroAra.Server.Services {
                     await Task.Delay(WholeMilliseconds(StopVerifyPoll), Clock, ct).ConfigureAwait(false);
                 } else if (stop is not null) {
                     // Each of the two ends within its own time limit.
-                    await Task.WhenAny(stop, reading ?? (Task)stop).WaitAsync(ct).ConfigureAwait(false);
+                    var other = reading ?? (sends > 0 ? Task.Delay(WholeMilliseconds(nextRead - Elapsed()), Clock, ct) : stop);
+                    await Task.WhenAny(stop, other).WaitAsync(ct).ConfigureAwait(false);
                 } else {
                     var next = reading is null ? Elapsed() + StopVerifyPoll : StopIsWanted() && nextSend < deadline ? nextSend : deadline;
                     Task wake = Task.Delay(WholeMilliseconds(next - Elapsed()), Clock, ct);
@@ -298,6 +300,15 @@ namespace OpenAstroAra.Server.Services {
             }
             ThrowIfRunEnded(gen);
         }
+
+        /// <summary>How long the next reading is held back after one that took <paramref name="took"/>: not at all (it is asked for
+        /// at the next poll), but on a slow link, after the first reading that finds the mount quiet, for the still time and
+        /// two polls more (the answers do not all take as long). The next reading then confirms the stop; one asked for at
+        /// once could not, and would take seconds to say so.</summary>
+        private TimeSpan WaitBeforeNextRead(StillWatch still, TimeSpan took) =>
+            took > StopVerifyStillFor && still is { NewSample: true, Quiet: true, Standing: false }
+                ? StopVerifyStillFor + (2 * StopVerifyPoll)
+                : TimeSpan.Zero;
 
         /// <summary>One MoveAxis 0 on the RA axis, with its time limit (<see cref="StopCommandAsync"/>): never throws, and is
         /// not sent once the run's stops are fenced (a late one would land on the park or the move that came after).

@@ -614,8 +614,8 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>The daemon's turn-stop and exit timings, ten times as fast, for a run in real time on a link where every answer
-        /// of the mount takes 3.5 s: longer than the 3 s a stop command gets.</summary>
-        private static void UseASlowLink(FakeGemMount mount, PolarAlignService svc) {
+        /// of the mount takes <paramref name="seconds"/> (of the daemon's).</summary>
+        private static void UseASlowLink(FakeGemMount mount, PolarAlignService svc, double seconds) {
             UseTheContractsStopTimings(svc);
             svc.StopCommandTimeout /= 10;
             svc.StopVerifyPoll /= 10;
@@ -626,48 +626,70 @@ namespace OpenAstroAra.Test {
             svc.TurnReadTimeout /= 10;
             svc.TurnStopWindow /= 10;
             svc.AxisSettle = TimeSpan.FromMilliseconds(250);
-            mount.SlowReads = TimeSpan.FromMilliseconds(350);
-            mount.SlowStopAnswers = TimeSpan.FromMilliseconds(350);
+            mount.SlowReads = TimeSpan.FromSeconds(seconds / 10);
+            mount.SlowStopAnswers = TimeSpan.FromSeconds(seconds / 10);
         }
 
-        // In real time. Every stop and every reading is answered 3.5 s late (of the daemon's timings, here ten times as fast),
+        /// <summary>Of the fresh readings for which <paramref name="counts"/> holds, the one numbered <paramref name="first"/>
+        /// (from 1) and the next ones, <paramref name="failures"/> in all, fail. Returns how many were asked for.</summary>
+        private static Func<int> FailReadings(FakeGemMount mount, int first, int failures, Func<bool> counts) {
+            var reads = 0;
+            mount.OnFreshRead = _ => {
+                if (counts()) {
+                    mount.FreshReadsFail = Interlocked.Increment(ref reads) is var n && n >= first && n < first + failures ? 1 : 0;
+                }
+            };
+            return () => Volatile.Read(ref reads);
+        }
+
+        // In real time. Every stop and every reading is answered late (seconds of the daemon's timings, here ten times as fast),
         // and one or two readings after the turn fail: the mount stands, so the run goes on.
-        [TestCase(1)]
-        [TestCase(2)]
-        public async Task A_run_where_every_answer_takes_3_5_s_and_a_reading_fails_still_measures(int failures) {
+        [TestCase(3.5, 1, 1)]
+        [TestCase(3.5, 2, 1)]
+        [TestCase(3.5, 2, 2)]
+        [TestCase(5.0, 1, 1)]
+        [TestCase(5.0, 2, 1)]
+        [TestCase(5.0, 3, 1)]
+        public async Task A_run_where_every_answer_is_seconds_late_and_a_reading_fails_still_measures(double seconds, int first, int failures) {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws);
-            UseASlowLink(mount, svc);
-            var reads = 0;
-            mount.OnFreshRead = _ => {
-                if (!mount.IsMoving && RaTurns(mount).Length == 1 && Interlocked.Increment(ref reads) == 2) {
-                    mount.FreshReadsFail = failures;
-                }
-            };
+            UseASlowLink(mount, svc, seconds);
+            var reads = FailReadings(mount, first, failures, () => !mount.IsMoving && RaTurns(mount).Length == 1);
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
 
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
-            Assert.That(reads, Is.GreaterThanOrEqualTo(3), "a reading failed and others were asked for");
+            Assert.That(reads(), Is.GreaterThanOrEqualTo(2), "readings were asked for after the turn");
             Assert.That(RaTurns(mount), Has.Length.EqualTo(2));
             mount.SlowReads = TimeSpan.Zero;
             mount.SlowStopAnswers = TimeSpan.Zero;
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
-        // The same link as the user presses Stop in a turn: the mount did stop, so nobody is told to cut its power.
-        [TestCase(1)]
-        [TestCase(2)]
-        public async Task A_Stop_where_every_answer_takes_3_5_s_and_a_reading_fails_is_confirmed(int failures) {
+        // The same link as the user presses Stop, in a turn or while adjusting: the mount did stop, so nobody is told to cut its
+        // power.
+        [TestCase(true, 2.0, 1, 1)]
+        [TestCase(true, 2.5, 1, 2)]
+        [TestCase(true, 3.5, 1, 1)]
+        [TestCase(true, 3.5, 2, 1)]
+        [TestCase(true, 3.5, 2, 2)]
+        [TestCase(true, 5.5, 1, 1)]
+        [TestCase(false, 2.0, 1, 1)]
+        [TestCase(false, 3.5, 1, 1)]
+        [TestCase(false, 5.5, 1, 1)]
+        public async Task A_Stop_where_every_answer_is_seconds_late_and_a_reading_fails_is_confirmed(bool inATurn, double seconds, int first, int failures) {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
             var ws = new WsRecorder();
-            using var svc = NewGemService(mount, ws, NewStore(), benchMotors: false);
-            UseASlowLink(mount, svc);
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            await mount.FirstMove.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
-            var reads = 0;
-            mount.OnFreshRead = _ => mount.FreshReadsFail = Interlocked.Increment(ref reads) is var n && n >= 2 && n < 2 + failures ? 1 : 0;
+            using var svc = NewGemService(mount, ws, inATurn ? NewStore() : null, benchMotors: !inATurn);
+            if (inATurn) {
+                await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+                await mount.FirstMove.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
+            } else {
+                await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            }
+            UseASlowLink(mount, svc, seconds);
+            FailReadings(mount, first, failures, () => true);
 
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 

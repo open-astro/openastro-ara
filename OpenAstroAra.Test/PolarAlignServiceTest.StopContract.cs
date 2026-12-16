@@ -123,7 +123,7 @@ namespace OpenAstroAra.Test {
         public async Task A_Stop_Mount_racing_a_refused_Polar_Align_abort_still_stops_the_next_run_before_it_moves() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
             mount.MoveAxisRefused = true; // the first run fails at its first turn
-            mount.FreshReadsFail = int.MaxValue; // its exit has no reading until it resent its stop
+            mount.OnFreshRead = _ => mount.RaJumpHours += 0.1; // its exit reads a mount that turns until it resent its stop
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws);
             svc.StopResendAfter = TimeSpan.FromSeconds(1); // the old exit resends after the next Start was called
@@ -144,7 +144,7 @@ namespace OpenAstroAra.Test {
                 if (reason != PolarAlignService.AbortReason || Interlocked.Exchange(ref raced, 1) == 1) {
                     return false;
                 }
-                mount.FreshReadsFail = 0;
+                mount.OnFreshRead = null;
                 _ = mount.AbortSlewAsync(CancellationToken.None); // Stop Mount (user_request), counted
                 return true;
             };
@@ -167,7 +167,7 @@ namespace OpenAstroAra.Test {
         public async Task A_send_that_moves_the_count_past_what_it_can_read_counts_none_as_own_and_the_next_run_ends() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
             mount.MoveAxisRefused = true; // the first run fails at its first turn
-            mount.FreshReadsFail = int.MaxValue; // its exit has no reading until it resent its stop
+            mount.OnFreshRead = _ => mount.RaJumpHours += 0.1; // its exit reads a mount that turns until it resent its stop
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws);
             svc.StopResendAfter = TimeSpan.FromSeconds(1); // the old exit resends after the next Start was called
@@ -187,7 +187,7 @@ namespace OpenAstroAra.Test {
                 if (reason != PolarAlignService.AbortReason || Interlocked.Exchange(ref burst, 1) == 1) {
                     return false;
                 }
-                mount.FreshReadsFail = 0;
+                mount.OnFreshRead = null;
                 for (var i = 0; i < 17; i++) {
                     mount.FenceMotion(PolarAlignService.AbortReason); // 17 counts, then the send's own: 18 in one send
                 }

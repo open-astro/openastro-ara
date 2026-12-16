@@ -1,9 +1,9 @@
 ### Fixed (polar align)
 - **Polar Align makes sure the mount has stopped before it takes a photo** (#2067): after each turn Ara now watches the mount until it stands still, as NINA does. If the mount does not take a stop, or still turns after it, Ara sends another. A slow or missing answer from the mount is asked for again and does not end the run, and an old position that the mount's driver repeats while the link hangs does not count. If the mount keeps turning, or Ara cannot see it stand still within 20 seconds of the stop, Polar Align stops the mount, ends and says why. A mount that stops normally takes no longer than before.
 - **A mount that does not answer when Polar Align starts its motor is stopped** (#2067): Ara waits up to 10 seconds, sends a stop and ends the run. Before, the motor could run on with nothing to stop it.
-- **Stop waits longer for a mount on a slow link before it tells you to cut the power** (#2067): when the mount has been seen still, one late or failed answer no longer counts as "could not confirm that the mount stopped".
+- **Stop waits longer for a mount on a slow link before it tells you to cut the power** (#2067): one failed reading, or answers that take a few seconds each, no longer count as "could not confirm that the mount stopped".
 - **The log says which mount command was slow** (#2067): Polar Align writes how long each motor command and the wait for the mount took, and the mount service names any motor command that takes a second or more.
 
 ### Fixed (mount)
 - **A motor or stop command that gets no answer is given up after 8 seconds** (#2067): before, Ara waited 100 seconds and then sent the same command again, so an old stop could end a later move. A command that was already on its way can still arrive late, so Polar Align waits until the mount has answered a newer stop before it moves the mount again.
-- **A direction-pad move is stopped even when the connection drops** (#2067): Ara sends the stop again every few seconds until the mount takes one, or until you send the mount a new command.
+- **A direction-pad move is stopped even when the connection drops** (#2067): Ara sends the stop again every few seconds until the mount takes one, or until you send the mount a new command. When both axes are due a stop, the second stop no longer ends a new press on its axis.

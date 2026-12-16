@@ -459,8 +459,8 @@ namespace OpenAstroAra.Server.Services {
         /// running (or the mount reads as slewing), MoveAxis 0 on the primary and the secondary axis, then fresh reads
         /// until two of them, at least <see cref="StopVerifyStillFor"/> apart and <see cref="StopVerifyNotBefore"/> after the
         /// last command, both say not slewing and differ by under <see cref="StopStillDeg"/> in RA and in Dec. The stop is
-        /// sent again every <see cref="StopResendAfter"/>, <see cref="StopSends"/> times in all, but not while the mount took
-        /// the last round and the readings show no motion. A failed, missing or
+        /// sent again every <see cref="StopResendAfter"/>, <see cref="StopSends"/> times in all, while the mount did not take
+        /// the last round or the readings do not show it quiet (no good reading yet is no sign of motion). A failed, missing or
         /// slewing read, or one the mount sampled before the last stop went out, never counts as stopped; a read that is
         /// slow to arrive does (<see cref="UntrustedForStillness"/>). #2066 — a mount that is not connected gets its stop once the client
         /// reconnects: a round that cannot reach it is not a send, and it is tried again on every poll inside the window.
@@ -517,6 +517,9 @@ namespace OpenAstroAra.Server.Services {
             /// <summary>The last good reading showed no motion. One that failed since takes nothing back; an old sample the
             /// driver goes on serving does.</summary>
             public bool Quiet { get; private set; }
+
+            /// <summary>No reading was good yet.</summary>
+            public bool NoReadingYet => _last is null;
 
             /// <summary>The last reading was one, and not a sample the driver had served before.</summary>
             public bool NewSample { get; private set; }
@@ -636,9 +639,10 @@ namespace OpenAstroAra.Server.Services {
                 if (stood) {
                     continue;
                 }
-                // A round the mount took is not sent again while the readings find no motion: on a slow link it would only
-                // hold them up.
-                if (sends < StopSends && Stopwatch.GetElapsedTime(lastSent) >= StopResendAfter && !(still.Quiet && TookAllSince(roundBefore))) {
+                // A round the mount took is not sent again while nothing says that the mount moves (the readings find it quiet,
+                // or none came in yet): on a slow link it would only hold them up, for longer than the window.
+                if (sends < StopSends && Stopwatch.GetElapsedTime(lastSent) >= StopResendAfter
+                        && !((still.Quiet || still.NoReadingYet) && TookAllSince(roundBefore))) {
                     // A mount that still reads as slewing, or gives no reading, gets the AbortSlew too. A round that could
                     // not reach the mount (it dropped off since) is not counted and goes out again on the next poll.
                     roundBefore = LastCommand();

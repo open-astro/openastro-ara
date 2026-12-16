@@ -83,6 +83,8 @@ namespace OpenAstroAra.Test {
             public bool Frozen { get; set; }
             /// <summary>AbortSlew and MoveAxis 0 are not honored: once one arrives, the RA axis runs on.</summary>
             public bool IgnoresStops { get; set; }
+            /// <summary>The mount reports Slewing whatever it does.</summary>
+            public bool SaysSlewing { get; set; }
             /// <summary>The first tracking-off write throws (a mount fault the routine does not expect).</summary>
             public bool ThrowsOnFirstTrackingOff { get; set; }
             /// <summary>Awaited by the next MoveAxis 0 (once, then cleared; the axis has stopped by then): a test holds a stop
@@ -287,7 +289,7 @@ namespace OpenAstroAra.Test {
                 }
             }
 
-            private bool SlewingLocked() => _rates[0] != 0 || _rates[1] != 0 || _runaway;
+            private bool SlewingLocked() => SaysSlewing || _rates[0] != 0 || _rates[1] != 0 || _runaway;
 
             private long _sessionEpoch;
             /// <summary>#2064 — the bench's LST, set explicitly: RA 0 is then HA −4 h, east of the meridian.</summary>
