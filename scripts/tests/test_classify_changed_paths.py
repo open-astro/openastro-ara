@@ -281,6 +281,7 @@ class ClassifyTest(unittest.TestCase):
             ".github/workflows/pr-body.yml",
             ".github/workflows/label-trusted-authors.yml",
             ".github/workflows/merge-queue.yml",
+            ".github/workflows/ci-images.yml",  # copies images; no job of ci.yml runs it
             ".github/workflows/auto-queue.yml",
             ".github/workflows/release.yml",
             ".github/workflows/issue-labels.yml",

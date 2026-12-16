@@ -186,6 +186,7 @@ GITHUB_RULES = {
     ".github/workflows/pr-body.yml": NONE,
     ".github/workflows/label-trusted-authors.yml": NONE,
     ".github/workflows/merge-queue.yml": NONE,
+    ".github/workflows/ci-images.yml": NONE,
     ".github/workflows/auto-queue.yml": NONE,
     # #2093 release workflows: tag pushes, issue events and merged stable PRs only.
     ".github/workflows/release.yml": NONE,

@@ -1,0 +1,50 @@
+name: CI images
+
+# Copies the Docker Hub images that ci.yml needs to this organization's own registry, so that a
+# Docker Hub outage or a login problem of the runners (2026-12-16) does not stop a pull request.
+# The packages are public: GitHub charges nothing for storing or pulling public packages. A new
+# package starts private, so a maintainer makes each one public once, in its package settings.
+#
+# A failed run leaves the copies as they are. ci.yml keeps using them.
+
+on:
+  schedule:
+    - cron: "17 5 3 * *"  # monthly
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: [.github/workflows/ci-images.yml]
+
+permissions: {}
+
+concurrency:
+  group: ci-images
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      packages: write  # push the copies to ghcr.io
+    steps:
+      - name: Copy each image, for every platform it has
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          TARGET: ghcr.io/${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          skopeo login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN"
+          failed=0
+          while read -r from to; do
+            # --src-no-creds: the runner's own Docker Hub login is what Docker Hub refused.
+            skopeo copy --all --src-no-creds --retry-times 5 "docker://docker.io/$from" "docker://$TARGET/$to" \
+              || { echo "::error::$from was not copied"; failed=1; }
+          done <<'IMAGES'
+          library/debian:trixie ci-debian:trixie
+          library/debian:trixie-slim ci-debian:trixie-slim
+          tonistiigi/binfmt:latest ci-binfmt:latest
+          moby/buildkit:buildx-stable-1 ci-buildkit:buildx-stable-1
+          IMAGES
+          exit "$failed"
