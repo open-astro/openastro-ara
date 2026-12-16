@@ -35,6 +35,8 @@ namespace OpenAstroAra.Server.Services;
 /// </list>
 /// The probe always ends by landing on best from above, so the focuser rests exactly where the sweep
 /// left it. Best-effort: a probe that cannot measure (too few stars, no model) records nothing.
+/// An imaging run measures once: with a settled value stored (<see cref="BacklashSettled"/>) its refocus
+/// skips the probe, which N.I.N.A.'s autofocus never takes at all.
 /// </summary>
 public sealed partial class AutofocusSweepService {
 
@@ -57,6 +59,33 @@ public sealed partial class AutofocusSweepService {
     }
 
     internal readonly record struct BacklashMeasurement(double? UpSteps, bool Verified);
+
+    /// <summary>A backlash worth keeping: verified and above 0. An unverified one can be far off (186 steps from
+    /// a badly defocused run on 2026-12-15, 55 in focus the same night), and a verified 0 was wrong on a ZWO EAF
+    /// (2026-10-17): the flat bottom of the V can hide the shortfall.</summary>
+    internal static bool BacklashSettled(double? upSteps, bool? verified) => verified == true && upSteps > 0;
+
+    /// <summary>False only for a run the sequencer started (a plan step, a trigger, a flip, Resume) when the
+    /// stored backlash is settled: three more frames would cost imaging time for the same answer. The user's
+    /// own run and the filter-offset calibration always measure, as does a run nobody recorded.</summary>
+    private bool BacklashProbeNeeded() {
+        if (_tracker?.Trigger != AutofocusRunTracker.SequenceTrigger
+                || _profiles.GetFocusCalibration() is not { } stored || !BacklashSettled(stored.BacklashUpSteps, stored.BacklashVerified)) {
+            return true;
+        }
+        LogBacklashProbeSkipped(stored.BacklashUpSteps);
+        return false;
+    }
+
+    /// <summary>What the refreshed calibration stores: this run's measurement, except that a settled stored
+    /// value is only replaced by another settled one. Every landing's overshoot is sized from it, so losing
+    /// it leaves the next landings short. A changed focuser or Recalibrate clears the stored value.</summary>
+    internal static (double? UpSteps, bool? Verified) BacklashToStore(FocusCalibrationDto? stored, BacklashMeasurement? measured) {
+        (double? UpSteps, bool? Verified) fresh = measured is { UpSteps: not null } m ? (m.UpSteps, m.Verified) : (null, null);
+        return stored is not null && BacklashSettled(stored.BacklashUpSteps, stored.BacklashVerified) && !BacklashSettled(fresh.UpSteps, fresh.Verified)
+            ? (stored.BacklashUpSteps, stored.BacklashVerified)
+            : fresh;
+    }
 
     /// <summary>The distance below <paramref name="best"/> at which the fitted model predicts
     /// <paramref name="hfr"/> — i.e. how far short of best a focuser that reads <paramref name="hfr"/>
@@ -197,6 +226,9 @@ public sealed partial class AutofocusSweepService {
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Backlash probe: upward backlash {Steps} steps (verified={Verified})")]
     private partial void LogBacklashMeasured(int steps, bool verified);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Backlash probe skipped during the imaging run: {Steps} steps is already verified")]
+    private partial void LogBacklashProbeSkipped(double? steps);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Backlash probe inconclusive: {Reason}; nothing recorded")]
     private partial void LogBacklashProbeInconclusive(string reason);

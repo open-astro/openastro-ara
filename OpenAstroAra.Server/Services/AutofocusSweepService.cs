@@ -482,7 +482,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             var (finalHfr, finalStars) = await ConfirmFocusQuietlyAsync(settings, final, token).ConfigureAwait(false);
             // §59.7 (#1139) — the backlash probe rides on the calibrating sweep: three more frames, ending
             // back on best from above. Needs the measured baseline; without one there is nothing to compare to.
-            var backlash = finalHfr is double baseline
+            // Not during an imaging run that already knows the answer (BacklashProbeNeeded).
+            var backlash = finalHfr is double baseline && BacklashProbeNeeded()
                 ? await MeasureBacklashQuietlyAsync(settings, fit, final, baseline, travel, token).ConfigureAwait(false)
                 : new BacklashMeasurement(null, false);
             await EvaluateCollimationQuietlyAsync(probeStars, fit.BestPosition, frameWidth, frameHeight).ConfigureAwait(false);
@@ -730,6 +731,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 LogCurveHalfWidth(hw);
             }
 
+            var (backlashSteps, backlashVerified) = BacklashToStore(_profiles.GetFocusCalibration(), backlash);
             _profiles.PutFocusCalibration(new FocusCalibrationDto(
                 Samples: dtos,
                 CalibratedUtc: DateTimeOffset.UtcNow,
@@ -741,9 +743,9 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 InFocusHfr: measuredInFocusHfr is { } measured && double.IsFinite(measured) && measured > 0
                     ? Math.Round(measured, 4)
                     : Math.Round(fit.PredictedHfr, 4),
-                // §59.7 — the probe's upward backlash (null when it could not measure).
-                BacklashUpSteps: backlash?.UpSteps,
-                BacklashVerified: backlash is { UpSteps: not null } b ? b.Verified : null));
+                // §59.7 — the probe's upward backlash, or the verified one it did not improve on.
+                BacklashUpSteps: backlashSteps,
+                BacklashVerified: backlashVerified));
             LogCalibrationRecorded(dtos.Count);
         } catch (Exception ex) {
             LogCalibrationRecordFailed(ex);

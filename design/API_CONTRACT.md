@@ -1231,6 +1231,8 @@ The run state carries `frames_captured` (int, default 0): the count of frames fi
 
 **Addendum 2026-10-17 (#1385):** the fields are still measured and stored, but nothing compensates by them any more. The Smart bracket's + side, the one upward move, is now entered from above through an overshoot of one bracket (`AutofocusSweepService.Smart.cs`, `BracketMoves`), so no move depends on a measured backlash. The probe measures at the V's flat bottom, where it cannot see a shortfall: on 2026-10-17 it verified 0 on a ZWO EAF whose upward move then landed ≈ 40 steps short and the bracket read "no clear rise". `backlash_up_steps` / `backlash_verified` are informational (run record, client readout) until a later layer uses them.
 
+**Addendum 2026-12-15:** a sweep with trigger `sequence` skips the probe while a verified value above 0 is stored; `autofocus.completed` then has no `backlash_up_steps` / `backlash_verified` and the run record has no `backlash` probes. `manual` and `offset calibration` runs still measure. A verified value above 0 is only replaced by another one: an unverified, empty or 0 result no longer overwrites it. `POST /autofocus/recalibrate` and a changed focuser or camera still clear it. The stored value sizes the overshoot of every landing from above. On the rig two sweeps inside one imaging run took three extra shots (27 s) each for the 55 steps already verified, and the first replaced it with an unverified 58.
+
 ---
 
 ### 2026-10-13 — Imaging → Unguided profile section (`/api/v1/profile/unguided`) (#1264)

@@ -36,6 +36,9 @@ namespace OpenAstroAra.Server.Services;
 /// </summary>
 public sealed class AutofocusRunTracker {
 
+    /// <summary>The <see cref="Trigger"/> of a run the sequencer started: a plan step, a trigger, a flip or Resume.</summary>
+    public const string SequenceTrigger = "sequence";
+
     private readonly object _gate = new();
 
     private string _state = "idle";
@@ -81,7 +84,7 @@ public sealed class AutofocusRunTracker {
             _state = "running";
             _mode = mode;
             _phase = mode == "smart" ? "smart" : "coarse";
-            _trigger = _pendingTrigger ?? "sequence";
+            _trigger = _pendingTrigger ?? SequenceTrigger;
             _pendingTrigger = null;
             _started = DateTimeOffset.UtcNow;
             _completed = null;
@@ -258,6 +261,15 @@ public sealed class AutofocusRunTracker {
         get {
             lock (_gate) {
                 return _state == "running";
+            }
+        }
+    }
+
+    /// <summary>Who started the current or latest run; null before the first one.</summary>
+    public string? Trigger {
+        get {
+            lock (_gate) {
+                return _trigger;
             }
         }
     }

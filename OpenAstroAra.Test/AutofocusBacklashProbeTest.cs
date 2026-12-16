@@ -47,9 +47,13 @@ namespace OpenAstroAra.Test {
         /// it after a downward one). The metric reads the optics.</summary>
         private static (AutofocusSweepService Svc, InMemoryProfileStore Store, List<int> Moves, Func<int> Captures, AutofocusRunTracker Tracker, List<(string Type, JsonElement Payload)> Events) Build(
                 int backlashUp, double bestPhysical = Start - 150, Func<int, int>? starsAt = null, int travelMin = 0, int travelMax = int.MaxValue, Action<int>? onCapture = null,
-                double hfrShiftAfterSweep = 0) {
+                double hfrShiftAfterSweep = 0, (double? Steps, bool? Verified)? stored = null, bool withTracker = true) {
             var store = new InMemoryProfileStore();
             store.PutAutofocusSettings(Settings());
+            if (stored is { } s) {
+                // No samples: no Smart map, so the run goes straight to the sweep.
+                store.PutFocusCalibration(new FocusCalibrationDto([], DateTimeOffset.UnixEpoch, null, null, BacklashUpSteps: s.Steps, BacklashVerified: s.Verified));
+            }
             var moves = new List<int>();
             var counter = Start;
             var optics = Start;
@@ -76,7 +80,7 @@ namespace OpenAstroAra.Test {
                 .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, JsonElement, CancellationToken>((t, p, _) => events.Add((t, p.Clone())))
                 .Returns(Task.CompletedTask);
             var tracker = new AutofocusRunTracker();
-            var svc = new AutofocusSweepService(store, focuser.Object, frames.Object, tracker: tracker, ws: ws.Object,
+            var svc = new AutofocusSweepService(store, focuser.Object, frames.Object, tracker: withTracker ? tracker : null, ws: ws.Object,
                 travelRange: _ => Task.FromResult<(int, int)?>((travelMin, travelMax)),
                 metric: (_, _) => {
                     captures++;
@@ -239,6 +243,74 @@ namespace OpenAstroAra.Test {
             Assert.That(moves.Min(), Is.GreaterThanOrEqualTo(best - 250), "never below the travel");
             Assert.That(moves, Does.Contain(best - 250), "the control shot at the shortened span");
             Assert.That(store.GetFocusCalibration()!.BacklashUpSteps, Is.EqualTo(30).Within(2));
+        }
+
+        [Test]
+        public async Task A_sweep_in_an_imaging_run_does_not_measure_a_verified_backlash_again() {
+            // 2026-12-15: 55 verified at 19:00, then three more shots in the middle of the run at 19:36 replaced it
+            // with 58 unverified, and three more on Resume said 51: 27 s each time for the same answer.
+            var (svc, store, moves, captures, tracker, events) = Build(backlashUp: 58, stored: (55, true));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(captures(), Is.EqualTo(9 + 1), "the sweep and its confirmation frame");
+            var record = tracker.Snapshot();
+            Assert.That(record.Trigger, Is.EqualTo("sequence"));
+            Assert.That(record.Probes.Any(p => p.Phase == "backlash"), Is.False);
+            Assert.That(moves[^2], Is.EqualTo(moves[^1] + 100), "still landed on best from above");
+            var cal = store.GetFocusCalibration()!;
+            Assert.That(cal.Samples, Is.Not.Empty, "the sweep refreshed the calibration");
+            Assert.That((cal.BacklashUpSteps, cal.BacklashVerified), Is.EqualTo(((double?)55, (bool?)true)), "and kept the backlash");
+            var completed = events.Single(e => e.Type == "autofocus.completed").Payload;
+            Assert.That(completed.TryGetProperty("backlash_up_steps", out var _steps), Is.False, "nothing was measured");
+        }
+
+        [TestCase(null, null, Description = "never measured")]
+        [TestCase(186.0, false, Description = "unverified, from a badly defocused run (2026-12-15)")]
+        [TestCase(0.0, true, Description = "a verified 0 was wrong on a ZWO EAF (2026-10-17)")]
+        public async Task A_sweep_in_an_imaging_run_still_measures_a_backlash_that_is_not_settled(double? steps, bool? verified) {
+            var (svc, store, _, captures, _, _) = Build(backlashUp: 30, stored: (steps, verified));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(captures(), Is.EqualTo(9 + 1 + 3));
+            Assert.That(store.GetFocusCalibration()!.BacklashUpSteps, Is.EqualTo(30).Within(2));
+            Assert.That(store.GetFocusCalibration()!.BacklashVerified, Is.True);
+        }
+
+        [TestCase("manual", true)]
+        [TestCase(FilterOffsetCalibrationService.Trigger, true)]
+        [TestCase(null, false, Description = "no run record to say who started it")]
+        public async Task A_sweep_outside_an_imaging_run_measures_the_backlash_again(string? trigger, bool withTracker) {
+            var (svc, store, _, captures, tracker, _) = Build(backlashUp: 30, stored: (55, true), withTracker: withTracker);
+            using var _ = svc;
+            if (trigger is not null) {
+                tracker.StampNextTrigger(trigger);
+            }
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(captures(), Is.EqualTo(9 + 1 + 3));
+            Assert.That(store.GetFocusCalibration()!.BacklashUpSteps, Is.EqualTo(30).Within(2), "a new verified value replaces the old one");
+            Assert.That(store.GetFocusCalibration()!.BacklashVerified, Is.True);
+        }
+
+        [TestCase(30, 13, Description = "the verification shot is lost: unverified")]
+        [TestCase(30, 12, Description = "the return shot is lost: nothing measured")]
+        [TestCase(30, 10, Description = "the confirmation frame is lost: no probe at all")]
+        [TestCase(0, 0, Description = "a verified 0: the V's flat bottom hides a small shortfall")]
+        public async Task A_probe_that_does_not_settle_the_backlash_keeps_the_verified_value(int backlashUp, int cloudedCapture) {
+            var (svc, store, _, _, tracker, _) = Build(backlashUp: backlashUp, stored: (55, true), starsAt: n => n == cloudedCapture ? 2 : 42);
+            using var _ = svc;
+            tracker.StampNextTrigger("manual");
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            var cal = store.GetFocusCalibration()!;
+            Assert.That(cal.Samples, Is.Not.Empty, "the sweep refreshed the calibration");
+            Assert.That((cal.BacklashUpSteps, cal.BacklashVerified), Is.EqualTo(((double?)55, (bool?)true)));
         }
     }
 }
