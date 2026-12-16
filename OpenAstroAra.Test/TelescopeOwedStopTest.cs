@@ -772,6 +772,39 @@ namespace OpenAstroAra.Test {
             Assert.That(device.Aborts, Is.EqualTo(1));
         }
 
+        // The user presses Stop Mount while a GoTo is on its way, then Park, and the park fails: the mount moves on after the
+        // stop. The GoTo is stopped again, whichever of the two is answered first. While the park may still be taken, it waits.
+        [Test]
+        public async Task A_GoTo_a_stop_overtook_is_stopped_again_when_the_park_after_that_stop_fails(
+                [Values("park", "home")] string move, [Values] bool moveFailsFirst) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device);
+            using var __ = svc;
+            using var gotoAnswer = new ManualResetEventSlim();
+            using var reached = new ManualResetEventSlim();
+            using var moveAnswer = new ManualResetEventSlim();
+            device.OnSlew = (_, _) => gotoAnswer.Wait(Limit);
+            void Fail() {
+                reached.Set();
+                moveAnswer.Wait(Limit);
+                throw new ASCOM.DriverException("Mount communications compromised");
+            }
+            (device.OnPark, device.OnFindHome) = (Fail, Fail);
+
+            await svc.SlewAsync(new SlewRequestDto(6.0, 40.0), null, CancellationToken.None);
+            await WaitForAsync(() => device.Slews == 1, "no GoTo");
+            await svc.AbortSlewAsync(CancellationToken.None).WaitAsync(Limit);
+            await AskForAsync(svc, move);
+            await WaitForAsync(() => reached.IsSet, "the move never went out");
+            (moveFailsFirst ? moveAnswer : gotoAnswer).Set();
+            await Task.Delay(200);
+            var early = device.Aborts;
+            (moveFailsFirst ? gotoAnswer : moveAnswer).Set();
+
+            await WaitForAsync(() => device.Aborts == 2, "the GoTo runs on after the stop");
+            Assert.That(early, Is.EqualTo(1), "the other move could still be taken");
+        }
+
         // The flip watchdog stops a stalled slew without waiting, and its park follows at once: that stop is older than the park.
         // It neither drops the park nor lands on it.
         [Test]

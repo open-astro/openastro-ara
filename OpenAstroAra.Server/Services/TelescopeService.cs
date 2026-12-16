@@ -867,16 +867,17 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     /// <summary>#2066 (ADR rule 3) — a stop that landed while the command was on the wire (Emergency Stop's latch, Stop Mount,
     /// the watchdog) may have reached the mount before the command did: the mount then moves after the stop. It is aborted
-    /// again, under the stop's own reason; the stop is already counted. A park or Find Home counted LAST is a move of its own
-    /// that must win: an AbortSlew now would stop it, so this move is left to it. One that a later stop stopped wins nothing.
-    /// A GoTo, park or Find Home sent after the latest stop is the user's newer move: it is not aborted either. One whose call
+    /// again, under the stop's own reason; the stop is already counted. A park or Find Home counts too, but nobody stops a move
+    /// with it: with no other count since, this move is left alone.
+    /// A GoTo, park or Find Home sent after the latest stop is the user's newer move: it is not aborted once the mount took it. One whose call
     /// is on the wire may yet be refused: the second abort is kept back, and sent if it is (<see cref="NoteMotionFailed"/>).
-    /// One still in its checks does not hold the abort back: it goes out now, and that move waits for it.</summary>
+    /// One still in its checks does not hold the abort back: it goes out now, and that move waits for it. One that failed
+    /// stands in for nothing.</summary>
     private void StopAgainIfOvertaken(ITelescopeDevice client, string what, long asked) {
         if (!AbortedSince(asked)) {
             return;
         }
-        var (move, stop, newer, abortSent) = CountedSince(asked);
+        var (move, stop, newer, abortSent) = StoppedSince(asked);
         if (move is not null) {
             LogNotAbortedAgainMoveWins(what, move);
         } else if (newer == NewerMotionState.Sent) {
@@ -936,35 +937,29 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         : NewerMotionState.None;
 
     /// <summary>#2066 — what a raced GoTo whose PUT returned after the counts since <paramref name="abortEpoch"/> does.
-    /// <c>Move</c> is the park or Find Home, when one was the LATEST count: a move that a later AbortSlew would stop. A park
-    /// or Find Home that a stop then stopped is not in force, so <c>Move</c> is null and the GoTo is aborted again.
-    /// <c>Stop</c> is the first count that is not a park or Find Home, the reason the re-abort carries. <c>Newer</c>: a
-    /// motion command at least as new as the latest count reached the mount (<c>Sent</c>), or its call is on the wire
-    /// (<c>Pending</c>: the second abort is kept back, and sent if that command fails). <c>AbortSent</c>: the GoTo is to be
-    /// aborted again, and every command that starts its call from now on waits until this is completed.</summary>
-    private (string? Move, string? Stop, NewerMotionState Newer, TaskCompletionSource? AbortSent) CountedSince(long abortEpoch) {
-        string? latest = null;
-        long latestEpoch = 0;
-        string? stop = null;
+    /// <c>Move</c> is the park or Find Home, when nothing else was counted: no stop. <c>Stop</c> is the latest count that is
+    /// a stop, the reason the re-abort carries (null when it is no longer kept). <c>Newer</c>: a motion command at least as
+    /// new as that stop reached the mount (<c>Sent</c>), or its call is on the wire (<c>Pending</c>: the second abort is kept
+    /// back, and sent if that command fails). <c>AbortSent</c>: the GoTo is to be aborted again, and every command that
+    /// starts its call from now on waits until this is completed.</summary>
+    private (string? Move, string? Stop, NewerMotionState Newer, TaskCompletionSource? AbortSent) StoppedSince(long abortEpoch) {
         lock (_abortReasonsGate) {
+            string? stop = null;
+            var stopEpoch = _abortReasons.Peek().Epoch - 1; // the last count no longer kept, when none of the kept ones is a stop
             foreach (var (epoch, reason) in _abortReasons) {
-                if (epoch <= abortEpoch) {
-                    continue;
-                }
-                latest = reason;
-                latestEpoch = epoch;
-                if (stop is null && reason is not (MountStopReasons.Park or MountStopReasons.FindHome)) {
-                    stop = reason;
+                if (epoch > abortEpoch && reason is not (MountStopReasons.Park or MountStopReasons.FindHome)) {
+                    (stop, stopEpoch) = (reason, epoch);
                 }
             }
-            var newer = latest is null ? NewerMotionState.None : NewerMotion(latestEpoch);
+            if (stop is null && stopEpoch <= abortEpoch) {
+                return (_abortReasons.Last().Reason, null, NewerMotionState.None, null);
+            }
+            var newer = NewerMotion(stopEpoch);
             if (newer == NewerMotionState.Pending) {
-                _deferredReAbort = (latestEpoch, stop ?? latest ?? MountStopReasons.UserRequest);
+                _deferredReAbort = (stopEpoch, stop ?? MountStopReasons.UserRequest);
             }
-            var move = latest is MountStopReasons.Park or MountStopReasons.FindHome ? latest : null;
             // Decided here, under the gate: a command that starts its call after this waits for the abort (SendMotion).
-            var abortSent = move is null && newer == NewerMotionState.None ? ReAbortOnItsWayLocked() : null;
-            return (move, stop, newer, abortSent);
+            return (null, stop, newer, newer == NewerMotionState.None ? ReAbortOnItsWayLocked() : null);
         }
     }
 

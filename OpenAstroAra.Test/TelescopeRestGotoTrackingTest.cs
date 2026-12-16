@@ -334,14 +334,13 @@ namespace OpenAstroAra.Test {
 
         [TestCase("park")]
         [TestCase("findhome")]
-        public async Task A_park_or_find_home_after_a_raced_GoTo_is_not_aborted_by_it(string later) {
+        public async Task A_GoTo_that_only_a_park_or_find_home_overtook_is_not_aborted(string later) {
             var log = new WarningLog();
             TelescopeService? svc = null;
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: true), putResponder: path => {
                 if (path.EndsWith("/" + GotoVerb, StringComparison.Ordinal)) {
                     Thread.Sleep(200); // the PUT on the wire
-                    svc!.FenceMotion("user_request"); // a Stop Mount, then a park or Find Home before the PUT returns
-                    svc.FenceMotion(later);
+                    svc!.FenceMotion(later); // nobody asked for a stop: the GoTo may run until the park takes over
                 }
                 return null;
             });
