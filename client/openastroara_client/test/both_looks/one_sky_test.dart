@@ -475,6 +475,69 @@ void main() {
     await closeLook(tester, c);
   });
 
+  for (final (how, again) in <(String, Future<void> Function(WidgetTester, ProviderContainer))>[
+    ('the sky is opened again', (tester, c) async {
+      for (final tab in [kRunTabIndex, kPlanningTabIndex]) {
+        c.read(selectedTabIndexProvider.notifier).select(tab);
+        await settle(tester);
+      }
+    }),
+    ('the look changes', (tester, c) => _press(tester, _switch)),
+    ('the app comes back', (tester, c) => _awayAndBack(tester)),
+  ]) {
+    testWidgets('a sky that was given up is tried again when $how', (tester) async {
+      final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+      for (var i = 0; i < 4; i++) {
+        await _says(tester, 'lost');
+      }
+      expect(find.text('Planetarium unavailable'), findsOneWidget);
+      await again(tester, c);
+      expect(find.text('Planetarium unavailable'), findsNothing);
+      expect((_web.loaded.length, _web.shown), (5, 1));
+      // With as many tries as the first time.
+      await _says(tester, 'lost');
+      expect(_web.loaded, hasLength(6));
+      await closeLook(tester, c);
+    });
+  }
+
+  testWidgets('a local server the system took away is replaced when the app comes back, and the page loads there', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await _told(tester);
+    final before = _web.loaded.single;
+    await _awayAndBack(tester);
+    expect(_web.loaded, hasLength(1), reason: 'it answers: nothing to do');
+    c.read(planetariumCommandProvider.notifier).send({'type': 'search', 'q': 'M 31'});
+    await settle(tester);
+    await tester.runAsync(() => _server.loseSocket());
+    await _awayAndBack(tester);
+    for (var i = 0; i < 50 && _web.loaded.length < 2; i++) {
+      await settle(tester);
+    }
+    expect(_web.loaded, hasLength(2));
+    _server = (await tester.runAsync(StellariumServer.start))!;
+    expect(_web.loaded.last.origin, _server.baseUrl);
+    expect(_web.loaded.last.origin, isNot(before.origin));
+    expect(
+      (await _told(tester)).where((t) => t['type'] == 'search'),
+      hasLength(1),
+      reason: 'what it was asked meanwhile is still done',
+    );
+    await _says(tester, 'ready');
+    expect(c.read(planetariumReadyProvider), isTrue, reason: 'and it is listened to');
+    await closeLook(tester, c);
+    // That one was started under this test's clock, which ends with it.
+    var gone = false;
+    unawaited(_server.dispose().then((_) => gone = true));
+    for (var i = 0; i < 50 && !gone; i++) {
+      await settle(tester);
+    }
+    expect(gone, isTrue);
+    _server = (await tester.runAsync(StellariumServer.start))!;
+  });
+
   testWidgets('a page in view that stops asking loads again after 20 s; a living one does not', (
     tester,
   ) async {
@@ -539,6 +602,17 @@ void main() {
     expect(_web.views, 0);
     await closeLook(tester, c);
   });
+}
+
+/// The app goes to the background and comes back.
+Future<void> _awayAndBack(WidgetTester tester) async {
+  for (final state in [
+    AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+    AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+  await settle(tester);
 }
 
 /// The app goes to another rig.

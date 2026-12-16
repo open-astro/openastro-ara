@@ -189,7 +189,7 @@ class _Unavailable extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Text(
               'The embedded planetarium renderer could not start on this host. '
-              'Reopen the app; if it persists, check that a system WebView is available.',
+              'Leave the sky and open it again; if it persists, check that a system WebView is available.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: AraColors.textSecondary),

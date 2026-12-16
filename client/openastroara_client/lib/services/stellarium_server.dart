@@ -1068,6 +1068,39 @@ class StellariumServer {
     }
   }
 
+  /// Whether it still answers. The system can take the socket of an app that is
+  /// in the background (iOS), with no word to the app. By a socket and not an
+  /// [HttpClient], so that no proxy setting stands between.
+  Future<bool> answers() async {
+    const soon = Duration(seconds: 2);
+    Socket? socket;
+    try {
+      socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        Uri.parse(baseUrl).port,
+        timeout: soon,
+      );
+      socket.done.ignore();
+      socket.write('GET /aracmd HTTP/1.0\r\n\r\n'); // refused, with no token
+      return (await socket.first.timeout(soon)).isNotEmpty;
+    } catch (_) {
+      return false;
+    } finally {
+      socket?.destroy();
+    }
+  }
+
+  /// A new server in place of this one, which answers no more. It takes over the
+  /// commands the page has not read.
+  Future<StellariumServer> again() async {
+    final unread = [..._commands];
+    await dispose();
+    return (await start()).._commands.insertAll(0, unread);
+  }
+
+  @visibleForTesting
+  Future<void> loseSocket() => _server.close(force: true);
+
   Future<void> dispose() async {
     await _events.close();
     _dssClient.close(force: true);

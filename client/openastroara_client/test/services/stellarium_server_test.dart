@@ -149,6 +149,20 @@ void main() {
       expect(await second, 'goto');
     });
 
+    test('it answers until its socket is gone; the next one takes over what was not read', () async {
+      expect(await server.answers(), isTrue);
+      final old = server;
+      server.pushCommand('goto');
+      await server.loseSocket();
+      expect(await server.answers(), isFalse);
+      server = await server.again();
+      expect(server.baseUrl, isNot(old.baseUrl));
+      expect(server.token, isNot(old.token));
+      expect(await server.answers(), isTrue);
+      expect(await server.nextCommand(), 'goto');
+      expect(await StellariumServer.start(), same(server));
+    });
+
     test('with nothing to say a held poll ends empty', () async {
       expect(await server.nextCommand(hold: const Duration(milliseconds: 20)), '{}');
     });

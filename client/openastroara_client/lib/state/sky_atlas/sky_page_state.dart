@@ -46,7 +46,9 @@ class SkyPage {
 /// changes as it stands.
 ///
 /// It loads again only when it died (the system killed a hidden page, the
-/// graphics were lost, it stopped answering), and then once it is wanted.
+/// graphics were lost, it stopped answering, the local server it talks to is
+/// gone), and then once it is wanted: three times, and three more each time the
+/// person asks for the sky or comes back to the app.
 ///
 /// Its language is not told: the page has no translated text.
 class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
@@ -61,6 +63,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   final _now = <String, Map<String, Object?>>{};
 
   StellariumServer? _server;
+  StreamSubscription<Map<String, Object?>>? _events;
   Future<void>? _started;
   Timer? _watch;
   bool _wanted = false, _shown = false, _up = false, _dead = false;
@@ -75,6 +78,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   AsyncValue<SkyPage> build() {
     ref.listen(simpleModeActiveProvider, (_, simple) {
       tell({'type': 'look', 'bare': simple, 'turn': ++_turn});
+      _askedAgain();
     });
     // Here and not in a look: a mount move that waits in the page must hear of
     // another rig also while the launch screens choose it.
@@ -83,11 +87,12 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     }, fireImmediately: true);
     ref.listen(localEmergencyStopProvider, (_, _) => send({'type': 'stopped'}));
     ref.listen(nightModeProvider, (_, _) => _applyNight());
-    final life = _OnResume(_revive);
+    final life = _OnResume(() => unawaited(_cameBack()));
     WidgetsBinding.instance.addObserver(life);
     ref.onDispose(() {
       WidgetsBinding.instance.removeObserver(life);
       _watch?.cancel();
+      unawaited(_events?.cancel());
       unawaited(_toSequence.close());
       // Only ours: another container (a test's) may have its own by now.
       if (StellariumServer.catalogListResolver == _catalogs) {
@@ -111,17 +116,21 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     try {
       final server = await StellariumServer.start();
       if (!ref.mounted) return;
-      _server = server;
+      _listenTo(server);
       StellariumServer.catalogListResolver = _catalogs;
       StellariumServer.catalogObjectsResolver = _catalog;
-      final events = server.events.listen(_said);
-      ref.onDispose(events.cancel);
       await _load();
     } catch (e, st) {
       debugPrint('SkyPage: start failed: $e\n$st');
       _started = null; // the next look that opens tries again
       if (ref.mounted) state = AsyncError(e, st);
     }
+  }
+
+  void _listenTo(StellariumServer server) {
+    _server = server;
+    unawaited(_events?.cancel());
+    _events = server.events.listen(_said);
   }
 
   // Catalogs overlays are answered from the client's bundled set.
@@ -166,8 +175,22 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     _silent = 0;
     _watch?.cancel();
     _watch = on ? Timer.periodic(_tick, (_) => _listenForIt()) : null;
+    if (on) _askedAgain();
+  }
+
+  // The person opened the sky, changed the look or came back to the app: a page
+  // that was given up gets its tries again.
+  void _askedAgain() {
+    _tries = 0;
     // Not now: a widget that builds asks this.
-    if (on) scheduleMicrotask(_revive);
+    scheduleMicrotask(_revive);
+  }
+
+  Future<void> _cameBack() async {
+    _askedAgain();
+    final server = _server;
+    if (server == null || !state.hasValue || await server.answers()) return;
+    if (server == _server && state.hasValue) _died('its local server is gone');
   }
 
   // A living page polls at least every 5 s. One that is silent for 20 s of the
@@ -221,7 +244,24 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     }
     _tries++;
     _dead = false;
-    unawaited(_load());
+    state = const AsyncLoading();
+    unawaited(_loadAgain());
+  }
+
+  Future<void> _loadAgain() async {
+    try {
+      final server = _server!;
+      if (!await server.answers()) {
+        final next = await server.again();
+        if (!ref.mounted) return;
+        _listenTo(next);
+      }
+      await _load();
+    } catch (e, st) {
+      debugPrint('SkyPage: could not load again: $e\n$st');
+      _dead = true;
+      if (ref.mounted) state = AsyncError(e, st);
+    }
   }
 
   /// Makes the web view and loads the page in it, on what is known now.
