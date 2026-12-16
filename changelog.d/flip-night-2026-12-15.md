@@ -1,0 +1,3 @@
+### Fixed (mount)
+- **Tracking works again after a short mount dropout** (#1589): when the mount lost its connection for a few seconds, Ara could reconnect before the mount was ready, read an empty list of tracking rates and keep it, so a plan's Set Tracking step then failed with "Tracking mode not supported by the mount". Ara now reads the mount's abilities again until the mount answers. If the list still cannot be read, Sidereal is tried anyway, and any other rate says that Ara could not read the list instead of that the mount does not support it.
+- **Set Tracking says when the mount refused** (#1589): the step used to pass even when the mount did not take the command. It now fails and says so.

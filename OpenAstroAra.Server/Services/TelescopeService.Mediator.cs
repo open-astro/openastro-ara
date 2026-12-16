@@ -144,8 +144,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     && runtime.TargetRightAscensionHours is double targetRa && runtime.TargetDeclinationDegrees is double targetDec) {
                 info.TargetCoordinates = new Coordinates(Angle.ByHours(targetRa), Angle.ByDegree(targetDec), epoch);
             }
-            if (connected && caps is not null) {
-                PopulateTrackingModes(info.TrackingModes, caps);
+            if (connected) {
+                info.TrackingModesUnread = caps is null || _trackingModesUnread;
+                if (caps is not null) {
+                    PopulateTrackingModes(info.TrackingModes, caps);
+                }
             }
             // #1229 — the meridian bookkeeping. Every "can't say" lands as NaN (the TelescopeInfo
             // default of 0 read as "the flip window is NOW" to the trigger's side-of-pier-disabled
@@ -235,13 +238,18 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     }
 
     // TrackingModes drives SetTracking.Validate (it checks Contains(TrackingMode)). The cached
-    // capability strings are our own ReadSiderealRates output (DriveRate.ToString()), so exact
+    // capability strings are our own ReadCapabilities output (DriveRate.ToString()), so exact
     // enum-name matching is correct; Stopped is always reachable when the mount lets us stop tracking.
+    // An empty list means the mount didn't say which rates it has: every mount that tracks does so at the
+    // sidereal rate, so that one is offered and the driver decides (as SetTrackingRateAsync does).
     private static void PopulateTrackingModes(IList<TrackingMode> modes, TelescopeCapabilitiesDto caps) {
         foreach (var rate in caps.SupportedSiderealRates) {
             if (MapDriveRateName(rate) is { } mode && !modes.Contains(mode)) {
                 modes.Add(mode);
             }
+        }
+        if (caps.CanSetTracking && caps.SupportedSiderealRates.Count == 0) {
+            modes.Add(TrackingMode.Sidereal);
         }
         if (caps.CanSetTracking && !modes.Contains(TrackingMode.Stopped)) {
             modes.Add(TrackingMode.Stopped);

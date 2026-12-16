@@ -63,6 +63,23 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: mount abilities that could not be read are read again
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/telescope` (`capabilities`) and the reason a plan's Set Tracking step gives. No new route, no wire shape change.
+
+**Decision:**
+- `capabilities` is no longer fixed for the whole connection. When the read behind it fails (any error other than ASCOM's "not implemented"), or the mount was not answering at that moment, the daemon publishes what it has and reads all of them again on its next good checks, for at most 30 s. A client re-reads them with the rest of the snapshot; it must not cache them per connection.
+- An empty `supported_sidereal_rates` still means "the mount did not say". A plan's Set Tracking step now treats it as `trackingrate` does: Sidereal is sent and the mount decides. Another rate is refused with "Ara could not read from the mount which tracking rates it offers" when the read failed, and with "Tracking mode not supported by the mount" when the mount answered without it.
+- A Set Tracking step fails when the mount refuses the command. Before, the refusal was only logged and the step passed.
+
+**Reasoning:** on the rig night of 2026-12-15 the mount dropped for 4 s. Ara reconnected while the bridge still answered its old fault, read the abilities once, kept an empty rate list for the session, and the next Set Tracking failed with "not supported" on a mount that had used that rate all evening.
+
+**Spec ref:** `OpenAstroAra.Server/Services/TelescopeService.cs` (`ReadTick`, `CapabilityReads`), `TelescopeService.Mediator.cs` (`PopulateTrackingModes`), `OpenAstroAra.Sequencer/SequenceItem/Telescope/SetTracking.cs`.
+
+**Related:** #1589, #1193, #1649; tests `TelescopeCapabilityRereadTest`.
+
+---
+
 ## 2026-12-13 — #1589 field report: Take One answers 400 for a setting the camera cannot use; a new device name under the same UniqueID is a gear change
 
 **Endpoint(s) or area:** `POST /api/v1/equipment/camera/exposure` gains a 400. The #1362 gear-change reconcile (the `equipment` inbox notice, `GET /api/v1/profile` `equipment_identity`). No new route, no wire shape change.
