@@ -510,9 +510,13 @@ Ara assumes you're asleep while it works:
   mount on its own. Slew to a lower target before you turn tracking back on. The limit is off on
   a new profile and on an upgraded one, it is one value per profile (it does not follow the
   rotator angle), and Simple Mode's Mount window shows it.
-- **Guiding after a flip:** the guider flips its calibration from the mount's pier side. If Dec
-  runs away after a flip, change the guider's **Meridian flip reverses Dec** for this mount and
-  watch the next flip.
+- **Guiding after a flip:** the first flip on a mount makes a full guider calibration (a few
+  minutes). Ara compares it with the one from before the flip and saves whether this mount needs
+  Dec reversed, as the guider's **Meridian flip reverses Dec**. Later flips reuse the calibration.
+  Ara never changes a value you set yourself. If Dec still runs away after a flip, change that
+  setting and watch the next flip.
+- **Flip timer:** the Live screen counts down to when imaging stops for the flip, then to when the
+  mount moves.
 - **If guiding does not start again after a flip**, Ara asks the guider a second time (a Simple
   Mode plan asks for a new calibration first and for the earlier one second). If the guider's link
   dropped during the flip, Ara first waits for the guider to reconnect by itself, for up to the

@@ -2609,6 +2609,22 @@ Server-internal: `IMeridianFlipExecutor` gains `GuidingLeftStopped`, `RestoreGui
 
 ---
 
+## 2026-12-16 — The first meridian flip learns `cal_flip_requires_dec_flip` (#1589)
+
+**Endpoint(s) or area:** `cal_flip_requires_dec_flip` in `GET/PUT /api/v1/profile/guider-advanced` (no new key; the daemon can now write it), and what `meridian_guider_recal` `auto_restore` does after a flip. No new routes, keys or events; `openapi.yaml` does not change.
+
+**Decision:** while `cal_flip_requires_dec_flip` is null, a flip of a guided run makes a full guider calibration after the re-center, as `full` does, also with `auto_restore` (and unset). `skip` still does not guide. The same holds when Resume brings guiding back after a failed flip. When the mount's pier side changed and guiding is back, the daemon compares the calibration from before the flip with the new one. The RA angle must have turned by 180° (within 30°). Then a Dec angle that turned by 180° (within 30°) gives `true` and one that stayed (within 30°) gives `false`. Anything else learns nothing. The answer goes to the guider (`set_mount_options`) and then into the profile; when the guider does not take it, the profile keeps null and the next flip calibrates again. A value that is already set is never changed. A mount swap (§42 gear change) sets it back to null.
+
+**Reasoning:** on the rig (2026-12-15) an iOptron HAE29C flipped well, but the guider kept the Dec direction (its own default is off) and the mount needed it reversed: Dec ran from 0.5 to 16 px in a minute after the next dither. The guider cannot know the answer, and a wrong guess ruins the rest of the night, so Ara measures it once. On the second flip that night the fix learned `true` (RA -83.9° to 96.1°, Dec 9.5° to -172.4°) and Dec held through the dithers that followed.
+
+**Compatibility:** an older client shows the learned value as if the user had set it. The first guided flip on a profile with no value takes a few minutes longer.
+
+**Spec ref:** `OpenAstroAra.Server/Services/MeridianFlipPolicy.cs` (`FlipReversesDec`), `Services/MeridianFlipExecutor.cs` (`MustCalibrateAfterFlip`, `LearnDecDirection`), `Services/EquipmentIdentityReconciler.cs` (`Invalidate`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.Calibration.cs` (`SetFlipReversesDecAsync`).
+
+**Related:** #1589; tests `MeridianFlipExecutorTest`, `MeridianFlipGuiderEndToEndTest`, `GuiderAdvancedFakeIntegrationTest`, `EquipmentIdentityReconcilerTest`.
+
+---
+
 ## 2026-12-03 — Start refuses a plan that moves an unverified mount (`mount-position-unverified`); a run with a failed step says why: `reason_code` `instruction_failed` and `run_failed`
 
 **Endpoint(s) or area:** `POST /api/v1/sequences/{id}/start` gains a 409 (the ADR 0022 `mount-position-unverified` refusal). `GET /api/v1/sequences/{id}/state` and WS `sequence.complete` and `sequence.failed`: `reason_code` gains `instruction_failed` and `run_failed`. Both are set only at the end of the run, after the last `sequence.progress` (progress is sealed before the terminal event), so `sequence.progress` never carries them. No new routes, keys or events (ADR 0009 rule 1); the generated `openapi.yaml` does not change (Start already declares a 409).
