@@ -756,7 +756,8 @@ namespace OpenAstroAra.Server.Services {
         /// task is reported as reason <c>internal_error</c>.</summary>
         [SuppressMessage("Design", "CA1032:Implement standard exception constructors",
             Justification = "Private, never serialized or thrown without a reason code; the standard ctors would allow constructing it without one.")]
-        private sealed class RoutineFailedException(string reason, string message, bool mountTakenOver = false, string? stoppedBy = null) : Exception(message) {
+        private sealed class RoutineFailedException(string reason, string message, bool mountTakenOver = false, string? stoppedBy = null,
+                bool mountNotStopped = false) : Exception(message) {
             public string Reason { get; } = reason;
             /// <summary>#2066 — the stop that ended the run handed the mount to its sender (Emergency Stop, a park, a Find
             /// Home): the exit leaves the mount to it.</summary>
@@ -764,6 +765,9 @@ namespace OpenAstroAra.Server.Services {
             /// <summary>#2107 — for <see cref="SlewAbortedExternally"/>: the reason the stop from outside was counted with
             /// (<see cref="MountStopReasons"/>), sent as the error event's <c>stopped_by</c>; null when not known.</summary>
             public string? StoppedBy { get; } = stoppedBy;
+            /// <summary>#2067 — the mount was not seen still after a turn. When the exit cannot confirm its own stop either,
+            /// the run is reported as <see cref="MountDidNotStop"/> (<see cref="FailRoutineAsync"/>).</summary>
+            public bool MountNotStopped { get; } = mountNotStopped;
         }
 
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -1539,8 +1543,15 @@ namespace OpenAstroAra.Server.Services {
             if (!claimed) {
                 return;
             }
+            var message = ex.Message;
+            if (mountStopped == false && ex is RoutineFailedException { MountNotStopped: true }) {
+                // #2067 — a turn's stop was not confirmed and the exit's is not either: one cause, told in its own plain sentence.
+                (reason, message) = (MountDidNotStop, CutPowerSentence);
+            }
             var notStopped = mountStopped == false && reason != MountDidNotStop;
-            var message = notStopped ? ex.Message + " " + CutPowerSentence : ex.Message;
+            if (notStopped) {
+                message += " " + CutPowerSentence;
+            }
             if (!alignerStopped && reason != AlignerDidNotStop) {
                 message += " " + AlignerCutPowerSentence;
             }

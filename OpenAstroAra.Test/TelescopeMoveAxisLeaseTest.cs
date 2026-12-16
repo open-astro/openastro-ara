@@ -336,6 +336,46 @@ namespace OpenAstroAra.Test {
             Assert.That(log.Snapped, Is.EqualTo(1));
         }
 
+        // #2067 — a motor command that hung for 4 s on the rig left no trace of which half hung: the driver taking the
+        // command, or the read-back of the mount's state after it.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_motor_command_that_hangs_logs_how_long_the_driver_and_the_read_back_took(bool driverHangs) {
+            var log = new CapturingWarnings();
+            var slow = false;
+            string? Wait(string path, string at) {
+                if (Volatile.Read(ref slow) && path.EndsWith(at, StringComparison.Ordinal)) {
+                    Thread.Sleep(600);
+                }
+                return null;
+            }
+            var (box, svc, _) = await ArmedAsync(path => Wait(path, driverHangs ? "/moveaxis" : "/none"), log);
+            await using var __ = box;
+            using var ___ = svc;
+            svc.MoveAxisSlowAfter = TimeSpan.FromMilliseconds(400);
+            await svc.MoveAxisAsync(0, 0, null, CancellationToken.None);
+            box.Respond(path => Wait(path, driverHangs ? "/none" : "/declination") ?? Mount()(path));
+            Volatile.Write(ref slow, true);
+
+            await svc.MoveAxisAsync(0, 0, null, CancellationToken.None);
+            Volatile.Write(ref slow, false);
+
+            var line = log.Messages.Last(m => m.Contains("MoveAxis on axis 0 at 0°/s was slow", StringComparison.Ordinal));
+            var took = System.Text.RegularExpressions.Regex.Match(line, @"driver took it in (\d+\.\d+) s, the read-back took (\d+\.\d+) s");
+            Assert.That(took.Success, Is.True, line);
+            double Seconds(int group) => double.Parse(took.Groups[group].Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.That(Seconds(driverHangs ? 1 : 2), Is.GreaterThanOrEqualTo(0.55), line);
+            Assert.That(Seconds(driverHangs ? 2 : 1), Is.LessThan(Seconds(driverHangs ? 1 : 2)), line);
+        }
+
+        private sealed class CapturingWarnings : Microsoft.Extensions.Logging.ILogger<TelescopeService> {
+            public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+            public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+                    TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Messages.Enqueue(formatter(state, exception));
+        }
+
         // Stop Mount cancels a routine's lease; the routine's next renewal would reach the driver as a new move and
         // start the motor again. A renewal tagged with the abort count it began under is refused instead.
         [Test]

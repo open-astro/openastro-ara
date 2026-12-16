@@ -22,6 +22,7 @@ using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
@@ -897,6 +898,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     public long SessionEpoch => Interlocked.Read(ref _sessionEpoch);
 
+    /// <summary>#2067 — a motor command that takes this long or longer is named in the log, with the seconds until the
+    /// driver took it apart from the seconds the read-back of the mount's state took.</summary>
+    internal TimeSpan MoveAxisSlowAfter { get; set; } = TimeSpan.FromSeconds(1);
+
     public Task MoveAxisAsync(int axis, double rate, int? leaseMs, CancellationToken ct) =>
         MoveAxisAsync(axis, rate, leaseMs, unlessAbortedSince: null, ct);
 
@@ -959,6 +964,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
         NoteMountCommand(w => w.NoteMotionCommanded());
         NotePoseAxis(axis, moving: effective != 0); // #2070
+        var began = Stopwatch.GetTimestamp();
         try {
             await Task.Run(() => client.MoveAxis(axisEnum, effective), CancellationToken.None).ConfigureAwait(false);
         } catch (ASCOM.DriverException ex) when (IsSuperseded(ex)) {
@@ -968,6 +974,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             LogMoveAxisSuperseded(_logger, axis, effective);
             return;
         }
+        var driverTook = Stopwatch.GetElapsedTime(began);
         // An abort that landed between the check above and the driver call: the move may have reached the mount
         // after the AbortSlew, so stop the axis again rather than leave it running.
         if (effective != 0 && unlessAbortedSince is long racedSince && Interlocked.Read(ref _abortEpoch) != racedSince) {
@@ -978,7 +985,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             Lease.Renew(axis, effective, ms, LeaseClock.GetUtcNow());
             ArmLeaseTimer(true);
         }
+        var readBackBegan = Stopwatch.GetTimestamp();
         RefreshCacheOnce();
+        var readBackTook = Stopwatch.GetElapsedTime(readBackBegan);
+        if (driverTook + readBackTook >= MoveAxisSlowAfter) {
+            LogMoveAxisSlow(_logger, axis, effective, driverTook.TotalSeconds, readBackTook.TotalSeconds);
+        }
     }
 
     /// <summary>#2107 — who stopped the mount since <paramref name="since"/>, for a refused renewal's sentence: the stop
@@ -1120,6 +1132,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug,
         Message = "MoveAxis {Rate} deg/s on axis {Axis} was superseded by a newer motion command before it reached the mount.")]
     private static partial void LogMoveAxisSuperseded(ILogger logger, int axis, double rate);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "MoveAxis on axis {Axis} at {Rate}°/s was slow: the driver took it in {DriverSeconds:F2} s, the read-back took {ReadBackSeconds:F2} s (#2067).")]
+    private static partial void LogMoveAxisSlow(ILogger logger, int axis, double rate, double driverSeconds, double readBackSeconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
         Message = "MoveAxis lease on axis {Axis} expired with no renewal; stopped the axis (#1649).")]

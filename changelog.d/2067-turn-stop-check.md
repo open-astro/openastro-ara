@@ -1,0 +1,3 @@
+### Fixed (polar align)
+- **Polar Align makes sure the mount has stopped before it takes a photo** (#2067): after each turn Ara now watches the mount until it stands still, as NINA does. If a stop command gets lost or hangs on a weak Wi-Fi link, Ara sends it again. A slow or missing answer from the mount is asked for again and does not end the run. If the mount keeps turning, or Ara cannot see it stand still within 20 seconds, Polar Align stops the mount, ends and says why. A mount that stops normally takes no longer than before.
+- **The log says which mount command was slow** (#2067): Polar Align writes how long each motor command and the wait for the mount took, and the mount service names any motor command that takes a second or more.

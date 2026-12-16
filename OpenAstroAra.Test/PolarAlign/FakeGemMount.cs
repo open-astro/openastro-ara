@@ -510,9 +510,40 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// <summary>Completes when a renewal first hangs on <see cref="HangRenewals"/>.</summary>
         public TaskCompletionSource RenewalHung { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>While set, the next MoveAxis 0 that finds its axis turning (one only, then cleared) hangs until the
+        /// source completes, and reaches the mount only then: a stop PUT stuck on the link. The motor's lease ends at once,
+        /// as TelescopeService ends it before it sends the stop. <see cref="StopHung"/> completes when the stop hangs.</summary>
+        public TaskCompletionSource? HangNextStop { get; set; }
+
+        /// <summary>Completes when a stop first hangs on <see cref="HangNextStop"/>.</summary>
+        public TaskCompletionSource StopHung { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The next this many MoveAxis 0 on a turning axis fail before they reach the mount (an HTTP error). The
+        /// motor's lease ends all the same, as in TelescopeService.</summary>
+        public int AxisStopsFail { get; set; }
+
+        private void EndLease(int axis) {
+            lock (_lock) {
+                IntegrateLocked();
+                _leaseUntil[axis] = null;
+                _serviceLease[axis] = null;
+            }
+        }
+
         public async Task MoveAxisAsync(int axis, double rate, int? leaseMs, long? unlessAbortedSince, CancellationToken ct) {
             // As TelescopeService: the token is not honoured, a stop always reaches the mount (when it is connected).
             _ = ct;
+            if (rate == 0 && HangNextStop is { } stuck && MotorRate(axis) != 0) {
+                HangNextStop = null;
+                EndLease(axis);
+                StopHung.TrySetResult();
+                await stuck.Task.ConfigureAwait(false);
+            }
+            if (rate == 0 && AxisStopsFail > 0 && MotorRate(axis) != 0) {
+                AxisStopsFail--;
+                EndLease(axis);
+                throw new InvalidOperationException("the driver answered the stop with an error");
+            }
             if (rate != 0 && HangRenewals is { } hang && MotorRate(axis) != 0) {
                 RenewalHung.TrySetResult();
                 await hang.Task.ConfigureAwait(false);
