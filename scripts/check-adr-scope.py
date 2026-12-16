@@ -32,7 +32,7 @@ Four modes:
            exclamation mark around it still count). Any finding exits 1, so nothing posts.
 
   --skeleton SCOPE
-           prints one `- <record file> rule <n>: VERDICT: reason` line per
+           prints one `- <record file> rule <n>: <pass|defect|n/a>: <reason>` line per
            listed rule, for the review prompt to fill in; a malformed
            scope line exits 1.
 
@@ -157,7 +157,8 @@ def scope_order(scope):
 
 
 def skeleton_line(pair):
-    return "- %s rule %d: VERDICT: reason" % pair
+    # The placeholder names the allowed words: a bare "VERDICT" was copied into the review as a label (#2225).
+    return "- %s rule %d: <pass|defect|n/a>: <reason>" % pair
 
 
 def skeleton(scope):

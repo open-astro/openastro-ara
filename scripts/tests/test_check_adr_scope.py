@@ -269,8 +269,16 @@ class AdrScopeTest(unittest.TestCase):
         (self.tmp / "scope.txt").write_text(SCOPE, encoding="utf-8")
         r = self.run_script("--skeleton", str(self.tmp / "scope.txt"))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.splitlines(), ["- 0001-a.md rule 3: VERDICT: reason", "- 0002-b.md rule 1: VERDICT: reason",
-                                                 "- 0002-b.md rule 2: VERDICT: reason"])
+        self.assertEqual(r.stdout.splitlines(), ["- 0001-a.md rule 3: <pass|defect|n/a>: <reason>",
+                                                 "- 0002-b.md rule 1: <pass|defect|n/a>: <reason>",
+                                                 "- 0002-b.md rule 2: <pass|defect|n/a>: <reason>"])
+
+    def test_skeleton_with_each_placeholder_replaced_is_accepted(self):
+        (self.tmp / "scope.txt").write_text(SCOPE, encoding="utf-8")
+        skeleton = self.run_script("--skeleton", str(self.tmp / "scope.txt")).stdout
+        filled = skeleton.replace("<pass|defect|n/a>", "pass").replace("<reason>", "a.py:1 is unchanged")
+        r = self.checklist(SCOPE, filled + OK + "\n")
+        self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_skeleton_of_an_empty_scope_is_empty(self):
         (self.tmp / "scope.txt").write_text("none (the base branch has no decision records)\n", encoding="utf-8")
