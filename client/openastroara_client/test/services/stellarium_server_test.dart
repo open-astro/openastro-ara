@@ -88,6 +88,72 @@ void main() {
     });
   });
 
+  // Never touches rootBundle either: real loopback GETs (see /aracat below).
+  group('StellariumServer /aracmd', () {
+    late StellariumServer server;
+    setUp(() async => server = await StellariumServer.start());
+    tearDown(() => server.dispose());
+
+    Future<(int, String)> poll(String query) async {
+      final client = HttpClient();
+      try {
+        final req = await client.getUrl(
+          Uri.parse('${server.baseUrl}/aracmd$query'),
+        );
+        req.headers.set('x-ara-token', server.token);
+        final res = await req.close();
+        return (res.statusCode, await res.transform(utf8.decoder).join());
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    test('a poll that waits gets a command the moment it is sent', () async {
+      final page = server.newPage();
+      final waiting = poll('?wait=1&page=$page');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final sent = Stopwatch()..start();
+      server.pushCommand('{"type":"look"}');
+      expect(await waiting, (200, '{"type":"look"}'));
+      expect(sent.elapsedMilliseconds, lessThan(1000));
+      expect(server.polls, 1);
+    });
+
+    test('a page that was replaced gets no command, the new one all of them', () async {
+      final old = server.newPage();
+      final waiting = poll('?wait=1&page=$old');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final page = server.newPage();
+      expect(await waiting, (200, '{}'));
+      server.pushCommand('{"type":"goto"}');
+      expect((await poll('?page=$old')).$1, HttpStatus.gone);
+      expect(await poll('?page=$page'), (200, '{"type":"goto"}'));
+    });
+
+    test('the last word on one thing replaces an unread one, the rest keep their order', () async {
+      server.pushCommand('look 1', key: 'look');
+      server.pushCommand('goto a');
+      server.pushCommand('look 2', key: 'look');
+      server.pushCommand('goto b');
+      expect(
+        [for (var i = 0; i < 4; i++) await server.nextCommand()],
+        ['goto a', 'look 2', 'goto b', '{}'],
+      );
+    });
+
+    test('a second waiting poll takes over from the first', () async {
+      final first = server.nextCommand(hold: const Duration(seconds: 5));
+      final second = server.nextCommand(hold: const Duration(seconds: 5));
+      expect(await first, '{}');
+      server.pushCommand('goto');
+      expect(await second, 'goto');
+    });
+
+    test('with nothing to say a held poll ends empty', () async {
+      expect(await server.nextCommand(hold: const Duration(milliseconds: 20)), '{}');
+    });
+  });
+
   // The /aracat routes never touch rootBundle (they answer from the two
   // static resolvers), so unlike the asset path they CAN be black-box tested
   // through a real loopback GET. Plain test() on purpose: the widget-test
