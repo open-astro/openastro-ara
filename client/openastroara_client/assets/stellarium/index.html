@@ -1031,7 +1031,28 @@ function syncSelection() {
 // - Simple Mode's pick is what its Plan shutter starts, so it stays its own: it
 //   is still the one to frame on the way back, and a pick made in the full UI
 //   meanwhile is put down.
-var simplePick = { key: null, place: null, raDeg: null, decDeg: null, name: '' };
+var simplePick = { key: null, place: null, frame: { name: '' } };
+// What there is to frame: the box's centre, and the object it was opened on.
+function frameTarget() {
+  return { ra: frameRaDeg, dec: frameDecDeg, name: frameTargetName,
+    objRa: frameTargetRaDeg, objDec: frameTargetDecDeg, pa: frameCatPaDeg };
+}
+function frameAgain(t) {
+  function or0(v) { return v == null ? null : v; }
+  frameRaDeg = or0(t.ra); frameDecDeg = or0(t.dec); frameTargetName = t.name;
+  frameTargetRaDeg = or0(t.objRa); frameTargetDecDeg = or0(t.objDec); frameCatPaDeg = or0(t.pa);
+}
+// Marks the object of [key] (selKey) again, with no word to the app, which has
+// this pick or a newer one of its own. One the engine finds no more stays unmarked.
+function markAgain(key) {
+  var o = null;
+  (key || '').split('|').some(function (name) {
+    try { o = name ? stel.getObj(name) : null; } catch (e) {}
+    return !!o;
+  });
+  stel.core.selection = o || 0;
+  curKey = o ? selKey(o) : null;
+}
 function setLook(bare, turn) {
   if (bare === CHART) return;
   dropMove('look');
@@ -1041,20 +1062,23 @@ function setLook(bare, turn) {
   frameRotDeg = 0; frameCols = frameRows = 1;
   syncSelection();
   if (!bare) {
-    simplePick = { key: curKey, place: placePick, raDeg: frameRaDeg, decDeg: frameDecDeg, name: frameTargetName };
+    simplePick = { key: curKey, place: placePick, frame: frameTarget() };
     placePick = null;
   } else {
     if (curKey !== simplePick.key) {
       curKey = null;
       stel.core.selection = 0;
       renderInfo(null);                     // still the full UI here: nothing is posted
+      markAgain(simplePick.key);
     }
     placePick = simplePick.place;
-    frameRaDeg = simplePick.raDeg; frameDecDeg = simplePick.decDeg; frameTargetName = simplePick.name;
+    frameAgain(simplePick.frame);
   }
   CHART = bare;
   document.documentElement.classList.toggle('bare', bare);
   renderFramePanel();
+  // The full UI's card on what is picked, as it is now.
+  if (!bare && stel.core.selection) renderInfo(stel.core.selection);
   araIdleThrottle.wake();
 }
 
@@ -1931,6 +1955,21 @@ function probeDssPhotos() {
   el.textContent = "Some sky photos for this area aren't cached yet — connect to the Internet once; the areas you view are kept for offline use.";
 }
 
+// Simple Mode's box is the picked object's, and the sky may be elsewhere: the full
+// UI left it there, or the object was tapped at the edge. Within the box's reach it
+// stays, as composed.
+function aimAtTarget() {
+  if (frameTargetRaDeg == null) return;
+  var c = viewCenterRaDec();
+  var reach = optics && optics.ok ? Math.hypot(optics.fovWDeg, optics.fovHDeg) / 2 : 1;
+  var a = c[1] * D2R, b = frameTargetDecDeg * D2R;
+  var cos = Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((c[0] - frameTargetRaDeg) * D2R);
+  if (Math.acos(Math.min(1, cos)) / D2R <= reach) return;
+  var v = stel.s2c(frameTargetRaDeg * D2R, frameTargetDecDeg * D2R);
+  stel.lookAt(stel.convertFrame(stel.core.observer, 'ICRF', 'OBSERVED', v), 0);
+  stel.zoomTo(FRAME_FOV, 0);
+}
+
 function toggleFrame(on) {
   frameOn = (on == null) ? !frameOn : on;
   if (frameOn) probeDssPhotos();
@@ -1946,6 +1985,7 @@ function toggleFrame(on) {
     hideDisplay();
     hideCatalogs();
     stel.core.lock = 0;
+    if (CHART) aimAtTarget();
     var c = viewCenterRaDec();
     // isFinite (not !isNaN): a not-yet-initialised engine can return Infinity, and
     // Infinity passing through here permanently wedges followFrame's `moved` test
@@ -1975,7 +2015,7 @@ function wireFrame() {
   // hundred clicks. One tap = one step.
   function holdRepeat(id, fn) {
     var btn = document.getElementById(id), timer = null, delay = 0;
-    function tick() { fn(); delay = Math.max(45, delay * 0.82); timer = setTimeout(tick, delay); }
+    function tick() { if (!frameOn) { stop(); return; } fn(); delay = Math.max(45, delay * 0.82); timer = setTimeout(tick, delay); }
     function start(e) { e.preventDefault(); stop(); fn(); delay = 340; timer = setTimeout(tick, delay); }
     function stop() { if (timer) { clearTimeout(timer); timer = null; } }
     // Pointer events, so a finger on Simple Mode's iPad repeats like a mouse.
@@ -1999,7 +2039,10 @@ function wireFrame() {
   dial.addEventListener('pointerdown', function (e) {
     dialing = true; dial.setPointerCapture(e.pointerId); setRot(dialAngle(e)); e.preventDefault();
   });
-  dial.addEventListener('pointermove', function (e) { if (dialing) setRot(dialAngle(e)); });
+  dial.addEventListener('pointermove', function (e) {
+    dialing = dialing && frameOn;           // put away with a finger still on it
+    if (dialing) setRot(dialAngle(e));
+  });
   ['pointerup', 'pointercancel'].forEach(function (ev) { dial.addEventListener(ev, function () { dialing = false; }); });
   holdRepeat('f-rot-', function () { setRot(frameRotDeg - 1); });
   holdRepeat('f-rot+', function () { setRot(frameRotDeg + 1); });

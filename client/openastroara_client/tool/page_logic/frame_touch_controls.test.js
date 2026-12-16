@@ -22,7 +22,7 @@ function wired() {
   const els = {};
   const p = loadPageFunctions(['wireFrame'], {
     document: { getElementById: (id) => (els[id] = els[id] || el()) },
-    frameRotDeg: 0, frameCols: 1, frameRows: 1, frameOverlap: 10, frameOn: false,
+    frameRotDeg: 0, frameCols: 1, frameRows: 1, frameOverlap: 10, frameOn: true,
     updateFrame() {}, toggleFrame() {}, loadOptics() {},
     addFrameToSequence() {}, openRotateCamera() {}, snapToCatalogueAngle() {},
     setTimeout() { return 1; }, clearTimeout() {}, setInterval() {},
