@@ -45,6 +45,14 @@ class SafetyPolicies {
   // On meridian flip.
   final bool meridianFlipAuto;
   final int meridianPauseMin;
+  // #2044 — when the flip runs, in minutes past the meridian, and the end of
+  // that window (NINA's MinutesAfterMeridian and MaxMinutesAfterMeridian).
+  // Tracking has already stopped, [meridianPauseMin] before the meridian.
+  final int minutesAfterMeridian;
+  final int maxMinutesAfterMeridian;
+  // #2044 — with the flip off, the daemon stops tracking and pauses the plan
+  // this many minutes before the meridian. 0 = off (null on the wire).
+  final int stopBeforeMeridianMin;
   // #1589 — NINA's "Use Telescope Side Of Pier". On: the rig trusts the pier
   // side the mount reports (it skips a flip the mount says is already done).
   // Off: the flip goes by time alone. The rig owns the value.
@@ -178,6 +186,9 @@ class SafetyPolicies {
     required this.resumeDelayMin,
     required this.meridianFlipAuto,
     required this.meridianPauseMin,
+    required this.minutesAfterMeridian,
+    required this.maxMinutesAfterMeridian,
+    required this.stopBeforeMeridianMin,
     required this.meridianUseSideOfPier,
     required this.meridianRecenter,
     required this.meridianRecalGuider,
@@ -228,6 +239,9 @@ class SafetyPolicies {
     int? resumeDelayMin,
     bool? meridianFlipAuto,
     int? meridianPauseMin,
+    int? minutesAfterMeridian,
+    int? maxMinutesAfterMeridian,
+    int? stopBeforeMeridianMin,
     bool? meridianUseSideOfPier,
     bool? meridianRecenter,
     bool? meridianRecalGuider,
@@ -278,6 +292,11 @@ class SafetyPolicies {
         resumeDelayMin: resumeDelayMin ?? this.resumeDelayMin,
         meridianFlipAuto: meridianFlipAuto ?? this.meridianFlipAuto,
         meridianPauseMin: meridianPauseMin ?? this.meridianPauseMin,
+        minutesAfterMeridian: minutesAfterMeridian ?? this.minutesAfterMeridian,
+        maxMinutesAfterMeridian:
+            maxMinutesAfterMeridian ?? this.maxMinutesAfterMeridian,
+        stopBeforeMeridianMin:
+            stopBeforeMeridianMin ?? this.stopBeforeMeridianMin,
         meridianUseSideOfPier:
             meridianUseSideOfPier ?? this.meridianUseSideOfPier,
         meridianRecenter: meridianRecenter ?? this.meridianRecenter,
@@ -375,6 +394,24 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
   void setMeridianPauseMin(int v) {
     if (v < 0) return;
     edit((c) => c.copyWith(meridianPauseMin: v));
+  }
+
+  /// #2044 — the flip window after the meridian (Advanced rows).
+  void setMinutesAfterMeridian(int v) {
+    if (v < 0) return;
+    edit((c) => c.copyWith(minutesAfterMeridian: v));
+  }
+
+  void setMaxMinutesAfterMeridian(int v) {
+    if (v < 0) return;
+    edit((c) => c.copyWith(maxMinutesAfterMeridian: v));
+  }
+
+  /// #2044 — minutes before the meridian at which the rig stops tracking with
+  /// the flip off; 0 = off.
+  void setStopBeforeMeridianMin(int v) {
+    if (v < 0) return;
+    edit((c) => c.copyWith(stopBeforeMeridianMin: v));
   }
 
   void setMeridianUseSideOfPier(bool v) =>
@@ -579,6 +616,13 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
     String? etag,
   ) => api.putSafetySection(value, ifMatch: etag);
 }
+
+/// #2044 — [p] with Simple Mode's "At the meridian" value: the flip runs [min]
+/// minutes past the meridian, and the window's end is 5 min later. The stop
+/// before it is [SafetyPolicies.meridianPauseMin], never 0 (#1589), so the
+/// mount stands still from that stop until the flip.
+SafetyPolicies withFlipAfterMeridianMin(SafetyPolicies p, int min) =>
+    p.copyWith(minutesAfterMeridian: min, maxMinutesAfterMeridian: min + 5);
 
 final safetyPoliciesProvider =
     NotifierProvider<SafetyPoliciesNotifier, LoadedSection<SafetyPolicies>>(

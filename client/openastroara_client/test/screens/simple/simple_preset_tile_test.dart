@@ -1,10 +1,11 @@
 import 'dart:ui' show SemanticsAction, Tristate;
 
-import 'package:flutter/cupertino.dart' show CupertinoPicker;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPicker;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/screens/simple/simple_preview_panel.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
@@ -21,7 +22,7 @@ Future<List<int>> _pump(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: platform ?? TargetPlatform.iOS),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: SimplePresetTile<int>(
@@ -256,7 +257,7 @@ void main() {
       final sets = <int>[];
       await tester.pumpWidget(
         MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: Center(
@@ -364,7 +365,7 @@ void main() {
       final sets = <int>[];
       await tester.pumpWidget(
         MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: Center(

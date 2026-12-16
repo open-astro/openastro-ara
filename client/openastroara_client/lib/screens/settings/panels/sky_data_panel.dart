@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../theme/ara_colors.dart';
 import '../../../widgets/sky_atlas/data_manager_modal.dart';

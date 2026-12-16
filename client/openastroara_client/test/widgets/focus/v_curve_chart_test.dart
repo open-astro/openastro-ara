@@ -1,7 +1,8 @@
 import 'package:fl_chart/fl_chart.dart' show LineChart;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/widgets/focus/v_curve_chart.dart';
 
@@ -13,7 +14,7 @@ void main() {
         AutofocusProbe(index: i, phase: 'fine', position: p, hfr: h, stars: 50, kept: true),
     ]);
     await tester.pumpWidget(MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: SizedBox(width: 400, height: 200, child: VCurveChart(run: run, simple: true))),
     ));
@@ -37,7 +38,7 @@ void main() {
           algorithm: 'hyperbolic', rSquared: 0.9, bestPosition: 29450, predictedHfr: 1.7, withinSampledRange: true, curve: []),
     );
     await tester.pumpWidget(MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: SizedBox(width: 400, height: 200, child: VCurveChart(run: run, simple: true))),
     ));

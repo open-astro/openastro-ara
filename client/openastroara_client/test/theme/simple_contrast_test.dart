@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:flutter/material.dart' show FilterChip, InkWell, MaterialApp, Scaffold, TargetPlatform, Text, ThemeData, VisualDensity;
+import 'package:material_ui/material_ui.dart' show FilterChip, InkWell, MaterialApp, Scaffold, TargetPlatform, Text, ThemeData, VisualDensity;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart' show kSimpleGoStyle, simpleTheme;
 import 'package:openastroara/theme/ara_colors.dart';

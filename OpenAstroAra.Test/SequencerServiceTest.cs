@@ -312,10 +312,12 @@ namespace OpenAstroAra.Test {
             camera.Verify(c => c.FinishPendingSavesAsync(), Times.Once);
             Assert.That(await svc.ActiveRunIdsAsync(CancellationToken.None), Is.Empty, "the run is Aborting");
             Assert.That(await svc.UnfinishedRunIdsAsync(CancellationToken.None), Is.EqualTo(new[] { id }), "an aborting run holds a restart");
+            Assert.That(svc.HasUnfinishedRun, Is.True, "#2141 — the Session's reading on the register counts it too");
 
             saves.SetResult(0);
             await WaitForTerminalAsync(svc, id);
             Assert.That(await svc.UnfinishedRunIdsAsync(CancellationToken.None), Is.Empty);
+            Assert.That(svc.HasUnfinishedRun, Is.False);
         }
 
         [Test]
@@ -1765,7 +1767,7 @@ namespace OpenAstroAra.Test {
             var id = Guid.NewGuid();
             var mount = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
             mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true, AtPark = false });
-            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<CancellationToken>()))
+            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<OpenAstroAra.Equipment.Interfaces.Mediator.MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new SequenceEntityFailedException(UnverifiedRefusal));
             var guider = Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>();
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: mount.Object, guiderMediator: guider);

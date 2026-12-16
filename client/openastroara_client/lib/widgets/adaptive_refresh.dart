@@ -2,8 +2,8 @@
 /// Cupertino sliver on iOS and iPadOS, Material's [RefreshIndicator] elsewhere.
 library;
 
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A scroll view of [slivers] that calls [onRefresh] when pulled down. The view always
 /// scrolls, so the gesture works on a list that is empty or short.

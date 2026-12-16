@@ -13,7 +13,6 @@
 #endregion "copyright"
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Moq;
@@ -35,8 +34,6 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class ClearanceLimitTest {
 
-        private static readonly IReadOnlyList<Guid> None = Array.Empty<Guid>();
-
         private static SafetyPoliciesDto Safety(bool enabled, double limitDeg = 80) =>
             new(OnUnsafe: "pause_and_park", AutoResumeWhenSafe: true, ResumeDelayMin: 10,
                 MeridianFlipAuto: true, MeridianPauseMin: 5, MeridianRecenter: true,
@@ -54,23 +51,12 @@ namespace OpenAstroAra.Test {
             return store;
         }
 
-        private static (Mock<ITelescopeService> Telescope, Mock<ISequencerService> Sequencer) Rig() {
-            var telescope = new Mock<ITelescopeService>();
-            telescope.Setup(t => t.SlewAsync(It.IsAny<SlewRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OperationAcceptedDto(Guid.NewGuid(), "telescope.slew", DateTimeOffset.UtcNow, null));
-            var sequencer = new Mock<ISequencerService>();
-            sequencer.Setup(s => s.ActiveRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(None);
-            return (telescope, sequencer);
-        }
-
         /// <summary>An RA on the meridian now (longitude 0): the #2073 counterweight check never refuses it.</summary>
         private static double RaOnTheMeridian() => SiteAstrometry.LocalSiderealTimeDeg(DateTimeOffset.UtcNow, 0) / 15.0 % 24.0;
 
-        private static Task<Microsoft.AspNetCore.Http.IResult> Slew(SlewRequestDto request, Mock<ITelescopeService> t, Mock<ISequencerService> s, IProfileStore profiles) =>
-            EquipmentEndpoints.SlewAsync(request, null, t.Object, s.Object, profiles, CancellationToken.None);
-
-        private static void Dispatched(Mock<ITelescopeService> telescope, Times times) =>
-            telescope.Verify(t => t.SlewAsync(It.IsAny<SlewRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), times);
+        /// <summary>#2139 — a person's GoTo is admitted in the Telescope service: the endpoint over a real one on the fake mount.</summary>
+        private static Task<Microsoft.AspNetCore.Http.IResult> Slew(SlewRequestDto request, FakeMountRig rig) =>
+            EquipmentEndpoints.SlewAsync(request, null, rig.Service, CancellationToken.None);
 
         [Test]
         public void The_clearance_limit_is_off_by_default_at_80_degrees() {
@@ -97,20 +83,20 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task With_the_clearance_limit_off_a_GoTo_near_the_zenith_goes_to_the_mount() {
-            var (telescope, sequencer) = Rig();
+            using var rig = await FakeMountRig.ConnectAsync(Store(Safety(enabled: false)).Object);
 
-            var result = await Slew(new SlewRequestDto(RaOnTheMeridian(), 88), telescope, sequencer, Store(Safety(enabled: false)).Object);
+            var result = await Slew(new SlewRequestDto(RaOnTheMeridian(), 88), rig);
 
             Assert.That(result, Is.InstanceOf<Microsoft.AspNetCore.Http.HttpResults.Accepted<OperationAcceptedDto>>());
-            Dispatched(telescope, Times.Once());
+            await rig.SlewedAsync();
         }
 
         [Test]
         public async Task A_GoTo_at_or_above_the_clearance_limit_is_refused_with_its_altitude_and_the_limit() {
-            var (telescope, sequencer) = Rig();
+            using var rig = await FakeMountRig.ConnectAsync(Store(Safety(enabled: true)).Object);
 
             var refusal = await Assert.ThrowsAsync<RefusalException>(() =>
-                Slew(new SlewRequestDto(RaOnTheMeridian(), 85, Force: true), telescope, sequencer, Store(Safety(enabled: true)).Object));
+                Slew(new SlewRequestDto(RaOnTheMeridian(), 85, Force: true), rig));
 
             Assert.Multiple(() => {
                 Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.AboveClearanceLimit));
@@ -119,26 +105,27 @@ namespace OpenAstroAra.Test {
                 Assert.That(refusal.Parameters["limit_deg"], Is.EqualTo(80.0));
                 Assert.That(refusal.Message, Does.Contain("80.0").And.Contain("clearance limit"));
             });
-            Dispatched(telescope, Times.Never());
+            await Task.Delay(100);
+            Assert.That(rig.Fake.Slews, Is.Zero, "a refused GoTo never reaches the mount");
         }
 
         [Test]
         public async Task A_GoTo_under_the_clearance_limit_goes_to_the_mount() {
-            var (telescope, sequencer) = Rig();
+            using var rig = await FakeMountRig.ConnectAsync(Store(Safety(enabled: true)).Object);
 
-            await Slew(new SlewRequestDto(RaOnTheMeridian(), 75), telescope, sequencer, Store(Safety(enabled: true)).Object);
+            await Slew(new SlewRequestDto(RaOnTheMeridian(), 75), rig);
 
-            Dispatched(telescope, Times.Once());
+            await rig.SlewedAsync();
         }
 
         [Test]
         public async Task A_sync_above_the_clearance_limit_is_not_checked() {
             // A sync moves nothing.
-            var (telescope, sequencer) = Rig();
+            using var rig = await FakeMountRig.ConnectAsync(Store(Safety(enabled: true)).Object);
 
-            await Slew(new SlewRequestDto(RaOnTheMeridian(), 85, Sync: true), telescope, sequencer, Store(Safety(enabled: true)).Object);
+            await Slew(new SlewRequestDto(RaOnTheMeridian(), 85, Sync: true), rig);
 
-            Dispatched(telescope, Times.Once());
+            await FakeMountRig.WaitForAsync(() => rig.Fake.Syncs > 0, "the sync at the mount");
         }
 
         [TestCase(90.0)]

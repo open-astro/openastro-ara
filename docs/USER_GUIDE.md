@@ -285,7 +285,7 @@ framing/focus loop when you need to point or focus by eye.
   counts too). If it cannot confirm that, the card says so: cut the mount's power and
   check the mount before you start again. Ara then stops trusting where the mount says it points,
   as after a power loss: GoTo, Park and Polar Align stay blocked. Press Home in the app (it works while
-  the position is unverified, as in NINA). If only the stop was unconfirmed and the mount kept its power,
+  the position is unverified, as in NINA; stop a running or paused sequence first). If only the stop was unconfirmed and the mount kept its power,
   the position is trusted again once Ara sees the mount move and then report Home; a Home that never
   moves clears nothing. If the mount lost power, was reset or its position jumped (this includes the
   power cut above), its own idea of where Home is may be wrong, and a Home may drive it to that wrong

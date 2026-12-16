@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart';
@@ -104,7 +105,7 @@ Future<void> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const SimpleShell(planetarium: SizedBox(key: Key('sky'))),
       ),
@@ -129,11 +130,11 @@ void main() {
     },
   );
 
-  testWidgets('the rail button is there at a width where Monitor is not', (
+  testWidgets('the rail offers Best and Monitor at 820 pt wide', (
     tester,
   ) async {
     await _pump(tester, const Size(820, 700), phone: false);
-    expect(find.byKey(const Key('simple-monitor-open')), findsNothing);
+    expect(find.byKey(const Key('simple-monitor-open')), findsOneWidget);
     expect(find.byKey(const Key('simple-best-open')), findsOneWidget);
   });
 

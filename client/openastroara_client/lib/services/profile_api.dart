@@ -835,6 +835,12 @@ class ProfileApi {
       resumeDelayMin: (j['resume_delay_min'] as num).toInt(),
       meridianFlipAuto: j['meridian_flip_auto'] as bool,
       meridianPauseMin: (j['meridian_pause_min'] as num).toInt(),
+      // #2044 — a blank flip-off stop comes as null, but its key is there.
+      minutesAfterMeridian: (j['minutes_after_meridian'] as num).toInt(),
+      maxMinutesAfterMeridian: (j['max_minutes_after_meridian'] as num)
+          .toInt(),
+      stopBeforeMeridianMin:
+          (nullable('stop_before_meridian_min') as num?)?.toInt() ?? 0,
       meridianUseSideOfPier: j['meridian_use_side_of_pier'] as bool,
       meridianRecenter: j['meridian_recenter'] as bool,
       meridianRecalGuider: j['meridian_recal_guider'] as bool,
@@ -973,6 +979,9 @@ class ProfileApi {
     'meridian_flip_auto',
     'meridian_pause_min',
     'meridian_use_side_of_pier',
+    'minutes_after_meridian',
+    'max_minutes_after_meridian',
+    'stop_before_meridian_min',
     'meridian_recenter',
     'meridian_recal_guider',
     'meridian_refocus',
@@ -1436,6 +1445,11 @@ class ProfileApi {
     'resume_delay_min': v.resumeDelayMin,
     'meridian_flip_auto': v.meridianFlipAuto,
     'meridian_pause_min': v.meridianPauseMin,
+    'minutes_after_meridian': v.minutesAfterMeridian,
+    'max_minutes_after_meridian': v.maxMinutesAfterMeridian,
+    // 0 is the client's Off; the wire's is null.
+    'stop_before_meridian_min':
+        v.stopBeforeMeridianMin > 0 ? v.stopBeforeMeridianMin : null,
     'meridian_use_side_of_pier': v.meridianUseSideOfPier,
     'meridian_recenter': v.meridianRecenter,
     'meridian_recal_guider': v.meridianRecalGuider,

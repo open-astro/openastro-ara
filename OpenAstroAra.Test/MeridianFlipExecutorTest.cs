@@ -509,7 +509,7 @@ namespace OpenAstroAra.Test {
             guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(published, Has.Count.EqualTo(1));
             Assert.That(published[0].Severity, Is.EqualTo(NotificationSeverity.Critical));
-            Assert.That(published[0].Message, Does.Contain("horizon floor"));
+            Assert.That(published[0].Message, Does.Contain("below the 20.0° horizon limit").And.Contain("below-horizon-limit")); // #2140 — Move Admission answers it
         }
 
         [Test]
@@ -742,6 +742,82 @@ namespace OpenAstroAra.Test {
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        private void SetupRecenterThatThrows(Exception ex) {
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ThrowsAsync(ex);
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ThrowsAsync(ex);
+        }
+
+        // #2142 — the safety or fault park ends the flip's re-center through Rig Occupancy and then parks the mount. The run
+        // itself is only paused: the flip failed, and what it would send the mount now would land beside that park.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_recenter_stopped_for_a_park_fails_the_flip_and_sends_the_mount_nothing_more(bool flipSafety) {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: flipSafety));
+            SetupHealthyTrackingMount();
+            SetupRecenterThatThrows(new CenteringStoppedException());
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "the trigger holds the run for the user");
+            Assert.That(callLog.Last(), Is.EqualTo("Recenter"), "no tracking write and no guiding start after the stop: " + string.Join(",", callLog));
+            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()),
+                Times.Never, "the ladder parks the mount, not the flip");
+            Assert.That(sut.GuidingLeftStopped, Is.True, "guiding is owed after Resume");
+            Assert.That(published.Single().Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(published.Single().Title, Is.EqualTo("Meridian flip failed"));
+        }
+
+        // A device call that timed out throws a cancel too; nobody else has the mount then, so the safe rest runs.
+        [Test]
+        public async Task A_recenter_that_times_out_is_a_failed_flip_with_its_safe_rest_and_not_a_Stop() {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();   // CanPark false → safe rest stops tracking
+            SetupRecenterThatThrows(new TaskCanceledException());
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(False)"), "safe rest ran");
+            Assert.That(sut.GuidingLeftStopped, Is.True);
+            Assert.That(published.Single().Message, Does.Contain("did not answer in time").And.Not.Contain("cancel"));
+        }
+
+        [Test]
+        public async Task A_dome_sync_that_times_out_does_not_end_the_flip() {
+            SetupProfile(recenter: false);
+            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = true, CanSetAzimuth = true });
+            domeFollower.SetupGet(d => d.IsFollowing).Returns(true);
+            domeFollower.Setup(d => d.WaitForDomeSynchronization(It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
+
+            var ok = await CreateSUT().MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the dome sync is best effort");
+            Assert.That(callLog.Last(), Is.EqualTo("StartGuiding"));
+        }
+
+        [Test]
+        public async Task A_reconnect_that_times_out_in_the_flight_check_refuses_the_flip_and_says_so() {
+            SetupProfile();
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = false });
+            reconnector.Setup(r => r.ReconnectAsync(It.IsAny<DeviceType>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
+
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            Assert.That(callLog, Is.Empty, "nothing was touched");
+            Assert.That(published.Single().Title, Is.EqualTo("Meridian flip aborted before it started"));
+        }
+
         // ─── §58.9 Layer 4 — safe rest on failure ───
 
         [Test]
@@ -755,7 +831,7 @@ namespace OpenAstroAra.Test {
             });
             telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             SetupSafetyRecenter(new PlateSolveResult { Success = false });   // Layer 3 fails → Layer 4
             var sut = CreateSafetySUT();
@@ -763,7 +839,7 @@ namespace OpenAstroAra.Test {
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.False);
-            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Once);
             guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
                 Times.Never, "PHD2 corrections on a mis-aimed scope drift it further — the guider stays stopped");
             Assert.That(published.Single().Message, Does.Contain("parked"));
@@ -805,7 +881,7 @@ namespace OpenAstroAra.Test {
             });
             telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);   // parkable, but this attempt fails
             SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
@@ -829,7 +905,7 @@ namespace OpenAstroAra.Test {
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.False);
-            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(callLog.Last(), Is.EqualTo("SetTracking(False)"),
                 "safe rest ends with tracking OFF — the §58.4 restore-to-tracking path must not run");
             Assert.That(published.Single().Message, Does.Contain("tracking was stopped"));
@@ -1187,7 +1263,7 @@ namespace OpenAstroAra.Test {
             });
             telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
                 .Callback(() => { callLog.Add("Flip"); side = PierSide.pierWest; }).ReturnsAsync(true);
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("Park")).ReturnsAsync(true);
             return CreateSafetySUT();
         }
@@ -1955,7 +2031,7 @@ namespace OpenAstroAra.Test {
                 RightAscension = 5, Declination = 20, CanPark = true,
             });
             telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         }
 
         // (flip safety: on = safe rest keeps the guider stopped; off = the fail-safe restart, whose answer

@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using System;
@@ -138,7 +139,7 @@ namespace OpenAstroAra.Server.Services {
                 try {
                     Task<bool> find;
                     using (hold is null ? null : _motionControl.ActAsHolder(hold)) {
-                        find = _mount.FindHome(new Progress<ApplicationStatus>(), homing.Token);
+                        find = _mount.FindHome(new Progress<ApplicationStatus>(), MoveAsker.PolarAlign, homing.Token);
                     }
                     // Left behind by a stop from outside: its own end is not this run's to report.
                     _ = find.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);

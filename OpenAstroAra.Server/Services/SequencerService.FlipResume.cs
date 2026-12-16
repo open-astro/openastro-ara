@@ -133,7 +133,7 @@ public sealed partial class SequencerService {
             HoldFlipPause(id, run, parked ? SkyUnsafeParkedLine : SkyUnsafeNotMovedLine);
             return true;
         }
-        if (HorizonGuard.TargetBelowHorizon(_profileStore, coords, _logger) is { } low) {
+        if (MoveAdmission.TargetTooLow(MoveAsker.MeridianFlip, _profileStore, coords, _logger) is { } low) {
             if (!parked) {
                 return false; // the usual Resume says the target is low; the plan's conditions decide
             }
@@ -209,7 +209,7 @@ public sealed partial class SequencerService {
             HoldFlipPause(id, run, SkyUnsafeNotMovedLine);
             return true;
         }
-        if (HorizonGuard.TargetBelowHorizon(_profileStore, coords, _logger) is not null) {
+        if (MoveAdmission.TargetTooLow(MoveAsker.MeridianFlip, _profileStore, coords, _logger) is not null) {
             return false; // the usual Resume says the target is low; the plan's conditions decide
         }
         if (MinutesLeftInMeridianPause(flip, coords) is { } minutes) {
@@ -446,7 +446,7 @@ public sealed partial class SequencerService {
                 move.Token.ThrowIfCancellationRequested();
                 if (recovery.Unpark && !await mount.UnparkTelescope(progress, move.Token).ConfigureAwait(false)) {
                     failure = "the mount did not unpark";
-                } else if (!await mount.SlewToCoordinatesAsync(recovery.Coords, move.Token).ConfigureAwait(false)) {
+                } else if (!await mount.SlewToCoordinatesAsync(recovery.Coords, MoveAsker.MeridianFlip, move.Token).ConfigureAwait(false)) {
                     // The go-to turns tracking on itself (some mounts refuse the write at the park position)
                     // and waits for arrival under the mount service's own bound, as the plan's go-to does.
                     failure = "the mount did not reach the target";
@@ -620,7 +620,7 @@ public sealed partial class SequencerService {
     private async Task<string> RestAgainAsync(ITelescopeMediator mount) {
         try {
             using var bound = new CancellationTokenSource(FlipRestParkTimeout);
-            if (await mount.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), bound.Token).ConfigureAwait(false)) {
+            if (await mount.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), MoveAsker.MeridianFlip, bound.Token).ConfigureAwait(false)) {
                 return "The mount was parked again";
             }
         } catch (Exception ex) {

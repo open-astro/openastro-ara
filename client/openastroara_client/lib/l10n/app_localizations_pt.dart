@@ -2296,6 +2296,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String guiderStateCalibrationDistanceOf(String moved, String target) {
+    return '$moved of $target px';
+  }
+
+  @override
   String guideFindStarFailed(String reason) {
     return 'Couldn\'t find a star: $reason';
   }
@@ -2756,6 +2761,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shellGuidePixelSize => 'Guide camera pixel size';
+
+  @override
+  String get shellMainSensor => 'Main camera sensor';
+
+  @override
+  String get shellMainPixelSize => 'Main camera pixel size';
+
+  @override
+  String get shellFromMainCamera => 'Filled in when the main camera connects';
 
   @override
   String get searchWordsGuideScope =>
@@ -4437,9 +4451,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get monitorLastFrame => 'Last frame';
-
-  @override
   String get monitorHfr => 'HFR';
 
   @override
@@ -4460,6 +4471,20 @@ class AppLocalizationsPt extends AppLocalizations {
   String monitorSaved(int n) {
     return '$n saved';
   }
+
+  @override
+  String monitorOpenWindow(String window) {
+    return 'Open $window';
+  }
+
+  @override
+  String get monitorEnlarge => 'Enlarge';
+
+  @override
+  String get monitorShrink => 'Shrink';
+
+  @override
+  String get monitorEnlarged => 'enlarged';
 
   @override
   String monitorStartedAt(String value) {
@@ -4493,6 +4518,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String monitorImagingSpan(String start, String end) {
     return 'Imaging $start to $end';
   }
+
+  @override
+  String get monitorStarsAndSky => 'Stars · sky background';
 
   @override
   String get monitorSkyOwnScale => 'Sky (own scale)';
@@ -6435,6 +6463,26 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get bestHours => 'Imaging hours';
+
+  @override
+  String get bestHoursAny => 'Any time';
+
+  @override
+  String get bestHoursPick => 'Pick hours';
+
+  @override
+  String bestHoursRange(String from, String to) {
+    return '$from-$to';
+  }
+
+  @override
+  String get bestHoursFromHelp => 'Imaging starts';
+
+  @override
+  String get bestHoursToHelp => 'Imaging ends';
+
+  @override
   String get bestField => 'Field';
 
   @override
@@ -6615,7 +6663,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get refusalMountPositionUnverified =>
-      'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home, then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
+      'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
   @override
   String get refusalMountPositionNotReadYet =>
@@ -6623,11 +6671,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get refusalMountPositionSensorSearch =>
-      'The mount\'s position is unverified: it may have lost power, or its position jumped. Press Home: this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.';
+      'The mount\'s position is unverified: it may have lost power, or its position jumped. Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.';
 
   @override
   String get refusalMountPositionStopUnconfirmed =>
-      'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Press Home: the position is trusted again once the mount is seen to move and then reports Home. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
+      'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
   @override
   String get mountPositionUnverifiedTitle => 'Mount position unverified';
@@ -6642,15 +6690,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get mountPositionUnverifiedPressHome =>
-      'Press Home. After Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it.';
+      'Press Home (stop a running or paused plan first). After Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it.';
 
   @override
   String get mountPositionStopUnconfirmedPressHome =>
-      'Press Home: the position is trusted again once the mount is seen to move and then reports Home.';
+      'Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home.';
 
   @override
   String get mountPositionSensorSearchPressHome =>
-      'Press Home: this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.';
+      'Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.';
 
   @override
   String get mountPositionStopUnconfirmedBody =>
@@ -6880,6 +6928,228 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get clockWrongStartAnyway => 'Start anyway';
+
+  @override
+  String get simpleLiveStackTitle => 'Live Stack';
+
+  @override
+  String get simpleLiveStackReset => 'Reset';
+
+  @override
+  String get simpleLiveStackViewStack => 'Live Stack';
+
+  @override
+  String get simpleLiveStackViewLastLight => 'Last light';
+
+  @override
+  String simpleLiveStackLights(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count lights',
+      one: '1 light',
+    );
+    return 'Live Stack · $_temp0';
+  }
+
+  @override
+  String simpleLiveStackLeftOut(int count) {
+    return '$count left out';
+  }
+
+  @override
+  String get simpleLiveStackNotColour => 'Needs a color camera';
+
+  @override
+  String get simpleLiveStackTooLarge => 'Frame too large to stack';
+
+  @override
+  String get simpleLiveStackCouldntStart => 'Couldn\'t start Live Stack';
+
+  @override
+  String get simpleLiveStackCouldntStop => 'Couldn\'t stop Live Stack';
+
+  @override
+  String get simpleLiveStackCouldntReset => 'Couldn\'t reset Live Stack';
+
+  @override
+  String get limitsTitle => 'Limits';
+
+  @override
+  String get limitsLowestAltitude => 'Lowest altitude';
+
+  @override
+  String get limitsLowestRaise => 'Raise lowest altitude';
+
+  @override
+  String get limitsLowestLower => 'Lower lowest altitude';
+
+  @override
+  String limitsDegrees(int deg) {
+    return '$deg°';
+  }
+
+  @override
+  String get limitsMeasuredHorizon => 'Your measured horizon';
+
+  @override
+  String get limitsMeasuredHorizonCaption =>
+      'Change it in Advanced Mode › Settings › Site.';
+
+  @override
+  String get limitsAtMeridian => 'At the meridian';
+
+  @override
+  String get limitsAtMeridianLater => 'Later at the meridian';
+
+  @override
+  String get limitsAtMeridianEarlier => 'Earlier at the meridian';
+
+  @override
+  String get limitsOnMeridian => 'On it';
+
+  @override
+  String limitsMinAfter(int n) {
+    return '$n min after';
+  }
+
+  @override
+  String get limitsCaptionOn =>
+      'Flips as soon as the target crosses the meridian.';
+
+  @override
+  String limitsCaptionAfter(int n) {
+    return 'The mount waits until $n min after the meridian, then flips.';
+  }
+
+  @override
+  String get limitsStopBefore => 'Stop before meridian';
+
+  @override
+  String get limitsStopBeforeRaise => 'Raise stop before meridian';
+
+  @override
+  String get limitsStopBeforeLower => 'Lower stop before meridian';
+
+  @override
+  String limitsMinutes(int n) {
+    return '$n min';
+  }
+
+  @override
+  String limitsStopCaption(int n) {
+    return 'Stops tracking and pauses the plan $n min before the meridian.';
+  }
+
+  @override
+  String get limitsStopCaptionOff =>
+      'The mount tracks through the meridian. Only the clearance limit, when it is on, or its own firmware limit stops it.';
+
+  @override
+  String limitsPillLowest(int deg) {
+    return 'Lowest altitude $deg°';
+  }
+
+  @override
+  String limitsPillBefore(int n) {
+    return 'Stops tracking $n min before the meridian, flips after it';
+  }
+
+  @override
+  String limitsPillAfter(int n) {
+    return 'Flips $n min after the meridian';
+  }
+
+  @override
+  String limitsPillStop(int n) {
+    return 'Stop before meridian $n min';
+  }
+
+  @override
+  String get limitsPillStopOff => 'Stop before meridian off';
+
+  @override
+  String get limitsCouldntSave => 'Couldn\'t save the limit';
+
+  @override
+  String limitsArcLabel(int deg) {
+    return 'Allowed sky from $deg° to the zenith';
+  }
+
+  @override
+  String limitsArcLabelTo(int deg, int high) {
+    return 'Allowed sky from $deg° to $high°';
+  }
+
+  @override
+  String get limitsArcTooLow => 'too low';
+
+  @override
+  String get limitsArcOk => 'OK';
+
+  @override
+  String get limitsArcHorizon => 'horizon';
+
+  @override
+  String limitStoppedMeridian(int n) {
+    return 'Tracking stopped $n min before the meridian.';
+  }
+
+  @override
+  String limitNotStoppedMeridian(int n) {
+    return 'The mount didn\'t stop tracking $n min before the meridian. Stop it by hand.';
+  }
+
+  @override
+  String get limitPlanPaused => 'Plan paused.';
+
+  @override
+  String get limitDidntMove => 'Ara didn\'t move the mount.';
+
+  @override
+  String get searchSettingMountLimits => 'Mount limits';
+
+  @override
+  String get searchWordsMountLimits =>
+      'limit horizon altitude lowest meridian stop flip';
+
+  @override
+  String get sequenceImportTooLarge =>
+      'That sequence file is too large to import (32 MiB limit).';
+
+  @override
+  String get sequenceImportReadError =>
+      'Couldn\'t read that file — check it still exists and you have access.';
+
+  @override
+  String get sequenceImportNotNina => 'This file is not a NINA sequence.';
+
+  @override
+  String get sequenceImportSharedNode =>
+      'This sequence has a shared node, which OpenAstro Ara cannot import.';
+
+  @override
+  String get sequenceImportFailed =>
+      'Couldn\'t import the sequence. Check the file and connection.';
+
+  @override
+  String sequenceImportDone(String name) {
+    return 'Imported \"$name\".';
+  }
+
+  @override
+  String sequenceImportConfirmTitle(String name) {
+    return 'Import \"$name\" with warnings?';
+  }
+
+  @override
+  String get sequenceImportConfirmBody => 'Check these before you import:';
+
+  @override
+  String get sequenceImportConfirm => 'Import';
+
+  @override
+  String get sequenceImportCancel => 'Cancel';
 
   @override
   String paResidualChipMeasuring(String elapsed, String target) {
@@ -7220,6 +7490,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get liveFlipInProgress => 'Meridian flip in progress';
+
+  @override
+  String get surveyPictureCredit => 'DSS2 color survey (CDS hips2fits)';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -9542,6 +9815,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String guiderStateCalibrationDistanceOf(String moved, String target) {
+    return '$moved de $target px';
+  }
+
+  @override
   String guideFindStarFailed(String reason) {
     return 'Não foi possível encontrar uma estrela: $reason';
   }
@@ -10003,6 +10281,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shellGuidePixelSize => 'Pixel da câmera de guia';
+
+  @override
+  String get shellMainSensor => 'Sensor da câmera principal';
+
+  @override
+  String get shellMainPixelSize => 'Pixel da câmera principal';
+
+  @override
+  String get shellFromMainCamera =>
+      'Preenchido quando a câmera principal conecta';
 
   @override
   String get searchWordsGuideScope =>
@@ -11663,7 +11951,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get monitorAir => 'Ar';
 
   @override
-  String get monitorDewMargin => 'Acima do ponto de orvalho';
+  String get monitorDewMargin => 'Acima do orvalho';
 
   @override
   String get monitorHumidity => 'Umidade';
@@ -11690,9 +11978,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String get monitorLastFrame => 'Último quadro';
-
-  @override
   String get monitorHfr => 'HFR';
 
   @override
@@ -11706,13 +11991,27 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String monitorAutofocusAt(String time) {
-    return 'Foco automático $time';
+    return 'Autofoco $time';
   }
 
   @override
   String monitorSaved(int n) {
     return '$n salvos';
   }
+
+  @override
+  String monitorOpenWindow(String window) {
+    return 'Abrir $window';
+  }
+
+  @override
+  String get monitorEnlarge => 'Ampliar';
+
+  @override
+  String get monitorShrink => 'Reduzir';
+
+  @override
+  String get monitorEnlarged => 'ampliado';
 
   @override
   String monitorStartedAt(String value) {
@@ -11737,7 +12036,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get monitorSensor => 'Sensor';
 
   @override
-  String get monitorCoolerPower => 'Potência do resfriador';
+  String get monitorCoolerPower => 'Resfriador';
 
   @override
   String get monitorFocuserTemp => 'Focalizador';
@@ -11746,6 +12045,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String monitorImagingSpan(String start, String end) {
     return 'Captura $start a $end';
   }
+
+  @override
+  String get monitorStarsAndSky => 'Estrelas · fundo do céu';
 
   @override
   String get monitorSkyOwnScale => 'Céu (escala própria)';
@@ -13702,6 +14004,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get bestHours => 'Horário de imagem';
+
+  @override
+  String get bestHoursAny => 'Qualquer hora';
+
+  @override
+  String get bestHoursPick => 'Escolher horas';
+
+  @override
+  String bestHoursRange(String from, String to) {
+    return '$from-$to';
+  }
+
+  @override
+  String get bestHoursFromHelp => 'Início da imagem';
+
+  @override
+  String get bestHoursToHelp => 'Fim da imagem';
+
+  @override
   String get bestField => 'Campo';
 
   @override
@@ -13883,7 +14205,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalMountPositionUnverified =>
-      'A posição da montagem não está verificada: ela pode ter perdido energia e diz estar em Home para onde quer que aponte. Toque em Home e, depois do Home, confirme com os próprios olhos que a montagem está mesmo em Home: a posição dela pode estar errada, então só o Home não a torna confiável. Se a montagem não tiver Home no Ara, rode a busca de zero pelo controle de mão ou app dela e depois confirme Home.';
+      'A posição da montagem não está verificada: ela pode ter perdido energia e diz estar em Home para onde quer que aponte. Toque em Home (pare antes um plano em execução ou pausado) e, depois do Home, confirme com os próprios olhos que a montagem está mesmo em Home: a posição dela pode estar errada, então só o Home não a torna confiável. Se a montagem não tiver Home no Ara, rode a busca de zero pelo controle de mão ou app dela e depois confirme Home.';
 
   @override
   String get refusalMountPositionNotReadYet =>
@@ -13891,11 +14213,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalMountPositionSensorSearch =>
-      'A posição da montagem não está verificada: ela pode ter perdido energia, ou a posição dela saltou. Toque em Home: esta montagem busca o sensor de Home dela, então a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home.';
+      'A posição da montagem não está verificada: ela pode ter perdido energia, ou a posição dela saltou. Toque em Home (pare antes um plano em execução ou pausado): esta montagem busca o sensor de Home dela, então a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home.';
 
   @override
   String get refusalMountPositionStopUnconfirmed =>
-      'A posição da montagem não está verificada: o Ara não conseguiu confirmar que a montagem parou depois que o alinhamento polar a moveu, ou a montagem reconectou durante o alinhamento polar. Toque em Home: a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home. Se a montagem não tiver Home no Ara, rode a busca de zero pelo controle de mão ou app dela e depois confirme Home.';
+      'A posição da montagem não está verificada: o Ara não conseguiu confirmar que a montagem parou depois que o alinhamento polar a moveu, ou a montagem reconectou durante o alinhamento polar. Toque em Home (pare antes um plano em execução ou pausado): a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home. Se a montagem não tiver Home no Ara, rode a busca de zero pelo controle de mão ou app dela e depois confirme Home.';
 
   @override
   String get mountPositionUnverifiedTitle =>
@@ -13911,15 +14233,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get mountPositionUnverifiedPressHome =>
-      'Toque em Home. Depois do Home, confirme com os próprios olhos que a montagem está mesmo em Home: a posição dela pode estar errada, então só o Home não a torna confiável.';
+      'Toque em Home (pare antes um plano em execução ou pausado). Depois do Home, confirme com os próprios olhos que a montagem está mesmo em Home: a posição dela pode estar errada, então só o Home não a torna confiável.';
 
   @override
   String get mountPositionStopUnconfirmedPressHome =>
-      'Toque em Home: a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home.';
+      'Toque em Home (pare antes um plano em execução ou pausado): a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home.';
 
   @override
   String get mountPositionSensorSearchPressHome =>
-      'Toque em Home: esta montagem busca o sensor de Home dela, então a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home.';
+      'Toque em Home (pare antes um plano em execução ou pausado): esta montagem busca o sensor de Home dela, então a posição volta a ser confiável quando a montagem for vista se movendo e depois indicar Home.';
 
   @override
   String get mountPositionStopUnconfirmedBody =>
@@ -14149,6 +14471,232 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get clockWrongStartAnyway => 'Iniciar mesmo assim';
+
+  @override
+  String get simpleLiveStackTitle => 'Live Stack';
+
+  @override
+  String get simpleLiveStackReset => 'Zerar';
+
+  @override
+  String get simpleLiveStackViewStack => 'Live Stack';
+
+  @override
+  String get simpleLiveStackViewLastLight => 'Último quadro';
+
+  @override
+  String simpleLiveStackLights(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count quadros',
+      one: '1 quadro',
+    );
+    return 'Live Stack · $_temp0';
+  }
+
+  @override
+  String simpleLiveStackLeftOut(int count) {
+    return '$count de fora';
+  }
+
+  @override
+  String get simpleLiveStackNotColour => 'Precisa de uma câmera colorida';
+
+  @override
+  String get simpleLiveStackTooLarge => 'Quadro grande demais para empilhar';
+
+  @override
+  String get simpleLiveStackCouldntStart =>
+      'Não foi possível iniciar o Live Stack';
+
+  @override
+  String get simpleLiveStackCouldntStop =>
+      'Não foi possível parar o Live Stack';
+
+  @override
+  String get simpleLiveStackCouldntReset =>
+      'Não foi possível zerar o Live Stack';
+
+  @override
+  String get limitsTitle => 'Limites';
+
+  @override
+  String get limitsLowestAltitude => 'Altitude mínima';
+
+  @override
+  String get limitsLowestRaise => 'Aumentar altitude mínima';
+
+  @override
+  String get limitsLowestLower => 'Diminuir altitude mínima';
+
+  @override
+  String limitsDegrees(int deg) {
+    return '$deg°';
+  }
+
+  @override
+  String get limitsMeasuredHorizon => 'Seu horizonte medido';
+
+  @override
+  String get limitsMeasuredHorizonCaption =>
+      'Altere no Modo Avançado › Configurações › Local.';
+
+  @override
+  String get limitsAtMeridian => 'No meridiano';
+
+  @override
+  String get limitsAtMeridianLater => 'Mais tarde no meridiano';
+
+  @override
+  String get limitsAtMeridianEarlier => 'Mais cedo no meridiano';
+
+  @override
+  String get limitsOnMeridian => 'Nele';
+
+  @override
+  String limitsMinAfter(int n) {
+    return '$n min depois';
+  }
+
+  @override
+  String get limitsCaptionOn => 'Vira assim que o alvo cruza o meridiano.';
+
+  @override
+  String limitsCaptionAfter(int n) {
+    return 'A montagem espera até $n min após o meridiano e então vira.';
+  }
+
+  @override
+  String get limitsStopBefore => 'Parar antes do meridiano';
+
+  @override
+  String get limitsStopBeforeRaise => 'Aumentar parar antes do meridiano';
+
+  @override
+  String get limitsStopBeforeLower => 'Diminuir parar antes do meridiano';
+
+  @override
+  String limitsMinutes(int n) {
+    return '$n min';
+  }
+
+  @override
+  String limitsStopCaption(int n) {
+    return 'Para o rastreamento e pausa o plano $n min antes do meridiano.';
+  }
+
+  @override
+  String get limitsStopCaptionOff =>
+      'A montagem rastreia através do meridiano. Só o limite de folga, quando ligado, ou o limite do próprio firmware a para.';
+
+  @override
+  String limitsPillLowest(int deg) {
+    return 'Altitude mínima $deg°';
+  }
+
+  @override
+  String limitsPillBefore(int n) {
+    return 'Para o rastreamento $n min antes do meridiano, vira depois dele';
+  }
+
+  @override
+  String limitsPillAfter(int n) {
+    return 'Vira $n min depois do meridiano';
+  }
+
+  @override
+  String limitsPillStop(int n) {
+    return 'Parar antes do meridiano $n min';
+  }
+
+  @override
+  String get limitsPillStopOff => 'Parar antes do meridiano desligado';
+
+  @override
+  String get limitsCouldntSave => 'Não foi possível salvar o limite';
+
+  @override
+  String limitsArcLabel(int deg) {
+    return 'Céu permitido de $deg° até o zênite';
+  }
+
+  @override
+  String limitsArcLabelTo(int deg, int high) {
+    return 'Céu permitido de $deg° até $high°';
+  }
+
+  @override
+  String get limitsArcTooLow => 'baixo demais';
+
+  @override
+  String get limitsArcOk => 'OK';
+
+  @override
+  String get limitsArcHorizon => 'horizonte';
+
+  @override
+  String limitStoppedMeridian(int n) {
+    return 'Rastreamento parado $n min antes do meridiano.';
+  }
+
+  @override
+  String limitNotStoppedMeridian(int n) {
+    return 'A montagem não parou de rastrear $n min antes do meridiano. Pare-a manualmente.';
+  }
+
+  @override
+  String get limitPlanPaused => 'Plano pausado.';
+
+  @override
+  String get limitDidntMove => 'O Ara não moveu a montagem.';
+
+  @override
+  String get searchSettingMountLimits => 'Limites da montagem';
+
+  @override
+  String get searchWordsMountLimits =>
+      'limite horizonte altitude mínima meridiano parar virada';
+
+  @override
+  String get sequenceImportTooLarge =>
+      'Esse arquivo de sequência é grande demais para importar (limite de 32 MiB).';
+
+  @override
+  String get sequenceImportReadError =>
+      'Não foi possível ler esse arquivo — confira se ele ainda existe e se você tem acesso.';
+
+  @override
+  String get sequenceImportNotNina =>
+      'Este arquivo não é uma sequência do NINA.';
+
+  @override
+  String get sequenceImportSharedNode =>
+      'Esta sequência tem um nó compartilhado, que o OpenAstro Ara não consegue importar.';
+
+  @override
+  String get sequenceImportFailed =>
+      'Não foi possível importar a sequência. Confira o arquivo e a conexão.';
+
+  @override
+  String sequenceImportDone(String name) {
+    return '\"$name\" importada.';
+  }
+
+  @override
+  String sequenceImportConfirmTitle(String name) {
+    return 'Importar \"$name\" com avisos?';
+  }
+
+  @override
+  String get sequenceImportConfirmBody =>
+      'Confira estes pontos antes de importar:';
+
+  @override
+  String get sequenceImportConfirm => 'Importar';
+
+  @override
+  String get sequenceImportCancel => 'Cancelar';
 
   @override
   String paResidualChipMeasuring(String elapsed, String target) {
@@ -14494,4 +15042,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get liveFlipInProgress => 'Virada de meridiano em andamento';
+
+  @override
+  String get surveyPictureCredit =>
+      'Levantamento colorido DSS2 (CDS hips2fits)';
 }

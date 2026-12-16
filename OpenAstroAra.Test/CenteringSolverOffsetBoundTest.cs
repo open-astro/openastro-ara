@@ -44,7 +44,7 @@ namespace OpenAstroAra.Test {
             mount = new Mock<ITelescopeMediator>();
             mount.Setup(m => m.GetCurrentPosition()).Returns(Target);
             mount.Setup(m => m.Sync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             var dome = new Mock<IDomeMediator>();
             dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
             // The first solve is 30° off; the second lands on the target.
@@ -61,7 +61,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_solve_beyond_the_bound_is_refused_without_a_sync_or_slew() {
-            var parameter = new CenterSolveParameter { Coordinates = Target, Threshold = 1.0, Attempts = 1, MaxSolveOffsetDeg = 2.0 };
+            var parameter = new CenterSolveParameter { Asker = MoveAsker.Center, Coordinates = Target, Threshold = 1.0, Attempts = 1, MaxSolveOffsetDeg = 2.0 };
 
             var result = await solver.Center(new CaptureSequence(), parameter, null, null, CancellationToken.None);
 
@@ -71,12 +71,12 @@ namespace OpenAstroAra.Test {
             Assert.That(centred.OffsetRefused, Is.True);
             Assert.That(centred.RefusedOffsetDeg, Is.EqualTo(30.0).Within(0.01));
             mount.Verify(m => m.Sync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
-            mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
+            mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
         public async Task Without_a_bound_a_far_solve_is_still_synced() {
-            var parameter = new CenterSolveParameter { Coordinates = Target, Threshold = 1.0, Attempts = 1 };
+            var parameter = new CenterSolveParameter { Asker = MoveAsker.Center, Coordinates = Target, Threshold = 1.0, Attempts = 1 };
 
             var result = await solver.Center(new CaptureSequence(), parameter, null, null, CancellationToken.None);
 

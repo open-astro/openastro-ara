@@ -122,13 +122,13 @@ namespace OpenAstroAra.Test {
             var target = new Coordinates(6.0, 45.0, Epoch.J2000, Coordinates.RAType.Hours);
 
             using (svc.AcquireMotion(MotionOwners.PolarAlign)) {
-                var refused = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.SlewToCoordinatesAsync(target, CancellationToken.None));
+                var refused = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None));
                 Assert.That(refused!.Message, Does.Contain("Polar alignment is running"));
                 Assert.That(Put(box, "slewtocoordinatesasync"), Is.False, "nothing reached the mount");
             }
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            _ = svc.SlewToCoordinatesAsync(target, cts.Token);
+            _ = svc.SlewToCoordinatesAsync(target, MoveAsker.Session, cts.Token);
             await WaitForAsync(() => Put(box, "slewtocoordinatesasync"), "the GoTo never went out once the owner was given back");
             await cts.CancelAsync();
         }
@@ -275,7 +275,7 @@ namespace OpenAstroAra.Test {
 
             await svc.SlewAsync(new SlewRequestDto(6.0, 45.0), idempotencyKey: null, CancellationToken.None);
             await WaitForAsync(() => Put(box, "slewtocoordinatesasync"), "the REST GoTo never went out");
-            Assert.That(await svc.SlewToCoordinatesAsync(target, CancellationToken.None), Is.True, "the mediator GoTo went out");
+            Assert.That(await svc.SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None), Is.True, "the mediator GoTo went out");
 
             var tried = attempts.ToArray();
             Assert.That(tried, Has.Length.EqualTo(2), "one try during each GoTo's tracking write");
@@ -318,8 +318,8 @@ namespace OpenAstroAra.Test {
             var progress = new Progress<ApplicationStatus>();
 
             using (svc.AcquireMotion(MotionOwners.PolarAlign)) {
-                var park = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.ParkTelescope(progress, CancellationToken.None));
-                var home = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.FindHome(progress, CancellationToken.None));
+                var park = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.ParkTelescope(progress, MoveAsker.Session, CancellationToken.None));
+                var home = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.FindHome(progress, MoveAsker.Session, CancellationToken.None));
                 Assert.That(park!.Message, Does.Contain("Polar alignment is running").And.Contain("park"));
                 Assert.That(home!.Message, Does.Contain("Polar alignment is running").And.Contain("Find Home"));
             }
@@ -342,10 +342,10 @@ namespace OpenAstroAra.Test {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             Task<bool> home;
             using (svc.ActAsHolder(hold)) {
-                home = svc.FindHome(progress, cts.Token);
+                home = svc.FindHome(progress, MoveAsker.PolarAlign, cts.Token);
             }
             await WaitForAsync(() => Put(box, "findhome"), "the holder's own Find Home never went out");
-            var park = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.ParkTelescope(progress, CancellationToken.None));
+            var park = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.ParkTelescope(progress, MoveAsker.Session, CancellationToken.None));
 
             Assert.Multiple(() => {
                 Assert.That(park!.Message, Does.Contain("Polar alignment is running"));
@@ -386,7 +386,7 @@ namespace OpenAstroAra.Test {
                 hold.Dispose(); // the run's end gives the mount back
                 return Task.FromResult(new OperationAcceptedDto(Guid.NewGuid(), "polar-align.stop", DateTimeOffset.UtcNow, null));
             });
-            var ladder = new ShutdownLadder(telescope: svc, polarAlign: () => polarAlign.Object);
+            var ladder = new ShutdownLadder(telescope: svc, occupancy: new RigOccupancy().RegisterPolarAlign(() => polarAlign.Object));
 
             var home = await ladder.FindHomeAsync();
             hold = svc.AcquireMotion(MotionOwners.PolarAlign); // a run started again before the park step
@@ -399,6 +399,38 @@ namespace OpenAstroAra.Test {
                 Assert.That(Put(box, "park"), Is.True, "the shutdown park reached the mount");
                 Assert.That(takeovers, Has.Count.EqualTo(2), "Polar Align was ended before each move");
             });
+        }
+
+        // A polar alignment that is still starting holds the mount before it is active (it takes the guide camera meanwhile):
+        // the shutdown ends it too, or its park is refused and the mount stays unparked.
+        [Test]
+        public async Task The_shutdown_park_ends_a_Polar_Align_that_is_still_starting() {
+            var parked = false;
+            await using var box = ScriptedAlpacaDevice.Start(path =>
+                    path.EndsWith("/atpark", StringComparison.Ordinal) ? (Volatile.Read(ref parked) ? "true" : "false")
+                    : Mount()(path),
+                putResponder: path => {
+                    if (path.EndsWith("/park", StringComparison.Ordinal)) {
+                        Volatile.Write(ref parked, true);
+                    }
+                    return null;
+                });
+            using var svc = await ConnectAsync(box);
+            await WaitForAsync(() => svc.GetInfo() is { CanPark: true }, "the mount's capabilities were never read");
+            var hold = svc.AcquireMotion(MotionOwners.PolarAlign);
+            var polarAlign = new Mock<IPolarAlignService>();
+            polarAlign.Setup(p => p.IsActive).Returns(false);
+            polarAlign.Setup(p => p.StopForTakeoverAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(() => {
+                hold.Dispose(); // the start gives the mount back
+                return Task.FromResult(new OperationAcceptedDto(Guid.NewGuid(), "polar-align.stop", DateTimeOffset.UtcNow, null));
+            });
+            var ladder = new ShutdownLadder(telescope: svc,
+                occupancy: new RigOccupancy().RegisterPolarAlign(() => polarAlign.Object, () => svc));
+
+            var rest = await ladder.RestMountAsync();
+
+            Assert.That(rest.Rest, Is.EqualTo(MountRest.Parked), rest.Step.Text);
+            Assert.That(Put(box, "park"), Is.True, "the shutdown park reached the mount");
         }
 
         // #1589 — End Night's and the unattended shutdown's park goes through the mediator, which counts no stop by itself. The

@@ -143,6 +143,13 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "license": "MIT",
         "copyright": "Copyright (c) 2017 Luan Nico and the Blue Fire team",
     },
+    "material_ui": {
+        # 1.12.0 verified 2026-11-30: LICENSE is the Flutter SDK's BSD-3-Clause
+        # text, byte-identical to cupertino_ui 1.1.7's.
+        "version": "1.12.0",
+        "license": "BSD-3-Clause",
+        "copyright": "Copyright 2013 The Flutter Authors",
+    },
     "sensors_plus": {
         # 7.1.1 verified 2026-11-05 against the package's own LICENSE (BSD-3-Clause, The Chromium Authors).
         "version": "7.1.1",
@@ -175,6 +182,13 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "license": "Apache-2.0",
         "copyright": "Copyright 2013 Google Inc.",
     },
+    "cupertino_ui": {
+        # 1.1.7 verified 2026-11-30: LICENSE is the Flutter SDK's BSD-3-Clause
+        # text, byte-identical to material_ui 1.12.0's.
+        "version": "1.1.7",
+        "license": "BSD-3-Clause",
+        "copyright": "Copyright 2013 The Flutter Authors",
+    },
     "crypto": {
         # 3.0.8 verified 2026-11-04: LICENSE byte-identical to 3.0.7 (BSD-3-Clause, Dart project authors).
         "version": "3.0.8",
@@ -194,15 +208,15 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright (c) 2018 Wen Du; Copyright (c) 2022 The CFUG Team",
     },
     "file_picker": {
-        # 13.3.3 verified 2026-11-12: LICENSE byte-identical to 13.3.2
-        # and 13.1.0 (MIT, Miguel Ruivo).
-        "version": "13.3.3",
+        # 13.4.1 verified 2026-11-30: LICENSE byte-identical to 13.3.3,
+        # 13.3.2 and 13.1.0 (MIT, Miguel Ruivo).
+        "version": "13.4.1",
         "license": "MIT",
         "copyright": "Copyright (c) 2018 Miguel Ruivo",
     },
     "fl_chart": {
-        # 1.3.1 verified 2026-11-12: LICENSE byte-identical to 1.3.0 and 1.2.0 (MIT, Flutter 4 Fun).
-        "version": "1.3.1",
+        # 1.3.2 verified 2026-12-03: LICENSE byte-identical to 1.3.1, 1.3.0 and 1.2.0 (MIT, Flutter 4 Fun).
+        "version": "1.3.2",
         "license": "MIT",
         "copyright": "Copyright (c) 2022 Flutter 4 Fun",
     },
@@ -261,8 +275,8 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright 2016, the Dart project authors",
     },
     "webview_all": {
-        # 1.5.0 verified 2026-11-12: LICENSE byte-identical to 1.4.7 and 1.4.4 (MIT, Abandoft).
-        "version": "1.5.0",
+        # 1.5.2 verified 2026-11-30: LICENSE byte-identical to 1.5.0, 1.4.7 and 1.4.4 (MIT, Abandoft).
+        "version": "1.5.2",
         "license": "MIT",
         "copyright": "Copyright 2021-2026 Abandoft",
     },

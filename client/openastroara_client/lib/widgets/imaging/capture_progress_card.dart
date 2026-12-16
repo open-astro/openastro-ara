@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import '../status_indicator.dart' show StatusBlink;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/imaging/capture_progress_state.dart';

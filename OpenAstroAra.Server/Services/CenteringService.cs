@@ -33,6 +33,28 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     // Serialize centering ops: each one slews/syncs the mount, so two concurrent calls (e.g. the §58.4 flip
     // recenter racing a REST caller) must not run at once. A second caller waits for the first to finish.
     private readonly SemaphoreSlim _centeringGate = new(1, 1);
+
+    // Every centering path (CenterOnTarget, CenterAsync, CenterAndRotateAsync) holds this gate for its whole run,
+    // and nothing else takes it: a held gate is a centering under way.
+    public bool IsCentering => _centeringGate.CurrentCount == 0;
+
+    // #2142 — every centering path links its token to this source; StopAsync cancels it and puts a fresh one in place,
+    // so a Center queued on the gate ends too and the next Center starts clean.
+    // shortcut: a replaced source is not disposed (it has no timer, so it holds nothing); disposing it could race a Center
+    // that is just linking to it.
+    private CancellationTokenSource _stop = new();
+
+    public async Task StopAsync(CancellationToken ct) {
+        await Interlocked.Exchange(ref _stop, new CancellationTokenSource()).CancelAsync().ConfigureAwait(false);
+        while (IsCentering) {
+            await Task.Delay(20, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The caller's token, also cancelled by <see cref="StopAsync"/>.</summary>
+    private CancellationTokenSource Stoppable(CancellationToken token) =>
+        CancellationTokenSource.CreateLinkedTokenSource(token, Volatile.Read(ref _stop).Token);
+
     private readonly IProfileService profileService;
     private readonly IProfileStore? profileStore;
     private readonly IPlateSolverFactory plateSolverFactory;
@@ -64,28 +86,37 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             this.profileStore = profileStore;
     }
 
-    public async Task<PlateSolveResult> CenterOnTarget(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
+    public Task<PlateSolveResult> CenterOnTarget(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
             IProgress<ApplicationStatus>? progress, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(target);
-
-        await _centeringGate.WaitAsync(token);
-        try {
-            return await CenterCoreAsync(target, solveProgress, progress, token);
-        } finally {
-            _centeringGate.Release();
-        }
+        return CenterStoppableAsync(target, options: null, solveProgress, progress, token);
     }
 
-    public async Task<PlateSolveResult> CenterOnTarget(Coordinates target, CenterOptions options,
+    public Task<PlateSolveResult> CenterOnTarget(Coordinates target, CenterOptions options,
             IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(options);
+        return CenterStoppableAsync(target, options, solveProgress, progress, token);
+    }
 
-        await _centeringGate.WaitAsync(token);
+    // #2142 — a stop ladder ends this Center too (the flip's recenter). However the centering ends once StopAsync was
+    // called, the caller is told it was stopped: the mount is the ladder's, also when the last solve had just succeeded.
+    private async Task<PlateSolveResult> CenterStoppableAsync(Coordinates target, CenterOptions? options,
+            IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+        var stop = Volatile.Read(ref _stop).Token;
+        using var stoppable = CancellationTokenSource.CreateLinkedTokenSource(token, stop);
+        bool StoppedFromOutside() => stop.IsCancellationRequested && !token.IsCancellationRequested;
         try {
-            return await CenterCoreAsync(target, solveProgress, progress, token, options);
-        } finally {
-            _centeringGate.Release();
+            await _centeringGate.WaitAsync(stoppable.Token);
+            PlateSolveResult result;
+            try {
+                result = await CenterCoreAsync(target, solveProgress, progress, stoppable.Token, options);
+            } finally {
+                _centeringGate.Release();
+            }
+            return StoppedFromOutside() ? throw new CenteringStoppedException() : result;
+        } catch (Exception ex) when (ex is not CenteringStoppedException && StoppedFromOutside()) {
+            throw new CenteringStoppedException("The centering was stopped from outside.", ex);
         }
     }
 
@@ -118,6 +149,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         };
 
         var parameter = new CenterSolveParameter {
+            Asker = MoveAsker.Center,
             Coordinates = target,
             Threshold = settings.Threshold, // centering tolerance (arcmin); loop converges below this
             FocalLength = focalLength,
@@ -147,6 +179,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
 
     public void Dispose() {
         _centeringGate.Dispose();
+        _stop.Dispose();
         GC.SuppressFinalize(this);
     }
 }

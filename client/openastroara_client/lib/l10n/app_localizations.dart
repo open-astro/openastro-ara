@@ -3981,6 +3981,12 @@ abstract class AppLocalizations {
   /// **'{direction} step {step}'**
   String guiderStateCalibrationStep(String direction, String step);
 
+  /// Guider state (Simple Mode guider pill, plan pill, guiding strip, run dashboard): how far the star has moved on this calibration leg, of the distance the guider is set to move, in guide-camera pixels; both are numbers
+  ///
+  /// In en, this message translates to:
+  /// **'{moved} of {target} px'**
+  String guiderStateCalibrationDistanceOf(String moved, String target);
+
   /// Find star failed; reason is a full sentence
   ///
   /// In en, this message translates to:
@@ -4748,6 +4754,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Guide camera pixel size'**
   String get shellGuidePixelSize;
+
+  /// Settings › Rig: the main camera's sensor size in pixels, read only (#2041)
+  ///
+  /// In en, this message translates to:
+  /// **'Main camera sensor'**
+  String get shellMainSensor;
+
+  /// Settings › Rig: the main camera's pixel size (µm), read only (#2041)
+  ///
+  /// In en, this message translates to:
+  /// **'Main camera pixel size'**
+  String get shellMainPixelSize;
+
+  /// Settings › Rig: the hint under the main camera sensor row; the rig reads it from the camera
+  ///
+  /// In en, this message translates to:
+  /// **'Filled in when the main camera connects'**
+  String get shellFromMainCamera;
 
   /// Simple search: other words that find the guide scope rows (not shown)
   ///
@@ -7503,12 +7527,6 @@ abstract class AppLocalizations {
   /// **'Last dither {time}'**
   String monitorLastDither(String time);
 
-  /// Monitor tile: the last saved frame's quality
-  ///
-  /// In en, this message translates to:
-  /// **'Last frame'**
-  String get monitorLastFrame;
-
   /// Monitor Last frame reading
   ///
   /// In en, this message translates to:
@@ -7545,7 +7563,31 @@ abstract class AppLocalizations {
   /// **'{n} saved'**
   String monitorSaved(int n);
 
-  /// Monitor Last frame tile: the HFR the session started at
+  /// Monitor tile, screen reader action (the long press): opens the window the tile belongs to
+  ///
+  /// In en, this message translates to:
+  /// **'Open {window}'**
+  String monitorOpenWindow(String window);
+
+  /// Monitor tile, screen reader action (the tap): fills the grid with the tile
+  ///
+  /// In en, this message translates to:
+  /// **'Enlarge'**
+  String get monitorEnlarge;
+
+  /// Monitor tile, screen reader action (the tap on the enlarged tile): back to the grid
+  ///
+  /// In en, this message translates to:
+  /// **'Shrink'**
+  String get monitorShrink;
+
+  /// Monitor tile, screen reader state: the tile fills the grid
+  ///
+  /// In en, this message translates to:
+  /// **'enlarged'**
+  String get monitorEnlarged;
+
+  /// Monitor graph tile: the reading the session started at
   ///
   /// In en, this message translates to:
   /// **'session start {value}'**
@@ -7557,7 +7599,7 @@ abstract class AppLocalizations {
   /// **'{metric} {pct} % since session start'**
   String monitorChangeSinceStart(String metric, String pct);
 
-  /// Monitor Last frame tile status word: a reading moved 15 % or more the wrong way since session start
+  /// Monitor graph tile status word: a reading moved 15 % or more the wrong way since session start
   ///
   /// In en, this message translates to:
   /// **'Drifting'**
@@ -7598,6 +7640,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Imaging {start} to {end}'**
   String monitorImagingSpan(String start, String end);
+
+  /// Monitor tile: stars and sky background per saved frame
+  ///
+  /// In en, this message translates to:
+  /// **'Stars · sky background'**
+  String get monitorStarsAndSky;
 
   /// Monitor stars graph key: the sky background line has its own scale
   ///
@@ -8937,7 +8985,7 @@ abstract class AppLocalizations {
   /// **'The sensor or the focal length is not set.'**
   String get rigSetupOpticsMissing;
 
-  /// Rig setup: button that opens the optics panel
+  /// Rig setup: button that opens Simple Mode's Settings › Rig at the telescope rows
   ///
   /// In en, this message translates to:
   /// **'Set up optics'**
@@ -10778,6 +10826,42 @@ abstract class AppLocalizations {
   /// **'{deg}°'**
   String bestPeakDeg(int deg);
 
+  /// Time range control label: keep Targets whose dark window overlaps these local hours
+  ///
+  /// In en, this message translates to:
+  /// **'Imaging hours'**
+  String get bestHours;
+
+  /// Imaging hours: no range
+  ///
+  /// In en, this message translates to:
+  /// **'Any time'**
+  String get bestHoursAny;
+
+  /// Imaging hours: opens the time pickers
+  ///
+  /// In en, this message translates to:
+  /// **'Pick hours'**
+  String get bestHoursPick;
+
+  /// Imaging hours as set, 24-hour local times
+  ///
+  /// In en, this message translates to:
+  /// **'{from}-{to}'**
+  String bestHoursRange(String from, String to);
+
+  /// Time picker title for the start of the imaging hours
+  ///
+  /// In en, this message translates to:
+  /// **'Imaging starts'**
+  String get bestHoursFromHelp;
+
+  /// Time picker title for the end of the imaging hours
+  ///
+  /// In en, this message translates to:
+  /// **'Imaging ends'**
+  String get bestHoursToHelp;
+
   /// Fits my field control label
   ///
   /// In en, this message translates to:
@@ -11055,7 +11139,7 @@ abstract class AppLocalizations {
   /// Refusal (mount-position-unverified): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because the mount's reported position is not trusted after a power loss
   ///
   /// In en, this message translates to:
-  /// **'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home, then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.'**
+  /// **'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.'**
   String get refusalMountPositionUnverified;
 
   /// Refusal (mount-position-unverified, not yet read): a move right after the mount connected, before its first position read, or while one reading waits for the next to agree (#2173)
@@ -11067,13 +11151,13 @@ abstract class AppLocalizations {
   /// Refusal (mount-position-unverified, home_is_sensor_search true, #2173): GoTo, Park and Polar Align are blocked after a power loss or a jump, on a mount whose driver says its Find Home is a real home-sensor search, so a completed Home clears it by itself with no eye check
   ///
   /// In en, this message translates to:
-  /// **'The mount\'s position is unverified: it may have lost power, or its position jumped. Press Home: this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.'**
+  /// **'The mount\'s position is unverified: it may have lost power, or its position jumped. Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.'**
   String get refusalMountPositionSensorSearch;
 
   /// Refusal (mount-position-unverified, reason stop_unconfirmed, #2066): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because a polar alignment's stop of the mount was not confirmed, or the mount reconnected during it
   ///
   /// In en, this message translates to:
-  /// **'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Press Home: the position is trusted again once the mount is seen to move and then reports Home. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.'**
+  /// **'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.'**
   String get refusalMountPositionStopUnconfirmed;
 
   /// Mount window: heading of the warning shown when the rig does not trust the mount's reported position (it may have lost power)
@@ -11097,19 +11181,19 @@ abstract class AppLocalizations {
   /// Mount window: the unverified-position fix on a mount that can find Home, while it does not report Home, after a power loss or a position jump (#2173): Home is allowed, then the user confirms Home by eye
   ///
   /// In en, this message translates to:
-  /// **'Press Home. After Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it.'**
+  /// **'Press Home (stop a running or paused plan first). After Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it.'**
   String get mountPositionUnverifiedPressHome;
 
   /// Mount window: the unverified-position fix on a mount that can find Home, while it does not report Home, after polar alignment's stop was not confirmed (reason stop_unconfirmed, #2173): a completed Home trusts the position by itself
   ///
   /// In en, this message translates to:
-  /// **'Press Home: the position is trusted again once the mount is seen to move and then reports Home.'**
+  /// **'Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home.'**
   String get mountPositionStopUnconfirmedPressHome;
 
   /// Mount window: the unverified-position fix on a mount that can find Home and whose driver says its Find Home is a real home-sensor search (#2173), while it does not report Home: a completed Home trusts the position by itself, for any reason
   ///
   /// In en, this message translates to:
-  /// **'Press Home: this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.'**
+  /// **'Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.'**
   String get mountPositionSensorSearchPressHome;
 
   /// Mount window: what the unverified-position warning means when polar alignment's stop was not confirmed (reason stop_unconfirmed, #2066), and what still works
@@ -11471,6 +11555,354 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start anyway'**
   String get clockWrongStartAnyway;
+
+  /// Run panel: the row whose On / Off stacks the session's lights into one growing picture
+  ///
+  /// In en, this message translates to:
+  /// **'Live Stack'**
+  String get simpleLiveStackTitle;
+
+  /// Run panel, Live Stack: empties the stack; the next light starts it again
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get simpleLiveStackReset;
+
+  /// Run panel, Live Stack: show the stacked picture on the screen
+  ///
+  /// In en, this message translates to:
+  /// **'Live Stack'**
+  String get simpleLiveStackViewStack;
+
+  /// Run panel, Live Stack: show the last single light on the screen
+  ///
+  /// In en, this message translates to:
+  /// **'Last light'**
+  String get simpleLiveStackViewLastLight;
+
+  /// Readout on the stacked picture: how many lights are stacked
+  ///
+  /// In en, this message translates to:
+  /// **'Live Stack · {count, plural, =1{1 light} other{{count} lights}}'**
+  String simpleLiveStackLights(int count);
+
+  /// Readout, appended after a ' · ': lights the stack could not add (not aligned, or the stacker was busy)
+  ///
+  /// In en, this message translates to:
+  /// **'{count} left out'**
+  String simpleLiveStackLeftOut(int count);
+
+  /// Run panel, Live Stack row: why it is unavailable with a mono camera, or with a binned one
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a color camera'**
+  String get simpleLiveStackNotColour;
+
+  /// Run panel, Live Stack row: why it is unavailable when the sensor frame is above the stack's size limit
+  ///
+  /// In en, this message translates to:
+  /// **'Frame too large to stack'**
+  String get simpleLiveStackTooLarge;
+
+  /// Error pill title when the rig refuses or fails to turn Live Stack on
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start Live Stack'**
+  String get simpleLiveStackCouldntStart;
+
+  /// Error pill title when the rig refuses or fails to turn Live Stack off
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t stop Live Stack'**
+  String get simpleLiveStackCouldntStop;
+
+  /// Error pill title when the rig refuses or fails to empty the Live Stack
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t reset Live Stack'**
+  String get simpleLiveStackCouldntReset;
+
+  /// Simple Mode Mount window: the heading of the Limits group under the Meridian flip switch
+  ///
+  /// In en, this message translates to:
+  /// **'Limits'**
+  String get limitsTitle;
+
+  /// Simple Mode Mount window, Limits: the row for the lowest altitude Ara points at (the profile's flat horizon)
+  ///
+  /// In en, this message translates to:
+  /// **'Lowest altitude'**
+  String get limitsLowestAltitude;
+
+  /// Screen-reader label of the + button of the Lowest altitude stepper
+  ///
+  /// In en, this message translates to:
+  /// **'Raise lowest altitude'**
+  String get limitsLowestRaise;
+
+  /// Screen-reader label of the - button of the Lowest altitude stepper
+  ///
+  /// In en, this message translates to:
+  /// **'Lower lowest altitude'**
+  String get limitsLowestLower;
+
+  /// Simple Mode Mount window, Limits: an altitude in whole degrees, like '20°'
+  ///
+  /// In en, this message translates to:
+  /// **'{deg}°'**
+  String limitsDegrees(int deg);
+
+  /// Simple Mode Mount window, Limits: the read-only Lowest altitude when the profile uses a measured (custom) horizon
+  ///
+  /// In en, this message translates to:
+  /// **'Your measured horizon'**
+  String get limitsMeasuredHorizon;
+
+  /// Caption under 'Your measured horizon': where the measured horizon is edited
+  ///
+  /// In en, this message translates to:
+  /// **'Change it in Advanced Mode › Settings › Site.'**
+  String get limitsMeasuredHorizonCaption;
+
+  /// Simple Mode Mount window, Limits (flip Auto): the row for how long after the meridian the flip runs; Stop before meridian is the row above it
+  ///
+  /// In en, this message translates to:
+  /// **'At the meridian'**
+  String get limitsAtMeridian;
+
+  /// Screen-reader label of the + button of the At the meridian stepper (moves the flip later)
+  ///
+  /// In en, this message translates to:
+  /// **'Later at the meridian'**
+  String get limitsAtMeridianLater;
+
+  /// Screen-reader label of the - button of the At the meridian stepper (moves the flip earlier)
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier at the meridian'**
+  String get limitsAtMeridianEarlier;
+
+  /// At the meridian value: flip as the target crosses the meridian
+  ///
+  /// In en, this message translates to:
+  /// **'On it'**
+  String get limitsOnMeridian;
+
+  /// At the meridian value: flip n minutes after the meridian
+  ///
+  /// In en, this message translates to:
+  /// **'{n} min after'**
+  String limitsMinAfter(int n);
+
+  /// Caption under At the meridian when it is on the meridian
+  ///
+  /// In en, this message translates to:
+  /// **'Flips as soon as the target crosses the meridian.'**
+  String get limitsCaptionOn;
+
+  /// Caption under At the meridian: the mount stands still from Stop before meridian until then
+  ///
+  /// In en, this message translates to:
+  /// **'The mount waits until {n} min after the meridian, then flips.'**
+  String limitsCaptionAfter(int n);
+
+  /// Simple Mode Mount window, Limits (flip Off): minutes before the meridian at which Ara stops tracking and pauses the plan
+  ///
+  /// In en, this message translates to:
+  /// **'Stop before meridian'**
+  String get limitsStopBefore;
+
+  /// Screen-reader label of the + button of the Stop before meridian stepper
+  ///
+  /// In en, this message translates to:
+  /// **'Raise stop before meridian'**
+  String get limitsStopBeforeRaise;
+
+  /// Screen-reader label of the - button of the Stop before meridian stepper
+  ///
+  /// In en, this message translates to:
+  /// **'Lower stop before meridian'**
+  String get limitsStopBeforeLower;
+
+  /// Stop before meridian value: a number of minutes
+  ///
+  /// In en, this message translates to:
+  /// **'{n} min'**
+  String limitsMinutes(int n);
+
+  /// Caption under Stop before meridian when it is set
+  ///
+  /// In en, this message translates to:
+  /// **'Stops tracking and pauses the plan {n} min before the meridian.'**
+  String limitsStopCaption(int n);
+
+  /// Caption under Stop before meridian when it is Off
+  ///
+  /// In en, this message translates to:
+  /// **'The mount tracks through the meridian. Only the clearance limit, when it is on, or its own firmware limit stops it.'**
+  String get limitsStopCaptionOff;
+
+  /// Pill after the Lowest altitude was saved
+  ///
+  /// In en, this message translates to:
+  /// **'Lowest altitude {deg}°'**
+  String limitsPillLowest(int deg);
+
+  /// Pill after Stop before meridian was saved with the flip Auto
+  ///
+  /// In en, this message translates to:
+  /// **'Stops tracking {n} min before the meridian, flips after it'**
+  String limitsPillBefore(int n);
+
+  /// Pill after At the meridian was saved
+  ///
+  /// In en, this message translates to:
+  /// **'Flips {n} min after the meridian'**
+  String limitsPillAfter(int n);
+
+  /// Pill after Stop before meridian was saved
+  ///
+  /// In en, this message translates to:
+  /// **'Stop before meridian {n} min'**
+  String limitsPillStop(int n);
+
+  /// Pill after Stop before meridian was turned off
+  ///
+  /// In en, this message translates to:
+  /// **'Stop before meridian off'**
+  String get limitsPillStopOff;
+
+  /// Error pill when a Limits row could not be saved; the old value is back
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the limit'**
+  String get limitsCouldntSave;
+
+  /// Screen-reader label of the Limits sky arc
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed sky from {deg}° to the zenith'**
+  String limitsArcLabel(int deg);
+
+  /// Screen-reader label of the Limits sky arc while the clearance limit is on; {high} is that limit
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed sky from {deg}° to {high}°'**
+  String limitsArcLabelTo(int deg, int high);
+
+  /// Sky arc label: the band under the lowest altitude
+  ///
+  /// In en, this message translates to:
+  /// **'too low'**
+  String get limitsArcTooLow;
+
+  /// Sky arc label: the band where the mount may point
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get limitsArcOk;
+
+  /// Sky arc label: the horizon line
+  ///
+  /// In en, this message translates to:
+  /// **'horizon'**
+  String get limitsArcHorizon;
+
+  /// Error pill: the rig stopped tracking n minutes before the meridian (meridian flip off, Stop before meridian set)
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking stopped {n} min before the meridian.'**
+  String limitStoppedMeridian(int n);
+
+  /// Error pill: the rig asked the mount to stop tracking before the meridian and the mount did not
+  ///
+  /// In en, this message translates to:
+  /// **'The mount didn\'t stop tracking {n} min before the meridian. Stop it by hand.'**
+  String limitNotStoppedMeridian(int n);
+
+  /// Added to the meridian stop pill when the plan was paused
+  ///
+  /// In en, this message translates to:
+  /// **'Plan paused.'**
+  String get limitPlanPaused;
+
+  /// Ends the meridian stop pill: Ara never slews or parks for a limit
+  ///
+  /// In en, this message translates to:
+  /// **'Ara didn\'t move the mount.'**
+  String get limitDidntMove;
+
+  /// Simple Mode search: the Limits group of the Mount window
+  ///
+  /// In en, this message translates to:
+  /// **'Mount limits'**
+  String get searchSettingMountLimits;
+
+  /// Simple Mode search keywords for Mount limits, space-separated
+  ///
+  /// In en, this message translates to:
+  /// **'limit horizon altitude lowest meridian stop flip'**
+  String get searchWordsMountLimits;
+
+  /// Sequencer, Import NINA: the picked file is over the 32 MiB cap
+  ///
+  /// In en, this message translates to:
+  /// **'That sequence file is too large to import (32 MiB limit).'**
+  String get sequenceImportTooLarge;
+
+  /// Sequencer, Import NINA: the picked file could not be read (missing, no access)
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read that file — check it still exists and you have access.'**
+  String get sequenceImportReadError;
+
+  /// Sequencer, Import NINA: the file is not JSON, or is JSON that is not a NINA sequence (a v1 or other schemaVersion body, no type, a root that is not a container); the sentence docs/specs/sequence-v2.md words
+  ///
+  /// In en, this message translates to:
+  /// **'This file is not a NINA sequence.'**
+  String get sequenceImportNotNina;
+
+  /// Sequencer, Import NINA: the file shares one node between two places ($ref), which the importer refuses
+  ///
+  /// In en, this message translates to:
+  /// **'This sequence has a shared node, which OpenAstro Ara cannot import.'**
+  String get sequenceImportSharedNode;
+
+  /// Sequencer, Import NINA: the create or the draft save failed after the file was accepted
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t import the sequence. Check the file and connection.'**
+  String get sequenceImportFailed;
+
+  /// Sequencer, Import NINA: SnackBar after the import; name is the sequence name
+  ///
+  /// In en, this message translates to:
+  /// **'Imported \"{name}\".'**
+  String sequenceImportDone(String name);
+
+  /// Sequencer, Import NINA: title of the dialog that lists what will not run, before anything is uploaded; name is the sequence name
+  ///
+  /// In en, this message translates to:
+  /// **'Import \"{name}\" with warnings?'**
+  String sequenceImportConfirmTitle(String name);
+
+  /// Sequencer, Import NINA: line above the warnings in the confirm dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Check these before you import:'**
+  String get sequenceImportConfirmBody;
+
+  /// Sequencer, Import NINA: the button that uploads after the warnings
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get sequenceImportConfirm;
+
+  /// Sequencer, Import NINA: the button that closes the warnings and uploads nothing
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get sequenceImportCancel;
 
   /// Guiding strip chip: the polar-alignment residual is being measured (elapsed / target, m:ss)
   ///
@@ -11972,6 +12404,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Meridian flip in progress'**
   String get liveFlipInProgress;
+
+  /// Simple Mode Plan target card and Sky Map pick card: credit shown on a tap on the survey picture that stands in for missing Album Art (#1958)
+  ///
+  /// In en, this message translates to:
+  /// **'DSS2 color survey (CDS hips2fits)'**
+  String get surveyPictureCredit;
 }
 
 class _AppLocalizationsDelegate

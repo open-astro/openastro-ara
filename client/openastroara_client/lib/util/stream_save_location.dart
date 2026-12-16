@@ -12,6 +12,11 @@ Future<String?> pickStreamSavePath(
   String dialogTitle,
   String suggestedName,
 ) async {
+  // file_picker 13.4 deprecates getDirectoryPath for pickDirectory(), which
+  // returns a Uri: a content:// tree URI on Android. The streaming download
+  // writes through dart:io and needs a filesystem path, so this keeps the
+  // path API until the download can write through a SAF URI.
+  // ignore: deprecated_member_use
   final dir = await FilePicker.getDirectoryPath(dialogTitle: dialogTitle);
   if (dir == null) return null;
   return uniquePathIn(dir, suggestedName);

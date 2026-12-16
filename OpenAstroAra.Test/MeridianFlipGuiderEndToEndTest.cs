@@ -17,6 +17,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -378,7 +379,7 @@ namespace OpenAstroAra.Test {
             var framesAtThePause = night.Frames.Count;
             Assert.That(night.Mount.AtPark, Is.False, "precondition: the flip worked and the mount was left tracking");
 
-            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), MoveAsker.Session, CancellationToken.None), Is.True);
             Assert.That(night.Mount.AtPark, Is.True);
             Assert.That(await night.GuiderMediator!.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
             night.Guider.Settled();
@@ -397,7 +398,7 @@ namespace OpenAstroAra.Test {
             // this simulated one parks where it points, so the mount service sends it to the pole first.
             await night.UnparkAndTrackAsync();
             Assert.That(await night.Telescope.SlewToCoordinatesAsync(
-                new Coordinates(Angle.ByHours(FlipNightRig.TargetRaHours), Angle.ByDegree(85), Epoch.J2000), CancellationToken.None), Is.True);
+                new Coordinates(Angle.ByHours(FlipNightRig.TargetRaHours), Angle.ByDegree(85), Epoch.J2000), MoveAsker.Session, CancellationToken.None), Is.True);
             goTosBefore = night.Mount.GoTos.Count;
             await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
             var done = await night.WaitForStateAsync(SequenceRunState.Completed);
@@ -708,7 +709,7 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Notifications.Last(n => n.Title == GuidingDidNotStartAgainTitle).Message, Does.Contain("Do not resume guiding"),
                 "precondition: the alert offers carrying on unguided");
 
-            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True, "precondition: the park worked");
+            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), MoveAsker.Session, CancellationToken.None), Is.True, "precondition: the park worked");
             night.Store.PutSafetyPolicies(night.Store.GetSafetyPolicies() with { MeridianGuiderRecal = "skip" });
             guiderMessagesBefore = night.Guider.Commands.Count;
             notificationsBefore = night.Notifications.Count;
@@ -740,7 +741,7 @@ namespace OpenAstroAra.Test {
             await using var night = await ANightWhoseGuidingDidNotComeBackAsync();
             var guiderMessagesBefore = night.Guider!.Commands.Count;
             var notificationsBefore = night.Notifications.Count;
-            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True, "precondition: the park worked");
+            Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), MoveAsker.Session, CancellationToken.None), Is.True, "precondition: the park worked");
             Assert.That(night.Telescope.GetInfo().AtPark, Is.True, "precondition: the mount service reads parked");
 
             var again = await ResumeAndWaitAsync(night);

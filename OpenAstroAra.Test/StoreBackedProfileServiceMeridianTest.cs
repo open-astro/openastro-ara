@@ -116,5 +116,22 @@ namespace OpenAstroAra.Test {
             store.PutSafetyPolicies(store.GetSafetyPolicies() with { MeridianUseSideOfPier = true });
             Assert.That(service.ActiveProfile.MeridianFlipSettings.UseSideOfPier, Is.True);
         }
+
+        // #2044 Testing Decision 6 — Simple Mode's "At the meridian" lands as minutes after and a window end 5 min later,
+        // beside the stop before the meridian, which is its own choice and never 0 (#1589); the real NINA settings take them.
+        [TestCase(10, 0, 5)]
+        [TestCase(5, 0, 5)]
+        [TestCase(5, 5, 10)]
+        public void Minutes_after_meridian_and_its_max_reach_the_flip_settings(int pause, int after, int max) {
+            var settings = new OpenAstroAra.Profile.MeridianFlipSettings();
+            var profile = new Mock<IProfile>();
+            profile.SetupGet(p => p.MeridianFlipSettings).Returns(settings);
+            ProfileStoreMapper.ApplyMeridian(Safety("never") with {
+                MeridianPauseMin = pause, MinutesAfterMeridian = after, MaxMinutesAfterMeridian = max,
+            }, profile.Object);
+            Assert.That(settings.PauseTimeBeforeMeridian, Is.EqualTo(pause));
+            Assert.That(settings.MinutesAfterMeridian, Is.EqualTo(after));
+            Assert.That(settings.MaxMinutesAfterMeridian, Is.EqualTo(max));
+        }
     }
 }

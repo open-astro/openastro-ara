@@ -135,16 +135,16 @@ namespace OpenAstroAra.Test {
                     }
                 });
                 // Each is logged (and does what a mount would) so a test sees it: the routine sends no GoTo and no unpark.
-                Mock.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
-                    .Returns((Coordinates target, CancellationToken _) => {
+                Mock.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Returns((Coordinates target, MoveAsker _, CancellationToken _) => {
                         lock (_lock) {
                             Record("goto");
                             (_raDeg, _decDeg) = (target.RADegrees, target.Dec);
                         }
                         return Task.FromResult(true);
                     });
-                Mock.Setup(m => m.FindHome(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                    .Returns(async (IProgress<ApplicationStatus> _, CancellationToken token) => {
+                Mock.Setup(m => m.FindHome(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Returns(async (IProgress<ApplicationStatus> _, MoveAsker _, CancellationToken token) => {
                         lock (_lock) {
                             Record("findhome");
                         }
@@ -462,8 +462,8 @@ namespace OpenAstroAra.Test {
             var margin = TimeSpan.FromSeconds(1);
 
             Assert.Multiple(() => {
-                Assert.That(svc.TakeoverStopBound + margin, Is.LessThanOrEqualTo(safety.StopPolarAlignBeforeParkTimeout), "the safety park");
-                Assert.That(svc.TakeoverStopBound + margin, Is.LessThanOrEqualTo(fault.StopPolarAlignBeforeParkTimeout), "the fault park");
+                Assert.That(svc.TakeoverStopBound + margin, Is.LessThanOrEqualTo(safety.StopRoutinesBeforeParkTimeout), "the safety park");
+                Assert.That(svc.TakeoverStopBound + margin, Is.LessThanOrEqualTo(fault.StopRoutinesBeforeParkTimeout), "the fault park");
                 Assert.That(svc.TakeoverStopBound + margin, Is.LessThanOrEqualTo(emergency.RungTimeout), "Emergency Stop's rung");
             });
         }

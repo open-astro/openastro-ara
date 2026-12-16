@@ -277,8 +277,8 @@ namespace OpenAstroAra.Test {
                         }
                         return unparked;
                     });
-                telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
-                    .Returns(async (Coordinates to, CancellationToken token) => {
+                telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Returns(async (Coordinates to, MoveAsker _, CancellationToken token) => {
                         Note(FormattableString.Invariant($"goto {to.RA:F4}h {to.Dec:F1}"));
                         var arrived = GoTo is null || await GoTo(token);
                         if (arrived) {
@@ -286,7 +286,7 @@ namespace OpenAstroAra.Test {
                         }
                         return arrived;
                     });
-                telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                     .Returns(() => {
                         Note("park");
                         CountMountStop("park");

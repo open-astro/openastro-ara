@@ -26,8 +26,8 @@ namespace OpenAstroAra.Server.Services;
 /// scope on the CM4 came close to the mount while it tracked M33 near the zenith, 30 minutes before any
 /// flip was due; the only altitude limit was the horizon floor. The limit is the profile's
 /// <c>clearance_max_altitude_deg</c>, active only while <c>clearance_limit_enabled</c> is on (off by
-/// default). The REST GoTo refuses with it, the mediator's slew core (sequence GoTo, Center, the meridian
-/// flip) fails the instruction with it, the flip refuses before it starts, and
+/// default). Move Admission (record 0026) refuses every asker's GoTo with it (a person's, a sequence's,
+/// Center's and the meridian flip's), the flip refuses before it starts, and
 /// <see cref="MountClearanceWatch"/> stops tracking with it. Static, taking the profile store, like
 /// <see cref="HorizonGuard"/>.
 /// <para>The altitude comes from the RA and Dec as given (a J2000 target or the mount's own frame) and the

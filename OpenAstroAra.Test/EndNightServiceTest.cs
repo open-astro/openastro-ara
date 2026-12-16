@@ -107,9 +107,9 @@ namespace OpenAstroAra.Test {
 
             telescope = new Mock<ITelescopeMediator>();
             telescope.Setup(t => t.GetInfo()).Returns(Mount());
-            telescope.Setup(t => t.FindHome(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.FindHome(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Log("find-home")).ReturnsAsync(true);
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Log("park")).ReturnsAsync(true);
             telescope.Setup(t => t.SetTrackingEnabled(false))
                 .Callback(() => Log("tracking-off")).Returns(true);
@@ -159,9 +159,10 @@ namespace OpenAstroAra.Test {
             foreach (var sut in created) sut.Dispose();
         }
 
-        private EndNightService CreateSUT(double warmTimeScale = 6000) {
+        private EndNightService CreateSUT(double warmTimeScale = 6000, RigOccupancy? occupancy = null) {
+            // #2143 — composed like Program.cs: End Night's ladder leaves End Night alone.
             var ladder = new ShutdownLadder(profiles.Object, guider.Object, telescope.Object, camera.Object,
-                filterWheel.Object, focuser.Object, rotator.Object, flatDevice.Object) {
+                filterWheel.Object, focuser.Object, rotator.Object, flatDevice.Object, occupancy: occupancy, routine: RigOccupancy.EndNight) {
                 WarmTimeScale = warmTimeScale, // 6000: 1 "minute" = 10 ms
                 WarmHardCap = TimeSpan.FromSeconds(5),
                 ParkTimeout = TimeSpan.FromSeconds(2),
@@ -262,7 +263,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task The_host_stays_on_when_the_mount_ended_neither_parked_nor_tracking_off() {
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
             telescope.Setup(t => t.SetTrackingEnabled(false)).Returns(false);
             var sut = CreateSUT();
@@ -287,10 +288,50 @@ namespace OpenAstroAra.Test {
             Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Complete));
         }
 
+        // #2143 — End Night is a Rig Occupancy routine, and its ladder stops every routine first: never End Night itself.
+        [Test]
+        public async Task End_Night_in_the_register_is_not_stopped_by_its_own_ladder() {
+            EndNightService? sut = null;
+            var occupancy = new RigOccupancy().RegisterEndNight(() => sut);
+            sut = CreateSUT(occupancy: occupancy);
+
+            sut.Start(shutDownHost: true);
+            await FinishedAsync(sut);
+
+            Assert.That(Calls(), Is.EqualTo(DocumentedOrder));
+            Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        // #2143 — Emergency Stop ends End Night at its next step: the park it had started does not lead to more moves.
+        [Test]
+        public async Task Emergency_Stop_ends_End_Night_at_its_next_step() {
+            var parking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { Log("park"); await parking.Task; return true; });
+            EndNightService? sut = null;
+            var occupancy = new RigOccupancy().RegisterEndNight(() => sut);
+            sut = CreateSUT(occupancy: occupancy);
+            sut.Start(shutDownHost: true);
+            await WaitUntilAsync(() => Calls().Contains("park"), "the park step is in flight");
+            Assert.That(occupancy.Holder(RigHolding.Mount), Is.EqualTo(RigOccupancy.EndNight), "End Night holds the mount");
+
+            var stop = new EmergencyStopService(occupancy: occupancy).ExecuteAsync();
+            await WaitUntilAsync(() => sut.GetStatus().CancelRequested, "Emergency Stop cancelled End Night");
+            parking.SetResult(true);
+            var result = await stop.WaitAsync(TimeSpan.FromSeconds(10));
+            await FinishedAsync(sut);
+
+            Assert.Multiple(() => {
+                Assert.That(result.FailedRungs, Is.Empty);
+                Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Cancelled));
+                Assert.That(Calls(), Does.Not.Contain("poweroff"));
+            });
+        }
+
         [Test]
         public async Task A_cancel_during_a_step_stops_at_the_next_boundary_and_leaves_the_rig_as_it_is() {
             var parking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Returns(async () => { Log("park"); await parking.Task; return true; });
             var sut = CreateSUT();
             sut.Start(shutDownHost: true);
@@ -349,7 +390,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_second_start_while_one_runs_is_refused_with_the_declared_cause() {
             var parking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Returns(async () => { Log("park"); await parking.Task; return true; });
             var sut = CreateSUT();
             sut.Start(shutDownHost: true);

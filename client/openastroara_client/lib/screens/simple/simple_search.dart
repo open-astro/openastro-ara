@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
@@ -78,6 +78,7 @@ List<(String, String, String)> _settings(AppLocalizations l) => [
   (l.searchSettingPark, 'Mount', l.searchWordsPark),
   (l.searchSettingMeridianFlip, 'Mount', l.searchWordsMeridianFlip),
   (l.searchSettingStopBeforeMeridian, 'Mount', l.searchWordsStopBeforeMeridian),
+  (l.searchSettingMountLimits, 'Mount', l.searchWordsMountLimits),
   (l.searchSectionFocuser, 'Focuser', l.searchWordsFocuser),
   (l.searchSettingFocuserStep, 'Focuser', l.searchWordsFocuserStep),
   (l.searchSectionGuider, 'Guider', l.searchWordsGuider),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/widgets/equipment/switch_device_body.dart';

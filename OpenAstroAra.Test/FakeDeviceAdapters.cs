@@ -298,6 +298,15 @@ namespace OpenAstroAra.Test {
 
         public volatile bool Latched;
         public volatile bool IsSlewing;
+        // Scripts for the command tests: SlewingScript answers (or throws) each Slewing read, AtParkScript each
+        // AtPark read; OnCommand runs inside a park / unpark / find-home / goto call (block it, or throw from
+        // it), OnSync inside a sync, OnSideOfPierWrite inside the pier-side hint's write.
+        public Func<bool>? SlewingScript;
+        public Func<bool>? AtParkScript { get; set; }
+        public Action? OnCommand;
+        public Action? OnSync;
+        public Action? OnSideOfPierWrite;
+        public volatile bool CanSetPierSideValue;
         private int _aborts;
         public int Aborts => Volatile.Read(ref _aborts);
         private int _moveAxisStops;
@@ -313,13 +322,14 @@ namespace OpenAstroAra.Test {
         public int Homes => Volatile.Read(ref _homes);
         private int _slews;
         public int Slews => Volatile.Read(ref _slews);
+        public int Gotos => Slews;
         private int _syncs;
         public int Syncs => Volatile.Read(ref _syncs);
         private int _moveAxisStarts;
         public int MoveAxisStarts => Volatile.Read(ref _moveAxisStarts);
         private int _pierSideWrites;
         public int PierSideWrites => Volatile.Read(ref _pierSideWrites);
-        public bool PierSideSettable { get; set; }
+        public bool PierSideSettable { get => CanSetPierSideValue; set => CanSetPierSideValue = value; }
 
         private void ThrowIfLatched() {
             if (Latched) {
@@ -333,7 +343,7 @@ namespace OpenAstroAra.Test {
                 if (SlewingReadFails) {
                     throw new InvalidOperationException("Slewing read timed out");
                 }
-                return IsSlewing;
+                return SlewingScript?.Invoke() ?? IsSlewing;
             }
         }
         /// <summary>#2173 — the Slewing read throws (a slow link mid-slew), while every other read answers.</summary>
@@ -353,7 +363,7 @@ namespace OpenAstroAra.Test {
         public bool Tracking { get { ThrowIfLatched(); return TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
         /// <summary>#2173 review — runs on each Tracking write, after it lands (a stop that races the GoTo's enable).</summary>
         public volatile Action<bool>? OnTrackingWrite;
-        public bool AtPark { get { ThrowIfLatched(); return ReportsArrival && _atPark; } }
+        public bool AtPark { get { ThrowIfLatched(); return AtParkScript?.Invoke() ?? (ReportsArrival && _atPark); } }
         public bool AtHome {
             get {
                 ThrowIfLatched();
@@ -369,7 +379,7 @@ namespace OpenAstroAra.Test {
         public volatile bool ReportsArrival;
         private volatile bool _atPark, _atHome;
         public bool IsPulseGuiding => false;
-        public PointingState SideOfPier { get => Side; set => Interlocked.Increment(ref _pierSideWrites); }
+        public PointingState SideOfPier { get => Side; set { Interlocked.Increment(ref _pierSideWrites); OnSideOfPierWrite?.Invoke(); } }
         /// <summary>#2173 — the pier side the mount reports (Normal = pierEast unless a test turns it).</summary>
         public volatile PointingState Side = PointingState.Normal;
         public EquatorialCoordinateType EquatorialSystem => CoordinateSystem;
@@ -441,14 +451,15 @@ namespace OpenAstroAra.Test {
         public void MoveAxis(TelescopeAxis axis, double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
         public override void Stop() => AbortSlew();
         public void AbortSlew() => Interlocked.Increment(ref _aborts);
-        public void Park() { _atPark = true; Interlocked.Increment(ref _parks); }
-        public void Unpark() { }
+        public void Park() { _atPark = true; Interlocked.Increment(ref _parks); OnCommand?.Invoke(); }
+        public void Unpark() => OnCommand?.Invoke();
         public void FindHome() {
             Interlocked.Increment(ref _homes);
             if (FindHomeThrows is { } thrown) {
                 throw thrown; // #2173 — the driver's FindHome failed: the mount did not home
             }
             _atHome = true;
+            OnCommand?.Invoke();
         }
         /// <summary>#2173 — FindHome throws this (counted first, as a call that reached the driver).</summary>
         public volatile Exception? FindHomeThrows;
@@ -456,13 +467,18 @@ namespace OpenAstroAra.Test {
         public void SlewToCoordinatesAsync(double raHours, double decDegrees) {
             Interlocked.Increment(ref _slews);
             OnSlew?.Invoke(raHours, decDegrees);
+            if (ArrivesAtTarget) { Ra = raHours; Dec = decDegrees; }
+            OnCommand?.Invoke();
         }
+        /// <summary>#2139 — a GoTo lands at once on its target, so a mediator GoTo (which waits for arrival) returns.</summary>
+        public volatile bool ArrivesAtTarget;
         public void SyncToCoordinates(double raHours, double decDegrees) {
             Interlocked.Increment(ref _syncs);
             if (SyncMovesReading) {
                 Ra = raHours;
                 Dec = decDegrees;
             }
+            OnSync?.Invoke();
         }
         /// <summary>#2173 — a Sync the mount takes: its reported RA and Dec become the sync target (off: the mount ignores it).</summary>
         public volatile bool SyncMovesReading;

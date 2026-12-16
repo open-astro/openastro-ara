@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../widgets/auto_flats_prompt_listener.dart';
 import '../widgets/companion_resume_refresh_listener.dart';

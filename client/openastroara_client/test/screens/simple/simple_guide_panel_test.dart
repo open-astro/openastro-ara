@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -37,6 +37,7 @@ import 'package:openastroara/widgets/equipment/guider_chip.dart' show guiderStat
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/status_indicator.dart' show StatusBlink, StatusDot, StatusLevel;
 import '../../support/settings_values.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 /// The Queue's run state, as the rig last said it.
 class _Run extends SequenceRunStateNotifier {
@@ -168,7 +169,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, Map<String, dynamic> wire,
     container: c,
     child: MaterialApp(
       locale: locale,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: Center(child: child)),
     ),

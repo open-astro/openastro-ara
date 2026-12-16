@@ -35,7 +35,8 @@ public interface ICenteringService {
     /// <summary>
     /// Centre the mount on <paramref name="target"/>: capture, plate-solve, sync, and re-slew until the centre
     /// is within the profile's centering threshold (or attempts are exhausted). Returns the final solve result
-    /// (its <see cref="PlateSolveResult.Success"/> reflects whether centering converged).
+    /// (its <see cref="PlateSolveResult.Success"/> reflects whether centering converged). Throws
+    /// <see cref="CenteringStoppedException"/> when <see cref="StopAsync"/> ended it, not <paramref name="token"/>.
     /// <paramref name="solveProgress"/> surfaces per-solve sub-progress (the inner loop) and
     /// <paramref name="progress"/> the overall status; both optional. Concurrent calls are serialized
     /// internally (each one drives the mount) — a second caller waits for the first to complete.
@@ -50,6 +51,23 @@ public interface ICenteringService {
     /// </summary>
     Task<PlateSolveResult> CenterOnTarget(Coordinates target, CenterOptions options, IProgress<PlateSolveProgress>? solveProgress,
         IProgress<ApplicationStatus>? progress, CancellationToken token);
+
+    /// <summary>A centering is under way (#2141): Center's reading in <see cref="RigOccupancy"/>.</summary>
+    bool IsCentering { get; }
+
+    /// <summary>#2142 — Center's stop in <see cref="RigOccupancy"/>: ends the centering under way and any queued behind
+    /// it (each ends cancelled, so its next attempt does not slew), then returns once none is under way, or when
+    /// <paramref name="ct"/> is cancelled. A Center started after the call is not stopped.</summary>
+    Task StopAsync(CancellationToken ct);
+}
+
+/// <summary>#2142 — <see cref="ICenteringService.StopAsync"/> ended this centering, not its caller's token: a stop ladder
+/// (the safety or fault park, the shutdown, Emergency Stop) has the mount now. A caller that only knows cancels sees one;
+/// the meridian flip tells it from a Stop of its run.</summary>
+public sealed class CenteringStoppedException : OperationCanceledException {
+    public CenteringStoppedException() : base("The centering was stopped from outside.") { }
+    public CenteringStoppedException(string message) : base(message) { }
+    public CenteringStoppedException(string message, Exception innerException) : base(message, innerException) { }
 }
 
 /// <summary>#1589 — per-call centering options. A null value keeps the profile's.</summary>

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
@@ -16,6 +16,7 @@ import 'package:openastroara/state/profile_management_state.dart';
 import '../../support/fake_section_rig.dart';
 import '../../support/safety_section.dart';
 import '../../support/settings_values.dart';
+import '../../support/site_section.dart';
 
 /// A mount that records what it was asked to do.
 class _Mount extends MountNotifier {
@@ -90,6 +91,8 @@ Future<(ProviderContainer, _Mount)> _pump(WidgetTester tester, Map<String, dynam
     mountProvider.overrideWith(() => mount),
     deviceDriverProvider.overrideWith((ref, type) async => type == 'telescope' ? driver : null),
     if (planRunning) sequenceRunStateProvider.overrideWith(_Running.new),
+    // The Limits group (#2044) reads the rig's site (ADR 0015).
+    siteFromRig(),
     if (safety != null) ...[
       profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
       safetyPoliciesProvider.overrideWith(() => safety),
@@ -202,6 +205,19 @@ void main() {
     expect(c.read(simpleMessagesProvider), hasLength(1), reason: 'one pill, not one per tap');
     await tester.pump(const Duration(seconds: 11));
     expect(c.read(simpleMessagesProvider), isEmpty, reason: 'it fades like a result');
+  });
+
+  testWidgets('the Limits group sits under the rows and the pad, in the window and in Settings (#2044)', (tester) async {
+    for (final inSettings in [false, true]) {
+      await _pump(tester, _wire(), inSettings: inSettings, safety: FakeSafetySection());
+      await tester.pump();
+      final flip = tester.getTopLeft(find.byKey(const Key('simple-window-row-Meridian flip')));
+      final pad = tester.getBottomLeft(find.byKey(const Key('simple-mount-pad-none')));
+      final limits = tester.getTopLeft(find.byKey(const Key('simple-mount-limits')));
+      expect(limits.dy, greaterThan(flip.dy));
+      expect(limits.dy, greaterThan(pad.dy), reason: 'the pad stays at the top');
+      expect(find.text('LIMITS'), findsOneWidget);
+    }
   });
 
   testWidgets('the mount window: tracking, park and meridian flip, rows of one height', (tester) async {

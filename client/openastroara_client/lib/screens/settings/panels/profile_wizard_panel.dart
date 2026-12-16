@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../screens/wizard/wizard_shell.dart';
 import '../../../theme/ara_colors.dart';

@@ -1,13 +1,15 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/screens/settings/settings_shell.dart';
 import 'package:openastroara/services/advanced_settings_prefs_service.dart';
 import 'package:openastroara/state/settings/advanced_settings_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/state/simple_mode_state.dart';
 
 // The real toggle over a prefs file that cannot be found (no disk I/O in a
 // widget test): it reads the default and saves nowhere.
@@ -24,7 +26,12 @@ void main() {
       tester.view.physicalSize = const Size(1600, 1200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final c = ProviderContainer(overrides: [_noPrefsFile]);
+      final c = ProviderContainer(
+        overrides: [
+          _noPrefsFile,
+          simpleModeActiveProvider.overrideWithValue(true),
+        ],
+      );
       addTearDown(c.dispose);
       // The About panel needs no rig.
       c.read(selectedSettingsPanelProvider.notifier).select('app.changelog');
@@ -32,7 +39,7 @@ void main() {
         UncontrolledProviderScope(
           container: c,
           child: const MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(body: SettingsShell()),
           ),
@@ -54,14 +61,19 @@ void main() {
       tester.view.physicalSize = const Size(820, 1200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final c = ProviderContainer(overrides: [_noPrefsFile]);
+      final c = ProviderContainer(
+        overrides: [
+          _noPrefsFile,
+          simpleModeActiveProvider.overrideWithValue(true),
+        ],
+      );
       addTearDown(c.dispose);
       c.read(selectedSettingsPanelProvider.notifier).select('app.changelog');
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: c,
           child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context)

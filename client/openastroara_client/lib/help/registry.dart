@@ -446,11 +446,12 @@ const Map<String, Help> helpRegistry = {
     body:
         'A meridian flip is when a German Equatorial Mount (GEM) swaps sides of the pier to keep tracking a target that crossed the meridian (south line at culmination).\n\n'
         '* **On** (recommended): the mount flips automatically when the target reaches the configured meridian-limit (set per-mount by the mount-safety policy). Exposure pauses, mount flips, plate-solve re-centers, guider re-calibrates, exposure resumes.\n'
-        '* **Off**: the run does not flip and does not pause at the meridian-limit. It keeps imaging, so on a German mount stop the run yourself before the scope reaches the pier.\n\n'
+        '* **Off**: the run does not flip and does not pause at the meridian-limit. It keeps imaging, so on a German mount set Stop before meridian, flip off (min), or stop the run yourself before the scope reaches the pier.\n\n'
         'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.\n\n'
         'Some mounts have their own meridian limit: iOptron, ZWO AM, and AlpacaBridge\'s Sky-Watcher limit. Set it to stop at least 5° past the meridian (20 minutes; AlpacaBridge\'s Sky-Watcher limit is in minutes, so enter 20 or more), later than Ara\'s flip. A mount that stops first stops tracking before Ara can flip: Ara then pauses the run and sounds the alarm. The other fix is a longer Stop before meridian, so Ara pauses before the mount\'s limit. A mount set to flip by itself at its limit should flip later than Ara too.',
     relatedSettings: [
       'safety.policies.meridian_pause_min',
+      'safety.policies.stop_before_meridian_min',
       'safety.policies.meridian_use_side_of_pier',
       'safety.policies.meridian_recenter',
       'safety.policies.meridian_guider_recal',
@@ -504,6 +505,35 @@ const Map<String, Help> helpRegistry = {
         'Pick 5, 10, 15, 20 or 30 minutes. At that moment imaging stops, the run waits for the target to cross the meridian, and then flips. There is no off setting. '
         'If your mount stops tracking on its own near the meridian, or the scope or camera can touch the pier, pick a longer time.',
     relatedSettings: ['safety.policies.meridian_flip_auto'],
+  ),
+  'safety.policies.minutes_after_meridian': Help(
+    key: 'safety.policies.minutes_after_meridian',
+    title: 'Flip after the meridian',
+    body:
+        'How many minutes past the meridian the automatic flip runs. Tracking has already stopped, at Stop before meridian (min), so the mount stands still from then until the flip. '
+        'A mount that only turns over once the target is well past the meridian needs a few minutes here. Simple Mode sets it from Mount › At the meridian (5 to 30 minutes).',
+    relatedSettings: [
+      'safety.policies.max_minutes_after_meridian',
+      'safety.policies.meridian_pause_min',
+    ],
+  ),
+  'safety.policies.max_minutes_after_meridian': Help(
+    key: 'safety.policies.max_minutes_after_meridian',
+    title: 'Latest flip after the meridian',
+    body:
+        'The end of the flip window: the latest Ara counts the automatic flip as due, in minutes past the meridian. It is never below Flip after the meridian (min). Simple Mode sets it 5 min after that value.',
+    relatedSettings: ['safety.policies.minutes_after_meridian'],
+  ),
+  'safety.policies.stop_before_meridian_min': Help(
+    key: 'safety.policies.stop_before_meridian_min',
+    title: 'Stop before meridian, flip off',
+    body:
+        'Only with Auto flip off. That many minutes before the meridian, Ara stops tracking and pauses the plan, and says why. It never moves the mount. 0 is off: the mount tracks through the meridian, and only the clearance limit, when it is on, or its own firmware limit stops it. '
+        'With Auto flip on, Stop before meridian (min) does the early stop instead.',
+    relatedSettings: [
+      'safety.policies.meridian_flip_auto',
+      'safety.policies.meridian_pause_min',
+    ],
   ),
   'safety.policies.meridian_use_side_of_pier': Help(
     key: 'safety.policies.meridian_use_side_of_pier',

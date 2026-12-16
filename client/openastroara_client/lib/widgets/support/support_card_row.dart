@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A support card's icon and text with its action beside them, or under them
 /// in a column too narrow to hold both (Simple Mode's Settings on a phone).

@@ -35,6 +35,13 @@ public interface IPoseSolveCheckService {
     /// <see cref="PoseSolveCheckResultDto.CheckId"/> of a mismatch the user tapped Sync on) it solves again, syncs the
     /// mount to the sky, then re-reads it and solves a second time before it trusts anything.</summary>
     Task<PoseSolveCheckResultDto> VerifyPoseBySolveAsync(string? syncCheckId, CancellationToken ct);
+
+    /// <summary>True while a check runs: Rig Occupancy's reading (record 0025).</summary>
+    bool IsChecking { get; }
+
+    /// <summary>Ends the check that runs, and any that wait for it; returns once none runs. A stopped check trusts nothing
+    /// and sends no Sync.</summary>
+    Task StopAsync(CancellationToken ct);
 }
 
 /// <summary>
@@ -95,6 +102,9 @@ public sealed partial class PoseSolveCheckService : IPoseSolveCheckService, IDis
     private readonly Func<double> _minutesAfterMeridian;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private (string Id, long Session, string? Device, DateTimeOffset At)? _offer;
+    // Every check links its token to this source; StopAsync cancels it and puts a fresh one in place (as CenteringService).
+    // A replaced source is not disposed: it has no timer, and a check may just be linking to it.
+    private CancellationTokenSource _stop = new();
 
     public PoseSolveCheckService(ITelescopeService mount, IPoseSolveCamera camera, IProfileStore? profiles, IPoseSolvePaStore angles,
             ILogger<PoseSolveCheckService>? logger = null, TimeProvider? clock = null, Func<double>? maxMinutesAfterMeridian = null) {
@@ -121,11 +131,28 @@ public sealed partial class PoseSolveCheckService : IPoseSolveCheckService, IDis
     private static bool NeedsCheck(string? reason) => reason is not null && reason != MountPoseTrust.NotReadYet;
 
     public async Task<PoseSolveCheckResultDto> VerifyPoseBySolveAsync(string? syncCheckId, CancellationToken ct) {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        var stop = Volatile.Read(ref _stop).Token;
+        using var stoppable = CancellationTokenSource.CreateLinkedTokenSource(ct, stop);
         try {
-            return await VerifyCoreAsync(syncCheckId, ct).ConfigureAwait(false);
-        } finally {
-            _gate.Release();
+            await _gate.WaitAsync(stoppable.Token).ConfigureAwait(false);
+            try {
+                return await VerifyCoreAsync(syncCheckId, stoppable.Token).ConfigureAwait(false);
+            } finally {
+                _gate.Release();
+            }
+        } catch (OperationCanceledException) when (stop.IsCancellationRequested && !ct.IsCancellationRequested) {
+            // A stop ladder (Emergency Stop, a shutdown) ended the check: an answer for the user, not a server fault.
+            return Log(Empty(new PoseSolveCameraChoice(null, null, null), "solve_failed",
+                "The check was stopped before it finished. The position stays unverified; check it again, or use Home."));
+        }
+    }
+
+    public bool IsChecking => _gate.CurrentCount == 0;
+
+    public async Task StopAsync(CancellationToken ct) {
+        await Interlocked.Exchange(ref _stop, new CancellationTokenSource()).CancelAsync().ConfigureAwait(false);
+        while (IsChecking) {
+            await Task.Delay(20, ct).ConfigureAwait(false);
         }
     }
 
@@ -401,5 +428,8 @@ public sealed partial class PoseSolveCheckService : IPoseSolveCheckService, IDis
     [LoggerMessage(Level = LogLevel.Information, Message = "telescope: plate-solve position check: {Outcome} ({Camera} camera, separation {SeparationDeg}°): {Detail} (#2173)")]
     private partial void LogCheck(string outcome, string camera, double? separationDeg, string detail);
 
-    public void Dispose() => _gate.Dispose();
+    public void Dispose() {
+        _gate.Dispose();
+        _stop.Dispose();
+    }
 }

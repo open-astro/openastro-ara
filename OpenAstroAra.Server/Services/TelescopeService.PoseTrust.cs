@@ -478,13 +478,16 @@ public sealed partial class TelescopeService {
                 ["home_is_sensor_search"] = homeIsSensorSearch,
             });
 
+    // #2140 — Move Admission refuses a person's Home while a Session holds the mount, a paused run included.
+    private const string PressHome = "press Home (stop a running or paused sequence first)";
+
     internal static string PositionUnverifiedDetail(string reason, bool canFindHome = false, bool homeIsSensorSearch = false) {
         // #2173 review — a completed Home trusts the position by itself only when the reason leaves the mount's model intact.
         var fix = canFindHome
             ? (MountPoseTrust.HomeSearchMayTrust(reason, homeIsSensorSearch)
-                ? " The way out is Home: press Home, and the position is trusted again once the mount is seen to move and then reports Home."
+                ? $" The way out is Home: {PressHome}, and the position is trusted again once the mount is seen to move and then reports Home."
                     + " Or confirm the mount is physically at Home."
-                : " The way out is Home: press Home, then, after Home, confirm by eye that the mount is really at Home and confirm it in Ara"
+                : $" The way out is Home: {PressHome}, then, after Home, confirm by eye that the mount is really at Home and confirm it in Ara"
                     + " (the mount's own position may be wrong, so a Home alone does not trust it).")
                 + " GoTo, Park and polar alignment are blocked until then; Home, Stop, the direction pad and tracking still work."
             : " This mount cannot find Home from Ara: run its zero (home-sensor) search from its hand controller or app, then confirm Home."
@@ -558,8 +561,8 @@ public sealed partial class TelescopeService {
             }
             throw new InvalidOperationException(CanFindHomeKnown
                 ? (MountPoseTrust.HomeSearchMayTrust(reason, HomeIsSensorSearchKnown)
-                    ? "the mount does not report that it is at Home, so Home cannot be confirmed: press Home (the position is trusted again once the mount is seen to move and then reports Home)"
-                    : "the mount does not report that it is at Home, so Home cannot be confirmed: press Home, then, after Home, confirm by eye that the mount is really at Home and confirm it here")
+                    ? $"the mount does not report that it is at Home, so Home cannot be confirmed: {PressHome}; the position is trusted again once the mount is seen to move and then reports Home"
+                    : $"the mount does not report that it is at Home, so Home cannot be confirmed: {PressHome}, then, after Home, confirm by eye that the mount is really at Home and confirm it here")
                 : "the mount does not report that it is at Home, so Home cannot be confirmed: this mount cannot find Home from Ara, so run its zero (home sensor) search from its hand controller or app, then confirm");
         }
         bool cleared;

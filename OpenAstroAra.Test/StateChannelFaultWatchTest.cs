@@ -492,7 +492,7 @@ namespace OpenAstroAra.Test {
 
             var target = new Coordinates(Angle.ByHours(5.5), Angle.ByDegree(20.0), Epoch.JNOW);
             await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
-                ((ITelescopeMediator)svc).SlewToCoordinatesAsync(target, CancellationToken.None));
+                ((ITelescopeMediator)svc).SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None));
 
             lock (faults) {
                 Assert.That(faults, Has.Count.GreaterThanOrEqualTo(1), "the failed slew published a fault");
@@ -529,8 +529,8 @@ namespace OpenAstroAra.Test {
 
             var target = new Coordinates(Angle.ByHours(5.5), Angle.ByDegree(20.0), Epoch.JNOW);
             var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
-                ((ITelescopeMediator)svc).SlewToCoordinatesAsync(target, CancellationToken.None));
-            Assert.That(ex!.Message, Does.Contain("did not reach its terminal state"));
+                ((ITelescopeMediator)svc).SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None));
+            Assert.That(ex!.Message, Does.Contain("was not confirmed settled within the"));
 
             lock (faults) {
                 Assert.That(faults, Has.Count.EqualTo(1), "the stalled slew published exactly one fault");

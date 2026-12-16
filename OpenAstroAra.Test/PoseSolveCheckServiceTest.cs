@@ -584,6 +584,42 @@ namespace OpenAstroAra.Test {
             Assert.That(await mount.PositionUnverifiedReasonAsync(CancellationToken.None), Is.Not.Null);
         }
 
+        // #2142 — a stop ladder ends a check through Rig Occupancy: the check holds the cameras, not the mount, and once the
+        // stop returns none runs. Even when the frame in flight still comes back and solves, the stopped check syncs nothing and
+        // trusts nothing.
+        [Test]
+        public async Task A_stop_through_the_register_ends_a_Sync_check_that_syncs_and_trusts_nothing() {
+            var ra = RaWestOfMeridian;
+            var (mount, check) = await UnverifiedAtAsync(ra, 30.0);
+            using var _ = mount;
+            _camera.Sky = (Wrap24(ra + 0.3), 45.0, null);
+            var offer = await check.VerifyPoseBySolveAsync(null, CancellationToken.None);
+            Assume.That(offer.CheckId, Is.Not.Null);
+            var occupancy = new RigOccupancy().RegisterPoseSolveCheck(() => check);
+            Assert.That(occupancy.Holder(), Is.Null, "no check runs");
+            var exposing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _camera.DuringExposureAsync = () => { exposing.TrySetResult(); return frame.Task; };
+
+            var checking = check.VerifyPoseBySolveAsync(offer.CheckId, CancellationToken.None);
+            await exposing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(occupancy.Holder(RigHolding.MainCamera), Is.EqualTo("the mount position check"));
+            Assert.That(occupancy.Holder(RigHolding.Mount), Is.Null, "a person's Home, the way out, is not refused");
+            var stop = occupancy.StopAsync(RigHolding.Any, MountStopReasons.EmergencyStop, TimeSpan.FromSeconds(10));
+            await Task.Delay(100);
+            Assert.That(stop.IsCompleted, Is.False, "the stop waits for the check's end");
+            frame.TrySetResult();
+
+            Assert.That((await stop).Single().Stopped, Is.True);
+            Assert.That(occupancy.Holder(), Is.Null);
+            var result = await checking;
+            Assert.That(result.Outcome, Is.EqualTo("solve_failed"));
+            Assert.That(result.Detail, Does.Contain("stopped"));
+            Assert.That(_fake.Syncs, Is.Zero, "no Sync after the stop");
+            Assert.That(await mount.PositionUnverifiedReasonAsync(CancellationToken.None), Is.Not.Null);
+            AssertNoMotion();
+        }
+
         [Test]
         public async Task A_trusted_mount_is_not_checked() {
             var (mount, check) = await UnverifiedAtAsync(RaWestOfMeridian, 30.0);

@@ -225,7 +225,7 @@ namespace OpenAstroAra.Test {
                 ProfileService.SetupGet(p => p.ActiveProfile.TelescopeSettings.FocalLength).Returns(800);
                 ProfileService.SetupGet(p => p.ActiveProfile.CameraSettings.PixelSize).Returns(3.8);
 
-                Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                     .Callback(() => Calls.Add("slew"))
                     .ReturnsAsync(true);
 
@@ -314,8 +314,8 @@ namespace OpenAstroAra.Test {
             // never left it. The slew must come first, to the plan's own coordinates.
             var h = new RotateHarness(rotationTolerance: 0.5, 350.0, 10.0);
             Coordinates? slewedTo = null;
-            h.Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
-                .Callback<Coordinates, CancellationToken>((c, _) => { slewedTo = c; h.Calls.Add("slew"); })
+            h.Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .Callback<Coordinates, MoveAsker, CancellationToken>((c, _, _) => { slewedTo = c; h.Calls.Add("slew"); })
                 .ReturnsAsync(true);
             using var sut = h.CreateSUT();
 
@@ -329,7 +329,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task CenterAndRotate_fails_without_solving_when_the_slew_fails() {
             var h = new RotateHarness(rotationTolerance: 0.5, solvedAngles: 0.0);
-            h.Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+            h.Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
             using var sut = h.CreateSUT();
 
@@ -354,7 +354,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Center_fails_without_solving_when_the_slew_fails() {
             var h = new RotateHarness(rotationTolerance: 0.5, solvedAngles: 0.0);
-            h.Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+            h.Telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
             using var sut = h.CreateSUT();
 
@@ -461,6 +461,51 @@ namespace OpenAstroAra.Test {
             using var sut = CreateSUT(new Mock<IProfileService>().Object, new Mock<IPlateSolverFactory>().Object);
             await Assert.ThrowsAsync<PlateSolverConfigurationException>(
                 () => sut.CenterAndRotateAsync(Target, 0.0, NoProgress, CancellationToken.None));
+        }
+
+        // #2142 — Center's stop: the centering under way ends cancelled (its next attempt sends no slew), the call returns
+        // once none is under way, and a Center started afterwards runs.
+        [Test]
+        public async Task StopAsync_ends_the_centering_under_way_and_a_later_one_still_runs() {
+            using var center = await RunningCenter.StartAsync();
+
+            await center.Service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(center.Service.IsCentering, Is.False, "the stop returned while a centering was under way");
+            await center.ReleaseNextAttemptAsync();
+            Assert.That(center.Slewed(), Is.False);
+
+            var later = await center.Service.CenterOnTarget(new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000),
+                null, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(later.Success, Is.True, "a Center after the stop is not stopped");
+        }
+
+        // #2142 — the meridian flip's recenter runs through the options overload: a stop ladder ends it too.
+        [Test]
+        public async Task StopAsync_ends_a_centering_started_with_options() {
+            using var center = await RunningCenter.StartAsync(new CenterOptions(Attempts: 5, MaxSolveOffsetDeg: 2.0));
+
+            await center.Service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(center.Service.IsCentering, Is.False, "the stop returned while a centering was under way");
+            await center.ReleaseNextAttemptAsync();
+
+            Assert.That(center.Slewed(), Is.False, "the stopped recenter sends no slew");
+        }
+
+        // The meridian flip must tell a stop ladder's stop (the mount is the ladder's) from a Stop of its own run.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_centering_ended_by_StopAsync_says_so_and_one_its_caller_cancels_does_not(bool withOptions) {
+            var options = withOptions ? new CenterOptions(Attempts: 5, MaxSolveOffsetDeg: 2.0) : null;
+            using var stopped = await RunningCenter.StartAsync(options);
+            using var caller = new CancellationTokenSource();
+            using var cancelled = await RunningCenter.StartAsync(options, caller.Token);
+
+            await stopped.Service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            await caller.CancelAsync();
+
+            await Assert.ThrowsAsync<CenteringStoppedException>(() => stopped.Run.WaitAsync(TimeSpan.FromSeconds(10)));
+            var ownCancel = await Assert.CatchAsync<OperationCanceledException>(() => cancelled.Run.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.That(ownCancel, Is.Not.InstanceOf<CenteringStoppedException>());
         }
     }
 }

@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
@@ -75,6 +75,7 @@ import '../../widgets/status_indicator.dart' show StatusBlink, StatusDot;
 import 'simple_preview_panel.dart' show SimpleStopSquare, kSimpleText;
 import 'simple_shell.dart' show SimpleSegment, SimpleSegments, simpleRailScale;
 import 'simple_mount_controls.dart';
+import 'simple_mount_limits.dart';
 import '../../util/tracking_rate_words.dart';
 import '../../util/friendly_error.dart';
 import '../../widgets/adaptive_controls.dart';
@@ -541,27 +542,34 @@ List<Widget> _versions(BuildContext context, DeviceDriver? d) {
 /// under each other line up as one column.
 const double kSimpleWindowControlWidth = 216;
 
-/// − value +, for a device window's numbers (refocus, dither).
+/// − value +, for a device window's numbers (refocus, dither). A null
+/// [onLess] or [onMore] disables that button (the value is at its end);
+/// [lessLabel] and [moreLabel] replace what a screen reader hears for them
+/// ("Raise lowest altitude", #2044).
 Widget simpleWindowStepper({
   required String id,
   required String text,
   // What it changes: read with Less and More on the buttons.
   String? name,
-  required VoidCallback onLess,
-  required VoidCallback onMore,
+  required VoidCallback? onLess,
+  required VoidCallback? onMore,
+  String? lessLabel,
+  String? moreLabel,
 }) {
   Widget button(
     String dir,
     IconData icon,
     String Function(AppLocalizations) label,
-    VoidCallback onTap,
+    String? spoken,
+    VoidCallback? onTap,
   ) => Builder(
     builder: (context) => IconButton(
       key: Key('$id-$dir'),
       onPressed: onTap,
       icon: Icon(
         icon,
-        semanticLabel: name == null ? label(context.l10n) : '$name, ${label(context.l10n)}',
+        semanticLabel: spoken ??
+            (name == null ? label(context.l10n) : '$name, ${label(context.l10n)}'),
       ),
     ),
   );
@@ -573,15 +581,20 @@ Widget simpleWindowStepper({
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        button('down', Icons.remove, (l) => l.deviceLess, onLess),
+        button('down', Icons.remove, (l) => l.deviceLess, lessLabel, onLess),
         // Gives way in a narrow window, keeping the buttons whole.
         Flexible(
           child: SizedBox(
             width: kSimpleWindowControlWidth - 96, // less the two 48 pt buttons
-            child: Text(text, textAlign: TextAlign.center, style: kSimpleText),
+            child: Text(
+              text,
+              key: Key('$id-value'),
+              textAlign: TextAlign.center,
+              style: kSimpleText,
+            ),
           ),
         ),
-        button('up', Icons.add, (l) => l.deviceMore, onMore),
+        button('up', Icons.add, (l) => l.deviceMore, moreLabel, onMore),
       ],
     ),
   );
@@ -757,8 +770,9 @@ class _OnOff extends StatelessWidget {
 /// label, id), keys '[keyPrefix]-id'): for a choice whose chips may not fit
 /// one line (the wheel's filters, the Keep focus sharp presets at large
 /// text). The picked chip takes no tap.
-class _ChipsRow<T> extends StatelessWidget {
-  const _ChipsRow({
+class SimpleChipsRow<T> extends StatelessWidget {
+  const SimpleChipsRow({
+    super.key,
     required this.label,
     required this.keyPrefix,
     required this.options,
@@ -1206,28 +1220,6 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
             ),
           ),
         );
-        // #1589 — "Stop before meridian": one of 5, 10, 15, 20 or 30 minutes,
-        // saved like the flip switch. An older rig's off-list value shows
-        // picked.
-        children.add(
-          _ChipsRow<int>(
-            label: context.l10n.deviceStopBeforeMeridian,
-            keyPrefix: 'simple-mount-pause',
-            options: [
-              for (final m in meridianPauseOptions(p.meridianPauseMin))
-                (m, context.l10n.deviceMinutesShort(m), '$m'),
-            ],
-            selected: p.meridianPauseMin,
-            onPick: (m) => _setPause(context, m),
-          ),
-        );
-        children.add(
-          Text(
-            context.l10n.deviceStopBeforeMeridianHint,
-            key: const Key('simple-mount-pause-hint'),
-            style: kSimpleCaption,
-          ),
-        );
         // #1589 — the rig's clearance limit, read-only here: it is measured
         // per rig and set in the full app.
         children.add(
@@ -1263,6 +1255,9 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
         );
       }
       _addPadAndPointing(context, children, m, planRunning: planRunning);
+      // #2044 — what the mount must not do, across the full width under the
+      // rows and the pad, so the pad and Check stay at the top of the window.
+      children.add(const SimpleMountLimits());
     }
     if (widget.inSettings) {
       children.addAll(
@@ -1407,27 +1402,6 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     } catch (e) {
       notify(
         l10n.deviceCouldntSaveMeridianFlip,
-        detail: e is SectionNotLoadedException || e is SectionConflictException
-            ? e.toString()
-            : failureReason(l10n, e),
-        error: true,
-      );
-    }
-  }
-
-  /// #1589 — "Stop before meridian", saved the way [_setFlip] saves the
-  /// flip: applied to the rig's copy and saved whole; not loaded, refused or
-  /// stale: nothing is sent, the rig's value shows again and it says why.
-  Future<void> _setPause(BuildContext context, int minutes) async {
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
-    final l10n = context.l10n;
-    try {
-      await ref
-          .read(safetyPoliciesProvider.notifier)
-          .changeAndSave((p) => p.copyWith(meridianPauseMin: minutes));
-    } catch (e) {
-      notify(
-        l10n.deviceCouldntSaveStopBeforeMeridian,
         detail: e is SectionNotLoadedException || e is SectionConflictException
             ? e.toString()
             : failureReason(l10n, e),
@@ -1845,7 +1819,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         style: kSimpleCaption,
       ),
       if (on) ...[
-        _ChipsRow<KeepFocusSharp>(
+        SimpleChipsRow<KeepFocusSharp>(
           label: l10n.deviceKeepFocusSharp,
           keyPrefix: 'simple-focuser-sharp',
           options: [
@@ -1873,7 +1847,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         ),
         // Without a wheel there is no filter to pick.
         if (slots.isNotEmpty) ...[
-          _ChipsRow<String>(
+          SimpleChipsRow<String>(
             label: l10n.deviceAfFilter,
             keyPrefix: 'simple-focuser-af-filter',
             options: [

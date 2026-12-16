@@ -17,6 +17,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -180,6 +181,33 @@ namespace OpenAstroAra.Test {
                 Assert.That(after.State, Is.EqualTo(SequenceRunState.Completed), "the resumed run finishes its frames: " + Describe(night, after));
                 Assert.That(night.Mount.AtPark, Is.False, "and the mount is not parked again: " + Describe(night, after));
             });
+        }
+
+        [Test]
+        public async Task A_safety_park_during_the_flips_recentre_holds_the_run_and_guiding_comes_back_after_Resume() {
+            // #2142 — the park ends the re-centre through Rig Occupancy; the run is only paused. The flip failed: the run
+            // waits for the user with guiding owed, and nothing turns tracking on beside the park.
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)));
+            night.SafetyStopsTheNextRecentre();
+            await night.StartAsync();
+            var paused = await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            await night.ParkForSafetyAsync();
+
+            Assert.That(night.Timeline.SkipWhile(entry => entry != "recentre").Skip(1).Where(entry => entry is "mount tracking=true" or "guider start"), Is.Empty,
+                Describe(night, paused));
+            Assert.That(night.Notifications.Count(n => n.Title == FlipNightRig.FailedTitle), Is.EqualTo(1), "the failed flip is told");
+
+            // Resume on the parked mount: no frame. Then the user unparks it and resumes.
+            var held = await ResumeAndWaitAsync(night);
+            Assert.That(held.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), Describe(night, held));
+            Assert.That(night.Frames, Has.Count.EqualTo(2), "no frame on the parked mount. " + Describe(night, held));
+            await night.UnparkAndTrackAsync();
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            var done = await night.WaitForTheRunToSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), Describe(night, done));
+            Assert.That(night.Frames, Has.Count.EqualTo(8), Describe(night, done));
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True, "no unguided frame. " + Describe(night, done));
         }
 
         // ---- a plan with a target: one tap brings the mount back --------------------------------------
@@ -349,7 +377,7 @@ namespace OpenAstroAra.Test {
             // target; the fake parks where it points, so it is sent there: 50 degrees north of the target.
             await night.UnparkAndTrackAsync();
             var parkPlace = new Coordinates(Angle.ByHours(FlipNightRig.RaCrossingAt(TimeSpan.FromHours(-2))), Angle.ByDegree(80), Epoch.JNOW);
-            Assert.That(await night.Telescope.SlewToCoordinatesAsync(parkPlace, CancellationToken.None), Is.True, "precondition: the mount is away from the target");
+            Assert.That(await night.Telescope.SlewToCoordinatesAsync(parkPlace, MoveAsker.Session, CancellationToken.None), Is.True, "precondition: the mount is away from the target");
             night.Clock.Advance(TimeSpan.FromMinutes(2));
             var entriesBefore = night.Timeline.Count;
             var goTosBefore = night.Mount.GoTos.Count;

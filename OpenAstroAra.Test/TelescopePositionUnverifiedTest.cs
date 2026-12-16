@@ -167,14 +167,23 @@ namespace OpenAstroAra.Test {
                 "worded for a mount that can find Home, as the go-to's own refusal is");
         }
 
+        // #2140 refuses a person's Home while a run holds the mount, a paused one included: the way out must not send
+        // the user to a button Ara refuses.
+        [TestCase(MountPoseTrust.AtHomeOnConnect)]
+        [TestCase(MountPoseTrust.StopUnconfirmed)]
+        public void The_way_out_by_Home_says_to_stop_a_paused_run_first(string reason) {
+            Assert.That(MoveAdmission.MountHeldRefusal([RigOccupancy.Session], forced: false, MoveKind.Home), Is.Not.Null,
+                "precondition: Home is refused while a run holds the mount");
+
+            Assert.That(TelescopeService.PositionUnverifiedDetail(reason, canFindHome: true),
+                Does.Contain("press Home (stop a running or paused sequence first)"));
+        }
+
         [Test]
         public async Task Force_does_not_bypass_the_refusal() {
             using var svc = await ConnectedAtFalseZeroAsync();
-            var sequencer = new Mock<ISequencerService>();
-            sequencer.Setup(s => s.ActiveRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid> { Guid.NewGuid() });
-
             var refusal = await RefusedAsync(() => EquipmentEndpoints.SlewAsync(
-                new SlewRequestDto(5.0, 30.0, Force: true), null, svc, sequencer.Object, profiles: null, CancellationToken.None));
+                new SlewRequestDto(5.0, 30.0, Force: true), null, svc, CancellationToken.None));
 
             Assert.That(refusal.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified));
             Assert.That(Current.Slews, Is.Zero);
@@ -614,7 +623,7 @@ namespace OpenAstroAra.Test {
                 mount.SlewingReadFails = false;
             });
             var merope = new Coordinates(Angle.ByHours(3.77), Angle.ByDegree(24.0), Epoch.JNOW);
-            Assert.That(await ((ITelescopeMediator)svc).SlewToCoordinatesAsync(merope, CancellationToken.None), Is.True);
+            Assert.That(await ((ITelescopeMediator)svc).SlewToCoordinatesAsync(merope, MoveAsker.Session, CancellationToken.None), Is.True);
 
             await Task.Delay(200);
             clock.Advance(MountPoseTrust.ConfirmGap + TimeSpan.FromSeconds(1));
@@ -716,14 +725,15 @@ namespace OpenAstroAra.Test {
             await ABlipToDec24FlagsAsync(svc, clock, mount);
         }
 
-        // #2173 review — the same GoTo dropped because a routine took the mount before it went out.
+        // #2173 review — the same GoTo refused because a routine holds the mount (#2139: the service answers the refusal at
+        // once; before Move Admission it took the GoTo and dropped it in the background).
         [Test]
         public async Task A_rest_goto_dropped_for_the_motion_owner_excuses_no_later_jump_to_its_target() {
             var (svc, clock, mount) = await TrustedAtDec30Async();
             using var _ = svc;
             using (svc.AcquireMotion(MotionOwners.PolarAlign)) {
-                await svc.SlewAsync(new SlewRequestDto(3.77, 24.0), null, CancellationToken.None);
-                await Task.Delay(200); // the background send sees the owner and drops it
+                var refused = await Assert.ThrowsAsync<RefusalException>(() => svc.SlewAsync(new SlewRequestDto(3.77, 24.0), null, CancellationToken.None));
+                Assert.That(refused!.Cause, Is.EqualTo(RefusalCatalog.PolarAlignMovingMount));
             }
             Assert.That(mount.Slews, Is.Zero);
 
@@ -759,7 +769,7 @@ namespace OpenAstroAra.Test {
             mount.OnSlew = (_, _) => throw new InvalidOperationException("the PUT failed");
 
             await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
-                ((ITelescopeMediator)svc).SlewToCoordinatesAsync(new Coordinates(Angle.ByHours(3.77), Angle.ByDegree(24.0), Epoch.JNOW), CancellationToken.None));
+                ((ITelescopeMediator)svc).SlewToCoordinatesAsync(new Coordinates(Angle.ByHours(3.77), Angle.ByDegree(24.0), Epoch.JNOW), MoveAsker.Session, CancellationToken.None));
             Assert.That(mount.Slews, Is.EqualTo(1));
 
             await ABlipToDec24FlagsAsync(svc, clock, mount);
@@ -894,7 +904,7 @@ namespace OpenAstroAra.Test {
         public async Task A_sequence_goto_fails_the_instruction_without_an_op_fault() {
             using var svc = await ConnectedAtFalseZeroAsync();
 
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).SlewToCoordinatesAsync(Target, CancellationToken.None));
+            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).SlewToCoordinatesAsync(Target, MoveAsker.Session, CancellationToken.None));
 
             Assert.That(Current.Slews, Is.Zero);
             Assert.That(_faults.Faults.Where(f => f.Kind is EquipmentFaultKind.OpError or EquipmentFaultKind.StallTimeout), Is.Empty);
@@ -905,11 +915,11 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectedAtFalseZeroAsync();
 
             Current.TrackingOn = true;
-            var park = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).ParkTelescope(new Progress<ApplicationStatus>(), CancellationToken.None));
+            var park = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).ParkTelescope(new Progress<ApplicationStatus>(), MoveAsker.Session, CancellationToken.None));
             Assert.That(Current.TrackingOn, Is.False, "a refused park does not leave the mount tracking unattended");
             Assert.That(park!.Message, Does.Contain("NOT parked"));
             Current.TrackingOn = true;
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).FindHome(new Progress<ApplicationStatus>(), CancellationToken.None));
+            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).FindHome(new Progress<ApplicationStatus>(), MoveAsker.Session, CancellationToken.None));
             Assert.That(Current.TrackingOn, Is.True, "a refused Home changes nothing");
 
             Assert.That(Current.Parks, Is.Zero);
@@ -993,7 +1003,7 @@ namespace OpenAstroAra.Test {
         public async Task A_sequence_goto_refused_on_a_sensor_search_mount_says_Home_clears_it_by_itself() {
             using var svc = await ConnectedAtFalseZeroAsync(also: f => f.SaysHomeIsSensorSearch());
 
-            var failed = (await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).SlewToCoordinatesAsync(Target, CancellationToken.None)))!;
+            var failed = (await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((ITelescopeMediator)svc).SlewToCoordinatesAsync(Target, MoveAsker.Session, CancellationToken.None)))!;
 
             Assert.That(failed.Message, Does.Contain("trusted again once the mount is seen to move"));
             Assert.That(failed.Message, Does.Not.Contain("confirm by eye"));

@@ -366,6 +366,10 @@ const rigDefaults = <String, Map<String, Object?>>{
     'meridian_flip_auto': true,
     'meridian_pause_min': 5,
     'meridian_use_side_of_pier': true,
+    // #2044 — a blank flip-off stop is null; the key is there.
+    'minutes_after_meridian': 5,
+    'max_minutes_after_meridian': 10,
+    'stop_before_meridian_min': null,
     'meridian_recenter': true,
     'meridian_recal_guider': true,
     'meridian_refocus': 'if_temp_drifted',

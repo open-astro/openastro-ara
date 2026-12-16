@@ -3,14 +3,16 @@ import 'package:lat_lng_to_timezone/lat_lng_to_timezone.dart' as tz_map;
 import 'simple_best_screen.dart';
 import 'simple_monitor_screen.dart';
 import 'simple_queue_screen.dart' show simpleQueueSheetProvider;
+import 'simple_calibration.dart'
+    show SimpleCalibrationShutter, SimpleCalibrationShutterCaption;
 import 'simple_screen.dart';
 import 'companion_portrait_shell.dart';
 import 'simple_search.dart';
 import 'simple_rig_setup_sheet.dart';
 import 'simple_focus_panel.dart' show simpleOpenFocusOffsets;
 
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/semantics.dart' show SemanticsRole;
 
@@ -80,7 +82,6 @@ import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
 import '../../state/equipment/focuser_state.dart';
 import '../../state/equipment/mount_state.dart';
-import '../../models/mount_status.dart' show MountCapabilities;
 import '../../state/equipment/rotator_state.dart';
 import '../../state/equipment/weather_state.dart';
 import '../../state/ws/ws_providers.dart';
@@ -110,6 +111,8 @@ import '../../widgets/imaging/frame_viewer.dart';
 import '../../widgets/imaging/guiding_strip.dart';
 import '../../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
 import '../../widgets/sky_atlas/stellarium_view.dart';
+import '../../widgets/sky_atlas/target_preview.dart'
+    show SurveyThumb, surveyPicture;
 import '../../widgets/version_mismatch_warning.dart';
 import '../library/image_library_screen.dart';
 import '../settings/settings_shell.dart';
@@ -423,15 +426,27 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     ref.listenManual(coolingFanAskDueProvider, (_, due) {
       if (due) unawaited(_askCoolingFan());
     }, fireImmediately: true);
-    ref.listenManual(mountProvider, (previous, next) {
-      final caps = next.value?.capabilities;
-      final was = previous?.value?.capabilities;
-      if (caps != null &&
-          (was == null || previous?.value?.deviceId != next.value?.deviceId)) {
-        _opticsFromMount(caps);
-      }
-    }, fireImmediately: true);
+    // #2041 — the rig fills empty optics from the mount (#1994) and the
+    // sensor from the main camera when one connects: read them again then.
+    // Never written from here: a save sent from a read that had not landed
+    // put the rig's sensor back to 0.
+    // A reconnect of the same device reads again because the rig reports no
+    // capabilities while it is disconnected: never cache them here.
+    void readOpticsOnConnect((Object?, String?)? was, (Object?, String?)? now) {
+      if (now?.$1 == null || (was?.$1 != null && was?.$2 == now?.$2)) return;
+      final api = ref.read(profileApiProvider);
+      if (api == null) return;
+      // Never a load: that would drop an edit not saved yet. Takes the
+      // rig's copy only when its tag moved; failures stay in the section.
+      unawaited(ref.read(opticsSettingsProvider.notifier).syncFromServer(api));
+    }
+    ref.listenManual(mountProvider.select((m) => (m.value?.capabilities, m.value?.deviceId)),
+        readOpticsOnConnect, fireImmediately: true);
+    ref.listenManual(cameraStatusProvider.select((c) => (c.value?.capabilities, c.value?.deviceId)),
+        readOpticsOnConnect, fireImmediately: true);
     _watchDeviceFailures();
+    // #2044 — kept alive with the shell: a meridian stop shows its pill on any screen.
+    ref.listenManual(simpleMountLimitProvider, (_, _) {});
     // #2076 — a frame late, as a pill changes a provider.
     ref.listenManual(cameraStatusProvider, (_, next) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -569,38 +584,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     watch('dome', domeProvider, (l) => l.shellDome);
     watch('weather', weatherProvider, (l) => l.shellWeather);
     watch('safety', safetyMonitorProvider, (l) => l.shellSafetyMonitor);
-  }
-
-  /// The profile owns the telescope; a value it doesn't know (0) is filled
-  /// from what the connected mount reports and saved to the profile.
-  Future<void> _opticsFromMount(MountCapabilities caps) async {
-    if (caps.apertureMm == null && caps.focalLengthMm == null) return;
-    final api = ref.read(profileApiProvider);
-    if (api == null) return;
-    final optics = ref.read(opticsSettingsProvider.notifier);
-    // Only what the rig's copy leaves unset; null when that is nothing.
-    OpticsSettings? fill(OpticsSettings c) {
-      final aperture = c.apertureMm <= 0 ? caps.apertureMm : null;
-      final focal = c.focalLengthMm <= 0 ? caps.focalLengthMm : null;
-      return aperture == null && focal == null
-          ? null
-          : c.copyWith(apertureMm: aperture, focalLengthMm: focal);
-    }
-
-    try {
-      // The rig's copy first (ADR 0015): never fill over one not loaded. The
-      // daemon fills these itself on a mount connect and announces it, so the
-      // copy may already hold them. A load the section's own first load
-      // superseded lands nothing: load once more.
-      for (var i = 0; i < 2 && !ref.read(opticsSettingsProvider).canSave; i++) {
-        if (!await optics.load(api) || !mounted) return;
-      }
-      final known = ref.read(opticsSettingsProvider).value;
-      if (known == null || fill(known) == null) return;
-      await optics.changeAndSave((c) => fill(c) ?? c);
-    } catch (e) {
-      debugPrint('[simple] telescope from the mount: $e');
-    }
   }
 
   late final _onTop = ref.read(simpleShellOnTopProvider.notifier);
@@ -785,7 +768,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         : label;
   }
 
-  /// Monitor (#1724): a tile tap closes it and opens what owns that thing.
+  /// Monitor (#1724): a tile's long press closes it and opens what owns that
+  /// thing. A tile tap only enlarges the tile (#2014).
   void _openMonitor() => unawaited(
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -805,6 +789,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                 _openDevice('eq.weather');
               case MonitorDestination.camera:
                 _openDevice('eq.camera');
+              case MonitorDestination.focuser:
+                _openDevice('eq.focuser');
               case MonitorDestination.sky:
                 setState(() => _sky = true);
               case MonitorDestination.frameInfo:
@@ -944,6 +930,15 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     } else {
       _openMenu();
     }
+  }
+
+  /// #2041 — Settings › Rig scrolled to the telescope rows, a frame late so
+  /// the page is up.
+  void _showRigOptics() {
+    _showRigPage();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _ThisRig._reveal(_ThisRig.opticsKey, 0),
+    );
   }
 
   /// A search hit, opened where it lives in Simple Mode.
@@ -1200,6 +1195,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
     _lastShown = shown;
     final screenFrame = SimpleScreen.of(shown).frame(ref);
+    final frameCaption = SimpleScreen.of(shown).frameCaption(ref);
     // On the guide camera only its own frames count: the main camera's last
     // one would read as the guide camera's.
     final guidePreview = simpleShowsGuidePreview(ref);
@@ -1328,6 +1324,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final height =
         MediaQuery.sizeOf(context).height -
         MediaQuery.paddingOf(context).vertical;
+    // #2038 — the shutter's caption slot, on every mode or none: only where
+    // the tab rail at 1.0x holds it with its tabs unscrolled.
+    final railRoomy =
+        height >= kSimpleRailRoomyHeight &&
+        MediaQuery.textScalerOf(context).scale(1) <= 1.3;
     final leftRailTop = deck
         ? height - deckTop - kSimpleInset
         : _leftRailHeight == 0
@@ -1586,9 +1587,24 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       ),
                                     ),
                                   ),
-                                  if (!showSky)
-                                    screenFrame ?? const FrameViewer()
-                                  else if (!skyShown) ...[
+                                  if (!showSky) ...[
+                                    screenFrame ?? const FrameViewer(),
+                                    // A caption over the frame (the Live
+                                    // Stack readout), only with a screen frame.
+                                    if (screenFrame != null &&
+                                        frameCaption != null)
+                                      Align(
+                                        alignment: Alignment.bottomCenter,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: kSimpleInset,
+                                          ),
+                                          child: IgnorePointer(
+                                            child: frameCaption,
+                                          ),
+                                        ),
+                                      ),
+                                  ] else if (!skyShown) ...[
                                     const SimpleWallpaper(
                                       key: Key('simple-wallpaper'),
                                     ),
@@ -1747,12 +1763,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       onSky: () => setState(() => _sky = !_sky),
                                       onAlbum: _openAlbum,
                                       onBest: _openBest,
-                                      // The grid needs the room.
-                                      onMonitor:
-                                          MediaQuery.sizeOf(context).width >=
-                                              kMonitorMinWidth
-                                          ? _openMonitor
-                                          : null,
+                                      onMonitor: _openMonitor,
                                     ),
                                   ),
                                 ),
@@ -1781,6 +1792,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                             onSettings: () =>
                                                 _toggle(_Popover.settings),
                                             footHeight: footHeight,
+                                            roomy: railRoomy,
                                           )
                                         : _RightRail(
                                             key: _rightRailKey,
@@ -1793,6 +1805,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                                 _toggle(_Popover.modes),
                                             onSettings: () =>
                                                 _toggle(_Popover.settings),
+                                            roomy: railRoomy,
                                           ),
                                   ),
                                 ),
@@ -1810,6 +1823,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                 child: SimpleRigSetupHost(
                                   autoOpened: _rigSetupOpened,
                                   onOpenRig: _showRigPage,
+                                  onOpenOptics: _showRigOptics,
                                   onOpenGuider: () => _openFromPill(SimpleStatusOrigin.guide),
                                 ),
                               ),
@@ -2159,10 +2173,16 @@ class _SkyPick extends ConsumerWidget {
     final art = manifest == null || catalog == null
         ? null
         : skyPickArt(selection.designations, selection.name, catalog, manifest);
-    return _card(context, art);
+    // No Art: the survey cutout stands in once it is cached or fetched.
+    final survey = art == null ? surveyPicture(ref, selection) : null;
+    return _card(context, art, survey);
   }
 
-  Widget _card(BuildContext context, AlbumArt? art) => SimplePanel(
+  Widget _card(
+    BuildContext context,
+    AlbumArt? art,
+    Uint8List? survey,
+  ) => SimplePanel(
     padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -2201,6 +2221,13 @@ class _SkyPick extends ConsumerWidget {
                 ),
               ),
             ),
+          ),
+        if (survey != null)
+          SurveyThumb(
+            key: const Key('simple-sky-survey'),
+            bytes: survey,
+            size: 52,
+            radius: AraRadius.container,
           ),
         // Wraps in a narrow window (or a longer language) so Image this
         // keeps its place.
@@ -2741,6 +2768,33 @@ const double kSimpleRigControlWidth = 160;
 /// whose rows are a label and a [kSimpleRigControlWidth] value.
 const double kSimpleSettingsMaxWidth = 640;
 
+/// The shortest room (the window inside its safe area) where the tab rail at
+/// 1.0x holds the shutter's caption slot with its tabs unscrolled at its
+/// fullest: the bottom row showing and Plan open while it images (#2038).
+/// Top to bottom: the inset, the status strip and the inset under it (88);
+/// the rail's top padding (8); five tabs of 46 and Polar align's two lines
+/// (56); the open block, its name (48), Plan's figure (16), the shutter (60),
+/// the slot (4 and three lines of 18), the settings chip (72) and three gaps
+/// of 8; the six gaps of 4 between the seven rows; Stop at the foot (60); the
+/// inset, the bottom row and the inset under it (88). 832 in all.
+const double kSimpleRailRoomyHeight =
+    kSimpleInset * 2 +
+    kSimpleBarHeight +
+    AraSpace.s8 +
+    5 * 46 +
+    56 +
+    48 +
+    16 +
+    60 +
+    AraSpace.s4 +
+    3 * AraFontSize.simpleCaption * 1.5 +
+    72 +
+    3 * AraSpace.s8 +
+    6 * AraSpace.s4 +
+    kSimpleRailFootHeight +
+    kSimpleInset * 2 +
+    kSimpleBarHeight;
+
 double simpleRailScale(BuildContext context) =>
     math.max(1, MediaQuery.textScalerOf(context).scale(1) / 1.1);
 
@@ -2768,18 +2822,18 @@ class _LeftRail extends StatelessWidget {
     required this.onSky,
     required this.onAlbum,
     required this.onBest,
-    this.onMonitor,
+    required this.onMonitor,
   });
 
   final bool sky;
   final VoidCallback? onSky;
   final VoidCallback onAlbum;
 
-  /// Tonight's Best: offered at every width (Monitor needs 900 pt).
+  /// Tonight's Best: offered at every width (so is Monitor).
   final VoidCallback onBest;
 
-  /// Null: the window is too narrow for Monitor, so it isn't offered.
-  final VoidCallback? onMonitor;
+  /// Monitor is offered at every width (#2014).
+  final VoidCallback onMonitor;
 
   @override
   Widget build(BuildContext context) => SimplePanel(
@@ -2825,13 +2879,12 @@ class _LeftRail extends StatelessWidget {
           label: context.l10n.shellAlbum,
           onTap: onAlbum,
         ),
-        if (onMonitor != null)
-          _RailButton(
-            key: const Key('simple-monitor-open'),
-            icon: Icons.monitor_heart_outlined,
-            label: context.l10n.monitorTitle,
-            onTap: onMonitor,
-          ),
+        _RailButton(
+          key: const Key('simple-monitor-open'),
+          icon: Icons.monitor_heart_outlined,
+          label: context.l10n.monitorTitle,
+          onTap: onMonitor,
+        ),
         _RailButton(
           key: const Key('simple-best-open'),
           icon: Icons.star_outline,
@@ -2854,6 +2907,7 @@ class _RightRail extends ConsumerWidget {
     required this.popover,
     required this.onModes,
     required this.onSettings,
+    required this.roomy,
   });
 
   final SimpleModeScreen mode;
@@ -2863,6 +2917,9 @@ class _RightRail extends ConsumerWidget {
   final _Popover popover;
   final VoidCallback onModes;
   final VoidCallback onSettings;
+
+  /// The shutter has its caption slot ([_RailShutter]).
+  final bool roomy;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2913,7 +2970,7 @@ class _RightRail extends ConsumerWidget {
               ),
             ),
           ),
-          SimpleScreen.of(mode).shutter,
+          _RailShutter(mode: mode, roomy: roomy),
           _RailButton(
             key: const Key('simple-settings'),
             icon: Icons.tune,
@@ -2968,6 +3025,7 @@ class _RailTabs extends ConsumerWidget {
     required this.onPick,
     required this.onSettings,
     required this.footHeight,
+    required this.roomy,
   });
 
   final SimpleModeScreen mode;
@@ -2978,6 +3036,9 @@ class _RailTabs extends ConsumerWidget {
 
   /// The rail's last row, Stop's, which the shell draws over the panel.
   final double footHeight;
+
+  /// The shutter has its caption slot ([_RailShutter]).
+  final bool roomy;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -3074,7 +3135,7 @@ class _RailTabs extends ConsumerWidget {
               key: const Key('simple-rail-figure'),
               style: AraText.caption.copyWith(color: AraColors.selectionFg),
             ),
-          SimpleScreen.of(mode).shutter,
+          _RailShutter(mode: mode, roomy: roomy),
           _RailButton(
             key: const Key('simple-settings'),
             icon: Icons.tune,
@@ -3085,6 +3146,42 @@ class _RailTabs extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The shutter with the room for its caption, the same on every mode so the
+/// rail keeps one size and its top stays put (#2038). Where the rail is
+/// [roomy] (at least [kSimpleRailRoomyHeight] high, text up to 1.3x) the slot
+/// holds three lines, and Calibration's caption shows there when it fits;
+/// elsewhere no mode has a slot. Calibration's caption is always its
+/// shutter's tooltip too, for when it does not show.
+class _RailShutter extends StatelessWidget {
+  const _RailShutter({required this.mode, required this.roomy});
+
+  final SimpleModeScreen mode;
+  final bool roomy;
+
+  @override
+  Widget build(BuildContext context) {
+    final calibration = mode == SimpleModeScreen.calibration;
+    final scaler = MediaQuery.textScalerOf(context);
+    final shutter = calibration
+        ? const SimpleCalibrationShutter(captioned: false)
+        : SimpleScreen.of(mode).shutter;
+    if (!roomy) return shutter;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: AraSpace.s4,
+      children: [
+        shutter,
+        SizedBox(
+          height: 3 * scaler.scale(kSimpleCaption.fontSize! * 1.5),
+          child: calibration
+              ? const SimpleCalibrationShutterCaption(slot: true)
+              : null,
+        ),
+      ],
     );
   }
 }
@@ -4709,6 +4806,49 @@ Widget _gearRow({
   );
 }
 
+/// A Settings › Rig value the rig finds out itself: its button, never
+/// enabled, read as text, in the same tile as the wheels above it.
+class _RigReadOnlyRow extends StatelessWidget {
+  const _RigReadOnlyRow({required this.id, required this.label, required this.value, this.hint});
+
+  final String id;
+  final String label;
+  final String value;
+  final String? hint;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 44),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: kSimpleText),
+              if (hint case final hint?) Text(hint, style: AraText.caption),
+            ],
+          ),
+        ),
+        Semantics(
+          excludeSemantics: true,
+          label: value,
+          child: TextButton(
+            key: Key('simple-rig-$id'),
+            style: TextButton.styleFrom(
+              backgroundColor: AraColors.tileFill,
+              disabledBackgroundColor: AraColors.tileFill,
+              minimumSize: const Size(kSimpleRigControlWidth, 44),
+            ),
+            onPressed: null,
+            child: Text(value, style: kSimpleText),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 /// Settings › Rig: what belongs to no device. The rig's figures, the rig
 /// and profile with the way to change them, the one setting Ara can't find out
 /// (a permanent pier, asked once), the way out of Simple Mode, the version
@@ -4728,6 +4868,17 @@ class _ThisRig extends ConsumerWidget {
   /// One Rig page is up at a time, so a global key by name is safe.
   static const _siteKey = GlobalObjectKey('simple-rig-site');
   static const _guideKey = GlobalObjectKey('simple-rig-guide-scope');
+  static const opticsKey = GlobalObjectKey('simple-rig-optics');
+
+  /// A pixel size, or Not set.
+  static String _micrometres(AppLocalizations l10n, double um) =>
+      um > 0 ? '${um.toStringAsFixed(2)} µm' : l10n.shellNotSet;
+
+  /// A sensor size in pixels, or null while the rig has none.
+  static String? _sensor(OpticsSettings o) =>
+      o.sensorWidthPx > 0 && o.sensorHeightPx > 0
+      ? '${o.sensorWidthPx} × ${o.sensorHeightPx} px'
+      : null;
 
   /// Scrolls the Rig page so [key]'s block shows: [alignment] 0 puts it at
   /// the top, 1 at the bottom.
@@ -4941,7 +5092,7 @@ class _ThisRig extends ConsumerWidget {
               case RigSetupGap.guideScope:
                 _reveal(_guideKey, 0);
               case RigSetupGap.mainOptics:
-                openSettingsPanel(ref, 'img.optics');
+                _reveal(opticsKey, 0);
               case RigSetupGap.guiderCalibration:
                 onOpenGuider?.call();
             }
@@ -4973,7 +5124,7 @@ class _ThisRig extends ConsumerWidget {
           ),
         // The telescope and the site: set once, kept in the profile (plate
         // solving, framing and the night's times use them).
-        const Divider(height: AraSpace.s16),
+        const Divider(key: opticsKey, height: AraSpace.s16),
         // Null until the profile's copy is in from the rig (ADR 0015): the
         // rows say so, with Retry, and nothing can be sent.
         if (ref.watch(opticsSettingsProvider) case final optics
@@ -4988,7 +5139,7 @@ class _ThisRig extends ConsumerWidget {
               }
             },
           )
-        else
+        else ...[
           for (final (id, label, digits, value, change)
               in <
                 (
@@ -5023,6 +5174,28 @@ class _ThisRig extends ConsumerWidget {
               value: value,
               onSet: (v) => _saveOptics(context, ref, (c) => change(c, v)),
             ),
+          // #2041 — read only: the rig takes the sensor from the main camera
+          // when it connects.
+          _RigReadOnlyRow(
+            id: 'sensor',
+            label: l10n.shellMainSensor,
+            // The hint only while the sensor is still to come.
+            hint: _sensor(ref.watch(opticsSettingsProvider).value!) == null
+                ? l10n.shellFromMainCamera
+                : null,
+            value:
+                _sensor(ref.watch(opticsSettingsProvider).value!) ??
+                l10n.shellNotSet,
+          ),
+          _RigReadOnlyRow(
+            id: 'pixel',
+            label: l10n.shellMainPixelSize,
+            value: _micrometres(
+              l10n,
+              ref.watch(opticsSettingsProvider).value!.pixelSizeUm,
+            ),
+          ),
+        ],
         // The guide scope: the rig fills it from the guider when the
         // profile left it unset (its profile.updated reloads it here), kept
         // in the profile (polar alignment solves with it).
@@ -5048,43 +5221,15 @@ class _ThisRig extends ConsumerWidget {
             ),
           },
         ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(l10n.shellGuidePixelSize, style: kSimpleText),
-              ),
-              // Read only (it comes from the guider), in the same tile as
-              // the value above it: its button, never enabled, read as text.
-              Builder(
-                builder: (context) {
-                  final pixel = switch (ref
-                      .watch(phd2SettingsProvider)
-                      .value
-                      ?.guidePixelSize) {
-                    null => '—',
-                    final p when p > 0 => '${p.toStringAsFixed(2)} µm',
-                    _ => l10n.shellNotSet,
-                  };
-                  return Semantics(
-                    excludeSemantics: true,
-                    label: pixel,
-                    child: TextButton(
-                      key: const Key('simple-rig-guidepixel'),
-                      style: TextButton.styleFrom(
-                        backgroundColor: AraColors.tileFill,
-                        disabledBackgroundColor: AraColors.tileFill,
-                        minimumSize: const Size(kSimpleRigControlWidth, 44),
-                      ),
-                      onPressed: null,
-                      child: Text(pixel, style: kSimpleText),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
+        // Read only: it comes from the guider. A dash until the profile's
+        // copy is in (ADR 0015).
+        _RigReadOnlyRow(
+          id: 'guidepixel',
+          label: l10n.shellGuidePixelSize,
+          value: switch (ref.watch(phd2SettingsProvider).value) {
+            null => '—',
+            final phd2 => _micrometres(l10n, phd2.guidePixelSize),
+          },
         ),
         // Null until the profile's copy is in from the rig (ADR 0015): the
         // rows say so, with Retry, and nothing can be sent.

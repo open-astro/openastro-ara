@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/models/profile_list.dart';
 import 'package:openastroara/models/server.dart';
@@ -113,7 +114,7 @@ Future<void> _pumpPicker(
     ProviderScope(
       overrides: [switchListProvider.overrideWith(() => _Switches(switches))],
       child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: CoolingFanPicker(value: value, onChanged: onChanged ?? (_) {}),
@@ -224,7 +225,7 @@ void main() {
       UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: ProfileCoolingFanPicker()),
         ),
@@ -255,7 +256,7 @@ void main() {
       UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: ProfileCoolingFanPicker()),
         ),
@@ -276,7 +277,7 @@ void main() {
       UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: ProfileCoolingFanPicker()),
         ),
@@ -299,7 +300,7 @@ void main() {
       UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: ProfileCoolingFanPicker()),
         ),
@@ -329,7 +330,7 @@ void main() {
       UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: ProfileCoolingFanPicker()),
         ),
@@ -398,7 +399,7 @@ void main() {
       UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: CoolingFanPromptListener(child: SizedBox())),
         ),

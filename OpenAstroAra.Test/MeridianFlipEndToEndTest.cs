@@ -565,6 +565,20 @@ namespace OpenAstroAra.Test {
             return centering.Object;
         }
 
+        private Func<Task>? _stopTheRecentre;
+
+        /// <summary>The safety reaction comes during the next flip's re-centre: it pauses the run, then stops the
+        /// centring. Its park is the test's to send (<see cref="ParkForSafetyAsync"/>).</summary>
+        public void SafetyStopsTheNextRecentre() =>
+            _stopTheRecentre = () => Sequencer.PauseActiveRunsAsync(CancellationToken.None);
+
+        /// <summary>The safety reaction's park, through the mount service. Returns once the service reads the mount parked.</summary>
+        public async Task ParkForSafetyAsync() {
+            await _telescope.ParkAsync(new ParkRequestDto("safety.unsafe"), null, CancellationToken.None);
+            await Poll.UntilAsync(() => Task.FromResult(_telescope.GetInfo().AtPark), TimeSpan.FromSeconds(10),
+                "the mount service to read the mount as parked", TimeSpan.FromMilliseconds(20));
+        }
+
         // What every centring stand-in does: put the request on record and call it centred. On a night
         // with a target block it first slews the mount there through the mount service, as centring
         // does, and a slew the mount refuses is a centring that failed.
@@ -573,11 +587,15 @@ namespace OpenAstroAra.Test {
                 _timeline.Add(who);
                 _centred.Add((who, target));
             }
+            if (who == "recentre" && Interlocked.Exchange(ref _stopTheRecentre, null) is { } before) {
+                await before();
+                throw new CenteringStoppedException();
+            }
             if (!_plan.TargetBlock) {
                 return true;
             }
             var inTheMountsFrame = new Coordinates(Angle.ByHours(target.RA), Angle.ByDegree(target.Dec), Epoch.JNOW);
-            return await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, token);
+            return await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, MoveAsker.Center, token);
         }
 
         /// <summary>Builds the rig and connects the real mount service to the fake mount.</summary>

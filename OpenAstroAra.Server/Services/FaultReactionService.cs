@@ -89,9 +89,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     private readonly ILogger<FaultReactionService> _logger;
     private readonly IFaultLogService? _faultLog;
     private readonly Func<IGuiderEpisodeListener?>? _guiderEpisodes;
-    // #2066 — the give-up park stops a running polar alignment and the Polar Aligner first, as the safety park does.
-    // Func<>: polar alignment is built from services registered around this one.
-    private readonly Func<IPolarAlignService?>? _polarAlignResolver;
+    // #2066, #2142 — the give-up park stops every routine that holds the mount (Rig Occupancy) and the Polar Aligner
+    // first, as the safety park does.
+    private readonly RigOccupancy? _occupancy;
     private readonly IPolarAlignerService? _polarAligner;
 
     private readonly object _gate = new();
@@ -106,6 +106,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // A guider fault that lands in that window is the episode's follow-up (the runs it paused stay paused
     // and it waits for that fault's recovery) instead of being let go with no episode. Mutated under _gate.
     private readonly Dictionary<object, GuiderRestore> _guiderRestores = [];
+    // #1871 — guide camera drops announced with no run active: their Recovered posts "Guide camera back".
+    // Mutated under _gate. shortcut: a drop the user ends by disconnecting the guider (no Recovered) stays here; upgrade if that ever adds up.
+    private readonly HashSet<EquipmentFaultEvent> _announcedCameraDrops = [];
     // §42.2 items 2+5 — persistence counter for op-channel faults (mutated under _gate).
     private readonly OpFaultEscalator _escalator = new();
     private readonly CancellationTokenSource _cts = new();
@@ -145,9 +148,10 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     ];
     internal TimeSpan LingerInterval { get; set; } = TimeSpan.FromSeconds(120);
     internal int LingerMaxAttempts { get; set; } = 30;
-    /// <summary>#2066 — how long the park waits for polar alignment and the Polar Aligner to stop first. A routine that
-    /// hangs must not hold the park back: the park also counts as a stop, so the routine starts no move after it.</summary>
-    internal TimeSpan StopPolarAlignBeforeParkTimeout { get; set; } = TimeSpan.FromSeconds(10);
+    /// <summary>#2066, #2142 — how long the park waits for each routine that holds the mount, and the Polar Aligner, to
+    /// stop first. A routine that hangs must not hold the park back: the park also counts as a stop, so the routine starts
+    /// no move after it.</summary>
+    internal TimeSpan StopRoutinesBeforeParkTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     public FaultReactionService(
             EquipmentFaultHub? hub = null,
@@ -160,9 +164,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             ILogger<FaultReactionService>? logger = null,
             IFaultLogService? faultLog = null,
             Func<IGuiderEpisodeListener?>? guiderEpisodes = null,
-            Func<IPolarAlignService?>? polarAlignResolver = null,
+            RigOccupancy? occupancy = null,
             IPolarAlignerService? polarAligner = null) {
-        _polarAlignResolver = polarAlignResolver;
+        _occupancy = occupancy;
         _polarAligner = polarAligner;
         _hub = hub;
         _reconnector = reconnector;
@@ -267,14 +271,23 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     /// that fault started. A recovery of a fault folded into the running episode (a duplicate) does
     /// not end it.</summary>
     internal void OnRecovered(EquipmentFaultEvent fault) {
+        bool announceBack;
         lock (_gate) {
             var key = (object)NormalizeType(fault.DeviceType);
             if (_recoveryWaiters.TryGetValue(key, out var waiter) && waiter.Fault == fault && waiter.Recovered.TrySetResult()) {
                 // #2169 review — from here a new guider fault is this episode's follow-up (TryFollowUpGuiderEpisode).
                 _guiderRestores.TryAdd(key, new GuiderRestore());
             }
+            announceBack = _announcedCameraDrops.Remove(fault);
+        }
+        if (announceBack) {
+            _ = NotifyGuideCameraBackAsync(fault);
         }
     }
+
+    private Task NotifyGuideCameraBackAsync(EquipmentFaultEvent fault) =>
+        NotifyQuietlyAsync(NotificationSeverity.Info, "Guide camera back",
+            $"'{fault.DeviceName ?? "The guider"}' reconnected the guide camera and is taking frames again.");
 
     /// <summary>Completion of every in-flight episode (tests await this after OnFault).</summary>
     internal Task WhenIdleAsync() {
@@ -770,8 +783,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         if (plan.Skip || plan.TerminalAction == FaultTerminalAction.Abort) {
             var acted = plan.Skip ? await SkipActiveRunsAsync().ConfigureAwait(false) : await AbortActiveRunsAsync().ConfigureAwait(false);
             if (acted == 0) {
-                await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
-                await NotifyQuietlyAsync(plan.GiveUpSeverity, what, $"'{label}' reported {fault.Details}; no sequence was running.{advice}").ConfigureAwait(false);
+                await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered).ConfigureAwait(false);
             } else if (plan.Skip) {
                 await PublishActionAsync(fault, "skipped", extra: p => p["skipped_runs"] = acted).ConfigureAwait(false);
                 await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{what} — current target skipped",
@@ -795,8 +807,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         var paused = await PauseActiveRunsAsync(plan.Adoptable, interruptFrames).ConfigureAwait(false);
         _guiderEpisodes?.Invoke()?.Paused(fault, paused);
         if (paused.Count == 0) {
-            await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
-            await NotifyQuietlyAsync(plan.GiveUpSeverity, what, $"'{label}' reported {fault.Details}; no sequence was running.{advice}").ConfigureAwait(false);
+            await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered).ConfigureAwait(false);
             return;
         }
         await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = paused.Count).ConfigureAwait(false);
@@ -882,6 +893,32 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         };
         await NotifyQuietlyAsync(NotificationSeverity.Info, $"{back} — sequence resumed",
             $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again; {resumed} paused sequence run(s) resumed.").ConfigureAwait(false);
+    }
+
+    // A guider fault with no run to pause or act on: record notify_only and tell the user. A guide camera
+    // drop also gets its "Guide camera back" (#1871): from OnRecovered once announced, or here if the
+    // camera was back before the episode got this far.
+    private async Task NotifyNoRunGuiderFaultAsync(EquipmentFaultEvent fault, FaultPlan plan, string label, string what,
+            string advice, Task recovered) {
+        await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
+        var cameraDrop = fault.Details == "equipment_disconnected";
+        var reason = cameraDrop ? "lost its guide camera and is reconnecting it" : $"reported {fault.Details}";
+        await NotifyQuietlyAsync(plan.GiveUpSeverity, what, $"'{label}' {reason}; no sequence was running.{advice}").ConfigureAwait(false);
+        if (!cameraDrop) {
+            return;
+        }
+        // After the drop is posted, so "back" never lands first. The waiter is still registered here
+        // (the episode's finally removes it), so a Recovered so far has completed `recovered`.
+        bool backAlready;
+        lock (_gate) {
+            backAlready = recovered.IsCompleted;
+            if (!backAlready) {
+                _announcedCameraDrops.Add(fault);
+            }
+        }
+        if (backAlready) {
+            await NotifyGuideCameraBackAsync(fault).ConfigureAwait(false);
+        }
     }
 
     // §42.2 items 2+5 — a persistent-op-fault escalation is not a failed recovery: the device is
@@ -1372,9 +1409,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             return false;
         }
         try {
-            // #2066 — a polar alignment turning the RA motor (and its Polar Aligner) is stopped before the park: the stop
-            // its turn sends when it ends would otherwise land on the park.
-            await StopPolarAlignQuietlyAsync().ConfigureAwait(false);
+            // #2066, #2142 — a routine that holds the mount (a polar alignment turning the RA motor, a Center) and the Polar
+            // Aligner are stopped before the park: a re-slew, or the stop a turn sends when it ends, would otherwise land on it.
+            await StopMountHoldersQuietlyAsync().ConfigureAwait(false);
             await _telescope.ParkAsync(new ParkRequestDto("equipment.fault"), null, CancellationToken.None)
                 .ConfigureAwait(false);
             return true;
@@ -1388,11 +1425,11 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
     }
 
-    /// <summary>#2066 — the park's first step (<see cref="ReactionMountStops.StopPolarAlignBeforeParkAsync"/>, shared with the
-    /// other reaction's park so the two stay in step), each step bounded by <see cref="StopPolarAlignBeforeParkTimeout"/>.</summary>
-    private Task StopPolarAlignQuietlyAsync() =>
-        ReactionMountStops.StopPolarAlignBeforeParkAsync(_polarAlignResolver, _polarAligner, MountStopReasons.FaultPark,
-            StopPolarAlignBeforeParkTimeout, LogRungFailed);
+    /// <summary>#2066 — the park's first step (<see cref="ReactionMountStops.StopMountHoldersBeforeParkAsync"/>, shared with the
+    /// other reaction's park so the two stay in step), each step bounded by <see cref="StopRoutinesBeforeParkTimeout"/>.</summary>
+    private Task StopMountHoldersQuietlyAsync() =>
+        ReactionMountStops.StopMountHoldersBeforeParkAsync(_occupancy, _polarAligner, MountStopReasons.FaultPark,
+            StopRoutinesBeforeParkTimeout, LogRungFailed);
 
     // #2070 — the park was refused because the mount's position is unverified: stop its motion and its
     // tracking (best effort) and say so loudly, since the run ended with the mount unparked. The abort

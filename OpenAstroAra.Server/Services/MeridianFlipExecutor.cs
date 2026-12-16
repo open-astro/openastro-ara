@@ -206,7 +206,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             if (failReason is null && safety is { FlipSafetyEnabled: true }) {
                 failReason = await PreFlipFlightCheck(targetCoordinates, timeToFlip, settings, safety, token);
             }
-        } catch (OperationCanceledException) {
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {
             // The flight check itself must sit inside the same fail-safe boundary as everything
@@ -315,7 +315,18 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
             Logger.Info("Meridian Flip - Completed successfully.");
             return true;
-        } catch (OperationCanceledException) {
+        } catch (CenteringStoppedException) when (!token.IsCancellationRequested) {
+            // #2142 — a stop ladder (the safety or fault park, the shutdown) ended the re-center to take the mount, and the
+            // run itself was not stopped: the flip failed. The mount is the ladder's now, so nothing is sent to it here:
+            // tracking switched on would land beside its park, and a safe rest would be a second park. The guider stays
+            // stopped, and the run waits for the user with the flip and its guiding owed.
+            Logger.Error("Meridian Flip - The re-center was stopped from outside (the mount is being parked or stopped). The flip did not finish; leaving the mount and the guider alone.");
+            await NotifyCritical("Meridian flip failed",
+                "The re-center after the flip was stopped because Ara is parking or stopping the mount. "
+                + "The guider is stopped, and the sequence is paused awaiting your attention. Check the mount, then press Resume.");
+            GuidingLeftStopped = wasGuiding;
+            return false;
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             // Cancellation is not a flip failure — restore a safe tracking state, then let it propagate so the
             // sequence engine records CANCELLED (not FAILED). Only restore tracking if we actually disabled it
             // (cancellation can fire during StopAutoguider, before PassMeridian).
@@ -333,7 +344,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // A failed flip suspends the sequence: the trigger arms the pause gate as
             // AwaitingUser on our false return (§58.12), so the run sits resumable once
             // the user sorts the rig out (it halts outright only when no gate is wired).
+            // A cancel that is not the run's own is a device call that timed out: a failed flip like any other.
             Logger.Error("Meridian Flip - Failed.", ex);
+            var why = ex is OperationCanceledException ? "A step of the flip did not answer in time." : ex.Message;
             if (safety is { FlipSafetyEnabled: true }) {
                 // §58.9 Layer 4 — safe rest: the guider stays STOPPED (PHD2 corrections on a
                 // mis-aimed scope drift it further) and the mount parks (or stops tracking when it
@@ -341,7 +354,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 // the user may resume if conditions allow.
                 var rest = await SafeRest(progress);
                 await NotifyCritical("Meridian flip failed",
-                    $"{ex.Message} §58.9 safe rest: {rest} The guider is stopped, the cooler keeps running, and the sequence is paused awaiting your attention.");
+                    $"{why} §58.9 safe rest: {rest} The guider is stopped, the cooler keeps running, and the sequence is paused awaiting your attention.");
             } else {
                 // Baseline (§58.4) best-effort restore: resume guiding + re-enable tracking so the
                 // mount keeps the target rather than drifting. Only resume a guider we actually
@@ -370,7 +383,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     ? "Tracking was restored best-effort"
                     : "Tracking was never disabled (the failure occurred before the meridian wait)";
                 await NotifyCritical("Meridian flip failed",
-                    $"{ex.Message} {trackingClause} and the sequence is paused awaiting your attention."
+                    $"{why} {trackingClause} and the sequence is paused awaiting your attention."
                     + (guiderResumed ? string.Empty : " The guider could NOT be resumed — the mount is unguided."));
             }
             // #1589 — the flip stopped a guided run's guider (or its safe rest did): the trigger brings
@@ -655,7 +668,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     Logger.Warning("Meridian Flip - Dome synchronization did not complete successfully. Moving on.");
                 }
             }
-        } catch (OperationCanceledException) {
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {
             Logger.Error("Meridian Flip - Dome synchronization did not complete successfully. Moving on.", ex);
@@ -943,10 +956,13 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // now + timeToFlip, since PassMeridian can wait out tens of minutes and a target near the
         // floor keeps sinking through the wait. The site horizon altitude is the profile's floor
         // (§35/§36 semantics).
+        // #2140 — Move Admission answers it (record 0026): the flip is bound by the position limits (the lowest altitude,
+        // custom horizon included, and the counterweight), asked for the flip time. The clearance limit
+        // was asked before this (ClearanceFlightCheck), because it binds the flip with flip safety off too.
         var site = profileStore!.GetSiteSettings();
         var predictedAlt = PredictedTargetAltitudeDeg(target, site.LatitudeDeg, site.LongitudeDeg, UtcNow() + timeToFlip);
-        if (predictedAlt < site.DefaultHorizonAltitudeDeg) {
-            return $"the predicted post-flip target altitude ({predictedAlt:0.#}°) is below the site's horizon floor ({site.DefaultHorizonAltitudeDeg:0.#}°) — the target should be skipped, not flipped to.";
+        if (MoveAdmission.LimitRefusal(MoveAsker.MeridianFlip, profileStore, target, alignmentMode: null, logger: null, UtcNow() + timeToFlip) is { } limit) {
+            return $"{limit.Message} At the flip the target would be past a limit ({limit.Cause.Token}): it should be skipped, not flipped to.";
         }
 
         var mount = telescopeMediator.GetInfo();
@@ -993,7 +1009,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// touched before it, so the mount keeps its pre-flip state; <see cref="MountClearanceWatch"/> stops the
     /// tracking if the mount reaches the limit.</summary>
     private string? ClearanceFlightCheck(Coordinates target, TimeSpan timeToFlip, SafetyPoliciesDto? safety) {
-        if (ClearanceGuard.LimitDeg(safety) is not double limit || profileStore is null) {
+        if (!MoveAdmission.Binds(MoveAsker.MeridianFlip, MoveKind.Slew, MoveRule.Clearance) // record 0026
+                || ClearanceGuard.LimitDeg(safety) is not double limit || profileStore is null) {
             return null;
         }
         var site = profileStore.GetSiteSettings();
@@ -1029,7 +1046,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     }
                 }
             }
-        } catch (OperationCanceledException) {
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {
             Logger.Error($"Meridian Flip - Hot-reconnect attempt for {type} failed.", ex);
@@ -1160,7 +1177,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 Logger.Info("Meridian Flip - Safe rest: parking the mount.");
                 progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Parking (safe rest)" });
                 using var parkCts = new CancellationTokenSource(TimeSpan.FromSeconds(ParkTimeoutSeconds));
-                if (await telescopeMediator.ParkTelescope(progress, parkCts.Token)) {
+                if (await telescopeMediator.ParkTelescope(progress, MoveAsker.MeridianFlip, parkCts.Token)) {
                     return "the mount was parked.";
                 }
                 parkAttemptFailed = true;

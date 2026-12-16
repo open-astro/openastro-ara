@@ -17,7 +17,7 @@
 /// `SelectedProvider` object) is added in its own slice.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'instruction_catalog.dart'
     show

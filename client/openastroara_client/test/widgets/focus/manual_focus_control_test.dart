@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/focuser_status.dart';
 import 'package:openastroara/state/equipment/focuser_state.dart';
@@ -63,7 +64,7 @@ Future<_Focuser> _pump(WidgetTester tester, FocuserStatus status, {bool plan = f
       if (autofocus) autofocusLiveProvider.overrideWith(_Autofocusing.new),
     ],
     child: MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: ManualFocusControl(focuser: status)),
     ),
@@ -96,7 +97,7 @@ void main() {
         mainFocusMethodProvider.overrideWith(_Bahtinov.new),
       ],
       child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const Scaffold(body: SizedBox(width: 1100, height: 1600, child: MainFocusCard())),
       ),

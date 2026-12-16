@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Device glyphs Material Icons has no match for, drawn at icon size in the
 /// icon colour so they sit beside the stock icons in the top equipment bar.

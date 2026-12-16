@@ -15,6 +15,11 @@ analyzer:
     - linux/**
     - android/**
     - ios/**
+    # gen-l10n output. Flutter 3.50's generator still emits the deprecated
+    # flutter_localizations Material/Cupertino delegates, and CI fails on a
+    # hand-edit (the regenerated file must match). The app uses
+    # lib/l10n_delegates.dart instead; drop this once gen-l10n catches up.
+    - lib/l10n/app_localizations.dart
 include: package:flutter_lints/flutter.yaml
 
 linter:

@@ -383,6 +383,15 @@ public sealed record SafetyPoliciesDto(
     // Panel flats aim for this share of the camera's own full scale (its MaxADU, so 12-, 14- and
     // 16-bit cameras all land mid-range), measured as the median of the frame's central area.
     double FlatTargetPercent = 50,
+    // #2044 — the automatic flip's window after the meridian, NINA's MinutesAfterMeridian (the earliest flip) and
+    // MaxMinutesAfterMeridian (the latest). The mount does not track through the meridian in between: MeridianPauseMin
+    // (never 0 since #1589) stops it before the meridian, and the flip slew goes MinutesAfterMeridian past it
+    // (MeridianFlipTrigger.FlipWindow). The defaults are NINA's, so an older profile keeps flipping as it did.
+    int MinutesAfterMeridian = 5,
+    int MaxMinutesAfterMeridian = 10,
+    // #2044 — with the flip off: the minutes before the meridian at which MeridianStopWatch stops tracking and
+    // pauses the run. Null (or 0) = off: the mount tracks through the meridian.
+    int? StopBeforeMeridianMin = null,
     // §58.8 (#1589) — the profile's last meridian flip that ran to the end while the profile was
     // not confirmed: when it completed (UTC) and whether the mount reported a pier-side change
     // (false = the mount reported an unknown pier side, the same one with flip safety off, or

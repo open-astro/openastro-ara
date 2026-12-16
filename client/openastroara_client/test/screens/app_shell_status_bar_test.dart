@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderFlex;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +9,7 @@ import 'package:openastroara/state/backup/backup_stream_state.dart';
 import 'package:openastroara/widgets/backup_stream_chip.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/ws_connection_indicator.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 class _StartOnSequence extends SelectedTabIndexNotifier {
   @override
@@ -68,7 +69,7 @@ Future<List<String>> _pumpAt(
       container: container,
       child: MaterialApp(
         locale: locale,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: const AppShell(),
       ),
