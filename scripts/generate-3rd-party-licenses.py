@@ -123,8 +123,8 @@ _NUGET_OVERRIDES_CI = {k.lower(): (k, v) for k, v in NUGET_OVERRIDES.items()}
 # ways (unmapped direct dep / dead entry → hard fail).
 PUB_LICENSES: dict[str, dict[str, str]] = {
     "geolocator": {
-        # 14.1.2 verified 2026-10-28: LICENSE byte-identical to 14.1.1 (MIT, Baseflow).
-        "version": "14.1.2",
+        # 14.2.0 verified 2026-12-16: LICENSE byte-identical to 14.1.2 (MIT, Baseflow).
+        "version": "14.2.0",
         "license": "MIT",
         "copyright": "Copyright (c) 2018 Baseflow",
     },
@@ -178,9 +178,9 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright 2013 Google Inc.",
     },
     "cupertino_ui": {
-        # 1.1.7 verified 2026-11-30: LICENSE is the Flutter SDK's BSD-3-Clause
+        # 1.1.8 verified 2026-12-16: LICENSE is the Flutter SDK's BSD-3-Clause
         # text, byte-identical to material_ui 1.12.0's.
-        "version": "1.1.7",
+        "version": "1.1.8",
         "license": "BSD-3-Clause",
         "copyright": "Copyright 2013 The Flutter Authors",
     },
@@ -203,9 +203,9 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright (c) 2018 Wen Du; Copyright (c) 2022 The CFUG Team",
     },
     "file_picker": {
-        # 13.4.1 verified 2026-11-30: LICENSE byte-identical to 13.3.3,
-        # 13.3.2 and 13.1.0 (MIT, Miguel Ruivo).
-        "version": "13.4.1",
+        # 13.6.3 verified 2026-12-16: LICENSE byte-identical to 13.4.1
+        # (MIT, Miguel Ruivo).
+        "version": "13.6.3",
         "license": "MIT",
         "copyright": "Copyright (c) 2018 Miguel Ruivo",
     },
