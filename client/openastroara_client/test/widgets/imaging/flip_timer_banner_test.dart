@@ -145,6 +145,42 @@ void main() {
     expect(find.text('Imaging stops for the flip in 5:00'), findsOneWidget);
   });
 
+  // The flip runs through a pause (#1589): the mount moves at the end of the
+  // count whatever the run's state says, so the count must never hide.
+  for (final state in [SequenceRunState.paused, SequenceRunState.pausedAwaitingUser]) {
+    testWidgets('flip timer keeps counting to the mount\'s move while the run is ${state.name}', (tester) async {
+      await _pump(tester, _info('flipping', state: state, waitLeft: 576));
+      expect(find.text('Waiting for the meridian, mount moves in 9:36'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Waiting for the meridian, mount moves in 9:35'), findsOneWidget);
+    });
+  }
+
+  testWidgets('flip timer does not jump when the run pauses in mid-count', (tester) async {
+    final run = await _pump(tester, _info('flipping', waitLeft: 576));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    run.report(_info('flipping', state: SequenceRunState.pausedAwaitingUser, waitLeft: 576));
+    await tester.pump();
+    expect(find.text('Waiting for the meridian, mount moves in 9:34'), findsOneWidget);
+  });
+
+  testWidgets('flip timer stays hidden for a run that waits for the user or ends with no flip wait', (tester) async {
+    final run = await _pump(tester, _info('flipping', state: SequenceRunState.pausedAwaitingUser));
+    _expectHidden();
+    run.report(const SequenceRunStateInfo(
+      state: SequenceRunState.pausedAwaitingUser,
+      reasonCode: 'meridian_refused',
+      meridianWaitSecondsLeft: 576,
+      meridianFlip: MeridianFlipInfo(state: 'flipping'),
+    ));
+    await tester.pump();
+    _expectHidden();
+    run.report(_info('flipping', state: SequenceRunState.aborting, waitLeft: 576));
+    await tester.pump();
+    _expectHidden();
+  });
+
   testWidgets('flip timer reads in Portuguese', (tester) async {
     await _pump(
       tester,

@@ -312,6 +312,16 @@ class MeridianFlipInfo {
       target: _str(json['target']),
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is MeridianFlipInfo &&
+      other.expectedUtc == expectedUtc &&
+      other.state == state &&
+      other.target == target;
+
+  @override
+  int get hashCode => Object.hash(expectedUtc, state, target);
 }
 
 /// Live run state of an active sequence — daemon's `SequenceRunStateDto`
@@ -516,10 +526,12 @@ class SequenceRunStateInfo {
       other.reasonText == reasonText &&
       other.meridianWaitSecondsLeft == meridianWaitSecondsLeft &&
       other.currentBlockName == currentBlockName &&
-      other.planFramesDone == planFramesDone;
+      other.planFramesDone == planFramesDone &&
+      other.meridianFlip == meridianFlip &&
+      other.stopAfterFrame == stopAfterFrame;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
       sequenceId,
       runId,
       state,
@@ -538,7 +550,10 @@ class SequenceRunStateInfo {
       reasonText,
       meridianWaitSecondsLeft,
       currentBlockName,
-      planFramesDone);
+      planFramesDone,
+      meridianFlip,
+      stopAfterFrame,
+    ]);
 }
 
 /// One row in the sequence list — daemon's `SequenceListItemDto`.
