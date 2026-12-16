@@ -28,6 +28,27 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ## 2026-12-16 — Bias on file can be shot again: `include_covered_bias`
 
+---
+
+## 2026-12-15 — #1589 rig night: a start of guiding ends with its calibration
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` (`guider.operation_complete`), `guider.event`, the run state when Start Guiding or the meridian flip cannot guide. No new route, no wire shape change.
+
+**Decision:**
+- A `CalibrationFailed` from the guider ends the running start at once, with the guider's reason. The daemon then ends the guide request the guider keeps open (`stop_capture`, `Stopped`, its `SettleDone`), so the next start is not refused. A start that is still refused for an open request ends that request and asks once more.
+- "Calibration manually stopped" is a stop, not a failure: no `calibration_failed` marker. The `SettleDone` error that answers the daemon's own stop is not a warning, and a start ended that way reports "guiding was stopped".
+- A calibration without a step for 90 s, or three times its longest step if that is longer (at most 5 minutes), ends the start. A calibration that steps on has no limit, and the time to wait for guiding no longer counts it.
+- A second start waits for the running one only while that one shows signs of life (2 minutes).
+- Start Guiding and the flip's guider step do not ask a second time after a calibration that failed or a guider that was stopped (`IGuiderMediator.LastStartEndedForGood`). Every other refusal keeps its one quiet retry.
+
+**Reasoning:** on the rig night of 2026-12-15 the calibration failed after 203 s, Ara noticed 301 s later, and its second try was refused with "Cannot initiate guide while guide is in progress". Guider 2.2.0 and 3.0.0 both send no `SettleDone` after a failed calibration and both calibrate on without end when the star is lost.
+
+**Spec ref:** `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuideStart.cs`, `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs`, `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`GuidingRefusedAfterFlip`).
+
+**Related:** #1589, #1664, #1875; tests `GuiderCalibrationFailureTest`, `StartGuidingPauseTest`, `MeridianFlipExecutorTest`.
+
+## 2026-12-15 — #1589 rig night: the guider push owns the calibration step and auto restore
+
 **Endpoint(s) or area:** `POST /api/v1/calibration/sessions/{id}/matching-flats` (`MatchingFlatsRequestDto.include_covered_bias`, boolean, default false).
 
 **Decision:** with `include_bias`, true plans a bias set for every (gain, offset, binning) of the session's lights, those with bias on file too. False keeps the old answer: only the ones with none.

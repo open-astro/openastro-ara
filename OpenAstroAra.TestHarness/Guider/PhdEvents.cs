@@ -84,6 +84,27 @@ public static class PhdEvents {
         return e;
     }
 
+    /// <summary>One finished calibration step: its leg, how far the star moved in all, and the step number.</summary>
+    public static JsonObject Calibrating(string direction, int step, double distance, string mount = "Mount") {
+        var e = Base("Calibrating");
+        e["Mount"] = mount;
+        e["dir"] = direction;
+        e["dist"] = distance;
+        e["dx"] = distance;
+        e["dy"] = 0.0;
+        e["pos"] = new JsonArray(320.0 + distance, 240.0);
+        e["step"] = step;
+        e["State"] = $"{direction} step {step}, dist={distance:0.0}";
+        return e;
+    }
+
+    /// <summary>The calibration failed, or someone stopped the guider during it ("Calibration manually stopped").</summary>
+    public static JsonObject CalibrationFailed(string reason) {
+        var e = Base("CalibrationFailed");
+        e["Reason"] = reason;
+        return e;
+    }
+
     /// <summary>
     /// A single guide step. <paramref name="raDistanceRaw"/>/<paramref name="decDistanceRaw"/>
     /// are the RA/Dec raw distances (what the ARA client folds into guiding RMS);

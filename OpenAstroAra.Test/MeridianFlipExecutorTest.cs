@@ -1292,6 +1292,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_calibration_that_failed_after_a_good_flip_is_not_run_a_second_time() {
+            // Rig night 2026-12-15: 3 min 23 s of pulses per try, and the same pulses move the same star as far.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, Refused);
+            guider.SetupGet(g => g.LastStartError).Returns("RA Calibration Failed: star did not move enough");
+            guider.SetupGet(g => g.LastStartEndedForGood).Returns(true);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(asked, Has.Count.EqualTo(1));
+            Assert.That(published.Single().Message, Does.Contain("the calibration failed: the guide star did not move enough in RA"));
+        }
+
+        [Test]
         public async Task A_guider_that_did_not_answer_is_named_in_plain_words_in_the_alert() {
             // The guider client's own text for a guider that did not answer names a program the user never sees.
             var sut = AGoodFlipWithFlipSafetyOn();

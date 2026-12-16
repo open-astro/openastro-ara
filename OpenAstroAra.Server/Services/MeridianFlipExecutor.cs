@@ -818,6 +818,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     return null;
                 }
                 reason = guiderMediator.LastStartError;
+                // A calibration that ran and failed, or a guider that was stopped, is not asked again.
+                askedTwoTimes |= guiderMediator.LastStartEndedForGood;
                 // A plan that recalibrates was answered no on both of its asks, unless the link dropped under it.
                 askedTwoTimes |= recalibrate && (waitedForTheLink || guiderMediator.GetInfo().Connected);
             } catch (OperationCanceledException) when (token.IsCancellationRequested) {

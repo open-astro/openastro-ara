@@ -60,6 +60,10 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// for the pause reason (#1875).</summary>
         string? LastStartError { get; }
 
+        /// <summary>True when asking the guider again at once cannot help the last failed start: its calibration ran and
+        /// failed, or Ara stopped it. The callers that ask a second time before they pause the run then pause at once.</summary>
+        bool LastStartEndedForGood => false;
+
         /// <summary>#1716: guide on a new calibration. If that fails, put back the guider's saved
         /// calibration, guide on it and warn. False only when neither gives guiding.</summary>
         Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token);
