@@ -51,9 +51,9 @@ public sealed partial class TelescopeService {
         }
         var readAt = PoseClock.GetUtcNow();
         try {
-            if (await Task.Run(() => ReadStampedState(client, readPierSide), ct).ConfigureAwait(false) is { } stamped) {
+            if (await Task.Run(() => ReadOneState(client, readPierSide), ct).ConfigureAwait(false) is { } state) {
                 var frame = knownSystem ?? await Task.Run(() => ReadEquatorialSystem(client), ct).ConfigureAwait(false) ?? EquatorialCoordinateType.Other;
-                return stamped with { ReadAtUtc = readAt, SessionEpoch = session, Frame = MapEpoch(frame) };
+                return state with { ReadAtUtc = readAt, SessionEpoch = session, Frame = MapEpoch(frame) };
             }
             // #2067 — all at once: one after the other they take four times as long on a slow link, longer than Polar Align
             // gives a reading.
@@ -87,11 +87,11 @@ public sealed partial class TelescopeService {
     }
 
     /// <summary>#2067 — the driver's state in one answer with its own time stamp (ASCOM DeviceState): position, Slewing, pier
-    /// side and stamp belong together, and the stamp tells an old state from a new one. Null when the driver has none, or
-    /// refuses it, or answers with one that makes no sense, or gives no position or no stamp in it: each property is then
-    /// read by itself. A call that got no answer throws: the reading failed. A Slewing the driver leaves out is one it could
-    /// not tell (null).</summary>
-    private static MountReading? ReadStampedState(ITelescopeDevice client, bool readPierSide) {
+    /// side and stamp belong together, and the stamp tells an old state from a new one. One with no stamp, or one that makes
+    /// no sense, is a reading of which nobody knows when the mount was sampled. Null when the driver has no state, or
+    /// refuses it, or gives no position in it: each property is then read by itself. A call that got no answer throws: the
+    /// reading failed. A Slewing the driver leaves out is one it could not tell (null).</summary>
+    private static MountReading? ReadOneState(ITelescopeDevice client, bool readPierSide) {
         var asked = Stopwatch.GetTimestamp();
         TelescopeState? state;
         try {
@@ -99,14 +99,13 @@ public sealed partial class TelescopeService {
         } catch (Exception ex) when (!AlpacaTelescopeDevice.IsNoAnswer(ex)) {
             return null;
         }
-        if (state is not { RightAscension: double ra, Declination: double dec, TimeStamp: DateTime stamp }
-                || stamp <= DateTime.UnixEpoch || !double.IsFinite(ra) || !double.IsFinite(dec)) {
+        if (state is not { RightAscension: double ra, Declination: double dec } || !double.IsFinite(ra) || !double.IsFinite(dec)) {
             return null;
         }
         var within = Stopwatch.GetElapsedTime(asked);
         var side = !readPierSide ? PierSide.pierUnknown : state.SideOfPier is { } p ? MapPointingState(p) : ReadSideOfPier(client).SideOfPier;
         return new MountReading(ra, dec, state.Slewing, side, ReadAtUtc: default, SessionEpoch: 0) {
-            SampledAtUtc = new DateTimeOffset(AlpacaTelescopeDevice.AsUtc(stamp)),
+            SampledAtUtc = state.TimeStamp is { } stamp && stamp > DateTime.UnixEpoch ? new DateTimeOffset(AlpacaTelescopeDevice.AsUtc(stamp)) : null,
             SampledWithin = within,
         };
     }

@@ -263,6 +263,26 @@ namespace OpenAstroAra.Test {
             Assert.That(now.SampledWithin, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(50)), "the driver may stamp its answer at the end of it");
         }
 
+        // A driver may leave the stamp out. Asking for each property after that would take twice as long: on a slow link longer
+        // than Polar Align gives a reading.
+        [TestCase("")]
+        [TestCase(""",{"Name":"TimeStamp","Value":"0001-01-01T00:00:00Z"}""")]
+        [TestCase(""",{"Name":"TimeStamp","Value":"no time"}""")]
+        public async Task ReadNow_takes_a_state_with_no_stamp_as_it_is_and_asks_for_nothing_again(string stamp) {
+            var (box, svc, _) = await ArmedAsync(gets: path => path.EndsWith("/interfaceversion", StringComparison.Ordinal) ? "4"
+                : path.EndsWith("/devicestate", StringComparison.Ordinal)
+                    ? """[{"Name":"Declination","Value":88.5},{"Name":"RightAscension","Value":7.5},{"Name":"SideOfPier","Value":1},{"Name":"Slewing","Value":true}""" + stamp + "]"
+                    : null);
+            await using var _ = box;
+            using var __ = svc;
+
+            var now = await svc.ReadNowAsync(CancellationToken.None);
+
+            Assert.That(now, Is.Not.Null);
+            Assert.That((now!.RaHours, now.DecDegrees, now.Slewing, now.SideOfPier), Is.EqualTo((7.5, 88.5, (bool?)true, PierSide.pierWest)), "the state's, not the properties'");
+            Assert.That(now.SampledAtUtc, Is.Null, "nobody knows when the mount was sampled");
+        }
+
         [TestCase("4", "[]")]
         [TestCase("4", "!error:busy")]
         [TestCase("4", "null")]
