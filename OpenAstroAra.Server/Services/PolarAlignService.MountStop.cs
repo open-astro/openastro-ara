@@ -292,8 +292,8 @@ namespace OpenAstroAra.Server.Services {
         internal TimeSpan StopVerifyNotBefore { get; set; } = TimeSpan.FromSeconds(2);
         internal TimeSpan StopResendAfter { get; set; } = TimeSpan.FromSeconds(2);
         /// <summary>How long the end of a turn, and the run's exit, wait for a mount that is not connected, to send it the first
-        /// round of stops. Longer than the mount takes to answer on a slow link (<see cref="TurnReadTimeout"/>): a turn whose stop
-        /// was taken later than this ends the run (<see cref="StopTurnAsync"/>).</summary>
+        /// round of stops. Longer than the stalls seen (4 s): a turn whose stop was taken later than this ends the run
+        /// (<see cref="StopTurnAsync"/>).</summary>
         internal TimeSpan StopReachWindow { get; set; } = TimeSpan.FromSeconds(8);
         /// <summary>How long the run's exit then tries to confirm its stop, from the end of that round, whatever the
         /// readings say meanwhile. Only a mount seen moving on after
@@ -309,7 +309,7 @@ namespace OpenAstroAra.Server.Services {
         /// (AbortSlew and MoveAxis 0 on both axes, each up to <see cref="StopCommandTimeout"/>), the
         /// <see cref="RunUnwindGrace"/> for what the run does apart from the check of its stop, and that check, which there
         /// is once, the run's or the end's own (<see cref="RunEnd.ConfirmStopAsync"/>): a mount that connects at the last
-        /// moment, one round, the whole window, and the round its last pass may start (a reading on its way takes less).
+        /// moment, one round, the whole window, and the round its last pass may start (a reading on its way ends by then).
         /// The client's end timeout (<c>PolarAlignApi.endTimeout</c> in polar_align_api.dart) must outlast it with margin
         /// for tracking off, the session row and the camera release; PolarAlignServiceTest checks that it does.
         /// </summary>

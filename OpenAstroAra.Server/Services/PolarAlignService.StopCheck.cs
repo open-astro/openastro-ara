@@ -56,7 +56,7 @@ namespace OpenAstroAra.Server.Services {
         /// <para><b>The stop is sent again</b> until the mount took one of each command: at once when a round got no answer at
         /// all, else <see cref="StopResendAfter"/> after the last. From then on only when a new sample shows motion, at most every
         /// <see cref="StopResendAfter"/>; and while nobody can see the mount: two readings in a row failed, or no new sample came in
-        /// for <see cref="TurnReadTimeout"/>. A driver can take a stop that the mount never carries out, and then only another
+        /// for <see cref="StopUnseenFor"/>. A driver can take a stop that the mount never carries out, and then only another
         /// one helps. One late or failed reading, or an old sample served again, says nothing either way.</para>
         /// <para><b>The end</b>: <paramref name="reachWithin"/> to get the first round to the mount, then
         /// <paramref name="window"/>, whatever the readings say. Sooner only when the mount is seen moving on after
@@ -109,7 +109,7 @@ namespace OpenAstroAra.Server.Services {
                         : stood ? StopSeen.StillWithCommandsLate : StopSeen.NotSeen).ConfigureAwait(false);
                 }
                 // Another stop for a mount that stands would only put one more command on its way.
-                var blind = failed >= 2 || now - lastNew >= TurnReadTimeout;
+                var blind = failed >= 2 || now - lastNew >= StopUnseenFor;
                 var sendWanted = stop is null && now < deadline && (sends == 0 || moving || (!stood && (blind || !taken.All)));
                 if (sendWanted && now >= nextSend) {
                     if (moving && sends >= StopSends && movedOn >= 2 && (!atExit || LateCommandNames().Length == 0)) {
@@ -125,7 +125,8 @@ namespace OpenAstroAra.Server.Services {
                 if (sends > 0 && reading is null && now < deadline && now >= nextRead) {
                     askedAt = now;
                     askedClear = !atExit || LateCommandNames().Length == 0;
-                    reading = ReadStillnessAsync(atExit ? firstSentUtc : DateTimeOffset.MinValue, TurnReadTimeout);
+                    var left = deadline + (StopCommandTimeout * 3) - now; // as long as a last round of stops (EndWorstCase)
+                    reading = ReadStillnessAsync(atExit ? firstSentUtc : DateTimeOffset.MinValue, left < TurnReadTimeout ? left : TurnReadTimeout);
                     if (reading.IsCompleted) {
                         continue;
                     }

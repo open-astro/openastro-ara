@@ -793,6 +793,25 @@ namespace OpenAstroAra.Test {
             Assert.That(mount.IsMoving, Is.False);
         }
 
+        // AlpacaBridge before 7.0 reads the mount several times for one state: with 1 s for each reply of the mount that takes 8 to
+        // 10 s, while a stop takes far less. Each reading still counts, after both turns and at the Stop.
+        [Test]
+        public async Task Readings_that_take_9_s_confirm_both_turns_and_the_Stop() {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+            UseASlowLink(mount, svc, seconds: 2.5, polls: 0);
+            mount.SlowReads = TimeSpan.FromSeconds(0.9);
+            mount.StampsReadings = true;
+
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(2));
+        }
+
         // The check of the run's exit takes longer than the grace Stop gives the run to unwind. Stop waits for it, and starts none
         // of its own: the stops of one would hold the other up, and nobody could tell which of two answers is right.
         [TestCase(true)]
