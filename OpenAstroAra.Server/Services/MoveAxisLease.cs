@@ -30,7 +30,7 @@ public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun
 /// AlpacaBridge, 2026-11-11).
 /// <para>#2067 — every command that goes out to an axis is numbered (<see cref="Begin"/>), so what came of it changes the
 /// deadline only while no newer command was sent: an old command that fails late never stops a newer one. A stop the
-/// mount did not take stays owed (<see cref="Owe"/>) on an axis Ara started, until a stop is taken or a newer command
+/// mount did not take stays owed (<see cref="Owe"/>) on an axis Ara started, until a stop is taken or a newer start
 /// replaces it. One that gave way to a start the mount then refuses is owed again. A start may reach the mount long after the
 /// stops that were sent behind it: when it ends, the axis is stopped again (<see cref="Ended"/>). Only a newer start of the
 /// same axis holds these stops back: a GoTo, a park or a Find Home is no command of an axis.</para> Thread-safe.</summary>

@@ -1065,7 +1065,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             Lease.Stopped(command);
         }
         // An abort that landed between the check above and the driver call: the move may have reached the mount
-        // after the AbortSlew, so stop the axis again rather than leave it running. Not when a newer move has the mount.
+        // after the AbortSlew, so stop the axis again rather than leave it running.
         var raced = starts && unlessAbortedSince is long asked && Interlocked.Read(ref _abortEpoch) != asked;
         if (starts) {
             await StartEndedAsync(client, command, effective, leaseMs, stop: raced).ConfigureAwait(false);
@@ -1100,7 +1100,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static readonly TimeSpan OwedStopRetry = TimeSpan.FromSeconds(1.5);
 
     /// <summary>#2067 — the mount did not take this stop: it is sent again (<see cref="CheckLeases"/>) until one is taken or a
-    /// newer command replaces it. Nothing is owed on an axis Ara has not started, on a mount that is parked, or for a stop the
+    /// newer start replaces it. Nothing is owed on an axis Ara has not started, on a mount that is parked, or for a stop the
     /// driver replaced with a newer command.</summary>
     private void OweStop(AxisCommand command, Exception ex) {
         if (ex is ASCOM.ParkedException || IsSuperseded(ex)) {
@@ -1326,7 +1326,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static partial void LogMoveAxisLeaseStopFailed(ILogger logger, Exception ex, int axis);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "The mount did not take the stop of axis {Axis}, which may still turn: the stop is sent again in {Seconds:F1} s, until the mount takes one or a newer command replaces it (#2067).")]
+        Message = "The mount did not take the stop of axis {Axis}, which may still turn: the stop is sent again in {Seconds:F1} s, until the mount takes one or the axis is started again (#2067).")]
     private static partial void LogMoveAxisStopOwed(ILogger logger, int axis, double seconds);
 
     public Task AbortSlewAsync(CancellationToken ct) => AbortSlewAsync(MountStopReasons.UserRequest, ct);
