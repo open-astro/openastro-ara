@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
@@ -51,7 +52,10 @@ namespace OpenAstroAra.Server.Services;
 ///         best-effort per §58.7).</item>
 ///   <item>Re-center — mandatory plate-solve + sync via <see cref="ICenteringService"/> (§28). Best-effort:
 ///         a failed centre logs + continues (matches NINA), it does not fail the flip.</item>
-///   <item>Resume guiding — auto-select a new guide star, then start guiding (if a guider is connected).</item>
+///   <item>Resume guiding — auto-select a new guide star, then start guiding (if a guider is connected).
+///         #1589: the guider is asked two times, after a wait for a link that dropped during the flip; when
+///         guiding still does not come back the flip stays done, the user is alerted and the run pauses
+///         (<see cref="GuidingNotRestoredException"/>). The same on every plan.</item>
 ///   <item>Settle.</item>
 ///   <item>§58.8 (#1589) — on a profile with no confirmed flip, record the completed flip for the user to
 ///         confirm. The executor never confirms a flip itself.</item>
@@ -85,6 +89,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     internal TimeSpan WatchdogHardCap { get; set; } = TimeSpan.FromMinutes(5);
     internal TimeSpan ReconnectPollInterval { get; set; } = TimeSpan.FromSeconds(2);
     internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(30);
+    // #1589 — how long Resume's go-to waits for the guider to stop before it moves the mount anyway: the
+    // same bound as every other go-to's guider stop (TelescopeService.StopGuidingBeforeMoveTimeout).
+    internal TimeSpan StopGuidingBeforeMoveTimeout { get; set; } = TimeSpan.FromSeconds(3);
 
     /// <summary>#1596 - the status source of the two reports that become the run status reason: waiting out
     /// the meridian, and a flight-check refusal. Every other flip report keeps source "MeridianFlip".</summary>
@@ -109,6 +116,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         Unknown,
         /// <summary>The mount reported the same pier side: it likely did not flip.</summary>
         Unchanged,
+        /// <summary>"Use telescope side of pier" is off for the profile (NINA's UseSideOfPier): nothing
+        /// was compared.</summary>
+        NotUsed,
     }
     // Injectable clock for the Layer-1 altitude prediction (tests pin the instant).
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
@@ -168,10 +178,14 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         ArgumentNullException.ThrowIfNull(targetCoordinates);
 
         var settings = profileService.ActiveProfile.MeridianFlipSettings;
+        // #1589 — "Use telescope side of pier" is read once, here: a save during the flip must not
+        // change how this flip's pier side is judged after the slew.
+        var useSideOfPier = settings.UseSideOfPier;
         // The guider only matters when it was guiding: a connected but idle guider (an unguided plan) is left
         // alone, or the flip would start guiding, and calibrating, that nobody asked for. ARA's guider is
         // PHD2-backed, so there is no NINA "DirectGuider" exclusion to make here.
         var wasGuiding = guiderMediator.GetInfo().Guiding;
+        GuidingLeftStopped = false;
 
         Logger.Info(
             $"Meridian Flip - Initializing. Target RA: {targetCoordinates.RAString} Dec: {targetCoordinates.DecString} Epoch: {targetCoordinates.Epoch}. " +
@@ -186,10 +200,13 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         string? failReason = null;
         try {
             safety = profileStore?.GetSafetyPolicies();
-            if (safety is { FlipSafetyEnabled: true }) {
+            // #1589 — the clearance limit gates the flip whether or not the §58.9 layers are on: it is the
+            // user's statement of where the camera reaches the mount, not an unattended-only extra.
+            failReason = ClearanceFlightCheck(targetCoordinates, timeToFlip, safety);
+            if (failReason is null && safety is { FlipSafetyEnabled: true }) {
                 failReason = await PreFlipFlightCheck(targetCoordinates, timeToFlip, settings, safety, token);
             }
-        } catch (OperationCanceledException) {
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {
             // The flight check itself must sit inside the same fail-safe boundary as everything
@@ -226,6 +243,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 await StopAutoguider(token);
                 guidingStopped = true;
             }
+            // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
+            var calibrationBeforeFlip = wasGuiding ? await ReadCalibration(token) : null;
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
@@ -233,9 +252,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
             // Snapshot the pier side BEFORE the flip so §58.5 can verify it actually changed afterward — a
             // mount that reports the same (non-unknown) pier side after the slew likely didn't flip.
+            // Not compared when "Use telescope side of pier" is off for the profile (see VerifySideOfPier).
             var pierSideBeforeFlip = telescopeMediator.GetInfo().SideOfPier;
 
-            var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, safety, progress, token);
+            var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, token);
 
             if (settings.Recenter) {
                 await Recenter(targetCoordinates, safety, progress, token);
@@ -265,18 +285,18 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // own restore, reverse-Dec), full (a full recalibration), or skip.
             var guiderMode = MeridianFlipPolicy.GuiderPlan(safety).Mode;
             if (wasGuiding && guiderMode != MeridianFlipPolicy.GuiderSkip) {
-                await SelectNewGuideStar(token);
-                if (recalibrateGuider) {
-                    progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Recalibrating the guider" });
-                    if (!await guiderMediator.RecalibrateAndGuide(progress, token)) {
-                        // The flip worked, so no safe rest: the trigger records the flip and pauses the run.
-                        Logger.Error("Meridian Flip - Guiding did not come back on a new or an earlier calibration.");
-                        await NotifyCritical("Guiding did not come back after the flip",
-                            "The mount flipped, but the guider could not calibrate and has no earlier calibration. The run is paused awaiting your attention.");
-                        throw new GuidingNotRestoredException();
-                    }
-                } else {
-                    await ResumeAutoguider(guiderMode == MeridianFlipPolicy.GuiderFull, progress, token);
+                var calibrateAgain = MustCalibrateAfterFlip(guiderMode);
+                // #1589: on a plan that does not recalibrate the answer was dropped here, and the run went on
+                // unguided with no alert.
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, calibrateAgain, progress, token) is { } refusal) {
+                    var what = (recalibrateGuider
+                        ? "guiding did not start again on a new calibration or on an earlier one"
+                        : "guiding did not start again") + (refusal.Length > 0 ? $" ({refusal})" : string.Empty);
+                    Logger.Error($"Meridian Flip - After the flip, {what}.");
+                    await GuidingDidNotComeBack(what, progress);
+                } else if (calibrateAgain && !recalibrateGuider && pierSide == PierSideCheck.Changed) {
+                    // Not after RecalibrateAndGuide: that may have put the earlier calibration back.
+                    await LearnDecDirection(calibrationBeforeFlip, token);
                 }
             } else if (wasGuiding) {
                 Logger.Info("Meridian Flip - guiding not resumed (meridian_guider_recal = skip).");
@@ -295,7 +315,18 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
             Logger.Info("Meridian Flip - Completed successfully.");
             return true;
-        } catch (OperationCanceledException) {
+        } catch (CenteringStoppedException) when (!token.IsCancellationRequested) {
+            // #2142 — a stop ladder (the safety or fault park, the shutdown) ended the re-center to take the mount, and the
+            // run itself was not stopped: the flip failed. The mount is the ladder's now, so nothing is sent to it here:
+            // tracking switched on would land beside its park, and a safe rest would be a second park. The guider stays
+            // stopped, and the run waits for the user with the flip and its guiding owed.
+            Logger.Error("Meridian Flip - The re-center was stopped from outside (the mount is being parked or stopped). The flip did not finish; leaving the mount and the guider alone.");
+            await NotifyCritical("Meridian flip failed",
+                "The re-center after the flip was stopped because Ara is parking or stopping the mount. "
+                + "The guider is stopped, and the sequence is paused awaiting your attention. Check the mount, then press Resume.");
+            GuidingLeftStopped = wasGuiding;
+            return false;
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             // Cancellation is not a flip failure — restore a safe tracking state, then let it propagate so the
             // sequence engine records CANCELLED (not FAILED). Only restore tracking if we actually disabled it
             // (cancellation can fire during StopAutoguider, before PassMeridian).
@@ -313,7 +344,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // A failed flip suspends the sequence: the trigger arms the pause gate as
             // AwaitingUser on our false return (§58.12), so the run sits resumable once
             // the user sorts the rig out (it halts outright only when no gate is wired).
+            // A cancel that is not the run's own is a device call that timed out: a failed flip like any other.
             Logger.Error("Meridian Flip - Failed.", ex);
+            var why = ex is OperationCanceledException ? "A step of the flip did not answer in time." : ex.Message;
             if (safety is { FlipSafetyEnabled: true }) {
                 // §58.9 Layer 4 — safe rest: the guider stays STOPPED (PHD2 corrections on a
                 // mis-aimed scope drift it further) and the mount parks (or stops tracking when it
@@ -321,7 +354,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 // the user may resume if conditions allow.
                 var rest = await SafeRest(progress);
                 await NotifyCritical("Meridian flip failed",
-                    $"{ex.Message} §58.9 safe rest: {rest} The guider is stopped, the cooler keeps running, and the sequence is paused awaiting your attention.");
+                    $"{why} §58.9 safe rest: {rest} The guider is stopped, the cooler keeps running, and the sequence is paused awaiting your attention.");
             } else {
                 // Baseline (§58.4) best-effort restore: resume guiding + re-enable tracking so the
                 // mount keeps the target rather than drifting. Only resume a guider we actually
@@ -332,8 +365,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     try {
                         // Fail-safe, not policy: whatever meridian_guider_recal says, a flip that died
                         // mid-way hands the mount back guided (the sequence halts anyway).
-                        await ResumeAutoguider(forceCalibration: false, progress, CancellationToken.None);
-                        guiderResumed = true;
+                        // One try, so the alert and the tracking restore below do not wait on a second one.
+                        guiderResumed = await ResumeAutoguider(forceCalibration: false, progress, CancellationToken.None);
                     } catch (Exception resumeEx) {
                         Logger.Error("Meridian Flip - Resuming the guider after a flip error also failed.", resumeEx);
                     }
@@ -350,13 +383,136 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     ? "Tracking was restored best-effort"
                     : "Tracking was never disabled (the failure occurred before the meridian wait)";
                 await NotifyCritical("Meridian flip failed",
-                    $"{ex.Message} {trackingClause} and the sequence is paused awaiting your attention."
+                    $"{why} {trackingClause} and the sequence is paused awaiting your attention."
                     + (guiderResumed ? string.Empty : " The guider could NOT be resumed — the mount is unguided."));
             }
+            // #1589 — the flip stopped a guided run's guider (or its safe rest did): the trigger brings
+            // guiding back after Resume, before the next frame (RestoreGuiding). Not read back from the
+            // guider here: its state arrives a moment after a stop, and a restart whose answer is not
+            // known reads as guiding. Asking a guider that is guiding to start costs nothing.
+            GuidingLeftStopped = wasGuiding;
             return false;
         } finally {
             progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
         }
+    }
+
+    public bool GuidingLeftStopped { get; private set; }
+
+    internal const string GuidingNotRestartedTitle = "Guiding did not start again";
+
+    /// <summary>#1589 — why guiding cannot be started on this mount, or null. A guider calibrating on a mount
+    /// at rest, or one that is still moving, learns a wrong calibration.</summary>
+    private static string? MountCannotBeGuided(TelescopeInfo mount) =>
+        !mount.Connected ? "the mount is not connected"
+        : mount.AtPark ? "the mount is parked"
+        : !mount.TrackingEnabled ? "the mount is not tracking"
+        : mount.Slewing ? "the mount is still moving"
+        : null;
+
+    /// <summary>#1589 — the flip's guider step alone, after Resume on a run whose flip left guiding down (see
+    /// <see cref="IMeridianFlipExecutor.RestoreGuiding"/>). NINA has no Resume; its flip brings guiding back
+    /// whenever a guider is connected, and this is that step (<see cref="GuidingRefusedAfterFlip"/>: one wait for
+    /// a guider link that dropped, a star pick, two asks), kept to runs that were guided.
+    /// A guider that reads as guiding may still be calibrating or have lost its star (the user started it,
+    /// or the fail-safe restart did): it is not sent a star pick, which would end a calibration, and the
+    /// start itself waits for the calibration or starts again after a lost star. That guider is on a mount
+    /// Ara has not moved since: before Resume's own go-to it is stopped
+    /// (<see cref="StopGuidingBeforeMountMove"/>) and gets the whole step here.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Guider boundary: the profile read, the mount read and the start can throw any driver or RPC exception. Every one is guiding that did not come back: the user is told and the run waits again. A Stop is rethrown.")]
+    public async Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        string why;
+        var mountAtFault = false;
+        try {
+            var guiderMode = MeridianFlipPolicy.GuiderPlan(profileStore?.GetSafetyPolicies()).Mode;
+            if (guiderMode == MeridianFlipPolicy.GuiderSkip) {
+                // True before the mount is read: the one caller (MeridianFlipTrigger's BringGuidingBack) asks only
+                // after a flip that worked, after its own rest checks (FailedFlipRestLine, GuidingLostRestLine), or
+                // after Resume's go-to that checked the mount tracks on the target. A new caller must make those
+                // checks itself, or the run goes on with the mount at rest.
+                Logger.Info("Meridian Flip - guiding not started again after Resume (meridian_guider_recal = skip).");
+                return true;
+            }
+            var guider = guiderMediator.GetInfo();
+            if (MountCannotBeGuided(telescopeMediator.GetInfo()) is { } mountReason) {
+                why = mountReason;
+                mountAtFault = true;
+            } else if (guider.Connected && guider.Guiding) {
+                // In a session already: no star pick and no new calibration, only the start's own wait.
+                Logger.Info("Meridian Flip - The run was guided before the flip and the guider is already in a session: asking it to guide on.");
+                if (await ResumeAutoguider(forceCalibration: false, progress, token)) {
+                    progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
+                    return true;
+                }
+                why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(guiderMediator.LastStartError);
+            } else {
+                Logger.Info("Meridian Flip - The run was guided before the flip: starting guiding again before the next frame.");
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, MustCalibrateAfterFlip(guiderMode), progress, token) is not { } refusal) {
+                    await Settle(profileService.ActiveProfile.MeridianFlipSettings.SettleTime, progress, token);
+                    progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
+                    return true;
+                }
+                why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(refusal);
+            }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Error("Meridian Flip - Starting guiding again after Resume threw.", ex);
+            why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(ex.Message);
+        }
+        // A Stop makes the guider's start answer false instead of throwing: that is not a guider failure.
+        token.ThrowIfCancellationRequested();
+        why = why.TrimEnd('.', ' ');
+        Logger.Error($"Meridian Flip - Guiding did not start again after Resume ({why}).");
+        var check = mountAtFault ? "the mount" : "the guider";
+        await NotifyCritical(GuidingNotRestartedTitle,
+            $"This run was guided before the meridian flip, and guiding did not start again ({why}). No frame is taken while the run waits for you. "
+            + $"Check {check}, then press Resume to try again"
+            + (mountAtFault ? ", or stop the run."
+                : ". To carry on unguided, set \"Guiding after flip\" to \"Do not resume guiding\" (Settings → Unattended running → When to stop) and press Resume, or stop the run. "
+                    + "That setting stays set: guiding is then not started again after any later flip either, so set it back when you guide again."));
+        // The same sentence the Start Guiding step leaves on a paused run.
+        progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = $"Guiding did not start ({why}) — check {check}, then press Resume to try again" });
+        return false;
+    }
+
+    /// <summary>#1589 — see <see cref="IMeridianFlipExecutor.StopGuidingBeforeMountMove"/>. Best effort, as
+    /// for every go-to: a guider that cannot be read or will not stop does not block the move back to the
+    /// target. A guider that only loops or holds a star is left alone. The wait for the stop is bounded
+    /// (<see cref="StopGuidingBeforeMoveTimeout"/>) and ends early when <paramref name="token"/> is cancelled
+    /// (a Stop Mount or a Stop): PHD2's stop largely ignores its token, so a hung guider never holds the move.
+    /// A cancel is not thrown here: the stop was sent, so guiding is still owed, and the caller checks its own
+    /// token before it moves the mount.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Guider boundary: the read and the stop can throw any driver or RPC exception. The move back to the target goes ahead; a cancel is the caller's to act on.")]
+    public async Task<bool> StopGuidingBeforeMountMove(CancellationToken token) {
+        var inSession = false;
+        try {
+            var guider = guiderMediator.GetInfo();
+            inSession = guider.Connected && guider.Guiding;
+            if (inSession) {
+                Logger.Info("Meridian Flip - Resume moves the mount back to the target: stopping the guider first.");
+                using var delayEnd = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var stop = guiderMediator.StopGuiding(token);
+                var finished = await Task.WhenAny(stop, Task.Delay(StopGuidingBeforeMoveTimeout, delayEnd.Token));
+                if (!ReferenceEquals(finished, stop)) {
+                    _ = stop.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default); // observe a late fault
+                    if (token.IsCancellationRequested) {
+                        return inSession; // a Stop Mount or a Stop: the caller's token ends the move
+                    }
+                    Logger.Error($"Meridian Flip - The guider did not stop within {StopGuidingBeforeMoveTimeout.TotalSeconds:0} s; Resume moves the mount anyway.");
+                    return inSession;
+                }
+                await delayEnd.CancelAsync(); // retire the delay
+                await stop;
+            }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            // A Stop Mount or a Stop: the stop was sent, and the caller's token ends the move.
+        } catch (Exception ex) {
+            Logger.Error("Meridian Flip - The guider could not be stopped before Resume moves the mount.", ex);
+        }
+        return inSession;
     }
 
     private async Task StopAutoguider(CancellationToken token) {
@@ -389,7 +545,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     }
 
     private async Task<PierSideCheck> DoFlip(Coordinates target, int settleSeconds, PierSide pierSideBeforeFlip,
-            SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            bool useSideOfPier, SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Flipping scope" });
         Logger.Info($"Meridian Flip - Flipping to RA: {target.RAString} Dec: {target.DecString} Epoch: {target.Epoch}");
         LogGuiderDecFlipSetting();
@@ -406,7 +562,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
         // §58.5 (#1589) — check the pier side as soon as the slew returns (the mediator refreshes its
         // cache before it returns), before anything re-centres, re-focuses or guides the mount.
-        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, safety);
+        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, useSideOfPier, safety);
 
         // Post-flip-slew settle — let the mount mechanically settle before the recenter plate-solve. Distinct
         // from the final settle in the main body (which waits for guiding to re-converge); both use SettleTime.
@@ -427,6 +583,67 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             Logger.Info($"Meridian Flip - The guider flips its calibration from the pier side; \"Meridian flip reverses Dec\" = {(decFlip is { } v ? v.ToString() : "the guider's own value")}.");
         } catch (Exception ex) {
             Logger.Warning($"Meridian Flip - Could not read the guider's Dec flip setting: {ex.Message}");
+        }
+    }
+
+    /// <summary>#1589 — true when the guider must calibrate again after a flip: the profile says so, or nobody
+    /// knows yet whether a flip reverses Dec on this mount. The guider then guesses "no", and on a mount where
+    /// the answer is "yes" every Dec correction goes the wrong way (rig night 2026-12-15).</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A profile-store fault must not fail the flip: the answer is then unknown, and a new calibration is right on every mount.")]
+    private bool MustCalibrateAfterFlip(string guiderMode) {
+        if (guiderMode == MeridianFlipPolicy.GuiderFull) {
+            return true;
+        }
+        try {
+            return profileStore?.GetGuiderAdvancedSettings() is { CalFlipRequiresDecFlip: null };
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read whether a flip reverses Dec ({ex.Message}); calibrating the guider again.");
+            return true;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Only used to learn the Dec direction: a guider fault here must never fail the flip. A Stop is rethrown.")]
+    private async Task<GuiderCalibrationData?> ReadCalibration(CancellationToken token) {
+        try {
+            return await guiderMediator.GetCalibration(token);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read the guider's calibration: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>#1589 — the guider calibrated on both sides of the pier: compare the two, keep the answer in the
+    /// profile and give it to the guider, so later flips need no new calibration. A value that is set already
+    /// is never changed.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The flip worked and guiding is back: failing to keep the answer only means the next flip calibrates again. A Stop is rethrown.")]
+    private async Task LearnDecDirection(GuiderCalibrationData? before, CancellationToken token) {
+        try {
+            if (profileStore?.GetGuiderAdvancedSettings() is not { CalFlipRequiresDecFlip: null }) {
+                return;
+            }
+            var after = await ReadCalibration(token);
+            var angles = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"RA {before?.XAngleDeg:0.#}° → {after?.XAngleDeg:0.#}°, Dec {before?.YAngleDeg:0.#}° → {after?.YAngleDeg:0.#}°");
+            if (MeridianFlipPolicy.FlipReversesDec(before, after) is not { } reverses) {
+                Logger.Info($"Meridian Flip - The two calibrations do not say whether a flip reverses Dec ({angles}); the next flip calibrates again.");
+                return;
+            }
+            // The guider first: the profile must not say "known" while the guider still has its own guess.
+            if (!await guiderMediator.SetFlipReversesDec(reverses, token)) {
+                Logger.Warning("Meridian Flip - The guider did not take \"Meridian flip reverses Dec\"; the next flip calibrates again.");
+                return;
+            }
+            profileStore.PutGuiderAdvancedSettings(profileStore.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = reverses });
+            Logger.Info($"Meridian Flip - Learned from this flip: \"Meridian flip reverses Dec\" = {reverses} ({angles}).");
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not keep the Dec direction learned from this flip: {ex.Message}");
         }
     }
 
@@ -451,29 +668,31 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     Logger.Warning("Meridian Flip - Dome synchronization did not complete successfully. Moving on.");
                 }
             }
-        } catch (OperationCanceledException) {
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {
             Logger.Error("Meridian Flip - Dome synchronization did not complete successfully. Moving on.", ex);
         }
     }
 
-    // §58.9 Layer 3 — the retry count and post-solve sanity bound ("solved position must be within
-    // ± 2° of the intended target"; both per-spec defaults, a profile knob only if someone asks).
-    private const int RecenterAttemptsWithSafety = 3;
-    private const double RecenterSanityBoundDeg = 2.0;
+    // §58.9 Layer 3 — the post-flip gate (owner decisions 2026-12-04, #1589): 5 solve tries back to back
+    // (the wait between them is the profile's, 0 by default), and a solve more than 2° from the target stops
+    // the flip at once.
+    internal const int RecenterSolveTriesWithSafety = 5;
+    internal const double RecenterSanityBoundDeg = 2.0;
 
     // Post-flip re-center via mandatory plate-solve + sync (§28 centering).
     //
     // With §58.9 safety OFF (or no server collaborators): best-effort — a failed centre logs +
     // continues (matches NINA), a stubborn solve doesn't abort an otherwise-good flip.
     //
-    // With safety ON this is the Layer-3 verification gate: up to 3 attempts, and the solved
-    // position must land within ± 2° of the intended target. All attempts failed (or a solve that
-    // says "you're 30° off") → the flip FAILS and imaging does not resume — better to lose the
-    // rest of the night than to image with a misaimed scope. NB the gate hardens the existing
-    // recenter step, so it engages only when Recenter is enabled (the default): with Recenter off
-    // there is no solve to verify — the §58.9 "plate-solve mandatory" presumes recenter-on.
+    // With safety ON this is the Layer-3 verification gate: ONE centre with up to 5 solve tries and
+    // a 2° bound that centering checks BEFORE it syncs or slews (checked after the centre, a wrong
+    // solve had already been synced into the mount). A solve that says "you're 30° off" fails the flip
+    // at once; 5 failed tries fail it too. Either way imaging does not resume — better to lose the rest
+    // of the night than to image with a misaimed scope. NB the gate hardens the existing recenter step,
+    // so it engages only when Recenter is enabled (the default): with Recenter off there is no solve to
+    // verify — the §58.9 "plate-solve mandatory" presumes recenter-on.
     private async Task Recenter(Coordinates target, SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
         Logger.Info("Meridian Flip - Re-centering after the flip.");
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Re-centering" });
@@ -494,39 +713,146 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             return;
         }
 
-        for (var attempt = 1; attempt <= RecenterAttemptsWithSafety; attempt++) {
-            token.ThrowIfCancellationRequested();
-            var result = await centeringService.CenterOnTarget(target, null, progress, token);
-            if (result is { Success: true }) {
-                // The sanity bound needs the solved position; a solver that reports success without
-                // coordinates can't prove where the scope points, so it does NOT pass the gate.
-                if (result.Coordinates is { } solved) {
-                    var offsetDeg = (target - solved).Distance.Degree;
-                    if (offsetDeg <= RecenterSanityBoundDeg) {
-                        Logger.Info($"Meridian Flip - Layer-3 verification passed on attempt {attempt}: solved {offsetDeg:0.##}° from the target (bound {RecenterSanityBoundDeg}°).");
-                        return;
-                    }
-                    Logger.Error($"Meridian Flip - Layer-3 verification: the solve says the scope is {offsetDeg:0.#}° from the intended target (bound {RecenterSanityBoundDeg}°) — not trusting it.");
-                } else {
-                    Logger.Error("Meridian Flip - Layer-3 verification: the centering reported success but carried no solved coordinates; cannot verify the pointing.");
-                }
-            } else {
-                Logger.Warning($"Meridian Flip - Layer-3 re-center attempt {attempt}/{RecenterAttemptsWithSafety} failed.");
-            }
+        var options = new CenterOptions(Attempts: RecenterSolveTriesWithSafety, MaxSolveOffsetDeg: RecenterSanityBoundDeg);
+        var verified = await centeringService.CenterOnTarget(target, options, null, progress, token);
+        if (verified is OpenAstroAra.PlateSolving.CenteringSolveResult { OffsetRefused: true } refused) {
+            var offsetDeg = refused.RefusedOffsetDeg ?? double.NaN;
+            Logger.Error($"Meridian Flip - Layer-3 verification: the solve says the scope is {offsetDeg:0.#}° from the target (bound {RecenterSanityBoundDeg}°). Not trusting it.");
+            throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Post-flip check failed: the plate solve says the scope is {offsetDeg:0.#}° from the target (more than {RecenterSanityBoundDeg:0}°). Imaging will not resume on a pointing that may be wrong."));
         }
-        throw new InvalidOperationException(
-            $"post-flip verification failed: the plate-solve re-center did not confirm the pointing within {RecenterSanityBoundDeg}° after {RecenterAttemptsWithSafety} attempts. Imaging will not resume on an unverified pointing.");
+        if (verified is { Success: false, Coordinates: not null }) {
+            // The solves worked, but the scope was still off the target after centering's re-slews: the mount
+            // did not settle (a sync it ignored, backlash), not a sky or focus problem.
+            Logger.Error("Meridian Flip - Layer-3 verification: the solves worked but the scope never centred within the profile tolerance.");
+            throw new InvalidOperationException(
+                "Post-flip check failed: the plate solves worked, but the scope could not be centred on the target after repeated slews. Imaging will not resume on an unverified pointing.");
+        }
+        if (verified is not { Success: true, Coordinates: not null }) { // no coordinates = nothing verified
+            Logger.Error($"Meridian Flip - Layer-3 verification: the re-center did not succeed after {RecenterSolveTriesWithSafety} solve tries.");
+            throw new InvalidOperationException(
+                $"Post-flip check failed: the plate solve did not succeed after {RecenterSolveTriesWithSafety} tries. Imaging will not resume on an unverified pointing.");
+        }
+        Logger.Info($"Meridian Flip - Layer-3 verification passed: centred within the profile tolerance (bound {RecenterSanityBoundDeg}°).");
     }
 
+    /// <summary>The guide star for the new side. A pick that fails is not a failed flip: the guiding start
+    /// that follows picks a star itself when none is chosen.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The flip itself worked and the guiding start that follows picks its own star: a guider fault here is logged and the start decides. A Stop is rethrown.")]
     private async Task SelectNewGuideStar(CancellationToken token) {
         Logger.Info("Meridian Flip - Selecting a new guide star.");
-        await guiderMediator.AutoSelectGuideStar(token);
+        try {
+            await guiderMediator.AutoSelectGuideStar(token);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Picking a guide star failed ({ex.Message}); the guiding start picks one itself.");
+        }
     }
 
-    private async Task ResumeAutoguider(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    /// <summary>One guiding start. False = the guider refused it; its own words are in
+    /// <see cref="IGuiderMediator.LastStartError"/>.</summary>
+    private async Task<bool> ResumeAutoguider(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
         Logger.Info(forceCalibration ? "Meridian Flip - Resuming the guider with a full recalibration." : "Meridian Flip - Resuming the guider.");
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = forceCalibration ? "Recalibrating the guider" : "Resuming guiding" });
-        await guiderMediator.StartGuiding(forceCalibration, progress, token);
+        return await guiderMediator.StartGuiding(forceCalibration, progress, token);
+    }
+
+    /// <summary>#1716 — a plan that recalibrates: guide on a new calibration, or failing that on the earlier
+    /// one. False = neither gave guiding.</summary>
+    private async Task<bool> RecalibrateAutoguider(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        Logger.Info("Meridian Flip - Resuming the guider on a new calibration, or on the earlier one.");
+        progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Recalibrating the guider" });
+        return await guiderMediator.RecalibrateAndGuide(progress, token);
+    }
+
+    /// <summary>#1589 — guiding comes back after a good flip, on every plan, and after Resume on a run whose
+    /// flip left guiding down (<see cref="RestoreGuiding"/>). Null = guiding started. Otherwise why it did not,
+    /// in plain words, or empty when the guider gave no reason.
+    /// The guider is asked two times: a start that is refused, or that throws, is tried once more, as the
+    /// Start Guiding step does (#1875). A plan that recalibrates (<paramref name="recalibrate"/>) makes its
+    /// two asks inside <see cref="IGuiderMediator.RecalibrateAndGuide"/> (a new calibration, then the earlier
+    /// one), so after a no it is asked again only when the link dropped under it.
+    /// A guider whose link dropped during the flip gets one wait for the link first
+    /// (<see cref="WaitForTheGuiderLink"/>). Only a Stop is passed on as a cancel: the guider's start answers
+    /// false on one, and any other cancel (a timeout inside the guider client) is a guider fault.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The flip itself worked: a guider fault of any kind here is guiding that did not come back (the run pauses, the mount keeps tracking), not a failed flip that parks the mount. A Stop is rethrown.")]
+    private async Task<string?> GuidingRefusedAfterFlip(bool recalibrate, bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        string? reason = null;
+        var waitedForTheLink = false;
+        var pickStar = true;
+        for (var attempt = 1; attempt <= 2; attempt++) {
+            var askedTwoTimes = attempt == 2;
+            try {
+                if (!waitedForTheLink && !guiderMediator.GetInfo().Connected) {
+                    waitedForTheLink = true;
+                    await WaitForTheGuiderLink(progress, token);
+                    pickStar = true; // a new link: the guider program may have started again
+                }
+                if (pickStar) {
+                    pickStar = false;
+                    await SelectNewGuideStar(token);
+                }
+                var started = recalibrate
+                    ? await RecalibrateAutoguider(progress, token)
+                    : await ResumeAutoguider(forceCalibration, progress, token);
+                if (started) {
+                    return null;
+                }
+                reason = guiderMediator.LastStartError;
+                // A plan that recalibrates was answered no on both of its asks, unless the link dropped under it.
+                askedTwoTimes |= recalibrate && (waitedForTheLink || guiderMediator.GetInfo().Connected);
+            } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                throw;
+            } catch (Exception ex) {
+                Logger.Error("Meridian Flip - Starting guiding after the flip threw.", ex);
+                reason = ex.Message;
+            }
+            token.ThrowIfCancellationRequested();
+            if (askedTwoTimes) {
+                break;
+            }
+            Logger.Warning($"Meridian Flip - The guider did not start guiding ({reason ?? "no reason given"}); trying once more.");
+        }
+        if (!string.IsNullOrWhiteSpace(reason)) {
+            return OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(reason);
+        }
+        return guiderMediator.GetInfo().Connected ? string.Empty : "the guider is not connected";
+    }
+
+    /// <summary>The guider's link dropped during the flip: wait for it through the sequencer's own guider
+    /// connect (<c>IGuiderMediator.Connect()</c>, as Connect Equipment does). That connect waits on the
+    /// guider's recovery, which restarts the guider program and reconnects inside the profile's guider retry
+    /// time (60 s unless changed), and never takes its place. The flight check's reconnect is the user's
+    /// connect: it would end that recovery and dial once. A Stop ends the wait; the connect goes on alone.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A connect fault is a guider that is still not connected: the guiding start that follows answers no and the user is told. A Stop is rethrown.")]
+    private async Task WaitForTheGuiderLink(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        Logger.Warning("Meridian Flip - The guider is not connected; waiting for it to reconnect before guiding starts again.");
+        progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Waiting for the guider to reconnect" });
+        try {
+            var back = await guiderMediator.Connect().WaitAsync(token);
+            Logger.Info(back ? "Meridian Flip - The guider reconnected." : "Meridian Flip - The guider did not reconnect in its retry time.");
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Error("Meridian Flip - Waiting for the guider to reconnect failed.", ex);
+        }
+    }
+
+    /// <summary>The flip worked but guiding is down: alert, leave the run status saying what to do, and throw
+    /// <see cref="GuidingNotRestoredException"/>. No safe rest: the mount flipped and keeps tracking. The
+    /// trigger records the flip and pauses the run. After Resume the trigger starts guiding again before the
+    /// next frame (<see cref="RestoreGuiding"/>), so the text says so.</summary>
+    private async Task GuidingDidNotComeBack(string what, IProgress<ApplicationStatus> progress) {
+        await NotifyCritical("Guiding did not come back after the flip",
+            $"The mount flipped, but {what}. The run is paused awaiting your attention and the mount is still tracking. "
+            + "Check the guider, then press Resume: Ara starts guiding again before the next frame.");
+        // The closing empty report does not replace this, so the paused run keeps it as its status.
+        progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Guiding did not come back after the flip — check the guider, then press Resume" });
+        throw new GuidingNotRestoredException();
     }
 
     /// <summary>§58.4 step 3 — whether this flip re-focuses: the profile's meridian_refocus policy when the
@@ -577,9 +903,17 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // against the snapshot taken before it. An unknown pier side (before or after) can't verify anything and
     // only warns. An unchanged KNOWN pier side means the mount likely didn't actually flip: with the §58.9
     // safety layers ON this is the Layer-2 HARD fail, before anything re-centres or guides the mount; with
-    // them off the user is warned at once and the flip continues (some Alpaca drivers lie about pier side —
-    // the toggle exists exactly for those rigs).
-    private async Task<PierSideCheck> VerifySideOfPier(PierSide pierSideBeforeFlip, SafetyPoliciesDto? safety) {
+    // them off the user is warned at once and the flip continues.
+    // #1589 — a mount whose driver misreports the pier side is what "Use telescope side of pier" is for
+    // (NINA's "Use Telescope Side Of Pier", the profile's UseSideOfPier). With it off nothing is compared:
+    // the user said this mount's pier side cannot be trusted, and the trigger already flipped by time alone.
+    // NINA has no after-flip pier-side check, so this is its behaviour; the flight check and the watchdog stay.
+    // useSideOfPier is the switch as it was when the flip started.
+    private async Task<PierSideCheck> VerifySideOfPier(PierSide pierSideBeforeFlip, bool useSideOfPier, SafetyPoliciesDto? safety) {
+        if (!useSideOfPier) {
+            Logger.Info("Meridian Flip - \"Use telescope side of pier\" is off for this profile; not checking the pier side after the flip slew.");
+            return PierSideCheck.NotUsed;
+        }
         var sideOfPier = telescopeMediator.GetInfo().SideOfPier;
         if (sideOfPier == PierSide.pierUnknown || pierSideBeforeFlip == PierSide.pierUnknown) {
             Logger.Warning("Meridian Flip - The mount reports an unknown pier side; cannot verify the flip via side-of-pier. Continuing.");
@@ -592,12 +926,13 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         if (safety is { FlipSafetyEnabled: true }) {
             throw new InvalidOperationException(
                 $"The mount reports the same pier side ({sideOfPier}) after the flip slew as before it — the flip likely did not happen. " +
-                "Ara did not re-center or restart guiding (disable flip safety if this mount misreports pier side).");
+                "Ara did not re-center or restart guiding. If this mount misreports its pier side, turn off \"Use telescope side of pier\" (Settings → Unattended running).");
         }
         Logger.Warning($"Meridian Flip - The mount reports the same pier side ({sideOfPier}) after the flip slew as before it; the flip may not have actually happened. Continuing (some drivers misreport pier side).");
         await Notify(NotificationSeverity.Warning, "The mount may not have flipped",
             $"After the meridian flip slew the mount still reports the same pier side ({sideOfPier}). "
-            + "Flip safety is off, so Ara continues; check that the scope is on the other side of the mount.");
+            + "Flip safety is off, so Ara continues; check that the scope is on the other side of the mount. "
+            + "If this mount misreports its pier side, turn off \"Use telescope side of pier\" (Settings → Unattended running).");
         return PierSideCheck.Unchanged;
     }
 
@@ -622,7 +957,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // floor keeps sinking through the wait. The site horizon altitude is the profile's floor
         // (§35/§36 semantics).
         // #2140 — Move Admission answers it (record 0026): the flip is bound by the position limits (the lowest altitude,
-        // custom horizon included, and the counterweight), asked for the flip time.
+        // custom horizon included, and the counterweight), asked for the flip time. The clearance limit
+        // was asked before this (ClearanceFlightCheck), because it binds the flip with flip safety off too.
         var site = profileStore!.GetSiteSettings();
         var predictedAlt = PredictedTargetAltitudeDeg(target, site.LatitudeDeg, site.LongitudeDeg, UtcNow() + timeToFlip);
         if (MoveAdmission.LimitRefusal(MoveAsker.MeridianFlip, profileStore, target, alignmentMode: null, logger: null, UtcNow() + timeToFlip) is { } limit) {
@@ -667,6 +1003,24 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         return null;
     }
 
+    /// <summary>#1589 — the clearance gate: with the profile's clearance limit on, the flip does not start when
+    /// the target will be at or above the limit at the flip (predicted at now + <paramref name="timeToFlip"/>,
+    /// as the horizon gate is). Returns null when the limit is off or the target stays under it. Nothing is
+    /// touched before it, so the mount keeps its pre-flip state; <see cref="MountClearanceWatch"/> stops the
+    /// tracking if the mount reaches the limit.</summary>
+    private string? ClearanceFlightCheck(Coordinates target, TimeSpan timeToFlip, SafetyPoliciesDto? safety) {
+        if (!MoveAdmission.Binds(MoveAsker.MeridianFlip, MoveKind.Slew, MoveRule.Clearance) // record 0026
+                || ClearanceGuard.LimitDeg(safety) is not double limit || profileStore is null) {
+            return null;
+        }
+        var site = profileStore.GetSiteSettings();
+        var predictedAlt = PredictedTargetAltitudeDeg(target, site.LatitudeDeg, site.LongitudeDeg, UtcNow() + timeToFlip);
+        if (!ClearanceGuard.Reached(predictedAlt, limit)) {
+            return null;
+        }
+        return $"the target will be at {predictedAlt:0.#}° at the flip, at or above the {limit:0.#}° clearance limit, where the camera can reach the mount.";
+    }
+
     /// <summary>Connected-or-reconnect gate for one required device: already connected → ok;
     /// otherwise dispatch a §42.3 hot-reconnect and poll until <see cref="ReconnectWait"/> runs
     /// out. Returns null when the device is (or comes back) connected, else the failure reason.</summary>
@@ -692,7 +1046,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     }
                 }
             }
-        } catch (OperationCanceledException) {
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {
             Logger.Error($"Meridian Flip - Hot-reconnect attempt for {type} failed.", ex);
@@ -875,7 +1229,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// <summary>#1589 — record a flip that ran to the end on a profile with no confirmed flip, so the
     /// user can confirm it (POST /profile/safety/first-flip/confirm), and ask them to. Never confirms.
     /// <paramref name="pierSide"/> is what the side-of-pier check read: only <c>Changed</c> records a
-    /// pier-side change; unknown or unchanged (flip safety off) asks the user to check by eye.
+    /// pier-side change; unknown, unchanged (flip safety off) or not used asks the user to check by eye.
     /// Re-checked under the store lock, so a confirm made during the flip is not undone.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Recording the completed flip is best-effort: a briefly-unwritable profile file must not fail a flip that worked — the only cost is that the user has no flip to confirm until the next one. CA1031's log-and-recover boundary applies.")]
@@ -903,6 +1257,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             + (pierSide switch {
                 PierSideCheck.Changed => "The mount reported its pier side changed. ",
                 PierSideCheck.Unchanged => "The mount reported the same pier side as before the flip, so check by eye. ",
+                PierSideCheck.NotUsed => "\"Use telescope side of pier\" is off for this profile, so check by eye. ",
                 _ => "The mount did not report its pier side, so check by eye. ",
             })
             + "If the scope cleared the mount and the tripod, and frames and guiding came back, confirm the flip in "

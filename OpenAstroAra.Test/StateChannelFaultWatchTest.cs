@@ -185,6 +185,133 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        private static void FireEpisode(MountTrackingWatch w) {
+            w.Observe(true, false, false);
+            for (var i = 0; i < MountTrackingWatch.DefaultDropThreshold; i++) {
+                w.Observe(false, false, false);
+            }
+        }
+
+        [Test]
+        public void Tracking_reads_inside_the_grace_window_never_confirm_a_reenable() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            // 2026-12-03 rig — for 2 s after a tracking write the bridge answers with the value it was just
+            // given, so the reads right after a re-enable say "tracking" whatever the mount does.
+            w.NoteTrackingCommanded(true);
+            for (var i = 0; i < MountTrackingWatch.DefaultCommandGraceTicks; i++) {
+                w.Observe(true, false, false);
+            }
+            Assert.That(w.ConfirmedOnTicks, Is.Zero, "an echo inside the grace window is not the mount tracking");
+
+            w.Observe(true, false, false);
+            w.Observe(true, false, false);
+            Assert.That(w.ConfirmedOnTicks, Is.EqualTo(2), "fresh reads after the grace window count");
+            w.Observe(false, false, false);
+            Assert.That(w.ConfirmedOnTicks, Is.Zero, "an off read starts the count again");
+        }
+
+        [Test]
+        public void Rearm_lets_a_fired_episode_fire_again_while_tracking_stays_off() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Idle), "latched");
+
+            w.Rearm(); // the user's Resume
+
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Degraded));
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Degraded));
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Lost),
+                "a mount still stopped after the user's Resume is caught again");
+        }
+
+        [Test]
+        public void Rearm_after_the_mount_was_seen_parked_never_accuses() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+            w.Observe(tracking: false, slewing: false, parked: true); // parked from the hand box while held
+
+            w.Rearm();
+
+            for (var i = 0; i < 10; i++) {
+                Assert.That(w.Observe(false, false, false), Is.Not.EqualTo(TrackingWatchVerdict.Lost),
+                    "a mount that was parked is not expected to track");
+            }
+        }
+
+        // 2026-12-03 review — a Tracking read that threw is a link blip, not a stop.
+        [Test]
+        public void Failed_tracking_reads_never_add_up_to_a_loss() {
+            var w = new MountTrackingWatch();
+            w.Observe(true, false, false);
+
+            for (var i = 0; i < 10; i++) {
+                Assert.That(w.Observe(false, false, false, trackingKnown: false), Is.Not.EqualTo(TrackingWatchVerdict.Lost),
+                    "a read that threw says nothing about tracking");
+            }
+            Assert.That(w.ConfirmedOffTicks, Is.Zero);
+            Assert.That(w.Observe(true, false, false), Is.EqualTo(TrackingWatchVerdict.Idle), "the mount never stopped");
+        }
+
+        [Test]
+        public void A_park_after_a_reported_loss_reports_recovered_once() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            w.NoteParkCommanded(); // the user parks the stopped mount
+
+            Assert.That(w.Observe(false, false, true), Is.EqualTo(TrackingWatchVerdict.Recovered),
+                "the tracking_lost fault is cleared, so the mount chip is not left red");
+            Assert.That(w.Observe(false, false, true), Is.Not.EqualTo(TrackingWatchVerdict.Recovered), "only once");
+        }
+
+        [Test]
+        public void Tracking_off_after_a_reported_loss_reports_recovered_once() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            w.NoteTrackingCommanded(false); // the user turns tracking off
+
+            Assert.That(w.Observe(false, false, false), Is.EqualTo(TrackingWatchVerdict.Recovered));
+            Assert.That(w.Observe(false, false, false), Is.Not.EqualTo(TrackingWatchVerdict.Recovered), "only once");
+        }
+
+        [Test]
+        public void A_guide_pulse_read_of_tracking_off_is_not_a_fresh_off_read() {
+            var w = new MountTrackingWatch();
+            w.Observe(true, false, false);
+
+            w.Observe(false, false, false, pulseGuiding: true); // an iOptron reads off for the length of a pulse
+
+            Assert.That(w.ConfirmedOffTicks, Is.Zero, "the stop's recheck must not take a pulse read for a real stop");
+            w.Observe(false, false, false);
+            Assert.That(w.ConfirmedOffTicks, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void A_rearmed_episode_reports_recovered_on_the_first_tracking_read() {
+            var w = new MountTrackingWatch();
+            FireEpisode(w);
+
+            w.Rearm(); // the user's Resume after the hold
+
+            Assert.That(w.Observe(true, false, false), Is.EqualTo(TrackingWatchVerdict.Recovered),
+                "the tracking_lost fault is cleared once the mount tracks again");
+        }
+
+        [Test]
+        public void Every_mount_command_moves_the_command_generation() {
+            var w = new MountTrackingWatch();
+            var before = w.CommandGeneration;
+
+            w.NoteTrackingCommanded(true);
+            w.NoteParkCommanded();
+            w.NoteStopCommanded();
+
+            Assert.That(w.CommandGeneration, Is.EqualTo(before + 3), "a recovery sees the user's own commands");
+        }
+
         // ── CoolingDriftMonitor (pure) ──
 
         private static readonly DateTimeOffset T0 = new(2026, 7, 10, 4, 0, 0, TimeSpan.Zero);

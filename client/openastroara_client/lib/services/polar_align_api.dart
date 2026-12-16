@@ -11,16 +11,15 @@ import 'refusal.dart';
 abstract interface class PolarAlignClient {
   Future<PolarAlignStatus?> getStatus();
 
-  /// #2048 — what a start at [stage] would do, for the confirm step the user
-  /// answers before the mount moves.
-  Future<PolarAlignStartPlan> startPlan({String? stage});
+  /// Begin a run from the mount's Home position: the three-point measurement,
+  /// then the live adjust loop.
+  Future<void> start();
 
-  /// Begin the [plan] the user confirmed: from where the mount points, one
-  /// measurement at its stage, turning its direction (#2082: a measurement
-  /// never leads into another; a check started from the adjust loop ends the
-  /// loop first).
-  Future<void> start(PolarAlignStartPlan plan);
+  /// Stop the run where it is, at any time (the mount going Home included).
   Future<void> stop();
+
+  /// Done: the rig stops the adjust loop, sends the mount Home, verifies the
+  /// alignment and sends the mount Home again, ending in `checked`.
   Future<void> complete();
   Future<void> requestCapture();
   Future<Uint8List?> getLiveFrame();
@@ -61,51 +60,13 @@ class PolarAlignApi implements PolarAlignClient {
     }
   }
 
-  /// #2048 — the confirm step's plan: the RA turn direction from where the
-  /// mount points now, the step, and the most the run turns. A parked mount is
-  /// the `polar-align-mount-parked` [Refusal].
+  /// Begin a run. No body. 202-Accepted; a start the rig refuses surfaces as
+  /// a 409/422, and one with a declared cause (a parked mount, a mount not at
+  /// Home, an unverified mount clock or position) is a [Refusal].
   @override
-  Future<PolarAlignStartPlan> startPlan({String? stage}) async {
-    final Response<dynamic> res;
+  Future<void> start() async {
     try {
-      res = await _dio.get<dynamic>(
-        '/api/v1/equipment/polaralign/start-plan',
-        queryParameters: stage == null ? null : <String, dynamic>{'stage': stage},
-      );
-    } on DioException catch (e) {
-      final refusal = Refusal.fromDio(e);
-      if (refusal != null) throw refusal;
-      rethrow;
-    }
-    final data = res.data;
-    if (data is! Map<String, dynamic>) {
-      throw const FormatException('start-plan returned a non-object body');
-    }
-    return PolarAlignStartPlan.fromJson(data, stage: stage);
-  }
-
-  /// Begin the routine (preflight: connected guider + mount, configured site)
-  /// at the [plan]'s stage, confirmed by the user with the plan's direction
-  /// (#2048). 202-Accepted; a failed preflight surfaces as a 409/422 — a
-  /// parked mount, a direction that changed since, a scope within 3° of the
-  /// pole or turns past the sweep limit is a [Refusal]. `/polaralign/next` is
-  /// retired (#2082): this client never calls it. A check waits [endTimeout]:
-  /// from the adjust screen the daemon ends the loop (a confirmed stop) first.
-  @override
-  Future<void> start(PolarAlignStartPlan plan) async {
-    try {
-      await _dio.post<void>(
-        '/api/v1/equipment/polaralign/start',
-        data: <String, dynamic>{
-          if (plan.stage != null) 'stage': plan.stage,
-          'confirmed': true,
-          'direction': plan.direction,
-          'new_origin': plan.newOrigin,
-          // #2083 — only when the user chose it: the rig then moves nothing.
-          if (plan.handTurn) 'hand_turn': true,
-        },
-        options: plan.stage == PolarAlignStages.check ? Options(receiveTimeout: endTimeout) : null,
-      );
+      await _dio.post<void>('/api/v1/equipment/polaralign/start');
     } on DioException catch (e) {
       final refusal = Refusal.fromDio(e);
       if (refusal != null) throw refusal;
@@ -113,9 +74,8 @@ class PolarAlignApi implements PolarAlignClient {
     }
   }
 
-  /// Abort — the mount stops where it is (#2048: AbortSlew and both motors
-  /// stopped, confirmed on the daemon, tracking left off); logged as
-  /// `aborted`. 202-Accepted.
+  /// Stop: the mount stops where it is, also while it goes Home (#2048: the
+  /// daemon confirms the stop before it answers). 202-Accepted.
   @override
   Future<void> stop() async {
     await _dio.post<void>(
@@ -124,17 +84,14 @@ class PolarAlignApi implements PolarAlignClient {
     );
   }
 
-  /// The user is satisfied: same unwind as [stop] but the §45.13 session row
-  /// records `complete` with the achieved error. 202-Accepted.
+  /// Done. 202-Accepted at once; the rest of the run (Home, verify, Home)
+  /// arrives on the `polar_align.*` WS stream and needs no further call.
   @override
   Future<void> complete() async {
-    await _dio.post<void>(
-      '/api/v1/equipment/polaralign/complete',
-      options: Options(receiveTimeout: endTimeout),
-    );
+    await _dio.post<void>('/api/v1/equipment/polaralign/complete');
   }
 
-  /// #2048 — Stop and Done answer once the daemon has ended the run and
+  /// #2048 — Stop answers once the daemon has ended the run and
   /// confirmed the mount stopped. Its slowest end (`EndWorstCase` in
   /// PolarAlignService.MountStop.cs) is a stuck run: one round of stop
   /// commands (3 × 3 s), the 15 s unwind grace, then the stop it confirms

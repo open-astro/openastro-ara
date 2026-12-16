@@ -37,37 +37,40 @@ namespace OpenAstroAra.Test {
     public class MoveAdmissionTableTest {
 
         /// <summary>An asker's move, as it reaches the Telescope service.</summary>
-        public enum Entry { PersonSlew, PersonPark, PersonHome, SessionSlew, CenterSlew, FlipSlew, SessionPark, SessionHome, ShutdownPark, ShutdownHome, FlipPark, SafetyPark }
+        public enum Entry { PersonSlew, PersonPark, PersonHome, SessionSlew, CenterSlew, FlipSlew, SessionPark, SessionHome, ShutdownPark, ShutdownHome, FlipPark, SafetyPark, PolarAlignHome }
 
         /// <summary>The one rule broken in a case (None: nothing is).</summary>
-        public enum Broken { None, Range, Parked, Pose, MotionOwner, PolarAlignMoving, MountHeld, Horizon, Counterweight }
+        public enum Broken { None, Range, Parked, Pose, MotionOwner, PolarAlignMoving, MountHeld, Horizon, Clearance, Counterweight }
 
         private static readonly Entry[] Slews = [Entry.PersonSlew, Entry.SessionSlew, Entry.CenterSlew, Entry.FlipSlew];
 
         /// <summary>The table (record 0026): the rules that refuse each asker's move. A rule not listed lets the move go.
-        /// #2140 — the position limits (Horizon, Counterweight) bind the Session's, Center's and the flip's GoTo; a person's
+        /// #2140 — the position limits (Horizon, Clearance, Counterweight) bind the Session's, Center's and the flip's GoTo; a person's
         /// park and home are refused while something holds the mount (MountHeld, Rig Occupancy); a home is refused from
-        /// park (Parked).</summary>
+        /// park (Parked). #2173 — a person's home meets the Pose rule only on a mount that cannot find home (the case uses
+        /// one; TelescopePositionUnverifiedTest has the other). Polar Align's own home is refused here for MotionOwner because
+        /// it is not sent as the holder (TelescopeMotionOwnerTest has the holder's own).</summary>
         private static readonly Dictionary<Entry, Broken[]> Refused = new() {
-            [Entry.PersonSlew] = [Broken.Range, Broken.Pose, Broken.MotionOwner, Broken.PolarAlignMoving, Broken.MountHeld, Broken.Horizon, Broken.Counterweight],
+            [Entry.PersonSlew] = [Broken.Range, Broken.Pose, Broken.MotionOwner, Broken.PolarAlignMoving, Broken.MountHeld, Broken.Horizon, Broken.Clearance, Broken.Counterweight],
             [Entry.PersonPark] = [Broken.Pose, Broken.MotionOwner, Broken.PolarAlignMoving, Broken.MountHeld],
             [Entry.PersonHome] = [Broken.Parked, Broken.Pose, Broken.MotionOwner, Broken.PolarAlignMoving, Broken.MountHeld],
-            [Entry.SessionSlew] = [Broken.Range, Broken.Parked, Broken.Pose, Broken.MotionOwner, Broken.Horizon, Broken.Counterweight],
-            [Entry.CenterSlew] = [Broken.Range, Broken.Parked, Broken.Pose, Broken.MotionOwner, Broken.Horizon, Broken.Counterweight],
-            [Entry.FlipSlew] = [Broken.Range, Broken.Parked, Broken.Pose, Broken.MotionOwner, Broken.Horizon, Broken.Counterweight],
+            [Entry.SessionSlew] = [Broken.Range, Broken.Parked, Broken.Pose, Broken.MotionOwner, Broken.Horizon, Broken.Clearance, Broken.Counterweight],
+            [Entry.CenterSlew] = [Broken.Range, Broken.Parked, Broken.Pose, Broken.MotionOwner, Broken.Horizon, Broken.Clearance, Broken.Counterweight],
+            [Entry.FlipSlew] = [Broken.Range, Broken.Parked, Broken.Pose, Broken.MotionOwner, Broken.Horizon, Broken.Clearance, Broken.Counterweight],
             [Entry.SessionPark] = [Broken.Pose, Broken.MotionOwner],
             [Entry.SessionHome] = [Broken.Parked, Broken.Pose, Broken.MotionOwner],
             [Entry.ShutdownPark] = [Broken.Pose, Broken.MotionOwner],
             [Entry.ShutdownHome] = [Broken.Parked, Broken.Pose, Broken.MotionOwner],
             [Entry.FlipPark] = [Broken.Pose, Broken.MotionOwner],
             [Entry.SafetyPark] = [Broken.Pose],
+            [Entry.PolarAlignHome] = [Broken.Parked, Broken.Pose, Broken.MotionOwner],
         };
 
         public static IEnumerable<TestCaseData> Cases() {
             foreach (var entry in Enum.GetValues<Entry>()) {
                 foreach (var broken in Enum.GetValues<Broken>()) {
                     // A park or a home has no target: the target rules do not apply to it.
-                    if (!Slews.Contains(entry) && broken is Broken.Range or Broken.Horizon or Broken.Counterweight) {
+                    if (!Slews.Contains(entry) && broken is Broken.Range or Broken.Horizon or Broken.Clearance or Broken.Counterweight) {
                         continue;
                     }
                     yield return new TestCaseData(entry, broken, Refused[entry].Contains(broken)).SetName($"{entry} with {broken} broken");
@@ -79,11 +82,12 @@ namespace OpenAstroAra.Test {
             UniqueId: "mount-1", Name: "Bench Mount", Type: DeviceType.Telescope,
             HostName: "127.0.0.1", IpAddress: "127.0.0.1", IpPort: 11111, AlpacaDeviceNumber: 0, UseHttps: false);
 
-        // Latitude 40°, longitude 0, a 20° floor.
+        // Latitude 40°, longitude 0, a 20° floor, the clearance limit on at 80°.
         private static Mock<IProfileStore> Site() {
             var store = new Mock<IProfileStore>();
             store.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", 40.0, 0, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
             store.Setup(p => p.GetCustomHorizon()).Returns(new CustomHorizonDto(Array.Empty<CustomHorizonPointDto>()));
+            store.Setup(p => p.GetSafetyPolicies()).Returns(ProfileSections.SafetyPolicies.Default! with { ClearanceLimitEnabled = true, ClearanceMaxAltitudeDeg = 80 });
             return store;
         }
 
@@ -92,10 +96,12 @@ namespace OpenAstroAra.Test {
             return ((lstHours - hourAngleHours) % 24.0 + 24.0) % 24.0;
         }
 
-        /// <summary>The target for a case: 70° up on the meridian; 10° up (under the floor); below the pole an hour from
+        /// <summary>The target for a case: 70° up on the meridian; 10° up (under the floor); 85° up (over
+        /// the clearance limit); below the pole an hour from
         /// the lower meridian (30° up, counterweight up); or a declination that is not a number.</summary>
         private static (double RaHours, double DecDeg) Target(Broken broken) => broken switch {
             Broken.Horizon => (RaAtHourAngle(0), -40),
+            Broken.Clearance => (RaAtHourAngle(0), 45),
             Broken.Counterweight => (RaAtHourAngle(-11), 80),
             // Not finite: a Dec past the pole is folded back by the coordinate type before the mediator reads it.
             Broken.Range => (RaAtHourAngle(0), double.NaN),
@@ -124,7 +130,7 @@ namespace OpenAstroAra.Test {
                 StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(50),
                 DeviceFactory = _ => {
                     fake = new FakeTelescopeDevice { ReportsArrival = true, ArrivesAtTarget = true };
-                    if (broken == Broken.Pose) { fake.ReportsAtHome = true; fake.Dec = 90; }
+                    if (broken == Broken.Pose) { fake.ReportsAtHome = true; fake.Dec = 90; fake.FindHomeCapable = entry != Entry.PersonHome; }
                     if (broken == Broken.Parked) { fake.AtParkScript = () => true; }
                     return fake;
                 },
@@ -179,6 +185,8 @@ namespace OpenAstroAra.Test {
                         return await mediator.FindHome(progress, MoveAsker.Session, CancellationToken.None);
                     case Entry.ShutdownHome:
                         return await mediator.FindHome(progress, MoveAsker.Shutdown, CancellationToken.None);
+                    case Entry.PolarAlignHome:
+                        return await mediator.FindHome(progress, MoveAsker.PolarAlign, CancellationToken.None);
                     case Entry.SafetyPark:
                         await svc.ParkAsync(new ParkRequestDto("safety.unsafe"), null, CancellationToken.None);
                         return true;
@@ -192,7 +200,7 @@ namespace OpenAstroAra.Test {
 
         private static int Sent(Entry entry, FakeTelescopeDevice fake) => entry switch {
             Entry.PersonSlew or Entry.SessionSlew or Entry.CenterSlew or Entry.FlipSlew => fake.Slews,
-            Entry.PersonHome or Entry.SessionHome or Entry.ShutdownHome => fake.Homes,
+            Entry.PersonHome or Entry.SessionHome or Entry.ShutdownHome or Entry.PolarAlignHome => fake.Homes,
             _ => fake.Parks,
         };
 

@@ -21,7 +21,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
     /// <summary>The guider's stored mount calibration (<c>get_calibration_data</c>): the RA and Dec
     /// axis angles on the camera (degrees), the guide rates (px/s), the parities and the declination it
-    /// was taken at. <c>Calibrated</c> false means the rest is stale or absent.</summary>
+    /// was taken at. <c>Calibrated</c> false means the rest is stale or absent. <c>PierSide</c> is the
+    /// side of the pier it was taken on ("East" or "West"), null when the guider did not know it.</summary>
     public sealed record GuiderCalibrationData(
         bool Calibrated,
         double? XAngleDeg,
@@ -30,7 +31,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         double? YRatePxPerSec,
         string? XParity,
         string? YParity,
-        double? DeclinationDeg);
+        double? DeclinationDeg,
+        string? PierSide = null);
 
     public partial class PHD2Guider {
 
@@ -57,7 +59,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 YRatePxPerSec: Num(cal, "yRate"),
                 XParity: cal["xParity"]?.ToString(),
                 YParity: cal["yParity"]?.ToString(),
-                DeclinationDeg: Num(cal, "declination"));
+                DeclinationDeg: Num(cal, "declination"),
+                PierSide: cal["pierSide"]?.Type == JTokenType.String && cal["pierSide"]!.Value<string>() is "East" or "West"
+                    ? cal["pierSide"]!.Value<string>() : null);
         }
 
         /// <summary>#1716: put back the calibration saved in the guider's profile. False when nothing was
@@ -69,6 +73,18 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             }
             var response = await SendMessage<BooleanPhdMethodResponse>(new Phd2RestoreCalibration(), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
             return response?.error is null && (response?.result ?? false);
+        }
+
+        /// <summary>#1589: set "Meridian flip reverses Dec" on the running guider. It is read at the next flip of
+        /// a calibration, so guiding that runs now is not changed.</summary>
+        public async Task<bool> SetFlipReversesDecAsync(bool reverses, CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return false;
+            }
+            var response = await SendMessage<GenericPhdMethodResponse>(
+                new Phd2NamedSetter("set_mount_options", new() { ["CalFlipRequiresDecFlip"] = reverses }), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            return response is not null && response.error is null;
         }
 
         /// <summary>Drop the stored calibration so the next guide start calibrates again.</summary>

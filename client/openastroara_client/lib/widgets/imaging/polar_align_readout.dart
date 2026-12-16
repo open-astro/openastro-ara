@@ -192,27 +192,47 @@ String? polarInitialErrorText(AppLocalizations l10n, double? initialArcmin) =>
       PolarInitialErrorWarning.none => null,
     };
 
-/// #2083 what a hand-turn run asks of the user right now, in the user's
-/// language: the turn and its direction, then how far the mount's reading says
-/// the axis has turned (or that it went the other way); the ask alone with the
-/// clutch open (no angle then). Null when it waits for no turn. Pure —
-/// unit-tested.
-String? polarHandTurnText(AppLocalizations l10n, PolarAlignHandTurn? wait) {
-  if (wait == null || !wait.waiting) return null;
-  final direction = wait.direction == PolarAlignDirections.west ? l10n.polarDirectionWest : l10n.polarDirectionEast;
-  final ask = l10n.polarHandTurnAsk(wait.targetDeg.toStringAsFixed(0), direction);
-  final turned = wait.turnedDeg;
-  if (turned == null) return ask;
-  if (turned < -1.0) return '$ask ${l10n.polarHandTurnWrongWay(direction)}';
-  return '$ask ${l10n.polarHandTurnTurned(turned.toStringAsFixed(1))}';
-}
-
 /// Format a signed arcminute value like `+14.2′` / `−23.4′`.
 String formatArcmin(double? v) {
   if (v == null) return '—';
   final sign = v >= 0 ? '+' : '−';
   return '$sign${v.abs().toStringAsFixed(1)}′';
 }
+
+/// #2072 a 1σ the way the readout shows it: `1.1′`.
+String formatSigmaArcmin(double sigma) => '${sigma.toStringAsFixed(1)}′';
+
+/// #2072 [value] (already formatted) with its 1σ: `+0.2′ ± 1.1′`. A readout
+/// without one (an older daemon) is the value alone.
+String polarErrorWithSigmaText(AppLocalizations l10n, String value, double? sigma) =>
+    sigma == null ? value : l10n.polarErrorWithSigma(value, formatSigmaArcmin(sigma));
+
+/// #2072 "aligned": the total error plus twice its 1σ is inside the
+/// tolerance, so a noisy fit never shows a small error as aligned (Joey,
+/// 2026-11-21). Only then does the screen say the alignment is inside the
+/// tolerance; Done does not wait for it. A readout without a σ (an older
+/// daemon) is judged on the error alone. Pure — unit-tested.
+bool polarAligned(double? totalArcmin, double? sigmaArcmin, double? toleranceArcmin) =>
+    totalArcmin != null && toleranceArcmin != null && totalArcmin + 2 * (sigmaArcmin ?? 0) <= toleranceArcmin;
+
+/// #2072 the error is inside the tolerance on its own but not with twice its
+/// 1σ: the measurement cannot confirm the alignment, and the screen says so
+/// ([polarUnconfirmedText]). Done stays available.
+bool polarUnconfirmed(double? totalArcmin, double? sigmaArcmin, double? toleranceArcmin) =>
+    totalArcmin != null &&
+    toleranceArcmin != null &&
+    totalArcmin <= toleranceArcmin &&
+    !polarAligned(totalArcmin, sigmaArcmin, toleranceArcmin);
+
+/// #2072 why the alignment is not confirmed ([polarUnconfirmed]), with the
+/// cure (larger turns); null when it is confirmed or outside the tolerance.
+String? polarUnconfirmedText(AppLocalizations l10n, double? totalArcmin, double? sigmaArcmin, double? toleranceArcmin) =>
+    polarUnconfirmed(totalArcmin, sigmaArcmin, toleranceArcmin)
+        ? l10n.polarUnconfirmedBySigma(_toleranceText(toleranceArcmin!), formatSigmaArcmin(sigmaArcmin!))
+        : null;
+
+// "2" for 2.0, "1.5" for 1.5 (polarToleranceText's rule).
+String _toleranceText(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
 /// Worst-case declination drift, in arcseconds, that a polar error of
 /// [arcmin] causes over [seconds]: error × Earth's rotation rate
@@ -228,47 +248,6 @@ String moonWidthComparison(double arcmin) {
   if (a <= 0) return "0 × the Moon's width";
   if (a >= moon) return "${(a / moon).toStringAsFixed(1)}× the Moon's width";
   return "1/${(moon / a).round()} of the Moon's width";
-}
-
-/// Which side of the pole the mount axis sits on, from the rough stage's readout.
-enum PolarSide { above, below, east, west }
-
-/// Rough stage: which side of the pole the axis sits. Null until both errors
-/// are known; both fields null = on the pole (under half an arcminute each
-/// way). Positive az = east of the pole as seen facing it, in both
-/// hemispheres. Pure — the English sentence and Simple Mode's localised one
-/// are built on it.
-({PolarSide? vertical, PolarSide? side})? polarSideOfPole(double? altArcmin, double? azArcmin) {
-  if (altArcmin == null || azArcmin == null) return null;
-  final vertical = altArcmin.abs() < 0.5
-      ? null
-      : altArcmin > 0
-          ? PolarSide.above
-          : PolarSide.below;
-  final side = azArcmin.abs() < 0.5
-      ? null
-      : azArcmin > 0
-          ? PolarSide.east
-          : PolarSide.west;
-  return (vertical: vertical, side: side);
-}
-
-/// Rough stage: which side of the pole the axis sits, in words, in the user's
-/// language — the one sentence the Full UI and Simple Mode share. Null until
-/// both errors are known. Pure — unit-tested.
-String? polarSideOfPoleText(AppLocalizations l10n, double? altArcmin, double? azArcmin) {
-  final where = polarSideOfPole(altArcmin, azArcmin);
-  if (where == null) return null;
-  if (where.vertical == null && where.side == null) return l10n.polarSideOnPole;
-  final parts = [
-    if (where.vertical == PolarSide.above) l10n.polarSideAbove,
-    if (where.vertical == PolarSide.below) l10n.polarSideBelow,
-    if (where.side == PolarSide.east) l10n.polarSideEast,
-    if (where.side == PolarSide.west) l10n.polarSideWest,
-  ];
-  final joined = parts.join(l10n.polarSideJoin);
-  // "above the pole" but "east of the pole" / "above and east of the pole".
-  return where.side == null ? l10n.polarSideSitsVertical(joined) : l10n.polarSideSits(joined);
 }
 
 /// The zooming bullseye: three concentric rings, cross-hairs, and the RA-axis

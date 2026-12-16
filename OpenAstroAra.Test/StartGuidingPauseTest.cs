@@ -41,7 +41,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static Mock<IGuiderMediator> Guider() {
-            var guider = new Mock<IGuiderMediator>();
+            var guider = new Mock<IGuiderMediator> { CallBase = true }; // the run's Start Guiding calls StartGuidingOnThisPierSide, whose default calls StartGuiding
             // Validate() (run on attach) reads the guider's info; a connected guider validates clean.
             guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, CanClearCalibration = true });
             return guider;
@@ -65,6 +65,22 @@ namespace OpenAstroAra.Test {
 
             Assert.That(gate.IsPauseRequested, Is.False);
             guider.Verify(g => g.StartGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_runs_start_goes_through_the_pier_side_check() {
+            // #1589 field report: a calibration from the other side of the pier is never reused by a run.
+            var guider = Guider();
+            guider.Setup(g => g.StartGuidingOnThisPierSide(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            // A plain start would work too, so a run that skips the check fails the Verify below instead of pausing.
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var (item, gate) = Rig(guider.Object);
+
+            await item.Execute(NoProgress, CancellationToken.None);
+
+            Assert.That(gate.IsPauseRequested, Is.False);
+            guider.Verify(g => g.StartGuidingOnThisPierSide(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]

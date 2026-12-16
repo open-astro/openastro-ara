@@ -34,6 +34,7 @@ import 'package:openastroara/widgets/imaging/guider_advanced_dialog.dart';
 import 'package:openastroara/widgets/imaging/guiding_strip.dart';
 import 'package:openastroara/widgets/imaging/guiding_tune_dialog.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import '../../support/settings_values.dart';
 
 /// Records the painter's rectangles; every other canvas call is a no-op.
 class _RectCanvas implements Canvas {
@@ -108,7 +109,7 @@ class _FakeProfileApi extends ProfileApi {
   void savedElsewhere() => version++;
   @override
   Future<({Phd2Settings value, String? etag})> getPhd2Section() async => (
-    value: await (_load != null ? _load() : Future.value(const Phd2Settings())),
+    value: await (_load != null ? _load() : Future.value(const TestPhd2Settings())),
     etag: '"v$version"',
   );
   /// Every PUT body, in order — Apply's persisted object is asserted on it.
@@ -761,7 +762,7 @@ void main() {
           connectionState: GuiderConnectionState.connected,
           runtimeState: GuiderRuntimeState.guiding,
         ),
-        profileApi: _FakeProfileApi(() async => const Phd2Settings(
+        profileApi: _FakeProfileApi(() async => const TestPhd2Settings(
             guideExposureMinMs: 1000, guideExposureMaxMs: 6000)));
     await tester.tap(find.byTooltip('Tune guiding…'));
     await tester.pumpAndSettle();
@@ -807,7 +808,7 @@ void main() {
     expect(applyButton(tester).onPressed, isNull,
         reason: 'hydrate has not resolved yet');
 
-    gate.complete(const Phd2Settings(host: 'daemon.local'));
+    gate.complete(const TestPhd2Settings(host: 'daemon.local'));
     await tester.pump();
     expect(applyButton(tester).onPressed, isNotNull);
     expect(container.read(phd2SettingsProvider).value?.host, 'daemon.local',
@@ -999,7 +1000,7 @@ void main() {
   testWidgets('Tune Guiding: Apply sends the tuning over the rig\'s copy with '
       'its tag, never an edit staged elsewhere (ADR 0015)', (tester) async {
     final profileApi = _FakeProfileApi(
-      () async => const Phd2Settings(host: 'rig.lan', guiderCamera: 'ZWO'),
+      () async => const TestPhd2Settings(host: 'rig.lan', guiderCamera: 'ZWO'),
     );
     final container = await _pump(tester,
         status: const GuiderStatus(
@@ -1282,6 +1283,25 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('PA ≥ 96″ · noisy'), findsOneWidget);
+      await _teardownPanel(tester, container);
+    });
+
+    testWidgets('a window whose Dec pulses the star did not answer reads as backlash, not noisy (#2072)', (tester) async {
+      final ws = StreamController<WsEvent>.broadcast();
+      addTearDown(() => unawaited(ws.close()));
+      final container = await _pump(tester, status: guiding, ws: ws.stream);
+      ws.add(WsEvent(type: 'guider.pa_residual', ts: DateTime.utc(2026, 11, 22), seq: 1, payload: const {
+        'id': 'r9', 'status': 'done', 'sample_seconds': 301.0, 'target_seconds': 300.0, 'frames': 130,
+        'pa_error_min_arcmin': 45.61, 'uncertainty_arcmin': 1.0, 'reliable': false, 'align_error_arcmin': 0.61,
+        'above_align': null, 'dec_pulses_unanswered': true,
+      }));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('PA ≥ 46′ · backlash'), findsOneWidget);
+      final tip = tester.widget<Tooltip>(find.ancestor(
+          of: find.text('PA ≥ 46′ · backlash'), matching: find.byType(Tooltip)));
+      expect(tip.message, contains("Dec backlash ate the guide pulses, so this window can't measure polar alignment."));
+      expect(tip.message, isNot(contains('too noisy')));
       await _teardownPanel(tester, container);
     });
 

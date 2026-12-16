@@ -84,11 +84,13 @@ public sealed class RigOccupancy {
     public RigOccupancy RegisterSession(ActiveRunSessionRegistry runs, Func<ISequencerService?> sequencer) =>
         Register(Session, RigHolding.Any, () => runs.HasAny || sequencer()?.HasUnfinishedRun == true);
 
-    /// <summary>The Polar Align Routine: its own <see cref="IPolarAlignService.IsActive"/>. Its stop is the takeover
+    /// <summary>The Polar Align Routine: its own <see cref="IPolarAlignService.IsActive"/>, or
+    /// <paramref name="mount"/>'s motion owner is Polar Align: a start holds the mount before it is active, and a park or
+    /// Find Home would be refused meanwhile. Its stop is the takeover
     /// (#2066): the run ends and leaves the mount to the ladder, which stops or parks it itself.</summary>
-    public RigOccupancy RegisterPolarAlign(Func<IPolarAlignService?> polarAlign) =>
+    public RigOccupancy RegisterPolarAlign(Func<IPolarAlignService?> polarAlign, Func<IMountMotionControl?>? mount = null) =>
         Register("polar alignment", RigHolding.Mount | RigHolding.MainCamera | RigHolding.GuideCamera,
-            () => polarAlign()?.IsActive == true,
+            () => polarAlign()?.IsActive == true || mount?.Invoke()?.MotionOwner == MotionOwners.PolarAlign,
             (by, ct) => polarAlign() is { } routine ? routine.StopForTakeoverAsync(by, ct) : Task.CompletedTask,
             failedRung: "stop_polar_align");
 
@@ -97,6 +99,16 @@ public sealed class RigOccupancy {
         Register("centering", RigHolding.Mount | RigHolding.MainCamera,
             () => centering()?.IsCentering == true,
             (_, ct) => centering()?.StopAsync(ct) ?? Task.CompletedTask);
+
+    /// <summary>#2173 — the plate-solve check of an unverified mount position: one or two frames on the main camera, or on the
+    /// Guide Camera when there is no main camera. It sends the mount no motion and does not hold it: a person's Home, the
+    /// way out of an unverified position, goes out during a check, and the check then trusts nothing. Its stop cancels it and
+    /// waits for its end.</summary>
+    public RigOccupancy RegisterPoseSolveCheck(Func<IPoseSolveCheckService?> check) =>
+        Register("the mount position check", RigHolding.MainCamera | RigHolding.GuideCamera,
+            () => check()?.IsChecking == true,
+            (_, ct) => check()?.StopAsync(ct) ?? Task.CompletedTask,
+            failedRung: "stop_position_check");
 
     /// <summary>#2143 — filter-offset calibration: a background job of autofocus runs on the main camera and the focuser.
     /// Register it before autofocus: a stop then ends the job before it starts its next run, and a refusal during the job

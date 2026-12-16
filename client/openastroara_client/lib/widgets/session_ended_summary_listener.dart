@@ -65,12 +65,17 @@ class _SessionEndedSummaryListenerState
     // The pill can outlive this listener (a switch to the full UI): its
     // action goes through the container, never this widget's ref.
     final container = ProviderScope.containerOf(context, listen: false);
+    // A night with a failed step is an error that waits to be read (it
+    // leads Monitor's top line until OK), not a quiet question.
     container
         .read(simpleMessagesProvider.notifier)
         .show(
-          SimpleMessageKind.question,
+          summary.hadErrors
+              ? SimpleMessageKind.error
+              : SimpleMessageKind.question,
           summary.title,
           detail: '${summary.headline}\n${summary.framesLine}',
+          sticky: summary.hadErrors,
           actions: [
             SimpleMessageAction(context.l10n.shellOk, () {
               unawaited(
@@ -133,7 +138,7 @@ class SessionEndedSummaryDialog extends StatelessWidget {
     );
     final needsYou =
         summary.state == SequenceRunState.pausedAwaitingUser ||
-        summary.state == SequenceRunState.failed;
+        summary.hadErrors;
     return AlertDialog(
       title: Row(
         children: [

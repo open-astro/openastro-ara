@@ -10,6 +10,7 @@ import 'package:openastroara/state/settings/notifications_settings_state.dart';
 import 'package:openastroara/state/settings/panel_save_registry.dart';
 
 import '../../support/fake_section_rig.dart';
+import '../../support/settings_values.dart';
 
 // The shared panel scaffold (SectionPanel) on a fake rig, exercised through
 // the notifications panel; the cached-copy case uses the camera electronics
@@ -40,7 +41,7 @@ Future<ProviderContainer> _pump(
 }
 
 FakeSectionRig _rig() => FakeSectionRig({
-  _section: {'pushover_token': 'rig-token'},
+  _section: {...rigDefaults[_section]!, 'pushover_token': 'rig-token'},
 });
 
 void main() {
@@ -69,7 +70,7 @@ void main() {
       'until the rig loads', (tester) async {
     final c = await _pump(tester, null, const CameraElectronicsPanel());
     final n = c.read(cameraElectronicsProvider.notifier);
-    n.seed(const CameraElectronics(readNoiseE: 1.5));
+    n.seed(const TestCameraElectronics(readNoiseE: 1.5));
     await tester.pump();
     expect(find.text('Rig not connected'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
@@ -106,6 +107,45 @@ void main() {
     );
   });
 
+  testWidgets('428 on Save says to reload, keeps the edits and offers '
+      'Reload', (tester) async {
+    final rig = _rig()..requireVersion.add(_section);
+    final container = await _pump(tester, rig);
+    container
+        .read(notificationsSettingsProvider.notifier)
+        .setPushoverToken('mine');
+    await tester.runAsync(container.read(panelSaveActionProvider)!);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Reload these settings from the rig before saving; nothing was saved.',
+      ),
+      findsWidgets,
+    );
+    expect(find.byKey(const Key('section-reload')), findsOneWidget);
+    expect(
+      container.read(notificationsSettingsProvider).value!.pushoverToken,
+      'mine',
+    );
+    expect(rig.puts, isEmpty);
+  });
+
+  testWidgets('a rig that sends no version gets no section PUT: Save says '
+      'not loaded', (tester) async {
+    final rig = _rig()..sendsTags = false;
+    final container = await _pump(tester, rig);
+    container
+        .read(notificationsSettingsProvider.notifier)
+        .setPushoverToken('mine');
+    await tester.runAsync(container.read(panelSaveActionProvider)!);
+    await tester.pumpAndSettle();
+    expect(rig.ifMatches, isEmpty, reason: 'nothing was sent');
+    expect(
+      find.textContaining('Settings not loaded from the rig'),
+      findsWidgets,
+    );
+  });
+
   testWidgets('Save sends the tag the panel loaded', (tester) async {
     final rig = _rig();
     final container = await _pump(tester, rig);
@@ -122,7 +162,7 @@ void main() {
       'the loaded one checked', (tester) async {
     await _pump(
       tester,
-      FakeSectionRig({'diagnostics-mode': <String, Object?>{}}),
+      FakeSectionRig({'diagnostics-mode': rigDefaults['diagnostics-mode']}),
       const DiagnosticsModePanel(),
     );
     final row = tester.getSemantics(find.text('Notify only (default)'));

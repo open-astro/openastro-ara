@@ -14,13 +14,19 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../widgets/settings/section_load_state.dart';
-import 'simple_device_windows.dart' show simpleWindowRow, simpleWindowStepper;
+import 'simple_device_windows.dart'
+    show SimpleChipsRow, simpleWindowRow, simpleWindowStepper;
 
 /// Lowest altitude's range in Simple Mode (Advanced takes 0 to 90).
 const int kSimpleLowestMax = 60;
 
-/// Both meridian rows: 30 min either side, in 5 min steps.
+/// Both meridian steppers end at 30 min, in 5 min steps.
 const int kSimpleMeridianSpan = 30;
+
+/// At the meridian starts at 5 min after it: a flip right on the meridian is
+/// too early for a mount that only turns over once the target is past it
+/// (#1589). A rig's smaller value still shows; Advanced takes 0.
+const int kSimpleFlipAfterMin = 5;
 
 /// One 5-unit step from [v] in direction [dir], onto the 5 grid (a value set
 /// in Advanced Mode off the grid, like 23, steps to 25 or 20), kept in
@@ -33,11 +39,13 @@ int simpleLimitStep(num v, int dir, int lo, int hi) {
 
 /// #2044 — the Mount window's Limits group, under its rows and the pad:
 /// Lowest altitude (the site's flat horizon; read-only with a measured one),
-/// At the meridian (flip Auto) or Stop before meridian (flip Off), and a sky
-/// arc drawn from the same values. Each tap saves at once with a sentence
-/// pill, applied to the rig's copy of the section (ADR 0015); a failed save
-/// puts the rig's value back. The highest-altitude row waits for its server
-/// field (#1589), so it is not built.
+/// the meridian, and a sky arc drawn from the same values. With the flip Auto
+/// the meridian is two rows: Stop before meridian (one of the rig's choices,
+/// never off, #1589) and At the meridian (how long after it the flip runs).
+/// With the flip Off it is one: Stop before meridian, Off or up to 30 min.
+/// Each change saves at once with a sentence pill, applied to the rig's copy
+/// of the section (ADR 0015); a failed save puts the rig's value back. The
+/// highest altitude is the clearance limit, read-only in the rows above.
 class SimpleMountLimits extends ConsumerStatefulWidget {
   const SimpleMountLimits({super.key});
 
@@ -54,6 +62,7 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
   Future<void> _save({
     required String pill,
     required Future<void> Function() write,
+    String? couldnt,
   }) async {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
     final l10n = context.l10n;
@@ -62,9 +71,9 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
       if (!mounted) return;
       notify(pill);
     } catch (e) {
-      if (!mounted) return;
+      // Also when the window closed meanwhile: the rig kept its value.
       notify(
-        l10n.limitsCouldntSave,
+        couldnt ?? l10n.limitsCouldntSave,
         detail: e is SectionNotLoadedException || e is SectionConflictException
             ? e.toString()
             : failureReason(l10n, e),
@@ -84,18 +93,28 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
     ),
   );
 
-  void _setMeridian(int v) {
+  /// #1589 — with the flip Auto: when tracking stops and the wait starts.
+  void _setPause(int min) {
     final l10n = context.l10n;
     unawaited(
       _save(
-        pill: v < 0
-            ? l10n.limitsPillBefore(-v)
-            : v == 0
-            ? l10n.limitsPillOn
-            : l10n.limitsPillAfter(v),
+        pill: l10n.limitsPillBefore(min),
+        couldnt: l10n.deviceCouldntSaveStopBeforeMeridian,
         write: () => ref
             .read(safetyPoliciesProvider.notifier)
-            .changeAndSave((p) => withMeridianTimingMin(p, v)),
+            .changeAndSave((p) => p.copyWith(meridianPauseMin: min)),
+      ),
+    );
+  }
+
+  void _setFlipAfter(int min) {
+    final l10n = context.l10n;
+    unawaited(
+      _save(
+        pill: l10n.limitsPillAfter(min),
+        write: () => ref
+            .read(safetyPoliciesProvider.notifier)
+            .changeAndSave((p) => withFlipAfterMeridianMin(p, min)),
       ),
     );
   }
@@ -181,36 +200,55 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
     if (safety == null) {
       // Nothing to show: the flip row above says Not loaded.
     } else if (safety.meridianFlipAuto) {
-      final v = meridianTimingMin(safety);
+      final pause = safety.meridianPauseMin;
+      final after = safety.minutesAfterMeridian;
       children
+        ..add(
+          // An older rig's off-list value shows picked.
+          SimpleChipsRow<int>(
+            label: l10n.deviceStopBeforeMeridian,
+            keyPrefix: 'simple-mount-pause',
+            options: [
+              for (final m in meridianPauseOptions(pause))
+                (m, l10n.deviceMinutesShort(m), '$m'),
+            ],
+            selected: pause,
+            onPick: _setPause,
+          ),
+        )
+        ..add(
+          Text(
+            l10n.deviceStopBeforeMeridianHint,
+            key: const Key('simple-mount-pause-hint'),
+            style: kSimpleCaption,
+          ),
+        )
         ..add(
           simpleWindowRow(
             l10n.limitsAtMeridian,
             simpleWindowStepper(
               id: 'simple-mount-meridian',
-              text: v < 0
-                  ? l10n.limitsMinBefore(-v)
-                  : v == 0
+              text: after == 0
                   ? l10n.limitsOnMeridian
-                  : l10n.limitsMinAfter(v),
+                  : l10n.limitsMinAfter(after),
               lessLabel: l10n.limitsAtMeridianEarlier,
               moreLabel: l10n.limitsAtMeridianLater,
-              onLess: v > -kSimpleMeridianSpan
-                  ? () => _setMeridian(
+              onLess: after > kSimpleFlipAfterMin
+                  ? () => _setFlipAfter(
                       simpleLimitStep(
-                        v,
+                        after,
                         -1,
-                        -kSimpleMeridianSpan,
+                        kSimpleFlipAfterMin,
                         kSimpleMeridianSpan,
                       ),
                     )
                   : null,
-              onMore: v < kSimpleMeridianSpan
-                  ? () => _setMeridian(
+              onMore: after < kSimpleMeridianSpan
+                  ? () => _setFlipAfter(
                       simpleLimitStep(
-                        v,
+                        after,
                         1,
-                        -kSimpleMeridianSpan,
+                        kSimpleFlipAfterMin,
                         kSimpleMeridianSpan,
                       ),
                     )
@@ -221,11 +259,9 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
         )
         ..add(
           Text(
-            v < 0
-                ? l10n.limitsCaptionBefore(-v)
-                : v == 0
+            after == 0
                 ? l10n.limitsCaptionOn
-                : l10n.limitsCaptionAfter(v),
+                : l10n.limitsCaptionAfter(after),
             style: kSimpleCaption,
           ),
         );
@@ -262,8 +298,16 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
         );
     }
     // A measured horizon depends on the azimuth, which one arc cannot draw.
-    if (site != null && !measured) {
-      children.add(SimpleLimitsArc(lowestDeg: low));
+    if (site != null && safety != null && !measured) {
+      children.add(
+        SimpleLimitsArc(
+          lowestDeg: low,
+          // Rounded down: never drawn higher than the rig stops (#1589).
+          highestDeg: safety.clearanceLimitEnabled
+              ? safety.clearanceMaxAltitudeDeg.floor()
+              : null,
+        ),
+      );
     }
     return Column(
       key: const Key('simple-mount-limits'),
@@ -275,11 +319,15 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
 }
 
 /// The sky from the horizon (left) to the zenith (top) as a quarter circle:
-/// red under the lowest altitude, green where the mount may point.
+/// red under the lowest altitude and from the clearance limit up, green where
+/// the mount may point.
 class SimpleLimitsArc extends StatelessWidget {
-  const SimpleLimitsArc({super.key, required this.lowestDeg});
+  const SimpleLimitsArc({super.key, required this.lowestDeg, this.highestDeg});
 
   final int lowestDeg;
+
+  /// The clearance limit (#1589); null while it is off.
+  final int? highestDeg;
 
   @override
   Widget build(BuildContext context) {
@@ -295,12 +343,16 @@ class SimpleLimitsArc extends StatelessWidget {
             child: Semantics(
               key: const Key('simple-mount-limits-arc'),
               image: true,
-              label: l10n.limitsArcLabel(lowestDeg),
+              label: switch (highestDeg) {
+                null => l10n.limitsArcLabel(lowestDeg),
+                final high => l10n.limitsArcLabelTo(lowestDeg, high),
+              },
               child: ExcludeSemantics(
                 child: CustomPaint(
                   size: Size(width, width * 150 / 360),
                   painter: _ArcPainter(
                     lowestDeg: lowestDeg,
+                    highestDeg: highestDeg ?? 90,
                     tooLow: l10n.limitsArcTooLow,
                     ok: l10n.limitsArcOk,
                     horizon: l10n.limitsArcHorizon,
@@ -319,6 +371,7 @@ class SimpleLimitsArc extends StatelessWidget {
 class _ArcPainter extends CustomPainter {
   _ArcPainter({
     required this.lowestDeg,
+    required this.highestDeg,
     required this.tooLow,
     required this.ok,
     required this.horizon,
@@ -326,6 +379,7 @@ class _ArcPainter extends CustomPainter {
   });
 
   final int lowestDeg;
+  final int highestDeg;
   final String tooLow;
   final String ok;
   final String horizon;
@@ -369,8 +423,13 @@ class _ArcPainter extends CustomPainter {
     }
 
     final low = lowestDeg.clamp(0, 90).toDouble();
-    if (low > 0) wedge(0, low, AraColors.accentError.withValues(alpha: 0.35));
-    wedge(low, 90, AraColors.accentConnected.withValues(alpha: 0.28));
+    final high = highestDeg.clamp(low, 90).toDouble();
+    final refused = AraColors.accentError.withValues(alpha: 0.35);
+    if (low > 0) wedge(0, low, refused);
+    if (high > low) {
+      wedge(low, high, AraColors.accentConnected.withValues(alpha: 0.28));
+    }
+    if (high < 90) wedge(high, 90, refused);
     final tick = Paint()
       ..color = AraColors.textDisabled
       ..strokeWidth = 1;
@@ -392,7 +451,9 @@ class _ArcPainter extends CustomPainter {
         AraColors.textPrimary,
       );
     }
-    label(ok, at((low + 90) / 2, r * 0.62), 11, AraColors.textPrimary);
+    if (high > low) {
+      label(ok, at((low + high) / 2, r * 0.62), 11, AraColors.textPrimary);
+    }
     canvas.drawLine(c, c + Offset(r + 6 * s, 0), tick);
     label(horizon, c + Offset(r + 10 * s, 0), 10, AraColors.textSecondary);
   }
@@ -400,6 +461,7 @@ class _ArcPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ArcPainter old) =>
       old.lowestDeg != lowestDeg ||
+      old.highestDeg != highestDeg ||
       old.tooLow != tooLow ||
       old.ok != ok ||
       old.horizon != horizon ||

@@ -91,6 +91,18 @@ void main() {
         'Frame captured · OIII');
   });
 
+  test('a completed run with a failed step is logged as attention', () {
+    run.push(info(SequenceRunState.running));
+    run.push(const SequenceRunStateInfo(
+        runId: 'r1',
+        state: SequenceRunState.completed,
+        reasonCode: 'instruction_failed',
+        reasonText: 'A step failed in M51: press Home.'));
+    final last = container.read(runEventTickerProvider).first;
+    expect(last.label, 'Run ended with errors');
+    expect(last.kind, RunTickerKind.attention);
+  });
+
   test('ring buffer caps at 50', () {
     run.push(info(SequenceRunState.running));
     for (var i = 0; i < 80; i++) {

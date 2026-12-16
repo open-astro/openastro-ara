@@ -304,6 +304,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExposureResponseDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: Conflict
           content:
@@ -606,6 +612,77 @@ paths:
           description: No Content
         '409':
           description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/telescope/verify-position-by-solve:
+    get:
+      tags:
+        - Equipment
+      summary: 'Whether the plate-solve check of an unverified mount position can run now, and with which camera.'
+      operationId: GetVerifyPositionBySolve
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoseSolveAvailabilityDto'
+    post:
+      tags:
+        - Equipment
+      summary: 'Check an unverified mount position with one plate solve; trusts it again when the sky and the pier side agree, or offers one Sync.'
+      description: 'Sends the mount no motion. A 409 or 422 problem carries a stable `reason` (ADR 0022): `mount-not-connected`, `pose-check-not-needed`, `no-camera`, `camera-busy`, `gate-stuck`, `storage-unavailable`, `optics-not-set` (with `missing`), `solver-not-set` and `capture-settings-unsupported`.'
+      operationId: VerifyPositionBySolve
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoseSolveCheckResultDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/telescope/verify-position-by-solve/sync:
+    post:
+      tags:
+        - Equipment
+      summary: 'Sync the mount to the sky after a plate-solve mismatch, then verify it with a second solve.'
+      description: 'The user''s one tap after a `mismatch`: solve, Sync (the existing Sync and its guards), re-read and solve again; trusts the position only when both agree. Besides the check''s reasons: `pose-sync-not-offered` and `polar-align-moving-mount`.'
+      operationId: SyncPositionBySolve
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/PoseSolveSyncRequestDto'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoseSolveCheckResultDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Unprocessable Entity
           content:
             application/problem+json:
               schema:
@@ -2345,77 +2422,24 @@ paths:
       responses:
         '200':
           description: OK
-  /api/v1/equipment/polaralign/start-plan:
-    get:
-      tags:
-        - Equipment
-      summary: 'What a confirmed polar-align start would do: the RA turn direction, the step and the most it turns from where it starts.'
-      operationId: GetPolarAlignStartPlan
-      parameters:
-        - name: stage
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PolarAlignStartPlanDto'
-        '400':
-          description: Bad Request
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
-        '409':
-          description: Conflict
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaralign/start:
     post:
       tags:
         - Equipment
+      summary: 'Start polar alignment from the mount''s Home position: measure, adjust, then Done.'
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              oneOf:
-                - type: 'null'
-                - $ref: '#/components/schemas/PolarAlignStartRequestDto'
       responses:
         '200':
           description: OK
-  /api/v1/equipment/polaralign/next:
-    post:
-      tags:
-        - Equipment
-      summary: 'Retired: Polar Align makes one measurement per Start. Always answers 409; start a check with POST /polaralign/start {stage: check}.'
-      operationId: PolarAlignNext
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          schema:
-            type: string
-      responses:
-        '409':
-          description: Conflict
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaralign/stop:
     post:
       tags:
         - Equipment
+      summary: 'Stop polar alignment and the mount where it is, a Find Home in flight included.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -2428,6 +2452,7 @@ paths:
     post:
       tags:
         - Equipment
+      summary: 'Done adjusting: the mount goes Home, the alignment is verified, and the mount goes Home again.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -2465,8 +2490,18 @@ paths:
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaralign/correction/resume:
     post:
       tags:
@@ -2477,8 +2512,18 @@ paths:
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaraligner:
     get:
       tags:
@@ -3105,6 +3150,13 @@ paths:
           in: header
           schema:
             type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/SequencePauseRequestDto'
       responses:
         '202':
           description: Accepted
@@ -3284,6 +3336,47 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SequenceRunItemMoveRequestDto'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SequenceDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  '/api/v1/sequences/{id}/run/fields':
+    post:
+      tags:
+        - Sequences
+      operationId: SetRunFields
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SequenceRunFieldsRequestDto'
         required: true
       responses:
         '200':
@@ -6563,6 +6656,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6580,6 +6675,12 @@ paths:
                 $ref: '#/components/schemas/ImagingDefaultsDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -6605,6 +6706,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6632,6 +6735,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/notifications:
     get:
       tags:
@@ -6653,6 +6762,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6670,6 +6781,12 @@ paths:
                 $ref: '#/components/schemas/NotificationsSettingsDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -6695,6 +6812,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6712,6 +6831,12 @@ paths:
                 $ref: '#/components/schemas/SiteSettingsDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -6737,6 +6862,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6760,6 +6887,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -6798,6 +6931,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6821,6 +6956,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -6859,6 +7000,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6876,6 +7019,12 @@ paths:
                 $ref: '#/components/schemas/FilenamesSettingsDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -6901,6 +7050,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6916,8 +7067,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SafetyPoliciesDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -6975,6 +7138,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -6992,6 +7157,12 @@ paths:
                 $ref: '#/components/schemas/AutofocusSettingsDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -7017,6 +7188,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7044,6 +7217,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/unguided:
     get:
       tags:
@@ -7065,6 +7244,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7092,6 +7273,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/guider-advanced:
     get:
       tags:
@@ -7113,6 +7300,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7140,6 +7329,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/plate-solve:
     get:
       tags:
@@ -7161,6 +7356,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7176,8 +7373,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlateSolveSettingsDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -7203,6 +7412,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7220,6 +7431,12 @@ paths:
                 $ref: '#/components/schemas/DiagnosticsModeDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -7245,6 +7462,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7262,6 +7481,12 @@ paths:
                 $ref: '#/components/schemas/Phd2SettingsDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -7287,6 +7512,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7314,6 +7541,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/camera-electronics:
     get:
       tags:
@@ -7335,6 +7568,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7362,6 +7597,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/filter-set:
     get:
       tags:
@@ -7383,6 +7624,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7410,6 +7653,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/filter-wheel/labels:
     get:
       tags:
@@ -7431,6 +7680,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7458,6 +7709,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/filter-wheel/policy:
     get:
       tags:
@@ -7479,6 +7736,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7496,6 +7755,12 @@ paths:
                 $ref: '#/components/schemas/FilterWheelPolicyDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -7521,6 +7786,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7548,6 +7815,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/dome:
     get:
       tags:
@@ -7569,6 +7842,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7596,6 +7871,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/profile/equipment-connection:
     get:
       tags:
@@ -7617,6 +7898,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7634,6 +7917,12 @@ paths:
                 $ref: '#/components/schemas/EquipmentConnectionDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -7659,6 +7948,8 @@ paths:
       parameters:
         - name: If-Match
           in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
           schema:
             type: string
       requestBody:
@@ -7676,6 +7967,12 @@ paths:
                 $ref: '#/components/schemas/StretchDefaultsDto'
         '412':
           description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
           content:
             application/problem+json:
               schema:
@@ -14016,6 +14313,16 @@ components:
           type:
             - 'null'
             - boolean
+        align_sigma_arcmin:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dec_pulses_unanswered:
+          type: boolean
+          default: false
     ParkRequestDto:
       type: object
       properties:
@@ -14380,6 +14687,13 @@ components:
             - number
             - string
           format: double
+        retry_delay_sec:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
     PolarAlignerCapabilitiesDto:
       required:
         - device_name
@@ -14553,13 +14867,6 @@ components:
         loop_mode:
           type: string
           default: loop
-        check_step_deg:
-          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
-          type:
-            - number
-            - string
-          format: double
-          default: 10
         coarse_exposure_seconds:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
@@ -14568,9 +14875,6 @@ components:
           format: double
           default: 3
         polar_aligner_auto:
-          type: boolean
-          default: true
-        stop_tracking_when_done:
           type: boolean
           default: true
         camera:
@@ -14583,82 +14887,130 @@ components:
             - string
           format: int32
           default: 3
-    PolarAlignStartPlanDto:
+        east_direction:
+          type:
+            - 'null'
+            - boolean
+    PoseSolveAvailabilityDto:
       required:
-        - stage
-        - direction
-        - step_deg
-        - turns
-        - max_sweep_deg
+        - available
+        - camera
+        - unavailable_reason
       type: object
       properties:
-        stage:
+        available:
+          type: boolean
+        camera:
           type:
             - 'null'
             - string
-        direction:
+        unavailable_reason:
+          type:
+            - 'null'
+            - string
+    PoseSolveCheckResultDto:
+      required:
+        - outcome
+        - camera
+        - frame
+        - mount_ra_hours
+        - mount_dec_degrees
+        - solved_ra_hours
+        - solved_dec_degrees
+        - separation_degrees
+        - tolerance_degrees
+        - side_of_pier
+        - expected_side_of_pier
+        - position_angle_degrees
+        - position_angle_check
+        - cleared_reason
+        - check_id
+        - detail
+      type: object
+      properties:
+        outcome:
           type: string
-        step_deg:
-          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
-          type:
-            - number
-            - string
-          format: double
-        turns:
-          pattern: '^-?(?:0|[1-9]\d*)$'
-          type:
-            - integer
-            - string
-          format: int32
-        max_sweep_deg:
-          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
-          type:
-            - number
-            - string
-          format: double
-        new_origin:
-          type: boolean
-          default: true
-        origin_offset_deg:
-          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
-          type:
-            - number
-            - string
-          format: double
-          default: 0
-        sweep_limit_deg:
-          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
-          type:
-            - number
-            - string
-          format: double
-          default: 30
         camera:
           type: string
-          default: guide
-        hand_turn_available:
-          type: boolean
-          default: true
-    PolarAlignStartRequestDto:
+        frame:
+          type:
+            - 'null'
+            - string
+        mount_ra_hours:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        mount_dec_degrees:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        solved_ra_hours:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        solved_dec_degrees:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        separation_degrees:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        tolerance_degrees:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        side_of_pier:
+          type: string
+        expected_side_of_pier:
+          type:
+            - 'null'
+            - string
+        position_angle_degrees:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        position_angle_check:
+          type: string
+        cleared_reason:
+          type:
+            - 'null'
+            - string
+        check_id:
+          type:
+            - 'null'
+            - string
+        detail:
+          type: string
+    PoseSolveSyncRequestDto:
+      required:
+        - check_id
       type: object
       properties:
-        stage:
+        check_id:
           type:
             - 'null'
             - string
-        confirmed:
-          type: boolean
-          default: false
-        direction:
-          type:
-            - 'null'
-            - string
-        new_origin:
-          type: boolean
-          default: false
-        hand_turn:
-          type: boolean
-          default: false
     PreflightChecklistDto:
       required:
         - generated_utc
@@ -15179,17 +15531,15 @@ components:
         - mount-position-unverified
         - counterweight-limit
         - polar-align-mount-parked
-        - polar-align-unconfirmed
-        - polar-align-sweep-limit
+        - polar-align-not-home
         - polar-align-moving-mount
-        - polar-align-on-axis
-        - polar-align-pointing-unknown
-        - polar-align-pose-ambiguous
         - polar-align-mount-busy
         - first-flip-not-completed
         - mount-clock-not-verified
-        - polar-align-already-running
-        - polar-align-clutch-turned
+        - above-clearance-limit
+        - pose-check-not-needed
+        - pose-sync-not-offered
+        - mount-not-connected
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:
@@ -15805,6 +16155,19 @@ components:
         first_flip_pier_side_changed:
           type: boolean
           default: false
+        clearance_limit_enabled:
+          type: boolean
+          default: false
+        clearance_max_altitude_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+          default: 80
+        meridian_use_side_of_pier:
+          type: boolean
+          default: true
     SavedTargetDto:
       required:
         - name
@@ -15950,6 +16313,15 @@ components:
           type:
             - 'null'
             - string
+    SequencePauseRequestDto:
+      required:
+        - after_frame
+      type: object
+      properties:
+        after_frame:
+          type:
+            - 'null'
+            - boolean
     SequencePlanDto:
       required:
         - sequence_id
@@ -16061,6 +16433,50 @@ components:
           type:
             - 'null'
             - boolean
+    SequenceRunFieldChangeDto:
+      required:
+        - path
+        - target
+        - index
+        - key
+        - value
+      type: object
+      properties:
+        path:
+          type: array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+        target:
+          type: string
+        index:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        key:
+          type: string
+        value:
+          $ref: '#/components/schemas/JsonElement'
+    SequenceRunFieldsRequestDto:
+      required:
+        - changes
+      type: object
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SequenceRunFieldChangeDto'
+        base_modified_utc:
+          type:
+            - 'null'
+            - string
+          format: date-time
     SequenceRunItemAddRequestDto:
       required:
         - parent_path

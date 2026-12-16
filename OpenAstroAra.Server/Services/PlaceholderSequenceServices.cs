@@ -100,7 +100,11 @@ public sealed class PlaceholderSequencerService : ISequencerService {
         return PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey);
     }
 
-    public Task<OperationAcceptedDto> PauseAsync(Guid id, string? idempotencyKey, CancellationToken ct) {
+    public Task<OperationAcceptedDto> PauseAsync(Guid id, string? idempotencyKey, CancellationToken ct) =>
+        PauseAsync(id, afterFrame: false, idempotencyKey, ct);
+
+    // The placeholder runs no frames, so a pause after the frame and a pause now are the same.
+    public Task<OperationAcceptedDto> PauseAsync(Guid id, bool afterFrame, string? idempotencyKey, CancellationToken ct) {
         if (_runs.TryGetValue(id, out var run) && run.State == SequenceRunState.Running) {
             run.State = SequenceRunState.Paused;
             _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
@@ -155,6 +159,8 @@ public sealed class PlaceholderSequencerService : ISequencerService {
 
     public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, CancellationToken ct) => PauseActiveRunsAsync(ct);
 
+    public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, bool interruptFrames, CancellationToken ct) => PauseActiveRunsAsync(ct);
+
     public Task<IReadOnlyList<Guid>> ActiveRunIdsAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>(_runs.Where(kv => SequencerService.IsAbortableRun(kv.Value.State)).Select(kv => kv.Key).ToList());
 
@@ -201,6 +207,9 @@ public sealed class PlaceholderSequencerService : ISequencerService {
         Task.FromResult(new SequenceLiveEditResult(SequenceLiveEditOutcome.RunNotMutable, "placeholder runs carry no editable plan tree"));
 
     public Task<SequenceLiveEditResult> MoveRunItemAsync(Guid id, SequenceRunItemMoveRequestDto request, string? idempotencyKey, CancellationToken ct) =>
+        Task.FromResult(new SequenceLiveEditResult(SequenceLiveEditOutcome.RunNotMutable, "placeholder runs carry no editable plan tree"));
+
+    public Task<SequenceLiveEditResult> SetRunFieldsAsync(Guid id, SequenceRunFieldsRequestDto request, string? idempotencyKey, CancellationToken ct) =>
         Task.FromResult(new SequenceLiveEditResult(SequenceLiveEditOutcome.RunNotMutable, "placeholder runs carry no editable plan tree"));
 
     public Task<IReadOnlyList<Guid>> DaemonPausedRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>

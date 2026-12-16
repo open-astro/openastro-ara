@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../l10n/l10n.dart';
 import '../models/mount_status.dart' show MountStatus;
 import '../services/guider_api.dart' show GuideStartFailed;
+import '../services/profile_api.dart' show SectionVersionMissingException;
 import '../services/refusal.dart';
 import 'gps_site_fill.dart' show clientPlatform, thisDeviceLabel;
 
@@ -72,6 +73,9 @@ String? _ownWords(AppLocalizations l, Object error) {
     final reason = error.reason;
     return reason == null ? l.guideStartFailedNoReason : l.guideStartFailed(reason);
   }
+  // ADR 0015 — a section write refused before it went out: the rig sent no
+  // version to send back.
+  if (error is SectionVersionMissingException) return error.toString();
   // StateError carries our own written-for-people messages (e.g. "Connect to
   // your rig first.") — pass those straight through.
   if (error is StateError) return error.message;
@@ -98,6 +102,10 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
       _degrees(r.parameters['altitude_deg']),
       _degrees(r.parameters['limit_deg']),
     ),
+    RefusalCause.aboveClearanceLimit => l.refusalAboveClearanceLimit(
+      _degrees(r.parameters['altitude_deg']),
+      _degrees(r.parameters['limit_deg']),
+    ),
     RefusalCause.counterweightLimit => l.refusalCounterweightLimit(
       _hours(r.parameters['hour_angle_hours']),
       _wholeDegrees(r.parameters['counterweight_angle_deg']),
@@ -109,22 +117,21 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
         'not_read_yet' => l.refusalMountPositionNotReadYet,
         MountStatus.stopUnconfirmedReason =>
           l.refusalMountPositionStopUnconfirmed,
+        // #2173 — the driver says its Home is a real home-sensor search:
+        // Home clears the warning by itself, after a power loss too.
+        _ when r.parameters['home_is_sensor_search'] == true =>
+          l.refusalMountPositionSensorSearch,
         _ => l.refusalMountPositionUnverified,
       },
     RefusalCause.polarAlignMountParked => l.refusalPolarAlignMountParked,
-    RefusalCause.polarAlignUnconfirmed => l.refusalPolarAlignUnconfirmed,
-    RefusalCause.polarAlignSweepLimit => l.refusalPolarAlignSweepLimit(
-      _unsignedWholeDegrees(r.parameters['offset_deg']),
-    ),
+    RefusalCause.polarAlignNotHome => l.refusalPolarAlignNotHome,
     RefusalCause.polarAlignMovingMount => l.refusalPolarAlignMovingMount,
-    RefusalCause.polarAlignOnAxis => l.refusalPolarAlignOnAxis,
-    RefusalCause.polarAlignPointingUnknown => l.refusalPolarAlignPointingUnknown,
-    RefusalCause.polarAlignPoseAmbiguous => l.refusalPolarAlignPoseAmbiguous,
     RefusalCause.polarAlignMountBusy => l.refusalPolarAlignMountBusy,
     RefusalCause.firstFlipNotCompleted => l.refusalFirstFlipNotCompleted,
     RefusalCause.mountClockNotVerified => l.refusalMountClockNotVerified,
-    RefusalCause.polarAlignAlreadyRunning => l.refusalPolarAlignAlreadyRunning,
-    RefusalCause.polarAlignClutchTurned => l.refusalPolarAlignClutchTurned,
+    RefusalCause.poseCheckNotNeeded => l.refusalPoseCheckNotNeeded,
+    RefusalCause.poseSyncNotOffered => l.refusalPoseSyncNotOffered,
+    RefusalCause.mountNotConnected => l.refusalMountNotConnected,
     null => _firstLine(r.detail),
   };
 }
@@ -138,10 +145,6 @@ String _wholeDegrees(Object? value) =>
 
 /// A refusal's hour angle in hours, one decimal; "?" when absent.
 String _hours(Object? value) => value is num ? value.toStringAsFixed(1) : '?';
-
-/// A refusal's angle in whole degrees, unsigned; "?" when absent.
-String _unsignedWholeDegrees(Object? value) =>
-    value is num ? value.abs().toStringAsFixed(0) : '?';
 
 String? _firstLine(String? text) {
   final line = text?.trim().split('\n').first.trim();

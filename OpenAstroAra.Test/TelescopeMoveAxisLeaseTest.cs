@@ -238,27 +238,19 @@ namespace OpenAstroAra.Test {
             Assert.That(now.SessionEpoch, Is.EqualTo(svc.SessionEpoch).And.Not.Zero, "the session the read came from");
         }
 
-        // #2066 — Polar Align polls its own turn four times a second on this read: RA and Dec only, so the poll is not
-        // stretched by the Slewing and pier-side round trips the turn never uses.
+        // #2083 — the rate a routine's turn runs at comes from the mount's AxisRates, at or below the request: a request
+        // under every band has none (the pad's own snap would raise it to the band).
         [Test]
-        public async Task ReadPositionNow_asks_the_driver_for_RA_and_Dec_only() {
-            var stamp = new ManualClock { Now = new DateTimeOffset(2026, 11, 20, 4, 0, 0, TimeSpan.Zero) };
-            var (box, svc, _) = await ArmedAsync(poseClock: stamp);
+        public async Task MatchMoveAxisRate_takes_the_mounts_bands_at_or_below_the_request() {
+            var (box, svc, _) = await ArmedAsync();
             await using var _ = box;
             using var __ = svc;
-            var mount = Mount();
-            box.Respond(path => path.EndsWith("/rightascension", StringComparison.Ordinal) ? "7.5"
-                : path.EndsWith("/declination", StringComparison.Ordinal) ? "80.0"
-                : path.EndsWith("/slewing", StringComparison.Ordinal) ? "true"
-                : path.EndsWith("/sideofpier", StringComparison.Ordinal) ? "1"
-                : mount(path));
+            IMountMotionControl seam = svc;
 
-            var now = await ((IMountMotionControl)svc).ReadPositionNowAsync(CancellationToken.None);
-
-            Assert.That(now, Is.Not.Null);
-            Assert.That((now!.RaHours, now.DecDegrees), Is.EqualTo((7.5, 80.0)));
-            Assert.That((now.Slewing, now.SideOfPier), Is.EqualTo(((bool?)null, PierSide.pierUnknown)), "neither asked of the driver");
-            Assert.That((now.ReadAtUtc, now.SessionEpoch), Is.EqualTo((stamp.Now, svc.SessionEpoch)), "stamped and tagged as ReadNow");
+            Assert.That(seam.MatchMoveAxisRate(0, 3.0), Is.EqualTo(3.0), "inside the mount's 0.002–4 °/s band");
+            Assert.That(seam.MatchMoveAxisRate(0, -9.0), Is.EqualTo(-4.0), "over it: its top, sign kept");
+            Assert.That(seam.MatchMoveAxisRate(0, 0.001), Is.Null, "under it: none, never raised to 0.002");
+            Assert.That(TelescopeService.SnapMoveAxisRate(0.001, [(0.002, 4.0)]), Is.EqualTo(0.002), "where the pad's snap raises it");
         }
 
         [Test]
@@ -442,6 +434,25 @@ namespace OpenAstroAra.Test {
             var quiet = svc.AbortEpoch;
             Assert.That(svc.BumpAbortEpochUnlessAbortedSince(quiet, what), Is.EqualTo(quiet + 1), "no stop since: it counts as one");
             Assert.That(svc.AbortReasonSince(quiet, except: null), Is.EqualTo(what));
+        }
+
+        // #1589 — every reason since a reading, oldest first, while the service still keeps them all; null once the oldest
+        // of them has been let go (only the last 32 are kept), so a caller cannot take a lost park for "nothing since".
+        [Test]
+        public void AbortReasonsSince_lists_every_stop_since_and_is_null_once_one_of_them_is_no_longer_kept() {
+            using var svc = new TelescopeService();
+            var since = svc.AbortEpoch;
+            Assert.That(svc.AbortReasonsSince(since), Is.Empty, "nothing since");
+
+            svc.FenceMotion("park");
+            svc.FenceMotion("user_request");
+            Assert.That(string.Join(",", svc.AbortReasonsSince(since)!), Is.EqualTo("park,user_request"), "oldest first");
+
+            for (var i = 0; i < 31; i++) {
+                svc.FenceMotion("user_request");
+            }
+            Assert.That(svc.AbortReasonsSince(since), Is.Null, "the park was let go: what came since is no longer known");
+            Assert.That(svc.AbortReasonsSince(since + 1), Has.Count.EqualTo(32), "the last 32 are all kept");
         }
 
         // #2066 — a Find Home ends the leases, as a Park does: a lease left to run out would send MoveAxis 0 in the middle

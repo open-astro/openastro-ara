@@ -13,10 +13,7 @@
 #endregion "copyright"
 
 using Microsoft.Extensions.Logging;
-using OpenAstroAra.Astrometry;
-using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
-using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -27,7 +24,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -36,33 +32,32 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services {
 
     /// <summary>
-    /// §45 — the polar-alignment routine (the engine slice, replacing the lifecycle-only skeleton).
-    /// ARA owns the whole routine (guider POLAR_ALIGNMENT_DESIGN.md §4): the guider is a capture +
-    /// lease source (<c>capture_single_frame</c> under the PA-session camera lease), ARA runs the
-    /// plate solver (<see cref="IPolarAlignFrameSolver"/>, guide optics), the mount slews
-    /// (<see cref="ITelescopeMediator"/>), and the <see cref="PolarAlignGeometry"/> math.
+    /// §45 — the polar-alignment routine. ARA owns the whole routine: the guider is a capture + lease source
+    /// (<c>capture_single_frame</c> under the PA-session camera lease), ARA runs the plate solver
+    /// (<see cref="IPolarAlignFrameSolver"/>, guide optics; or the main camera's, <see cref="IPolarAlignMainCameraSolver"/>),
+    /// turns the mount's RA motor (<see cref="IMountMotionControl"/>), and does the <see cref="PolarAlignGeometry"/> math.
     ///
-    /// <para><b>Stages</b> (<see cref="PolarAlignStages"/>, the partial in PolarAlignService.Stages.cs): one measurement
-    /// per Start (#2082) — <c>fine</c> (the default: the seed-and-adjust routine below on the guide camera), <c>coarse</c>
-    /// (the same routine on the main camera — slower frames, for the big moves), <c>check</c> (three guide-camera solves
-    /// with two RA turns, an exact three-point fit, state <c>checked</c>). A measurement never leads into another: Next
-    /// is retired (409), and a check is its own confirmed Start (from the adjust loop it ends the loop first).</para>
+    /// <para><b>One run</b>: Home → Start → the three-point measurement → the live adjust loop → Done → the mount goes
+    /// Home → the verify measurement (the three-point measurement again, with a verdict) → the mount goes Home →
+    /// <c>checked</c>. Every run starts from the mount's Home position (tube at the pole, counterweights down), where two
+    /// 10° RA turns are safe on any equatorial mount: a mount that can find Home by itself and is not there is refused
+    /// (<c>polar-align-not-home</c>); one that cannot is set to its home position by its user, makes no Home trip, and is
+    /// turned back to where the run started by the verify measurement. The routine never slews the mount and never
+    /// unparks it. The turns are timed, not read (PolarAlignService.Turn.cs), and go the profile's
+    /// <c>polar_align.east_direction</c>: the plate solves are the truth about what the mount did.</para>
     ///
-    /// <para><b>Start</b> (#2048, NINA's Three Point Polar Alignment): the routine starts from where the user pointed the
-    /// mount (tube near the pole, counterweights down). It never sends the mount Home, never slews it and never unparks
-    /// it: a parked mount is refused, and the mount moves only after the user confirmed the start and the RA turn
-    /// direction (<see cref="GetStartPlanAsync"/>). Every RA turn of the run stays inside the band the user confirmed:
-    /// from the start pose up to <see cref="PolarAlignStartPlanDto.MaxSweepDeg"/> away from the meridian.</para>
-    ///
-    /// <para><b>Fine-stage state machine</b> (the <c>state</c> string in <see cref="PolarAlignStateDto"/>):
-    /// <c>idle</c> → Start → <c>seeding</c> (frame A → RA-motor turn Δ away from the meridian → frame B →
-    /// another turn → frame C → three-point axis fit) → <c>adjusting</c> (tracking stopped; continuous capture→solve, each
+    /// <para><b>State machine</b> (the <c>state</c> string in <see cref="PolarAlignStateDto"/>; the measurements are in
+    /// PolarAlignService.Stages.cs, the chain after Done in PolarAlignService.Chain.cs):
+    /// <c>idle</c> → Start → <c>seeding</c> (frame A → RA-motor turn → frame B → another turn → frame C → three-point
+    /// axis fit) → <c>adjusting</c> (tracking stopped; continuous capture→solve, each
     /// solve's alt/az delta from the seed pointing is the user's knob adjustment seen from the camera — §45.8
-    /// reverse-projection, no re-slewing) → Stop → <c>stopped</c>. Five consecutive failed solves
-    /// park the loop in <c>paused</c> (it keeps retrying at a slower cadence and resumes on the next
-    /// good solve); a fatal error (seed solve failure, mount fault) lands in <c>failed</c>.
-    /// Every exit path stops the mount and confirms it stopped (PolarAlignService.MountStop.cs, #2048), then turns tracking
-    /// off — or, with <c>stop_tracking_when_done</c> off and a run that finished, gives back the tracking it found.</para>
+    /// reverse-projection, no further turns) → Done → <c>homing</c> → <c>checking</c> → <c>homing</c> →
+    /// <c>checked</c>. Five consecutive failed solves
+    /// park the adjust loop in <c>paused</c> (it keeps retrying at a slower cadence and resumes on the next
+    /// good solve); a Stop at any moment lands in <c>stopped</c>, with the mount stopped where it is; a fatal error (seed
+    /// solve failure, mount fault, a Find Home that fails) lands in <c>failed</c>.
+    /// Every exit path stops the mount and confirms it stopped (PolarAlignService.MountStop.cs), then turns tracking
+    /// off.</para>
     /// </summary>
     public sealed partial class PolarAlignService : IPolarAlignService, IDisposable {
 
@@ -71,8 +66,8 @@ namespace OpenAstroAra.Server.Services {
         private readonly IWsBroadcaster? _ws;
         private readonly IPolarAlignFrameSolver _solver;
         private readonly ITelescopeMediator _mount;
-        // #2066 (ARA-5) — the seam every motor move, abort, stop count and fresh reading goes through (the daemon's
-        // telescope service): the routine never casts its mount to the service, and never plans or moves from the cache.
+        // The seam every motor move, abort and stop count goes through, and the stop confirmation's fresh readings (the
+        // daemon's telescope service): the routine never casts its mount to the service.
         private readonly IMountMotionControl _motionControl;
         private readonly IProfileStore _profileStore;
         private readonly object _gate = new();
@@ -95,6 +90,8 @@ namespace OpenAstroAra.Server.Services {
         internal TimeSpan PausedRetryDelay { get; set; } = TimeSpan.FromSeconds(5);
         internal TimeSpan CaptureCompleteTimeout { get; set; } = TimeSpan.FromSeconds(31);
         internal TimeSpan RunUnwindGrace { get; set; } = TimeSpan.FromSeconds(15);
+        /// <summary>The clock <see cref="RunUnwindGrace"/> runs on: a test ends the grace when its scenario is in place.</summary>
+        internal TimeProvider RunUnwindClock { get; set; } = TimeProvider.System;
         internal TimeSpan CaptureRequestPoll { get; set; } = TimeSpan.FromMilliseconds(200);
         internal TimeSpan TrackingConfirmTimeout { get; set; } = TimeSpan.FromSeconds(10);
         internal TimeSpan TrackingConfirmPoll { get; set; } = TimeSpan.FromMilliseconds(250);
@@ -115,7 +112,7 @@ namespace OpenAstroAra.Server.Services {
         private bool _waitingForCapture;
         private PolarAlignLastFrameDto? _lastFrame;
 
-        // Stages (PolarAlignStages): which one this run measures (#2082: one per Start).
+        // The run's measurement (PolarAlignStages): align until Done, verify from then on.
         private string? _stage;
         // #2082 — the camera this run measures with (PolarAlignCameras), and whether a point of its measurement stayed
         // scattered after its retake. Guarded by _gate.
@@ -123,11 +120,6 @@ namespace OpenAstroAra.Server.Services {
         private bool _measurementNoisy;
         private int _checkSolvesDone;
         private PolarAlignCheckResultDto? _checkResult;
-        // #2082 — the last run's readout (any measurement that ended with one: Stop, Done, a failure, a check's verdict), both
-        // components; a check derives the total it compares with and the distance to its own axis. In memory only, like
-        // _lastResult. Guarded by _gate.
-        private double? _previousRunAltArcmin;
-        private double? _previousRunAzArcmin;
         // Written by the run task only: whether this run changed tracking (then the exit restores it).
         private bool _trackingTouched;
         // The mount's tracking-write count right after this run's own last write; the exit hands tracking
@@ -184,7 +176,7 @@ namespace OpenAstroAra.Server.Services {
         private Task? _runTask;
 
         private readonly IPolarAlignmentLog? _log;
-        // #2071 — the routine homes and slews against the mount's sidereal time: refuse to start while its clock is not verified.
+        // #2071 — no start while the mount's clock is not verified.
         private readonly IMountClockGate? _mountClock;
         // This routine's hold on the Guide Camera (ADR 0016); null when it holds none. Guarded by _gate.
         private GuideCameraCustody.Claim? _claim;
@@ -232,7 +224,6 @@ namespace OpenAstroAra.Server.Services {
                     WaitingForCapture: _waitingForCapture,
                     LastFrame: _lastFrame,
                     Stage: _stage,
-                    WaitingForHome: false,
                     CheckSolvesDone: _checkSolvesDone,
                     CheckResult: _checkResult,
                     LastResult: _lastResult,
@@ -241,25 +232,17 @@ namespace OpenAstroAra.Server.Services {
                     ReadoutCaution: _state is "adjusting" or "paused" ? _readoutCaution : null,
                     Camera: _camera,
                     MeasurementNoisy: _measurementNoisy,
-                    HandTurn: _handTurn,
-                    HandTurnWait: _handTurnWait));
+                    // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it.
+                    CurrentSigmaArcmin: total is null ? null : RoundedSigma(_fitSigma?.TotalSigmaArcmin),
+                    AzimuthSigmaArcmin: total is null ? null : RoundedSigma(_fitSigma?.AzSigmaArcmin),
+                    AltitudeSigmaArcmin: total is null ? null : RoundedSigma(_fitSigma?.AltSigmaArcmin)));
             }
         }
 
         // Caller holds _gate. Records the run's final error when it has one (a stop before the first solve has none).
-        // A Stop in the rough stage records nothing: its readout is not an alignment; only a Done there (which
-        // CompleteAsync lets through inside the tolerance) is.
-        private void RecordLastResultLocked(bool complete) {
-            if ((complete || _stage != PolarAlignStages.Coarse) && _altErrorArcmin is double alt && _azErrorArcmin is double az) {
-                _lastResult = new PolarAlignLastResultDto(Math.Sqrt(alt * alt + az * az), DateTimeOffset.UtcNow);
-            }
-        }
-
-        // Caller holds _gate. #2082 — the readout the next check compares with: this run's last one, whatever ended it.
-        private void RememberRunReadoutLocked() {
+        private void RecordLastResultLocked() {
             if (_altErrorArcmin is double alt && _azErrorArcmin is double az) {
-                _previousRunAltArcmin = alt;
-                _previousRunAzArcmin = az;
+                _lastResult = new PolarAlignLastResultDto(Math.Sqrt(alt * alt + az * az), DateTimeOffset.UtcNow);
             }
         }
 
@@ -294,8 +277,8 @@ namespace OpenAstroAra.Server.Services {
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 throw;
             } catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) {
-                // The guider has no frame yet (the coarse stage shoots the main camera; a run that has
-                // not captured): the normal answer, not a fault worth a stack trace.
+                // The guider has no frame yet (a run that has not captured): the normal answer, not a fault
+                // worth a stack trace.
                 LogLiveFrameUnavailable("the guider has no frame to show yet");
                 return null;
             } catch (Exception ex) {
@@ -316,201 +299,87 @@ namespace OpenAstroAra.Server.Services {
             return Task.FromResult(Accepted("polar-align.capture", idempotencyKey));
         }
 
-        /// <summary>#2082 — Next is retired: a Start makes one measurement and never leads into another, so Next always
-        /// answers 409. Check is its own confirmed Start (<see cref="StartAsync"/> with <c>check</c>).</summary>
-        internal const string NextRetiredMessage =
-            "Polar Align makes one measurement per Start and has no next step — tap Check for a new measurement, or Start again";
+        /// <summary>The parked refusal's sentence: Polar Align never unparks the mount.</summary>
+        internal const string MountParkedMessage = "Mount is parked — unpark it and send it Home first";
 
-        /// <inheritdoc />
-        public Task<OperationAcceptedDto> NextAsync(string? idempotencyKey, CancellationToken ct) =>
-            Task.FromException<OperationAcceptedDto>(new InvalidOperationException(NextRetiredMessage));
+        internal const string MountNotConnectedMessage = "mount is not connected";
 
-        /// <summary>The parked refusal's sentence (#2048): Polar Align never unparks the mount.</summary>
-        internal const string MountParkedMessage = "Mount is parked — unpark it and point near the pole first";
+        internal const string SiteLatitudeMessage =
+            "site latitude must be configured (non-zero) before polar alignment — the routine measures against your site's celestial pole";
 
-        /// <summary>#2048 — the mount-side checks every start makes before anything moves, the confirm step's plan
-        /// included: a connected mount, not parked (refused, never unparked: NINA refuses too, PolarAlignment.cs
-        /// 1108-1110), a configured site latitude.</summary>
-        private SiteSettingsDto MountPreflight() {
-            var mountInfo = _mount.GetInfo();
-            if (mountInfo?.Connected != true) {
-                throw new InvalidOperationException("mount is not connected");
+        /// <summary>The <c>polar-align-not-home</c> refusal's sentence.</summary>
+        internal const string NotHomeMessage =
+            "The mount is not at Home — Polar Align starts from Home (tube at the pole, counterweights down): send the mount Home first, then start again";
+
+        /// <summary>
+        /// The checks of a start, before the camera is taken or anything moves, each with its own refusal: the mount
+        /// connected and not parked, a site latitude (the routine measures against the site's celestial pole), the mount's
+        /// clock verified (<see cref="IMountClockGate"/>), the mount's position trusted (the mount layer's own refusal,
+        /// which the run's motor commands would meet anyway), and a guider that neither guides nor calibrates.
+        /// </summary>
+        private async Task ThrowIfStartRefusedAsync(CancellationToken ct) {
+            var info = _mount.GetInfo();
+            if (info is not { Connected: true }) {
+                throw new InvalidOperationException(MountNotConnectedMessage);
             }
-            if (mountInfo.AtPark) {
+            if (info.AtPark) {
                 throw new RefusalException(RefusalCatalog.PolarAlignMountParked, MountParkedMessage);
             }
-            var site = _profileStore.GetSiteSettings();
-            if (!(double.IsFinite(site.LatitudeDeg) && Math.Abs(site.LatitudeDeg) > 0 && Math.Abs(site.LatitudeDeg) <= 90)) {
-                throw new InvalidOperationException(
-                    "site latitude must be configured (non-zero) before polar alignment — the routine measures against your site's celestial pole");
+            var latitude = _profileStore.GetSiteSettings().LatitudeDeg;
+            if (!(double.IsFinite(latitude) && Math.Abs(latitude) > 0 && Math.Abs(latitude) <= 90)) {
+                throw new InvalidOperationException(SiteLatitudeMessage);
             }
-            return site;
+            if (_mountClock?.MountClockMotionRefusal() is { } clockRefusal) {
+                throw new RefusalException(RefusalCatalog.MountClockNotVerified, clockRefusal);
+            }
+            if (await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } reason) {
+                throw TelescopeService.PositionUnverifiedRefusal(reason, info.CanFindHome, _motionControl.HomeIsSensorSearch);
+            }
+            ThrowIfGuiderBusy();
         }
 
-        /// <summary>#2070 — refuses (<c>mount-position-unverified</c>) while the mount's position is not trusted: a false zero
-        /// after a power loss, or a stop a run could not confirm (#2066, cleared only by a confirmed Home).</summary>
-        private async Task ThrowIfPoseUnverifiedAsync(CancellationToken ct) {
-            if (await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } unverified) {
-                throw TelescopeService.PositionUnverifiedRefusal(unverified);
+        /// <summary>A start needs the mount at Home, and nothing else about its pose: a mount that can find Home by itself
+        /// (<c>CanFindHome</c>) and does not report <c>AtHome</c> is refused with <c>polar-align-not-home</c>. A mount that
+        /// cannot find Home is not refused: its user sets it to its home position.</summary>
+        private void ThrowIfNotAtHome() {
+            var info = _mount.GetInfo();
+            if (info.CanFindHome && !info.AtHome) {
+                LogStartNotAtHome();
+                throw new RefusalException(RefusalCatalog.PolarAlignNotHome, NotHomeMessage);
             }
-        }
-
-        /// <summary>#2048 — the run's RA turns: the way the user confirmed (+1 east, −1 west in RA-reading terms) and how far
-        /// they take the axis (this measurement's two turns). <c>HandTurn</c> (#2083): the user makes those turns by hand,
-        /// and the run sends the mount no move (PolarAlignService.HandTurn.cs).</summary>
-        private sealed record RunBand(double AwaySign, double MaxSweepDeg, bool HandTurn = false);
-
-        /// <summary>The plan of a start at <paramref name="stage"/> from the mount's pointing read now, with the turns the
-        /// run makes and their place against the session's sweep origin (#2089, <see cref="PlanSweep"/>). At a new origin
-        /// the first turn goes away from the meridian (<see cref="AwayFromMeridianSign"/>), unchanged; a later start turns
-        /// back toward the origin, and one whose turns would go past the limit is refused. A pointing within 3° of the
-        /// pole is refused (#2082, <c>polar-align-on-axis</c>): nothing tilts the camera off the axis any more.</summary>
-        private async Task<(PolarAlignStartPlanDto Plan, RunBand Band, SweepPlan Sweep)> PlanStartAsync(
-                string? stage, PolarAlignSettingsDto settings, CancellationToken ct) {
-            // From the driver, never the cache: the direction the user confirms and the band every later turn keeps to
-            // are both read here. #2066 — a reading that cannot be trusted (none, the placeholder, too old) or one past the
-            // pole is refused before anything moves.
-            var (raDeg, decDeg, session, side, slewing) = await StartPointingJnowAsync(ct).ConfigureAwait(false);
-            // #2066 (ARA-2) — a mount that slews, or a guider that guides, would move beside Polar Align's turns.
-            ThrowIfBusyAtStart(slewing);
-            if (Math.Abs(decDeg) > OnAxisDecDeg) {
-                throw new RefusalException(RefusalCatalog.PolarAlignOnAxis, OnAxisMessage);
-            }
-            // #2082 — one measurement per Start: its own two turns, nothing after them.
-            var stepDeg = stage == PolarAlignStages.Check ? settings.CheckStepDeg : settings.SeedRotationDeg;
-            var maxSweepDeg = 2.0 * stepDeg;
-            var sweep = PlanSweep(raDeg, decDeg, maxSweepDeg, session, side);
-            var awaySign = sweep.DirSign;
-            var plan = new PolarAlignStartPlanDto(stage, awaySign > 0 ? PolarAlignDirections.East : PolarAlignDirections.West,
-                stepDeg, Turns: 2, maxSweepDeg, sweep.NewOrigin, Math.Round(sweep.OffsetDeg, 1), sweep.LimitDeg,
-                CameraFor(stage ?? PolarAlignStages.Fine, settings));
-            return (plan, new RunBand(awaySign, maxSweepDeg), sweep);
-        }
-
-        /// <summary>#2082 — the camera a start at <paramref name="stage"/> measures with: the main camera for the coarse stage
-        /// ("Rough first (main camera)", offered after the guide camera could not solve the pole field), else the
-        /// profile's <c>polar_align.camera</c> — for the fine measurement, its live loop and the check alike.</summary>
-        internal static string CameraFor(string stage, PolarAlignSettingsDto settings) =>
-            stage == PolarAlignStages.Coarse ? PolarAlignCameras.Main : settings.Camera;
-
-        /// <inheritdoc />
-        public async Task<PolarAlignStartPlanDto> GetStartPlanAsync(string? stage, CancellationToken ct) {
-            if (stage is not null && !PolarAlignStages.IsValid(stage)) {
-                throw new ArgumentException($"unknown polar-align stage '{stage}' — use coarse, fine or check");
-            }
-            MountPreflight();
-            // #2066 — the same order as Start: an unverified position is refused before the plan reads the pointing, so a
-            // false Home at the pole after a power cycle names the unconfirmed stop, not the on-axis refusal (#2082).
-            await ThrowIfPoseUnverifiedAsync(ct).ConfigureAwait(false);
-            var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings());
-            // A start that names no stage is the fine measurement (#2082); the plan echoes the request.
-            var (plan, _, _) = await PlanStartAsync(stage ?? PolarAlignStages.Fine, settings, ct).ConfigureAwait(false);
-            return plan with { Stage = stage };
         }
 
         /// <summary>
-        /// Begin the routine at <paramref name="stage"/>: <c>fine</c> (default) → the guide-camera seed and live loop;
-        /// <c>coarse</c> → the main-camera seed and live loop; <c>check</c> → the three-point measurement only. One
-        /// measurement per Start (#2082); each starts from the current pointing (#2048: no Home, no GoTo). Preflight
-        /// (connected guider, connected and unparked mount, a configured site latitude, a pointing 3° or more from the
-        /// pole, the user's <paramref name="confirmation"/> of the turn direction), then the guide-camera PA-session lease,
-        /// then the run on a background task. Idempotent — Start on an already-running routine is a no-op accept (refused
-        /// with <c>polar-align-already-running</c> when its confirmation picked the other way of turning RA, #2083), except a
-        /// <c>check</c> while the routine adjusts: the Check button of the adjust screen, which checks the mount's clock and
-        /// plans and confirms the check first (those refusals leave the loop running), then ends the loop like Stop and
-        /// starts the check. A mount clock push in flight is waited for first, as a GoTo waits (#2071). Throws
-        /// <see cref="InvalidOperationException"/> on a failed preflight (409 by the endpoint; a <see cref="RefusalException"/>
-        /// carries its cause). The lease is taken through the custody module before the guider's capture idles and its loop
-        /// stops; when either fails, the lease is given back.
+        /// Begin a run, from the mount's Home position: the three-point measurement and its live adjust loop. The start's
+        /// checks first (<see cref="ThrowIfStartRefusedAsync"/>, <see cref="ThrowIfNotAtHome"/>, the main camera's solver
+        /// when the profile measures with it), then the guide-camera PA-session lease, then the run on a background task.
+        /// Idempotent — Start on an already-running routine is a no-op accept. A mount clock
+        /// push in flight is waited for first, as a GoTo waits. Throws <see cref="InvalidOperationException"/> on a refused
+        /// start (409 by the endpoint; a <see cref="RefusalException"/> carries its cause). The lease is taken through the
+        /// custody module before the guider's capture idles and its loop stops; when either fails, the lease is given back.
         /// </summary>
-        public async Task<OperationAcceptedDto> StartAsync(
-                string? stage, PolarAlignStartConfirmation? confirmation, string? idempotencyKey, CancellationToken ct) {
-            stage ??= PolarAlignStages.Fine;
-            if (!PolarAlignStages.IsValid(stage)) {
-                throw new ArgumentException($"unknown polar-align stage '{stage}' — use coarse, fine or check");
-            }
-            if (stage != PolarAlignStages.Check) {
-                return await StartRunAsync(stage, confirmation, idempotencyKey, handOver: false, ct).ConfigureAwait(false);
-            }
-            // #2082 — one Check takes the adjust loop's hand-over. A second one while it is under way (a double tap) is a
-            // no-op accept, as a Start on a running routine is: a second end of the loop would fail both.
-            bool handOver;
-            lock (_gate) {
-                if (_checkHandOver) {
-                    return Accepted("polar-align.start", idempotencyKey);
-                }
-                handOver = _checkHandOver = IsAdjusting();
-            }
-            if (!handOver) {
-                return await StartRunAsync(stage, confirmation, idempotencyKey, handOver: false, ct).ConfigureAwait(false);
-            }
-            try {
-                return await StartRunAsync(stage, confirmation, idempotencyKey, handOver: true, ct).ConfigureAwait(false);
-            } finally {
-                lock (_gate) {
-                    _checkHandOver = false;
-                }
-            }
-        }
-
-        /// <summary>A Check takes the adjust loop's hand-over (<see cref="EndAdjustForCheckAsync"/>); guarded by
-        /// <c>_gate</c>.</summary>
-        private bool _checkHandOver;
-
-        /// <param name="handOver">This Start is the Check that ends the adjust loop first.</param>
-        private async Task<OperationAcceptedDto> StartRunAsync(
-                string stage, PolarAlignStartConfirmation? confirmation, string? idempotencyKey, bool handOver, CancellationToken ct) {
-            // #2066 — the run's one reading of the mount's stop count, taken at the call like a REST GoTo's: a Stop Mount,
+        public async Task<OperationAcceptedDto> StartAsync(string? idempotencyKey, CancellationToken ct) {
+            // The run's one reading of the mount's stop count, taken at the call like a REST GoTo's: a Stop Mount,
             // Emergency Stop, park or Find Home from here on ends the run before it moves (ThrowIfStoppedFromOutside).
             var abortEpochAtCall = _motionControl.AbortEpoch;
             var ownAbortsAtCall = Interlocked.Read(ref _ownAborts);
-            // #2048 — an end request from here on (a Stop while this Start waits for the lock or takes the camera, or
-            // while a Check ends the adjust loop) means no run is launched. Read at the call, before that end.
+            // An end request from here on (a Stop while this Start waits for the lock or takes the camera) means no run
+            // is launched. Read at the call, before that end.
             long endRequestsAtCall;
             lock (_gate) {
                 endRequestsAtCall = _endRequests;
             }
-            // #2071 — like a GoTo, a Start just after the app connects waits (up to about 10 s) for the mount clock push in
-            // flight; the gate is read again below, after the preflight. Before the lock: a Stop must not wait behind it.
+            // Like a GoTo, a Start just after the app connects waits (up to about 10 s) for the mount clock push in
+            // flight; the gate is read again in the start's checks. Before the lock: a Stop must not wait behind it.
             if (_mountClock is { } clockGate) {
                 await clockGate.MountClockRefusalAfterPushAsync(ct).ConfigureAwait(false);
-            }
-            if (handOver) {
-                var adjustWatch = await EndAdjustForCheckAsync(confirmation, ct).ConfigureAwait(false);
-                // The loop's end is the one end request this Start makes itself; any other since the call still counts.
-                endRequestsAtCall++;
-                if (adjustWatch is { } watch) {
-                    // The check from the adjust loop keeps the loop's reading, taken at its Start: a stop from outside that
-                    // the loop had not seen yet (Emergency Stop latched while it solved a frame) ends the check before it
-                    // moves, as it ended the stage that Next used to lead into.
-                    (abortEpochAtCall, ownAbortsAtCall) = watch;
-                }
-            }
-            // The reading the run keeps (_abortWatch). Re-read at the launch when only Polar Align's own stops moved the
-            // count since the call: a Start pressed right after a failed turn must not inherit the old run's resent
-            // AbortSlew, or the telescope service would refuse the new run's first motor command.
-            (long Epoch, long OwnAborts) RunAbortBaseline() {
-                var epochNow = _motionControl.AbortEpoch;
-                var ownNow = Interlocked.Read(ref _ownAborts);
-                return epochNow - abortEpochAtCall <= ownNow - ownAbortsAtCall
-                    ? (epochNow, ownNow)
-                    : (abortEpochAtCall, ownAbortsAtCall);
             }
             await _opLock.WaitAsync(ct).ConfigureAwait(false);
             IDisposable? startHold = null;
             try {
                 lock (_gate) {
                     if (_active) {
-                        // #2083 — a retry of the same start is a no-op accept; a start that confirmed the other way of
-                        // turning RA (by hand while the motor turns it, or the reverse) is refused: the user was promised
-                        // something the running run does not do. _handTurn records the last run, so this comparison is
-                        // valid only here, inside if (_active): moved out, it would compare against a finished run.
-                        if (confirmation is not null && confirmation.HandTurn != _handTurn) {
-                            throw new RefusalException(RefusalCatalog.PolarAlignAlreadyRunning,
-                                _handTurn
-                                    ? "polar alignment is already running, and in it you turn RA by hand — stop it first, then start again"
-                                    : "polar alignment is already running, and it turns RA with the mount's motor — stop it first, then start again");
-                        }
+                        // A retry of the same start is a no-op accept.
                         return Accepted("polar-align.start", idempotencyKey);
                     }
                 }
@@ -532,36 +401,23 @@ namespace OpenAstroAra.Server.Services {
                 if (priorRun is not null) {
                     await AwaitRunUnwindAsync(priorRun).ConfigureAwait(false);
                 }
-                priorEnd?.ReleaseHold(); // #2066 — a run that never unwound gives the mount's motion owner back here
+                priorEnd?.ReleaseHold(); // a run that never unwound gives the mount's motion owner back here
                 priorCts?.Dispose();
                 var guiderClient = _guider.ConnectedLink();
-                var site = MountPreflight();
-                ThrowIfMountClockNotVerified();
-                // #2070 — a false zero after a power loss made the routine slew below the pole (RC51,
-                // 2026-11-19): refused before anything moves. The Find Home, slew and motor moves are
-                // guarded again in the mount, so a reconnect mid-run cannot home or turn by the model.
-                await ThrowIfPoseUnverifiedAsync(ct).ConfigureAwait(false);
-                // #2066 (ARA-2) — the mount's motion owner for the whole run, the adjust loop included: a GoTo, Center,
-                // Park or Home is refused from here until the run's exit has stopped the mount (Joey, 2026-11-20 on #2048).
-                // Taken before the start reading below: a GoTo the daemon sent before is seen on it (slewing, or where it
-                // ended), and none is sent after it, so the turns and the sweep limit start from the pose read here. Given
-                // back (the catch below) when the start fails before the run takes it over.
+                await ThrowIfStartRefusedAsync(ct).ConfigureAwait(false);
+                // The mount's motion owner for the whole run, the adjust loop included: a GoTo, Center, Park or Home is
+                // refused from here until the run's exit has stopped the mount (the run lends it to its own Find Home,
+                // GoHomeAsync). Taken before Home is checked, so nothing of the daemon's moves the mount off Home after
+                // the check. Given back (the catch below) when the start fails before the run takes it over.
                 startHold = AcquireMountForRun();
+                ThrowIfNotAtHome();
+                var site = _profileStore.GetSiteSettings();
                 var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings());
-                // #2048 — nothing moves without the user's confirmation of this start and its RA turn direction, read from
-                // the mount now: a direction that changed since the user saw it (the hour angle crossed the meridian)
-                // is asked again. NINA asks nothing, but it starts from a GoTo of its own; Ara starts where the user
-                // pointed the mount, so the user has to see where it will turn.
-                var (plan, band, sweep) = await PlanStartAsync(stage, settings, ct).ConfigureAwait(false);
-                ThrowIfNotConfirmed(confirmation, plan);
-                ThrowIfClutchTurned(confirmation); // #2083 — the mount's reading is off by a clutch turn: no motor run
-                // #2083 — the user's choice in the confirm step: turn RA by hand, so the run moves nothing.
-                band = band with { HandTurn = confirmation!.HandTurn };
                 var mainCamera = _mainCamera;
-                var camera = plan.Camera;
+                var camera = settings.Camera;
                 if (camera == PolarAlignCameras.Main) {
                     // Before the mount moves: a camera that is off would otherwise turn the mount and then
-                    // fail the seed as a sky problem. The rough step, and every measurement with polar_align.camera = main.
+                    // fail the seed as a sky problem.
                     var mainUnavailable = mainCamera is null
                         ? "a main-camera measurement needs the main camera's plate solver, which this daemon has not wired up — measure with the guide camera instead"
                         : await mainCamera.UnavailableReasonAsync(ct).ConfigureAwait(false);
@@ -569,20 +425,14 @@ namespace OpenAstroAra.Server.Services {
                         throw new InvalidOperationException(mainUnavailable);
                     }
                 }
-                // Every stage opens in its own first state: the run starts from where the mount points (#2048).
-                var initialState = stage == PolarAlignStages.Check ? "checking" : "seeding";
                 // ADR 0016: the custody module refuses while the Guider is busy, stops guide focus or the live
                 // view if one holds the camera, and takes the guider's lease (a new loop cannot start under it).
-                // Guiding taking the camera ends the run like a Stop, but hands back the run's tracking (#2048).
+                // Guiding taking the camera ends the run like a Stop, but hands back the run's tracking.
                 var claim = await _guider.TakeCameraAsync(CameraUse.PolarAlign,
-                    by => EndRoutineAsync("polar-align.stop", outcome: "aborted", null, CancellationToken.None,
+                    by => EndRoutineAsync(outcome: "aborted", null, CancellationToken.None,
                         endRequest: by == CameraUse.Guiding ? HandedToGuiding : null), ct).ConfigureAwait(false);
                 try {
-                    // #1711: a capture the previous run abandoned may still be exposing; the guider refuses a new one until it ends.
-                    await guiderClient.WaitForCaptureIdleAsync(ct).ConfigureAwait(false);
-                    lock (_gate) {
-                        _abandonedCaptureDebts.Clear(); // idle: that capture's event has been delivered, nothing is owed
-                    }
+                    await WaitForAbandonedCaptureAsync(guiderClient, ct).ConfigureAwait(false);
                     // #1749: the guider refuses a single frame while it loops.
                     if (!await guiderClient.StopLoopForCaptureAsync(LoopStopTimeout, ct).ConfigureAwait(false)) {
                         ct.ThrowIfCancellationRequested();
@@ -611,13 +461,14 @@ namespace OpenAstroAra.Server.Services {
                     } else {
                         _liveRun = (runCts, runEnd);
                         _active = true;
-                        _state = initialState;
-                        _stage = stage;
+                        _state = "seeding";
+                        _stage = PolarAlignStages.Align;
                         _camera = camera;
                         _measurementNoisy = false;
                         _checkSolvesDone = 0;
                         _checkResult = null;
                         _readoutCaution = null;
+                        _fitSigma = null;
                         _framesCaptured = 0;
                         _lastFrameId = null;
                         _altErrorArcmin = null;
@@ -629,24 +480,23 @@ namespace OpenAstroAra.Server.Services {
                         _waitingForCapture = false;
                         _lastFrame = null;
                         _runFrameSize = null; // read afresh per run — the guide camera may have changed since the last one
-                        _handTurn = band.HandTurn;
-                        _handTurnWait = null;
                         gen = ++_generation;
-                        runEnd.Fence = StopFence; // #2066 — before the run is published; a fence from here on is this run's too
+                        runEnd.Fence = StopFence; // before the run is published; a fence from here on is this run's too
                         _runFence = (gen, runEnd.Fence);
-                        var (baselineEpoch, baselineOwn) = RunAbortBaseline();
-                        runEnd.MountSession = _motionControl.SessionEpoch; // #2066 — a change while the run runs leaves the pose unverified
+                        // Re-read at the launch when only Polar Align's own stops moved the count since the call: a Start
+                        // pressed right after a failed turn must not inherit the old run's resent AbortSlew, or the
+                        // telescope service would refuse the new run's first motor command.
+                        var (baselineEpoch, baselineOwn) = AbortBaselineSince(abortEpochAtCall, ownAbortsAtCall);
+                        runEnd.MountSession = _motionControl.SessionEpoch; // a change while the run runs leaves the pose unverified
                         _abortWatch = (gen, baselineEpoch, baselineOwn, runEnd);
-                        _runSession = (gen, sweep.SessionEpoch); // #2066 — a reading of another mount session fails the run
-                        // #2066 — the last run is over (its exit ran above): a motion mark it left (a takeover, which confirms
+                        // The last run is over (its exit ran above): a motion mark it left (a takeover, which confirms
                         // no stop; a stop that was never confirmed) is not this run's, which has moved nothing yet, and must
                         // not keep the telescope endpoints refusing Park and GoTo (IsMovingMount) while it only solves.
                         EndMotion();
                         _lastCaptureFault = null; // fresh run — stale capture faults must not color its failures
-                        // _abandonedCaptureDebts was cleared above, after the guider reported idle: a capture
-                        // abandoned by the just-stopped run has delivered its event by now.
+                        // _abandonedCaptureDebts was cleared above (WaitForAbandonedCaptureAsync): a capture abandoned
+                        // by the just-stopped run has delivered its event by now.
                         startSeq = ++_startSeq;
-                        AdoptSweepPlanLocked(sweep); // #2089 — a new origin once confirmed, and where Polar Align saw the mount
                     }
                 }
                 if (endedWhileStarting) {
@@ -658,128 +508,45 @@ namespace OpenAstroAra.Server.Services {
                 }
                 _runCts = runCts;
                 var runToken = runCts.Token;
-                LogStarted(stage);
-                LogStartConfirmed(plan.Direction, plan.StepDeg, plan.MaxSweepDeg);
-                if (band.HandTurn) {
-                    LogHandTurnRun();
-                }
+                LogStarted(camera);
                 // `started` goes out BEFORE the run task exists: the run's first stage event is only a directory
-                // create and a few mount reads away, and a client must fold `started` first.
+                // create away, and a client must fold `started` first.
                 await PublishAsync(WsEventCatalog.PolarAlignStarted, new JsonObject {
-                    ["state"] = initialState, ["stage"] = stage, ["camera"] = camera, ["hand_turn"] = band.HandTurn,
+                    ["state"] = "seeding", ["stage"] = PolarAlignStages.Align, ["camera"] = camera,
                 }).ConfigureAwait(false);
-                _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, settings, stage, camera, band, gen, startSeq, runEnd, runToken), CancellationToken.None);
+                _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, settings, camera, gen, startSeq, runEnd, runToken), CancellationToken.None);
                 return Accepted("polar-align.start", idempotencyKey);
             } catch {
-                startHold?.Dispose(); // #2066 — a start that failed before its run took the mount gives it back
+                startHold?.Dispose(); // a start that failed before its run took the mount gives it back
                 throw;
             } finally {
                 _opLock.Release();
             }
         }
 
-        /// <summary>#2048, #2089 — nothing moves without the user's confirmation of this start and its RA turn direction,
-        /// read from the mount now: a direction that changed since the user saw it (the hour angle crossed the meridian)
-        /// is asked again, and so is a pose that changed between a new start and a continued one.</summary>
-        private void ThrowIfNotConfirmed(PolarAlignStartConfirmation? confirmation, PolarAlignStartPlanDto plan) {
-            if (confirmation is not null && string.Equals(confirmation.Direction, plan.Direction, StringComparison.Ordinal)
-                    && confirmation.NewOrigin == plan.NewOrigin) {
-                return;
-            }
-            LogStartNotConfirmed(confirmation?.Direction ?? "none", plan.Direction);
-            throw new RefusalException(RefusalCatalog.PolarAlignUnconfirmed,
-                confirmation is null
-                    ? $"confirm the start first: tube near the pole, counterweights down; RA will turn ~{plan.StepDeg:F0}° twice toward the {plan.Direction}; keep a hand on the mount's power"
-                    : confirmation.NewOrigin != plan.NewOrigin
-                        ? "the mount moved since you confirmed the start, or Polar Align's start pose changed — confirm the start again"
-                        : $"the RA turn direction changed since you confirmed it (it is {plan.Direction} now) — confirm the start again",
-                new Dictionary<string, object?> { ["direction"] = plan.Direction });
-        }
-
-        /// <summary>#2071 — the routine turns the mount against its sidereal time: refused while its clock is not verified.</summary>
-        private void ThrowIfMountClockNotVerified() {
-            if (_mountClock?.MountClockMotionRefusal() is { } clockRefusal) {
-                throw new RefusalException(RefusalCatalog.MountClockNotVerified, clockRefusal);
-            }
-        }
-
-        /// <summary>The run is in its live adjust loop (adjusting, or paused on failed solves).</summary>
-        private bool IsAdjusting() {
-            lock (_gate) {
-                return _active && _state is "adjusting" or "paused";
-            }
-        }
-
-        /// <summary>#2082 — the Check button of the adjust screen: a confirmed Start(check) through the session's sweep plan
-        /// (<see cref="PlanSweep"/>), so the 30° limit holds across repeated Checks. The mount's clock is checked, the check
-        /// planned and its confirmation verified while the loop still runs (any of those refusals leaves it running), then
-        /// the loop ends like Stop (the mount stopped and confirmed, its readout kept as the last run's) before the check
-        /// starts. It makes exactly one end request (<see cref="StartAsync"/> allows that one and no other).</summary>
-        /// <returns>The loop's reading of the mount's stop count (<c>_abortWatch</c>), for the check to keep; null when the
-        /// loop had none (a mount that keeps no count).</returns>
-        private async Task<(long Epoch, long OwnAborts)?> EndAdjustForCheckAsync(PolarAlignStartConfirmation? confirmation, CancellationToken ct) {
-            MountPreflight();
-            ThrowIfMountClockNotVerified(); // #2071: a refused Check leaves the loop running, the mount untouched
-            var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings());
-            var (plan, _, _) = await PlanStartAsync(PolarAlignStages.Check, settings, ct).ConfigureAwait(false);
-            ThrowIfNotConfirmed(confirmation, plan);
-            ThrowIfClutchTurned(confirmation); // #2083 — refused while the loop still runs
-            (long Epoch, long OwnAborts)? watch;
-            lock (_gate) {
-                watch = _abortWatch is { } w && w.Gen == _generation ? (w.Epoch, w.OwnAborts) : null;
-            }
-            LogCheckEndsAdjust();
-            await EndRoutineAsync("polar-align.stop", outcome: "aborted", null, CancellationToken.None).ConfigureAwait(false);
-            lock (_gate) {
-                if (_state == "failed") {
-                    // The loop's end failed (its stop was not confirmed, or it failed meanwhile): the client has the reason.
-                    throw new InvalidOperationException("the adjust loop ended with a failure, so the check was not started — see the error, then start again");
-                }
-            }
-            return watch;
-        }
-
         /// <summary>
-        /// Stop the routine. First, before any lock or wait (#2048): fence the run, send the mount AbortSlew (when a
-        /// motor move may run) and MoveAxis 0 on both axes, and cancel the state machine. Then wait
+        /// Stop the routine, at any moment of a run. First, before any lock or wait (#2048): fence the run, send the mount
+        /// AbortSlew (when a motor move or the run's own Find Home may run) and MoveAxis 0 on both axes, and cancel the
+        /// state machine. Then wait
         /// for it to unwind (its exit sends the stop again, confirms the mount stopped, and turns tracking off), release
         /// the PA-session lease (best-effort — it auto-expires regardless), and report <c>stopped</c> — or
         /// <c>failed</c> with <c>mount_did_not_stop</c> when the stop could not be confirmed. Idempotent; the caller's
-        /// token never cancels it. §45 step 10: the mount stops where it is — no slew home.
+        /// token never cancels it. The mount stops where it is.
         /// </summary>
         public Task<OperationAcceptedDto> StopAsync(string? idempotencyKey, CancellationToken ct) =>
-            EndRoutineAsync("polar-align.stop", outcome: "aborted", idempotencyKey, ct);
+            EndRoutineAsync(outcome: "aborted", idempotencyKey, ct);
 
         /// <inheritdoc />
         public Task<OperationAcceptedDto> StopForSequenceAsync(CancellationToken ct) =>
-            EndRoutineAsync("polar-align.stop", outcome: EndedBySequence, null, ct);
+            EndRoutineAsync(outcome: EndedBySequence, null, ct);
 
         // Outcome of a run a sequence start ended: stopped like an abort, but with no measured result stored.
         private const string EndedBySequence = "ended_by_sequence";
 
-        /// <summary>
-        /// §45 step 9 — the user is satisfied: same unwind as Stop, but the §45.13 session row records
-        /// <c>complete</c> with the achieved error. Accepted (without a log row) when no routine is
-        /// active, mirroring Stop's idempotency. In the rough step it is accepted once the readout is inside
-        /// the profile's tolerance (#1875): a rough alignment that already good needs no fine step.
-        /// </summary>
-        public Task<OperationAcceptedDto> CompleteAsync(string? idempotencyKey, CancellationToken ct) {
-            var tolerance = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings()).TargetToleranceArcmin;
-            lock (_gate) {
-                // A rough readout outside the tolerance is not an alignment to record as "complete" (a stage-unaware
-                // client's Done would otherwise write the §45.13 row the guiding and "last night" readouts trust).
-                if (_active && _stage == PolarAlignStages.Coarse
-                    && !(_altErrorArcmin is double alt && _azErrorArcmin is double az && Math.Sqrt(alt * alt + az * az) <= tolerance)) {
-                    throw new InvalidOperationException("Done is not available in the rough step until the error is inside your tolerance — Stop, then Start to refine it with the guide camera");
-                }
-            }
-            return EndRoutineAsync("polar-align.complete", outcome: "complete", idempotencyKey, ct);
-        }
-
         /// <param name="endRequest">What the run's exit is told ended it, when not <paramref name="outcome"/>
         /// (<see cref="HandedToGuiding"/>).</param>
         private async Task<OperationAcceptedDto> EndRoutineAsync(
-                string operationType, string outcome, string? idempotencyKey, CancellationToken ct, string? endRequest = null) {
+                string outcome, string? idempotencyKey, CancellationToken ct, string? endRequest = null) {
             // #2048 — the caller's token never cancels an end: a client that gave up (its 5 s timeout, a dropped link)
             // must not leave the mount moving or the routine half-ended.
             _ = ct;
@@ -811,7 +578,7 @@ namespace OpenAstroAra.Server.Services {
                 if (!unwound && end is { MountStopped: null } && endRequest != TakenOver) {
                     // The run is stuck in a call that ignores cancellation and never reached its exit: confirm the stop here,
                     // and set tracking now as the exit would (it may never unwind; a mount left tracking runs on toward the
-                    // pier). #2066 — an end that hands tracking back does the hand-back here too: this end fences the run
+                    // pier). #2066 — Guiding's hand-back is done here too: this end fences the run
                     // below, so its exit writes nothing when it unwinds. A takeover that gave up waiting fenced the run's
                     // stops meanwhile (null): the mount is its own, nothing is written.
                     var stopped = await StopMountMotionAsync(outcome, end.Fence).ConfigureAwait(false);
@@ -823,8 +590,7 @@ namespace OpenAstroAra.Server.Services {
                         end.MountStopped ??= stopped;
                     }
                     if (stopped is not null && !StopsFenced(end.Fence)) {
-                        ApplyExitTracking(end.PriorTracking, finished: outcome == "complete",
-                            handedToGuiding: endRequest == HandedToGuiding, stopped, outcome);
+                        ApplyExitTracking(end.PriorTracking, handedToGuiding: endRequest == HandedToGuiding, stopped, outcome);
                     }
                 }
                 if (!unwound && end is not null && !StopsFenced(end.Fence)) {
@@ -838,35 +604,36 @@ namespace OpenAstroAra.Server.Services {
                 // exit already; a stuck one gives it back here, after the stop above).
                 end?.ReleaseHold();
                 bool mountNotStopped;
+                bool alignerNotStopped;
                 bool becameStopped;
-                bool reportNotStopped = false;
+                bool reportMountNotStopped = false;
+                bool reportAlignerNotStopped = false;
                 bool wasActive;
                 lock (_gate) {
                     // #2066 — read under the lock the run's exit records its finding in (ExitMountOnceAsync): a finding that
                     // lands after this read is told below, as this end marks the run reported, or by the run after the mark.
                     mountNotStopped = end?.MountStopped == false;
+                    // #2069 — the run's end could not confirm the Polar Aligner stopped: told like a mount that did not stop.
+                    alignerNotStopped = AlignerNotStoppedLocked(end);
                     wasActive = _active;
                     _active = false;
                     if (wasActive && outcome != EndedBySequence) {
-                        RecordLastResultLocked(outcome == "complete");
-                    }
-                    if (wasActive) {
-                        RememberRunReadoutLocked();
+                        RecordLastResultLocked();
                     }
                     // The run's own gen-fenced resets are no-ops once the generation moved on above.
                     _waitingForCapture = false;
-                    _handTurnWait = null; // #2083 — the wait's own reset is one of them: no run waits for a turn now
                     // A terminal "failed" or "checked" is a real outcome a polling client must still
                     // see — a late/stray Stop must not clobber it back to "stopped" (both already
-                    // published their event, wrote their row and released the lease). The user's own
-                    // Done on the checked verdict (Complete) does end it: the client leaves the
-                    // verdict on the stopped event, and the check already wrote the row.
-                    becameStopped = _state is not "failed" && (_state != "checked" || outcome == "complete");
-                    if (becameStopped && mountNotStopped) {
+                    // published their event, wrote their row and released the lease).
+                    becameStopped = _state is not ("failed" or "checked");
+                    if (becameStopped && (mountNotStopped || alignerNotStopped)) {
                         // Never "stopped" for a mount that may still move: the client shows the failure and its sentence.
                         _state = "failed";
                         becameStopped = false;
-                        reportNotStopped = end is not null && ClaimNotStoppedReportLocked(end);
+                        // #2066 — the mount's finding is claimed once (the run may have told it); #2069 — the aligner's
+                        // read above is told here, and AlignerNotStoppedUntoldLocked below then leaves it alone.
+                        reportMountNotStopped = mountNotStopped && end is not null && ClaimNotStoppedReportLocked(end);
+                        reportAlignerNotStopped = alignerNotStopped;
                     } else if (becameStopped) {
                         _state = "stopped";
                     }
@@ -878,15 +645,20 @@ namespace OpenAstroAra.Server.Services {
                 }
                 await ReleaseLeaseBestEffortAsync().ConfigureAwait(false);
                 LogStopped();
-                if (reportNotStopped) {
-                    await PublishErrorAsync(MountDidNotStop, CutPowerSentence).ConfigureAwait(false);
+                if (reportMountNotStopped) {
+                    await PublishErrorAsync(MountDidNotStop,
+                        reportAlignerNotStopped ? CutPowerSentence + " " + AlignerCutPowerSentence : CutPowerSentence).ConfigureAwait(false);
+                } else if (reportAlignerNotStopped) {
+                    await PublishErrorAsync(AlignerDidNotStop, AlignerCutPowerSentence).ConfigureAwait(false);
                 } else if (becameStopped) {
                     await PublishStateEventAsync(WsEventCatalog.PolarAlignStopped, "stopped").ConfigureAwait(false);
                 }
                 bool notStoppedLate = false;
+                bool alignerNotStoppedLate;
                 lock (_gate) {
                     // #2066 — marked under the lock the run's exit records its finding in: a "not confirmed" that landed after
                     // the read above is told here, one after this mark by the run, never by neither and never twice.
+                    // #2069 — the same for the run's aligner end (NoteAlignerEndAsync).
                     if (end is not null) {
                         end.MarkReported();
                         notStoppedLate = ClaimNotStoppedReportLocked(end);
@@ -894,11 +666,15 @@ namespace OpenAstroAra.Server.Services {
                             _state = "failed";
                         }
                     }
+                    alignerNotStoppedLate = AlignerNotStoppedUntoldLocked(end, alreadyRead: alignerNotStopped);
                 }
                 if (notStoppedLate) {
                     await PublishErrorAsync(MountDidNotStop, CutPowerSentence).ConfigureAwait(false);
                 }
-                return Accepted(operationType, idempotencyKey);
+                if (alignerNotStoppedLate) {
+                    await PublishErrorAsync(AlignerDidNotStop, AlignerCutPowerSentence).ConfigureAwait(false);
+                }
+                return Accepted("polar-align.stop", idempotencyKey);
             } finally {
                 _opLock.Release();
             }
@@ -921,10 +697,10 @@ namespace OpenAstroAra.Server.Services {
             "the mount is not tracking and would not start — turn tracking on from the mount controls, then start again";
 
         /// <summary>A §42.3 fault recovery (a mount reconnect) can drop tracking between the routine's
-        /// switch-on and its slew (CM4, 2026-11-05: six seconds later). Checked just before a slew, not
-        /// during one: the iOptron reports tracking off while it slews.</summary>
-        private async Task KeepTrackingOnForSlewAsync(int gen, CancellationToken ct) {
-            ThrowIfStoppedFromOutside(gen); // #2066 — a stop from outside since the Start: no switch-on, no turn
+        /// switch-on and a turn (CM4, 2026-11-05: six seconds later). Checked just before a turn, not
+        /// during one: the iOptron reports tracking off while it moves.</summary>
+        private async Task KeepTrackingOnForTurnAsync(int gen, CancellationToken ct) {
+            ThrowIfStoppedFromOutside(gen); // a stop from outside since the Start: no switch-on, no turn
             if (_mount.GetInfo().TrackingEnabled) {
                 return;
             }
@@ -993,8 +769,8 @@ namespace OpenAstroAra.Server.Services {
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "The run task is the routine's top-level boundary: any escaped exception must land in the 'failed' state + WS error event, never fault an unobserved background task.")]
         private async Task RunRoutineAsync(
-                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site, PolarAlignSettingsDto settings, string stage,
-                string camera, RunBand band, int gen, int startSeq, RunEnd end, CancellationToken ct) {
+                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site, PolarAlignSettingsDto settings,
+                string camera, int gen, int startSeq, RunEnd end, CancellationToken ct) {
             // Per-run unique dir: an abandoned (zombie) run and its successor must never share
             // files — this run's cleanup deletes only its own directory.
             var workDir = Path.Combine(Path.GetTempPath(), "ara-polar-align", Guid.NewGuid().ToString("N"));
@@ -1004,15 +780,19 @@ namespace OpenAstroAra.Server.Services {
                 _trackingTouched = false;
             }
             var alignerRun = BeginAlignerRun(site.LatitudeDeg);
-            lock (_gate) {
-                _raMotorSign = 1.0; // a new run learns the RA motor's sign afresh
-            }
-            // #2048 — the exit every path takes once: stop the mount and confirm it, then tracking. Before a failure or the
-            // check's verdict is reported (the mount is safe by the time the client hears of the end), else in the finally.
+            // #2069 — the Polar Aligner's end stop, once: started beside the mount's stop (its up to 3 s of polling never
+            // holds the mount's stop back) at Done, or before a failure is reported, else in the finally.
+            Task<bool>? alignerEnd = null;
+            Task<bool> EndAlignerOnceAsync() => alignerEnd ??= EndAlignerRunAsync(alignerRun);
+            var alignerEndReported = false;
+            // #2048 — the exit every path takes: stop the mount and confirm it, then tracking off. Before a failure or the
+            // verdict is reported (the mount is safe by the time the client hears of the end), else in the finally. Done
+            // takes it too, before the run moves the mount again (StopMountOrFailAsync), and then owes it once more.
             var exited = false;
             bool? exitStopped = null;
             var tellNotStopped = false;
-            async Task<bool?> ExitMountOnceAsync(bool finished, string why, bool handedToGuiding = false, bool takenOver = false) {
+            var exitGoesOn = false;
+            async Task<bool?> ExitMountOnceAsync(string why, bool handedToGuiding = false, bool takenOver = false) {
                 if (exited) {
                     return exitStopped;
                 }
@@ -1041,7 +821,11 @@ namespace OpenAstroAra.Server.Services {
                         return null;
                     }
                     // #2066 — an unconfirmed stop (or a mount that reconnected while the run ran) leaves the pose unverified.
-                    NotePoseUnverifiedAfterRun(end, exitStopped);
+                    // Not at Done's confirmed stop: the run goes on to its own Find Home, which the flag would refuse; its
+                    // final exit flags a reconnect.
+                    if (!(exitGoesOn && exitStopped == true)) {
+                        NotePoseUnverifiedAfterRun(end, exitStopped);
+                    }
                     lock (_gate) {
                         // #2066 — recorded under the lock the stop path reads it and marks the run reported in
                         // (EndRoutineAsync): once the stop path has told the client the run ended, the finding is this run's
@@ -1052,24 +836,8 @@ namespace OpenAstroAra.Server.Services {
                             _state = "failed"; // never "stopped" for a mount that may still move (no newer run owns the state)
                         }
                     }
-                    // #2089 — where this run left the mount: the next start tells a continued pose from a moved one by it.
-                    await NoteMountLeftAfterStopAsync().ConfigureAwait(false);
-                    if (StopsFenced(end.Fence)) {
-                        // #2066 — fenced during that read (it may hang): the mount is a takeover's now, its park may be under
-                        // way, and a tracking write would land between the park's tracking on and its Park.
-                        LogExitLeftToTakeover(why);
-                        if (tellNotStopped) {
-                            await PublishErrorAsync(MountDidNotStop, CutPowerSentence).ConfigureAwait(false);
-                        }
-                        return exitStopped;
-                    }
-                    // Read again after the stop: a Stop or a sequence start that landed during it turns a finished run into
-                    // a stopped one (tracking off), and Guiding taking the camera meanwhile still gets its hand-back.
-                    var requested = end.Requested;
-                    ApplyExitTracking(priorTracking,
-                        finished: finished && requested is null or "complete",
-                        handedToGuiding: handedToGuiding || requested == HandedToGuiding,
-                        exitStopped, why);
+                    // Read again after the stop: Guiding taking the camera meanwhile still gets its hand-back.
+                    ApplyExitTracking(priorTracking, handedToGuiding: handedToGuiding || end.Requested == HandedToGuiding, exitStopped, why);
                 } finally {
                     lock (_gate) {
                         _exitsInFlight--;
@@ -1081,6 +849,24 @@ namespace OpenAstroAra.Server.Services {
                 }
                 return exitStopped;
             }
+            // The mount stopped and confirmed, by the exit's own stop, before the run takes its next step: a stop that is
+            // not confirmed fails the run. With <paramref name="runGoesOn"/> (Done) the run moves the mount again
+            // afterwards, so it owes its exit once more, and the stop path a new finding.
+            async Task StopMountOrFailAsync(string why, bool runGoesOn) {
+                exitGoesOn = runGoesOn;
+                switch (await ExitMountOnceAsync(why).ConfigureAwait(false)) {
+                    case false:
+                        throw new RoutineFailedException(MountDidNotStop, CutPowerSentence);
+                    case null:
+                        throw new OperationCanceledException("the mount is no longer this run's to stop");
+                }
+                if (runGoesOn) {
+                    exitGoesOn = false;
+                    exited = false;
+                    exitStopped = null;
+                    end.MountStopped = null;
+                }
+            }
             try {
                 Directory.CreateDirectory(workDir);
 
@@ -1089,7 +875,7 @@ namespace OpenAstroAra.Server.Services {
                     throw new RoutineFailedException("guider_out_of_step", outOfStep);
                 }
 
-                // #2048 — Polar Align never unparks (NINA refuses a parked mount too). StartAsync refused one; a park
+                // Polar Align never unparks (NINA refuses a parked mount too). StartAsync refused one; a park
                 // that landed since then fails the run before anything moves.
                 var mountInfo = _mount.GetInfo();
                 if (mountInfo.AtPark) {
@@ -1101,28 +887,26 @@ namespace OpenAstroAra.Server.Services {
                 // hand-off never renews twice back to back.
                 Func<Task> renew = () => RenewLeaseAsync(ct);
 
-                // #2082 — the one measurement the user started. The coarse and fine ones run their live loop until Stop or
-                // Done; the check ends the run itself (state `checked`). It starts where the mount points: no Home, no GoTo
-                // back (#2048); its turns go the way the user confirmed.
-                ThrowIfStoppedFromOutside(gen); // #2066 — a stop from outside since the Start
-                // #2082 — the camera the plan named: StartAsync refused a main-camera start without the main camera's solver.
+                ThrowIfStoppedFromOutside(gen); // a stop from outside since the Start
+                // StartAsync refused a main-camera start without the main camera's solver.
                 var main = camera == PolarAlignCameras.Main
                     ? mainCamera ?? throw new InvalidOperationException("a main-camera measurement started without a main-camera solver")
                     : null;
-                if (stage != PolarAlignStages.Check) {
-                    if (main is not null) {
-                        await RunMainCameraStageAsync(stage, main, site, settings, band, renew, gen, ct).ConfigureAwait(false);
-                    } else {
-                        await RunFineStageAsync(guiderClient, site, settings, band, workDir, renew, gen, ct).ConfigureAwait(false);
-                    }
-                } else {
-                    var verdict = await RunCheckStageAsync(guiderClient, main, workDir, site, settings, band, gen, ct).ConfigureAwait(false);
-                    // The check's verdict is a finished run: the mount is stopped and confirmed before the client hears of it.
-                    if (await ExitMountOnceAsync(finished: true, "checked").ConfigureAwait(false) == false) {
-                        throw new RoutineFailedException(MountDidNotStop, CutPowerSentence);
-                    }
-                    await FinishCheckedAsync(gen, verdict).ConfigureAwait(false);
+                // The align measurement from the mount's Home position, and its live loop until Done (a Stop cancels the run).
+                await RunAlignStageAsync(guiderClient, main, site, settings, workDir, renew, end, gen, ct).ConfigureAwait(false);
+                // Done: the adjust readout is recorded, then the mount and the Polar Aligner (#2069) are stopped and
+                // confirmed before the mount moves again.
+                var done = await BeginVerifyAsync(gen).ConfigureAwait(false);
+                var alignerStopping = EndAlignerOnceAsync();
+                await StopMountOrFailAsync("done", runGoesOn: true).ConfigureAwait(false);
+                if (!await alignerStopping.ConfigureAwait(false)) {
+                    throw new RoutineFailedException(AlignerDidNotStop, AlignerCutPowerSentence);
                 }
+                // Home, the verify measurement, Home again. The verdict is a finished run: the mount is stopped and
+                // confirmed before the client hears that the run is over.
+                var verdict = await VerifyAfterDoneAsync(guiderClient, main, workDir, site, settings, done, renew, end, gen, ct).ConfigureAwait(false);
+                await StopMountOrFailAsync("checked", runGoesOn: false).ConfigureAwait(false);
+                await FinishCheckedAsync(gen, verdict).ConfigureAwait(false);
             } catch (OperationCanceledException) when (ct.IsCancellationRequested || !IsCurrent(gen)) {
                 // Stop — the stopping path owns the state + events. Any other cancellation (a solver or
                 // HTTP timeout surfacing as TaskCanceledException) is a failure like any other below: left
@@ -1130,28 +914,41 @@ namespace OpenAstroAra.Server.Services {
             } catch (OpenAstroAra.PlateSolving.PlateSolverConfigurationException ex) when (IsCurrent(gen)) {
                 // Solver setup problems (guide optics unset, ASTAP path wrong) are user-fixable —
                 // surface the solver's own actionable message, not internal_error.
-                await FailRoutineAsync("solver_configuration", ex, gen, end, () => ExitMountOnceAsync(finished: false, "failed")).ConfigureAwait(false);
+                alignerEndReported = true;
+                await FailRoutineAsync("solver_configuration", ex, gen, end, () => ExitMountOnceAsync("failed"), EndAlignerOnceAsync()).ConfigureAwait(false);
             } catch (RoutineFailedException ex) when (IsCurrent(gen)) {
-                await FailRoutineAsync(ex.Reason, ex, gen, end, () => ExitMountOnceAsync(finished: false, "failed", takenOver: ex.MountTakenOver),
-                    stoppedBy: ex.StoppedBy).ConfigureAwait(false);
+                alignerEndReported = true;
+                await FailRoutineAsync(ex.Reason, ex, gen, end, () => ExitMountOnceAsync("failed", takenOver: ex.MountTakenOver),
+                    EndAlignerOnceAsync(), stoppedBy: ex.StoppedBy).ConfigureAwait(false);
             } catch (Exception ex) when (IsCurrent(gen)) {
-                await FailRoutineAsync("internal_error", ex, gen, end, () => ExitMountOnceAsync(finished: false, "failed")).ConfigureAwait(false);
+                alignerEndReported = true;
+                await FailRoutineAsync("internal_error", ex, gen, end, () => ExitMountOnceAsync("failed"), EndAlignerOnceAsync()).ConfigureAwait(false);
             } catch (Exception ex) {
                 // A superseded (zombie) run: its failure must not touch state, events, the lease, or
                 // the session log the successor run now owns — log and drain quietly.
                 LogRoutineFailed("superseded", ex);
             } finally {
-                EndAlignerRun(alignerRun);
-                // Every exit stops the mount, a clean Stop included (it bumps the generation but not the start
-                // sequence); only a run that a NEWER RUN superseded leaves the mount to that run. Tracking goes off,
-                // or back to how the run found it after Done with stop_tracking_when_done off (ApplyExitTracking).
-                if (!exited) {
-                    await ExitMountOnceAsync(finished: end.Requested == "complete", end.Requested ?? "ended",
-                        handedToGuiding: end.Requested == HandedToGuiding).ConfigureAwait(false);
+                // #2069 — the Polar Aligner's verified stop starts first and runs beside the mount's exit, so its up to 3 s
+                // of polling never holds the mount's stop back; the run ends once both are done.
+                var alignerEnded = EndAlignerOnceAsync();
+                try {
+                    // Every exit stops the mount, a clean Stop included (it bumps the generation but not the start
+                    // sequence); only a run that a NEWER RUN superseded leaves the mount to that run. Tracking goes off
+                    // (ApplyExitTracking).
+                    if (!exited) {
+                        await ExitMountOnceAsync(end.Requested ?? "ended", handedToGuiding: end.Requested == HandedToGuiding).ConfigureAwait(false);
+                    }
+                    // #2066 (ARA-2) — the exit has stopped the mount (or left it to a takeover): the motion owner goes back,
+                    // not held while the Polar Aligner's end stop finishes.
+                    end.ReleaseHold();
+                    await NoteAlignerEndAsync(end, await alignerEnded.ConfigureAwait(false), alignerEndReported || !NoNewerRunStarted(startSeq))
+                        .ConfigureAwait(false);
+                } finally {
+                    // #2069 — whatever the exit or the aligner's end threw, the motion owner goes back (once) and the run's
+                    // frames are not left behind.
+                    end.ReleaseHold();
+                    TryDeleteWorkDir(workDir);
                 }
-                // #2066 (ARA-2) — the exit has stopped the mount (or left it to a takeover): the motion owner goes back.
-                end.ReleaseHold();
-                TryDeleteWorkDir(workDir);
             }
         }
 
@@ -1188,15 +985,14 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
-        /// <summary>One capture-and-solve of a live loop: the frame id, the hint (the last good solve,
-        /// or the mount's pointing at first), the settings read for this frame, and the timing to fill.</summary>
+        /// <summary>One capture-and-solve of a live loop: the frame id, the hint (the solve before it, or
+        /// the pole for a measurement's first frame), the settings read for this frame, and the timing to fill.</summary>
         private delegate Task<PolarAlignSolveOutcome> LiveCapture(
             string frameId, (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, FrameTiming timing, CancellationToken ct);
 
-        /// <summary>The live loop shared by the coarse measurement (main camera) and the fine one (guide camera),
-        /// both reading each solve as a §45.8 reverse-projection from the seed. Captures and solves until
-        /// Stop or Done cancels it (#2082: it never moves on to another measurement). <paramref name="toError"/>
-        /// turns a good solve (and its time) into the alt/az error.</summary>
+        /// <summary>The align measurement's live loop, on the guide camera or the main one: each solve is read as a §45.8
+        /// reverse-projection from the seed. Captures and solves until <paramref name="ct"/> is cancelled (Done, or a
+        /// Stop). <paramref name="toError"/> turns a good solve (and its time) into the alt/az error.</summary>
         private async Task SolveLoopAsync(
                 LiveCapture capture,
                 Func<PolarAlignSolveOutcome, DateTimeOffset, (double AltErr, double AzErr)> toError,
@@ -1345,7 +1141,7 @@ namespace OpenAstroAra.Server.Services {
         /// the measurement is flagged noisy.</summary>
         internal const double MaxPointScatterArcsec = 3.0;
 
-        /// <summary>One point of a measurement (a seed or a check point): <see cref="PolarAlignSettingsDto.FramesPerPoint"/>
+        /// <summary>One point of a measurement (the align seed's or the verify measurement's): <see cref="PolarAlignSettingsDto.FramesPerPoint"/>
         /// frames with the mount still, averaged as unit vectors (#2082), with the rms scatter of the solves about their
         /// mean logged in arcseconds. A point scattered over <see cref="MaxPointScatterArcsec"/> is retaken once; still
         /// over it (or with no solve in the retake: the first set stands), the run goes on and its result is flagged noisy
@@ -1354,14 +1150,11 @@ namespace OpenAstroAra.Server.Services {
         /// routine (a seed that can't solve means clouds/focus problems the live loop can't fix either).</summary>
         /// <returns>The point's mean pointing and the mean time of its solves (the three-point fit moves each point to
         /// the last one's time by the Earth's turn since it was taken).</returns>
-        /// <param name="attemptsBefore">Frames already taken under <paramref name="frameId"/> (a hand turn's wait): the
-        /// point's frame ids go on from them.</param>
         private async Task<(PolarAlignSolveOutcome Point, DateTimeOffset At)> SolveSeedFrameAsync(
                 LiveCapture capture, string frameId,
-                (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, int gen, CancellationToken ct,
-                int attemptsBefore = 0) {
+                (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, int gen, CancellationToken ct) {
             var frames = FramesPerPoint(settings);
-            var set = (await SolvePointSetAsync(capture, frameId, hint, settings, frames, attemptsBefore, gen, ct).ConfigureAwait(false))!;
+            var set = (await SolvePointSetAsync(capture, frameId, hint, settings, frames, attemptsBefore: 0, gen, ct).ConfigureAwait(false))!;
             LogPointScatter(frameId, set.Solved, set.Failed, set.Point.RaDegJnow, set.Point.DecDegJnow, set.ScatterArcsec);
             if (set.ScatterArcsec > MaxPointScatterArcsec) {
                 LogPointRetake(frameId, set.ScatterArcsec, MaxPointScatterArcsec);
@@ -1432,10 +1225,9 @@ namespace OpenAstroAra.Server.Services {
                 }
             }
             if (solves.Count > 0) {
-                var (ra, dec, scatter) = PolarAlignGeometry.MeanDirection(solves.ConvertAll(p => (p.S.RaDegJnow, p.S.DecDegJnow)));
-                var first = solves[0].At;
-                var meanAt = first + TimeSpan.FromTicks((long)solves.Average(p => (p.At - first).Ticks));
-                return new PointSet(new PolarAlignSolveOutcome(true, ra, dec), meanAt, solves.Count, failed, scatter, attempt);
+                // #2072 — the mean carries its 1σ from the scatter, for the fit's uncertainty.
+                var (point, meanAt, scatter) = AveragePointSolves(solves);
+                return new PointSet(point, meanAt, solves.Count, failed, scatter, attempt);
             }
             if (retake) {
                 return null;
@@ -1457,7 +1249,7 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>#2082 — a point of this run's measurement stayed scattered after its retake: the status, each progress
-        /// event and the check's verdict say the readout rests on noisy solves.</summary>
+        /// event and the verdict say the readout rests on noisy solves.</summary>
         private void MarkMeasurementNoisy(int gen) {
             lock (_gate) {
                 if (_generation == gen) {
@@ -1649,6 +1441,16 @@ namespace OpenAstroAra.Server.Services {
         private readonly Queue<DateTimeOffset> _abandonedCaptureDebts = new();
         internal TimeSpan StaleDebtTtl { get; set; } = TimeSpan.FromSeconds(60);
 
+        /// <summary>#1711 — a capture an earlier loop abandoned (the last run's, or this run's adjust loop at Done) may
+        /// still be exposing, and the guider refuses a new one until it ends. Once it is idle that capture's event has
+        /// been delivered, and nothing is owed.</summary>
+        private async Task WaitForAbandonedCaptureAsync(IGuideCaptureLink guiderClient, CancellationToken ct) {
+            await guiderClient.WaitForCaptureIdleAsync(ct).ConfigureAwait(false);
+            lock (_gate) {
+                _abandonedCaptureDebts.Clear();
+            }
+        }
+
         private void RecordAbandonedCapture() {
             lock (_gate) {
                 _abandonedCaptureDebts.Enqueue(DateTimeOffset.UtcNow);
@@ -1703,8 +1505,10 @@ namespace OpenAstroAra.Server.Services {
         // the generation between the filter and this write — same discipline as SetErrors).
         // #2048: the state turns failed at once (a Stop meanwhile must not relabel it), then the mount is stopped and
         // confirmed (exitMount), and only then is the failure reported — with the cut-power sentence when the stop was not
-        // confirmed.
-        private async Task FailRoutineAsync(string reason, Exception ex, int gen, RunEnd end, Func<Task<bool?>> exitMount, string? stoppedBy = null) {
+        // confirmed. #2069: the Polar Aligner's end stop (alignerEnded, started beside the mount's) is awaited too, and its
+        // own sentence appended when it was not confirmed.
+        private async Task FailRoutineAsync(string reason, Exception ex, int gen, RunEnd end, Func<Task<bool?>> exitMount, Task<bool> alignerEnded,
+                string? stoppedBy = null) {
             LogRoutineFailed(reason, ex);
             bool claimed;
             lock (_gate) {
@@ -1715,15 +1519,16 @@ namespace OpenAstroAra.Server.Services {
                     end.ReportsItself = true;
                     _state = "failed";
                     _active = false;
-                    RememberRunReadoutLocked(); // #2082 — a failed run that had a readout is still the last run
                     // In the same section that clears _active: a sequence start reading IsActive between the two would
                     // otherwise see no run and go on while the exit below still sends its stop rounds and tracking write.
                     _exitsInFlight++;
                 }
             }
             bool? mountStopped;
+            bool alignerStopped;
             try {
                 mountStopped = await exitMount().ConfigureAwait(false);
+                alignerStopped = await alignerEnded.ConfigureAwait(false);
             } finally {
                 if (claimed) {
                     lock (_gate) {
@@ -1736,6 +1541,9 @@ namespace OpenAstroAra.Server.Services {
             }
             var notStopped = mountStopped == false && reason != MountDidNotStop;
             var message = notStopped ? ex.Message + " " + CutPowerSentence : ex.Message;
+            if (!alignerStopped && reason != AlignerDidNotStop) {
+                message += " " + AlignerCutPowerSentence;
+            }
             await PublishErrorAsync(reason, message, stoppedBy, stopUnconfirmed: notStopped).ConfigureAwait(false);
             await WriteSessionRowBestEffortAsync("failed", CancellationToken.None).ConfigureAwait(false);
             await ReleaseLeaseBestEffortAsync().ConfigureAwait(false);
@@ -1743,32 +1551,43 @@ namespace OpenAstroAra.Server.Services {
 
         private static double Wrap180(double deg) => ((deg + 540.0) % 360.0) - 180.0;
 
-        // §45.13 — one row per finished routine. Best-effort: a DB fault must not fail the unwind.
-        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-            Justification = "Session logging is best-effort record-keeping; the routine outcome must not depend on it. Log-and-recover boundary.")]
-        private async Task WriteSessionRowBestEffortAsync(string outcome, CancellationToken ct) {
+        // §45.13 — one row at Done (the adjust readout, outcome complete) and one at the run's end. Best-effort: a DB
+        // fault must not fail the unwind.
+        private Task WriteSessionRowBestEffortAsync(string outcome, CancellationToken ct) {
             if (_log is null) {
-                return;
+                return Task.CompletedTask;
             }
             PolarAlignmentRecord record;
             lock (_gate) {
-                // The last readout of any stage is a measured axis error: the coarse stage fits the axis
-                // from its own seed turns (#1727), so a run stopped there records a real measurement too,
-                // only one the user had not finished adjusting.
-                var total = _altErrorArcmin is double alt && _azErrorArcmin is double az
-                    ? (double?)Math.Sqrt(alt * alt + az * az)
-                    : null;
-                record = new PolarAlignmentRecord(
-                    StartedAt: _startedAt,
-                    EndedAt: DateTimeOffset.UtcNow,
-                    FinalErrorArcmin: total,
-                    FinalAltErrorArcmin: _altErrorArcmin,
-                    FinalAzErrorArcmin: _azErrorArcmin,
-                    Iterations: _liveIterations,
-                    Outcome: outcome,
-                    AlignerMoves: _alignerMoves);
+                record = SessionRowLocked(outcome);
             }
-            LogFinalError(outcome, record.FinalErrorArcmin, record.FinalAltErrorArcmin, record.FinalAzErrorArcmin, record.Iterations);
+            return WriteSessionRowBestEffortAsync(record, ct);
+        }
+
+        /// <summary>Caller holds <c>_gate</c>. The run's §45.13 row as it stands now, with <paramref name="outcome"/>.</summary>
+        private PolarAlignmentRecord SessionRowLocked(string outcome) {
+            var total = _altErrorArcmin is double alt && _azErrorArcmin is double az
+                ? (double?)Math.Sqrt(alt * alt + az * az)
+                : null;
+            return new PolarAlignmentRecord(
+                StartedAt: _startedAt,
+                EndedAt: DateTimeOffset.UtcNow,
+                FinalErrorArcmin: total,
+                FinalAltErrorArcmin: _altErrorArcmin,
+                FinalAzErrorArcmin: _azErrorArcmin,
+                Iterations: _liveIterations,
+                Outcome: outcome,
+                AlignerMoves: _alignerMoves,
+                FinalSigmaArcmin: total is null ? null : _fitSigma?.TotalSigmaArcmin);
+        }
+
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Session logging is best-effort record-keeping; the routine outcome must not depend on it. Log-and-recover boundary.")]
+        private async Task WriteSessionRowBestEffortAsync(PolarAlignmentRecord record, CancellationToken ct) {
+            if (_log is null) {
+                return;
+            }
+            LogFinalError(record.Outcome, record.FinalErrorArcmin, record.FinalSigmaArcmin, record.FinalAltErrorArcmin, record.FinalAzErrorArcmin, record.Iterations);
             try {
                 await _log.InsertAsync(record, ct).ConfigureAwait(false);
             } catch (Exception ex) {
@@ -1784,7 +1603,7 @@ namespace OpenAstroAra.Server.Services {
             Justification = "Stop must always complete; the run task's own boundary already logged any failure.")]
         private async Task<bool> AwaitRunUnwindAsync(Task run) {
             try {
-                await run.WaitAsync(RunUnwindGrace).ConfigureAwait(false);
+                await run.WaitAsync(RunUnwindGrace, RunUnwindClock).ConfigureAwait(false);
             } catch (TimeoutException) {
                 LogRunUnwindTimedOut();
                 return false;
@@ -1862,10 +1681,12 @@ namespace OpenAstroAra.Server.Services {
             string? stage;
             string? caution;
             bool noisy;
+            FitUncertainty? sigma;
             lock (_gate) {
                 stage = _stage;
                 caution = _readoutCaution;
                 noisy = _measurementNoisy;
+                sigma = _fitSigma;
             }
             return PublishAsync(WsEventCatalog.PolarAlignProgress, new JsonObject {
                 ["stage"] = stage,
@@ -1875,6 +1696,10 @@ namespace OpenAstroAra.Server.Services {
                 ["altitude_error_arcmin"] = Math.Round(altErrArcmin, 2),
                 ["azimuth_error_arcmin"] = Math.Round(azErrArcmin, 2),
                 ["total_error_arcmin"] = Math.Round(total, 2),
+                // #2072 — the readout's 1σ (the seed fit's), beside each error.
+                ["altitude_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AltSigmaArcmin, 2),
+                ["azimuth_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AzSigmaArcmin, 2),
+                ["total_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.TotalSigmaArcmin, 2),
                 ["zone"] = total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
                 ["solved"] = solved,
             });
@@ -1988,17 +1813,17 @@ namespace OpenAstroAra.Server.Services {
         [LoggerMessage(EventId = 4577, Level = LogLevel.Warning, Message = "§45 polar-align {Frame}: the retake did not solve — the first set ({ScatterArcsec:F2}″ rms) stands for the point and the result is flagged noisy")]
         private partial void LogPointRetakeUnsolved(string frame, double scatterArcsec);
 
-        [LoggerMessage(EventId = 4528, Level = LogLevel.Information, Message = "§45 polar-align seed fit: mount RA turn {RotationDeg:F3}° -> axis RA {AxisRaDeg:F4}° Dec {AxisDecDeg:F4}°; seed error alt {AltArcmin:F2}′ az {AzArcmin:F2}′")]
-        private partial void LogSeedFit(double rotationDeg, double axisRaDeg, double axisDecDeg, double altArcmin, double azArcmin);
+        [LoggerMessage(EventId = 4528, Level = LogLevel.Information, Message = "§45 polar-align seed fit: axis RA {AxisRaDeg:F4}° Dec {AxisDecDeg:F4}°; cone {ConeDeg:F3}°; turn mismatch {MismatchDeg:F3}°; seed error alt {AltArcmin:F2}′ ± {AltSigmaArcmin:F2}′ az {AzArcmin:F2}′ ± {AzSigmaArcmin:F2}′, total ± {TotalSigmaArcmin:F2}′ (1σ); solves {Solves}; σ floor {Floor}")]
+        private partial void LogSeedFit(double axisRaDeg, double axisDecDeg, double coneDeg, double mismatchDeg, double altArcmin, double altSigmaArcmin, double azArcmin, double azSigmaArcmin, double totalSigmaArcmin, string solves, string floor);
 
         [LoggerMessage(EventId = 4529, Level = LogLevel.Information, Message = "§45 polar-align live readout {FrameId}: alt {AltArcmin:F2}′ az {AzArcmin:F2}′ (solve JNOW RA {RaDeg:F5}° Dec {DecDeg:F5}°, tracking {Tracking})")]
         private partial void LogLiveReadout(string? frameId, double altArcmin, double azArcmin, double raDeg, double decDeg, bool tracking);
 
-        [LoggerMessage(EventId = 4530, Level = LogLevel.Information, Message = "§45 polar-align finished ({Outcome}): final error {TotalArcmin}′ (alt {AltArcmin}′ az {AzArcmin}′) after {Iterations} live iterations")]
-        private partial void LogFinalError(string outcome, double? totalArcmin, double? altArcmin, double? azArcmin, int iterations);
+        [LoggerMessage(EventId = 4530, Level = LogLevel.Information, Message = "§45 polar-align finished ({Outcome}): final error {TotalArcmin}′ ± {SigmaArcmin}′ (1σ; alt {AltArcmin}′ az {AzArcmin}′) after {Iterations} live iterations")]
+        private partial void LogFinalError(string outcome, double? totalArcmin, double? sigmaArcmin, double? altArcmin, double? azArcmin, int iterations);
 
-        [LoggerMessage(EventId = 4510, Level = LogLevel.Information, Message = "§45 polar-align routine started at the {Stage} stage (PA-session lease acquired)")]
-        private partial void LogStarted(string stage);
+        [LoggerMessage(EventId = 4510, Level = LogLevel.Information, Message = "§45 polar-align routine started on the {Camera} camera, from Home (PA-session lease acquired)")]
+        private partial void LogStarted(string camera);
 
         [LoggerMessage(EventId = 4511, Level = LogLevel.Information, Message = "§45 polar-align routine stopped (PA-session lease released)")]
         private partial void LogStopped();
@@ -2009,9 +1834,6 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(EventId = 4514, Level = LogLevel.Error, Message = "§45 polar-align routine failed: {Reason}")]
         private partial void LogRoutineFailed(string reason, Exception exception);
-
-        [LoggerMessage(EventId = 4541, Level = LogLevel.Information, Message = "§45 polar-align: Check from the adjust loop — the loop ends like Stop, then the confirmed check starts")]
-        private partial void LogCheckEndsAdjust();
 
         [LoggerMessage(EventId = 4515, Level = LogLevel.Warning, Message = "§45 polar-align capture {FrameId} failed: {Error}")]
         private partial void LogCaptureFailed(string frameId, string error);
@@ -2044,19 +1866,16 @@ namespace OpenAstroAra.Server.Services {
         [LoggerMessage(EventId = 4525, Level = LogLevel.Information, Message = "§45.4 the guider did not report the guide camera's frame size — auto binning stays at 1×1: {Reason}")]
         private partial void LogFrameSizeUnavailable(string reason);
 
-        [LoggerMessage(EventId = 4531, Level = LogLevel.Information, Message = "§45 polar-align turned tracking on for the seed turns (restored on exit)")]
+        [LoggerMessage(EventId = 4531, Level = LogLevel.Information, Message = "§45 polar-align turned tracking on for the measurement")]
         private partial void LogTrackingEnabled();
 
         [LoggerMessage(EventId = 4532, Level = LogLevel.Warning, Message = "§45 polar-align could not turn tracking on")]
         private partial void LogTrackingEnableFailed(Exception exception);
 
-        [LoggerMessage(EventId = 4533, Level = LogLevel.Warning, Message = "§45 polar-align tracking dropped before a seed turn — turning it back on")]
+        [LoggerMessage(EventId = 4533, Level = LogLevel.Warning, Message = "§45 polar-align tracking dropped before a turn — turning it back on")]
         private partial void LogTrackingDropped();
 
-        [LoggerMessage(EventId = 4568, Level = LogLevel.Warning, Message = "§45 polar-align start refused: not confirmed (confirmed direction {Confirmed}, the run would turn {Direction})")]
-        private partial void LogStartNotConfirmed(string confirmed, string direction);
-
-        [LoggerMessage(EventId = 4569, Level = LogLevel.Information, Message = "§45 polar-align start confirmed by the user: from the current pointing, RA turns {StepDeg:F0}° twice toward the {Direction}, at most {MaxSweepDeg:F0}° from the start (no Home, no GoTo)")]
-        private partial void LogStartConfirmed(string direction, double stepDeg, double maxSweepDeg);
+        [LoggerMessage(EventId = 4568, Level = LogLevel.Warning, Message = "§45 polar-align start refused: the mount can find Home and is not there (polar-align-not-home)")]
+        private partial void LogStartNotAtHome();
     }
 }

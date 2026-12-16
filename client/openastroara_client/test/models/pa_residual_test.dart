@@ -117,6 +117,39 @@ void main() {
     },
   );
 
+  test('Dec pulses the star did not answer read as backlash, in English and pt-BR, with no disagreement (#2072)', () {
+    final r = PaResidual.fromJson({
+      ...done,
+      'pa_error_min_arcmin': 45.6,
+      'uncertainty_arcmin': 1.0,
+      'reliable': false,
+      'above_align': null,
+      'dec_pulses_unanswered': true,
+    })!;
+    expect(r.backlash, isTrue);
+    expect(r.aboveAlign, isFalse, reason: 'far above the 0.68′ Polar Align, but the figure is the pulses');
+    final text = paResidualDetail(_en, r);
+    expect(text, contains("Dec backlash ate the guide pulses, so this window can't measure polar alignment."));
+    expect(text, isNot(contains('too noisy')));
+    expect(text, isNot(contains('disagree')));
+    expect(paResidualDetail(_pt, r), contains('A folga em Dec engoliu os pulsos de guiagem'));
+  });
+
+  test('an unreliable residual with dec_pulses_unanswered false keeps the noisy wording (#2072)', () {
+    final r = PaResidual.fromJson({...done, 'reliable': false, 'dec_pulses_unanswered': false})!;
+    expect(r.backlash, isFalse);
+    expect(paResidualDetail(_en, r), contains('too noisy'));
+    expect(paResidualDetail(_en, r), isNot(contains('backlash ate')));
+  });
+
+  test('a payload without dec_pulses_unanswered (an older daemon) parses and shows the noisy wording (#2072)', () {
+    final r = PaResidual.fromJson({...done, 'reliable': false});
+    expect(r, isNotNull, reason: 'the key is a display hint: its absence must not drop the residual');
+    expect(r!.decPulsesUnanswered, isNull);
+    expect(r.paErrorMinArcmin, 0.8);
+    expect(paResidualDetail(_en, r), contains('too noisy'));
+  });
+
   test('a residual far above Polar Align says so, not that guiding was noisy (#1731)', () {
     final far = PaResidual.fromJson({
       ...done,
@@ -143,6 +176,34 @@ void main() {
         reason: "the daemon's call wins over the copy of its rule");
     expect(PaResidual.fromJson({...done, 'above_align': true})!.aboveAlign, isTrue);
     expect(PaResidual.fromJson(done)!.aboveAlign, isFalse);
+  });
+
+  test("with Polar Align's own 1σ the copy of the rule uses their combined uncertainty (#2072)", () {
+    // 2.8′ apart, combined 1σ 0.58′: they disagree, where the fixed 2′ margin said they did not.
+    final close = {...done, 'pa_error_min_arcmin': 3.0, 'uncertainty_arcmin': 0.5, 'align_error_arcmin': 0.2, 'reliable': true};
+    expect(PaResidual.fromJson({...close, 'align_sigma_arcmin': 0.3})!.aboveAlign, isTrue);
+    expect(PaResidual.fromJson(close)!.aboveAlign, isFalse, reason: 'no σ on Align: the old margin');
+    // A noisy alignment (± 2.5′) covers a 4.8′ gap the fixed margin would call a disagreement.
+    final noisy = {...done, 'pa_error_min_arcmin': 5.0, 'uncertainty_arcmin': 0.5, 'align_error_arcmin': 0.2, 'reliable': false};
+    expect(PaResidual.fromJson({...noisy, 'align_sigma_arcmin': 2.5})!.aboveAlign, isFalse);
+    expect(PaResidual.fromJson(noisy)!.aboveAlign, isTrue);
+  });
+
+  test('a disagreement gives both figures with their 1σ when Polar Align has one, in English and pt-BR (#2072)', () {
+    final far = PaResidual.fromJson({
+      ...done,
+      'pa_error_min_arcmin': 16.54,
+      'uncertainty_arcmin': 1.17,
+      'align_error_arcmin': 0.2,
+      'align_sigma_arcmin': 1.1,
+      'reliable': false,
+      'above_align': true,
+    })!;
+    final en = paResidualDetail(_en, far);
+    expect(en, contains('Polar Align and guiding disagree (12″ ± 66″ vs at least 17′ ± 70″), by more than their combined uncertainty'));
+    expect(en, contains('Run Polar Align again'));
+    final pt = paResidualDetail(_pt, far);
+    expect(pt, contains('Polar Align e guiagem divergem (12″ ± 66″ contra pelo menos 17′ ± 70″)'));
   });
 
   test('a disagreement names both causes and what to do, in English and pt-BR (#2072)', () {

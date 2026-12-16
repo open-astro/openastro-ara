@@ -25,7 +25,8 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         Session,
         /// <summary>Center (plate solve and re-slew), whoever started it.</summary>
         Center,
-        /// <summary>The meridian flip: its GoTo, and the park after a failed flip.</summary>
+        /// <summary>The meridian flip: its GoTo, the park after a failed flip, and what a later resume of that flip sends
+        /// (the GoTo back to the target, and the park again when the resume fails).</summary>
         MeridianFlip,
         /// <summary>End Night's and the unattended shutdown's ladder.</summary>
         Shutdown,
@@ -35,5 +36,7 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         TargetRecenter,
         /// <summary>A Session's resume refinement: asks up front, before it re-centres.</summary>
         ResumeRefinement,
+        /// <summary>Polar Align's own Find Home after Done, sent while it holds the mount's motion.</summary>
+        PolarAlign,
     }
 }

@@ -261,8 +261,8 @@ public sealed record SafetyPoliciesDto(
     // §58.9 unattended flip safety — the pre-flip flight check (endpoint-altitude / mount-health /
     // required-equipment gates) + the in-slew watchdog (stall / timeout / pier-side-unchanged hard
     // fail). Default ON: the layers protect a sleeping user and cost nothing when everything is
-    // healthy; a rig whose driver misreports pier side can turn it off. Optional ctor defaults keep
-    // an older profile.json deserializing.
+    // healthy. A rig whose driver misreports pier side turns MeridianUseSideOfPier off instead and
+    // keeps these on. Optional ctor defaults keep an older profile.json deserializing.
     // §48.2 — the sequence-start "capture calibration tonight?" behaviour:
     // "ask" (default — WILMA prompts each run) | "panel_at_end" | "sky_at_twilight"
     // | "never". Optional ctor default keeps an older profile.json deserializing.
@@ -384,9 +384,9 @@ public sealed record SafetyPoliciesDto(
     // 16-bit cameras all land mid-range), measured as the median of the frame's central area.
     double FlatTargetPercent = 50,
     // #2044 — the automatic flip's window after the meridian, NINA's MinutesAfterMeridian (the earliest flip) and
-    // MaxMinutesAfterMeridian (the latest). A non-zero MeridianPauseMin overrides both: the pause is a hard stop
-    // before the meridian (MeridianFlipTrigger.FlipWindow). Simple Mode's "At the meridian" writes one of the two
-    // sides and zeroes the other. The defaults are NINA's, so an older profile keeps flipping as it did.
+    // MaxMinutesAfterMeridian (the latest). The mount does not track through the meridian in between: MeridianPauseMin
+    // (never 0 since #1589) stops it before the meridian, and the flip slew goes MinutesAfterMeridian past it
+    // (MeridianFlipTrigger.FlipWindow). The defaults are NINA's, so an older profile keeps flipping as it did.
     int MinutesAfterMeridian = 5,
     int MaxMinutesAfterMeridian = 10,
     // #2044 — with the flip off: the minutes before the meridian at which MeridianStopWatch stops tracking and
@@ -394,12 +394,27 @@ public sealed record SafetyPoliciesDto(
     int? StopBeforeMeridianMin = null,
     // §58.8 (#1589) — the profile's last meridian flip that ran to the end while the profile was
     // not confirmed: when it completed (UTC) and whether the mount reported a pier-side change
-    // (false = the mount reported an unknown pier side, or the same one with flip safety off; with
-    // it on, a pier side that stayed the same fails the flip and records nothing). Daemon-owned like FirstFlipConfirmed: only the flip executor writes them,
+    // (false = the mount reported an unknown pier side, the same one with flip safety off, or
+    // MeridianUseSideOfPier is off; with flip safety on and the pier side in use, one
+    // that stayed the same fails the flip and records nothing). Daemon-owned like FirstFlipConfirmed: only the flip executor writes them,
     // POST /safety/first-flip/confirm needs them, and re-arm, a share and an optics change clear
     // them. Optional ctor defaults keep an older profile.json deserializing.
     DateTimeOffset? FirstFlipCompletedUtc = null,
-    bool FirstFlipPierSideChanged = false);
+    bool FirstFlipPierSideChanged = false,
+    // #1589 — the clearance limit: the highest altitude (degrees) this rig may point at before the
+    // camera, rotator or tube can reach the pier or tripod. Off by default (D9): a profile that
+    // upgrades keeps its old behaviour. On: a GoTo (REST, sequence, Center, the meridian flip) to a
+    // target at or above it is refused, and MountClearanceWatch stops guiding and tracking and pauses
+    // the run when the mount tracks up to it. One value per profile: it does not follow the rotator
+    // angle. Optional ctor defaults keep an older profile.json deserializing.
+    bool ClearanceLimitEnabled = false,
+    double ClearanceMaxAltitudeDeg = 80,
+    // #1589 — NINA's "Use Telescope Side Of Pier" (IMeridianFlipSettings.UseSideOfPier). On (default,
+    // and what a profile.json or a PUT without the key reads): the flip trigger trusts the pier side
+    // the mount reports, so it skips a flip the mount says is already done and the flip checks the
+    // side changed. Off, for a mount whose driver reports the wrong side or derives it from the hour
+    // angle: the flip goes by time alone and the reported side is not compared.
+    bool MeridianUseSideOfPier = true);
 
 /// <summary>
 /// §37.11 autofocus settings — method + sweep params + filter/runtime
@@ -449,7 +464,11 @@ public sealed record PlateSolveSettingsDto(
     bool CenterAfterSlew,
     bool SyncToCoordinates,
     int MaxIterations,
-    double ConvergenceToleranceArcsec);
+    double ConvergenceToleranceArcsec,
+    // #1589 — seconds to wait before trying a failed solve again (NINA's "reattempt delay", which it keeps in
+    // minutes and defaults to 2). 0 = try again at once. Null only on the way in: a PUT from an older app that
+    // has no such key keeps the stored wait, and an older profile.json heals to 0. GET always serves a number.
+    int? RetryDelaySec = null);
 
 /// <summary>
 /// §51 diagnostics-mode picker. Single-enum section; wrapped in a DTO
@@ -532,12 +551,12 @@ public sealed record Phd2SettingsDto(
 /// <c>Binning</c> 0 = auto (§45.4: the tier for the guide camera's frame size, see
 /// <see cref="OpenAstroAra.Server.Services.PolarAlignBinning"/>), 1–4 = the user's override.
 /// <c>TargetToleranceArcmin</c> gates the client's [Done] button (the server reports errors
-/// regardless); <c>SeedRotationDeg</c> is each of the 3-point seed's two RA turns; <c>CheckStepDeg</c> each
-/// of the check stage's two turns; <c>CoarseExposureSeconds</c> the main-camera exposure (the rough step, and every
-/// measurement with <c>Camera</c> = <c>main</c>);
-/// <c>StopTrackingWhenDone</c> whether every end of a run turns tracking off (#2048);
+/// regardless); <c>SeedRotationDeg</c> is each of a three-point measurement's two RA turns (the align measurement's and
+/// the verify measurement's alike); <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
+/// <c>Camera</c> = <c>main</c>);
 /// <c>Camera</c> the camera of the measurement and its live loop (<see cref="PolarAlignCameras"/>, #2082);
 /// <c>FramesPerPoint</c> the frames averaged at each of the measurement's three points (1–5, #2082);
+/// <c>EastDirection</c> the way a run's RA turns go (null = by hemisphere, <see cref="PolarAlignEastDirection"/>);
 /// <c>LoopCadenceMs</c> is the live loop's target period (capture+solve time is inside it).
 /// <c>LoopMode</c> is <c>"loop"</c> (re-shoot continuously) or <c>"single"</c> (the adjust phase
 /// waits for <c>POST /equipment/polaralign/capture</c> before each frame). The live loop re-reads
@@ -547,32 +566,26 @@ public sealed record PolarAlignSettingsDto(
     double ExposureSeconds = 1.0,
     int Binning = 0,
     double TargetToleranceArcmin = 1.0,
-    // 10°: each of the seed's two RA turns between its three solves, as NINA's Three Point Polar
-    // Alignment (20° of travel in all from where the scope points). Clamped to 5–30°.
+    // 10°: each of a measurement's two RA turns between its three solves, as NINA's Three Point Polar
+    // Alignment (20° of travel in all, from the mount's Home position). Clamped to 5–30°.
     double SeedRotationDeg = 10.0,
     int LoopCadenceMs = 1000,
     double SettleSeconds = 2.0,
     string LoopMode = PolarAlignLoopModes.Loop,
-    // Check stage: each of the two RA turns between the three solves. Clamped to 5–30°.
-    double CheckStepDeg = 10.0,
-    // Coarse stage: the main-camera exposure (the pole field is sparse; longer than a guide frame).
+    // The main-camera exposure, for a profile whose Camera is main (the pole field is sparse; longer than a guide frame).
     double CoarseExposureSeconds = 3.0,
-    // #2048: there is no use_home any more. Polar Align never sends the mount Home (NINA's start): every run starts
-    // from where the user pointed it, after the confirm step. A use_home key in an older profile.json or PUT body is
-    // an unknown member, which the deserializer ignores.
     // #1971: with a Polar Aligner on the rig, the live stages move its motors after each
     // measurement. Off = the person turns the bolts, as on a rig without one.
     bool PolarAlignerAuto = true,
-    // #2048: NINA's StopTrackingWhenDone, on by default like NINA's ("to not run into pier collisions").
-    // On: every end of a run turns tracking off. Off: a run that finishes (Done, or the check's verdict)
-    // gives back the tracking it found; a Stop or a failure still leaves tracking off.
-    bool StopTrackingWhenDone = true,
     // #2082: the camera of the measurement and its live loop (PolarAlignCameras): the guide camera (the default), or the
-    // main camera with its own solver at CoarseExposureSeconds. A check measures on it too; "Rough first" is always the main.
+    // main camera with its own solver at CoarseExposureSeconds. The verify measurement uses it too.
     string Camera = PolarAlignCameras.Guide,
     // #2082: frames per point of a measurement, the mount still, averaged as unit vectors (their rms scatter is logged).
     // A point scattered over 3″ is retaken once; still over, the result is flagged noisy. Clamped to 1–5.
-    int FramesPerPoint = 3);
+    int FramesPerPoint = 3,
+    // The way a run's two RA turns go (NINA's EastDirection): true = a positive motor rate (east by ASCOM's convention),
+    // false = a negative one (west), null = by the site's hemisphere (east in the north, west in the south).
+    bool? EastDirection = null);
 
 /// <summary>
 /// #1364 — the guider's settings beyond Tune Guiding (profile section <c>guider_advanced</c>, endpoint
@@ -662,6 +675,15 @@ public static class PolarAlignCameras {
     /// <summary>The main camera with its own solver and optics, at <see cref="PolarAlignSettingsDto.CoarseExposureSeconds"/>.</summary>
     public const string Main = "main";
     public static bool IsValid(string? camera) => camera is Guide or Main;
+}
+
+/// <summary><see cref="PolarAlignSettingsDto.EastDirection"/>: the way a run's RA turns go.</summary>
+public static class PolarAlignEastDirection {
+    /// <summary>The sign of the RA motor rate a run's turns use: +1 (east by ASCOM's convention) or −1 (west) for
+    /// <paramref name="eastDirection"/>; null is the hemisphere's default, east in the north and west in the south
+    /// (NINA's).</summary>
+    public static double Sign(bool? eastDirection, double latitudeDeg) =>
+        (eastDirection ?? latitudeDeg >= 0) ? 1.0 : -1.0;
 }
 
 /// <summary>§45 live-adjust capture modes (<see cref="PolarAlignSettingsDto.LoopMode"/>).</summary>

@@ -195,13 +195,18 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           value: s.meridianFlipAuto,
           onChanged: n.setMeridianFlipAuto,
         ),
-        EditableNumberRow(
+        // #1589 — one of 5, 10, 15, 20 or 30 minutes (the rig refuses any
+        // other); an older rig's off-list value still shows.
+        SettingsDropdownRow<int>(
+          key: const Key('safety-meridian-pause'),
           label: 'Stop before meridian (min)',
           helpKey: 'safety.policies.meridian_pause_min',
-          currentValue: s.meridianPauseMin.toString(),
-          getCanonical: () => now().meridianPauseMin.toString(),
-          parse: (str) {
-            final v = int.tryParse(str);
+          value: s.meridianPauseMin,
+          items: {
+            for (final m in meridianPauseOptions(s.meridianPauseMin))
+              m: '$m min',
+          },
+          onChanged: (v) {
             if (v != null) n.setMeridianPauseMin(v);
           },
         ),
@@ -237,6 +242,37 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
             if (v != null) n.setStopBeforeMeridianMin(v);
           },
         ),
+        // #1589 — NINA's "Use Telescope Side Of Pier" (the rig's value).
+        SettingsSwitchRow(
+          key: const Key('safety-use-side-of-pier'),
+          label: context.l10n.safetyUseSideOfPierLabel,
+          helpKey: 'safety.policies.meridian_use_side_of_pier',
+          hint: context.l10n.safetyUseSideOfPierHint,
+          value: s.meridianUseSideOfPier,
+          onChanged: n.setMeridianUseSideOfPier,
+        ),
+        // #1589 — the clearance limit (the rig's value, off until turned on).
+        SettingsSwitchRow(
+          key: const Key('safety-clearance-limit'),
+          label: context.l10n.safetyClearanceLimitLabel,
+          helpKey: 'safety.policies.clearance_limit_enabled',
+          hint: context.l10n.safetyClearanceLimitHint,
+          value: s.clearanceLimitEnabled,
+          onChanged: n.setClearanceLimitEnabled,
+        ),
+        if (s.clearanceLimitEnabled)
+          EditableNumberRow(
+            key: const Key('safety-clearance-max-altitude'),
+            label: context.l10n.safetyClearanceMaxAltitudeLabel,
+            helpKey: 'safety.policies.clearance_max_altitude_deg',
+            currentValue: s.clearanceMaxAltitudeDeg.toStringAsFixed(1),
+            getCanonical: () =>
+                now().clearanceMaxAltitudeDeg.toStringAsFixed(1),
+            parse: (str) {
+              final v = double.tryParse(str);
+              if (v != null) n.setClearanceMaxAltitudeDeg(v);
+            },
+          ),
         SettingsSwitchRow(
           label: 'Re-center after flip',
           value: s.meridianRecenter,
@@ -288,8 +324,8 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
         SettingsSwitchRow(
           label: 'Extra care on flips when you are away',
           hint:
-              'Pre-flip flight check, in-slew watchdog and hard pier-side '
-              'verification. Turn off only if this mount misreports pier side.',
+              'Pre-flip flight check, in-slew watchdog and hard pier-side verification. '
+              'For a mount that misreports its pier side, turn off Use telescope side of pier instead.',
           value: s.flipSafetyEnabled,
           onChanged: n.setFlipSafetyEnabled,
         ),

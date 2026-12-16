@@ -158,6 +158,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceMeridianFlip => 'Meridian flip';
 
   @override
+  String get deviceStopBeforeMeridian => 'Stop before meridian';
+
+  @override
+  String get deviceStopBeforeMeridianHint =>
+      'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.';
+
+  @override
+  String get deviceCouldntSaveStopBeforeMeridian =>
+      'Couldn\'t save Stop before meridian';
+
+  @override
+  String deviceMinutesShort(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get deviceClearanceLimit => 'Clearance limit';
+
+  @override
+  String deviceClearanceLimitAt(String limit) {
+    return 'Stops at $limit°';
+  }
+
+  @override
+  String get deviceClearanceLimitHint =>
+      'Set in the full app: Settings › Unattended running › When to stop.';
+
+  @override
   String get deviceAuto => 'Auto';
 
   @override
@@ -961,7 +989,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get polarSingle => 'Single';
 
   @override
-  String get polarStart => 'Start polar alignment';
+  String get polarStart => 'Start Polar Alignment';
 
   @override
   String get polarStop => 'Stop';
@@ -982,9 +1010,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get polarActionComplete => 'complete polar alignment';
 
   @override
-  String get polarPhaseSeeding => 'Finding the pole…';
-
-  @override
   String get polarPhaseAdjusting => 'Adjusting';
 
   @override
@@ -994,20 +1019,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get polarPhaseFailed => 'Polar alignment failed';
 
   @override
-  String get polarPhaseReady => 'Ready';
-
-  @override
   String get polarPhaseHoming => 'Going Home…';
 
   @override
-  String get polarPhaseNeedsHome => 'Put the mount at Home';
-
-  @override
-  String get polarPhaseRough => 'Rough step';
-
-  @override
-  String polarPhaseChecking(int done, int total) {
-    return 'Checking $done of $total';
+  String polarPhaseChecking(int point, int total) {
+    return 'Checking the alignment — $point of $total';
   }
 
   @override
@@ -1024,57 +1040,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get polarVerdictFarOff => 'Far off';
-
-  @override
-  String get polarPhaseChecked => 'Checked';
-
-  @override
-  String get polarRoughWaiting =>
-      'The main camera measures the mount axis with a turn in RA, then follows your knob moves. Waiting for the first solve…';
-
-  @override
-  String get polarSideOnPole => 'The mount axis is on the pole.';
-
-  @override
-  String polarSideSits(String parts) {
-    return 'The mount axis sits $parts of the pole.';
-  }
-
-  @override
-  String polarSideSitsVertical(String parts) {
-    return 'The mount axis sits $parts the pole.';
-  }
-
-  @override
-  String get polarSideAbove => 'above';
-
-  @override
-  String get polarSideBelow => 'below';
-
-  @override
-  String get polarSideEast => 'east';
-
-  @override
-  String get polarSideWest => 'west';
-
-  @override
-  String get polarSideJoin => ' and ';
-
-  @override
-  String polarCheckedLine(String verdict) {
-    return 'Three-point check: $verdict';
-  }
-
-  @override
-  String polarCheckedVsFine(String verdict, String delta) {
-    return 'Three-point check: $verdict, $delta′ from the last run\'s readout';
-  }
-
-  @override
-  String get polarCheck => 'Check';
-
-  @override
-  String get polarActionCheck => 'start the check';
 
   @override
   String get polarAltitude => 'Altitude';
@@ -1217,6 +1182,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchSettingMeridianFlip => 'Meridian flip';
 
   @override
+  String get searchSettingStopBeforeMeridian => 'Stop before meridian';
+
+  @override
   String get searchSettingFocuserStep => 'Focuser step';
 
   @override
@@ -1275,6 +1243,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchWordsMeridianFlip => 'mount pier side';
+
+  @override
+  String get searchWordsStopBeforeMeridian =>
+      'meridian flip pause wait minutes';
 
   @override
   String get searchWordsFocuser => 'focus position knob move';
@@ -1694,6 +1666,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planDone => 'Done';
 
   @override
+  String get planSquareFailed => 'Failed';
+
+  @override
   String planMoreInQueue(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1719,6 +1694,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planPauseAfterFrame => 'Pause after this frame';
+
+  @override
+  String get planPauseNow => 'Pause';
 
   @override
   String get planPausingLabel => 'Pausing';
@@ -1895,6 +1873,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planFailed => 'failed';
 
   @override
+  String get planSomeStepsFailed =>
+      'Something failed, so not all of the plan ran.';
+
+  @override
   String planStoppedAt(String step) {
     return 'Stopped at: $step';
   }
@@ -1925,7 +1907,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planRecenterAndRefocus => 'Re-center and refocus';
 
   @override
-  String get planHintPause => 'Tap the shutter to pause after this frame.';
+  String get planHintPause => 'Tap the shutter to pause now.';
 
   @override
   String get planStopPlan => 'Stop plan…';
@@ -6073,46 +6055,33 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get polarStepRough => 'Rough';
-
-  @override
-  String get polarStepFine => 'Fine';
-
-  @override
-  String get polarStepVerify => 'Check';
-
-  @override
-  String get polarSetup => 'Setup';
-
-  @override
-  String get polarErrorHeading => 'Error';
-
-  @override
-  String polarInsideTolerance(String tolerance) {
-    return 'Inside your $tolerance′ tolerance. Done keeps this alignment; stop and start again to refine it with the guide camera.';
-  }
-
-  @override
-  String polarOutsideTolerance(String tolerance) {
-    return 'Outside your $tolerance′ tolerance: stop with the shutter, then start again to refine it with the guide camera.';
-  }
-
-  @override
-  String polarCheckCaption(String step) {
-    return 'Check turns the mount 2 × $step° and takes three frames to measure the alignment.';
-  }
-
-  @override
-  String get polarRoughFirst => 'Rough first (main camera)';
-
-  @override
-  String polarRoughFirstCaption(String step) {
-    return 'Rough first turns the mount 2 × $step° and measures with the main camera.';
-  }
-
-  @override
   String get polarNoisyMeasurement =>
       'Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.';
+
+  @override
+  String polarErrorWithSigma(String value, String sigma) {
+    return '$value ± $sigma';
+  }
+
+  @override
+  String polarUnconfirmedBySigma(String tolerance, String sigma) {
+    return 'Inside your $tolerance′ tolerance, but at ± $sigma this measurement can\'t confirm the alignment. Larger turns help most: 20° in place of 10° cuts the uncertainty about four times (Polar align turn in Settings).';
+  }
+
+  @override
+  String polarAlignerConvergedUnconfirmed(String tolerance, String sigma) {
+    return 'The motors stopped inside your $tolerance′ tolerance, but at ± $sigma this measurement can\'t confirm the alignment. More moves cannot help; larger turns do (20° in place of 10° cuts the uncertainty about four times), so start again with a larger turn.';
+  }
+
+  @override
+  String paResidualDetailDisagreeSigma(
+    String align,
+    String alignSigma,
+    String guiding,
+    String guidingSigma,
+  ) {
+    return 'Polar Align and guiding disagree ($align ± $alignSigma vs at least $guiding ± $guidingSigma), by more than their combined uncertainty. Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about $align again points at backlash, much more points at the mount or the alignment.';
+  }
 
   @override
   String get polarKnobCamera => 'Camera';
@@ -6131,12 +6100,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Averaged; a point scattered over 3″ is retaken once';
 
   @override
-  String get polarConfirmMainCamera => 'This measurement uses the main camera.';
-
-  @override
-  String get polarStepDone => 'Done';
-
-  @override
   String get polarKnobSection => 'Polar align';
 
   @override
@@ -6146,27 +6109,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get polarKnobTurn => 'Turn (°, 5 to 30)';
 
   @override
-  String get polarKnobVerifyStep => 'Check step (°, 5 to 30)';
-
-  @override
-  String get polarKnobRoughExposure => 'Rough step exposure (s, 0.1 to 60)';
+  String get polarKnobMainExposure => 'Main camera exposure (s, 0.1 to 60)';
 
   @override
   String get polarKnobToleranceHint =>
-      'Done turns on once the error is inside it';
+      'A Polar Aligner\'s motors stop once the error is inside it';
 
   @override
   String get polarKnobTurnHint => 'Kept between 5° and 30°';
-
-  @override
-  String get polarKnobVerifyStepHint => 'Kept between 5° and 30°';
 
   @override
   String get polarAligner => 'Polar Aligner';
 
   @override
   String polarAlignerIdle(String tolerance) {
-    return 'Tap the shutter to start. Ara measures, makes a small test move on each axis, then turns the motors until the error is inside your $tolerance′ tolerance.';
+    return 'After Start, Ara measures, makes a small test move on each axis, then turns the motors until the error is inside your $tolerance′ tolerance.';
   }
 
   @override
@@ -6201,7 +6158,7 @@ class AppLocalizationsEn extends AppLocalizations {
       other: 'Inside your $tolerance′ tolerance after $moves moves.',
       one: 'Inside your $tolerance′ tolerance after 1 move.',
     );
-    return '$_temp0 Finish with Check or Done. If the error drifts out, the motors correct again.';
+    return '$_temp0 Finish with Done. If the error drifts out, the motors correct again.';
   }
 
   @override
@@ -6212,7 +6169,7 @@ class AppLocalizationsEn extends AppLocalizations {
       other: 'Inside your tolerance after $moves moves.',
       one: 'Inside your tolerance after 1 move.',
     );
-    return '$_temp0 Check and Done wait for your polar-align settings to load. If the error drifts out, the motors correct again.';
+    return '$_temp0 If the error drifts out, the motors correct again.';
   }
 
   @override
@@ -6272,12 +6229,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String polarAlignerStopWrongDirection(String axis) {
-    return 'The test move on $axis went the wrong way, so Ara stopped the motors. The Polar Aligner may be set up reversed on that axis.';
+    return 'A move on $axis went the wrong way, so Ara stopped the motors. The Polar Aligner may be set up reversed on that axis.';
   }
 
   @override
   String polarAlignerStopWrongScale(String axis) {
-    return 'The test move on $axis didn\'t go the distance asked, so Ara stopped the motors. Check the Polar Aligner\'s step setting.';
+    return 'A move on $axis didn\'t go the distance asked, so Ara stopped the motors. Check the Polar Aligner\'s step setting.';
   }
 
   @override
@@ -6317,6 +6274,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get polarAlignerStopByUser => 'You stopped the motors.';
+
+  @override
+  String get polarAlignerStopNotConfirmed =>
+      'Ara sent Stop, but the Polar Aligner didn\'t confirm its motors stopped. Cut its power if it still moves. Ara sends Stop again at each measurement.';
+
+  @override
+  String get polarAlignerStopConfirmed =>
+      'The Polar Aligner has now confirmed its motors stopped. Ara won\'t move them again until you Resume.';
+
+  @override
+  String get polarAlignerStopTravelLimit =>
+      'The Polar Aligner has moved as far as one run allows, so Ara stopped the motors. Check the alignment by hand.';
+
+  @override
+  String get polarAlignerStopMoveLimit =>
+      'The Polar Aligner made 40 moves without reaching your tolerance, so Ara stopped the motors.';
 
   @override
   String get polarAlignerStopUnknown => 'Ara stopped the motors.';
@@ -6390,21 +6363,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Off: Polar align shows the turns and you make them';
 
   @override
-  String get polarKnobStopTracking => 'Stop tracking when polar align ends';
-
-  @override
-  String get polarKnobStopTrackingOn => 'Every end of a run turns tracking off';
-
-  @override
-  String get polarKnobStopTrackingOff =>
-      'Off: a run that finishes gives back the tracking it found. A Stop always leaves tracking off';
-
-  @override
   String get polarAdvancedTitle => 'Advanced';
 
   @override
-  String polarAdvancedSummary(String turn, String step, String exposure) {
-    return '$turn° turn · $step° step · $exposure s';
+  String polarAdvancedSummary(String turn, String exposure) {
+    return '$turn° turn · $exposure s';
   }
 
   @override
@@ -6690,35 +6653,56 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String refusalAboveClearanceLimit(String altitude, String limit) {
+    return 'That target is at $altitude°, at or above your $limit° clearance limit, where the camera can reach the mount. Pick a lower target, or try again when it is lower.';
+  }
+
+  @override
   String get refusalEndNightInProgress =>
       'End Night is already running. Wait for it to finish, or cancel it, before starting it again.';
 
   @override
   String get refusalMountPositionUnverified =>
-      'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Run the mount\'s zero search from its hand controller or app, or confirm it is physically at Home.';
+      'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
   @override
   String get refusalMountPositionNotReadYet =>
-      'The mount\'s position has not been read since it connected. Try again in a few seconds.';
+      'The mount\'s position is not confirmed yet: it was just connected, or a reading is being checked against the next one. Try again in a few seconds.';
+
+  @override
+  String get refusalMountPositionSensorSearch =>
+      'The mount\'s position is unverified: it may have lost power, or its position jumped. Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.';
 
   @override
   String get refusalMountPositionStopUnconfirmed =>
-      'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Run the mount\'s zero search from its hand controller or app, or confirm it is physically at Home.';
+      'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
   @override
   String get mountPositionUnverifiedTitle => 'Mount position unverified';
 
   @override
   String get mountPositionUnverifiedBody =>
-      'The mount may have lost power: it reports Home wherever it points. GoTo, Park, Home and Polar Align are blocked. Stop, the direction pad and tracking still work.';
+      'The mount may have lost power: it reports Home wherever it points. GoTo, Park and Polar Align are blocked. Home, Stop, the direction pad and tracking still work.';
 
   @override
   String get mountPositionUnverifiedRunZeroSearch =>
-      'Run the mount\'s zero search from its hand controller or app. When it reports Home, confirm it here.';
+      'This mount cannot find Home from Ara: run its zero search from its hand controller or app. When it reports Home, confirm it here.';
+
+  @override
+  String get mountPositionUnverifiedPressHome =>
+      'Press Home (stop a running or paused plan first). After Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it.';
+
+  @override
+  String get mountPositionStopUnconfirmedPressHome =>
+      'Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home.';
+
+  @override
+  String get mountPositionSensorSearchPressHome =>
+      'Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.';
 
   @override
   String get mountPositionStopUnconfirmedBody =>
-      'Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran, so it may have moved on. GoTo, Park, Home and Polar Align are blocked. Stop, the direction pad and tracking still work.';
+      'Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran, so it may have moved on. GoTo, Park and Polar Align are blocked. Home, Stop, the direction pad and tracking still work.';
 
   @override
   String get mountConfirmAtHome => 'The mount IS at Home';
@@ -6735,16 +6719,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refusalPolarAlignMountParked =>
-      'The mount is parked. Unpark it and point it near the pole first.';
+      'The mount is parked. Unpark it and send it Home first.';
 
   @override
-  String get refusalPolarAlignUnconfirmed =>
-      'Polar alignment moves the mount only after you confirm it. Start it again and confirm.';
-
-  @override
-  String refusalPolarAlignSweepLimit(String offset) {
-    return 'The mount has turned $offset° from where Polar Align started. Slew it back near the pole, counterweights down, and start again.';
-  }
+  String get refusalPolarAlignNotHome =>
+      'The mount is not at Home. Send it Home first, then start polar alignment.';
 
   @override
   String get refusalPolarAlignMovingMount =>
@@ -6771,16 +6750,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Ara could not confirm that the mount stopped. Cut the mount\'s power now, and check the mount before you start again.';
 
   @override
-  String get refusalPolarAlignOnAxis =>
-      'The scope points within 3° of the pole. Point it 2–5° from the pole, counterweights down, then start again.';
-
-  @override
-  String get refusalPolarAlignPointingUnknown =>
-      'Polar Align got no fresh reading of where the mount points. Check the mount\'s connection, then start again.';
-
-  @override
-  String get refusalPolarAlignPoseAmbiguous =>
-      'The mount reports a Dec past the pole, so its pier side is not known. Point the tube 2–5° from the pole, counterweights down, with the hand controller (or send the mount Home), then start again.';
+  String get polarAlignErrorTrackingOff =>
+      'The mount is not tracking and did not start tracking when Ara asked. Turn tracking on from the mount controls, then start again.';
 
   @override
   String get refusalPolarAlignMountBusy =>
@@ -6794,6 +6765,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Meridian flip confirmed: later flips run without the alert. Re-arm after re-balancing or a rig change.';
 
   @override
+  String get safetyClearanceLimitLabel => 'Clearance limit';
+
+  @override
+  String get safetyClearanceLimitHint =>
+      'Stops the mount before the camera or rotator can reach the pier or tripod. While on, Ara refuses a GoTo or a flip to a target at or above the highest safe altitude, and stops tracking and guiding and pauses the run when the mount tracks up to it. It never moves the mount.';
+
+  @override
+  String get safetyClearanceMaxAltitudeLabel => 'Highest safe altitude (°)';
+
+  @override
+  String get safetyUseSideOfPierLabel => 'Use telescope side of pier';
+
+  @override
+  String get safetyUseSideOfPierHint =>
+      'Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.';
+
+  @override
   String get safetyFirstFlipUnconfirmedStatus =>
       'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.';
 
@@ -6804,7 +6792,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String safetyFirstFlipCompletedCheckByEye(String when) {
-    return 'A flip completed at $when: the mount did not report a pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.';
+    return 'A flip completed at $when: Ara saw no pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.';
   }
 
   @override
@@ -6823,87 +6811,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'No meridian flip has completed on this profile yet. Watch one flip from start to end, then confirm it.';
 
   @override
-  String get refusalPolarAlignAlreadyRunning =>
-      'Polar alignment is already running, and it turns RA the other way than you picked (by hand or with the motor). Stop it first, then start again.';
-
-  @override
-  String get refusalPolarAlignClutchTurned =>
-      'RA was turned by hand with the clutch open, so the mount no longer knows where it points. Sync it (Center does) or reconnect it once it is homed, then start again, or use Turn RA by hand.';
-
-  @override
-  String get polarConfirmTitle => 'Before the mount moves';
-
-  @override
-  String get polarConfirmPoint =>
-      'Point the tube 2–5° from the pole, with the counterweights down.';
-
-  @override
-  String polarConfirmTurns(String step, String direction, String total) {
-    return 'RA will turn about $step° twice toward the $direction ($total° in all).';
-  }
-
-  @override
-  String polarConfirmFromOrigin(String offset, String direction) {
-    return 'RA is $offset° $direction of where Polar Align started; these turns go back toward it.';
-  }
-
-  @override
-  String polarConfirmNewOrigin(String limit) {
-    return 'This pose is Polar Align\'s new start: until the mount is moved some other way, RA stays within $limit° of it.';
-  }
-
-  @override
-  String get polarConfirmPower => 'Keep a hand on the mount\'s power switch.';
-
-  @override
-  String get polarConfirmGo => 'Move the mount';
-
-  @override
-  String get polarConfirmCancel => 'Cancel';
-
-  @override
-  String get polarDirectionEast => 'east';
-
-  @override
-  String get polarDirectionWest => 'west';
-
-  @override
   String get refusalMountClockNotVerified =>
       'The mount\'s clock is not verified yet. Ara sets it from the synced rig clock: wait a moment and try again, or sync the time in Settings.';
-
-  @override
-  String get polarConfirmGuideField =>
-      'Pick a field fairly high toward the pole for your hemisphere, at least about 15° above the horizon when you can.';
-
-  @override
-  String get polarConfirmGuideMeridian =>
-      'Choose a start whose turns do not cross the meridian, so the tube cannot swing into the pier.';
-
-  @override
-  String get polarConfirmHandTurnHint =>
-      'Or turn RA yourself: with Turn RA by hand, Ara moves nothing. It asks for each turn and measures it: with the hand pad from the mount\'s reading, with the clutch open from the frames.';
-
-  @override
-  String get polarConfirmHandTurn => 'Turn RA by hand';
-
-  @override
-  String polarHandTurnAsk(String step, String direction) {
-    return 'Turn RA by hand about $step° toward the $direction, then let go.';
-  }
-
-  @override
-  String polarHandTurnTurned(String turned) {
-    return 'Turned $turned° so far.';
-  }
-
-  @override
-  String polarHandTurnWrongWay(String direction) {
-    return 'That went the other way: turn toward the $direction.';
-  }
-
-  @override
-  String get polarHandTurnRunNote =>
-      'You turn RA by hand: Ara does not move the mount.';
 
   @override
   String get polarAzimuthArc => 'true arc (cos alt)';
@@ -6919,7 +6828,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get polarInitialErrorHuge =>
-      'The error at the start was over 10°: check the site location and the start field, and that the mount turned only in RA.';
+      'The error at the start was over 10°: check the site location, and that the mount turned only in RA.';
 
   @override
   String get bridgeSetupFoundTitle => 'Found on this rig';
@@ -7097,11 +7006,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get limitsAtMeridianEarlier => 'Earlier at the meridian';
 
   @override
-  String limitsMinBefore(int n) {
-    return '$n min before';
-  }
-
-  @override
   String get limitsOnMeridian => 'On it';
 
   @override
@@ -7110,17 +7014,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String limitsCaptionBefore(int n) {
-    return 'Stops tracking $n min before the meridian, waits for it to pass, then flips. For a scope that can touch the tripod there.';
-  }
-
-  @override
   String get limitsCaptionOn =>
       'Flips as soon as the target crosses the meridian.';
 
   @override
   String limitsCaptionAfter(int n) {
-    return 'Keeps tracking $n min past the meridian, then flips.';
+    return 'The mount waits until $n min after the meridian, then flips.';
   }
 
   @override
@@ -7144,7 +7043,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get limitsStopCaptionOff =>
-      'The mount tracks through the meridian. Only its own firmware limit stops it.';
+      'The mount tracks through the meridian. Only the clearance limit, when it is on, or its own firmware limit stops it.';
 
   @override
   String limitsPillLowest(int deg) {
@@ -7155,9 +7054,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String limitsPillBefore(int n) {
     return 'Stops tracking $n min before the meridian, flips after it';
   }
-
-  @override
-  String get limitsPillOn => 'Flips at the meridian';
 
   @override
   String limitsPillAfter(int n) {
@@ -7178,6 +7074,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String limitsArcLabel(int deg) {
     return 'Allowed sky from $deg° to the zenith';
+  }
+
+  @override
+  String limitsArcLabelTo(int deg, int high) {
+    return 'Allowed sky from $deg° to $high°';
   }
 
   @override
@@ -7279,6 +7180,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String paResidualChipBacklash(String value) {
+    return 'PA ≥ $value · backlash';
+  }
+
+  @override
   String paResidualChipNoisy(String value) {
     return 'PA ≥ $value · noisy';
   }
@@ -7354,6 +7260,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get paResidualDetailBacklash =>
+      'Dec backlash ate the guide pulses, so this window can\'t measure polar alignment.';
+
+  @override
   String get paResidualDetailNoisy =>
       'Guiding was too noisy for a firm figure.';
 
@@ -7372,17 +7282,214 @@ class AppLocalizationsEn extends AppLocalizations {
       'Polar Align\'s figure: the RA axis against the refracted pole, from plate solves, live as you turn the bolts. Azimuth is the true arc on the sky (cos alt applied).';
 
   @override
-  String get polarCheckMeasures =>
-      'Verify\'s figure: a fresh three-point measurement of the RA axis against the refracted pole. Azimuth is the true arc on the sky (cos alt applied).';
-
-  @override
   String get polarReadoutCautionAltitudeWeak =>
-      'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust Verify, or start again with the scope nearer the pole.';
+      'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.';
 
   @override
   String versionMismatchWarning(String server, String app) {
     return 'Server $server and app $app differ; update both from the same release.';
   }
+
+  @override
+  String get polarKnobEastDirection => 'Turn direction';
+
+  @override
+  String get polarKnobEastDirectionAuto => 'Automatic';
+
+  @override
+  String get polarKnobEastDirectionEast => 'East';
+
+  @override
+  String get polarKnobEastDirectionWest => 'West';
+
+  @override
+  String get polarKnobEastDirectionHint =>
+      'Automatic is east in the north and west in the south. Every run turns this way';
+
+  @override
+  String get poseCheckButton => 'Check position with a plate solve';
+
+  @override
+  String get poseCheckRunning => 'Checking the position with a plate solve…';
+
+  @override
+  String get poseCheckCameraMain => 'main camera';
+
+  @override
+  String get poseCheckCameraGuide => 'guide camera';
+
+  @override
+  String poseCheckPosition(String ra, String dec) {
+    return 'RA $ra, Dec $dec';
+  }
+
+  @override
+  String poseCheckTrusted(String camera) {
+    return 'The sky agrees with the mount (checked with the $camera): its position is trusted again.';
+  }
+
+  @override
+  String poseCheckMismatch(
+    String mount,
+    String sky,
+    String delta,
+    String camera,
+  ) {
+    return 'The mount reads $mount, the sky says $sky (Δ $delta°). Checked with the $camera.';
+  }
+
+  @override
+  String get poseCheckSync => 'Sync the mount to the sky';
+
+  @override
+  String poseCheckPierSideDisagrees(String camera) {
+    return 'The pier side does not match the sky (checked with the $camera): the mount may be a meridian flip off. No Sync is offered; use Home.';
+  }
+
+  @override
+  String poseCheckPierSideUnknown(String camera) {
+    return 'The pier side could not be checked (with the $camera), so the position is not trusted. Use Home.';
+  }
+
+  @override
+  String poseCheckSolveFailed(String camera) {
+    return 'The frame from the $camera did not solve: clouds, a closed cover or too few stars. The position stays unverified.';
+  }
+
+  @override
+  String get poseCheckMountMoved =>
+      'The mount moved during the check, so nothing was decided. Check again.';
+
+  @override
+  String get poseCheckSyncRefused =>
+      'The mount refused the Sync. The position stays unverified; use Home.';
+
+  @override
+  String get poseCheckSyncNotTaken =>
+      'After the Sync the mount still disagrees with the sky. The position stays unverified; use Home.';
+
+  @override
+  String get poseCheckCouldnt => 'Couldn\'t check the position';
+
+  @override
+  String get refusalPoseCheckNotNeeded =>
+      'The mount\'s position is trusted, or still being read: there is nothing to check.';
+
+  @override
+  String get refusalPoseSyncNotOffered =>
+      'That Sync is no longer on offer. Check the position again, then tap Sync.';
+
+  @override
+  String get refusalMountNotConnected => 'No mount is connected.';
+
+  @override
+  String sequencerRunSaveRefused(String reason) {
+    return 'Your changes couldn\'t be saved, so the run didn\'t start: $reason';
+  }
+
+  @override
+  String get sequencerRunSaveInvalid => 'the sequence is invalid.';
+
+  @override
+  String get sequencerRunSaveFailed =>
+      'Your changes couldn\'t be saved, so the run didn\'t start. Check the connection and try again.';
+
+  @override
+  String get polarHome => 'Home';
+
+  @override
+  String get polarHomeHint => 'Polar alignment starts with the mount at Home.';
+
+  @override
+  String polarStartHint(String step) {
+    return 'The mount turns $step° twice from Home and measures its axis.';
+  }
+
+  @override
+  String get polarMountMoving => 'The mount is moving. Wait for it to stop.';
+
+  @override
+  String get polarUnpark => 'Unpark';
+
+  @override
+  String get polarActionHome => 'send the mount Home';
+
+  @override
+  String get polarActionStopMount => 'stop the mount';
+
+  @override
+  String get polarActionUnpark => 'unpark the mount';
+
+  @override
+  String get polarActionReadMount => 'read the mount';
+
+  @override
+  String get polarMeasuring => 'Measuring the mount\'s axis…';
+
+  @override
+  String polarMeasuringPoint(int point, int total) {
+    return 'Measuring — point $point of $total';
+  }
+
+  @override
+  String get polarReturningHome => 'Returning Home…';
+
+  @override
+  String get polarStoppedLine => 'Polar alignment stopped.';
+
+  @override
+  String polarLastResult(String verdict, String error) {
+    return 'Last result: $verdict, $error from the pole.';
+  }
+
+  @override
+  String polarVerdictTotal(String error) {
+    return '$error from the pole';
+  }
+
+  @override
+  String polarVerdictAxes(String altitude, String azimuth) {
+    return 'Altitude $altitude · Azimuth $azimuth';
+  }
+
+  @override
+  String get polarVerdictExcellentMeaning =>
+      'Polar alignment won\'t limit your exposures.';
+
+  @override
+  String get polarVerdictVeryGoodMeaning => 'Plenty for guided imaging.';
+
+  @override
+  String get polarVerdictGoodMeaning =>
+      'Fine with guiding. Keep unguided exposures short.';
+
+  @override
+  String get polarVerdictRoughMeaning =>
+      'Stars will drift in longer exposures. Adjust again to get closer.';
+
+  @override
+  String get polarVerdictFarOffMeaning =>
+      'The mount is far from the pole. Adjust again.';
+
+  @override
+  String get polarAdjustAgain => 'Adjust again';
+
+  @override
+  String get polarAlignErrorHomeFailed =>
+      'The mount did not go Home. Check the mount, send it Home, then start again.';
+
+  @override
+  String liveFlipImagingStops(String time) {
+    return 'Imaging stops for the flip in $time';
+  }
+
+  @override
+  String liveFlipMountMoves(String time) {
+    return 'Waiting for the meridian, mount moves in $time';
+  }
+
+  @override
+  String get liveFlipInProgress => 'Meridian flip in progress';
 
   @override
   String get surveyPictureCredit => 'DSS2 color survey (CDS hips2fits)';

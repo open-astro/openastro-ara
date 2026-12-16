@@ -366,6 +366,48 @@ abstract class AppLocalizations {
   /// **'Meridian flip'**
   String get deviceMeridianFlip;
 
+  /// Simple Mode Mount window: the row that picks how long before the meridian Ara stops tracking for the flip (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Stop before meridian'**
+  String get deviceStopBeforeMeridian;
+
+  /// Simple Mode Mount window: the line under Stop before meridian (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.'**
+  String get deviceStopBeforeMeridianHint;
+
+  /// Simple Mode Mount window: error when the Stop before meridian choice could not be saved (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save Stop before meridian'**
+  String get deviceCouldntSaveStopBeforeMeridian;
+
+  /// Simple Mode Mount window: one Stop before meridian choice, in minutes (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String deviceMinutesShort(int minutes);
+
+  /// Simple Mode Mount window: the row that shows the profile's clearance limit (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Clearance limit'**
+  String get deviceClearanceLimit;
+
+  /// Simple Mode Mount window: the clearance limit is on; limit is in degrees, whole or with one decimal rounded down (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Stops at {limit}°'**
+  String deviceClearanceLimitAt(String limit);
+
+  /// Simple Mode Mount window: where the clearance limit is set (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Set in the full app: Settings › Unattended running › When to stop.'**
+  String get deviceClearanceLimitHint;
+
   /// Mount window segment in the Meridian flip row: flip automatically
   ///
   /// In en, this message translates to:
@@ -1695,7 +1737,7 @@ abstract class AppLocalizations {
   /// Polar align shutter button's spoken label when idle
   ///
   /// In en, this message translates to:
-  /// **'Start polar alignment'**
+  /// **'Start Polar Alignment'**
   String get polarStart;
 
   /// Polar align shutter button's spoken label while the routine runs
@@ -1734,12 +1776,6 @@ abstract class AppLocalizations {
   /// **'complete polar alignment'**
   String get polarActionComplete;
 
-  /// Simple Mode Polar align panel: routine phase: first frames, locating the pole
-  ///
-  /// In en, this message translates to:
-  /// **'Finding the pole…'**
-  String get polarPhaseSeeding;
-
   /// Simple Mode Polar align panel: routine phase: the user turns the mount bolts
   ///
   /// In en, this message translates to:
@@ -1758,35 +1794,17 @@ abstract class AppLocalizations {
   /// **'Polar alignment failed'**
   String get polarPhaseFailed;
 
-  /// Simple Mode Polar align panel: routine phase: idle
-  ///
-  /// In en, this message translates to:
-  /// **'Ready'**
-  String get polarPhaseReady;
-
-  /// Simple Mode Polar align panel: routine phase: the mount is finding its home position
+  /// Polar align: the calm line while the mount goes Home (the Home button, and after Done)
   ///
   /// In en, this message translates to:
   /// **'Going Home…'**
   String get polarPhaseHoming;
 
-  /// Simple Mode Polar align panel: routine phase: waiting for the user to put the mount at Home
+  /// Polar align: the calm line while the three solves after Done run: the solve being taken of the daemon's total
   ///
   /// In en, this message translates to:
-  /// **'Put the mount at Home'**
-  String get polarPhaseNeedsHome;
-
-  /// Simple Mode Polar align panel: routine phase: the coarse (main camera at Home) stage
-  ///
-  /// In en, this message translates to:
-  /// **'Rough step'**
-  String get polarPhaseRough;
-
-  /// Simple Mode Polar align panel: routine phase: the three-point check, solves done so far of the daemon's total
-  ///
-  /// In en, this message translates to:
-  /// **'Checking {done} of {total}'**
-  String polarPhaseChecking(int done, int total);
+  /// **'Checking the alignment — {point} of {total}'**
+  String polarPhaseChecking(int point, int total);
 
   /// Simple Mode Polar align panel: the daemon's check verdict 'excellent' (1 arcminute or better)
   ///
@@ -1817,90 +1835,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Far off'**
   String get polarVerdictFarOff;
-
-  /// Simple Mode Polar align panel: routine phase: the three-point check has its result
-  ///
-  /// In en, this message translates to:
-  /// **'Checked'**
-  String get polarPhaseChecked;
-
-  /// Simple Mode Polar align panel: rough stage before the first solve
-  ///
-  /// In en, this message translates to:
-  /// **'The main camera measures the mount axis with a turn in RA, then follows your knob moves. Waiting for the first solve…'**
-  String get polarRoughWaiting;
-
-  /// Simple Mode Polar align panel, rough stage: the axis sits within half an arcminute of the pole
-  ///
-  /// In en, this message translates to:
-  /// **'The mount axis is on the pole.'**
-  String get polarSideOnPole;
-
-  /// Simple Mode Polar align panel, rough stage: which side of the pole the axis sits; parts is e.g. 'above and east'
-  ///
-  /// In en, this message translates to:
-  /// **'The mount axis sits {parts} of the pole.'**
-  String polarSideSits(String parts);
-
-  /// Simple Mode Polar align panel, rough stage: the axis sits only above or below the pole (no east/west part), so English drops the 'of'
-  ///
-  /// In en, this message translates to:
-  /// **'The mount axis sits {parts} the pole.'**
-  String polarSideSitsVertical(String parts);
-
-  /// Simple Mode Polar align panel, rough stage: the axis sits above the pole (fills polarSideSits)
-  ///
-  /// In en, this message translates to:
-  /// **'above'**
-  String get polarSideAbove;
-
-  /// Simple Mode Polar align panel, rough stage: the axis sits below the pole (fills polarSideSits)
-  ///
-  /// In en, this message translates to:
-  /// **'below'**
-  String get polarSideBelow;
-
-  /// Simple Mode Polar align panel, rough stage: the axis sits east of the pole (fills polarSideSits)
-  ///
-  /// In en, this message translates to:
-  /// **'east'**
-  String get polarSideEast;
-
-  /// Simple Mode Polar align panel, rough stage: the axis sits west of the pole (fills polarSideSits)
-  ///
-  /// In en, this message translates to:
-  /// **'west'**
-  String get polarSideWest;
-
-  /// Simple Mode Polar align panel, rough stage: joins the two directions in polarSideSits ('above' + ' and ' + 'east')
-  ///
-  /// In en, this message translates to:
-  /// **' and '**
-  String get polarSideJoin;
-
-  /// Simple Mode Polar align panel: the check's verdict
-  ///
-  /// In en, this message translates to:
-  /// **'Three-point check: {verdict}'**
-  String polarCheckedLine(String verdict);
-
-  /// Simple Mode Polar align panel: the check's verdict and its disagreement with the readout of the last run (#2082)
-  ///
-  /// In en, this message translates to:
-  /// **'Three-point check: {verdict}, {delta}′ from the last run\'s readout'**
-  String polarCheckedVsFine(String verdict, String delta);
-
-  /// Polar align: the button that starts a three-point check, a confirmed new measurement (#2082): on the adjust screen it ends the adjust loop first
-  ///
-  /// In en, this message translates to:
-  /// **'Check'**
-  String get polarCheck;
-
-  /// Completes "Couldn't …" for the Check it button
-  ///
-  /// In en, this message translates to:
-  /// **'start the check'**
-  String get polarActionCheck;
 
   /// Simple Mode Polar align panel: altitude axis row label (bolt to turn)
   ///
@@ -2157,6 +2091,12 @@ abstract class AppLocalizations {
   /// Simple Mode search panel: a setting's name as a result; should match its name in Settings
   ///
   /// In en, this message translates to:
+  /// **'Stop before meridian'**
+  String get searchSettingStopBeforeMeridian;
+
+  /// Simple Mode search panel: a setting's name as a result; should match its name in Settings
+  ///
+  /// In en, this message translates to:
   /// **'Focuser step'**
   String get searchSettingFocuserStep;
 
@@ -2273,6 +2213,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'mount pier side'**
   String get searchWordsMeridianFlip;
+
+  /// Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type
+  ///
+  /// In en, this message translates to:
+  /// **'meridian flip pause wait minutes'**
+  String get searchWordsStopBeforeMeridian;
 
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type
   ///
@@ -2994,7 +2940,7 @@ abstract class AppLocalizations {
   /// **'Rises {time}'**
   String planRisesAtCap(String time);
 
-  /// Plan square: the run is pausing after the current frame
+  /// Plan square and pill: a Pause is on its way (the frame in hand stops; a flat set or meridian flip finishes first)
   ///
   /// In en, this message translates to:
   /// **'Pausing…'**
@@ -3017,6 +2963,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Done'**
   String get planDone;
+
+  /// Plan square state word: the run ended with a failed step and this target did not take all its frames (a go-to refused, say). One short word: the square has 60 px for it.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get planSquareFailed;
 
   /// Screen-reader label of the +N plan square: targets not shown
   ///
@@ -3048,11 +3000,17 @@ abstract class AppLocalizations {
   /// **'Start imaging'**
   String get planStartImaging;
 
-  /// Shutter screen-reader label while imaging
+  /// Progress panel button while imaging: the frame in hand finishes and is saved, then the run pauses (#2172)
   ///
   /// In en, this message translates to:
   /// **'Pause after this frame'**
   String get planPauseAfterFrame;
+
+  /// Shutter screen-reader label while imaging: pauses now, the frame in hand stops and is taken again on Resume (#2172)
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get planPauseNow;
 
   /// Shutter screen-reader label while pausing
   ///
@@ -3060,7 +3018,7 @@ abstract class AppLocalizations {
   /// **'Pausing'**
   String get planPausingLabel;
 
-  /// Plan pill and the greyed shutter's tap while a pause waits for the frame in hand to finish
+  /// Plan pill and run tracker while a Pause after this frame waits for the frame in hand to finish (the shutter stays live; a tap pauses now)
   ///
   /// In en, this message translates to:
   /// **'Pausing after this frame'**
@@ -3324,6 +3282,12 @@ abstract class AppLocalizations {
   /// **'failed'**
   String get planFailed;
 
+  /// Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line.
+  ///
+  /// In en, this message translates to:
+  /// **'Something failed, so not all of the plan ran.'**
+  String get planSomeStepsFailed;
+
   /// Night done: the step where the run stopped
   ///
   /// In en, this message translates to:
@@ -3375,7 +3339,7 @@ abstract class AppLocalizations {
   /// Progress panel hint while imaging
   ///
   /// In en, this message translates to:
-  /// **'Tap the shutter to pause after this frame.'**
+  /// **'Tap the shutter to pause now.'**
   String get planHintPause;
 
   /// Plan's panel button while a plan runs: asks in place before it stops the plan (the shutter pauses; a 2 s hold is Emergency Stop)
@@ -10212,71 +10176,40 @@ abstract class AppLocalizations {
   /// **'Fits {fits} of them before 30°/dawn'**
   String planFramesFit(int fits);
 
-  /// Simple Mode Polar align stepper: the rough step
-  ///
-  /// In en, this message translates to:
-  /// **'Rough'**
-  String get polarStepRough;
-
-  /// Simple Mode Polar align stepper: the fine step
-  ///
-  /// In en, this message translates to:
-  /// **'Fine'**
-  String get polarStepFine;
-
-  /// Simple Mode Polar align stepper: the verify step
-  ///
-  /// In en, this message translates to:
-  /// **'Check'**
-  String get polarStepVerify;
-
-  /// Simple Mode Polar align panel: heading over the routine's settings
-  ///
-  /// In en, this message translates to:
-  /// **'Setup'**
-  String get polarSetup;
-
-  /// Simple Mode Polar align panel: heading over the bullseye and the turns
-  ///
-  /// In en, this message translates to:
-  /// **'Error'**
-  String get polarErrorHeading;
-
-  /// Simple Mode Polar align rough step: caption once the error is inside the profile's tolerance
-  ///
-  /// In en, this message translates to:
-  /// **'Inside your {tolerance}′ tolerance. Done keeps this alignment; stop and start again to refine it with the guide camera.'**
-  String polarInsideTolerance(String tolerance);
-
-  /// Simple Mode Polar align rough step: caption while the error is outside the profile's tolerance
-  ///
-  /// In en, this message translates to:
-  /// **'Outside your {tolerance}′ tolerance: stop with the shutter, then start again to refine it with the guide camera.'**
-  String polarOutsideTolerance(String tolerance);
-
-  /// Polar align (#2082): caption with the Check button, how far it turns the mount (the profile's check step, whole degrees) before it moves
-  ///
-  /// In en, this message translates to:
-  /// **'Check turns the mount 2 × {step}° and takes three frames to measure the alignment.'**
-  String polarCheckCaption(String step);
-
-  /// Polar align (#2082): after the guide camera could not solve the pole field, a start that measures with the main camera first (it goes through the confirm step)
-  ///
-  /// In en, this message translates to:
-  /// **'Rough first (main camera)'**
-  String get polarRoughFirst;
-
-  /// Polar align (#2082): caption with the Rough first button, how far it turns the mount (the profile's turn, whole degrees) before it moves
-  ///
-  /// In en, this message translates to:
-  /// **'Rough first turns the mount 2 × {step}° and measures with the main camera.'**
-  String polarRoughFirstCaption(String step);
-
   /// Polar align (#2082): caution under the readout or the check's verdict when a point's frames stayed scattered after their retake
   ///
   /// In en, this message translates to:
   /// **'Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.'**
   String get polarNoisyMeasurement;
+
+  /// Polar align readout (#2072): an error with its 1σ uncertainty, e.g. '+0.2′ ± 1.1′'
+  ///
+  /// In en, this message translates to:
+  /// **'{value} ± {sigma}'**
+  String polarErrorWithSigma(String value, String sigma);
+
+  /// Polar align (#2072): the error is inside the tolerance but the error plus twice its 1σ is not, so the alignment is not confirmed (Done stays available)
+  ///
+  /// In en, this message translates to:
+  /// **'Inside your {tolerance}′ tolerance, but at ± {sigma} this measurement can\'t confirm the alignment. Larger turns help most: 20° in place of 10° cuts the uncertainty about four times (Polar align turn in Settings).'**
+  String polarUnconfirmedBySigma(String tolerance, String sigma);
+
+  /// Polar Aligner block (#2072): the motors converged inside the tolerance, but the error plus twice its 1σ is outside it, so the alignment is not confirmed
+  ///
+  /// In en, this message translates to:
+  /// **'The motors stopped inside your {tolerance}′ tolerance, but at ± {sigma} this measurement can\'t confirm the alignment. More moves cannot help; larger turns do (20° in place of 10° cuts the uncertainty about four times), so start again with a larger turn.'**
+  String polarAlignerConvergedUnconfirmed(String tolerance, String sigma);
+
+  /// Guiding residual tooltip (#2072): the residual is above Polar Align's figure by more than their combined 1σ; both figures with their uncertainty, both causes and how to tell them apart
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align and guiding disagree ({align} ± {alignSigma} vs at least {guiding} ± {guidingSigma}), by more than their combined uncertainty. Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about {align} again points at backlash, much more points at the mount or the alignment.'**
+  String paResidualDetailDisagreeSigma(
+    String align,
+    String alignSigma,
+    String guiding,
+    String guidingSigma,
+  );
 
   /// Settings > Imaging > Polar align (#2082): which camera measures the axis and runs the live loop
   ///
@@ -10308,18 +10241,6 @@ abstract class AppLocalizations {
   /// **'Averaged; a point scattered over 3″ is retaken once'**
   String get polarKnobFramesPerPointHint;
 
-  /// Polar align start confirm dialog (#2082): shown when the run measures with the main camera (Rough first, or the profile's camera)
-  ///
-  /// In en, this message translates to:
-  /// **'This measurement uses the main camera.'**
-  String get polarConfirmMainCamera;
-
-  /// Simple Mode Polar align stepper: what a screen reader says for a step with a tick
-  ///
-  /// In en, this message translates to:
-  /// **'Done'**
-  String get polarStepDone;
-
   /// Settings → Imaging → Polar align: section heading over the routine's knobs
   ///
   /// In en, this message translates to:
@@ -10338,22 +10259,16 @@ abstract class AppLocalizations {
   /// **'Turn (°, 5 to 30)'**
   String get polarKnobTurn;
 
-  /// Settings → Imaging → Polar align: Verify step field label with its accepted range
+  /// Settings → Imaging → Polar align: main camera exposure field label with its accepted range
   ///
   /// In en, this message translates to:
-  /// **'Check step (°, 5 to 30)'**
-  String get polarKnobVerifyStep;
-
-  /// Settings → Imaging → Polar align: rough step exposure field label with its accepted range
-  ///
-  /// In en, this message translates to:
-  /// **'Rough step exposure (s, 0.1 to 60)'**
-  String get polarKnobRoughExposure;
+  /// **'Main camera exposure (s, 0.1 to 60)'**
+  String get polarKnobMainExposure;
 
   /// Imaging > Polar align settings panel hint
   ///
   /// In en, this message translates to:
-  /// **'Done turns on once the error is inside it'**
+  /// **'A Polar Aligner\'s motors stop once the error is inside it'**
   String get polarKnobToleranceHint;
 
   /// Imaging > Polar align settings panel hint
@@ -10361,12 +10276,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Kept between 5° and 30°'**
   String get polarKnobTurnHint;
-
-  /// Imaging > Polar align settings panel hint
-  ///
-  /// In en, this message translates to:
-  /// **'Kept between 5° and 30°'**
-  String get polarKnobVerifyStepHint;
 
   /// The Polar Aligner (glossary term): a motorised device that turns the mount's polar axis. Block heading in Polar align, row in Settings > Devices, status line
   ///
@@ -10377,7 +10286,7 @@ abstract class AppLocalizations {
   /// Polar Aligner block before the routine starts
   ///
   /// In en, this message translates to:
-  /// **'Tap the shutter to start. Ara measures, makes a small test move on each axis, then turns the motors until the error is inside your {tolerance}′ tolerance.'**
+  /// **'After Start, Ara measures, makes a small test move on each axis, then turns the motors until the error is inside your {tolerance}′ tolerance.'**
   String polarAlignerIdle(String tolerance);
 
   /// Polar Aligner block when Turned by is By hand
@@ -10419,13 +10328,13 @@ abstract class AppLocalizations {
   /// Polar Aligner block: the motors rest inside the tolerance
   ///
   /// In en, this message translates to:
-  /// **'{moves, plural, =1{Inside your {tolerance}′ tolerance after 1 move.} other{Inside your {tolerance}′ tolerance after {moves} moves.}} Finish with Check or Done. If the error drifts out, the motors correct again.'**
+  /// **'{moves, plural, =1{Inside your {tolerance}′ tolerance after 1 move.} other{Inside your {tolerance}′ tolerance after {moves} moves.}} Finish with Done. If the error drifts out, the motors correct again.'**
   String polarAlignerConverged(int moves, String tolerance);
 
   /// Polar Aligner block: the motors rest inside the tolerance, while the polar-align settings (and so the tolerance in arcminutes) are not loaded from the rig
   ///
   /// In en, this message translates to:
-  /// **'{moves, plural, =1{Inside your tolerance after 1 move.} other{Inside your tolerance after {moves} moves.}} Check and Done wait for your polar-align settings to load. If the error drifts out, the motors correct again.'**
+  /// **'{moves, plural, =1{Inside your tolerance after 1 move.} other{Inside your tolerance after {moves} moves.}} If the error drifts out, the motors correct again.'**
   String polarAlignerConvergedPlain(int moves);
 
   /// Fills polarAlignerTestMove / polarAlignerMoving and the stop sentences: the azimuth axis, lower case
@@ -10527,13 +10436,13 @@ abstract class AppLocalizations {
   /// Polar Aligner stop cause wrong_direction
   ///
   /// In en, this message translates to:
-  /// **'The test move on {axis} went the wrong way, so Ara stopped the motors. The Polar Aligner may be set up reversed on that axis.'**
+  /// **'A move on {axis} went the wrong way, so Ara stopped the motors. The Polar Aligner may be set up reversed on that axis.'**
   String polarAlignerStopWrongDirection(String axis);
 
   /// Polar Aligner stop cause wrong_scale
   ///
   /// In en, this message translates to:
-  /// **'The test move on {axis} didn\'t go the distance asked, so Ara stopped the motors. Check the Polar Aligner\'s step setting.'**
+  /// **'A move on {axis} didn\'t go the distance asked, so Ara stopped the motors. Check the Polar Aligner\'s step setting.'**
   String polarAlignerStopWrongScale(String axis);
 
   /// Polar Aligner stop cause device_fault, with the device's own text
@@ -10589,6 +10498,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You stopped the motors.'**
   String get polarAlignerStopByUser;
+
+  /// Polar Aligner stop cause stop_not_confirmed (#2069): the device did not report both axes still after three Stops in 3 s
+  ///
+  /// In en, this message translates to:
+  /// **'Ara sent Stop, but the Polar Aligner didn\'t confirm its motors stopped. Cut its power if it still moves. Ara sends Stop again at each measurement.'**
+  String get polarAlignerStopNotConfirmed;
+
+  /// Polar Aligner stop cause stop_confirmed (#2069): a Stop owed from before the run was confirmed at a later measurement; the run waits for the person's Resume
+  ///
+  /// In en, this message translates to:
+  /// **'The Polar Aligner has now confirmed its motors stopped. Ara won\'t move them again until you Resume.'**
+  String get polarAlignerStopConfirmed;
+
+  /// Polar Aligner stop cause travel_limit (#2069): the next move would take an axis past the run's travel cap
+  ///
+  /// In en, this message translates to:
+  /// **'The Polar Aligner has moved as far as one run allows, so Ara stopped the motors. Check the alignment by hand.'**
+  String get polarAlignerStopTravelLimit;
+
+  /// Polar Aligner stop cause move_limit (#2069): a run sends 40 moves at most
+  ///
+  /// In en, this message translates to:
+  /// **'The Polar Aligner made 40 moves without reaching your tolerance, so Ara stopped the motors.'**
+  String get polarAlignerStopMoveLimit;
 
   /// Polar Aligner stop with a cause this app does not know
   ///
@@ -10716,35 +10649,17 @@ abstract class AppLocalizations {
   /// **'Off: Polar align shows the turns and you make them'**
   String get polarKnobAlignerAutoOff;
 
-  /// Imaging > Polar align settings panel: switch for the profile's stop_tracking_when_done (NINA's StopTrackingWhenDone)
-  ///
-  /// In en, this message translates to:
-  /// **'Stop tracking when polar align ends'**
-  String get polarKnobStopTracking;
-
-  /// Imaging > Polar align settings panel hint while stop_tracking_when_done is on
-  ///
-  /// In en, this message translates to:
-  /// **'Every end of a run turns tracking off'**
-  String get polarKnobStopTrackingOn;
-
-  /// Imaging > Polar align settings panel hint while stop_tracking_when_done is off
-  ///
-  /// In en, this message translates to:
-  /// **'Off: a run that finishes gives back the tracking it found. A Stop always leaves tracking off'**
-  String get polarKnobStopTrackingOff;
-
   /// Advanced Mode Polar Align Start card: the row that opens the routine's four knobs
   ///
   /// In en, this message translates to:
   /// **'Advanced'**
   String get polarAdvancedTitle;
 
-  /// Advanced Mode Polar Align Start card: the collapsed Advanced row's one-line summary of the seed turn, the Verify step and the rough exposure
+  /// Polar align Start card, collapsed Advanced row: the turn and the main camera exposure
   ///
   /// In en, this message translates to:
-  /// **'{turn}° turn · {step}° step · {exposure} s'**
-  String polarAdvancedSummary(String turn, String step, String exposure);
+  /// **'{turn}° turn · {exposure} s'**
+  String polarAdvancedSummary(String turn, String exposure);
 
   /// Advanced Mode Polar Align Start card: the range a knob accepts, as it follows 'Use '
   ///
@@ -11206,28 +11121,40 @@ abstract class AppLocalizations {
     String limit,
   );
 
+  /// Refusal (above-clearance-limit, #1589): a GoTo to a target at or above the profile's clearance limit; altitude and limit are degrees with one decimal
+  ///
+  /// In en, this message translates to:
+  /// **'That target is at {altitude}°, at or above your {limit}° clearance limit, where the camera can reach the mount. Pick a lower target, or try again when it is lower.'**
+  String refusalAboveClearanceLimit(String altitude, String limit);
+
   /// Refusal (end-night-in-progress): End Night was started while it is already running
   ///
   /// In en, this message translates to:
   /// **'End Night is already running. Wait for it to finish, or cancel it, before starting it again.'**
   String get refusalEndNightInProgress;
 
-  /// Refusal (mount-position-unverified): GoTo, Park, Home and Polar Align are blocked because the mount's reported position is not trusted after a power loss
+  /// Refusal (mount-position-unverified): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because the mount's reported position is not trusted after a power loss
   ///
   /// In en, this message translates to:
-  /// **'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Run the mount\'s zero search from its hand controller or app, or confirm it is physically at Home.'**
+  /// **'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.'**
   String get refusalMountPositionUnverified;
 
-  /// Refusal (mount-position-unverified, not yet read): a move right after the mount connected, before its first position read
+  /// Refusal (mount-position-unverified, not yet read): a move right after the mount connected, before its first position read, or while one reading waits for the next to agree (#2173)
   ///
   /// In en, this message translates to:
-  /// **'The mount\'s position has not been read since it connected. Try again in a few seconds.'**
+  /// **'The mount\'s position is not confirmed yet: it was just connected, or a reading is being checked against the next one. Try again in a few seconds.'**
   String get refusalMountPositionNotReadYet;
 
-  /// Refusal (mount-position-unverified, reason stop_unconfirmed, #2066): GoTo, Park, Home and Polar Align are blocked because a polar alignment's stop of the mount was not confirmed, or the mount reconnected during it
+  /// Refusal (mount-position-unverified, home_is_sensor_search true, #2173): GoTo, Park and Polar Align are blocked after a power loss or a jump, on a mount whose driver says its Find Home is a real home-sensor search, so a completed Home clears it by itself with no eye check
   ///
   /// In en, this message translates to:
-  /// **'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Run the mount\'s zero search from its hand controller or app, or confirm it is physically at Home.'**
+  /// **'The mount\'s position is unverified: it may have lost power, or its position jumped. Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.'**
+  String get refusalMountPositionSensorSearch;
+
+  /// Refusal (mount-position-unverified, reason stop_unconfirmed, #2066): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because a polar alignment's stop of the mount was not confirmed, or the mount reconnected during it
+  ///
+  /// In en, this message translates to:
+  /// **'The mount\'s position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.'**
   String get refusalMountPositionStopUnconfirmed;
 
   /// Mount window: heading of the warning shown when the rig does not trust the mount's reported position (it may have lost power)
@@ -11239,19 +11166,37 @@ abstract class AppLocalizations {
   /// Mount window: what the unverified-position warning means and what still works
   ///
   /// In en, this message translates to:
-  /// **'The mount may have lost power: it reports Home wherever it points. GoTo, Park, Home and Polar Align are blocked. Stop, the direction pad and tracking still work.'**
+  /// **'The mount may have lost power: it reports Home wherever it points. GoTo, Park and Polar Align are blocked. Home, Stop, the direction pad and tracking still work.'**
   String get mountPositionUnverifiedBody;
 
-  /// Mount window: the unverified-position fix while the mount does not report Home (the confirm button shows once it does)
+  /// Mount window: the unverified-position fix on a mount that cannot find Home (CanFindHome false) while it does not report Home (the confirm button shows once it does)
   ///
   /// In en, this message translates to:
-  /// **'Run the mount\'s zero search from its hand controller or app. When it reports Home, confirm it here.'**
+  /// **'This mount cannot find Home from Ara: run its zero search from its hand controller or app. When it reports Home, confirm it here.'**
   String get mountPositionUnverifiedRunZeroSearch;
+
+  /// Mount window: the unverified-position fix on a mount that can find Home, while it does not report Home, after a power loss or a position jump (#2173): Home is allowed, then the user confirms Home by eye
+  ///
+  /// In en, this message translates to:
+  /// **'Press Home (stop a running or paused plan first). After Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it.'**
+  String get mountPositionUnverifiedPressHome;
+
+  /// Mount window: the unverified-position fix on a mount that can find Home, while it does not report Home, after polar alignment's stop was not confirmed (reason stop_unconfirmed, #2173): a completed Home trusts the position by itself
+  ///
+  /// In en, this message translates to:
+  /// **'Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home.'**
+  String get mountPositionStopUnconfirmedPressHome;
+
+  /// Mount window: the unverified-position fix on a mount that can find Home and whose driver says its Find Home is a real home-sensor search (#2173), while it does not report Home: a completed Home trusts the position by itself, for any reason
+  ///
+  /// In en, this message translates to:
+  /// **'Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.'**
+  String get mountPositionSensorSearchPressHome;
 
   /// Mount window: what the unverified-position warning means when polar alignment's stop was not confirmed (reason stop_unconfirmed, #2066), and what still works
   ///
   /// In en, this message translates to:
-  /// **'Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran, so it may have moved on. GoTo, Park, Home and Polar Align are blocked. Stop, the direction pad and tracking still work.'**
+  /// **'Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran, so it may have moved on. GoTo, Park and Polar Align are blocked. Home, Stop, the direction pad and tracking still work.'**
   String get mountPositionStopUnconfirmedBody;
 
   /// Mount window: button that confirms the mount is physically at Home, so its position is trusted again
@@ -11281,20 +11226,14 @@ abstract class AppLocalizations {
   /// Refusal (polar-align-mount-parked): polar alignment was started on a parked mount; it never unparks the mount itself
   ///
   /// In en, this message translates to:
-  /// **'The mount is parked. Unpark it and point it near the pole first.'**
+  /// **'The mount is parked. Unpark it and send it Home first.'**
   String get refusalPolarAlignMountParked;
 
-  /// Refusal (polar-align-unconfirmed): a start reached the rig without the confirm step, or the turn direction changed since the user confirmed it
+  /// Refusal (polar-align-not-home): polar alignment was started on a mount that can find Home by itself and does not report being at Home; every run starts from Home
   ///
   /// In en, this message translates to:
-  /// **'Polar alignment moves the mount only after you confirm it. Start it again and confirm.'**
-  String get refusalPolarAlignUnconfirmed;
-
-  /// Refusal (polar-align-sweep-limit, #2089): the RA axis has turned too far from where polar alignment started this session; offset is whole degrees
-  ///
-  /// In en, this message translates to:
-  /// **'The mount has turned {offset}° from where Polar Align started. Slew it back near the pole, counterweights down, and start again.'**
-  String refusalPolarAlignSweepLimit(String offset);
+  /// **'The mount is not at Home. Send it Home first, then start polar alignment.'**
+  String get refusalPolarAlignNotHome;
 
   /// Refusal (polar-align-moving-mount, #2066): a GoTo, Center, Home or Park was refused because polar alignment holds the mount for its whole run (its turns, solves and adjust loop); a direction-pad move only while it turns the RA motor; Stop Mount ends polar alignment too
   ///
@@ -11314,25 +11253,13 @@ abstract class AppLocalizations {
   /// **'Ara could not confirm that the mount stopped. Cut the mount\'s power now, and check the mount before you start again.'**
   String get polarAlignStopNotConfirmed;
 
-  /// Refusal (polar-align-on-axis, #2082): polar alignment was started with the scope pointing within 3° of the celestial pole, where the camera looks along the RA axis; nothing tilts it off any more
+  /// Polar Align card (both modes): why the run ended, polar_align.error tracking_off: the mount was not tracking and refused to start before a turn (#2067)
   ///
   /// In en, this message translates to:
-  /// **'The scope points within 3° of the pole. Point it 2–5° from the pole, counterweights down, then start again.'**
-  String get refusalPolarAlignOnAxis;
+  /// **'The mount is not tracking and did not start tracking when Ara asked. Turn tracking on from the mount controls, then start again.'**
+  String get polarAlignErrorTrackingOff;
 
-  /// Refusal (polar-align-pointing-unknown, #2066): polar alignment plans only from a reading of the mount taken now; none came, it was the (0, 0) placeholder, or it was more than 2 s old
-  ///
-  /// In en, this message translates to:
-  /// **'Polar Align got no fresh reading of where the mount points. Check the mount\'s connection, then start again.'**
-  String get refusalPolarAlignPointingUnknown;
-
-  /// Refusal (polar-align-pose-ambiguous, #2066): the mount reads a declination beyond ±90° (its Dec axis over the pole, e.g. after a sync), so which side of the pier it is on is ambiguous; polar alignment moves nothing
-  ///
-  /// In en, this message translates to:
-  /// **'The mount reports a Dec past the pole, so its pier side is not known. Point the tube 2–5° from the pole, counterweights down, with the hand controller (or send the mount Home), then start again.'**
-  String get refusalPolarAlignPoseAmbiguous;
-
-  /// Refusal (polar-align-mount-busy, #2066): polar alignment was started while the mount slews (or does not say whether it does), or while the guider guides or calibrates; it would turn the mount beside another motion
+  /// Refusal (polar-align-mount-busy, #2066): polar alignment was started while something else moves the mount (a GoTo, Park or Home in progress), or while the guider guides or calibrates; it would turn the mount beside another motion
   ///
   /// In en, this message translates to:
   /// **'The mount is moving or the guider is guiding. Let the slew finish or stop guiding, then start polar alignment again.'**
@@ -11350,6 +11277,36 @@ abstract class AppLocalizations {
   /// **'Meridian flip confirmed: later flips run without the alert. Re-arm after re-balancing or a rig change.'**
   String get safetyFirstFlipConfirmedStatus;
 
+  /// Settings > Unattended running > When to stop: the switch of the profile's clearance limit (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Clearance limit'**
+  String get safetyClearanceLimitLabel;
+
+  /// Settings: the hint under the clearance limit switch (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Stops the mount before the camera or rotator can reach the pier or tripod. While on, Ara refuses a GoTo or a flip to a target at or above the highest safe altitude, and stops tracking and guiding and pauses the run when the mount tracks up to it. It never moves the mount.'**
+  String get safetyClearanceLimitHint;
+
+  /// Settings: the clearance limit's altitude in degrees, above 0 and under 90 (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Highest safe altitude (°)'**
+  String get safetyClearanceMaxAltitudeLabel;
+
+  /// Settings > Unattended running > When to stop, On meridian flip: the switch that makes Ara trust the pier side the mount reports (NINA's Use Telescope Side Of Pier, #1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Use telescope side of pier'**
+  String get safetyUseSideOfPierLabel;
+
+  /// Settings: the hint under the Use telescope side of pier switch (#1589)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.'**
+  String get safetyUseSideOfPierHint;
+
   /// Settings → Unattended running → When to stop, first-flip row (#1589): no flip confirmed and none completed since the last re-arm
   ///
   /// In en, this message translates to:
@@ -11362,10 +11319,10 @@ abstract class AppLocalizations {
   /// **'A flip completed at {when}: the mount reported its pier side changed. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.'**
   String safetyFirstFlipCompletedPierChanged(String when);
 
-  /// Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported no pier side, or the same one. {when} is a local date and time like 2026-11-20 23:15
+  /// Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported no pier side or the same one, or Use telescope side of pier is off so Ara did not look. {when} is a local date and time like 2026-11-20 23:15
   ///
   /// In en, this message translates to:
-  /// **'A flip completed at {when}: the mount did not report a pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.'**
+  /// **'A flip completed at {when}: Ara saw no pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.'**
   String safetyFirstFlipCompletedCheckByEye(String when);
 
   /// Settings → Unattended running → When to stop, first-flip row (#1589): button that confirms the completed flip
@@ -11392,131 +11349,11 @@ abstract class AppLocalizations {
   /// **'No meridian flip has completed on this profile yet. Watch one flip from start to end, then confirm it.'**
   String get refusalFirstFlipNotCompleted;
 
-  /// Refusal (polar-align-already-running, #2083): a Start reached the rig while a polar alignment run was active, with the other choice of turning RA by hand or with the mount's motor (for example from a second device)
-  ///
-  /// In en, this message translates to:
-  /// **'Polar alignment is already running, and it turns RA the other way than you picked (by hand or with the motor). Stop it first, then start again.'**
-  String get refusalPolarAlignAlreadyRunning;
-
-  /// Refusal (polar-align-clutch-turned, #2083): a polar alignment start that turns RA with the motor, after a hand-turn run saw RA turned with the clutch open (the mount's reading is off by those turns); 'Turn RA by hand' is polarConfirmHandTurn
-  ///
-  /// In en, this message translates to:
-  /// **'RA was turned by hand with the clutch open, so the mount no longer knows where it points. Sync it (Center does) or reconnect it once it is homed, then start again, or use Turn RA by hand.'**
-  String get refusalPolarAlignClutchTurned;
-
-  /// Polar align start confirm dialog (#2048): title. The routine starts from where the mount points and turns its RA axis
-  ///
-  /// In en, this message translates to:
-  /// **'Before the mount moves'**
-  String get polarConfirmTitle;
-
-  /// Polar align start confirm dialog: where the user must point the mount before it moves; no Home, no GoTo
-  ///
-  /// In en, this message translates to:
-  /// **'Point the tube 2–5° from the pole, with the counterweights down.'**
-  String get polarConfirmPoint;
-
-  /// Polar align start confirm dialog: the RA turns of the first step; step and total are whole degrees, direction is polarDirectionEast or polarDirectionWest
-  ///
-  /// In en, this message translates to:
-  /// **'RA will turn about {step}° twice toward the {direction} ({total}° in all).'**
-  String polarConfirmTurns(String step, String direction, String total);
-
-  /// Polar align start confirm dialog (#2089): how far the RA axis has turned from the session's first start, whole degrees; direction is polarDirectionEast or polarDirectionWest. The run turns back toward that start
-  ///
-  /// In en, this message translates to:
-  /// **'RA is {offset}° {direction} of where Polar Align started; these turns go back toward it.'**
-  String polarConfirmFromOrigin(String offset, String direction);
-
-  /// Polar align start confirm dialog (#2089): the pose becomes the session's start (first start since the mount connected, or the mount was moved by other means); limit is whole degrees
-  ///
-  /// In en, this message translates to:
-  /// **'This pose is Polar Align\'s new start: until the mount is moved some other way, RA stays within {limit}° of it.'**
-  String polarConfirmNewOrigin(String limit);
-
-  /// Polar align start confirm dialog: safety line, the user cuts power if the mount heads for the pier
-  ///
-  /// In en, this message translates to:
-  /// **'Keep a hand on the mount\'s power switch.'**
-  String get polarConfirmPower;
-
-  /// Polar align start confirm dialog: the button that starts the routine and lets the mount move
-  ///
-  /// In en, this message translates to:
-  /// **'Move the mount'**
-  String get polarConfirmGo;
-
-  /// Polar align start confirm dialog: the button that closes it; nothing moves
-  ///
-  /// In en, this message translates to:
-  /// **'Cancel'**
-  String get polarConfirmCancel;
-
-  /// Polar align start confirm dialog: the RA turn direction, inside polarConfirmTurns (lower case)
-  ///
-  /// In en, this message translates to:
-  /// **'east'**
-  String get polarDirectionEast;
-
-  /// Polar align start confirm dialog: the RA turn direction, inside polarConfirmTurns (lower case)
-  ///
-  /// In en, this message translates to:
-  /// **'west'**
-  String get polarDirectionWest;
-
   /// Refusal (mount-clock-not-verified): a GoTo, Sync, Center or polar alignment before the mount's clock was set from the synced rig clock and checked
   ///
   /// In en, this message translates to:
   /// **'The mount\'s clock is not verified yet. Ara sets it from the synced rig clock: wait a moment and try again, or sync the time in Settings.'**
   String get refusalMountClockNotVerified;
-
-  /// Polar align start confirm dialog (#2083): NINA's guidance on where to point before the start
-  ///
-  /// In en, this message translates to:
-  /// **'Pick a field fairly high toward the pole for your hemisphere, at least about 15° above the horizon when you can.'**
-  String get polarConfirmGuideField;
-
-  /// Polar align start confirm dialog (#2083): NINA's guidance, keep the RA turns on one side of the meridian (pier collision)
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a start whose turns do not cross the meridian, so the tube cannot swing into the pier.'**
-  String get polarConfirmGuideMeridian;
-
-  /// Polar align start confirm dialog (#2083): the hand-turn option (NINA's manual mode); 'Turn RA by hand' is polarConfirmHandTurn. With the hand pad the turn is measured from the mount's RA reading (and its angle shown); with the clutch open the reading stands, so it is judged from the frames and no angle is shown
-  ///
-  /// In en, this message translates to:
-  /// **'Or turn RA yourself: with Turn RA by hand, Ara moves nothing. It asks for each turn and measures it: with the hand pad from the mount\'s reading, with the clutch open from the frames.'**
-  String get polarConfirmHandTurnHint;
-
-  /// Polar align start confirm dialog (#2083): button that starts a run in which the user turns the RA axis by hand and the mount's motors never move
-  ///
-  /// In en, this message translates to:
-  /// **'Turn RA by hand'**
-  String get polarConfirmHandTurn;
-
-  /// Polar align hand-turn run (#2083): what the user must do now; step is whole degrees, direction is polarDirectionEast or polarDirectionWest
-  ///
-  /// In en, this message translates to:
-  /// **'Turn RA by hand about {step}° toward the {direction}, then let go.'**
-  String polarHandTurnAsk(String step, String direction);
-
-  /// Polar align hand-turn run (#2083): how far the mount's own RA reading shows the axis turned the asked way (hand pad), one decimal; not shown with the clutch open, where the mount's reading does not move
-  ///
-  /// In en, this message translates to:
-  /// **'Turned {turned}° so far.'**
-  String polarHandTurnTurned(String turned);
-
-  /// Polar align hand-turn run (#2083): the user turned RA the wrong way; direction is polarDirectionEast or polarDirectionWest
-  ///
-  /// In en, this message translates to:
-  /// **'That went the other way: turn toward the {direction}.'**
-  String polarHandTurnWrongWay(String direction);
-
-  /// Polar align hand-turn run (#2083): reminder while it measures that the mount's motors are never used
-  ///
-  /// In en, this message translates to:
-  /// **'You turn RA by hand: Ara does not move the mount.'**
-  String get polarHandTurnRunNote;
 
   /// Polar align readout (#2083): the azimuth error's convention, an arc on the sky (NINA shows the unscaled angle, larger by 1/cos(latitude))
   ///
@@ -11539,7 +11376,7 @@ abstract class AppLocalizations {
   /// Polar align readout (#2083): NINA's huge-error warning, the stage started more than 10° from the pole
   ///
   /// In en, this message translates to:
-  /// **'The error at the start was over 10°: check the site location and the start field, and that the mount turned only in RA.'**
+  /// **'The error at the start was over 10°: check the site location, and that the mount turned only in RA.'**
   String get polarInitialErrorHuge;
 
   /// Add your devices: heading above the detected devices
@@ -11824,7 +11661,7 @@ abstract class AppLocalizations {
   /// **'Change it in Advanced Mode › Settings › Site.'**
   String get limitsMeasuredHorizonCaption;
 
-  /// Simple Mode Mount window, Limits (flip Auto): the row for when the flip runs, before or after the meridian
+  /// Simple Mode Mount window, Limits (flip Auto): the row for how long after the meridian the flip runs; Stop before meridian is the row above it
   ///
   /// In en, this message translates to:
   /// **'At the meridian'**
@@ -11842,29 +11679,17 @@ abstract class AppLocalizations {
   /// **'Earlier at the meridian'**
   String get limitsAtMeridianEarlier;
 
-  /// At the meridian value: stop tracking n minutes before the meridian
-  ///
-  /// In en, this message translates to:
-  /// **'{n} min before'**
-  String limitsMinBefore(int n);
-
   /// At the meridian value: flip as the target crosses the meridian
   ///
   /// In en, this message translates to:
   /// **'On it'**
   String get limitsOnMeridian;
 
-  /// At the meridian value: keep tracking n minutes after the meridian, then flip
+  /// At the meridian value: flip n minutes after the meridian
   ///
   /// In en, this message translates to:
   /// **'{n} min after'**
   String limitsMinAfter(int n);
-
-  /// Caption under At the meridian when it is before the meridian
-  ///
-  /// In en, this message translates to:
-  /// **'Stops tracking {n} min before the meridian, waits for it to pass, then flips. For a scope that can touch the tripod there.'**
-  String limitsCaptionBefore(int n);
 
   /// Caption under At the meridian when it is on the meridian
   ///
@@ -11872,10 +11697,10 @@ abstract class AppLocalizations {
   /// **'Flips as soon as the target crosses the meridian.'**
   String get limitsCaptionOn;
 
-  /// Caption under At the meridian when it is after the meridian
+  /// Caption under At the meridian: the mount stands still from Stop before meridian until then
   ///
   /// In en, this message translates to:
-  /// **'Keeps tracking {n} min past the meridian, then flips.'**
+  /// **'The mount waits until {n} min after the meridian, then flips.'**
   String limitsCaptionAfter(int n);
 
   /// Simple Mode Mount window, Limits (flip Off): minutes before the meridian at which Ara stops tracking and pauses the plan
@@ -11911,7 +11736,7 @@ abstract class AppLocalizations {
   /// Caption under Stop before meridian when it is Off
   ///
   /// In en, this message translates to:
-  /// **'The mount tracks through the meridian. Only its own firmware limit stops it.'**
+  /// **'The mount tracks through the meridian. Only the clearance limit, when it is on, or its own firmware limit stops it.'**
   String get limitsStopCaptionOff;
 
   /// Pill after the Lowest altitude was saved
@@ -11920,19 +11745,13 @@ abstract class AppLocalizations {
   /// **'Lowest altitude {deg}°'**
   String limitsPillLowest(int deg);
 
-  /// Pill after At the meridian was saved as before the meridian
+  /// Pill after Stop before meridian was saved with the flip Auto
   ///
   /// In en, this message translates to:
   /// **'Stops tracking {n} min before the meridian, flips after it'**
   String limitsPillBefore(int n);
 
-  /// Pill after At the meridian was saved as on the meridian
-  ///
-  /// In en, this message translates to:
-  /// **'Flips at the meridian'**
-  String get limitsPillOn;
-
-  /// Pill after At the meridian was saved as after the meridian
+  /// Pill after At the meridian was saved
   ///
   /// In en, this message translates to:
   /// **'Flips {n} min after the meridian'**
@@ -11961,6 +11780,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allowed sky from {deg}° to the zenith'**
   String limitsArcLabel(int deg);
+
+  /// Screen-reader label of the Limits sky arc while the clearance limit is on; {high} is that limit
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed sky from {deg}° to {high}°'**
+  String limitsArcLabelTo(int deg, int high);
 
   /// Sky arc label: the band under the lowest altitude
   ///
@@ -12112,6 +11937,12 @@ abstract class AppLocalizations {
   /// **'PA ≥ {value} · disagrees with Polar Align'**
   String paResidualChipDisagrees(String value);
 
+  /// Guiding strip chip: the star did not answer the Dec guide pulses (Dec backlash), so the figure is not a polar-alignment measurement (#2072)
+  ///
+  /// In en, this message translates to:
+  /// **'PA ≥ {value} · backlash'**
+  String paResidualChipBacklash(String value);
+
   /// Guiding strip chip: the residual is too uncertain for a firm figure
   ///
   /// In en, this message translates to:
@@ -12212,6 +12043,12 @@ abstract class AppLocalizations {
   /// **'Polar Align and guiding disagree ({align} vs at least {guiding}). Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about {align} again points at backlash, much more points at the mount or the alignment.'**
   String paResidualDetailDisagree(String align, String guiding);
 
+  /// Guiding residual tooltip: the star did not answer the Dec guide pulses (#2072)
+  ///
+  /// In en, this message translates to:
+  /// **'Dec backlash ate the guide pulses, so this window can\'t measure polar alignment.'**
+  String get paResidualDetailBacklash;
+
   /// Guiding residual tooltip: the figure is too uncertain
   ///
   /// In en, this message translates to:
@@ -12236,16 +12073,10 @@ abstract class AppLocalizations {
   /// **'Polar Align\'s figure: the RA axis against the refracted pole, from plate solves, live as you turn the bolts. Azimuth is the true arc on the sky (cos alt applied).'**
   String get polarReadoutMeasures;
 
-  /// Polar align full UI checked card: what the check's figure measures, and the azimuth convention (#2072)
-  ///
-  /// In en, this message translates to:
-  /// **'Verify\'s figure: a fresh three-point measurement of the RA axis against the refracted pole. Azimuth is the true arc on the sky (cos alt applied).'**
-  String get polarCheckMeasures;
-
   /// Polar align (Simple Mode panel and full UI): the live readout is weak in altitude for this camera position (#2072)
   ///
   /// In en, this message translates to:
-  /// **'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust Verify, or start again with the scope nearer the pole.'**
+  /// **'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.'**
   String get polarReadoutCautionAltitudeWeak;
 
   /// Warning on the About panel, the first-run screen and Simple Mode's version rows when the server and the app come from different X.Y release lines; {server} and {app} are versions like '1.2.0'
@@ -12253,6 +12084,323 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Server {server} and app {app} differ; update both from the same release.'**
   String versionMismatchWarning(String server, String app);
+
+  /// Settings › Imaging › Polar align (#2081): the way the RA axis turns in a run (NINA's East direction)
+  ///
+  /// In en, this message translates to:
+  /// **'Turn direction'**
+  String get polarKnobEastDirection;
+
+  /// Polar align turn direction choice (#2081): no setting, the site's hemisphere picks
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get polarKnobEastDirectionAuto;
+
+  /// Polar align turn direction choice (#2081): the RA reading rises
+  ///
+  /// In en, this message translates to:
+  /// **'East'**
+  String get polarKnobEastDirectionEast;
+
+  /// Polar align turn direction choice (#2081): the RA reading falls
+  ///
+  /// In en, this message translates to:
+  /// **'West'**
+  String get polarKnobEastDirectionWest;
+
+  /// Polar align turn direction (#2081): what Automatic means; every run turns the chosen way
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic is east in the north and west in the south. Every run turns this way'**
+  String get polarKnobEastDirectionHint;
+
+  /// Mount window (#2173): button on the unverified-position row that takes one short exposure, plate-solves it and compares it with the mount; it sends the mount no motion
+  ///
+  /// In en, this message translates to:
+  /// **'Check position with a plate solve'**
+  String get poseCheckButton;
+
+  /// Mount window (#2173): shown while the plate-solve check runs
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the position with a plate solve…'**
+  String get poseCheckRunning;
+
+  /// Mount window (#2173): the camera the plate-solve check used, inside a sentence
+  ///
+  /// In en, this message translates to:
+  /// **'main camera'**
+  String get poseCheckCameraMain;
+
+  /// Mount window (#2173): the camera the plate-solve check used (only when there is no main camera), inside a sentence
+  ///
+  /// In en, this message translates to:
+  /// **'guide camera'**
+  String get poseCheckCameraGuide;
+
+  /// Mount window (#2173): one position in the plate-solve result; {ra} and {dec} are formatted coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'RA {ra}, Dec {dec}'**
+  String poseCheckPosition(String ra, String dec);
+
+  /// Mount window (#2173): the plate solve matched the mount and its pier side; the unverified flag cleared
+  ///
+  /// In en, this message translates to:
+  /// **'The sky agrees with the mount (checked with the {camera}): its position is trusted again.'**
+  String poseCheckTrusted(String camera);
+
+  /// Mount window (#2173): the plate solve found the sky elsewhere; {mount} and {sky} are positions, {delta} the angle between them in degrees
+  ///
+  /// In en, this message translates to:
+  /// **'The mount reads {mount}, the sky says {sky} (Δ {delta}°). Checked with the {camera}.'**
+  String poseCheckMismatch(
+    String mount,
+    String sky,
+    String delta,
+    String camera,
+  );
+
+  /// Mount window (#2173): the one-tap Sync offered after a plate-solve mismatch; the rig then checks again with a second solve
+  ///
+  /// In en, this message translates to:
+  /// **'Sync the mount to the sky'**
+  String get poseCheckSync;
+
+  /// Mount window (#2173): the pier side the mount reports disagrees with the plate solve; no trust and no Sync
+  ///
+  /// In en, this message translates to:
+  /// **'The pier side does not match the sky (checked with the {camera}): the mount may be a meridian flip off. No Sync is offered; use Home.'**
+  String poseCheckPierSideDisagrees(String camera);
+
+  /// Mount window (#2173): the mount does not report its pier side (or the scope is too near the pole) and no earlier solve tells it
+  ///
+  /// In en, this message translates to:
+  /// **'The pier side could not be checked (with the {camera}), so the position is not trusted. Use Home.'**
+  String poseCheckPierSideUnknown(String camera);
+
+  /// Mount window (#2173): the plate-solve check's frame did not solve
+  ///
+  /// In en, this message translates to:
+  /// **'The frame from the {camera} did not solve: clouds, a closed cover or too few stars. The position stays unverified.'**
+  String poseCheckSolveFailed(String camera);
+
+  /// Mount window (#2173): the mount moved, was commanded or reconnected while the plate-solve check ran
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moved during the check, so nothing was decided. Check again.'**
+  String get poseCheckMountMoved;
+
+  /// Mount window (#2173): the Sync after a plate-solve mismatch was refused
+  ///
+  /// In en, this message translates to:
+  /// **'The mount refused the Sync. The position stays unverified; use Home.'**
+  String get poseCheckSyncRefused;
+
+  /// Mount window (#2173): after the Sync the mount's reading or a second plate solve still disagrees
+  ///
+  /// In en, this message translates to:
+  /// **'After the Sync the mount still disagrees with the sky. The position stays unverified; use Home.'**
+  String get poseCheckSyncNotTaken;
+
+  /// Mount window (#2173): notice when the rig refused or failed the plate-solve check
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t check the position'**
+  String get poseCheckCouldnt;
+
+  /// Refusal (pose-check-not-needed, #2173): the plate-solve check while the mount's position is trusted or not read yet
+  ///
+  /// In en, this message translates to:
+  /// **'The mount\'s position is trusted, or still being read: there is nothing to check.'**
+  String get refusalPoseCheckNotNeeded;
+
+  /// Refusal (pose-sync-not-offered, #2173): the plate-solve Sync with no current mismatch offer
+  ///
+  /// In en, this message translates to:
+  /// **'That Sync is no longer on offer. Check the position again, then tap Sync.'**
+  String get refusalPoseSyncNotOffered;
+
+  /// Refusal (mount-not-connected, #2173): the plate-solve check with no mount connected
+  ///
+  /// In en, this message translates to:
+  /// **'No mount is connected.'**
+  String get refusalMountNotConnected;
+
+  /// Sequencer Run (#2168): the daemon refused the save of unsaved edits made before Run; {reason} is its sentence
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes couldn\'t be saved, so the run didn\'t start: {reason}'**
+  String sequencerRunSaveRefused(String reason);
+
+  /// Sequencer Run (#2168): the reason when the daemon's refusal had no sentence
+  ///
+  /// In en, this message translates to:
+  /// **'the sequence is invalid.'**
+  String get sequencerRunSaveInvalid;
+
+  /// Sequencer Run (#2168): saving unsaved edits before Run failed to reach the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes couldn\'t be saved, so the run didn\'t start. Check the connection and try again.'**
+  String get sequencerRunSaveFailed;
+
+  /// Polar align: the one button while the mount is not at Home; sends the mount Home
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get polarHome;
+
+  /// Polar align: the quiet line under the Home button
+  ///
+  /// In en, this message translates to:
+  /// **'Polar alignment starts with the mount at Home.'**
+  String get polarHomeHint;
+
+  /// Polar align: the quiet line under Start, with the profile's turn in whole degrees
+  ///
+  /// In en, this message translates to:
+  /// **'The mount turns {step}° twice from Home and measures its axis.'**
+  String polarStartHint(String step);
+
+  /// Polar align: why Start is off while the mount moves for something else
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is moving. Wait for it to stop.'**
+  String get polarMountMoving;
+
+  /// Polar align: the one button while the mount is parked
+  ///
+  /// In en, this message translates to:
+  /// **'Unpark'**
+  String get polarUnpark;
+
+  /// Completes "Couldn't …": the Polar align Home button failed
+  ///
+  /// In en, this message translates to:
+  /// **'send the mount Home'**
+  String get polarActionHome;
+
+  /// Completes "Couldn't …": Stop while the mount goes Home failed
+  ///
+  /// In en, this message translates to:
+  /// **'stop the mount'**
+  String get polarActionStopMount;
+
+  /// Completes "Couldn't …": the Polar align Unpark button failed
+  ///
+  /// In en, this message translates to:
+  /// **'unpark the mount'**
+  String get polarActionUnpark;
+
+  /// Completes "Couldn't …": the mount's state could not be read for the Polar align screen
+  ///
+  /// In en, this message translates to:
+  /// **'read the mount'**
+  String get polarActionReadMount;
+
+  /// Polar align: the calm line during the three-point measurement when the rig has not said which point
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring the mount\'s axis…'**
+  String get polarMeasuring;
+
+  /// Polar align: the calm line during the three-point measurement
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring — point {point} of {total}'**
+  String polarMeasuringPoint(int point, int total);
+
+  /// Polar align: the quiet line under the verdict while the mount goes back Home
+  ///
+  /// In en, this message translates to:
+  /// **'Returning Home…'**
+  String get polarReturningHome;
+
+  /// Polar align: the one sentence on the Ready screen after a Stop
+  ///
+  /// In en, this message translates to:
+  /// **'Polar alignment stopped.'**
+  String get polarStoppedLine;
+
+  /// Polar align: the quiet line on the Ready screen after the user left a result with Done
+  ///
+  /// In en, this message translates to:
+  /// **'Last result: {verdict}, {error} from the pole.'**
+  String polarLastResult(String verdict, String error);
+
+  /// Polar align result: the measured total error, e.g. '0.5′ ± 0.6′ from the pole'
+  ///
+  /// In en, this message translates to:
+  /// **'{error} from the pole'**
+  String polarVerdictTotal(String error);
+
+  /// Polar align result: the two axes' signed errors in arcminutes
+  ///
+  /// In en, this message translates to:
+  /// **'Altitude {altitude} · Azimuth {azimuth}'**
+  String polarVerdictAxes(String altitude, String azimuth);
+
+  /// Polar align result: what Excellent means
+  ///
+  /// In en, this message translates to:
+  /// **'Polar alignment won\'t limit your exposures.'**
+  String get polarVerdictExcellentMeaning;
+
+  /// Polar align result: what Very good means
+  ///
+  /// In en, this message translates to:
+  /// **'Plenty for guided imaging.'**
+  String get polarVerdictVeryGoodMeaning;
+
+  /// Polar align result: what Good means
+  ///
+  /// In en, this message translates to:
+  /// **'Fine with guiding. Keep unguided exposures short.'**
+  String get polarVerdictGoodMeaning;
+
+  /// Polar align result: what Rough means
+  ///
+  /// In en, this message translates to:
+  /// **'Stars will drift in longer exposures. Adjust again to get closer.'**
+  String get polarVerdictRoughMeaning;
+
+  /// Polar align result: what Far off means
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is far from the pole. Adjust again.'**
+  String get polarVerdictFarOffMeaning;
+
+  /// Polar align result: the secondary button; starts a new run from Home
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust again'**
+  String get polarAdjustAgain;
+
+  /// polar_align.error reason home_failed: the mount refused or did not finish going Home after Done
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not go Home. Check the mount, send it Home, then start again.'**
+  String get polarAlignErrorHomeFailed;
+
+  /// Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian
+  ///
+  /// In en, this message translates to:
+  /// **'Imaging stops for the flip in {time}'**
+  String liveFlipImagingStops(String time);
+
+  /// Live tab flip timer: the mount stands still until the target is past the meridian, then moves
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the meridian, mount moves in {time}'**
+  String liveFlipMountMoves(String time);
+
+  /// Live tab flip timer: the flip has started and no wait is counting down
+  ///
+  /// In en, this message translates to:
+  /// **'Meridian flip in progress'**
+  String get liveFlipInProgress;
 
   /// Simple Mode Plan target card and Sky Map pick card: credit shown on a tap on the survey picture that stands in for missing Album Art (#1958)
   ///

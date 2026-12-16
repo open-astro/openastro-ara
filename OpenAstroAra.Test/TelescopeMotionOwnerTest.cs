@@ -296,18 +296,15 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectAsync(box, log);
             var here = new Coordinates(6.0, 45.0, Epoch.J2000, Coordinates.RAType.Hours);
 
-            var syncsBefore = svc.SyncEpoch;
             using (svc.AcquireMotion(MotionOwners.PolarAlign)) {
                 Assert.That(await ((ITelescopeMediator)svc).Sync(here, CancellationToken.None), Is.False, "Center's sync is not sent");
                 await svc.SlewAsync(new SlewRequestDto(6.0, 45.0, Sync: true), idempotencyKey: null, CancellationToken.None);
                 await WaitForAsync(() => log.Messages.Any(m => m.Contains("dropped", StringComparison.Ordinal)), "the REST sync was not dropped");
                 Assert.That(Put(box, "synctocoordinates"), Is.False, "no sync reached the mount");
-                Assert.That(svc.SyncEpoch, Is.EqualTo(syncsBefore), "#2083 — no sync counted: a clutch turn's refusal stands");
             }
 
             Assert.That(await ((ITelescopeMediator)svc).Sync(here, CancellationToken.None), Is.True, "sent once the run gave the mount back");
             Assert.That(Put(box, "synctocoordinates"), Is.True);
-            Assert.That(svc.SyncEpoch, Is.EqualTo(syncsBefore + 1), "#2083 — the sync after counts: it clears a clutch turn");
         }
 
         // Joey, 2026-11-20 on #2048: Park and Home are refused for Polar Align's whole run, the sequencer's too (its Park
@@ -332,6 +329,31 @@ namespace OpenAstroAra.Test {
                 Assert.That(Put(box, "findhome"), Is.False, "no Find Home reached the mount");
                 Assert.That(Put(box, "tracking"), Is.False, "tracking left as it was");
             });
+        }
+
+        [Test]
+        public async Task The_holders_own_Find_Home_goes_out_while_another_flows_park_is_still_refused() {
+            var (box, svc) = await ConnectedAsync();
+            await using var device = box;
+            using var service = svc;
+            var progress = new Progress<ApplicationStatus>();
+
+            using var hold = svc.AcquireMotion(MotionOwners.PolarAlign);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            Task<bool> home;
+            using (svc.ActAsHolder(hold)) {
+                home = svc.FindHome(progress, MoveAsker.PolarAlign, cts.Token);
+            }
+            await WaitForAsync(() => Put(box, "findhome"), "the holder's own Find Home never went out");
+            var park = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.ParkTelescope(progress, MoveAsker.Session, CancellationToken.None));
+
+            Assert.Multiple(() => {
+                Assert.That(park!.Message, Does.Contain("Polar alignment is running"));
+                Assert.That(Put(box, "park"), Is.False, "the park from outside the holder's flow never reached the mount");
+                Assert.That(svc.MotionOwner, Is.EqualTo(MotionOwners.PolarAlign), "the hold never lapsed");
+            });
+            await cts.CancelAsync();
+            try { await home; } catch (OperationCanceledException) { } catch (SequenceEntityFailedException) { }
         }
 
         // End Night's (and the unattended shutdown's) Find Home and park go through the mediator, which refuses them while
@@ -376,6 +398,68 @@ namespace OpenAstroAra.Test {
                 Assert.That(Put(box, "findhome"), Is.True, "the shutdown's Find Home reached the mount");
                 Assert.That(Put(box, "park"), Is.True, "the shutdown park reached the mount");
                 Assert.That(takeovers, Has.Count.EqualTo(2), "Polar Align was ended before each move");
+            });
+        }
+
+        // A polar alignment that is still starting holds the mount before it is active (it takes the guide camera meanwhile):
+        // the shutdown ends it too, or its park is refused and the mount stays unparked.
+        [Test]
+        public async Task The_shutdown_park_ends_a_Polar_Align_that_is_still_starting() {
+            var parked = false;
+            await using var box = ScriptedAlpacaDevice.Start(path =>
+                    path.EndsWith("/atpark", StringComparison.Ordinal) ? (Volatile.Read(ref parked) ? "true" : "false")
+                    : Mount()(path),
+                putResponder: path => {
+                    if (path.EndsWith("/park", StringComparison.Ordinal)) {
+                        Volatile.Write(ref parked, true);
+                    }
+                    return null;
+                });
+            using var svc = await ConnectAsync(box);
+            await WaitForAsync(() => svc.GetInfo() is { CanPark: true }, "the mount's capabilities were never read");
+            var hold = svc.AcquireMotion(MotionOwners.PolarAlign);
+            var polarAlign = new Mock<IPolarAlignService>();
+            polarAlign.Setup(p => p.IsActive).Returns(false);
+            polarAlign.Setup(p => p.StopForTakeoverAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(() => {
+                hold.Dispose(); // the start gives the mount back
+                return Task.FromResult(new OperationAcceptedDto(Guid.NewGuid(), "polar-align.stop", DateTimeOffset.UtcNow, null));
+            });
+            var ladder = new ShutdownLadder(telescope: svc,
+                occupancy: new RigOccupancy().RegisterPolarAlign(() => polarAlign.Object, () => svc));
+
+            var rest = await ladder.RestMountAsync();
+
+            Assert.That(rest.Rest, Is.EqualTo(MountRest.Parked), rest.Step.Text);
+            Assert.That(Put(box, "park"), Is.True, "the shutdown park reached the mount");
+        }
+
+        // #1589 — End Night's and the unattended shutdown's park goes through the mediator, which counts no stop by itself. The
+        // ladder counts it as a park, as the app's park is, so a Resume after a failed flip reads it as not the flip's own park
+        // and leaves the mount parked.
+        [Test]
+        public async Task The_shutdown_park_is_counted_as_a_park_so_Resume_after_a_failed_flip_does_not_undo_it() {
+            var parked = false;
+            await using var box = ScriptedAlpacaDevice.Start(path =>
+                    path.EndsWith("/atpark", StringComparison.Ordinal) ? (Volatile.Read(ref parked) ? "true" : "false")
+                    : Mount()(path),
+                putResponder: path => {
+                    if (path.EndsWith("/park", StringComparison.Ordinal)) {
+                        Volatile.Write(ref parked, true);
+                    }
+                    return null;
+                });
+            using var svc = await ConnectAsync(box);
+            await WaitForAsync(() => svc.GetInfo() is { CanPark: true }, "the mount's capabilities were never read");
+            var atPause = svc.AbortEpoch;
+
+            var rest = await new ShutdownLadder(telescope: svc).RestMountAsync();
+
+            Assert.Multiple(() => {
+                Assert.That(rest.Rest, Is.EqualTo(MountRest.Parked), rest.Step.Text);
+                Assert.That(Put(box, "park"), Is.True, "the shutdown park reached the mount");
+                Assert.That(svc.AbortEpoch, Is.Not.EqualTo(atPause), "the park was counted");
+                Assert.That(svc.AbortReasonSince(atPause, except: MountStopReasons.UserRequest), Is.EqualTo(MountStopReasons.Park),
+                    "counted as a park, which Resume does not undo");
             });
         }
 

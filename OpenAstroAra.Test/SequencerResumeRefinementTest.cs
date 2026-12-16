@@ -177,6 +177,42 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_Pause_tapped_while_Resume_re_centres_keeps_the_run_paused_when_the_re_centre_ends() {
+            // #1589 — during the re-centre the run is Running with its gate still shut, so a Pause
+            // changed nothing and the end of the re-centre opened the gate over it: the run went on.
+            var id = Guid.NewGuid();
+            var hold = new TaskCompletionSource<PlateSolveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (svc, centering, _) = BuildService(id, _ => hold.Task);
+            await PauseAtBoundaryAsync(svc, id);
+            var paused = await svc.GetRunStateAsync(id, CancellationToken.None);
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: false), null, CancellationToken.None);
+            await svc.PauseAsync(id, null, CancellationToken.None); // the user changes their mind during the plate solve
+            hold.SetResult(new PlateSolveResult { Success = true });
+
+            SequenceRunStateDto? held = null;
+            for (var i = 0; i < 250 && held?.State != SequenceRunState.Paused; i++) {
+                await Task.Delay(20);
+                held = await svc.GetRunStateAsync(id, CancellationToken.None);
+            }
+            await Task.Delay(200);
+            held = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(held!.State, Is.EqualTo(SequenceRunState.Paused), "the run stays paused");
+            Assert.That(held.CurrentInstructionDescription, Is.EqualTo(SequencerService.PausedDescription));
+            Assert.That(held.InstructionsCompleted, Is.EqualTo(paused!.InstructionsCompleted), "no step ran");
+
+            // The next Resume is an ordinary one, and may re-centre again on the same target.
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            var terminal = await WaitForTerminalAsync(svc, id);
+            Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
+            centering.Verify(c => c.CenterOnTarget(
+                It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<IProgress<PlateSolveProgress>?>(),
+                It.IsAny<IProgress<ApplicationStatus>?>(),
+                It.IsAny<CancellationToken>()), Times.Exactly(2), "the held pause kept its target for the next Resume");
+        }
+
+        [Test]
         public async Task Default_resume_recenters_the_paused_target_then_completes() {
             var id = Guid.NewGuid();
             var (svc, centering, af) = BuildService(id);

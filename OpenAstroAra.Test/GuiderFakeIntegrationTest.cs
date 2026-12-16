@@ -560,6 +560,56 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Fake.ReceivedMethods, Does.Contain("get_calibration_data"));
         }
 
+        // #2072 — a settle's recovery: the star pulled onto the lock position, every Dec pulse South.
+        private static async Task SettleRecoveryAsync(PaRig rig, int firstFrame, int frames) {
+            for (var frame = firstFrame; frame < firstFrame + frames; frame++) {
+                await rig.Fake.BroadcastAsync(PhdEvents.GuideStep(0, 4.0, frame: frame, decDurationMs: 2000, decDirection: "South"))
+                    .ConfigureAwait(false);
+            }
+        }
+
+        private static async Task AssertMeasuredTheCleanDriftOnlyAsync(PaRig rig) {
+            Assert.That(await WaitUntilAsync(() => rig.Statuses.Contains("done")).ConfigureAwait(false), Is.True,
+                "the run's residual was published");
+            var done = rig.Events.Single(e => e.GetProperty("status").GetString() == "done");
+            Assert.That(done.GetProperty("drift_arcsec_per_min").GetDouble(), Is.EqualTo(4.5).Within(1e-6),
+                "the settle's one-sided Dec pulses are not drift");
+        }
+
+        [Test]
+        public async Task A_start_settle_recovery_through_the_guider_is_left_out_of_the_pa_residual() {
+            // #2072 — PHD2 order for a guide with settle: StartGuiding, SettleBegin, then the settle's frames, SettleDone.
+            await using var rig = await StartPaRigAsync().ConfigureAwait(false);
+
+            await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.SettleBegin()).ConfigureAwait(false);
+            await SettleRecoveryAsync(rig, firstFrame: 1, frames: 10).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+            await rig.GuideAsync(firstFrame: 11, frames: 20).ConfigureAwait(false);
+
+            await AssertMeasuredTheCleanDriftOnlyAsync(rig).ConfigureAwait(false);
+        }
+
+        [Test]
+        public async Task The_rig_order_guiding_restart_then_dither_measures_only_the_settled_frames() {
+            // Rig night 2026-11-22: a re-center slew stopped guiding; the Dither restarted it (its settle), then dithered.
+            await using var rig = await StartPaRigAsync().ConfigureAwait(false);
+
+            await rig.Fake.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.SettleBegin()).ConfigureAwait(false);
+            await SettleRecoveryAsync(rig, firstFrame: 1, frames: 10).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+            await rig.GuideAsync(firstFrame: 11, frames: 8).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.GuidingDithered(2.5, -1.0)).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.SettleBegin()).ConfigureAwait(false);
+            await SettleRecoveryAsync(rig, firstFrame: 19, frames: 5).ConfigureAwait(false);
+            await rig.Fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+            await rig.GuideAsync(firstFrame: 24, frames: 20).ConfigureAwait(false);
+
+            await AssertMeasuredTheCleanDriftOnlyAsync(rig).ConfigureAwait(false);
+        }
+
         [Test]
         public async Task A_run_whose_RA_runs_away_is_not_a_polar_alignment_measurement() {
             // The mount is not tracking: RA walks off 0.25 px a frame and every RA pulse sits at the 2500 ms
@@ -1543,11 +1593,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_camera_drop_publishes_one_fault_stays_connected_and_the_reconnect_recovers_that_fault() {
+        public async Task A_camera_drop_publishes_one_fault_stays_connected_and_its_guide_frames_recover_that_fault() {
             // §42.2 (openastro-guider #57) + #1191 + #1241: EquipmentDisconnected publishes one
             // equipment_disconnected fault and the session stays Connected; a repeat drop while it is open adds
-            // nothing; EquipmentReconnected reports Recovered for THAT fault (the hub resolves its row);
-            // a drop after the recovery is a new fault with its own row.
+            // nothing; #2169 — EquipmentReconnected is only a hint, and the first guide step after it reports
+            // Recovered for THAT fault (the hub resolves its row); a drop after the recovery is a new fault with its own row.
             var (fake, svc, sink) = await ConnectWithSinkAsync().ConfigureAwait(false);
             await using var _ = fake;
             using var __ = svc;
@@ -1566,8 +1616,9 @@ namespace OpenAstroAra.Test {
 
             await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected()).ConfigureAwait(false);
             await fake.BroadcastAsync(PhdEvents.EquipmentReconnected()).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, 0.1)).ConfigureAwait(false);
             Assert.That(await PollUntilAsync(() => sink.RecoveredCount() == 1).ConfigureAwait(false), Is.True,
-                "the camera reconnect never reported Recovered");
+                "the guide frames after the camera reconnect never reported Recovered");
             lock (sink.Published) {
                 Assert.That(sink.Published, Has.Count.EqualTo(1), "a repeat drop while the first fault is open adds no second fault");
                 Assert.That(sink.Recovered[0], Is.SameAs(first), "Recovered names the fault the drop published (natural key)");
@@ -1575,6 +1626,7 @@ namespace OpenAstroAra.Test {
 
             await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected()).ConfigureAwait(false);
             await fake.BroadcastAsync(PhdEvents.EquipmentReconnected()).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, 0.1)).ConfigureAwait(false);
             Assert.That(await PollUntilAsync(() => sink.RecoveredCount() == 2).ConfigureAwait(false), Is.True);
             lock (sink.Published) {
                 Assert.That(sink.Published, Has.Count.EqualTo(2), "#1241: a drop after the recovery is a new fault with its own row");
@@ -2621,6 +2673,48 @@ namespace OpenAstroAra.Test {
             await Assert.CatchAsync<OperationCanceledException>(() => execute.WaitAsync(TimeSpan.FromSeconds(10))).ConfigureAwait(false);
         }
 
+        [Test]
+        public async Task Two_overlapping_starts_send_the_guider_one_guide_request() {
+            // #1589 field report — two starts at once shared one armed flag and one error, so the second start's
+            // failure was reported against the first. The second start now waits for the first and finds the
+            // guider guiding.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var armed = 0;
+            var guiding = 0;
+            var stoppedAnswers = 0;
+            fake.OnRpc("get_app_state", _ => {
+                if (Volatile.Read(ref guiding) != 0) { return JsonValue.Create("Guiding"); }
+                if (Volatile.Read(ref armed) != 0) {
+                    // Hold the first start here until a second one arrives (or 1.5 s pass), so two starts overlap.
+                    Interlocked.Increment(ref stoppedAnswers);
+                    var until = DateTime.UtcNow.AddSeconds(1.5);
+                    while (Volatile.Read(ref stoppedAnswers) < 2 && DateTime.UtcNow < until) { Thread.Sleep(20); }
+                }
+                return JsonValue.Create("Stopped");
+            });
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", _ => { Volatile.Write(ref guiding, 1); return JsonValue.Create(0); });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            Volatile.Write(ref armed, 1);
+
+            var first = svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None);
+            var second = svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None);
+            var both = Task.WhenAll(first, second);
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!both.IsCompleted && DateTime.UtcNow < deadline) {
+                await fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+
+            Assert.That(both.IsCompleted, Is.True, "both starts ended");
+            Assert.That(await first.ConfigureAwait(false), Is.True);
+            Assert.That(await second.ConfigureAwait(false), Is.True, "the second start found the guider guiding");
+            Assert.That(fake.ReceivedMethods.Count(m => m == "guide"), Is.EqualTo(1), "one guide request, not one per start");
+        }
+
         /// <summary>Reports on the caller's thread, so the status is set before the pause is requested.</summary>
         private sealed class SyncProgress(Action<OpenAstroAra.Core.Model.ApplicationStatus> report) : IProgress<OpenAstroAra.Core.Model.ApplicationStatus> {
             public void Report(OpenAstroAra.Core.Model.ApplicationStatus value) => report(value);
@@ -2715,6 +2809,96 @@ namespace OpenAstroAra.Test {
 
             Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False,True"));
             diagnostics.Verify(d => d.ClearOpenEventsByTypeAsync(CalibrationFailed, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+
+        [Test]
+        public async Task A_calibration_from_the_other_pier_side_is_never_reused() {
+            // #1589 field report (2026-12-12): a park and return put the mount on the East side with a West
+            // calibration; the guider flipped it with "Meridian flip reverses Dec" off and Dec ran away.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var guiding = 0;
+            var recalibrate = new List<bool>();
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", p => {
+                lock (recalibrate) { recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false); }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var mountSide = "West";
+            svc.MountPierSide = () => mountSide;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            Volatile.Write(ref guiding, 0);
+            mountSide = "East";
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("False,True"),
+                "the same side reuses the calibration; the other side calibrates again");
+        }
+
+        [Test]
+        public async Task The_nights_later_start_on_the_other_pier_side_calibrates_again() {
+            // #1589 field report: "calibrate each night" reused the night's West calibration on the East side.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var guiding = 0;
+            var recalibrate = new List<bool>();
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", p => {
+                lock (recalibrate) { recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false); }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var now = new DateTimeOffset(2026, 12, 12, 22, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            var mountSide = "West";
+            svc.MountPierSide = () => mountSide;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            Volatile.Write(ref guiding, 0);
+            mountSide = "East";
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True"), "the night's first start, then the other side");
+        }
+
+        [Test]
+        public async Task A_failed_calibration_on_the_other_pier_side_does_not_fall_back_to_the_old_one() {
+            // #1589 field report — the earlier calibration is the one that ran away; guiding on it is worse than
+            // pausing the run, so the start fails and the run's Start Guiding pauses with the guider's reason.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("restore_calibration", JsonValue.Create(true));
+            fake.OnRawRpc("guide", id => RpcError(id, 1, "calibration failed"));
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "East";
+            var now = new DateTimeOffset(2026, 12, 12, 22, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            var ok = await svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(ok, Is.False);
+            Assert.That(fake.ReceivedMethods, Does.Not.Contain("restore_calibration"), "the other side's calibration is not put back");
+            Assert.That(svc.LastStartError, Is.EqualTo("calibration failed"));
         }
 
         [Test]
@@ -3256,6 +3440,46 @@ namespace OpenAstroAra.Test {
             Assert.That(done.GetProperty("above_align").GetBoolean(), Is.True, "#2072 the daemon says the two disagree");
             Assert.That(await WaitUntilAsync(() => rig.Log.Rows.Count == 1).ConfigureAwait(false), Is.True);
             Assert.That(rig.Log.Rows[0].Reliable, Is.False, "history matches the strip");
+        }
+
+        [Test]
+        public async Task Dec_pulses_the_star_does_not_answer_publish_an_unreliable_residual_with_no_verdict_against_polar_align() {
+            // #2072 — every Dec pulse South while the star creeps North of the lock position: the figure is the pulses
+            // (backlash), so it is not reliable and says nothing about the alignment.
+            await using var rig = await StartPaRigAsync().ConfigureAwait(false);
+            rig.Svc.PolarAlignmentLog = new FixedAlignLog(0.9);
+            await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
+            for (var frame = 1; frame <= 20; frame++) {
+                await rig.Fake.BroadcastAsync(PhdEvents.GuideStep(0, 0.02 * frame, frame: frame, decDurationMs: 30, decDirection: "South"))
+                    .ConfigureAwait(false);
+            }
+
+            var done = await DoneAsync(rig).ConfigureAwait(false);
+            Assert.That(done.GetProperty("reliable").GetBoolean(), Is.False);
+            Assert.That(done.TryGetProperty("above_align", out var above) ? above.ValueKind : System.Text.Json.JsonValueKind.Null,
+                Is.EqualTo(System.Text.Json.JsonValueKind.Null), "no disagrees verdict");
+        }
+
+        [Test]
+        public async Task The_published_residual_carries_dec_pulses_unanswered_exactly_when_the_fit_says_so() {
+            // #2072 — the client words the backlash case from this field, so it must follow the fit both ways.
+            await using (var honest = await StartPaRigAsync().ConfigureAwait(false)) {
+                await honest.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
+                await honest.GuideAsync(firstFrame: 1, frames: 20).ConfigureAwait(false);
+                var done = await DoneAsync(honest).ConfigureAwait(false);
+                Assert.That(done.GetProperty("dec_pulses_unanswered").GetBoolean(), Is.False, "real drift held by the guider");
+                Assert.That(honest.Events[0].GetProperty("dec_pulses_unanswered").GetBoolean(), Is.False, "always sent, measuring too");
+            }
+            await using var backlash = await StartPaRigAsync().ConfigureAwait(false);
+            await backlash.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
+            for (var frame = 1; frame <= 20; frame++) {
+                await backlash.Fake.BroadcastAsync(PhdEvents.GuideStep(0, 0.02 * frame, frame: frame, decDurationMs: 30, decDirection: "South"))
+                    .ConfigureAwait(false);
+            }
+            var unanswered = await DoneAsync(backlash).ConfigureAwait(false);
+            Assert.That(unanswered.GetProperty("dec_pulses_unanswered").GetBoolean(), Is.True);
+            Assert.That(await WaitUntilAsync(() => backlash.Log.Rows.Count == 1).ConfigureAwait(false), Is.True);
+            Assert.That(backlash.Log.Rows[0].DecPulsesUnanswered, Is.True, "the logged row says so too");
         }
 
         [Test]

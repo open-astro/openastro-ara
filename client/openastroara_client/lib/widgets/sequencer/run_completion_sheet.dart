@@ -60,16 +60,22 @@ class RunCompletionSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = run.state;
     final ok = state == SequenceRunState.completed;
+    // A step failed (a go-to refused, say): the run ended, but not cleanly.
+    final failedSteps = ok && run.reasonCode == 'instruction_failed';
     // A run that imaged nothing isn't a failure but isn't fine either: amber.
-    final skipped = ok && run.reasonText != null;
+    final skipped = ok && !failedSteps && run.reasonText != null;
     final color = skipped
         ? AraColors.accentBusy
-        : ok
+        : ok && !failedSteps
         ? AraColors.accentConnected
         : AraColors.accentError;
     final title = switch (state) {
       SequenceRunState.completed =>
-        run.reasonText == null ? 'Run complete' : 'Run skipped',
+        failedSteps
+            ? 'Run had errors'
+            : run.reasonText == null
+            ? 'Run complete'
+            : 'Run skipped',
       SequenceRunState.failed => 'Run failed',
       _ => 'Run stopped',
     };
@@ -88,7 +94,7 @@ class RunCompletionSheet extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(skipped ? Icons.warning_amber_rounded : ok ? Icons.check_circle : Icons.error_outline,
+                Icon(skipped ? Icons.warning_amber_rounded : ok && !failedSteps ? Icons.check_circle : Icons.error_outline,
                     color: color, size: 28),
                 const SizedBox(width: AraSpace.s12),
                 Text(title, style: AraText.title.copyWith(fontSize: 18)),

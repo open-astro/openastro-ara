@@ -306,7 +306,6 @@ namespace OpenAstroAra.Test {
         public Action? OnCommand;
         public Action? OnSync;
         public Action? OnSideOfPierWrite;
-        public volatile bool CanSyncValue = true;
         public volatile bool CanSetPierSideValue;
         private int _aborts;
         public int Aborts => Volatile.Read(ref _aborts);
@@ -341,37 +340,78 @@ namespace OpenAstroAra.Test {
         public bool Slewing {
             get {
                 ThrowIfLatched();
+                if (SlewingReadFails) {
+                    throw new InvalidOperationException("Slewing read timed out");
+                }
                 return SlewingScript?.Invoke() ?? IsSlewing;
             }
         }
+        /// <summary>#2173 — the Slewing read throws (a slow link mid-slew), while every other read answers.</summary>
+        public volatile bool SlewingReadFails;
+        /// <summary>#2173 — runs on each GoTo with its target (RA hours, Dec degrees), after it is counted.</summary>
+        public volatile Action<double, double>? OnSlew;
         public double RightAscension { get { ThrowIfLatched(); ThrowIfReadFails(); return Ra; } }
         /// <summary>The RA the mount reports (5 h unless a test points it elsewhere).</summary>
         public double Ra { get => Volatile.Read(ref _ra); set => Volatile.Write(ref _ra, value); }
         private double _ra = 5.0;
-        public double Declination { get { ThrowIfLatched(); return Dec; } }
+        public double Declination { get { ThrowIfLatched(); return DecReads.TryDequeue(out var once) ? once : Dec; } }
+        /// <summary>#2173 — Dec values the next reads answer once each (a bad read), before <see cref="Dec"/> again.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<double> DecReads { get; } = new();
         public double TargetRightAscension => throw new InvalidOperationException("no target set");
         public double TargetDeclination => throw new InvalidOperationException("no target set");
         public DriveRate TrackingRate { get => DriveRate.Sidereal; set { } }
-        public bool Tracking { get { ThrowIfLatched(); return TrackingOn; } set => TrackingOn = value; }
+        public bool Tracking { get { ThrowIfLatched(); return TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
+        /// <summary>#2173 review — runs on each Tracking write, after it lands (a stop that races the GoTo's enable).</summary>
+        public volatile Action<bool>? OnTrackingWrite;
         public bool AtPark { get { ThrowIfLatched(); return AtParkScript?.Invoke() ?? (ReportsArrival && _atPark); } }
-        public bool AtHome { get { ThrowIfLatched(); return ReportsAtHome || (ReportsArrival && _atHome); } }
+        public bool AtHome {
+            get {
+                ThrowIfLatched();
+                if (AtHomeReadFails) {
+                    throw new InvalidOperationException("AtHome read timed out");
+                }
+                return ReportsAtHome || (ReportsArrival && _atHome);
+            }
+        }
+        /// <summary>#2173 review — the AtHome read throws (a slow link, or a mount that lost power), while the others answer.</summary>
+        public volatile bool AtHomeReadFails;
         // #2071 — opt-in: Park and FindHome report arriving, so a sequencer park or home completes.
         public volatile bool ReportsArrival;
         private volatile bool _atPark, _atHome;
         public bool IsPulseGuiding => false;
-        public PointingState SideOfPier { get => PointingState.Normal; set { Interlocked.Increment(ref _pierSideWrites); OnSideOfPierWrite?.Invoke(); } }
-        public EquatorialCoordinateType EquatorialSystem => EquatorialCoordinateType.Topocentric;
+        public PointingState SideOfPier { get => Side; set { Interlocked.Increment(ref _pierSideWrites); OnSideOfPierWrite?.Invoke(); } }
+        /// <summary>#2173 — the pier side the mount reports (Normal = pierEast unless a test turns it).</summary>
+        public volatile PointingState Side = PointingState.Normal;
+        public EquatorialCoordinateType EquatorialSystem => CoordinateSystem;
+        /// <summary>#2173 — the coordinate system the mount reports (topocentric, JNOW, unless a test sets another before connect).</summary>
+        public volatile EquatorialCoordinateType CoordinateSystem = EquatorialCoordinateType.Topocentric;
         /// <summary>#2073 — the mount type; null makes the read throw, as a driver that does not implement it.</summary>
         public AlignmentMode? Alignment { get; set; } = AlignmentMode.GermanPolar;
         public AlignmentMode AlignmentMode => Alignment ?? throw new ASCOM.NotImplementedException("AlignmentMode");
         public bool CanSlewAsync => true;
         public bool CanSlew => true;
-        public bool CanSync => CanSyncValue;
+        public bool CanSync => SyncCapable;
+        /// <summary>#2173 — the mount's Alpaca CanSync (true unless a test turns it off).</summary>
+        public volatile bool SyncCapable = true;
         public bool CanPark => true;
         public bool CanUnpark => true;
         public bool CanSetTracking => true;
         public bool CanPulseGuide => true;
-        public bool CanFindHome => true;
+        public bool CanFindHome {
+            get {
+                if (CanFindHomeReadFails) {
+                    throw new InvalidOperationException("CanFindHome read failed");
+                }
+                CanFindHomeHold?.Wait();
+                return FindHomeCapable;
+            }
+        }
+        /// <summary>#2173 review — the CanFindHome read throws (a driver or link fault), or blocks until the test sets the
+        /// event (a slow link: the read times out).</summary>
+        public volatile bool CanFindHomeReadFails;
+        public volatile ManualResetEventSlim? CanFindHomeHold;
+        /// <summary>#2173 — the mount's Alpaca CanFindHome (true unless a test turns it off).</summary>
+        public volatile bool FindHomeCapable = true;
         public bool CanSetPierSide { get => PierSideSettable; set => PierSideSettable = value; }
         public double FocalLength => 0.5;
         public double ApertureDiameter => 0.1;
@@ -381,6 +421,8 @@ namespace OpenAstroAra.Test {
         public double SiteElevation { get; set; }
         public DateTime UTCDate { get; set; } = DateTime.UtcNow;
         public double SiderealTime => 0.0;
+        public string DriverVersion { get; set; } = string.Empty;
+        public string DriverInfo { get; set; } = string.Empty;
         public bool CanMoveAxis(TelescopeAxis axis) => true;
         public IAxisRates AxisRates(TelescopeAxis axis) => new FakeAxisRates();
         // The driver's actions: set the list before the connect reads it; ActionResponder answers each
@@ -388,10 +430,22 @@ namespace OpenAstroAra.Test {
         public List<string> Actions { get; } = [];
         public System.Collections.Concurrent.ConcurrentQueue<(string Name, string Parameters)> ActionCalls { get; } = new();
         public volatile Func<string, string, string>? ActionResponder;
-        public IList<string> SupportedActions => Actions;
+        public IList<string> SupportedActions => SupportedActionsReadFails
+            ? throw new InvalidOperationException("SupportedActions read failed")
+            : Actions;
+        /// <summary>#2173 — the SupportedActions read throws (a driver or link fault).</summary>
+        public volatile bool SupportedActionsReadFails;
         public string Action(string name, string parameters) {
             ActionCalls.Enqueue((name, parameters));
             return ActionResponder is { } respond ? respond(name, parameters) : throw new ASCOM.NotImplementedException(name);
+        }
+        /// <summary>#2173 — the driver says its FindHome is a real home-sensor search: it lists the capability's action and
+        /// answers it with <paramref name="reply"/> (AlpacaBridge's shape by default).</summary>
+        public void SaysHomeIsSensorSearch(string reply = "{\"sensor_search\": true, \"method\": \"zero_sensor_search\", \"model\": \"0036\"}") {
+            Actions.Add(TelescopeService.HomeIsSensorSearchAction);
+            ActionResponder = (name, _) => string.Equals(name, TelescopeService.HomeIsSensorSearchAction, StringComparison.OrdinalIgnoreCase)
+                ? reply
+                : throw new ASCOM.NotImplementedException(name);
         }
         public PointingState DestinationSideOfPier(double raHours, double decDegrees) => PointingState.Normal;
         public void MoveAxis(TelescopeAxis axis, double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
@@ -399,16 +453,35 @@ namespace OpenAstroAra.Test {
         public void AbortSlew() => Interlocked.Increment(ref _aborts);
         public void Park() { _atPark = true; Interlocked.Increment(ref _parks); OnCommand?.Invoke(); }
         public void Unpark() => OnCommand?.Invoke();
-        public void FindHome() { _atHome = true; Interlocked.Increment(ref _homes); OnCommand?.Invoke(); }
+        public void FindHome() {
+            Interlocked.Increment(ref _homes);
+            if (FindHomeThrows is { } thrown) {
+                throw thrown; // #2173 — the driver's FindHome failed: the mount did not home
+            }
+            _atHome = true;
+            OnCommand?.Invoke();
+        }
+        /// <summary>#2173 — FindHome throws this (counted first, as a call that reached the driver).</summary>
+        public volatile Exception? FindHomeThrows;
         // What the mount was told to do (#2071: a refused GoTo or Sync sends nothing; Park and Home always go).
         public void SlewToCoordinatesAsync(double raHours, double decDegrees) {
             Interlocked.Increment(ref _slews);
+            OnSlew?.Invoke(raHours, decDegrees);
             if (ArrivesAtTarget) { Ra = raHours; Dec = decDegrees; }
             OnCommand?.Invoke();
         }
         /// <summary>#2139 — a GoTo lands at once on its target, so a mediator GoTo (which waits for arrival) returns.</summary>
         public volatile bool ArrivesAtTarget;
-        public void SyncToCoordinates(double raHours, double decDegrees) { Interlocked.Increment(ref _syncs); OnSync?.Invoke(); }
+        public void SyncToCoordinates(double raHours, double decDegrees) {
+            Interlocked.Increment(ref _syncs);
+            if (SyncMovesReading) {
+                Ra = raHours;
+                Dec = decDegrees;
+            }
+            OnSync?.Invoke();
+        }
+        /// <summary>#2173 — a Sync the mount takes: its reported RA and Dec become the sync target (off: the mount ignores it).</summary>
+        public volatile bool SyncMovesReading;
 
         private sealed class FakeTrackingRates : ITrackingRates {
             private readonly DriveRate[] _rates = [DriveRate.Sidereal];

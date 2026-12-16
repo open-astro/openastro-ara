@@ -190,10 +190,25 @@ public sealed partial class SequencerService {
 
             await NotifyResumeRefinementAsync(centeringOutcome, focusOutcome, refocus).ConfigureAwait(false);
         } finally {
-            run.ReleaseResumeRefinementClaim();
             // The one release this task owns — imaging continues no matter how
             // the refinement went.
-            run.Gate.Resume();
+            EndResumeRefinement(id, run, target);
+        }
+    }
+
+    /// <summary>Gives up the claim and opens the gate. Unless the user tapped Pause meanwhile (#1589): then
+    /// the run stays paused here, on the same target, and says so. A hold for the user that came meanwhile
+    /// (a tracking stop) lands awaiting the user and starts the §58.12 unattended clock, as OnPauseEntered does.</summary>
+    private void EndResumeRefinement(Guid id, RunState run, ISequenceContainer target) {
+        if (run.EndResumeRefinement() is { } heldAs) {
+            LogResumeRefinementEndedPaused(id);
+            run.PausedTarget = target;
+            run.SetDescription(PausedDescription);
+            _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
+            WriteCheckpointIfOwner(run, id);
+            if (heldAs == SequenceRunState.PausedAwaitingUser) {
+                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+            }
         }
     }
 
@@ -306,6 +321,9 @@ public sealed partial class SequencerService {
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§38.10 resume refinement on run {SequenceId}: the requested autofocus failed — imaging continues at the prior focus")]
     private partial void LogResumeRefocusFailed(Exception ex, Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "§38.10 resume refinement on run {SequenceId}: a Pause arrived while it ran — the run stays paused")]
+    private partial void LogResumeRefinementEndedPaused(Guid sequenceId);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§38.10 failed to post the resume-refinement notification — the resume itself proceeded")]
     private partial void LogResumeNotifyFailed(Exception ex);

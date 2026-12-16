@@ -82,6 +82,22 @@ public sealed class FakeGuider : IAsyncDisposable {
     }
 
     /// <summary>
+    /// Registers a listener that is told of every RPC request, in arrival order, before its reply is
+    /// worked out and sent. It gets its own copy of the request (method, params, id), so a test can keep
+    /// one ordered record of everything a client asked, whether or not the method has a scripted reply.
+    /// It runs on the connection's thread: a slow listener holds that reply back, and a throwing one is
+    /// ignored.
+    /// </summary>
+    public void OnAnyRequest(Action<JsonObject> listener) {
+        ArgumentNullException.ThrowIfNull(listener);
+        lock (_gate) {
+            _requestListeners.Add(listener);
+        }
+    }
+
+    private readonly List<Action<JsonObject>> _requestListeners = [];
+
+    /// <summary>
     /// Overrides the result returned for an RPC <paramref name="method"/>. The factory
     /// receives the parsed request and returns the JSON <c>result</c> value (PHD2
     /// returns <c>0</c> for most successful setters; getters return a typed value).
@@ -257,6 +273,7 @@ public sealed class FakeGuider : IAsyncDisposable {
             _rpcResults.TryGetValue(method, out factory);
             _rawRpcLines.TryGetValue(method, out raw);
         }
+        NotifyRequestReceived(request);
         if (raw is not null) {
             var rawLine = raw(id?.ToJsonString() ?? "null");
             await WriteAsync(conn, Encoding.ASCII.GetBytes(rawLine + Environment.NewLine), _cts.Token).ConfigureAwait(false);
@@ -290,6 +307,22 @@ public sealed class FakeGuider : IAsyncDisposable {
             };
         }
         await WriteAsync(conn, Frame(response), _cts.Token).ConfigureAwait(false);
+    }
+
+    private void NotifyRequestReceived(JsonObject request) {
+        Action<JsonObject>[] listeners;
+        lock (_gate) {
+            listeners = [.. _requestListeners];
+        }
+        foreach (var listener in listeners) {
+            try {
+                listener((JsonObject)request.DeepClone());
+            }
+#pragma warning disable CA1031 // a test's listener may throw anything; the client still gets its reply
+            catch (Exception) {
+#pragma warning restore CA1031
+            }
+        }
     }
 
     private static async Task WriteAsync(Connection conn, byte[] line, CancellationToken cancellationToken) {

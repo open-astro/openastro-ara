@@ -60,7 +60,8 @@ namespace OpenAstroAra.Test {
         [Test]
         public void No_stop_ladder_names_a_registered_routine() {
             var names = RoutineNames();
-            Assert.That(names, Does.Contain(nameof(IPolarAlignService)).And.Contain(nameof(ICenteringService)), "the helpers were read");
+            Assert.That(names, Does.Contain(nameof(IPolarAlignService)).And.Contain(nameof(ICenteringService))
+                .And.Contain(nameof(IPoseSolveCheckService)), "the helpers were read");
             Assert.That(names, Does.Not.Contain(nameof(Boolean)), "the generic Register's reading is not a routine");
             var root = FindRepoRoot();
 

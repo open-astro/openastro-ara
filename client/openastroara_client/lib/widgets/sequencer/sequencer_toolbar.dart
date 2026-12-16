@@ -28,9 +28,9 @@ import 'sequence_new_dialog.dart';
 /// the §38 sequence picker; Run / Pause / Resume / Skip / Abort drive the
 /// lifecycle endpoints on the selected sequence, gated by its live run state;
 /// Save / Validate / Export / Import act on the loaded body. Pause is real
-/// since the daemon grew its instruction-boundary pause gate (§38): the run
-/// suspends between instructions (the in-flight instruction finishes first),
-/// reports Paused, and Run relabels to Resume.
+/// since the daemon grew its pause gate (§38): Pause stops the frame in
+/// progress (taken again on Resume, #2172), "Pause after this frame" lets it
+/// finish first; the run reports Paused, and Run relabels to Resume.
 class SequencerToolbar extends ConsumerWidget {
   const SequencerToolbar({super.key});
 
@@ -226,6 +226,16 @@ class SequencerToolbar extends ConsumerWidget {
                 context, ref.read, (api, id) => api.pause(id))
             : null,
       ),
+      // #2172 — Pause stops the frame in progress (it is taken again on
+      // Resume); this one lets that frame finish and be saved first.
+      _ToolAction(
+        icon: Icons.pause_circle_outline,
+        label: context.l10n.planPauseAfterFrame,
+        onPressed: canPause
+            ? () => runSequenceLifecycle(
+                context, ref.read, (api, id) => api.pauseAfterFrame(id))
+            : null,
+      ),
       _ToolAction(
         icon: Icons.skip_next,
         label: 'Skip',
@@ -244,6 +254,8 @@ class SequencerToolbar extends ConsumerWidget {
       ),
     ];
 
+    final (status, statusIsError) =
+        sequencerStatusLine(connected, selectedId, selectedName, runInfo);
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -256,7 +268,8 @@ class SequencerToolbar extends ConsumerWidget {
           width: constraints.maxWidth,
           utilities: utilities,
           lifecycle: lifecycle,
-          status: _statusLine(connected, selectedId, selectedName, runInfo),
+          status: status,
+          statusIsError: statusIsError,
         ),
       ),
     );
@@ -283,7 +296,7 @@ class _ToolAction {
 /// whatever didn't fit — on a phone or a half-width window Delete, Validate
 /// and Export simply weren't there, with no hint that the row scrolled. Now:
 ///
-/// * the lifecycle cluster (Run / Pause / Skip / Abort) is ALWAYS on screen —
+/// * the lifecycle cluster (Run / Pause / Pause after this frame / Skip / Abort) is ALWAYS on screen —
 ///   labelled when there's room, icon-only with tooltips when not;
 /// * utility buttons fill from the left in their usual order, and whichever
 ///   don't fit fold into a trailing "More" (⋯) menu, so every action stays
@@ -299,11 +312,16 @@ class _ToolbarLayout extends StatelessWidget {
   final List<_ToolAction> utilities;
   final List<_ToolAction> lifecycle;
   final String status;
+
+  /// The run did not end cleanly: the status line is red, its whole text in
+  /// a tooltip (the line is cut to one).
+  final bool statusIsError;
   const _ToolbarLayout({
     required this.width,
     required this.utilities,
     required this.lifecycle,
     required this.status,
+    this.statusIsError = false,
   });
 
   /// Nominal width of the "More" (⋯) overflow button.
@@ -399,21 +417,24 @@ class _ToolbarLayout extends StatelessWidget {
             _CompactToolButton(
                 icon: a.icon, label: a.label, onPressed: a.onPressed),
         if (showStatus)
-          Expanded(
-            child: Text(
-              status,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AraColors.textDisabled,
-                  ),
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-              textAlign: TextAlign.right,
-            ),
-          )
+          Expanded(child: _status(context))
         else
           const Spacer(),
       ],
     );
+  }
+
+  Widget _status(BuildContext context) {
+    final text = Text(
+      status,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: statusIsError ? AraColors.errorText : AraColors.textDisabled,
+          ),
+      overflow: TextOverflow.ellipsis,
+      maxLines: 1,
+      textAlign: TextAlign.right,
+    );
+    return statusIsError ? Tooltip(message: status, child: text) : text;
   }
 
   static double _estimateWidth(
@@ -585,7 +606,41 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
     if (go != true) return;
   }
   if (!context.mounted) return;
+  // #2168 — Run starts what the editor shows: unsaved edits are saved first.
+  // Started from the stored copy, they could never join the run (a running
+  // plan can't take them), and Resume would be stuck behind them.
+  if (!await _saveBeforeRun(context, read) || !context.mounted) return;
   await runSequenceLifecycle(context, read, (api, id) => api.start(id));
+}
+
+/// Save the editor's unsaved edits to the sequence about to run. True when
+/// there was nothing to save or it saved; false (with the reason) when the
+/// daemon refused, so the run doesn't start on the old copy.
+Future<bool> _saveBeforeRun(BuildContext context, ProviderReader read) async {
+  final editor = read(sequenceEditorProvider);
+  final api = read(sequenceApiProvider);
+  final id = read(selectedSequenceIdProvider);
+  if (editor == null || api == null || !editor.isDirty || editor.id != id) {
+    return true;
+  }
+  final messenger = ScaffoldMessenger.of(context);
+  final l = context.l10n;
+  final sent = editor.body;
+  try {
+    final saved = await api.updateSequence(editor.id, body: sent);
+    read(sequenceEditorProvider.notifier)
+        .markSaved(sent, modifiedUtc: saved.modifiedUtc);
+    return true;
+  } on DioException catch (e) {
+    messenger.showSnackBar(SnackBar(
+      content: Text(e.response?.statusCode == 422
+          ? l.sequencerRunSaveRefused(
+              _validationMessage(e) ?? l.sequencerRunSaveInvalid)
+          : l.sequencerRunSaveFailed),
+      backgroundColor: AraColors.accentError,
+    ));
+    return false;
+  }
 }
 
 enum _PreflightChoice { cancel, goToSetup, runAnyway }
@@ -727,10 +782,22 @@ Future<void> _save(BuildContext context, WidgetRef ref) async {
   // api.updateSequence below (canSave already implies a non-null api when Save
   // is tappable on a daemon sequence).
   if (api == null) return;
+  // #2168 — while the run is going (running or paused) the daemon owns the
+  // file: send the changed settings to the live plan instead of a PATCH (which
+  // it refuses, and which would roll back the run's own frame counts).
+  if (editorNotifier.liveRunActive) {
+    busy.setBusy(true);
+    try {
+      await editorNotifier.applyLiveEdits();
+    } finally {
+      busy.setBusy(false);
+    }
+    return;
+  }
   busy.setBusy(true);
   try {
-    await api.updateSequence(editor.id, body: sentBody);
-    editorNotifier.markSaved(sentBody);
+    final saved = await api.updateSequence(editor.id, body: sentBody);
+    editorNotifier.markSaved(sentBody, modifiedUtc: saved.modifiedUtc);
     messenger.showSnackBar(const SnackBar(content: Text('Sequence saved.')));
   } on DioException catch (e) {
     final code = e.response?.statusCode;
@@ -791,8 +858,10 @@ Future<void> _validate(BuildContext context, WidgetRef ref) async {
 void _deleteSelectedItem(
     BuildContext context, WidgetRef ref, NodePath path, String label) {
   final notifier = ref.read(sequenceEditorProvider.notifier);
+  // A live delete goes to the running plan: nothing to undo locally.
+  final live = notifier.liveRunActive;
   notifier.removeNode(path);
-  if (!notifier.canUndo) return;
+  if (live || !notifier.canUndo) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
     content: Text('Deleted $label'),
     // The default action colour is near-white on the light snackbar.
@@ -868,6 +937,25 @@ String? _validationMessage(DioException e) {
   return msg.length > 200 ? '${msg.substring(0, 200)}…' : msg;
 }
 
+/// The toolbar's status line, and whether it reports a run that did not end
+/// cleanly (drawn in red). 2026-12-03: a run whose go-to was refused read a
+/// clean "Completed" here once its run sheet was closed.
+@visibleForTesting
+(String, bool) sequencerStatusLine(bool connected, String? selectedId,
+    String? selectedName, SequenceRunStateInfo? runInfo) {
+  final line = _statusLine(connected, selectedId, selectedName, runInfo);
+  final bad = connected &&
+      selectedId != null &&
+      !isDraftSequenceId(selectedId) &&
+      (runInfo?.state == SequenceRunState.failed || _hadFailedStep(runInfo));
+  return (line, bad);
+}
+
+/// A run that completed past a failed step (its error behaviour went on).
+bool _hadFailedStep(SequenceRunStateInfo? runInfo) =>
+    runInfo?.state == SequenceRunState.completed &&
+    runInfo?.reasonCode == 'instruction_failed';
+
 String _statusLine(bool connected, String? selectedId, String? selectedName,
     SequenceRunStateInfo? runInfo) {
   if (selectedId != null && isDraftSequenceId(selectedId)) {
@@ -888,7 +976,14 @@ String _statusLine(bool connected, String? selectedId, String? selectedName,
   final progress = runInfo!.instructionsTotal > 0
       ? ' — ${runInfo.instructionsCompleted}/${runInfo.instructionsTotal} instructions'
       : '';
-  return '$name — ${_runStateLabel(state)}$progress';
+  // The rig's reason after a failed step or a failed run: what went wrong.
+  final failedStep = _hadFailedStep(runInfo);
+  final why = (failedStep || state == SequenceRunState.failed) &&
+          (runInfo.reasonText?.trim().isNotEmpty ?? false)
+      ? ': ${runInfo.reasonText!.trim()}'
+      : '';
+  final label = failedStep ? 'Completed with errors' : _runStateLabel(state);
+  return '$name — $label$progress$why';
 }
 
 String _runStateLabel(SequenceRunState s) => switch (s) {
@@ -962,6 +1057,13 @@ Future<void> promptAndResumeSequence(BuildContext context, ProviderReader read) 
     ),
   );
   if (choice == null || !context.mounted) return; // dismissed — user backed out
+  // #2168 — settings changed during the pause join the run first, so Resume
+  // without Save still uses them. A refusal keeps the run paused (with the
+  // daemon's reason) rather than resuming on the old values.
+  final editor = read(sequenceEditorProvider.notifier);
+  if ((read(sequenceEditorProvider)?.isDirty ?? false) && editor.liveRunActive) {
+    if (!await editor.applyLiveEdits() || !context.mounted) return;
+  }
   await runSequenceLifecycle(
       context,
       read,

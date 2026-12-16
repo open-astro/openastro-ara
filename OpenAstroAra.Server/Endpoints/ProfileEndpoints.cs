@@ -115,15 +115,18 @@ public static partial class ProfileEndpoints {
     }
 
     /// <summary>Marks a route as one profile section: its GET and PUT answer an <c>ETag</c> of the stored
-    /// section, and its PUT refuses an <c>If-Match</c> naming another copy (<see cref="CheckSectionVersion"/>).</summary>
+    /// section, and its PUT refuses a missing <c>If-Match</c> and one naming another copy
+    /// (<see cref="CheckSectionVersion"/>).</summary>
     internal static TBuilder WithSection<TBuilder>(this TBuilder builder, ProfileSection section)
         where TBuilder : IEndpointConventionBuilder {
         builder.WithMetadata(section);
-        // The PUT's 412 is declared here, with the section, so a route cannot carry one without the other.
+        // The PUT's 412 and 428 are declared here, with the section, so a route cannot carry one without the other.
         builder.Add(b => {
             if (b.Metadata.OfType<IHttpMethodMetadata>().Any(m => m.HttpMethods.Contains("PUT"))) {
                 b.Metadata.Add(new ProducesResponseTypeMetadata(
                     StatusCodes.Status412PreconditionFailed, typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), ["application/problem+json"]));
+                b.Metadata.Add(new ProducesResponseTypeMetadata(
+                    StatusCodes.Status428PreconditionRequired, typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), ["application/problem+json"]));
             }
         });
         return builder;
@@ -135,21 +138,30 @@ public static partial class ProfileEndpoints {
         "\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
             System.Text.Json.JsonSerializer.Serialize(section.Read(store), section.DtoType, AraJsonSerializerContext.Default)))) + "\"";
 
-    /// <summary>ADR 0015 — before a write: a sent <c>If-Match</c> other than <c>*</c> that is not the stored
-    /// section's tag is a 412 and nothing runs (no store write, no <c>profile.updated</c>). No <c>If-Match</c>
-    /// still passes (refusing it is a later slice). After a 2xx the response carries the stored section's tag.</summary>
+    /// <summary>ADR 0015 — before a section PUT: no <c>If-Match</c> (or an empty one) is a 428, and one other
+    /// than <c>*</c> that is not the stored section's tag is a 412; either way nothing runs (no store write, no
+    /// <c>profile.updated</c>). Only a PUT is checked, so a POST that writes the section by a route of its own
+    /// (the safety first-flip re-arm and confirm) takes no <c>If-Match</c>. After a 2xx the response carries
+    /// the stored section's tag.</summary>
     internal static async ValueTask<object?> CheckSectionVersion(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) {
         var http = ctx.HttpContext;
         if (http.GetEndpoint()?.Metadata.GetMetadata<ProfileSection>() is not { } section) {
             return await next(ctx);
         }
         var store = http.RequestServices.GetRequiredService<IProfileStore>();
-        if (HttpMethods.IsPut(http.Request.Method)
-            && http.Request.Headers.IfMatch.ToString().Trim() is { Length: > 0 } sent
-            && sent != "*" && sent != SectionETag(section, store)) {
-            return Results.Problem(
-                detail: $"The {section.Name} settings changed since they were loaded; reload before saving.",
-                statusCode: StatusCodes.Status412PreconditionFailed);
+        if (HttpMethods.IsPut(http.Request.Method)) {
+            var sent = http.Request.Headers.IfMatch.ToString().Trim();
+            if (sent.Length == 0) {
+                return Results.Problem(
+                    title: "Precondition Required",
+                    detail: $"A write of the {section.Name} settings must send the ETag of the copy it was made from as If-Match; reload before saving.",
+                    statusCode: StatusCodes.Status428PreconditionRequired);
+            }
+            if (sent != "*" && sent != SectionETag(section, store)) {
+                return Results.Problem(
+                    detail: $"The {section.Name} settings changed since they were loaded; reload before saving.",
+                    statusCode: StatusCodes.Status412PreconditionFailed);
+            }
         }
         var result = await next(ctx);
         var status = (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
@@ -330,6 +342,16 @@ public static partial class ProfileEndpoints {
             .WithSummary("Get the active profile's safety policies.");
 
         profile.MapPut("/safety", (SafetyPoliciesDto body, IProfileStore store) => {
+            // #1589 — a clearance limit the guard cannot use: at or past 90° it never trips, at or under 0° it
+            // refuses every GoTo. Refused whether or not the limit is on, so turning it on later cannot pick it up.
+            if (ClearanceLimitRangeError(body) is { } clearanceError) {
+                return Results.Problem(detail: clearanceError, statusCode: StatusCodes.Status400BadRequest);
+            }
+            // #1589 — "Stop before meridian" is one of 5, 10, 15, 20 or 30 minutes. The load-time heal snaps a
+            // stored value onto that list, so a client always loads one this check accepts.
+            if (MeridianPauseRangeError(body) is { } pauseError) {
+                return Results.Problem(detail: pauseError, statusCode: StatusCodes.Status400BadRequest);
+            }
             // §58.8 — FirstFlipConfirmed and the completed-flip record are DAEMON-owned, not
             // client-editable: the flip executor records a completed flip out-of-band and the
             // user confirms it through the dedicated endpoint, so a client Save PUTting back a
@@ -344,6 +366,7 @@ public static partial class ProfileEndpoints {
         })
             .Accepts<SafetyPoliciesDto>("application/json")
             .Produces<SafetyPoliciesDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .WithSection(ProfileSections.SafetyPolicies)
             .WithName("PutSafetyPolicies")
             .WithSummary("Replace the active profile's safety policies. first_flip_confirmed, " +
@@ -464,6 +487,7 @@ public static partial class ProfileEndpoints {
         profile.MapPut("/plate-solve", PutPlateSolveSettings)
             .Accepts<PlateSolveSettingsDto>("application/json")
             .Produces<PlateSolveSettingsDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .WithSection(ProfileSections.PlateSolve)
             .WithName("PutPlateSolveSettings")
             .WithSummary("Replace the active profile's plate-solve settings.");
@@ -791,6 +815,27 @@ public static partial class ProfileEndpoints {
             FirstFlipPierSideChanged = stored.FirstFlipPierSideChanged,
         };
 
+    /// <summary>#1589 — the PUT check of the clearance limit: null when <c>clearance_max_altitude_deg</c> is a
+    /// usable altitude (above 0° and under 90°), else the 400 detail. Extracted for unit tests.</summary>
+    internal static string? ClearanceLimitRangeError(SafetyPoliciesDto body) {
+        ArgumentNullException.ThrowIfNull(body);
+        var limit = body.ClearanceMaxAltitudeDeg;
+        return double.IsFinite(limit) && limit > 0 && limit < 90
+            ? null
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"clearance_max_altitude_deg must be above 0 and under 90 degrees (got {limit}).");
+    }
+
+    /// <summary>#1589 — the PUT check of "Stop before meridian": null when <c>meridian_pause_min</c> is one of
+    /// <see cref="MeridianPause.Choices"/>, else the 400 detail. Extracted for unit tests.</summary>
+    internal static string? MeridianPauseRangeError(SafetyPoliciesDto body) {
+        ArgumentNullException.ThrowIfNull(body);
+        return MeridianPause.IsAllowed(body.MeridianPauseMin)
+            ? null
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"meridian_pause_min must be one of {string.Join(", ", MeridianPause.Choices)} (got {body.MeridianPauseMin}).");
+    }
+
     /// <summary>§58.8 (#1589) — the user's confirm of a completed flip: the policies with
     /// <c>FirstFlipConfirmed</c> set and the record kept; <paramref name="current"/> itself when it
     /// is already confirmed (no write); null when no completed flip is on record (refused).</summary>
@@ -834,11 +879,29 @@ public static partial class ProfileEndpoints {
         return Results.Ok(body);
     }
 
+    /// <summary>#1589 — the PUT check of the wait between plate-solve tries: null when <c>retry_delay_sec</c> is
+    /// absent or 0 to <see cref="ProfileSections.MaxRetryDelaySec"/>, else the 400 detail. Extracted for unit
+    /// tests.</summary>
+    internal static string? RetryDelayRangeError(PlateSolveSettingsDto body) {
+        ArgumentNullException.ThrowIfNull(body);
+        return body.RetryDelaySec is null or (>= 0 and <= ProfileSections.MaxRetryDelaySec)
+            ? null
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"retry_delay_sec must be 0 to {ProfileSections.MaxRetryDelaySec} (got {body.RetryDelaySec}).");
+    }
+
     /// <summary>#1215 — <c>PUT /profile/plate-solve</c> echoes what the store HOLDS, not the body as
     /// typed: the normalizer's stock-solver-path → bundled <c>astap_cli</c> migration runs on the
     /// write path, and a client that adopts the echo (the settings panels do) kept showing the typed
     /// path. Extracted so the echo rule is unit-testable with a real store.</summary>
     internal static IResult PutPlateSolveSettings(PlateSolveSettingsDto body, IProfileStore store) {
+        if (RetryDelayRangeError(body) is { } delayError) {
+            return Results.Problem(detail: delayError, statusCode: StatusCodes.Status400BadRequest);
+        }
+        // #1589 — an app older than retry_delay_sec sends no such key: keep the stored wait, never reset it to 0.
+        if (body.RetryDelaySec is null) {
+            body = body with { RetryDelaySec = store.GetPlateSolveSettings().RetryDelaySec ?? 0 };
+        }
         store.PutPlateSolveSettings(body);
         return Results.Ok(store.GetPlateSolveSettings());
     }
@@ -913,7 +976,7 @@ public static partial class ProfileEndpoints {
     /// every frame, so a bad exposure or an unknown loop mode must be refused at the write boundary
     /// (400) rather than reaching the camera. Extracted so the 400s are unit-testable without a host.</summary>
     /// <summary>§45.12 — what the daemon will use, not what an older build stored: the turn and
-    /// rough-exposure knobs come back clamped (PolarAlignSettingsClamp), as every read in the service
+    /// main-camera exposure knobs come back clamped (PolarAlignSettingsClamp), as every read in the service
     /// applies them.</summary>
     internal static IResult GetPolarAlignSettings(IProfileStore store) =>
         Results.Ok(PolarAlignSettingsClamp.Apply(store.GetPolarAlignSettings()));
@@ -937,7 +1000,7 @@ public static partial class ProfileEndpoints {
             return Results.Problem(detail: "camera must be \"guide\" or \"main\"",
                 statusCode: StatusCodes.Status400BadRequest);
         }
-        // The turn and rough-exposure knobs have no control in the app yet (#1736), and an older build
+        // The turn and main-camera exposure knobs have no control in the app yet (#1736), and an older build
         // stored any value: a stored value outside the range must not make the panel's own edits (the
         // whole DTO comes back on every PUT) fail over a field the user cannot reach. Clamp, don't refuse
         // — the same table the service applies on every read (PolarAlignSettingsClamp).

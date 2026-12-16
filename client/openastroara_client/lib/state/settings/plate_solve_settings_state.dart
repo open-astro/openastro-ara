@@ -10,6 +10,10 @@ import '../../services/profile_api.dart';
 
 enum PlateSolveEngine { astap, astrometryNet, platesolve2 }
 
+/// #1589 — the longest wait between plate-solve tries the rig takes, in
+/// seconds (10 minutes).
+const kMaxRetryDelaySec = 600;
+
 class PlateSolveSettings {
   final PlateSolveEngine engine;
   final String pathOrEndpoint;
@@ -23,18 +27,24 @@ class PlateSolveSettings {
   final int maxIterations;
   final double convergenceToleranceArcsec;
 
+  /// #1589 — seconds to wait before trying a failed solve again; 0 = at once.
+  final int retryDelaySec;
+
+  // No defaults: the daemon's normalizer is the one owner (ADR 0012, ADR
+  // 0015 rule 3), so a value is the rig's copy or the offline cache's.
   const PlateSolveSettings({
-    this.engine = PlateSolveEngine.astap,
-    this.pathOrEndpoint = '/opt/openastroara/astap_cli',
-    this.indexDownloadPath = '/var/lib/astap',
-    this.searchRadiusDeg = 30,
-    this.downsampleFactor = 0,
-    this.timeoutSeconds = 60,
-    this.useBlindFallback = true,
-    this.centerAfterSlew = true,
-    this.syncToCoordinates = true,
-    this.maxIterations = 5,
-    this.convergenceToleranceArcsec = 60,
+    required this.engine,
+    required this.pathOrEndpoint,
+    required this.indexDownloadPath,
+    required this.searchRadiusDeg,
+    required this.downsampleFactor,
+    required this.timeoutSeconds,
+    required this.useBlindFallback,
+    required this.centerAfterSlew,
+    required this.syncToCoordinates,
+    required this.maxIterations,
+    required this.convergenceToleranceArcsec,
+    required this.retryDelaySec,
   });
 
   PlateSolveSettings copyWith({
@@ -49,6 +59,7 @@ class PlateSolveSettings {
     bool? syncToCoordinates,
     int? maxIterations,
     double? convergenceToleranceArcsec,
+    int? retryDelaySec,
   }) =>
       PlateSolveSettings(
         engine: engine ?? this.engine,
@@ -63,6 +74,7 @@ class PlateSolveSettings {
         maxIterations: maxIterations ?? this.maxIterations,
         convergenceToleranceArcsec:
             convergenceToleranceArcsec ?? this.convergenceToleranceArcsec,
+        retryDelaySec: retryDelaySec ?? this.retryDelaySec,
       );
 }
 
@@ -112,6 +124,13 @@ class PlateSolveSettingsNotifier extends SectionNotifier<PlateSolveSettings> {
   void setMaxIterations(int v) {
     if (v < 1) return;
     edit((c) => c.copyWith(maxIterations: v));
+  }
+
+  /// #1589 — 0 to [kMaxRetryDelaySec] seconds, the rig's own limit.
+  void setRetryDelaySec(int v) {
+    if (v < 0) return;
+    if (v > kMaxRetryDelaySec) return;
+    edit((c) => c.copyWith(retryDelaySec: v));
   }
 
   void setConvergenceToleranceArcsec(double v) {

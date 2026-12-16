@@ -74,13 +74,20 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>Starts a Center (as the REST batch job does: no token the ladders know) and waits until it is under way.</summary>
-        public static async Task<RunningCenter> StartAsync() {
+        /// <param name="options">Set: the overload the meridian flip's recenter calls.</param>
+        /// <param name="token">The caller's own token.</param>
+        public static async Task<RunningCenter> StartAsync(CenterOptions? options = null, CancellationToken token = default) {
             var center = new RunningCenter();
-            center._run = center.Service.CenterOnTarget(
-                new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000), null, null, CancellationToken.None);
-            await center._entered.Task.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            var target = new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000);
+            center._run = options is null
+                ? center.Service.CenterOnTarget(target, null, null, token)
+                : center.Service.CenterOnTarget(target, options, null, null, token);
+            await center._entered.Task.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(false);
             return center;
         }
+
+        /// <summary>The Center started by <see cref="StartAsync"/>.</summary>
+        public Task Run => _run!;
 
         /// <summary>The next attempt's delay ends; waits for the Center to end, however it ends.</summary>
         public async Task ReleaseNextAttemptAsync() {

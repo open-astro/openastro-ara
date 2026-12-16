@@ -112,6 +112,7 @@ public static class WsEventCatalog {
     public static readonly WsEvent GuiderStep = new("guider.step");
     // §63.18 — PHD2's non-step session events, one per PHD2 message, so the client can draw the
     // markers PHD2's own graph draws: payload { kind, ... } with kind = dithered {dx_px, dy_px} |
+    // settle_begin (#2072: a guide or dither settle starts; a start's follows guiding_started) |
     // settling {distance_px, time_sec, settle_time_sec} | settle_done {status, error?} |
     // star_lost {frame?, star_mass?, snr?, distance_px?, status?, error?} | calibration_started |
     // calibrating {direction, frame = step, distance_px, dx_px, dy_px} (one per calibration step) |
@@ -152,17 +153,17 @@ public static class WsEventCatalog {
     public static readonly WsEvent PolarAlignFrameComplete = new("polar_align.frame_complete");
     public static readonly WsEvent PolarAlignPaused = new("polar_align.paused");
     public static readonly WsEvent PolarAlignError = new("polar_align.error");
-    // Stages: stage when the routine moves to a new stage ({stage, state}); checked when the three-point check has its
-    // result (the PolarAlignCheckResultDto fields). needs_home was retired by #2048: the routine never sends the mount Home.
-    // started and progress also carry {stage}; started also carries {hand_turn} (#2083).
+    // Stages: stage on every chain state change ({stage, state, check_solves_done, check_solves_total, check_result once
+    // known}); after Done the chain is homing, checking, homing on a mount that finds Home (checking alone on one that does
+    // not). checked is terminal, sent once the mount is back Home (the PolarAlignCheckResultDto fields). needs_home was
+    // retired by #2048.
+    // started and progress also carry {stage}.
     public static readonly WsEvent PolarAlignStage = new("polar_align.stage");
     public static readonly WsEvent PolarAlignChecked = new("polar_align.checked");
     // #1971 — the Polar Aligner's state in a running routine, on every change: {state, moves,
     // axis?, arcmin?, seconds?, cause?, device_text?} (PolarAlignCorrectionDto).
     public static readonly WsEvent PolarAlignCorrection = new("polar_align.correction");
-    // #2083 — a hand-turn run waiting for the user to turn the RA axis, after each solve while it waits and once more
-    // when it takes the turn: {point, direction, target_deg, turned_deg?, waiting} (PolarAlignHandTurnDto).
-    public static readonly WsEvent PolarAlignHandTurn = new("polar_align.hand_turn");
+    // polar_align.hand_turn was retired by #2170: Polar Align has no hand-turn run.
 
     // §59.10 — collimation health verdict, a free byproduct of a completed autofocus sweep on an obstructed
     // scope (SCT/Mak/RC/Newtonian). Emitted once per sweep when the donut stars yield a confident read;
@@ -366,7 +367,6 @@ public static class WsEventCatalog {
         PolarAlignStage,
         PolarAlignChecked,
         PolarAlignCorrection,
-        PolarAlignHandTurn,
         AutofocusCollimationVerdict,
         AutofocusStarted,
         AutofocusShotComplete,

@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/sequence/imaging_run_body.dart';
 import '../models/sequence/nina_dom.dart' show childrenOf, withChildren;
 import '../models/sequence/sequence_summary.dart';
+import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
 import 'sequencer/create_imaging_run.dart';
 import 'sequencer/rig_capabilities_state.dart';
+import 'sequencer/sequence_editor_state.dart' show resumeWithEdits, sequenceEditorProvider;
 import 'sequencer/sequence_list_state.dart';
 import 'settings/filter_set_state.dart';
 import 'simple_messages_state.dart';
@@ -142,7 +144,7 @@ DateTime simpleNextAt(DateTime t, DateTime now) {
 final simpleDarkStartProvider = Provider<DateTime?>((ref) {
   ref.watch(skyClockProvider);
   return darkStart(
-    ref.watch(siteSettingsProvider).value ?? const SiteSettings(),
+    ref.watch(siteSettingsProvider).value,
     ref.watch(clockProvider)().toUtc(),
   )?.toLocal();
 });
@@ -152,7 +154,7 @@ final simpleDarkStartProvider = Provider<DateTime?>((ref) {
 final simpleScheduleAllowedProvider = Provider<bool>((ref) {
   ref.watch(skyClockProvider);
   return scheduleAllowed(
-    ref.watch(siteSettingsProvider).value ?? const SiteSettings(),
+    ref.watch(siteSettingsProvider).value,
     ref.watch(clockProvider)().toUtc(),
   );
 });
@@ -207,17 +209,19 @@ class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
     return _defaults();
   }
 
-  List<FilterPlanStep> _defaults() => simpleRunDefaultPlan(
-    ref.read(filterSetProvider).value?.filters ?? const [],
-    // Not loaded yet: the class's 5 s, until the rig's copy reseeds the rows.
-    (ref.read(imagingDefaultsProvider).value ?? const ImagingDefaults())
-            .defaultExposure
-            .inMilliseconds /
-        1000,
-    remainingDarkHours: _darkHours,
-    // A wheel the daemon retains, connected or not (readRigCapabilities' rule).
-    canChangeFilters: ref.read(filterWheelProvider).value != null,
-  );
+  // No rows while the imaging defaults are not loaded (ADR 0015: no client
+  // default sub); the rig's copy seeds them when it lands.
+  List<FilterPlanStep> _defaults() {
+    final defaults = ref.read(imagingDefaultsProvider).value;
+    if (defaults == null) return const [];
+    return simpleRunDefaultPlan(
+      ref.read(filterSetProvider).value?.filters ?? const [],
+      defaults.defaultExposure.inMilliseconds / 1000,
+      remainingDarkHours: _darkHours,
+      // A wheel the daemon retains, connected or not (readRigCapabilities' rule).
+      canChangeFilters: ref.read(filterWheelProvider).value != null,
+    );
+  }
 
   void _reseed() {
     if (!_loaded) state = _defaults();
@@ -265,7 +269,7 @@ class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
     if (state.length > 1) state = [...state]..removeAt(i);
   }
 
-  void add(String filterName) => state = [
+  void add(String filterName) => state = state.isEmpty ? state : [
     ...state,
     FilterPlanStep(
       filterName: filterName,
@@ -430,6 +434,7 @@ class SimpleRun {
     this.started = false,
     this.busy = false,
     this.pausing = false,
+    this.pausingAfterFrame = false,
     this.error,
     this.noStorage = false,
     this.startAt,
@@ -441,8 +446,13 @@ class SimpleRun {
   final bool started;
   final bool busy;
 
-  /// Pause asked for: the daemon finishes the frame in hand first.
+  /// Pause asked for, not reached yet (#2172: a plain Pause stops the frame
+  /// in hand at once; a flat set or a meridian flip still finishes first).
   final bool pausing;
+
+  /// The pause asked for is "Pause after this frame": the daemon files the
+  /// frame in hand first. Only meaningful with [pausing].
+  final bool pausingAfterFrame;
   final String? error;
 
   /// The daemon refused for want of a storage disk: [error] offers Storage.
@@ -471,6 +481,7 @@ class SimpleRun {
     bool? started,
     bool? busy,
     bool? pausing,
+    bool? pausingAfterFrame,
     String? error,
     bool noStorage = false,
     DateTime? startAt,
@@ -484,6 +495,7 @@ class SimpleRun {
     started: started ?? this.started,
     busy: busy ?? this.busy,
     pausing: pausing ?? this.pausing,
+    pausingAfterFrame: pausingAfterFrame ?? this.pausingAfterFrame,
     error: error,
     noStorage: noStorage,
     startAt: startNow ? null : startAt ?? this.startAt,
@@ -496,6 +508,20 @@ enum SimpleRunPhase { none, ready, imaging, pausing, paused, done }
 
 bool simpleRunPaused(SequenceRunState? s) =>
     s == SequenceRunState.paused || s == SequenceRunState.pausedAwaitingUser;
+
+/// A finished run in which a step failed (`instruction_failed`) or that
+/// stopped on an error (`run_failed`): the daemon's reason text says why.
+bool simpleRunHadErrors(String? reasonCode) =>
+    reasonCode == 'instruction_failed' || reasonCode == 'run_failed';
+
+/// A run that is over and did not end cleanly: a step failed, or the run
+/// itself failed. Plan's squares and Monitor's top line say so until the
+/// next run.
+bool simpleRunEndedWithErrors(SequenceRunStateInfo? info) =>
+    info != null &&
+    !(info.state?.isActive ?? false) &&
+    (info.state == SequenceRunState.failed ||
+        simpleRunHadErrors(info.reasonCode));
 
 /// Pure — unit-tested. A run in progress wins (Simple Mode's or one adopted
 /// from the daemon); a plan this app started ends once the daemon reports it
@@ -521,10 +547,30 @@ SimpleRunPhase simpleRunPhase(SimpleRun run, SequenceRunStateInfo? info) {
 class SimpleRunNotifier extends Notifier<SimpleRun> {
   @override
   SimpleRun build() {
-    // The pause lands once the frame in hand is filed.
-    ref.listen(sequenceRunStateProvider, (_, next) {
+    // The pause lands once the run has stopped (or, after the frame, filed) the frame in hand.
+    ref.listen(sequenceRunStateProvider, (prev, next) {
       if (state.pausing && simpleRunPaused(next.value?.state)) {
-        state = state.copyWith(pausing: false);
+        state = state.copyWith(pausing: false, pausingAfterFrame: false);
+      }
+      // 2026-12-03 — a refused go-to skipped the only target and the run read
+      // "Completed" with nothing saying why. A run that ends with a failed step
+      // leaves one error pill with the daemon's reason; Monitor's top line and
+      // the Plan pill show it.
+      final ended = next.value;
+      if ((prev?.value?.state?.isActive ?? false) &&
+          const {
+            SequenceRunState.completed,
+            SequenceRunState.failed,
+          }.contains(ended?.state) &&
+          simpleRunHadErrors(ended!.reasonCode)) {
+        ref
+            .read(simpleMessagesProvider.notifier)
+            .show(
+              SimpleMessageKind.error,
+              l10nFor(ref.read(appLocaleProvider)).planSomeStepsFailed,
+              detail: ended.reasonText,
+              origin: SimpleStatusOrigin.plan,
+            );
       }
     });
     return const SimpleRun();
@@ -542,6 +588,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final flats = ref.read(simpleRunFlatsProvider);
     final framing = ref.read(planFramingProvider);
     if (sel == null || state.busy) return false;
+    // No rows: the imaging defaults are not loaded, so there is no sub to
+    // plan with (ADR 0015).
+    if (steps.isEmpty) {
+      state = state.copyWith(
+        error: l10nFor(ref.read(appLocaleProvider)).settingsSectionNotLoaded,
+      );
+      return false;
+    }
     final framed = simpleFramingFits(framing, sel) ? framing : null;
     // One block per name (the rig finds a target's block by it): a queued
     // target isn't added again; Start now moves it to the front instead.
@@ -560,7 +614,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final dawn = queue != null
         ? state.dawnStop
         : dawnStopFor(
-            ref.read(siteSettingsProvider).value ?? const SiteSettings(),
+            ref.read(siteSettingsProvider).value,
             (startsAt ??
                     (ref.read(simpleScheduleAllowedProvider)
                         ? ref.read(simpleDarkStartProvider)
@@ -687,7 +741,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   }) async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
-    if (api == null || id == null || i >= state.targets.length || state.busy) {
+    if (api == null ||
+        id == null ||
+        i >= state.targets.length ||
+        state.busy ||
+        steps.isEmpty) {
       return false;
     }
     final t = state.targets[i];
@@ -696,6 +754,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         : null;
     state = state.copyWith(busy: true);
     try {
+      // A run refused for a section not loaded must not cost the block it
+      // would replace: ask before the removal.
+      await requireRunSections(ref.container);
       await _removeBlock(api, id, t.name);
       ref.read(selectedSequenceIdProvider.notifier).select(id);
       final r = await createImagingRun(
@@ -1170,7 +1231,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
     if (api == null || id == null || active || state.busy) return true;
     final dawn = dawnStopFor(
-      ref.read(siteSettingsProvider).value ?? const SiteSettings(),
+      ref.read(siteSettingsProvider).value,
       (state.startAt ?? ref.read(clockProvider)()).toUtc(),
     );
     if (dawn == state.dawnStop) return true;
@@ -1184,15 +1245,30 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return false;
     }
   }
+  /// The shutter's Pause: the frame in hand stops now and is taken again on
+  /// Resume (#2172).
   Future<void> pause() => _op(
     (api, id) => api.pause(id),
     (l) => l.planActionPause,
-    before: state.copyWith(pausing: true),
+    before: state.copyWith(pausing: true, pausingAfterFrame: false),
+  );
+
+  /// "Pause after this frame": the frame in hand is filed, then the run holds.
+  Future<void> pauseAfterFrame() => _op(
+    (api, id) => api.pauseAfterFrame(id),
+    (l) => l.planActionPause,
+    before: state.copyWith(pausing: true, pausingAfterFrame: true),
   );
   // The shutter's resume re-centers (pointing may have drifted while
   // paused); the progress panel offers the other two.
   Future<void> resume({bool recenter = true, bool refocus = false}) => _op(
-    (api, id) => api.resume(id, recenter: recenter, refocus: refocus),
+    (api, id) => resumeWithEdits(
+      ref.read(sequenceEditorProvider.notifier),
+      api,
+      id,
+      recenter: recenter,
+      refocus: refocus,
+    ),
     (l) => l.planActionResume,
   );
   Future<void> stop() => _op((api, id) => api.stop(id), (l) => l.planActionStop);
@@ -1260,7 +1336,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // [action] is picked from the app's locale, so the whole line reads in it.
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
-    return friendlyError(l, e, action: action(l));
+    // ADR 0022 — a refusal the app knows (Start for a plan that moves a mount
+    // whose position is unverified) is worded by the app, in its language.
+    final refusal = e is DioException ? Refusal.fromDio(e) : null;
+    return friendlyError(
+      l,
+      refusal?.cause != null ? refusal! : e,
+      action: action(l),
+    );
   }
 }
 

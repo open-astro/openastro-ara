@@ -384,6 +384,32 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_distance_between_a_position_and_itself_is_zero_at_every_declination() {
+            // #1589 — at some declinations (12.0° is one) the cosine of the distance rounds to a hair above
+            // 1; unclamped, its arc cosine is NaN, and "NaN < 20 arc minutes" is false.
+            for (var tenths = -900; tenths <= 900; tenths++) {
+                var dec = tenths / 10.0;
+                var here = new Coordinates(Angle.ByHours(9), Angle.ByDegree(dec), Epoch.J2000);
+                var same = new Coordinates(Angle.ByHours(9), Angle.ByDegree(dec), Epoch.J2000);
+
+                // Zero to the rounding of the arc cosine near 1 (a few thousandths of an arc second).
+                (here - same).Distance.ArcSeconds.Should().BeApproximately(0, 0.01, $"declination {dec}");
+            }
+        }
+
+        [Test]
+        public void The_distance_between_opposite_points_of_the_sky_is_180_degrees_at_every_declination() {
+            // The other end of the same rounding: a cosine a hair below -1.
+            for (var tenths = -900; tenths <= 900; tenths++) {
+                var dec = tenths / 10.0;
+                var here = new Coordinates(Angle.ByHours(9), Angle.ByDegree(dec), Epoch.J2000);
+                var opposite = new Coordinates(Angle.ByHours(21), Angle.ByDegree(-dec), Epoch.J2000);
+
+                (here - opposite).Distance.Degree.Should().BeApproximately(180, 1e-5, $"declination {dec}");
+            }
+        }
+
+        [Test]
         [TestCase(0, 0, 0, 0, 0, 0)]
         [TestCase(0, 0, 10, 10, 10, 10)]
         [TestCase(0, 0, -10, -10, 350, -10)]

@@ -24,6 +24,18 @@ enum GuiderRecalMode { autoRestore, full, skip }
 /// §48.2 — the sequence-start "capture calibration tonight?" behaviour.
 enum CalibrationCaptureDefault { ask, panelAtEnd, skyAtTwilight, never }
 
+/// #1589 — the "Stop before meridian" choices, in minutes. The rig refuses any
+/// other value and reads an older one as the next choice up.
+const kMeridianPauseChoices = [5, 10, 15, 20, 30];
+
+/// What a "Stop before meridian" picker offers: [kMeridianPauseChoices], plus
+/// [current] when it is off the list (an older rig), so the picker still shows
+/// the rig's value.
+List<int> meridianPauseOptions(int current) => [
+  ...kMeridianPauseChoices,
+  if (!kMeridianPauseChoices.contains(current)) current,
+]..sort();
+
 class SafetyPolicies {
   // On unsafe weather.
   final UnsafeAction onUnsafe;
@@ -33,13 +45,18 @@ class SafetyPolicies {
   // On meridian flip.
   final bool meridianFlipAuto;
   final int meridianPauseMin;
-  // #2044 — the flip window after the meridian (NINA's MinutesAfterMeridian
-  // and MaxMinutesAfterMeridian); a non-zero [meridianPauseMin] overrides it.
+  // #2044 — when the flip runs, in minutes past the meridian, and the end of
+  // that window (NINA's MinutesAfterMeridian and MaxMinutesAfterMeridian).
+  // Tracking has already stopped, [meridianPauseMin] before the meridian.
   final int minutesAfterMeridian;
   final int maxMinutesAfterMeridian;
   // #2044 — with the flip off, the daemon stops tracking and pauses the plan
   // this many minutes before the meridian. 0 = off (null on the wire).
   final int stopBeforeMeridianMin;
+  // #1589 — NINA's "Use Telescope Side Of Pier". On: the rig trusts the pier
+  // side the mount reports (it skips a flip the mount says is already done).
+  // Off: the flip goes by time alone. The rig owns the value.
+  final bool meridianUseSideOfPier;
   final bool meridianRecenter;
   // Legacy bool the wire still carries (true ≡ meridianGuiderRecal != skip).
   final bool meridianRecalGuider;
@@ -75,8 +92,8 @@ class SafetyPolicies {
   final DiskSpaceCriticalAction onDiskSpaceCritical;
 
   // §58.9 — unattended flip safety: the pre-flip flight check + in-slew
-  // watchdog + hard pier-side gate. Default on; rigs whose driver misreports
-  // pier side can turn it off.
+  // watchdog + hard pier-side gate. Default on; a rig whose driver misreports
+  // pier side turns meridianUseSideOfPier off instead.
   final bool flipSafetyEnabled;
 
   // §58.9 — expected flip-slew duration (s). Alpaca has no slew-estimate API,
@@ -96,6 +113,14 @@ class SafetyPolicies {
   // changing (false = the mount did not report its pier side). Daemon-owned.
   final DateTime? firstFlipCompletedUtc;
   final bool firstFlipPierSideChanged;
+
+  // #1589 — the clearance limit: the highest altitude this rig may point at
+  // before the camera or rotator can reach the pier or tripod. While it is on,
+  // the rig refuses a GoTo (and a meridian flip) to a target at or above it,
+  // and stops tracking and guiding and pauses the run when the mount tracks up
+  // to it. The rig owns the value; it is off until the user turns it on.
+  final bool clearanceLimitEnabled;
+  final double clearanceMaxAltitudeDeg;
 
   // §58.10 — bump equipment-impacting notification severities one level while
   // the site sits in astronomical darkness. Default on.
@@ -153,53 +178,58 @@ class SafetyPolicies {
   // PUT leaves out with its own default (#1807).
   final Map<String, Object?> unmodeled;
 
+  // No defaults: the daemon's normalizer is the one owner (ADR 0012, ADR
+  // 0015 rule 3), so a value is the rig's copy or the offline cache's.
   const SafetyPolicies({
-    this.onUnsafe = UnsafeAction.pauseAndPark,
-    this.autoResumeWhenSafe = true,
-    this.resumeDelayMin = 10,
-    this.meridianFlipAuto = true,
-    this.meridianPauseMin = 5,
-    this.minutesAfterMeridian = 5,
-    this.maxMinutesAfterMeridian = 10,
-    this.stopBeforeMeridianMin = 0,
-    this.meridianRecenter = true,
-    this.meridianRecalGuider = true,
-    this.meridianRefocus = MeridianRefocusMode.ifTempDrifted,
-    this.meridianRefocusTempThresholdC = 2.0,
-    this.meridianGuiderRecal = GuiderRecalMode.autoRestore,
-    this.unattendedWindowStart = '',
-    this.unattendedWindowEnd = '',
-    this.onAltitudeLimit = AltitudeLimitAction.skipTarget,
-    this.parkIfNoMoreTargets = true,
-    this.onGuiderLost = GuiderLostAction.pauseAndRetry,
-    this.guiderRetryTimeoutSec = 60,
-    this.skipTargetIfRecoveryFails = true,
-    this.onDiskSpaceCritical = DiskSpaceCriticalAction.warn,
-    this.flipSafetyEnabled = true,
-    this.expectedFlipSlewSeconds = 90,
-    this.firstFlipConfirmed = false,
-    this.firstFlipCompletedUtc,
-    this.firstFlipPierSideChanged = false,
-    this.unattendedEscalation = true,
-    this.unattendedShutdownEnabled = true,
-    this.unattendedShutdownWaitMinutes = 30,
-    this.calibrationCaptureDefault = CalibrationCaptureDefault.ask,
-    this.weatherTriggersEnabled = false,
-    this.maxWindKmh = 36,
-    this.maxHumidityPct = 85,
-    this.minDewDeltaC = 2.0,
-    this.flatTargetAdu = 30000,
-    this.flatTargetPercent = 50,
-    this.flatTargetAduTolerancePct = 5.0,
-    this.flatFramesPerFilter = 30,
-    this.postFlatParkMount = false,
-    this.skyFlatTargetAdu = 25000,
-    this.skyFlatFramesPerFilter = 20,
-    this.skyFlatTargetAzimuth = 90.0,
-    this.skyFlatTargetAltitude = 75.0,
-    this.skyFlatStopAtMaxAdu = 50000.0,
-    this.skyFlatStopAtMinAdu = 5000.0,
-    this.skyFlatSunAltitude = -9.0,
+    required this.onUnsafe,
+    required this.autoResumeWhenSafe,
+    required this.resumeDelayMin,
+    required this.meridianFlipAuto,
+    required this.meridianPauseMin,
+    required this.minutesAfterMeridian,
+    required this.maxMinutesAfterMeridian,
+    required this.stopBeforeMeridianMin,
+    required this.meridianUseSideOfPier,
+    required this.meridianRecenter,
+    required this.meridianRecalGuider,
+    required this.meridianRefocus,
+    required this.meridianRefocusTempThresholdC,
+    required this.meridianGuiderRecal,
+    required this.unattendedWindowStart,
+    required this.unattendedWindowEnd,
+    required this.onAltitudeLimit,
+    required this.parkIfNoMoreTargets,
+    required this.onGuiderLost,
+    required this.guiderRetryTimeoutSec,
+    required this.skipTargetIfRecoveryFails,
+    required this.onDiskSpaceCritical,
+    required this.flipSafetyEnabled,
+    required this.expectedFlipSlewSeconds,
+    required this.firstFlipConfirmed,
+    required this.firstFlipCompletedUtc,
+    required this.firstFlipPierSideChanged,
+    required this.clearanceLimitEnabled,
+    required this.clearanceMaxAltitudeDeg,
+    required this.unattendedEscalation,
+    required this.unattendedShutdownEnabled,
+    required this.unattendedShutdownWaitMinutes,
+    required this.calibrationCaptureDefault,
+    required this.weatherTriggersEnabled,
+    required this.maxWindKmh,
+    required this.maxHumidityPct,
+    required this.minDewDeltaC,
+    required this.flatTargetAdu,
+    required this.flatTargetPercent,
+    required this.flatTargetAduTolerancePct,
+    required this.flatFramesPerFilter,
+    required this.postFlatParkMount,
+    required this.skyFlatTargetAdu,
+    required this.skyFlatFramesPerFilter,
+    required this.skyFlatTargetAzimuth,
+    required this.skyFlatTargetAltitude,
+    required this.skyFlatStopAtMaxAdu,
+    required this.skyFlatStopAtMinAdu,
+    required this.skyFlatSunAltitude,
     this.unmodeled = const {},
   });
 
@@ -212,6 +242,7 @@ class SafetyPolicies {
     int? minutesAfterMeridian,
     int? maxMinutesAfterMeridian,
     int? stopBeforeMeridianMin,
+    bool? meridianUseSideOfPier,
     bool? meridianRecenter,
     bool? meridianRecalGuider,
     MeridianRefocusMode? meridianRefocus,
@@ -231,6 +262,8 @@ class SafetyPolicies {
     DateTime? firstFlipCompletedUtc,
     bool clearFirstFlipCompletedUtc = false,
     bool? firstFlipPierSideChanged,
+    bool? clearanceLimitEnabled,
+    double? clearanceMaxAltitudeDeg,
     bool? unattendedEscalation,
     bool? unattendedShutdownEnabled,
     int? unattendedShutdownWaitMinutes,
@@ -264,6 +297,8 @@ class SafetyPolicies {
             maxMinutesAfterMeridian ?? this.maxMinutesAfterMeridian,
         stopBeforeMeridianMin:
             stopBeforeMeridianMin ?? this.stopBeforeMeridianMin,
+        meridianUseSideOfPier:
+            meridianUseSideOfPier ?? this.meridianUseSideOfPier,
         meridianRecenter: meridianRecenter ?? this.meridianRecenter,
         meridianRecalGuider: meridianRecalGuider ?? this.meridianRecalGuider,
         meridianRefocus: meridianRefocus ?? this.meridianRefocus,
@@ -292,6 +327,10 @@ class SafetyPolicies {
             : firstFlipCompletedUtc ?? this.firstFlipCompletedUtc,
         firstFlipPierSideChanged:
             firstFlipPierSideChanged ?? this.firstFlipPierSideChanged,
+        clearanceLimitEnabled:
+            clearanceLimitEnabled ?? this.clearanceLimitEnabled,
+        clearanceMaxAltitudeDeg:
+            clearanceMaxAltitudeDeg ?? this.clearanceMaxAltitudeDeg,
         unattendedEscalation:
             unattendedEscalation ?? this.unattendedEscalation,
         unattendedShutdownEnabled:
@@ -375,6 +414,9 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
     edit((c) => c.copyWith(stopBeforeMeridianMin: v));
   }
 
+  void setMeridianUseSideOfPier(bool v) =>
+      edit((c) => c.copyWith(meridianUseSideOfPier: v));
+
   void setMeridianRecenter(bool v) =>
       edit((c) => c.copyWith(meridianRecenter: v));
 
@@ -410,6 +452,16 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
 
   void setFlipSafetyEnabled(bool v) =>
       edit((c) => c.copyWith(flipSafetyEnabled: v));
+
+  void setClearanceLimitEnabled(bool v) =>
+      edit((c) => c.copyWith(clearanceLimitEnabled: v));
+
+  /// Above 0° and under 90°, as the rig accepts it (#1589); anything else is
+  /// dropped, so the shown value stays the rig's.
+  void setClearanceMaxAltitudeDeg(double v) {
+    if (v.isNaN || v <= 0 || v >= 90) return;
+    edit((c) => c.copyWith(clearanceMaxAltitudeDeg: v));
+  }
 
   void setUnattendedEscalation(bool v) =>
       edit((c) => c.copyWith(unattendedEscalation: v));
@@ -565,24 +617,12 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
   ) => api.putSafetySection(value, ifMatch: etag);
 }
 
-/// #2044 — Simple Mode's one signed "At the meridian" value over the three
-/// flip-window fields: negative = stop tracking that many minutes before the
-/// meridian, wait for it to pass, then flip ([SafetyPolicies.meridianPauseMin],
-/// which the daemon treats as a hard stop); positive = keep tracking that long
-/// after it, then flip ([SafetyPolicies.minutesAfterMeridian], the window's
-/// end 5 min later); 0 = flip on it.
-int meridianTimingMin(SafetyPolicies p) =>
-    p.meridianPauseMin > 0 ? -p.meridianPauseMin : p.minutesAfterMeridian;
-
-/// #2044 — [p] with the signed value [v] written: only one side is non-zero.
-SafetyPolicies withMeridianTimingMin(SafetyPolicies p, int v) {
-  final after = v > 0 ? v : 0;
-  return p.copyWith(
-    meridianPauseMin: v < 0 ? -v : 0,
-    minutesAfterMeridian: after,
-    maxMinutesAfterMeridian: after + 5,
-  );
-}
+/// #2044 — [p] with Simple Mode's "At the meridian" value: the flip runs [min]
+/// minutes past the meridian, and the window's end is 5 min later. The stop
+/// before it is [SafetyPolicies.meridianPauseMin], never 0 (#1589), so the
+/// mount stands still from that stop until the flip.
+SafetyPolicies withFlipAfterMeridianMin(SafetyPolicies p, int min) =>
+    p.copyWith(minutesAfterMeridian: min, maxMinutesAfterMeridian: min + 5);
 
 final safetyPoliciesProvider =
     NotifierProvider<SafetyPoliciesNotifier, LoadedSection<SafetyPolicies>>(

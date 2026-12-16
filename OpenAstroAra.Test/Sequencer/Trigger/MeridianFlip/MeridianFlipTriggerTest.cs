@@ -114,7 +114,9 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 MeridianFlipAuto: true, MeridianPauseMin: 5, MeridianRecenter: true,
                 MeridianRecalGuider: false, OnAltitudeLimit: "skip_target",
                 ParkIfNoMoreTargets: true, OnGuiderLost: "pause_and_retry",
-                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: true);
+                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: true,
+                // The mapper now carries the side-of-pier switch too; this case is the no-side-of-pier window.
+                MeridianUseSideOfPier: false);
             var meridian = new Mock<IMeridianFlipSettings>();
             meridian.SetupAllProperties();
             var profile = new Mock<IProfile>();
@@ -128,6 +130,72 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(forecast.State, Is.EqualTo(MeridianFlipStates.DueAt));
             // 120 min to the meridian - 5 min pause - the two-minute margin (no side of pier) = 113.
             Assert.That(forecast.ExpectedUtc, Is.EqualTo(ForecastNow.AddMinutes(113)));
+        }
+
+        // ─── #1589 — "Use telescope side of pier" from the store, on a mount that cannot show a flip ───
+
+        private static readonly DateTimeOffset HourAngleAt = new(2026, 3, 20, 22, 0, 0, TimeSpan.Zero);
+
+        /// <summary>The pier side a driver reports when it takes it from the sign of the hour angle
+        /// (AlpacaBridge's iOptron and ZWO drivers): west before the meridian, east after it, whichever
+        /// side the scope is really on.</summary>
+        private static PierSide HourAnglePierSide(double raHours, double lstHours) =>
+            AstroUtil.EuclidianModulus(lstHours - raHours + 12, 24) < 12 ? PierSide.pierWest : PierSide.pierEast;
+
+        /// <summary>Saves the switch and "Stop before meridian", maps them onto NINA's real flip settings
+        /// (flip 5 to 10 minutes after the meridian) and serves the daemon's own flip time for a target
+        /// that many minutes past the meridian on an hour-angle mount.</summary>
+        private TelescopeInfo HourAngleMountPastTheMeridian(bool useSideOfPier, double minutesPast, int pauseMin = 0) {
+            var policies = new OpenAstroAra.Server.Contracts.SafetyPoliciesDto(
+                OnUnsafe: "pause_and_park", AutoResumeWhenSafe: true, ResumeDelayMin: 10,
+                MeridianFlipAuto: true, MeridianPauseMin: pauseMin, MeridianRecenter: true,
+                MeridianRecalGuider: false, OnAltitudeLimit: "skip_target",
+                ParkIfNoMoreTargets: true, OnGuiderLost: "pause_and_retry",
+                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: true,
+                MeridianUseSideOfPier: useSideOfPier);
+            var settings = new OpenAstroAra.Profile.MeridianFlipSettings { UseSideOfPier = !useSideOfPier };
+            var profile = new Mock<IProfile>();
+            profile.SetupGet(p => p.MeridianFlipSettings).Returns(settings);
+            OpenAstroAra.Server.Services.ProfileStoreMapper.ApplyMeridian(policies, profile.Object);
+            profileServiceMock.SetupGet(m => m.ActiveProfile.MeridianFlipSettings).Returns(settings);
+
+            var lst = OpenAstroAra.Server.Services.SiteAstrometry.LocalSiderealTimeDeg(HourAngleAt, 0) / 15.0;
+            var ra = AstroUtil.EuclidianModulus(lst - minutesPast / 60.0, 24);
+            var coordinates = new Coordinates(Angle.ByHours(ra), Angle.ByDegree(30), Epoch.JNOW);
+            var side = HourAnglePierSide(ra, lst);
+            var (siderealTime, timeToFlip) = OpenAstroAra.Server.Services.TelescopeService.MeridianBookkeeping(
+                coordinates, side, settings, siteLongitudeDeg: 0, HourAngleAt);
+            var info = new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, Coordinates = coordinates,
+                SideOfPier = side, SiderealTime = siderealTime, TimeToMeridianFlip = timeToFlip,
+            };
+            telescopeMediatorMock.Setup(x => x.GetInfo()).Returns(info);
+            return info;
+        }
+
+        // "Stop before meridian" 0, where the flip-time maths alone decides, and 5, the stored default, where
+        // the trigger's own read of the switch does.
+        [TestCase(0)]
+        [TestCase(5)]
+        public void An_hour_angle_pier_side_past_the_meridian_defers_the_flip_12_h_with_side_of_pier_on_and_flips_now_with_it_off(int pauseMin) {
+            Assert.That(HourAnglePierSide(raHours: 6.5, lstHours: 6), Is.EqualTo(PierSide.pierWest), "before the meridian");
+            Assert.That(HourAnglePierSide(raHours: 5.5, lstHours: 6), Is.EqualTo(PierSide.pierEast), "after the meridian");
+
+            // An item ends 6 minutes past the meridian, inside the 5 to 10 minute flip window. The mount has
+            // not flipped, but its driver already reports the after-flip side.
+            var on = HourAngleMountPastTheMeridian(useSideOfPier: true, minutesPast: 6, pauseMin);
+            Assert.That(on.SideOfPier, Is.EqualTo(PierSide.pierEast));
+            Assert.That(on.TimeToMeridianFlip, Is.EqualTo(12.0 + 4.0 / 60.0).Within(1e-6), "on: read as flipped, so the flip is 12 h away");
+            var trigger = CreateSUT();
+            Assert.That(trigger.ShouldTrigger(null, NextItem(TimeSpan.FromMinutes(5)).Object), Is.False, "on: no flip tonight");
+            Assert.That(trigger.Forecast(ForecastNow).ExpectedUtc, Is.GreaterThan(ForecastNow.AddHours(11)));
+
+            var off = HourAngleMountPastTheMeridian(useSideOfPier: false, minutesPast: 6, pauseMin);
+            Assert.That(off.SideOfPier, Is.EqualTo(PierSide.pierEast), "the same mount, the same reading");
+            Assert.That(off.TimeToMeridianFlip, Is.EqualTo(4.0 / 60.0).Within(1e-6), "off: 4 minutes of the window are left");
+            trigger = CreateSUT();
+            Assert.That(trigger.ShouldTrigger(null, NextItem(TimeSpan.FromMinutes(5)).Object), Is.True, "off: the flip is due now");
+            Assert.That(trigger.Forecast(ForecastNow).State, Is.EqualTo(MeridianFlipStates.WaitingForExposure));
         }
 
         [Test]
@@ -186,7 +254,45 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
 
             Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
-            Assert.That(sut.ShouldTrigger(null, null), Is.False, "the flip happened: a resume must not flip again");
+            // #1589: after Resume the trigger runs once more, to bring guiding back, and never to flip.
+            gate.Resume();
+            executorMock.Setup(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            Assert.That(sut.ShouldTrigger(null, null), Is.True, "guiding is owed, so the trigger runs");
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+            executorMock.Verify(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(),
+                "guiding was asked for, the plan's way");
+            executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(), "the flip happened: a resume must not flip again");
+            Assert.That(sut.ShouldTrigger(null, null), Is.False, "and with guiding back nothing is left to do");
+        }
+
+        [Test]
+        public async Task A_flip_on_a_plan_that_does_not_recalibrate_whose_guiding_did_not_come_back_pauses_and_does_not_flip_again_on_resume() {
+            // #1589: the executor now says so on every plan, not only a Simple Mode one.
+            SetFlipWindow(after: 5, maxAfter: 20);
+            SetTelescope(0.2);
+            telescopeMediatorMock.Setup(x => x.GetCurrentPosition())
+                .Returns(new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000));
+            executorMock.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new GuidingNotRestoredException());
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var sut = CreateSUT();
+            Assert.That(sut.RecalibrateGuider, Is.False, "precondition: not a Simple Mode plan's trigger");
+            Assert.That(sut.ShouldTrigger(null, null), Is.True, "precondition: this window fires");
+
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            // After Resume the trigger runs once more, to bring guiding back (#1589), never to flip.
+            gate.Resume();
+            executorMock.Setup(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            Assert.That(sut.ShouldTrigger(null, null), Is.True, "guiding is owed, so the trigger runs");
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+            executorMock.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(), "the flip happened: a resume must not flip again");
+            Assert.That(sut.ShouldTrigger(null, null), Is.False, "and with guiding back nothing is left to do");
         }
 
         [TestCase(true)]
@@ -209,6 +315,28 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), recalibrate ? Times.Once() : Times.Never());
             Assert.That(((MeridianFlipTrigger)sut.Clone()).RecalibrateGuider, Is.EqualTo(recalibrate));
+        }
+
+        [Test]
+        public void Forecast_keeps_the_frame_length_when_the_trigger_is_asked_about_a_step_with_no_length() {
+            // One trigger on a target's Imaging group is also asked before a filter change and before a
+            // filter loop (length 0). The flip still waits for the next frame, so the countdown must not
+            // move later while the run sits at the filter change.
+            SetFlipWindow(after: 5, maxAfter: 5);
+            SetTelescope(2);
+            var frame = new Mock<ISequenceItem>();
+            frame.Setup(x => x.GetEstimatedDuration()).Returns(TimeSpan.FromMinutes(10));
+            var filterChange = new Mock<ISequenceItem>();
+            filterChange.Setup(x => x.GetEstimatedDuration()).Returns(TimeSpan.Zero);
+            var sut = CreateSUT();
+            Assert.That(sut.ShouldTrigger(null, frame.Object), Is.False, "the flip is well ahead");
+            var beforeTheFilterChange = sut.Forecast(ForecastNow).ExpectedUtc;
+
+            Assert.That(sut.ShouldTrigger(frame.Object, filterChange.Object), Is.False);
+
+            Assert.That(sut.Forecast(ForecastNow).ExpectedUtc, Is.EqualTo(beforeTheFilterChange));
+            // 120 min to the end of the window, less the 10 minute frame and the two-minute margin (no pier side).
+            Assert.That(beforeTheFilterChange, Is.EqualTo(ForecastNow.AddMinutes(108)));
         }
 
         [TestCase(5, 20, 0)]
@@ -451,6 +579,164 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
 
             var should = sut.ShouldTrigger(null, NextItem(TimeSpan.Zero).Object);
             Assert.That(should, Is.False);
+        }
+
+        // ─── #1589 — "Use telescope side of pier" on, and a mount that reports no pier side ───
+        // The trigger goes by time alone for such a mount (the pierUnknown case above), so after its flip
+        // the time still reads "inside the flip window". Only the trigger's own record of the flip says
+        // the flip is done. That record is read while the side reads unknown, and never while it is known.
+
+        private static readonly Coordinates NoSideTarget = new(Angle.ByHours(5), Angle.ByDegree(20), Epoch.JNOW);
+        private static readonly TimeSpan OneMinuteFrame = TimeSpan.FromMinutes(1);
+
+        /// <summary>Side of pier on, and a tracking mount that reports <paramref name="side"/>, this many
+        /// minutes before the end of the flip window. With a window of 5 to 10 minutes after the meridian,
+        /// 4 and 3 minutes left are both inside it.</summary>
+        private void SideOfPierOnAndTheMountReports(PierSide side, double minutesLeft, Coordinates? at = null) {
+            settingsMock.SetupGet(m => m.UseSideOfPier).Returns(true);
+            telescopeMediatorMock.Setup(x => x.GetCurrentPosition()).Returns(NoSideTarget);
+            telescopeMediatorMock.Setup(x => x.GetInfo()).Returns(new TelescopeInfo {
+                Connected = true,
+                TrackingEnabled = true,
+                TimeToMeridianFlip = TimeSpan.FromMinutes(minutesLeft).TotalHours,
+                SiderealTime = 5.1,
+                SideOfPier = side,
+                Coordinates = at ?? NoSideTarget,
+            });
+        }
+
+        /// <summary>The trigger at the boundary 4 minutes before the end of a 5 to 10 minute window, with
+        /// the flip due there.</summary>
+        private MeridianFlipTrigger ATriggerWithItsFlipDue(PierSide side, double pause = 0) {
+            SetFlipWindow(after: 5, maxAfter: 10, pause);
+            SideOfPierOnAndTheMountReports(side, minutesLeft: 4);
+            var sut = CreateSUT();
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.True, "precondition: the flip is due");
+            return sut;
+        }
+
+        private void TheFlipWorks() =>
+            executorMock.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
+        // ("Stop before meridian" in minutes: with 0 the flip is due inside the window; with 5 the window
+        // is one instant, and the time left alone says the flip is due)
+        [TestCase(0)]
+        [TestCase(5)]
+        public async Task With_side_of_pier_on_a_mount_with_no_pier_side_is_not_flipped_again_after_its_flip(int pauseMin) {
+            var sut = ATriggerWithItsFlipDue(PierSide.pierUnknown, pauseMin);
+            TheFlipWorks();
+
+            await sut.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            // The next boundary, a minute later: the same target, the window still open, the mount still silent.
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.False, "the flip is done: no second one");
+        }
+
+        [Test]
+        public async Task With_side_of_pier_on_the_flip_of_a_no_side_mount_is_remembered_only_near_where_it_flipped() {
+            // The record is for one target: less than 20 arc minutes from where the trigger flipped. A plan
+            // made by hand can carry one trigger above two targets, and the second still gets its own flip.
+            var sut = ATriggerWithItsFlipDue(PierSide.pierUnknown);
+            TheFlipWorks();
+            await sut.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            var near = new Coordinates(Angle.ByHours(5), Angle.ByDegree(20 + 19.0 / 60), Epoch.JNOW);
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3, at: near);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.False, "19 arc minutes away is the same target");
+
+            var far = new Coordinates(Angle.ByHours(5), Angle.ByDegree(20 + 21.0 / 60), Epoch.JNOW);
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3, at: far);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.True, "21 arc minutes away is another target: it is flipped");
+        }
+
+        [Test]
+        public async Task With_side_of_pier_on_the_flip_is_remembered_only_while_the_mount_reports_no_side() {
+            // A mount that says which side it is on is believed over the trigger's record: when it reads
+            // the old side again inside the window, it is flipped again, as before #1589.
+            var sut = ATriggerWithItsFlipDue(PierSide.pierUnknown);
+            TheFlipWorks();
+            await sut.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.False, "no side: the record decides");
+
+            SideOfPierOnAndTheMountReports(PierSide.pierWest, minutesLeft: 3);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.True, "a known side: the record is not read");
+        }
+
+        [Test]
+        public async Task With_side_of_pier_on_one_unreadable_pier_side_after_a_flip_does_not_flip_the_mount_again() {
+            // A mount that reports its side, flipped. At the next boundary the side cannot be read (the
+            // mount service turns a failed read into "unknown"), so the time alone reads "inside the window".
+            var sut = ATriggerWithItsFlipDue(PierSide.pierWest);
+            TheFlipWorks();
+            await sut.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.False, "one failed read is not a reason to flip again");
+        }
+
+        [Test]
+        public async Task Forecast_has_no_flip_after_the_flip_of_a_mount_with_no_pier_side() {
+            var sut = ATriggerWithItsFlipDue(PierSide.pierUnknown);
+            Assert.That(sut.Forecast(ForecastNow).State, Is.EqualTo(MeridianFlipStates.WaitingForExposure), "precondition: the countdown shows the flip");
+            TheFlipWorks();
+            await sut.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3);
+            Assert.That(sut.Forecast(ForecastNow), Is.EqualTo(new MeridianFlipForecast(MeridianFlipStates.NoneTonight, null)));
+        }
+
+        [Test]
+        public async Task With_side_of_pier_on_a_failed_flip_of_a_no_side_mount_is_tried_again_and_a_flip_that_worked_is_not() {
+            // Only a flip that worked is on the trigger's record. A failed one pauses the run, and the
+            // boundary after Resume must ask for the flip again.
+            var sut = ATriggerWithItsFlipDue(PierSide.pierUnknown);
+            executorMock.SetupSequence(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false)
+                .ReturnsAsync(true);
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser), "the failed flip pauses the run");
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.True, "the flip failed: it is tried again");
+
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 2);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.False, "the second try worked: no third");
+        }
+
+        [Test]
+        public async Task A_flip_of_a_no_side_mount_whose_guiding_did_not_come_back_is_not_flipped_again_on_resume() {
+            // #1716 on a mount with no pier side: the mount has flipped, the run waits for the user, and a
+            // Resume inside the window must not run the flip a second time.
+            var sut = ATriggerWithItsFlipDue(PierSide.pierUnknown);
+            sut.RecalibrateGuider = true;
+            executorMock.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new GuidingNotRestoredException());
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3);
+            // After Resume the trigger runs once more, to bring guiding back (#1589), never to flip.
+            gate.Resume();
+            executorMock.Setup(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.True, "guiding is owed, so the trigger runs");
+            await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+            executorMock.Verify(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(), "the flip happened: a resume must not flip again");
+            SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 2);
+            Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.False, "and with guiding back nothing is left to do: no second flip");
         }
 
         [Test]

@@ -46,6 +46,8 @@ import '../../state/imaging/live_view_frame_state.dart';
 import '../../state/imaging/live_view_state.dart';
 import '../../state/night_mode_state.dart';
 import '../../models/sequence/sequence_summary.dart';
+import '../../state/sequencer/sequence_editor_state.dart'
+    show resumeWithEdits, sequenceEditorProvider;
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/simple_calibration_state.dart' show simpleCalibrationRunStateProvider;
 import '../../state/sky_atlas/planetarium_selection_state.dart';
@@ -511,7 +513,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       actions: [
         SimpleMessageAction(l10n.planResume, () async {
           try {
-            await ref.read(sequenceApiProvider)?.resume(id, recenter: false);
+            final api = ref.read(sequenceApiProvider);
+            if (api == null) return;
+            await resumeWithEdits(
+              ref.read(sequenceEditorProvider.notifier),
+              api,
+              id,
+              recenter: false,
+            );
           } catch (e) {
             if (!mounted) return;
             _messages.show(
@@ -5190,32 +5199,37 @@ class _ThisRig extends ConsumerWidget {
         // The guide scope: the rig fills it from the guider when the
         // profile left it unset (its profile.updated reloads it here), kept
         // in the profile (polar alignment solves with it).
+        // Null until the profile's copy is in (ADR 0015): the row says so.
         KeyedSubtree(
           key: _guideKey,
-          child: _RigWheelRow.millimetres(
-            l10n,
-            id: 'guidefocal',
-            label: l10n.shellGuideFocalLength,
-            digits: 4,
-            value: (ref.watch(phd2SettingsProvider).value ?? const Phd2Settings())
-                .guideFocalLength
-                .toDouble(),
-            onSet: (v) => _saveGuider(
-              context,
-              ref,
-              (c) => c.copyWith(guideFocalLength: math.max(0, v.round())),
+          child: switch (ref.watch(phd2SettingsProvider).value) {
+            null => SectionNotLoadedRows(
+              phd2SettingsProvider,
+              padding: EdgeInsets.zero,
             ),
-          ),
+            final phd2 => _RigWheelRow.millimetres(
+              l10n,
+              id: 'guidefocal',
+              label: l10n.shellGuideFocalLength,
+              digits: 4,
+              value: phd2.guideFocalLength.toDouble(),
+              onSet: (v) => _saveGuider(
+                context,
+                ref,
+                (c) => c.copyWith(guideFocalLength: math.max(0, v.round())),
+              ),
+            ),
+          },
         ),
-        // Read only: it comes from the guider.
+        // Read only: it comes from the guider. A dash until the profile's
+        // copy is in (ADR 0015).
         _RigReadOnlyRow(
           id: 'guidepixel',
           label: l10n.shellGuidePixelSize,
-          value: _micrometres(
-            l10n,
-            (ref.watch(phd2SettingsProvider).value ?? const Phd2Settings())
-                .guidePixelSize,
-          ),
+          value: switch (ref.watch(phd2SettingsProvider).value) {
+            null => '—',
+            final phd2 => _micrometres(l10n, phd2.guidePixelSize),
+          },
         ),
         // Null until the profile's copy is in from the rig (ADR 0015): the
         // rows say so, with Retry, and nothing can be sent.

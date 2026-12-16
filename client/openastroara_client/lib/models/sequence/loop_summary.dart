@@ -113,7 +113,15 @@ LoopSummary summarizeContainer(Map<String, dynamic> node) {
 /// One line for a Take Exposure's inspector, from its parent container:
 /// "Repeats 56× in Ha Imaging (≈ 4.8 h) · AF every 23 · dither every 1".
 /// Null when the parent has no Loop (the exposure runs once per pass).
-String? exposureRepeatLine(Map<String, dynamic> parent) {
+///
+/// [ancestors] are the containers above [parent]. A Meridian Flip trigger on
+/// one of them covers this exposure too (a target with several filters carries
+/// its one trigger on the group that holds the filter loops), so the line
+/// names it: a loop that seems to have no flip invites a second trigger.
+String? exposureRepeatLine(
+  Map<String, dynamic> parent, {
+  List<Map<String, dynamic>> ancestors = const [],
+}) {
   final s = summarizeContainer(parent);
   final n = s.iterations;
   if (n == null) return null;
@@ -125,8 +133,20 @@ String? exposureRepeatLine(Map<String, dynamic> parent) {
       ? 'Runs once in $name'
       : 'Repeats $n× in $name'
             '${s.estimatedDuration == null ? '' : ' (≈ ${formatDuration(s.estimatedDuration!)})'}';
-  return [head, ...s.conditionNotes, ...s.triggerNotes].join(' · ');
+  bool hasFlip(Map<String, dynamic> node) =>
+      triggersOf(node).any(
+        (t) => shortTypeName(t[r'$type']) == 'MeridianFlipTrigger',
+      );
+  final flipAbove = !hasFlip(parent) && ancestors.any(hasFlip);
+  return [
+    head,
+    ...s.conditionNotes,
+    ...s.triggerNotes,
+    if (flipAbove) _flipNote,
+  ].join(' · ');
 }
+
+const _flipNote = 'meridian flip if Auto flip is on';
 
 String _conditionNote(Map<String, dynamic> c) {
   final type = c[r'$type'];
@@ -176,7 +196,7 @@ String _triggerNote(Map<String, dynamic> t) {
     case 'AutofocusAfterFilterChange':
       return 'AF after filter change';
     case 'MeridianFlipTrigger':
-      return 'meridian flip if Auto flip is on';
+      return _flipNote;
     case 'CenterAfterDriftTrigger':
       return 're-centre past ${_fmtAmount(t['DistanceArcMinutes'])}′';
   }

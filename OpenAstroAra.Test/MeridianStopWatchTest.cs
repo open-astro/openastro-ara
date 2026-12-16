@@ -60,7 +60,7 @@ namespace OpenAstroAra.Test {
             public MeridianStopWatch Watch { get; }
             public TelescopeInfo Info { get; set; }
 
-            public Rig(SafetyPoliciesDto safety, TelescopeInfo info, IReadOnlyList<Guid>? paused = null) {
+            public Rig(SafetyPoliciesDto safety, TelescopeInfo info, IReadOnlyList<Guid>? paused = null, IGuiderService? guider = null) {
                 Profiles.Setup(p => p.GetSafetyPolicies()).Returns(safety);
                 Info = info;
                 Mount.Setup(m => m.GetInfo()).Returns(() => Info);
@@ -72,7 +72,7 @@ namespace OpenAstroAra.Test {
                     .Callback<WsEvent, JsonElement, CancellationToken>((e, p, _) => Published.Add((e.Token, p)))
                     .Returns(Task.CompletedTask);
                 Watch = new MeridianStopWatch(Profiles.Object, Mount.Object, () => Sequencer.Object, ws.Object,
-                    NullLogger<MeridianStopWatch>.Instance);
+                    NullLogger<MeridianStopWatch>.Instance, guider: guider);
             }
         }
 
@@ -156,6 +156,56 @@ namespace OpenAstroAra.Test {
             rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(2));
             rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
             Assert.That(rig.Published, Has.Count.EqualTo(2));
+        }
+
+        // One failed tracking write must not let the mount track on into the pier: the stop is sent again each tick, past the
+        // meridian too, until it is taken. The runs are paused and the event is sent once.
+        [Test]
+        public async Task A_stop_the_mount_did_not_take_is_sent_again_past_the_meridian_until_it_takes() {
+            var rig = new Rig(Safety(flipAuto: false, stopBefore: 10), Tracking(9));
+            var takes = false;
+            rig.Mount.Setup(m => m.SetTrackingEnabled(false)).Returns(() => takes);
+            await rig.Watch.TickAsync(CancellationToken.None);
+            Assert.That(rig.Published[0].Payload.GetProperty("tracking_stopped").GetBoolean(), Is.False);
+
+            rig.Info.SiderealTime = Lst + 12 / 60.0; // the sky moved on: the same target, 3 min past the meridian
+            await rig.Watch.TickAsync(CancellationToken.None);
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(2), "sent again past the meridian");
+
+            takes = true;
+            await rig.Watch.TickAsync(CancellationToken.None);
+            await rig.Watch.TickAsync(CancellationToken.None); // taken: a user who turns tracking back on is not fought
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(3));
+            rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(rig.Published, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_stop_the_mount_did_not_take_is_dropped_once_it_points_elsewhere() {
+            var rig = new Rig(Safety(flipAuto: false, stopBefore: 10), Tracking(9));
+            rig.Mount.Setup(m => m.SetTrackingEnabled(false)).Returns(false);
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            rig.Info = Tracking(60); // a GoTo to a target an hour east
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Once);
+        }
+
+        // A guider chasing the star would push the stopped mount on.
+        [Test]
+        public async Task It_stops_guiding_too_and_a_guider_fault_does_not_keep_the_runs_from_pausing() {
+            var guider = new Mock<IGuiderService>();
+            guider.Setup(g => g.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new GuiderDto("phd2", "PHD2", EquipmentConnectionState.Connected,
+                new GuiderStateDto("guiding", null, null, null, null)));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("guider gone"));
+            var rig = new Rig(Safety(flipAuto: false, stopBefore: 10), Tracking(9), guider: guider.Object);
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Once);
+            rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(rig.Published, Has.Count.EqualTo(1));
         }
 
         [Test]

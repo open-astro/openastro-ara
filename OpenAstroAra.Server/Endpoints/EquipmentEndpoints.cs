@@ -35,8 +35,8 @@ namespace OpenAstroAra.Server.Endpoints;
 public static partial class EquipmentEndpoints {
 
     /// <summary><c>POST /equipment/telescope/slew</c>: a person's GoTo or sync. #2139 — the Telescope service admits it (Move
-    /// Admission, record 0026): the <c>polar-align-moving-mount</c>, <c>below-horizon-limit</c> and <c>counterweight-limit</c>
-    /// Refusals, and the 409 <c>run_in_progress</c> (a sequence) or <c>mount_held</c> (any other holder) Problem while
+    /// Admission, record 0026): the <c>polar-align-moving-mount</c>, <c>below-horizon-limit</c>, <c>above-clearance-limit</c>
+    /// (#1589, when the profile's clearance limit is on) and <c>counterweight-limit</c> Refusals, and the 409 <c>run_in_progress</c> (a sequence) or <c>mount_held</c> (any other holder) Problem while
     /// something holds the mount (#2140: Rig Occupancy; its text names the holder) unless the request is a sync, or forced past a sequence (rig night 2026-10-18: a Planning GoTo
     /// mid-dither was accepted without a word, the guider stopped and the run parked); otherwise the 202 the service answers.
     /// <c>force</c> bypasses only a sequence's <c>run_in_progress</c>.</summary>
@@ -90,6 +90,27 @@ public static partial class EquipmentEndpoints {
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
+    }
+
+    /// <summary>#2173 — <c>POST /equipment/telescope/verify-position-by-solve</c>: one plate solve compared with the
+    /// mount (no motion). 200 with the result; a declared Refusal (ADR 0022) when it cannot run.</summary>
+    internal static async Task<IResult> VerifyPositionBySolveAsync(IPoseSolveCheckService check, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(check);
+        return Results.Ok(await check.VerifyPoseBySolveAsync(null, ct));
+    }
+
+    /// <summary>#2173 — <c>POST /equipment/telescope/verify-position-by-solve/sync</c>: the one-tap Sync after a mismatch,
+    /// then the re-read and a second solve. Refused while Polar Align holds the mount (#2123: no sync during a run), and
+    /// <c>pose-sync-not-offered</c> without the current offer's <c>check_id</c>.</summary>
+    internal static async Task<IResult> SyncPositionBySolveAsync(PoseSolveSyncRequestDto? request, IPoseSolveCheckService check,
+            ITelescopeService telescope, IPolarAlignService? polarAlign, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(check);
+        MoveAdmission.ThrowIfPolarAlignMovesTheMount(polarAlign, "sync", telescope);
+        if (request?.CheckId is not { Length: > 0 } id) {
+            throw new RefusalException(RefusalCatalog.PoseSyncNotOffered,
+                "The Sync needs the check_id of the plate-solve check that offered it: check the position again, then tap Sync.");
+        }
+        return Results.Ok(await check.VerifyPoseBySolveAsync(id, ct));
     }
 
     /// <summary>#1364 — one live-view action: 204 on success; 409 when no guider is connected
@@ -172,6 +193,9 @@ public static partial class EquipmentEndpoints {
         }
         try {
             return Results.Accepted(value: await svc.StartExposureAsync(request, key, ct));
+        } catch (ArgumentOutOfRangeException ex) {
+            // A gain, offset, binning or exposure the camera cannot take is a bad request, not a 500.
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             // #1584: camera not connected / an exposure already in flight is a state conflict, not a 500.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
@@ -293,6 +317,7 @@ public static partial class EquipmentEndpoints {
         camera.MapPost("/exposure", async ([FromBody] ExposureRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
             await StartExposureAsync(request, key, svc, ct))
             .Produces<ExposureResponseDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
         camera.MapPost("/exposure/abort", async (ICameraService svc, CancellationToken ct) => {
             await svc.AbortExposureAsync(ct); return Results.Accepted();
@@ -374,7 +399,7 @@ public static partial class EquipmentEndpoints {
         telescope.MapPost("/slew", ([FromBody] SlewRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ITelescopeService svc, IPolarAlignService polarAlign, CancellationToken ct) =>
                 SlewAsync(request, key, svc, ct, polarAlign))
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
-            .ProducesProblem(StatusCodes.Status409Conflict); // run_in_progress (a slew during a run that was neither a sync nor forced), mount_held (#2140), or the below-horizon-limit, counterweight-limit or polar-align-moving-mount Refusal
+            .ProducesProblem(StatusCodes.Status409Conflict); // run_in_progress (a slew during a run that was neither a sync nor forced), mount_held (#2140), or the below-horizon-limit, above-clearance-limit, counterweight-limit or polar-align-moving-mount Refusal
         // Park's body (an optional Reason) is nullable so a bodyless POST works — the panel's
         // Park button sends no body, and a required [FromBody] would 400/415 it (the bug where
         // "Park does nothing"). Reason defaults to null when absent.
@@ -395,6 +420,28 @@ public static partial class EquipmentEndpoints {
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithName("ConfirmTelescopeHome")
             .WithSummary("Confirm the mount is physically at Home, so an unverified position (after a power loss) is trusted again. 409 when the mount is not connected or does not report AtHome.");
+        // #2173 — clear an unverified position with a plate solve (no motion), and the one-tap Sync after a mismatch.
+        telescope.MapGet("/verify-position-by-solve", async (IPoseSolveCheckService svc, CancellationToken ct) =>
+                Results.Ok(await svc.AvailabilityAsync(ct)))
+            .Produces<PoseSolveAvailabilityDto>(StatusCodes.Status200OK)
+            .WithName("GetVerifyPositionBySolve")
+            .WithSummary("Whether the plate-solve check of an unverified mount position can run now, and with which camera.");
+        telescope.MapPost("/verify-position-by-solve", (IPoseSolveCheckService svc, CancellationToken ct) => VerifyPositionBySolveAsync(svc, ct))
+            .Produces<PoseSolveCheckResultDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithName("VerifyPositionBySolve")
+            .WithDescription("Sends the mount no motion. A 409 or 422 problem carries a stable `reason` (ADR 0022): `mount-not-connected`, `pose-check-not-needed`, `no-camera`, `camera-busy`, `gate-stuck`, `storage-unavailable`, `optics-not-set` (with `missing`), `solver-not-set` and `capture-settings-unsupported`.")
+            .WithSummary("Check an unverified mount position with one plate solve; trusts it again when the sky and the pier side agree, or offers one Sync.");
+        telescope.MapPost("/verify-position-by-solve/sync", ([FromBody] PoseSolveSyncRequestDto? request, IPoseSolveCheckService svc, ITelescopeService mount, IPolarAlignService polarAlign, CancellationToken ct) =>
+                SyncPositionBySolveAsync(request, svc, mount, polarAlign, ct))
+            .Accepts<PoseSolveSyncRequestDto>("application/json")
+            .Produces<PoseSolveCheckResultDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithName("SyncPositionBySolve")
+            .WithDescription("The user's one tap after a `mismatch`: solve, Sync (the existing Sync and its guards), re-read and solve again; trusts the position only when both agree. Besides the check's reasons: `pose-sync-not-offered` and `polar-align-moving-mount`.")
+            .WithSummary("Sync the mount to the sky after a plate-solve mismatch, then verify it with a second solve.");
         telescope.MapPost("/abort", async (ITelescopeService svc, ISequencerService sequencer, CancellationToken ct) => {
             // §57.4 steps 1+2 — device abort, then an UNCONDITIONAL sequence pause (even when the
             // abort throws); the ordering contract lives in MountStopHandler where tests pin it.
@@ -831,52 +878,8 @@ public static partial class EquipmentEndpoints {
             await SetDefectMapEnabledAsync(request, svc, ct));
 
         // ─── Polar Alignment ───
-        var polar = equipment.MapGroup("/polaralign");
-        polar.MapGet("/status", async (IPolarAlignService svc, CancellationToken ct) =>
-            Results.Ok(await svc.GetStatusAsync(ct)));
-        // #2048 — the confirm step's plan: the RA turn direction from the current pointing, the step and the most the run
-        // turns from where it starts. 409 for a mount not connected, parked (polar-align-mount-parked) or no latitude.
-        polar.MapGet("/start-plan", async (string? stage, IPolarAlignService svc, CancellationToken ct) =>
-                await PolarAlignStartPlanAsync(svc, stage, ct))
-            .WithName("GetPolarAlignStartPlan")
-            .WithSummary("What a confirmed polar-align start would do: the RA turn direction, the step and the most it turns from where it starts.")
-            .Produces<PolarAlignStartPlanDto>().ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status409Conflict);
-        // Body {stage: coarse|fine|check, confirmed, direction}; stage none = fine (guide-camera solves). One measurement
-        // per Start (#2082). The routine starts from where the mount points (no Home, no GoTo) and moves only with
-        // confirmed: true and the plan's direction (#2048); else the polar-align-unconfirmed Refusal. A parked mount is the
-        // polar-align-mount-parked Refusal, a pointing within 3° of the pole polar-align-on-axis; no fresh reading of the
-        // mount polar-align-pointing-unknown, a Dec past the pole polar-align-pose-ambiguous (#2066). A check while the
-        // routine adjusts ends the loop first (the adjust screen's Check).
-        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key,
-                [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] PolarAlignStartRequestDto? body,
-                IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignStartAsync(svc, body, key, ct));
-        // Retired (#2082): one measurement per Start, so there is no next step. Always 409.
-        polar.MapPost("/next", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-                await PolarAlignNextAsync(svc, key, ct))
-            .WithName("PolarAlignNext")
-            .WithSummary("Retired: Polar Align makes one measurement per Start. Always answers 409; start a check with POST /polaralign/start {stage: check}.")
-            .ProducesProblem(StatusCodes.Status409Conflict);
-        polar.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.StopAsync(key, ct)));
-        // §45 step 9 — "Done": same unwind as stop, but the §45.13 session row records `complete`
-        // with the achieved error so the dashboard can surface PA quality.
-        polar.MapPost("/complete", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.CompleteAsync(key, ct)));
-        // Live view: the guide camera's latest frame as a JPEG (proxied from the guider daemon).
-        polar.MapGet("/frame.jpg", async (IPolarAlignService svc, CancellationToken ct) =>
-            await svc.GetLiveFrameJpegAsync(ct) is byte[] jpeg
-                ? Results.File(jpeg, "image/jpeg")
-                : Results.NotFound());
-        // Single-frame mode: take the next adjust frame. 409 outside the adjust phase.
-        polar.MapPost("/capture", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignCaptureAsync(svc, key, ct));
-        // #1971 — the Polar Aligner in a running routine: stop its motors (the routine carries on by
-        // hand), or correct with them again after a stop. 409 when there is nothing to stop or resume.
-        polar.MapPost("/correction/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignCorrectionAsync(() => svc.StopAlignerAsync(key, ct)));
-        polar.MapPost("/correction/resume", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignCorrectionAsync(() => svc.ResumeAlignerAsync(key, ct)));
+        // #2068 — mapped on its own so a test can host the polar-align routes alone (EquipmentEndpointsPolarAlignHttpTest).
+        MapPolarAlign(equipment.MapGroup("/polaralign"));
 
         // ─── Polar Aligner (#1972, #1973) ───
         var aligner = equipment.MapGroup("/polaraligner");
@@ -975,6 +978,43 @@ public static partial class EquipmentEndpoints {
     }
 
     /// <summary>#1675 — the focus offset calibration routes under <c>/equipment/filterwheel</c>.</summary>
+    /// <summary>The polar-align routes (<c>/api/v1/equipment/polaralign</c>).</summary>
+    internal static void MapPolarAlign(IEndpointRouteBuilder polar) {
+        polar.MapGet("/status", async (IPolarAlignService svc, CancellationToken ct) =>
+            Results.Ok(await svc.GetStatusAsync(ct)));
+        // No body: the handler binds none, so whatever a caller sends is ignored. The run starts from the mount's Home
+        // position: a mount that can find Home and is not there is the polar-align-not-home Refusal, a parked mount
+        // polar-align-mount-parked, a guider that guides or another routine moving the mount polar-align-mount-busy.
+        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignStartAsync(svc, key, ct))
+            .WithSummary("Start polar alignment from the mount's Home position: measure, adjust, then Done.");
+        polar.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            Results.Accepted(value: await svc.StopAsync(key, ct)))
+            .WithSummary("Stop polar alignment and the mount where it is, a Find Home in flight included.");
+        // "Done": answers at once; the run itself then stops the mount, sends it Home, verifies the alignment with a
+        // second measurement and sends the mount Home again (state checked).
+        polar.MapPost("/complete", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            Results.Accepted(value: await svc.CompleteAsync(key, ct)))
+            .WithSummary("Done adjusting: the mount goes Home, the alignment is verified, and the mount goes Home again.");
+        // Live view: the guide camera's latest frame as a JPEG (proxied from the guider daemon).
+        polar.MapGet("/frame.jpg", async (IPolarAlignService svc, CancellationToken ct) =>
+            await svc.GetLiveFrameJpegAsync(ct) is byte[] jpeg
+                ? Results.File(jpeg, "image/jpeg")
+                : Results.NotFound());
+        // Single-frame mode: take the next adjust frame. 409 outside the adjust phase.
+        polar.MapPost("/capture", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignCaptureAsync(svc, key, ct));
+        // #1971 — the Polar Aligner in a running routine: stop its motors (the routine carries on by
+        // hand), or correct with them again after a stop. 409 when there is nothing to stop or resume, and (#2069) on a
+        // resume while the device's Stop is not confirmed.
+        polar.MapPost("/correction/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignCorrectionAsync(() => svc.StopAlignerAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted).ProducesProblem(StatusCodes.Status409Conflict);
+        polar.MapPost("/correction/resume", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignCorrectionAsync(() => svc.ResumeAlignerAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted).ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
     internal static void MapOffsetCalibration(IEndpointRouteBuilder filterwheel) {
         // 202 + the batch job; 400 for a slot the wheel does not have; 409 with the reason when a
         // precondition fails (devices, manual wheel, relative focuser, a plan or another focus routine, nothing picked).
@@ -1231,45 +1271,15 @@ public static partial class EquipmentEndpoints {
     // InvalidOperationException → 409 (typed, same as the guide ops), and a daemon-rejected lease (e.g.
     // "starting rejected while guiding") throws GuiderRpcException → 422 — rather than a raw 500. Stop is
     // best-effort about the lease (it never throws not-connected), so it needs no such mapping.
-    /// <summary>#2048 — the start's confirmation: <c>confirmed</c> with the direction the user was shown, else none (the
-    /// service refuses a start without one).</summary>
-    internal static PolarAlignStartConfirmation? StartConfirmation(PolarAlignStartRequestDto? body) =>
-        body is { Confirmed: true, Direction: { Length: > 0 } direction } ? new PolarAlignStartConfirmation(direction, body.NewOrigin, body.HandTurn) : null;
-
-    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, PolarAlignStartRequestDto? body, string? idempotencyKey, CancellationToken ct) {
+    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(svc);
-        var stage = body?.Stage;
-        // A typo in the stage is the caller's mistake (400), not a busy routine (409).
-        if (stage is not null && !PolarAlignStages.IsValid(stage)) {
-            return Results.Problem($"unknown polar-align stage '{stage}' — use coarse, fine or check", statusCode: StatusCodes.Status400BadRequest);
-        }
         try {
-            return Results.Accepted(value: await svc.StartAsync(stage, StartConfirmation(body), idempotencyKey, ct));
+            return Results.Accepted(value: await svc.StartAsync(idempotencyKey, ct));
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
-            // A declared Refusal (parked, unconfirmed, #2070's unverified mount position, #2071's mount-clock-not-verified) keeps its own answer (RefusalHandler, ADR 0022).
+            // A declared Refusal (parked, not at Home, #2070's unverified mount position, #2071's mount-clock-not-verified) keeps its own answer (RefusalHandler, ADR 0022).
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
-        }
-    }
-
-    public static async Task<IResult> PolarAlignStartPlanAsync(IPolarAlignService svc, string? stage, CancellationToken ct) {
-        ArgumentNullException.ThrowIfNull(svc);
-        if (stage is not null && !PolarAlignStages.IsValid(stage)) {
-            return Results.Problem($"unknown polar-align stage '{stage}' — use coarse, fine or check", statusCode: StatusCodes.Status400BadRequest);
-        }
-        try {
-            return Results.Ok(await svc.GetStartPlanAsync(stage, ct));
-        } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
-        }
-    }
-
-    public static async Task<IResult> PolarAlignNextAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct) {
-        try {
-            return Results.Accepted(value: await svc.NextAsync(idempotencyKey, ct));
-        } catch (System.InvalidOperationException ex) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 

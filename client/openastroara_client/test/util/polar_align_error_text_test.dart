@@ -5,6 +5,13 @@ import 'package:openastroara/models/polar_align.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/util/polar_align_error_text.dart';
 
+// #2067 the daemon's AlignerCutPowerSentence (PolarAlignService.Aligner.cs),
+// the whole message of every aligner_did_not_stop.
+const alignerCutPower =
+    'Ara could not confirm that the Polar Aligner stopped. Cut the Polar '
+    "Aligner's power if it still moves; Ara sends it Stop again before it "
+    'moves it next.';
+
 void main() {
   final en = lookupAppLocalizations(const Locale('en'));
   final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
@@ -91,5 +98,104 @@ void main() {
       errorStoppedBy: 'pad_stop',
     );
     expect(polarAlignErrorText(en, other), 'check focus');
+  });
+
+  // #2067 the guards' reasons had only the daemon's English.
+  PolarAlignLive failed(
+    String reason, {
+    String message = 'the daemon sentence',
+    bool stopUnconfirmed = false,
+  }) => PolarAlignLive(
+    phase: PolarAlignStates.failed,
+    errorReason: reason,
+    errorMessage: message,
+    errorStopUnconfirmed: stopUnconfirmed,
+  );
+
+  test('each guard reason reads in the app language, in en and pt-BR', () {
+    final cases = <String, String Function(AppLocalizations)>{
+      'tracking_off': (l) => l.polarAlignErrorTrackingOff,
+      'mount_parked': (l) => l.refusalPolarAlignMountParked,
+      'mount_did_not_stop': (l) => l.polarAlignStopNotConfirmed,
+      'aligner_did_not_stop': (l) => l.polarAlignerStopNotConfirmed,
+    };
+    for (final MapEntry(key: reason, value: sentence) in cases.entries) {
+      for (final l in [en, pt]) {
+        expect(
+          polarAlignErrorText(
+            l,
+            failed(
+              reason,
+              message: reason == 'aligner_did_not_stop'
+                  ? alignerCutPower
+                  : 'the daemon sentence',
+            ),
+          ),
+          sentence(l),
+          reason: '$reason in ${l.localeName}',
+        );
+      }
+      expect(sentence(pt), isNot(sentence(en)), reason: '$reason pt-BR');
+    }
+  });
+
+  test('a mount that did not go Home after Done reads in the app language, in en and pt-BR', () {
+    final live = failed('home_failed', message: 'FindHome was refused by the driver');
+    expect(
+      polarAlignErrorText(en, live),
+      'The mount did not go Home. Check the mount, send it Home, then start again.',
+    );
+    expect(
+      polarAlignErrorText(pt, live),
+      'A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.',
+    );
+  });
+
+  test('a guard reason keeps the cut-power warnings the daemon sent, in both languages', () {
+    for (final l in [en, pt]) {
+      expect(
+        polarAlignErrorText(l, failed('tracking_off', stopUnconfirmed: true)),
+        '${l.polarAlignErrorTrackingOff} ${l.polarAlignStopNotConfirmed}',
+      );
+      expect(
+        polarAlignErrorText(
+          l,
+          failed(
+            'mount_parked',
+            message: 'the mount is parked. $alignerCutPower',
+          ),
+        ),
+        '${l.refusalPolarAlignMountParked} ${l.polarAlignerStopNotConfirmed}',
+      );
+      expect(
+        polarAlignErrorText(
+          l,
+          failed('mount_did_not_stop', stopUnconfirmed: true),
+        ),
+        l.polarAlignStopNotConfirmed,
+        reason: 'the warning is not said twice',
+      );
+    }
+  });
+
+  test('an aligner_did_not_stop says the Polar Aligner warning once, in both languages', () {
+    for (final l in [en, pt]) {
+      final words = polarAlignErrorText(
+        l,
+        failed('aligner_did_not_stop', message: alignerCutPower),
+      )!;
+      expect(words, l.polarAlignerStopNotConfirmed);
+      expect(
+        l.polarAlignerStopNotConfirmed.allMatches(words),
+        hasLength(1),
+        reason: 'the warning is not said twice in ${l.localeName}',
+      );
+    }
+  });
+
+  test('a reason the app cannot word still shows the daemon sentence', () {
+    for (final reason in ['slew_failed', 'axis_fit_failed', 'solver_configuration', 'brand_new']) {
+      expect(polarAlignErrorText(pt, failed(reason)), 'the daemon sentence');
+    }
   });
 }

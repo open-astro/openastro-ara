@@ -28,7 +28,8 @@ public enum EquipmentIdentityOutcome {
     Unchanged,
     /// <summary>Nothing was stored for the slot yet: record it quietly (a fresh profile, a first connect, a pre-#1362 file).</summary>
     FirstSeen,
-    /// <summary>A different non-empty UniqueID answers in the slot: the gear changed.</summary>
+    /// <summary>A different non-empty UniqueID answers in the slot, or the same UniqueID under a different
+    /// device name (a bridge that numbers its devices by slot): the gear changed.</summary>
     Changed,
 }
 
@@ -75,7 +76,9 @@ public static class EquipmentIdentityReconcile {
         $"{type.Canonical().ToString().ToLowerInvariant()}/{deviceNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
 
     /// <summary>Compare the stored identity with what the slot answers now. A blank live id (a bridge that
-    /// reports none, an unreachable management API) decides nothing: the profile keeps what it has.</summary>
+    /// reports none, an unreachable management API) decides nothing: the profile keeps what it has.
+    /// #1589 field report: a bridge can give a different camera the same UniqueID in the same slot, so a
+    /// different device name under the same id is a change too (both names non-empty, case and spaces ignored).</summary>
     public static EquipmentIdentityOutcome Decide(DeviceIdentityDto? stored, AlpacaConfiguredDevice? live) {
         var liveId = (live?.UniqueId ?? string.Empty).Trim();
         if (liveId.Length == 0) {
@@ -85,9 +88,15 @@ public static class EquipmentIdentityReconcile {
         if (storedId.Length == 0) {
             return EquipmentIdentityOutcome.FirstSeen;
         }
-        return string.Equals(storedId, liveId, StringComparison.Ordinal)
-            ? EquipmentIdentityOutcome.Unchanged
-            : EquipmentIdentityOutcome.Changed;
+        if (!string.Equals(storedId, liveId, StringComparison.Ordinal)) {
+            return EquipmentIdentityOutcome.Changed;
+        }
+        var storedName = (stored?.Name ?? string.Empty).Trim();
+        var liveName = (live?.Name ?? string.Empty).Trim();
+        return storedName.Length > 0 && liveName.Length > 0
+                && !string.Equals(storedName, liveName, StringComparison.OrdinalIgnoreCase)
+            ? EquipmentIdentityOutcome.Changed
+            : EquipmentIdentityOutcome.Unchanged;
     }
 
     /// <summary>What a swap in a slot invalidates and what the user should re-check: the derived values
