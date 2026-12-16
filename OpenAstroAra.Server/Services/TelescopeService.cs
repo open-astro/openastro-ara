@@ -1187,6 +1187,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             AbortSlewCoreAsync(client, abort.Reason, rethrow: false, counted: true).GetAwaiter().GetResult();
         }
+        var taken = false;
         foreach (var command in axes) {
             if (!Lease.IsLatest(command)) {
                 continue; // while the abort or the other axis's stop went out, this one got a newer command: a stop now would end that
@@ -1196,6 +1197,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 NotePoseAxis(command.Axis, moving: false); // #2070
                 client.MoveAxis((TelescopeAxis)command.Axis, 0);
                 Lease.Stopped(command);
+                taken = true;
                 LogMoveAxisLeaseExpired(_logger, command.Axis);
             } catch (Exception ex) {
                 LogMoveAxisLeaseStopFailed(_logger, ex, command.Axis);
@@ -1203,7 +1205,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
         }
         sent.TrySetResult();
-        RefreshCacheOnce();
+        if (taken) {
+            RefreshCacheOnce(); // not after one that failed: the refresh would count as a miss of the mount's connection
+        }
     }
 
     private void ArmLeaseTimer(bool on) {

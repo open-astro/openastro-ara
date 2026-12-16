@@ -311,6 +311,32 @@ namespace OpenAstroAra.Test {
             Assert.That(device.MoveAxisStops, Is.EqualTo(4), "the fourth was taken: nothing is owed any more");
         }
 
+        // Each refresh asks the mount whether it is there, and three misses drop the connection: the retries of a stop in a
+        // short outage must not use them up, or the mount is gone (and its position unverified) when the link is back.
+        [Test]
+        public async Task A_stop_that_failed_does_not_ask_whether_the_mount_is_still_there() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device, refreshMs: 60_000); // only a refresh that something asks for
+            using var _ = svc;
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            await Task.Delay(200); // the start's own read-back
+            device.Answers = false;
+            device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
+
+            for (var i = 0; i < 5; i++) {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                svc.CheckLeases();
+                await Task.Delay(50);
+            }
+            var misses = device.FailedProbes;
+            (device.Answers, device.OnMoveAxis) = (true, null);
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+
+            Assert.That(misses, Is.Zero);
+            Assert.That(device.MoveAxisStops, Is.EqualTo(6), "taken as soon as the link is back");
+        }
+
         // The user lets go of the pad, or presses Stop Mount, and that stop fails: it ended the lease, so nothing else would
         // stop the motor.
         [TestCase("stop")]
