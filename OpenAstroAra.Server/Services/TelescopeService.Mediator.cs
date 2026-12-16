@@ -754,7 +754,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             if (trackingMode == TrackingMode.Stopped) {
                 client.Tracking = false;
             } else {
-                client.TrackingRate = MapDriveRate(trackingMode);
+                try {
+                    client.TrackingRate = MapDriveRate(trackingMode);
+                } catch (ASCOM.NotImplementedException) when (trackingMode == TrackingMode.Sidereal) {
+                    // A mount with no rate to choose tracks at the sidereal one.
+                }
                 client.Tracking = true;
             }
             RefreshCacheOnce();

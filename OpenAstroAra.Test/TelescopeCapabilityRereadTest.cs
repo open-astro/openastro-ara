@@ -180,6 +180,20 @@ namespace OpenAstroAra.Test {
             Assert.That(Info(svc).TrackingModesUnread, Is.False);
         }
 
+        [TestCase(TrackingMode.Sidereal, true)]
+        [TestCase(TrackingMode.Lunar, false)]
+        public async Task A_mount_that_has_no_tracking_rate_to_set_can_still_be_told_to_track(TrackingMode mode, bool works) {
+            var mount = Mount(() => "6.0", () => "[0,1]");
+            await using var box = ScriptedAlpacaDevice.Start(mount,
+                path => path.EndsWith("/trackingrate", StringComparison.Ordinal) ? ScriptedAlpacaDevice.NotImplemented("TrackingRate") : null);
+            using var svc = new TelescopeService { RefreshPeriod = Tick };
+            await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
+            await WaitForAsync(() => Dto(svc)?.Capabilities?.SupportedSiderealRates.Count == 2, "the rates were never read");
+
+            Assert.That(((ITelescopeMediator)svc).SetTrackingMode(mode), Is.EqualTo(works));
+            Assert.That(box.Puts.Count(p => p.Path.EndsWith("/tracking", StringComparison.Ordinal)), Is.EqualTo(works ? 1 : 0));
+        }
+
         [Test]
         public async Task A_tracking_command_the_mount_refuses_fails_the_step() {
             var info = new TelescopeInfo { Connected = true };
