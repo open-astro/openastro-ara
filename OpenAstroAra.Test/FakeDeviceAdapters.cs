@@ -440,15 +440,24 @@ namespace OpenAstroAra.Test {
         public PointingState DestinationSideOfPier(double raHours, double decDegrees) => PointingState.Normal;
         /// <summary>#2067 — a MoveAxis that starts an axis throws this, after it is counted (the driver refused it, or its answer never came).</summary>
         public volatile Exception? MoveAxisThrows;
+        /// <summary>#2067 — runs on each MoveAxis with its axis and rate, after it is counted: a test holds the answer back, or
+        /// throws what the driver answers.</summary>
+        public volatile Action<int, double>? OnMoveAxis;
+        /// <summary>#2067 — runs on each AbortSlew, after it is counted; it may throw.</summary>
+        public volatile Action? OnAbort;
         public void MoveAxis(TelescopeAxis axis, double rate) {
             CountMoveAxis(rate);
+            OnMoveAxis?.Invoke((int)axis, rate);
             if (rate != 0 && MoveAxisThrows is { } thrown) {
                 throw thrown;
             }
         }
         private void CountMoveAxis(double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
         public override void Stop() => AbortSlew();
-        public void AbortSlew() => Interlocked.Increment(ref _aborts);
+        public void AbortSlew() {
+            Interlocked.Increment(ref _aborts);
+            OnAbort?.Invoke();
+        }
         public void Park() { _atPark = true; Interlocked.Increment(ref _parks); }
         public void Unpark() { }
         public void FindHome() {

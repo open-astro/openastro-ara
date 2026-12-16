@@ -74,14 +74,14 @@ public sealed partial class TelescopeService {
 
     /// <summary>#2067 — the driver's state in one answer with its own time stamp (ASCOM DeviceState): position, Slewing, pier
     /// side and stamp belong together, and the stamp tells an old state from a new one. Null when the driver has none, or
-    /// refuses it, or gives no position or no stamp in it: each property is then read by itself. A call that got no answer
+    /// refuses it, or answers with one that makes no sense, or gives no position or no stamp in it: each property is then read by itself. A call that got no answer
     /// throws: the reading failed. A Slewing the driver leaves out is one it could not tell (null).</summary>
     private static MountReading? ReadStampedState(ITelescopeDevice client, bool readPierSide) {
         var asked = Stopwatch.GetTimestamp();
         TelescopeState? state;
         try {
             state = client.ReadState();
-        } catch (ASCOM.DriverException) {
+        } catch (Exception ex) when (!AlpacaTelescopeDevice.IsNoAnswer(ex)) {
             return null;
         }
         if (state is not { RightAscension: double ra, Declination: double dec, TimeStamp: DateTime stamp }

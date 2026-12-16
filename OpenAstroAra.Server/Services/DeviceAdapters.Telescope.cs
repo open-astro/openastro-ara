@@ -19,6 +19,10 @@ using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Threading;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -89,7 +93,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public static ITelescopeDevice Create(DiscoveredDeviceDto device) => Create(device, MotionTimeoutSeconds);
 
     /// <summary>How long the driver gets to answer a MoveAxis or an AbortSlew: longer than the stalls seen on the rig (4 s).
-    /// It is sent once; the caller decides what comes next.</summary>
+    /// It is sent once (<see cref="SendMotion"/>); the caller decides what comes next.</summary>
     internal const int MotionTimeoutSeconds = 8;
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
@@ -105,11 +109,30 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         return new AlpacaTelescopeDevice(client, motion);
     }
 
+    /// <summary>The wait before the second try of a motor command whose connection was refused.</summary>
+    internal static readonly TimeSpan RefusedRetryAfter = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Sends a motor command: once, or a second time when the box refused the connection (its driver restarts), since
+    /// nothing was sent then. Any other failure may have reached the mount, and is the caller's.</summary>
+    internal static void SendMotion(Action send) {
+        try {
+            send();
+        } catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused) {
+            Thread.Sleep(RefusedRetryAfter);
+            send();
+        }
+    }
+
+    /// <summary>The driver gave no answer: the command, or the read, may have reached it.</summary>
+    internal static bool IsNoAnswer(Exception? ex) => ex is TimeoutException or HttpRequestException or SocketException or IOException;
+
     public void Connect() {
         AlpacaConnect.Connect(client);
         // Asked once and kept by the library, which takes a failed answer for an old driver (ReadState then has no stamp):
         // asked here, while the driver has just answered, not in the middle of a stall.
         _ = client.InterfaceVersion;
+        // The library tests the connection on a client's first use, for up to 1 s: here, not on a stop. It does not throw.
+        _ = motion.InterfaceVersion;
     }
     public bool Connected => client.Connected;
     public void Stop() => AbortSlew();
@@ -158,8 +181,8 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public IAxisRates AxisRates(TelescopeAxis axis) => client.AxisRates(axis);
     public string Action(string name, string parameters) => client.Action(name, parameters);
     public PointingState DestinationSideOfPier(double raHours, double decDegrees) => client.DestinationSideOfPier(raHours, decDegrees);
-    public void MoveAxis(TelescopeAxis axis, double rate) => motion.MoveAxis(axis, rate);
-    public void AbortSlew() => motion.AbortSlew();
+    public void MoveAxis(TelescopeAxis axis, double rate) => SendMotion(() => motion.MoveAxis(axis, rate));
+    public void AbortSlew() => SendMotion(motion.AbortSlew);
     public TelescopeState? ReadState() => client.TelescopeState;
     public void Park() => client.Park();
     public void Unpark() => client.Unpark();

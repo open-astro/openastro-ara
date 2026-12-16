@@ -46,7 +46,7 @@ namespace OpenAstroAra.Test {
             var lease = new MoveAxisLease();
             lease.Renew(1, 1.0, 1000, T0);
             Assert.That(lease.TakeExpired(T0.AddMilliseconds(999)), Is.Empty);
-            Assert.That(lease.TakeExpired(T0.AddMilliseconds(1000)), Is.EqualTo(Secondary));
+            Assert.That(lease.TakeExpired(T0.AddMilliseconds(1000)).Select(c => c.Axis), Is.EqualTo(Secondary));
             Assert.That(lease.TakeExpired(T0.AddSeconds(5)), Is.Empty, "an expired axis is stopped once");
             Assert.That(lease.Any, Is.False);
         }
@@ -58,7 +58,7 @@ namespace OpenAstroAra.Test {
             lease.Renew(0, 1.0, 1000, T0.AddMilliseconds(300));
             lease.Renew(0, 1.0, 1000, T0.AddMilliseconds(600));
             Assert.That(lease.TakeExpired(T0.AddMilliseconds(1500)), Is.Empty);
-            Assert.That(lease.TakeExpired(T0.AddMilliseconds(1600)), Is.EqualTo(Primary));
+            Assert.That(lease.TakeExpired(T0.AddMilliseconds(1600)).Select(c => c.Axis), Is.EqualTo(Primary));
         }
 
         [Test]
@@ -77,8 +77,8 @@ namespace OpenAstroAra.Test {
             var lease = new MoveAxisLease();
             lease.Renew(0, 1.0, 1000, T0);
             lease.Renew(1, 1.0, 1000, T0);
-            lease.Cancel(1);
-            Assert.That(lease.TakeExpired(T0.AddSeconds(2)), Is.EqualTo(Primary));
+            lease.Begin(1, starts: false);
+            Assert.That(lease.TakeExpired(T0.AddSeconds(2)).Select(c => c.Axis), Is.EqualTo(Primary));
             lease.Renew(0, 1.0, 1000, T0);
             lease.Renew(1, 1.0, 1000, T0);
             lease.CancelAll();
@@ -265,6 +265,10 @@ namespace OpenAstroAra.Test {
 
         [TestCase("4", "[]")]
         [TestCase("4", "!error:busy")]
+        [TestCase("4", "null")]
+        [TestCase("4", "[null]")]
+        [TestCase("4", "\"none\"")]
+        [TestCase("4", "[{\"Name\":\"RightAscension\",\"Value\":{}},{\"Name\":\"Declination\",\"Value\":\"x\"}]")]
         [TestCase("3", "[]")]
         public async Task ReadNow_reads_each_property_when_the_driver_gives_no_stamped_state(string version, string state) {
             var (box, svc, _) = await ArmedAsync(gets: path => path.EndsWith("/interfaceversion", StringComparison.Ordinal) ? version
@@ -307,6 +311,60 @@ namespace OpenAstroAra.Test {
             release.Set();
             await Task.Delay(TimeSpan.FromMilliseconds(500));
             Assert.That(box.Puts, Has.Count.EqualTo(1), "sent once");
+        }
+
+        // #2067 — nothing was sent on a connection the box refused (a driver that restarts), so that command is tried once more;
+        // one that may have reached the mount never is.
+        [TestCase(true, 1, 2)]
+        [TestCase(true, 2, 2)]
+        [TestCase(false, 1, 1)]
+        public void A_motor_command_is_sent_again_once_only_when_its_connection_was_refused(bool refused, int failures, int sends) {
+            var sent = 0;
+            void Send() {
+                if (++sent <= failures) {
+                    throw new System.Net.Sockets.SocketException((int)(refused ? System.Net.Sockets.SocketError.ConnectionRefused : System.Net.Sockets.SocketError.ConnectionReset));
+                }
+            }
+
+            if (failures < sends) {
+                Assert.DoesNotThrow(() => AlpacaTelescopeDevice.SendMotion(Send));
+            } else {
+                Assert.Throws<System.Net.Sockets.SocketException>(() => AlpacaTelescopeDevice.SendMotion(Send));
+            }
+
+            Assert.That(sent, Is.EqualTo(sends));
+        }
+
+        [TestCase("move")]
+        [TestCase("abort")]
+        public async Task A_motor_command_to_a_box_that_refuses_the_connection_waits_for_its_second_try(string command) {
+            var box = ScriptedAlpacaDevice.Start(Mount());
+            var device = Device(box);
+            await box.DisposeAsync(); // nothing listens on its port any more
+            using var mount = AlpacaTelescopeDevice.Create(device);
+            var watch = Stopwatch.StartNew();
+
+            var refused = Assert.Throws<System.Net.Sockets.SocketException>(() => {
+                if (command == "abort") {
+                    mount.AbortSlew();
+                } else {
+                    mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0);
+                }
+            });
+
+            Assert.That(refused!.SocketErrorCode, Is.EqualTo(System.Net.Sockets.SocketError.ConnectionRefused));
+            Assert.That(watch.Elapsed, Is.GreaterThanOrEqualTo(AlpacaTelescopeDevice.RefusedRetryAfter));
+        }
+
+        // #2067 — the library tests the connection on a client's first use (up to 1 s): not on the first stop.
+        [Test]
+        public async Task The_client_the_motor_commands_go_out_on_is_used_once_as_the_mount_connects() {
+            await using var box = ScriptedAlpacaDevice.Start(Mount());
+            using var mount = AlpacaTelescopeDevice.Create(Device(box));
+
+            mount.Connect();
+
+            Assert.That(box.Gets.Count(g => g.EndsWith("/interfaceversion", StringComparison.Ordinal)), Is.EqualTo(2), "one by each client");
         }
 
         // AlpacaBridge ties a running motor to the client that started it, and a connection to its client.
@@ -473,10 +531,17 @@ namespace OpenAstroAra.Test {
             Volatile.Write(ref slow, true);
 
             await svc.MoveAxisAsync(0, 0, null, CancellationToken.None);
+            // The read-back runs on after the command's answer.
+            string? line = null;
+            for (var watch = Stopwatch.StartNew(); line is null && watch.Elapsed < TimeSpan.FromSeconds(10); await Task.Delay(20)) {
+                // Not the line of the first command, whose own read-back the slow answer held up.
+                line = log.Messages.LastOrDefault(m => m.Contains("MoveAxis on axis 0 at 0°/s was slow", StringComparison.Ordinal)
+                    && (!driverHangs || !m.Contains("took it in 0.0", StringComparison.Ordinal)));
+            }
             Volatile.Write(ref slow, false);
 
-            var line = log.Messages.Last(m => m.Contains("MoveAxis on axis 0 at 0°/s was slow", StringComparison.Ordinal));
-            var took = System.Text.RegularExpressions.Regex.Match(line, @"driver took it in (\d+\.\d+) s, the read-back took (\d+\.\d+) s");
+            Assert.That(line, Is.Not.Null, "no line about the slow command");
+            var took = System.Text.RegularExpressions.Regex.Match(line!, @"driver took it in (\d+\.\d+) s, the read-back took (\d+\.\d+) s");
             Assert.That(took.Success, Is.True, line);
             double Seconds(int group) => double.Parse(took.Groups[group].Value, System.Globalization.CultureInfo.InvariantCulture);
             Assert.That(Seconds(driverHangs ? 1 : 2), Is.GreaterThanOrEqualTo(0.55), line);
@@ -620,6 +685,9 @@ namespace OpenAstroAra.Test {
             await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None); // a pad press, leased
 
             await svc.FindHomeAsync(null, CancellationToken.None);
+            for (var watch = Stopwatch.StartNew(); !box.Puts.Any(p => p.Path.EndsWith("/findhome", StringComparison.Ordinal)); await Task.Delay(5)) {
+                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)), "no Find Home");
+            }
             var stopsBefore = MoveAxisPuts(box).Count(b => IsStop(b, 0));
             clock.Now = clock.Now.AddSeconds(5);
             svc.CheckLeases();

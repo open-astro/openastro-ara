@@ -194,7 +194,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         return _lifecycle.ConnectAsync(request.Device, idempotencyKey);
     }
 
-    public Task<bool> ForgetAsync(CancellationToken ct) => _lifecycle.ForgetAsync();
+    public Task<bool> ForgetAsync(CancellationToken ct) {
+        Lease.CancelAll(); // #2067 — a lease waits for its mount to come back: this one will not
+        return _lifecycle.ForgetAsync();
+    }
 
     public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) {
         ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
@@ -435,7 +438,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // #2066 — a park ends any routine that drives the motors (Polar Align): it counts as a stop, so the routine starts
             // no further move and fails at its next check. A Stop Mount that landed since the request still wins (below).
             abortEpoch = BumpAbortEpochUnlessAbortedSince(abortEpoch, MountStopReasons.Park, motion);
-            Lease.CancelAll();
             await StopGuidingBeforeMountMoveAsync("park").ConfigureAwait(false);
             lock (_gate) { TargetLatch.NoteNonTargetCommand(); } // §57.9 — parking isn't a target command
             NoteMountCommand(w => w.NoteParkCommanded());
@@ -530,10 +532,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // #2066 (ARA-2) — the user's Find Home (nothing else calls this) is counted in the dispatch as the user's park is.
         var dispatch = BeginRestMotionDispatchOrRefuse("telescope.findhome", "home", motion, client);
         try {
-            // #2066 — like a park, a Find Home ends any routine that drives the motors (Polar Align), and ends the leases: a
-            // renewal it refuses must not leave a lease to run out and send MoveAxis 0 in the middle of the homing.
+            // #2066 — like a park, a Find Home ends any routine that drives the motors (Polar Align). Its send ends the leases
+            // (SendMotion): one that a refused renewal left to run out must not send MoveAxis 0 in the middle of the homing.
             var fence = BumpAbortEpochUnlessAbortedSince(abortEpoch, MountStopReasons.FindHome, motion);
-            Lease.CancelAll();
             await StopGuidingBeforeMountMoveAsync("findhome").ConfigureAwait(false);
             lock (_gate) { TargetLatch.NoteNonTargetCommand(); } // §57.9 — homing isn't a target command
             // FindHome blocks until the mount reaches its home switch; run it off the request
@@ -730,9 +731,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private readonly Dictionary<long, PendingMotion> _pendingMotions = new();
     private long _nextMotionToken;
     private (long Epoch, string Reason)? _deferredReAbort;
+    // #2067 — also a lease's stop (CheckLeases): what a GoTo, a park, a Find Home or a routine's motor start waits for.
     private Task _reAbortSent = Task.CompletedTask;
 
-    /// <summary>How long a motion command waits for a raced GoTo's second abort to reach the mount before its own call.</summary>
+    /// <summary>How long a motion command waits for a raced GoTo's second abort, or a lease's stop, to reach the mount before
+    /// its own call.</summary>
     internal TimeSpan ReAbortWaitBound { get; set; } = TimeSpan.FromSeconds(15);
 
     /// <summary>#2066 — notes a motion command on its way; returns the token <see cref="NoteMotionSent"/> or
@@ -807,14 +810,27 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// <summary>#2066 — sends a noted motion command and settles its note: sent when the call returns, failed when it throws.
     /// A raced GoTo's second abort already on its way goes first: the command waits for it (bounded), so the abort cannot
     /// reach the mount after the command and stop it. From here on the command is on the wire: a raced GoTo that returns now
-    /// keeps its abort back for it.</summary>
+    /// keeps its abort back for it.
+    /// <para>#2067 — it replaces every motor move: from here on no lease runs out, and no start that fails late leaves one, so
+    /// no MoveAxis 0 lands on it. A lease's stop already on its way goes first, as a second abort does. One the driver refused
+    /// replaced nothing: the axes are as before it.</para></summary>
     private void SendMotion(long token, ITelescopeDevice client, Action send) {
+        var axes = Lease.BeginAll(moves: true);
         try {
             WaitForReAbort(NoteMotionOnTheWire(token));
             send();
-        } catch {
+        } catch (Exception ex) {
+            if (ex is ASCOM.DriverException) {
+                foreach (var axis in axes) {
+                    Lease.Refused(axis);
+                }
+                ArmLeaseTimer(true);
+            }
             NoteMotionFailed(token, client);
             throw;
+        }
+        foreach (var axis in axes) {
+            Lease.Stopped(axis);
         }
         NoteMotionSent(token);
     }
@@ -917,6 +933,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // (no unlessAbortedSince) and every stop stay allowed, so the user can always back the mount off.
         if (unlessAbortedSince is not null && rate != 0 && !double.IsNaN(rate)) {
             await ThrowIfPoseUnverifiedAsync(client, "moveaxis", CancellationToken.None).ConfigureAwait(false);
+            await WaitForLeaseStopAsync().ConfigureAwait(false); // #2067 — before the stop count is checked below
         }
         // Manual nudge: start (rate != 0) or stop (rate 0) constant-rate motion on one axis. The
         // direction pad sends a rate on press and 0 on release; AbortSlew (the Stop button) is the
@@ -952,9 +969,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         if (effective != 0 && unlessAbortedSince is long since && Interlocked.Read(ref _abortEpoch) != since) {
             throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(since)}) after this move began; the move is not restarted");
         }
-        if (effective == 0 || leaseMs is null) {
-            Lease.Cancel(axis);
-        } else if (Lease.TryRenew(axis, effective, leaseMs.Value, LeaseClock.GetUtcNow())) {
+        var starts = effective != 0;
+        if (starts && leaseMs is int renewMs && Lease.TryRenew(axis, effective, renewMs, LeaseClock.GetUtcNow())) {
             NotePoseAxis(axis, moving: true); // #2070 — still Ara's move
             return;
         }
@@ -963,7 +979,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             LogMoveAxisRateSnapped(_logger, axis, rate, effective);
         }
         NoteMountCommand(w => w.NoteMotionCommanded());
-        NotePoseAxis(axis, moving: effective != 0); // #2070
+        NotePoseAxis(axis, moving: starts); // #2070
+        var command = Lease.Begin(axis, starts);
         var began = Stopwatch.GetTimestamp();
         try {
             await Task.Run(() => client.MoveAxis(axisEnum, effective), CancellationToken.None).ConfigureAwait(false);
@@ -973,32 +990,72 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // 2026-11-11: a short pad press read "Couldn't move the mount").
             LogMoveAxisSuperseded(_logger, axis, effective);
             return;
-        } catch (Exception ex) when (effective != 0 && leaseMs is not null && ex is not ASCOM.DriverException) {
-            // #2067 — no answer from the driver (it refused nothing): the motor may have started. Its lease runs from here, so
-            // the axis is stopped even when the caller is gone. At no rate, so a renewal asks the driver instead of
-            // extending a move nobody saw start.
-            Lease.Renew(axis, double.NaN, leaseMs.Value, LeaseClock.GetUtcNow());
-            ArmLeaseTimer(true);
-            LogMoveAxisStartUnanswered(_logger, ex, axis, effective, Stopwatch.GetElapsedTime(began).TotalSeconds);
+        } catch (Exception ex) {
+            if (!starts) {
+                OweStop(command, ex);
+            } else if (ex is ASCOM.DriverException) {
+                Lease.Refused(command); // the axis goes on as before: a stop it was owed still is
+                ArmLeaseTimer(true);
+            } else if (leaseMs is int unansweredMs && Lease.Owe(command, LeaseClock.GetUtcNow().AddMilliseconds(MoveAxisLease.Clamp(unansweredMs)))) {
+                // #2067 — no answer from the driver (it refused nothing): the motor may have started. Its lease runs from
+                // here, so the axis is stopped even when the caller is gone. Not once a stop or another move was sent since:
+                // that stop saw to it, and a MoveAxis 0 now would end the other move.
+                ArmLeaseTimer(true);
+                LogMoveAxisStartUnanswered(_logger, ex, axis, effective, Stopwatch.GetElapsedTime(began).TotalSeconds);
+            }
             throw;
         }
         var driverTook = Stopwatch.GetElapsedTime(began);
+        if (!starts) {
+            Lease.Stopped(command);
+        }
         // An abort that landed between the check above and the driver call: the move may have reached the mount
-        // after the AbortSlew, so stop the axis again rather than leave it running.
-        if (effective != 0 && unlessAbortedSince is long racedSince && Interlocked.Read(ref _abortEpoch) != racedSince) {
-            await Task.Run(() => client.MoveAxis(axisEnum, 0), CancellationToken.None).ConfigureAwait(false);
+        // after the AbortSlew, so stop the axis again rather than leave it running. Not when a newer move has the mount.
+        if (starts && unlessAbortedSince is long racedSince && Interlocked.Read(ref _abortEpoch) != racedSince) {
+            if (Lease.Started(command, effective, null, LeaseClock.GetUtcNow())) {
+                await MoveAxisAsync(axis, 0, null, CancellationToken.None).ConfigureAwait(false);
+            }
             throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(racedSince)}) while this move started; the axis is stopped again");
         }
-        if (effective != 0 && leaseMs is int ms) {
-            Lease.Renew(axis, effective, ms, LeaseClock.GetUtcNow());
+        if (starts) {
+            Lease.Started(command, effective, leaseMs, LeaseClock.GetUtcNow());
             ArmLeaseTimer(true);
         }
-        var readBackBegan = Stopwatch.GetTimestamp();
-        RefreshCacheOnce();
-        var readBackTook = Stopwatch.GetElapsedTime(readBackBegan);
-        if (driverTook + readBackTook >= MoveAxisSlowAfter) {
-            LogMoveAxisSlow(_logger, axis, effective, driverTook.TotalSeconds, readBackTook.TotalSeconds);
+        // #2067 — the caller has its answer before the read-back: on a slow link that takes many times as long as the command.
+        _ = Task.Run(() => {
+            var readBackBegan = Stopwatch.GetTimestamp();
+            RefreshCacheOnce();
+            var readBackTook = Stopwatch.GetElapsedTime(readBackBegan);
+            if (driverTook + readBackTook >= MoveAxisSlowAfter) {
+                LogMoveAxisSlow(_logger, axis, effective, driverTook.TotalSeconds, readBackTook.TotalSeconds);
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>#2067 — how soon a stop the mount did not take is sent again (after the failed one ended).</summary>
+    private static readonly TimeSpan OwedStopRetry = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>#2067 — the mount did not take this stop: it is sent again (<see cref="CheckLeases"/>) until one is taken or a
+    /// newer command replaces it. Nothing is owed on an axis Ara has not started, on a mount that is parked, or for a stop the
+    /// driver replaced with a newer command.</summary>
+    private void OweStop(AxisCommand command, Exception ex) {
+        if (ex is ASCOM.ParkedException || IsSuperseded(ex)) {
+            Lease.Stopped(command);
+            return;
         }
+        if (Lease.Owe(command, LeaseClock.GetUtcNow() + OwedStopRetry)) {
+            ArmLeaseTimer(true);
+            LogMoveAxisStopOwed(_logger, command.Axis, OwedStopRetry.TotalSeconds);
+        }
+    }
+
+    /// <summary>#2067 — a routine's motor start waits, as a GoTo does, for a lease's stop that is on its way to the mount.</summary>
+    private Task WaitForLeaseStopAsync() {
+        Task sent;
+        lock (_abortReasonsGate) {
+            sent = _reAbortSent;
+        }
+        return sent.IsCompleted ? Task.CompletedTask : Task.Run(() => WaitForReAbort(sent), CancellationToken.None);
     }
 
     /// <summary>#2107 — who stopped the mount since <paramref name="since"/>, for a refused renewal's sentence: the stop
@@ -1009,34 +1066,43 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     internal static bool IsSuperseded(Exception ex) =>
         ex.Message.Contains("superseded", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>#1649 — stops every leased axis whose renewals stopped (the timer's tick; internal for tests).</summary>
+    /// <summary>#1649 — stops every leased axis whose renewals stopped, and sends a stop the mount did not take again (#2067)
+    /// (the timer's tick; internal for tests).</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Timer-callback boundary: the expired-lease stop is a blocking ASCOM MoveAxis(0) that can throw arbitrary driver/HTTP exceptions; an exception escaping a timer callback crashes the process. The failure is logged and the next axis is still stopped. CA1031's log-and-recover boundary applies.")]
     internal void CheckLeases() {
-        var expired = Lease.TakeExpired(LeaseClock.GetUtcNow());
-        if (!Lease.Any) {
-            ArmLeaseTimer(false);
-        }
-        if (expired.Count == 0) {
-            return;
-        }
         ITelescopeDevice? client;
         lock (_gate) {
             client = _lifecycle.Live;
         }
-        if (client is null) {
-            return;
-        }
-        foreach (var axis in expired) {
-            try {
-                NoteMountCommand(w => w.NoteMotionCommanded());
-                NotePoseAxis(axis, moving: false); // #2070
-                client.MoveAxis((TelescopeAxis)axis, 0);
-                LogMoveAxisLeaseExpired(_logger, axis);
-            } catch (Exception ex) {
-                LogMoveAxisLeaseStopFailed(_logger, ex, axis);
+        IReadOnlyList<AxisCommand> expired;
+        TaskCompletionSource? sent = null;
+        lock (_abortReasonsGate) {
+            // A mount that is gone (a §42.3 trip) keeps its leases: the stop goes out once it is back.
+            expired = client is null ? [] : Lease.TakeExpired(LeaseClock.GetUtcNow());
+            if (expired.Count > 0) {
+                sent = ReAbortOnItsWayLocked(); // in one step: a GoTo sent from here on waits for these stops (SendMotion)
             }
         }
+        if (!Lease.Any) {
+            ArmLeaseTimer(false);
+        }
+        if (client is null || expired.Count == 0) {
+            return;
+        }
+        foreach (var command in expired) {
+            try {
+                NoteMountCommand(w => w.NoteMotionCommanded());
+                NotePoseAxis(command.Axis, moving: false); // #2070
+                client.MoveAxis((TelescopeAxis)command.Axis, 0);
+                Lease.Stopped(command);
+                LogMoveAxisLeaseExpired(_logger, command.Axis);
+            } catch (Exception ex) {
+                LogMoveAxisLeaseStopFailed(_logger, ex, command.Axis);
+                OweStop(command, ex);
+            }
+        }
+        sent!.TrySetResult();
         RefreshCacheOnce();
     }
 
@@ -1146,7 +1212,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static partial void LogMoveAxisSlow(ILogger logger, int axis, double rate, double driverSeconds, double readBackSeconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped when its lease runs out, unless a stop comes first (#2067).")]
+        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped when its lease runs out, unless another command comes first (#2067).")]
     private static partial void LogMoveAxisStartUnanswered(ILogger logger, Exception ex, int axis, double rate, double seconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
@@ -1156,6 +1222,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error,
         Message = "MoveAxis lease on axis {Axis} expired, but stopping the axis failed (#1649).")]
     private static partial void LogMoveAxisLeaseStopFailed(ILogger logger, Exception ex, int axis);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "The mount did not take the stop of axis {Axis}, which may still turn: the stop is sent again in {Seconds:F1} s, until the mount takes one or a newer command replaces it (#2067).")]
+    private static partial void LogMoveAxisStopOwed(ILogger logger, int axis, double seconds);
 
     public Task AbortSlewAsync(CancellationToken ct) => AbortSlewAsync(MountStopReasons.UserRequest, ct);
 
@@ -1203,7 +1273,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         lock (_abortReasonsGate) {
             _deferredReAbort = null; // #2066 — this AbortSlew stops a raced GoTo whose second abort was kept back
         }
-        Lease.CancelAll();
+        var axes = Lease.BeginAll(moves: false);
         // Some mounts stop tracking on an abort: the stop is the user's, not a tracking loss.
         NoteMountCommand(w => w.NoteStopCommanded());
         lock (_gate) {
@@ -1225,7 +1295,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
         try {
             await Task.Run(() => client.AbortSlew(), CancellationToken.None).ConfigureAwait(false);
+            foreach (var axis in axes) {
+                Lease.Stopped(axis);
+            }
         } catch (Exception ex) {
+            foreach (var axis in axes) {
+                OweStop(axis, ex); // #2067 — it ended the leases, so nothing else would stop a motor that runs
+            }
             bool noteStillLatched;
             lock (_gate) {
                 noteStillLatched = SlewWatch.ClearAbortNote();
@@ -2301,10 +2377,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope: the move sent after a stop failed, so the GoTo that raced the stop is aborted again now ({By})")]
     private partial void LogDeferredReAbortSent(string by);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Telescope: a move waits for the second abort of a GoTo that raced a stop to reach the mount first")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Telescope: a move waits for a stop already on its way to reach the mount first")]
     private partial void LogMoveWaitsForReAbort();
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope: the second abort of a GoTo that raced a stop did not finish within {Seconds} s; the move is sent anyway")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope: a stop already on its way did not finish within {Seconds} s; the move is sent anyway")]
     private partial void LogMoveReAbortWaitExpired(int seconds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope slew to RA {Ra}h Dec {Dec}°: no stop reason was kept for the count that raced the GoTo; aborting it again as user_request")]
