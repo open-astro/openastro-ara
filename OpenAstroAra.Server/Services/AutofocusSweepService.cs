@@ -223,6 +223,10 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     /// <inheritdoc/>
     public AutofocusFailure? LastFailure => _lastFailure;
 
+    /// <inheritdoc/>
+    public FocusPlace? CurrentFocus =>
+        _focuser.GetInfo() is { Connected: true } info ? new FocusPlace(info.Position, CurrentFilterName()) : null;
+
     private async Task<bool> RunGatedAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
         _lastFailure = null;
         // The run's own cancellation source, linked to the caller's token: the §59.12 Smart Focus pane cancels a

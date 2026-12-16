@@ -255,6 +255,10 @@ if diagnostics reports clouds passing, a blocked aperture, or dew forming, the t
 sky time on a sweep that would fail, then fires as soon as conditions clear. Imported NINA
 plans carry these triggers over natively.
 
+When you choose to refocus on **Resume** and the plan's next step that needs focus is its own **Run
+Autofocus**, that step is skipped once: the scope was focused minutes ago. It still runs if the
+focuser or the filter changed since, or if more than 15 minutes have passed.
+
 > Note: the deferral machinery is live, but the sky-condition detector that feeds it (the
 > live acquisition-pattern analyzer) hasn't shipped yet — until it does, triggers fire
 > normally in all conditions. No configuration is needed; deferral switches on by itself

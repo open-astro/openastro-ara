@@ -19,8 +19,11 @@ using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
+using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
+using OpenAstroAra.Sequencer.SequenceItem.FilterWheel;
+using OpenAstroAra.Sequencer.SequenceItem.Guider;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
@@ -29,6 +32,7 @@ using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -75,6 +79,8 @@ namespace OpenAstroAra.Test {
         private sealed class FakeAutofocus : IAutofocusExecutor {
             public int Runs;
             public bool Converge = true;
+            public FocusPlace? Place = new(55109, "L");
+            public FocusPlace? CurrentFocus => Place;
             public Task<bool> RunAutofocusAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
                 Interlocked.Increment(ref Runs);
                 return Task.FromResult(Converge);
@@ -106,7 +112,8 @@ namespace OpenAstroAra.Test {
                 IProfileStore? profileStore = null, Func<HeadlessSequencerFactory, JsonElement>? bodyBuilder = null,
                 Microsoft.Extensions.Logging.ILogger<SequencerService>? logger = null, bool wireServices = true,
                 UnattendedShutdownService? shutdown = null) {
-            var factory = HeadlessSequencerFactory.WithDefaults();
+            var af = new FakeAutofocus();
+            var factory = HeadlessSequencerFactory.WithDefaults(autofocusExecutor: af);
             factory.Items.Add(new AsksDuringTheSolveItem());
             var body = (bodyBuilder ?? DsoBody)(factory);
             var store = new FakeStore(id, body);
@@ -120,7 +127,6 @@ namespace OpenAstroAra.Test {
                     (_, _, _, ct) => centerBehaviour is null
                         ? Task.FromResult(new PlateSolveResult { Success = true })
                         : centerBehaviour(ct));
-            var af = new FakeAutofocus();
             var svc = new SequencerService(new SequenceBodyDeserializer(factory),
                 ws: null, sequencesResolver: () => store, checkpoint: null,
                 profileStore: profileStore, logger: logger,
@@ -403,6 +409,107 @@ namespace OpenAstroAra.Test {
             var terminal = await WaitForTerminalAsync(svc, id);
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
             Assert.That(af.Runs, Is.EqualTo(1), "the requested autofocus ran");
+        }
+
+        /// <summary>A target paused in the step before its own Run Autofocus (Start Guiding on 2026-12-15, a wait here).</summary>
+        private static JsonElement FocusNextBody(HeadlessSequencerFactory factory) {
+            var root = new SequentialContainer { Name = "resume-test root" };
+            var block = SimpleBlock("M42", 5.5, -5.0);
+            block.Items.RemoveAt(2);
+            block.Items.Add(new RunAutofocus());
+            root.Items.Add(block);
+            using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
+            return doc.RootElement.Clone();
+        }
+
+        [TestCase(true, true, 1, "the plan's own autofocus right after it is skipped")]
+        [TestCase(true, false, 4, "a Resume autofocus that failed stands in for nothing: the plan's step runs (it tries 3 times)")]
+        [TestCase(false, true, 1, "with no refocus asked the plan's own autofocus runs")]
+        public async Task A_refocus_on_Resume_stands_in_for_the_plans_next_autofocus(bool refocus, bool converges, int sweeps, string why) {
+            var id = Guid.NewGuid();
+            var (svc, _, af) = BuildService(id, bodyBuilder: FocusNextBody);
+            af.Converge = converges;
+            await PauseAtBoundaryAsync(svc, id);
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: refocus), null, CancellationToken.None);
+
+            if (converges) {
+                Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+            } else {
+                await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+            }
+            Assert.That(af.Runs, Is.EqualTo(sweeps), why);
+            await svc.AbortAsync(id, null, CancellationToken.None);
+        }
+
+        [Test]
+        public async Task A_run_parked_in_its_own_autofocus_goes_on_after_a_refocus_that_worked() {
+            var id = Guid.NewGuid();
+            var (svc, _, af) = BuildService(id, bodyBuilder: FocusNextBody);
+            af.Converge = false;
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+            Assert.That(af.Runs, Is.EqualTo(3), "precondition: the plan's autofocus failed and parked the run");
+
+            af.Converge = true;
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: true), null, CancellationToken.None);
+
+            Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(af.Runs, Is.EqualTo(4), "the refocus the user asked for, and no second one");
+        }
+
+        [Test]
+        public async Task A_later_Resume_lets_the_plans_autofocus_run_again() {
+            var id = Guid.NewGuid();
+            var (svc, _, af) = BuildService(id, bodyBuilder: FocusNextBody);
+            await PauseAtBoundaryAsync(svc, id);
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: true), null, CancellationToken.None);
+            for (var i = 0; i < 250 && af.Runs == 0; i++) {
+                await Task.Delay(10);
+            }
+            // Paused again before the plan's autofocus: the user may have touched the rig meanwhile.
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: false), null, CancellationToken.None);
+
+            Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(af.Runs, Is.EqualTo(2));
+        }
+
+        private static async Task WaitForStateAsync(SequencerService svc, Guid id, SequenceRunState state) {
+            SequenceRunStateDto? s = null;
+            for (var i = 0; i < 500; i++) {
+                s = await svc.GetRunStateAsync(id, CancellationToken.None);
+                if (s?.State == state) return;
+                await Task.Delay(20);
+            }
+            Assert.Fail($"the run never became {state}; it is {s?.State}");
+        }
+
+        [Test]
+        public void Only_an_autofocus_that_comes_before_a_frame_a_filter_change_or_a_mount_move_is_the_next_one() {
+            SequentialContainer Block(params OpenAstroAra.Sequencer.SequenceItem.ISequenceItem[] steps) {
+                var block = new SequentialContainer { Name = "M42" };
+                foreach (var step in steps) {
+                    block.Items.Add(step);
+                }
+                return block;
+            }
+            StartGuiding Guide() => new(Mock.Of<IGuiderMediator>(g => g.GetInfo() == new OpenAstroAra.Equipment.Equipment.MyGuider.GuiderInfo()));
+            SlewScopeToRaDec GoTo(SequenceEntityStatus status) => new(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderMediator>()) { Status = status };
+            var focus = new RunAutofocus();
+
+            Assert.That(SequencerService.NextPlannedAutofocus(Block(GoTo(SequenceEntityStatus.FINISHED), Guide(), focus)), Is.SameAs(focus), "the plan of 2026-12-15");
+            Assert.That(SequencerService.NextPlannedAutofocus(Block(Guide(), Block(new WaitForTimeSpan(), focus))), Is.SameAs(focus), "in a nested block");
+            Assert.That(SequencerService.NextPlannedAutofocus(Block(Guide(), new SwitchFilter(Mock.Of<IProfileService>(), Mock.Of<IFilterWheelMediator>()), focus)), Is.Null, "a filter change comes first");
+            Assert.That(SequencerService.NextPlannedAutofocus(Block(GoTo(SequenceEntityStatus.CREATED), focus)), Is.Null, "a mount move comes first");
+            Assert.That(SequencerService.NextPlannedAutofocus(Block(Block(Frame()), focus)), Is.Null, "a frame comes first");
+            Assert.That(SequencerService.NextPlannedAutofocus(Block(new RunAutofocus { Status = SequenceEntityStatus.FINISHED }, Guide())), Is.Null, "the plan has no other autofocus");
+
+            static OpenAstroAra.Sequencer.SequenceItem.ISequenceItem Frame() =>
+                (OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)HeadlessSequencerFactory.WithDefaults().Items
+                    .First(i => i is OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure).Clone();
         }
 
         [Test]

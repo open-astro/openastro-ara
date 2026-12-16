@@ -30,6 +30,22 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: the refocus on Resume stands in for the plan's next autofocus
+
+**Endpoint(s) or area:** `POST /api/v1/sequences/{id}/resume` with `refocus: true`, and what the run does next. No wire shape change; `openapi.yaml` does not change.
+
+**Decision:** when the Resume autofocus converged, the paused target's next unfinished step that matters is looked up in order. Guiding starts and stops, dithers, waits, cooling, tracking and camera settings are passed over. If that step is a Run Autofocus, it is skipped once, with the status "Autofocus skipped: focused on Resume N min ago". It runs as usual when the Resume focus is 15 minutes old or more, the focuser position or the filter is not what that autofocus left, the focuser cannot be read, a later Resume came first, or the Resume autofocus failed. A frame, a filter change, a mount or rotator move, a focuser move, an unknown step or a loop that may come round again before it also means that it runs. The mark lives in memory only, never in the plan.
+
+**Reasoning:** on the rig the run focused on Resume and again two steps later, 3 minutes for the same answer.
+
+**Compatibility:** none needed.
+
+**Spec ref:** `OpenAstroAra.Server/Services/SequencerService.ResumeRefinement.cs` (`NextPlannedAutofocus`), `OpenAstroAra.Sequencer/SequenceItem/Autofocus/RunAutofocus.cs`.
+
+**Related:** §38.10, #1589; tests `SequencerResumeRefinementTest`, `RunAutofocusRetryTest`.
+
+---
+
 ## 2026-12-15 — #1589 rig night: a flip goes to the run's own target
 
 **Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames: one more sentence under `reason_code` `meridian_refused`. No new routes, keys, codes or events; `openapi.yaml` does not change.

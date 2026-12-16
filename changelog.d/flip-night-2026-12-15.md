@@ -15,5 +15,8 @@
 - **A slew that cannot bring guiding back pauses the run** (#1589) instead of going on unguided.
 - **"Meridian flip reverses Dec" is learned from real calibrations only** (#1589): the guider turns an old calibration round by itself after a flip, and Ara could take that guess for a measured one and save the wrong answer. Ara now learns only from calibrations it saw being made, one on each side of the pier. Otherwise it saves nothing and calibrates again at the next flip.
 
+### Fixed (autofocus)
+- **"Recenter and refocus" on Resume no longer focuses twice** (#1589): when the plan's own Run Autofocus came right after the paused step, Ara ran a second full autofocus minutes after the first. That one step is now skipped, once, when the autofocus on Resume worked less than 15 minutes ago and neither the focuser nor the filter changed since. The autofocus after a filter change always runs.
+
 ### Fixed (meridian flip)
 - **A flip goes back to your target, not to where the mount thinks it is** (#1589): in runs built by the app the flip did not find the target and used the mount's own reading, a little off each time. It now uses the target of the running block. If the mount points somewhere else entirely (more than 1° away) and the target has not crossed the meridian yet, Ara moves nothing, alerts you and pauses the run.

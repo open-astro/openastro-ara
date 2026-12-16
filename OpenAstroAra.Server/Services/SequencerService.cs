@@ -394,6 +394,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
             run.AdoptablePause = false;
+            // A focus found on an earlier Resume no longer stands in for the plan's own: the user may have touched the rig since.
+            if (run.FocusedStep is { } focused) {
+                focused.FocusedByResume = null;
+                run.FocusedStep = null;
+            }
             // The last tap wins: a Pause that was waiting for the end of a Resume's re-centre is dropped.
             run.ForgetPauseDuringRefinement();
             // 2026-12-03 — a hold for a tracking stop is settled by this tap, whichever way the Resume goes on
@@ -1956,6 +1961,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// may also be reported by a later daemon pause (the star-lost watch's). Both clear on release.</summary>
         public volatile bool DaemonPaused;
         public volatile bool AdoptablePause;
+
+        /// <summary>#1589 — the plan's Run Autofocus that the last Resume's own autofocus stands in for, if any.</summary>
+        public volatile OpenAstroAra.Sequencer.SequenceItem.Autofocus.RunAutofocus? FocusedStep;
 
         public SequenceRunState State {
             get => (SequenceRunState)Volatile.Read(ref _state);
