@@ -563,6 +563,9 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         private TimeSpan? _linkBackAt;
 
+        /// <summary>The daemon lost the mount meanwhile and connected to it anew.</summary>
+        public bool LinkBackIsANewSession { get; set; }
+
         /// <summary>A stop the mount ignores (<see cref="MoveAxisStopIgnored"/>) makes it pause: from the first time to the
         /// second after it, the axis stands still, then it turns on.</summary>
         public (TimeSpan From, TimeSpan To)? PauseAfterIgnoredStop { get; set; }
@@ -1409,6 +1412,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                 if (_linkBackAt is TimeSpan back && back <= _t) {
                     _linkBackAt = null;
                     _connected = true;
+                    _sessionEpoch += LinkBackIsANewSession ? 1 : 0;
                 }
                 ExpireLeasesLocked();
                 if (_t >= now) {

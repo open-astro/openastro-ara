@@ -123,6 +123,7 @@ namespace OpenAstroAra.Server.Services {
                 throw new RoutineFailedException("slew_failed", MountNotAnsweringMessage);
             }
             LogTurn(degrees, rate, runFor.TotalSeconds);
+            var session = _motionControl.SessionEpoch;
             BeginMotion(MountMotion.AxisMove, gen, ct);
             try {
                 // A lease lasts at least AxisMoveLease from before its command was sent.
@@ -149,7 +150,7 @@ namespace OpenAstroAra.Server.Services {
                     await RunMotorAsync("the RA motor lease renewal", rate, abortEpoch).ConfigureAwait(false);
                 }
                 stopped = true; // from here the stop is StopTurnAsync's, and then the run's exit's
-                await StopTurnAsync(gen, ct).ConfigureAwait(false);
+                await StopTurnAsync(gen, session, ct).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 throw;
             } catch (Exception) when (!IsCurrent(gen)) {
@@ -192,18 +193,27 @@ namespace OpenAstroAra.Server.Services {
         /// The end of a turn, as NINA ends its own (<c>MoveAxis 0</c>, then wait while the mount reports Slewing): stop the
         /// RA motor and wait until the mount stands still (<see cref="WatchUntilStillAsync"/>), then for the rest of
         /// <see cref="AxisSettle"/>. The run ends when the mount still turns after <see cref="StopSends"/> stops, or is not seen
-        /// still within <see cref="TurnStopWindow"/>; its exit then sends AbortSlew and confirms the stop.
+        /// still within <see cref="TurnStopWindow"/>; its exit then sends AbortSlew and confirms the stop. It ends too when the
+        /// connection was lost as the turn ended: the mount took no stop within <see cref="StopReachWindow"/>, or it is on a new
+        /// connection since the turn began (<paramref name="session"/>). The motor may have run all that time, so the mount is
+        /// not where the turn should have ended, and the next turn from there is not safe.
         /// </summary>
-        private async Task StopTurnAsync(int gen, CancellationToken ct) {
+        private async Task StopTurnAsync(int gen, long session, CancellationToken ct) {
             var began = Clock.GetTimestamp();
-            var (seen, sends, lastSent) = await WatchUntilStillAsync(atExit: false, Clock, TurnStopWindow, TurnStopWindow,
-                (taken, _) => SendTurnStopAsync(gen, taken), LogTurnStopResent,
+            StopsTaken? stops = null;
+            var (seen, sends, lastSent) = await WatchUntilStillAsync(atExit: false, Clock, StopReachWindow, TurnStopWindow,
+                (taken, _) => SendTurnStopAsync(gen, stops = taken), LogTurnStopResent,
                 givenUp: () => {
                     ThrowIfRunEnded(gen); // a takeover or a Stop ended the run meanwhile: nothing more from here
                     return false;
                 }, ct).ConfigureAwait(false);
             ThrowIfRunEnded(gen);
             var seconds = Clock.GetElapsedTime(began).TotalSeconds;
+            if (seen == StopSeen.NotReached || _motionControl.SessionEpoch != session
+                    || (stops?.FirstAt is { } at && Clock.GetElapsedTime(began, at) > StopReachWindow)) {
+                LogTurnConnectionLost(seconds);
+                throw new RoutineFailedException("slew_failed", TurnConnectionLostMessage, mountNotStopped: true);
+            }
             if (seen is not (StopSeen.Still or StopSeen.StillThoughSlewing)) {
                 LogTurnNotStopped(sends, seconds);
                 throw new RoutineFailedException("slew_failed",
@@ -231,6 +241,9 @@ namespace OpenAstroAra.Server.Services {
 
         internal const string TurnNotSeenStillMessage =
             "Ara could not see the mount stand still after a turn, so polar alignment ended. Check the mount and its connection, send it Home, then start again";
+
+        internal const string TurnConnectionLostMessage =
+            "the mount's connection was lost while it turned, so it may have turned too far and Ara ended polar alignment. Check the mount and its connection, send it Home, then start again";
 
         internal const string MotorNoAnswerMessage =
             "the mount did not answer when Ara started its motor, so Ara sent it a stop and ended polar alignment. Check the mount and its connection, send it Home, then start again";
@@ -301,6 +314,9 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(Level = LogLevel.Error, Message = "§45 polar-align: the mount is not seen still after the turn, {Sends} stop sends in {Seconds:F1} s — the run ends, and its exit stops the mount")]
         private partial void LogTurnNotStopped(int sends, double seconds);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "§45 polar-align: the mount's connection was lost as the turn ended ({Seconds:F1} s ago) — the motor may have run on; the run ends, and its exit stops the mount")]
+        private partial void LogTurnConnectionLost(double seconds);
 
         [LoggerMessage(EventId = 4620, Level = LogLevel.Warning, Message = "§45 polar-align: the mount offers no RA motor rate at or below {Requested:F2}°/s — no turn (slew_failed)")]
         private partial void LogNoRateAtOrBelow(double requested);

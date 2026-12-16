@@ -238,8 +238,8 @@ framing/focus loop when you need to point or focus by eye.
   that speed, then stops. Before the next frame Ara watches the mount until it stands still, and
   sends the stop again if it does not. Only movement counts there, not where the mount says it is,
   and a slow or failed reading is asked for again, so a wrong or late reading does not end a run. A
-  mount that keeps turning, or that Ara cannot see stand still within 25 seconds of the stop, ends the run with no
-  frame taken. An answer of the mount that takes longer than 6 seconds does not count: on a link that is always that
+  mount that keeps turning, whose connection is lost during the turn, or that Ara cannot see stand still within
+  25 seconds of the stop, ends the run with no frame taken. An answer of the mount that takes longer than 6 seconds does not count: on a link that is always that
   slow, Polar Align cannot finish, and Stop ends with the message to cut the mount's power even when the mount did
   stop. The plate solves say what the mount did. When the three frames show the same field (the mount did not turn, or the
   camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times

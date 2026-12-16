@@ -402,6 +402,43 @@ namespace OpenAstroAra.Test {
             Assert.That(Math.Abs(first.TrueDeltaHaDeg), Is.InRange(11.0, 12.1), "0.4 to 0.7 s late at 3°/s");
         }
 
+        // The motor ran all through the outage, or nobody can say what it did: the mount is not where the turn should have
+        // ended, and the next turn from there is not safe. A long outage counts, a new connection, and a stop taken that late.
+        [TestCase("long outage")]
+        [TestCase("new connection")]
+        [TestCase("stop taken late")]
+        public async Task A_connection_lost_as_a_turn_ends_ends_the_run(string fault) {
+            var mount = PolledGemAt(-4.0);
+            var ws = new WsRecorder();
+            var (svc, _) = NewTurnStopService(mount, ws);
+            using var __ = svc;
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(6); // the exit confirms its stop, in real time
+            switch (fault) {
+                case "long outage":
+                    mount.DropLinkAtNextStop = TimeSpan.FromSeconds(1.2);
+                    svc.StopReachWindow = TimeSpan.FromSeconds(1); // the exit waits for the mount too, in real time, and it stays away
+                    break;
+                case "new connection":
+                    (mount.DropLinkAtNextStop, mount.LinkBackIsANewSession) = (TimeSpan.FromSeconds(0.4), true);
+                    break;
+                default:
+                    mount.RaStopAnswer = n => n == 1 ? Task.Delay(TimeSpan.FromSeconds(9), mount.Clock) : Task.CompletedTask;
+                    break;
+            }
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(1), "no new turn from there. " + mount.Describe());
+            if (fault == "long outage") {
+                Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo(PolarAlignService.MountDidNotStop));
+            } else {
+                Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo("slew_failed"));
+                Assert.That(error.GetProperty("message").GetString(), Does.Contain("connection was lost"));
+                Assert.That(mount.Stops.Any(s => s.Kind == StopKind.Abort), "the run's exit stops the mount");
+            }
+        }
+
         [Test]
         public async Task A_mount_that_pauses_for_less_than_the_still_time_and_turns_on_is_not_taken_for_still() {
             // The stop is lost; the mount pauses from 1.2 s to 2.4 s after it (across the 2 s at which a still mount is
@@ -859,20 +896,20 @@ namespace OpenAstroAra.Test {
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
         }
 
-        // The first stop is answered 13 s late, and the readings fail for 10 s more: 23 s after the turn, 10 s after the stop.
+        // The first stop is answered 7 s late, and the readings fail for 20 s more: 27 s after the turn, 20 s after the stop.
         [Test]
         public async Task The_time_the_first_stop_took_does_not_count_in_the_wait_for_a_still_mount() {
             var mount = PolledGemAt(-4.0);
             var clock = (ManualMountClock)mount.Clock;
             mount.RaStopAnswer = number => {
                 if (number == 1) {
-                    clock.Advance(TimeSpan.FromSeconds(13));
+                    clock.Advance(TimeSpan.FromSeconds(7));
                 }
                 return Task.CompletedTask;
             };
             mount.OnFreshRead = _ => {
                 var first = RaTurns(mount).FirstOrDefault(t => t.EndedAt is not null);
-                mount.FreshReadsFail = first is not null && mount.Now - first.EndedAt!.Value < TimeSpan.FromSeconds(23) ? 1 : 0;
+                mount.FreshReadsFail = first is not null && mount.Now - first.EndedAt!.Value < TimeSpan.FromSeconds(27) ? 1 : 0;
             };
             var ws = new WsRecorder();
             var (svc, _) = NewTurnStopService(mount, ws);

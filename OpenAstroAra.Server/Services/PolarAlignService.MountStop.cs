@@ -291,7 +291,9 @@ namespace OpenAstroAra.Server.Services {
         internal TimeSpan StopVerifyStillFor { get; set; } = TimeSpan.FromSeconds(1.5);
         internal TimeSpan StopVerifyNotBefore { get; set; } = TimeSpan.FromSeconds(2);
         internal TimeSpan StopResendAfter { get; set; } = TimeSpan.FromSeconds(2);
-        /// <summary>How long the run's exit waits for a mount that is not connected, to send it its first round of stops.</summary>
+        /// <summary>How long the end of a turn, and the run's exit, wait for a mount that is not connected, to send it the first
+        /// round of stops. Longer than the mount takes to answer on a slow link (<see cref="TurnReadTimeout"/>): a turn whose stop
+        /// was taken later than this ends the run (<see cref="StopTurnAsync"/>).</summary>
         internal TimeSpan StopReachWindow { get; set; } = TimeSpan.FromSeconds(8);
         /// <summary>How long the run's exit then tries to confirm its stop, from the end of that round, whatever the
         /// readings say meanwhile. Only a mount seen moving on after
