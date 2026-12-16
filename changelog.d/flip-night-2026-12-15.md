@@ -16,6 +16,7 @@
 - **"Meridian flip reverses Dec" is learned from real calibrations only** (#1589): the guider turns an old calibration round by itself after a flip, and Ara could take that guess for a measured one and save the wrong answer. Ara now learns only from calibrations it saw being made, one on each side of the pier. Otherwise it saves nothing and calibrates again at the next flip.
 
 - **Starting guiding from the panel while a run waits is safe, and the run says it still waits** (#1589): when a run is paused and you start guiding yourself, Ara now tells you "Guiding works. The run is still paused: press Resume." Resume no longer moves the mount in the middle of the calibration: it waits until the guider has finished starting (after a failed flip it stays paused and asks you to press Resume again then). Guide on the panel also makes a new calibration for a new target or the other side of the pier, as a plan does.
+- **The guider panels say when the run is paused, with a Resume button** (#1589): Simple Mode's Guider panel told you to stop the plan when all the run needed was Resume, and the Live tab's guiding strip and guide camera said nothing. All of them now show "The run is paused. Press Resume to carry on." beside a **Resume** button, and **Recalibrate** and the Guiding Assistant work while the run is paused.
 - **The unattended shutdown clock starts again after you start guiding from the panel** (#1589): the tap used to cancel it for good, so a run that still waited could stay powered and cold all night.
 
 ### Fixed (autofocus)

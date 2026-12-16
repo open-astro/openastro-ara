@@ -18,6 +18,8 @@ import '../../widgets/guiding_assistant_tip_listener.dart' show guidingAssistant
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/equipment/guider_chip.dart' show guiderStatusLevel;
+import '../../state/simple_run_state.dart';
+import '../../widgets/guider/paused_run_notice.dart';
 import '../../widgets/status_indicator.dart'
     show StatusBlink, StatusDot;
 import '../../util/friendly_error.dart';
@@ -217,6 +219,10 @@ class SimpleGuidePanel extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 4,
           children: [
+            PausedRunNotice(
+              busy: ref.watch(simpleRunProvider.select((r) => r.busy)),
+              onResume: () => _resume(ref),
+            ),
             if (connected && !active && pending == null)
               Text(g.outOfStepReason ?? l10n.guideTapShutter, style: AraText.caption),
             if (!connected)
@@ -311,6 +317,19 @@ class SimpleGuidePanel extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// The shutter's Resume: it re-centers first, except at a calibration block,
+  /// where the lens is capped or a screen is in front of it.
+  static Future<void> _resume(WidgetRef ref) {
+    final run = ref.read(simpleRunProvider);
+    final info = ref.read(sequenceRunStateProvider).value;
+    final targets = run.targets;
+    final calibration =
+        info?.sequenceId == run.sequenceId &&
+        targets.isNotEmpty &&
+        targets[simpleCurrentTarget(targets, info?.framesCaptured ?? 0)].calibration;
+    return ref.read(simpleRunProvider.notifier).resume(recenter: !calibration);
   }
 
   /// One step from the rig's copy: 0 turns dithering off; 1 and up dithers
@@ -505,8 +524,13 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
     final guiding = g?.stopEndsPhase ?? false;
     final pending = ref.watch(simpleGuiderPendingProvider);
     final cameraBusy = ref.watch(mainCameraTakingFramesProvider);
-    final planRunning =
-        ref.watch(sequenceRunStateProvider).value?.state?.isActive ?? false;
+    // A run that waits for Resume is not in the way: the panel's line says it
+    // waits, and the tools are how the user gets it going again (#1589).
+    final planRunning = ref.watch(
+      sequenceRunStateProvider.select(
+        (s) => (s.value?.state?.isActive ?? false) && !s.value!.waitsForResume,
+      ),
+    );
     final assistant = ref.watch(guidingAssistantProvider);
     final notifier = ref.read(guidingAssistantProvider.notifier);
     final status = assistant.status;

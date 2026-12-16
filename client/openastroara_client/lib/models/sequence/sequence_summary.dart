@@ -386,6 +386,14 @@ class SequenceRunStateInfo {
   /// [currentBlockName] changes, the plan is worth reading again.
   final int planFramesDone;
 
+  /// #1589 — paused with nothing under way: only Resume moves it on. A flip
+  /// that has begun runs through a pause, so such a run is not waiting yet.
+  bool get waitsForResume =>
+      (state?.isAnyPaused ?? false) &&
+      meridianWaitLeft == null &&
+      !meridianFlipUnconfirmed &&
+      !(state == SequenceRunState.paused && meridianFlip?.state == 'flipping');
+
   const SequenceRunStateInfo({
     this.sequenceId = '',
     this.runId = '',

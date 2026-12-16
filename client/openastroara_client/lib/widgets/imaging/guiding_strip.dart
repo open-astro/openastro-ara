@@ -23,6 +23,8 @@ import '../../util/friendly_error.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/guide_graph_stats.dart';
 import '../../util/phd2_guide_log.dart';
+import '../guider/paused_run_notice.dart';
+import '../sequencer/sequencer_toolbar.dart' show promptAndResumeSequence;
 import 'guide_camera_panel.dart';
 import 'guiding_tune_dialog.dart';
 import 'polar_error_rating.dart';
@@ -165,6 +167,10 @@ class GuidingStrip extends ConsumerWidget {
                 ],
               ),
             ),
+          ),
+          PausedRunNotice(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            onResume: () => promptAndResumeSequence(context, ref.read),
           ),
           if (expanded)
             SizedBox(

@@ -10771,5 +10771,7 @@
   "flipAlertActionStopTracking": "stop tracking",
   "@flipAlertActionStopTracking": {"description": "Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside \"Couldn't {action}\""},
   "flipAlertActionPark": "park the mount",
-  "@flipAlertActionPark": {"description": "Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside \"Couldn't {action}\""}
+  "@flipAlertActionPark": {"description": "Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside \"Couldn't {action}\""},
+  "guidePausedRun": "The run is paused. Press Resume to carry on.",
+  "@guidePausedRun": {"description": "Guider panels in both modes (#1589): shown beside a Resume button while a run is paused, also while the guider guides"}
 }

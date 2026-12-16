@@ -2685,5 +2685,6 @@
   "flipAlertParking": "A montagem está estacionando.",
   "flipAlertStopTracking": "Parar rastreamento",
   "flipAlertActionStopTracking": "parar o rastreamento",
-  "flipAlertActionPark": "estacionar a montagem"
+  "flipAlertActionPark": "estacionar a montagem",
+  "guidePausedRun": "A sessão está pausada. Pressione Retomar para continuar."
 }
