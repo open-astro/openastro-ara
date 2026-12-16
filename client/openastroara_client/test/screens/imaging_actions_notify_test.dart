@@ -25,7 +25,6 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple}) asy
   ]);
   addTearDown(c.dispose);
   await c.read(simpleModeProvider.future);
-  await c.read(simpleModeFeatureProvider.future);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: c,
     child: MaterialApp(

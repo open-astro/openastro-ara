@@ -11,7 +11,10 @@ void main() {
         'decDeg': 44.5,
         'rotationDeg': -61,
         'name': ' NGC 7000 ',
+        'targetRaDeg': 314.75,
+        'targetDecDeg': 44.33,
       });
+      expect((f.targetRaDeg, f.targetDecDeg), (314.75, 44.33));
       expect(f.hasTarget, isTrue);
       expect(f.rotationDeg, 299);
       expect(f.name, 'NGC 7000');

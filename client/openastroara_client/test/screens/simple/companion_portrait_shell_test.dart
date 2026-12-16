@@ -69,6 +69,7 @@ Future<ProviderContainer> _pump(
         phone ? TargetPlatform.iOS : TargetPlatform.linux,
       ),
       simpleModePrefsProvider.overrideWithValue(_Prefs()),
+      simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs()),
       serverLinkUpProvider.overrideWithValue(linkUp),
       discoveredServersProvider.overrideWith(
         (ref) => const Stream<AraServer>.empty(),
@@ -98,7 +99,14 @@ Future<ProviderContainer> _pump(
   return container;
 }
 
-const _sections = ['preview', 'focus', 'polarAlign', 'guide', 'plan'];
+const _sections = [
+  'preview',
+  'focus',
+  'polarAlign',
+  'guide',
+  'plan',
+  'calibration',
+];
 const _portrait = Size(390, 844);
 const _landscape = Size(844, 390);
 
@@ -156,8 +164,8 @@ void main() {
   Future<void> tapSection(WidgetTester tester, String name) async {
     final row = find.byKey(const Key('companion-sections'));
     final screen = tester.view.physicalSize.width;
-    if (tester.getCenter(section(name)).dx > screen - 30) {
-      await tester.drag(row, Offset(-screen, 0));
+    while (tester.getRect(section(name)).right > screen - 20) {
+      await tester.drag(row, Offset(-screen / 2, 0));
       await tester.pump(const Duration(milliseconds: 500));
     }
     await tester.tap(section(name));
@@ -186,17 +194,29 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('on a phone held upright (390x844) both rails fold into one deck with the seven section words, '
+  testWidgets('on a phone held upright (390x844) both rails fold into one deck with every mode and page, '
       'the shutter, the chip and STOP', (tester) async {
     await _pump(tester, _portrait);
     expect(find.byKey(const Key('companion-deck')), findsOneWidget);
-    for (final s in _sections) {
-      expect(section(s), findsOneWidget);
-    }
-    expect(section('monitor'), findsOneWidget);
-    expect(find.text('Monitor'), findsOneWidget, reason: 'the sixth word');
-    expect(section('best'), findsOneWidget);
-    expect(find.text('Best'), findsOneWidget, reason: 'the seventh word');
+    final words = tester.widgetList<Text>(
+      find.descendant(
+        of: find.byKey(const Key('companion-sections')),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(words.map((t) => t.data), [
+      'Preview',
+      'Focus',
+      'P.A.',
+      'Guider',
+      'Plan',
+      'Calibration',
+      'Preflight',
+      'Stats',
+      'Sky Album',
+      'Monitor',
+      'Best',
+    ]);
     expect(
       find.byKey(const Key('simple-mode')),
       findsNothing,
@@ -249,6 +269,50 @@ void main() {
       expect(fill('preview'), Colors.transparent);
     },
   );
+
+  testWidgets('a tap on Calibration shows it, lit and in view', (tester) async {
+    final c = await _pump(tester, _portrait);
+    await tapSection(tester, 'calibration');
+    expect(c.read(simpleShowingProvider), SimpleModeScreen.calibration);
+    expect(find.text('Calibration').hitTestable(), findsWidgets);
+    expect(
+      tester.getSemantics(section('calibration')),
+      isSemantics(isSelected: true),
+    );
+    expect(
+      tester.getSemantics(section('guide')),
+      isSemantics(isSelected: false),
+    );
+  });
+
+  testWidgets('the word of a mode that something else opened comes into view', (
+    tester,
+  ) async {
+    final c = await _pump(tester, _portrait);
+    expect(section('calibration').hitTestable(), findsNothing);
+    c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.calibration);
+    await tester.pump();
+    await tester.pump();
+    expect(section('calibration').hitTestable(), findsOneWidget);
+    final word = tester.getRect(section('calibration'));
+    expect(word.left, greaterThan(0));
+    expect(word.right, lessThan(_portrait.width));
+  });
+
+  testWidgets('Preflight is lit while it runs, not its step', (tester) async {
+    final c = await _pump(tester, _portrait);
+    c.read(simplePreflightProvider.notifier).start();
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.getSemantics(section('preflight')),
+      isSemantics(isSelected: true),
+    );
+    expect(
+      tester.getSemantics(section('plan')),
+      isSemantics(isSelected: false),
+    );
+  });
 
   for (final size in [_portrait, const Size(360, 640)]) {
     for (final name in _sections) {

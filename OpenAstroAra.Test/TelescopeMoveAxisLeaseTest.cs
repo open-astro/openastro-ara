@@ -357,6 +357,50 @@ namespace OpenAstroAra.Test {
             Assert.That(MoveAxisPuts(box).Count(b => !IsStop(b, 0)), Is.EqualTo(2));
         }
 
+        // The direction pad tags nothing: it sends its press again every 300 ms while the arrow is held. After a stop from
+        // anywhere (Emergency Stop, Stop Mount, another device) those renewals must not start the motor again.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_held_pad_arrow_does_not_restart_the_motor_after_a_stop(bool emergencyStop) {
+            var (box, svc, clock) = await ArmedAsync();
+            await using var _ = box;
+            using var __ = svc;
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            clock.Now = clock.Now.AddMilliseconds(300);
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+
+            if (emergencyStop) {
+                svc.FenceMotion("emergency_stop");
+            }
+            await svc.AbortSlewAsync(CancellationToken.None);
+            for (var i = 0; i < 5; i++) {
+                clock.Now = clock.Now.AddMilliseconds(300);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None));
+            }
+
+            Assert.That(MoveAxisPuts(box).Count(b => !IsStop(b, 0)), Is.EqualTo(1), "only the press itself reached the driver");
+            Assert.That(svc.Lease.Any, Is.False, "no lease is left to renew");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_new_press_after_a_stop_moves_the_mount(bool letGo) {
+            var (box, svc, clock) = await ArmedAsync();
+            await using var _ = box;
+            using var __ = svc;
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            await svc.AbortSlewAsync(CancellationToken.None);
+
+            if (letGo) {
+                await svc.MoveAxisAsync(0, 0, null, CancellationToken.None); // the arrow is let go
+            } else {
+                clock.Now = clock.Now.AddMilliseconds(1001); // no renewal for a whole lease: the old press is over
+            }
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+
+            Assert.That(MoveAxisPuts(box).Count(b => !IsStop(b, 0)), Is.EqualTo(2));
+        }
+
         // #2066 — Emergency Stop's first step counts the stop before any rung, with no command to the mount and no lease
         // cancelled. A routine's renewal at the same speed would only extend its lease: it is refused all the same, so the
         // lease runs out and stops the axis.

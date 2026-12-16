@@ -125,10 +125,10 @@ double suggestedSubSeconds(
   Map<String, double> skyCalibrationK = const {},
 }) {
   final outcome = resolveOptimalSubLocal(
-    optics: ref.read(opticsSettingsProvider).value,
-    electronics: ref.read(cameraElectronicsProvider).value,
-    site: ref.read(siteSettingsProvider).value,
-    filterSet: ref.read(filterSetProvider).value ?? const FilterSetSettings(),
+    optics: ref.read(opticsSettingsProvider.notifier).saved,
+    electronics: ref.read(cameraElectronicsProvider.notifier).saved,
+    site: ref.read(siteSettingsProvider.notifier).saved,
+    filterSet: ref.read(filterSetProvider.notifier).saved ?? const FilterSetSettings(),
     filterName: filterName,
     raDeg: raDeg,
     decDeg: decDeg,
@@ -220,7 +220,7 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
   List<FilterPlanStep> _steps(List<PlanningFilter> picked) {
     // The create refuses before this chooser while the defaults are not
     // loaded (create_imaging_run); 0 = no default sub (ADR 0015).
-    final defaults = ref.read(imagingDefaultsProvider).value;
+    final defaults = ref.read(imagingDefaultsProvider.notifier).saved;
     final defaultExposure = defaults == null
         ? 0.0
         : defaults.defaultExposure.inMilliseconds /
@@ -257,7 +257,7 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
       .join(' ·   ');
 
   List<_PlanOption> _buildOptions() {
-    final filters = ref.read(filterSetProvider).value?.filters ?? const [];
+    final filters = ref.read(filterSetProvider.notifier).saved?.filters ?? const [];
     PlanningFilter? byKind(FilterKind k) =>
         filters.where((f) => f.kind == k).firstOrNull;
 
@@ -309,7 +309,7 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
   /// The dither cadence the run takes; none while the guider settings are
   /// not loaded (ADR 0015: never a client default).
   String get _ditherNote =>
-      switch (ref.read(phd2SettingsProvider).value?.ditherEveryNFrames) {
+      switch (ref.read(phd2SettingsProvider.notifier).saved?.ditherEveryNFrames) {
         null => '',
         final n => ', dithers every $n frame(s)',
       };

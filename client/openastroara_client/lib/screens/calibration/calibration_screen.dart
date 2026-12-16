@@ -204,7 +204,7 @@ String _actionLabel(CalibrationSession s) {
     if (!s.matchingBiasAvailable) 'Bias',
     if (!s.matchingDarksAvailable) 'Darks',
   ];
-  if (missing.isEmpty) return 'Re-shoot flats';
+  if (missing.isEmpty) return 'Re-shoot flats or bias';
   if (missing.length == 1) return 'Capture ${missing.single}';
   return 'Capture ${missing.take(missing.length - 1).join(', ')} & ${missing.last}';
 }
@@ -378,7 +378,7 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
   void initState() {
     super.initState();
     // Empty until the profile's copy is in from the rig (build fills it).
-    final target = ref.read(imagingDefaultsProvider).value?.coolerTargetC;
+    final target = ref.read(imagingDefaultsProvider.notifier).saved?.coolerTargetC;
     _coolTo.text = target == null ? '' : _degrees(target);
     _loadSetpoint();
   }
@@ -423,15 +423,14 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
   bool get _allCovered =>
       _filters.isNotEmpty && _covered.length == _filters.length;
 
-  bool get _shootBias => _biasNeeded && _bias;
   bool get _shootDarks => _darksNeeded && _darks;
-  bool get _afterFlats => _shootBias || _shootDarks;
+  bool get _afterFlats => _bias || _shootDarks;
 
   /// "Capture Flats, Bias & Darks": what the run will shoot.
   String get _title {
     final parts = [
       if (_flats) 'Flats',
-      if (_shootBias) 'Bias',
+      if (_bias) 'Bias',
       if (_shootDarks) 'Darks',
     ];
     if (parts.isEmpty) return 'Capture Calibration Frames';
@@ -476,7 +475,9 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
         includeFlats: _flats,
         // With every filter covered, ticking Flats is the re-shoot.
         includeCoveredFilters: _flats && (_reshoot || _allCovered),
-        includeBias: _shootBias,
+        includeBias: _bias,
+        // Ticked with bias on file: shoot it again.
+        includeCoveredBias: _bias && !_biasNeeded,
         includeDarks: _shootDarks,
         pauseForLensCap: _afterFlats && _lensCap,
       );
@@ -612,9 +613,9 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
                   : _biasNeeded
                   ? '50 at the camera\'s shortest exposure for each gain, offset '
                         'and binning the lights used.'
-                  : 'The lights already have matching bias frames.',
-              value: _shootBias,
-              onChanged: _biasNeeded ? (v) => _bias = v : null,
+                  : context.l10n.calibrationBiasAgain,
+              value: _bias,
+              onChanged: _loadingSession ? null : (v) => _bias = v,
             ),
             _choice(
               title: 'Darks',
@@ -902,7 +903,7 @@ class _DarkBuildFormState extends ConsumerState<DarkBuildForm> {
             ?.capabilities
             ?.canSetTemperature ==
         true;
-    final target = ref.read(imagingDefaultsProvider).value?.coolerTargetC;
+    final target = ref.read(imagingDefaultsProvider.notifier).saved?.coolerTargetC;
     return canCool && target != null
         ? _MatchingFlatsDialogState._degrees(target)
         : '';

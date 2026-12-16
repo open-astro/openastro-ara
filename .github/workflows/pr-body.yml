@@ -12,6 +12,9 @@
 #                  decision record the PR changes, and the job log lists the
 #                  records whose Rules the diff falls under
 #                  (scripts/check-adr-scope.py); bot PRs skip it
+#   both-looks     the list of features that one look still lacks does not
+#                  grow (scripts/check-feature-gaps.py). It reads the code, not
+#                  the body; it sits here because it too compares with the base
 #
 # The merge queue has no pull request body to read: merge-queue.yml reports
 # these job names on the merge_group event.
@@ -92,3 +95,20 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           FALSIFIED_BASE: merge-parent
         run: python3 scripts/check-adr-scope.py
+
+  both-looks:
+    name: both-looks (no new gap)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The merge commit and its parents: the first parent is the base.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check the list of gaps between Simple and Full
+        env:
+          FEATURE_GAPS_BASE: merge-parent
+        run: python3 scripts/check-feature-gaps.py

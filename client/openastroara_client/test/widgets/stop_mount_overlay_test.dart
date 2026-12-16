@@ -105,6 +105,9 @@ class _FakeSeqClient implements SequenceClient {
 
   final List<String> lifecycle = [];
 
+  /// A daemon from before the skip-target route.
+  bool oldRig = false;
+
   @override
   Future<String> resume(String id,
           {bool recenter = true, bool refocus = false}) async {
@@ -134,10 +137,15 @@ class _FakeSeqClient implements SequenceClient {
   }
 
   @override
-  Future<String> skipCurrent(String id) async {
+  Future<String> skipTarget(String id) async {
+    if (oldRig) throw const SkipTargetUnsupported();
     lifecycle.add('skip:$id');
     return 'op';
   }
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async => null;
+  @override
+  Future<String> skipCurrent(String id) => throw UnimplementedError();
 
   @override
   Future<String> stop(String id) async {
@@ -367,7 +375,7 @@ void main() {
     expect(seqApi.lifecycle, ['resume:run-7']);
   });
 
-  testWidgets('skip target skips the current instruction then resumes', (
+  testWidgets('skip target ends the whole target, then resumes', (
     tester,
   ) async {
     await pump(tester);
@@ -384,6 +392,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(seqApi.lifecycle, ['skip:run-7', 'resume:run-7']);
+  });
+
+  testWidgets('skip target on a rig that has no such route says to update it, and the run stays paused', (tester) async {
+    await pump(tester);
+    seqApi.oldRig = true;
+    await fire(tester, _event(SlewWsEvents.started));
+    await tester.tap(find.byKey(const ValueKey('stop_mount_button')));
+    await tester.pumpAndSettle();
+    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(SequenceWsEvents.paused, {'sequence_id': 'run-7'}));
+
+    await tester.tap(find.byKey(const ValueKey('stop_modal_skip')));
+    await tester.pumpAndSettle();
+
+    expect(seqApi.lifecycle, isEmpty);
+    expect(find.text('This rig cannot skip a whole target yet. Update the rig.'), findsOneWidget);
   });
 
   /// #2168 — the paused run open in the Sequencer with an unsaved exposure.

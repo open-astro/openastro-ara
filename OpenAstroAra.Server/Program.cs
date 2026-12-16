@@ -1225,7 +1225,8 @@ public partial class Program {
             sp.GetService<IWsBroadcaster>(),
             sp.GetRequiredService<ILogger<MeridianStopWatch>>(),
             // As the clearance watch: a guider chasing the star would push the stopped mount on.
-            guider: sp.GetService<IGuiderService>()));
+            guider: sp.GetService<IGuiderService>(),
+            notifications: sp.GetService<INotificationService>()));
         // §42.5 — fault-log retention sweep (#1145): drops fault rows older than storage.fault_log_retention_days
         // two minutes after start, then once a day. 0 keeps everything.
         builder.Services.AddHostedService<FaultLogRetentionService>();

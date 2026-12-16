@@ -8,6 +8,7 @@ import '../state/launch_gate_state.dart';
 import '../state/profile_management_state.dart';
 import '../state/saved_server_state.dart';
 import '../theme/ara_colors.dart';
+import '../widgets/page_with_stop.dart';
 import '../widgets/plan_offline_button.dart';
 import '../widgets/profile/delete_profile_dialog.dart';
 import '../widgets/profile/profile_import_flow.dart';
@@ -285,7 +286,7 @@ class _LaunchProfileScreenState extends ConsumerState<LaunchProfileScreen> {
     // the new profile becomes active on the daemon (§30.4), so on return the
     // dropdown pre-selects it — clear any stale manual pick so that shows.
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const WizardShell(), fullscreenDialog: true),
+      AraPageRoute(builder: (_) => const WizardShell(), fullscreenDialog: true),
     );
     if (mounted) setState(() => _pickedId = null);
   }

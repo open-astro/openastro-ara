@@ -452,6 +452,18 @@ namespace OpenAstroAra.Test {
             Assert.That(exposure.ExposureTime, Is.GreaterThan(0), "TakeExposure rejects a zero exposure");
         }
 
+        [Test]
+        public async Task Bias_on_file_is_shot_again_only_when_asked() {
+            await InsertSessionAsync(FlatsSession);
+            await InsertFrameAsync(Session, "light", "Ha", 180, 100, "M42", offset: 50, bin: 1);
+            await InsertFrameAsync(FlatsSession, "bias", null, 0, 100, "Bias", offset: 50, bin: 1);
+            async Task<int?> BiasFramesAsync(bool again) => (await _svc.GenerateMatchingFlatsAsync(Session,
+                new MatchingFlatsRequestDto(null, null, GenerateOnly: true, IncludeBias: true, BiasFrameCount: 7, IncludeCoveredBias: again),
+                idempotencyKey: null, CancellationToken.None)).TotalBiasFrames;
+            Assert.That(await BiasFramesAsync(again: false), Is.Zero);
+            Assert.That(await BiasFramesAsync(again: true), Is.EqualTo(7));
+        }
+
         private static readonly string[] BiasThenDark = ["BIAS", "DARK"];
 
         [Test]

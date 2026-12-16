@@ -7,6 +7,7 @@ import '../models/mount_status.dart' show MountStatus;
 import '../services/guider_api.dart' show GuideStartFailed;
 import '../services/profile_api.dart' show SectionVersionMissingException;
 import '../services/refusal.dart';
+import '../services/sequence_api.dart' show SkipTargetUnsupported;
 import 'gps_site_fill.dart' show clientPlatform, thisDeviceLabel;
 
 /// Turns whatever went wrong into a sentence a person can act on.
@@ -73,6 +74,7 @@ String? _ownWords(AppLocalizations l, Object error) {
     final reason = error.reason;
     return reason == null ? l.guideStartFailedNoReason : l.guideStartFailed(reason);
   }
+  if (error is SkipTargetUnsupported) return l.skipTargetUnsupported;
   // ADR 0015 — a section write refused before it went out: the rig sent no
   // version to send back.
   if (error is SectionVersionMissingException) return error.toString();

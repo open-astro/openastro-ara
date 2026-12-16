@@ -343,7 +343,7 @@ class ProfileApi {
     String? ifMatch,
   }) => _putTagged(
     'storage',
-    _storageSettingsToJson(value),
+    storageSettingsToJson(value),
     _storageSettingsFromJson,
     ifMatch,
   );
@@ -395,7 +395,7 @@ class ProfileApi {
     String? ifMatch,
   }) => _putTagged(
     'notifications',
-    _notificationsSettingsToJson(v),
+    notificationsSettingsToJson(v),
     _notificationsSettingsFromJson,
     ifMatch,
   );
@@ -407,7 +407,7 @@ class ProfileApi {
     String? ifMatch,
   }) => _putTagged(
     'filenames',
-    _filenamesSettingsToJson(v),
+    filenamesSettingsToJson(v),
     _filenamesSettingsFromJson,
     ifMatch,
   );
@@ -507,7 +507,7 @@ class ProfileApi {
     String? ifMatch,
   }) => _putTagged(
     'plate-solve',
-    _plateSolveSettingsToJson(v),
+    plateSolveSettingsToJson(v),
     _plateSolveSettingsFromRig,
     ifMatch,
   );
@@ -607,7 +607,7 @@ class ProfileApi {
     String? ifMatch,
   }) => _putTagged(
     'equipment-connection',
-    _equipmentConnectionToJson(v),
+    equipmentConnectionToJson(v),
     _equipmentConnectionFromRig,
     ifMatch,
   );
@@ -1167,7 +1167,7 @@ class ProfileApi {
     faultLogRetentionDays: (j['fault_log_retention_days'] as num).toInt(),
   );
 
-  static Map<String, dynamic> _storageSettingsToJson(StorageSettings v) => {
+  static Map<String, dynamic> storageSettingsToJson(StorageSettings v) => {
     'save_directory': v.saveDirectory,
     'file_format': v.fileFormat.wire,
     'compression': v.compression.wire,
@@ -1229,7 +1229,7 @@ class ProfileApi {
     domeSyncTimeoutSeconds: (j['dome_sync_timeout_seconds'] as num).toInt(),
   );
 
-  static Map<String, dynamic> _equipmentConnectionToJson(
+  static Map<String, dynamic> equipmentConnectionToJson(
     EquipmentConnectionSettings v,
   ) => {
     'camera': v.autoConnect(EquipmentDeviceType.camera),
@@ -1365,7 +1365,7 @@ class ProfileApi {
     Map<String, dynamic> j,
   ) => _plateSolveSettingsFromRig(j);
 
-  static Map<String, dynamic> _plateSolveSettingsToJson(PlateSolveSettings v) =>
+  static Map<String, dynamic> plateSolveSettingsToJson(PlateSolveSettings v) =>
       {
         'engine': _plateSolveEngineToString(v.engine),
         'path_or_endpoint': v.pathOrEndpoint,
@@ -1582,7 +1582,7 @@ class ProfileApi {
         headerEphemeris: j['header_ephemeris'] as bool,
       );
 
-  static Map<String, dynamic> _filenamesSettingsToJson(FilenamesSettings v) => {
+  static Map<String, dynamic> filenamesSettingsToJson(FilenamesSettings v) => {
     'date_separator': _dateSeparatorToString(v.dateSeparator),
     'compress_darks_and_bias': v.compressDarksAndBias,
     'header_identity': v.headerIdentity,
@@ -1659,7 +1659,7 @@ class ProfileApi {
     onDiskSpaceLow: j['on_disk_space_low'] as bool,
   );
 
-  static Map<String, dynamic> _notificationsSettingsToJson(
+  static Map<String, dynamic> notificationsSettingsToJson(
     NotificationsSettings v,
   ) => {
     'in_app_banner': v.inAppBanner,

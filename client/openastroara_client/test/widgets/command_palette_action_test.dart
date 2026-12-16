@@ -52,6 +52,12 @@ class _FakeLifecycleClient implements SequenceClient {
   @override
   void close() {}
   @override
+  Future<SequenceDetail> getSequenceDetail(String id) async =>
+      SequenceDetail(id: id, name: id, body: const {
+        r'$type': 'X.SequentialContainer',
+        'Items': <Object?>[],
+      });
+  @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('${invocation.memberName}');
 }
 
@@ -153,6 +159,7 @@ Future<(ProviderContainer, _FakeMountApi, _FakeCameraApi)> _pumpEquipmentPalette
   final container = await _pumpPalette(tester, [
     if (connected) activeServerProvider.overrideWithValue(const AraServer(hostname: 'rig', port: 1)),
     mountApiFactoryProvider.overrideWithValue((_) => mountApi),
+    sequenceApiProvider.overrideWithValue(null), // no plan on the rig
     cameraStatusApiFactoryProvider.overrideWithValue((_) => cameraApi),
     switchListProvider.overrideWith(_NoSwitches.new),
     wsEventsProvider.overrideWith((ref) => const Stream.empty()),
@@ -317,6 +324,8 @@ void main() {
       expect(find.byType(TextField), findsNothing, reason: 'the palette popped before the dialog');
       await tester.tap(find.text('Run anyway'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Start run'));
+      await tester.pumpAndSettle();
       expect(client.calls, ['start seq-1']);
     });
 
@@ -437,7 +446,7 @@ void main() {
   });
 
   testWidgets('#1170 a Tonight\'s Sky row is a "Go to" entry that centres the planetarium', (tester) async {
-    final container = await _pumpPalette(tester, [tonightSkyProvider.overrideWith((ref) async => [_m31])]);
+    final container = await _pumpPalette(tester, [tonightsBestProvider.overrideWith((ref) async => [_m31])]);
     // The Planning tab keeps the selection alive by watching it; stand in for it.
     container.listen(selectedTonightObjectProvider, (_, _) {});
     await tester.pumpAndSettle();

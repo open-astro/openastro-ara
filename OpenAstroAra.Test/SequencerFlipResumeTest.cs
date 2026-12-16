@@ -54,6 +54,7 @@ namespace OpenAstroAra.Test {
         private static readonly DateTimeOffset Catalogue = new(2026, 3, 20, 5, 0, 0, TimeSpan.Zero);
         private static readonly double TargetRaHours = SiteAstrometry.LocalSiderealTimeDeg(Catalogue, 0) / 15.0;
         private static readonly Coordinates Target = new(Angle.ByHours(TargetRaHours), Angle.ByDegree(0), Epoch.J2000);
+        private static readonly Coordinates NextTarget = new(Angle.ByHours(TargetRaHours + 3), Angle.ByDegree(40), Epoch.J2000);
         private const double SiderealHoursInAnHour = 1.00273790935;
         private static readonly TimeSpan Precession = TimeSpan.FromHours((Target.Transform(Epoch.JNOW).RA - TargetRaHours) / SiderealHoursInAnHour);
         private static readonly DateTimeOffset Crossing = Catalogue + Precession;
@@ -106,7 +107,7 @@ namespace OpenAstroAra.Test {
             public int Flips;
 
             public async Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
-                if (Interlocked.Increment(ref Flips) == 1) {
+                if (Interlocked.Increment(ref Flips) == 1 || (Flips == 2 && bench.SecondFlipFailsToo)) {
                     if (bench.DuringTheFirstFlip is { } during) {
                         await during();
                     }
@@ -245,7 +246,12 @@ namespace OpenAstroAra.Test {
 
             private void Note(string what) { lock (_sent) { _sent.Add(what); } }
 
-            public Bench(bool target = true, double pauseBeforeMeridianMin = 0, double horizonFloorDeg = -20, bool promptFirst = false) {
+            /// <summary>The next target's own flip fails as the first one did.</summary>
+            public bool SecondFlipFailsToo { get; set; }
+            /// <summary>The plate solve waits for this.</summary>
+            public Task Centering { get; set; } = Task.CompletedTask;
+
+            public Bench(bool target = true, double pauseBeforeMeridianMin = 0, double horizonFloorDeg = -20, bool promptFirst = false, bool nextTarget = false, bool nextFlips = false) {
                 Routine = new FlipRoutine(this);
                 // A near-pole site: the dec-0 target hugs the horizon whatever the hour, so the flat floor
                 // alone decides the horizon guard (which reads the wall clock): -20 clears it, +20 does not.
@@ -314,18 +320,20 @@ namespace OpenAstroAra.Test {
                 var centering = new Mock<ICenteringService>();
                 centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
                         It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
-                    .Returns(() => {
+                    .Returns(async () => {
                         Interlocked.Increment(ref _centred);
                         Note("centre");
-                        return Task.FromResult(new PlateSolveResult { Success = true });
+                        await Centering;
+                        return new PlateSolveResult { Success = true };
                     });
                 // #1589 — the flip-safety recenter calls the options overload (5 tries, a 2° bound).
                 centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
                         It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
-                    .Returns((Coordinates target, CenterOptions _, IProgress<PlateSolveProgress>? _, IProgress<ApplicationStatus>? _, CancellationToken _) => {
+                    .Returns(async (Coordinates target, CenterOptions _, IProgress<PlateSolveProgress>? _, IProgress<ApplicationStatus>? _, CancellationToken _) => {
                         Interlocked.Increment(ref _centred);
                         Note("centre");
-                        return Task.FromResult(new PlateSolveResult { Success = true, Coordinates = target });
+                        await Centering;
+                        return new PlateSolveResult { Success = true, Coordinates = target };
                     });
 
                 var notifications = new Mock<INotificationService>();
@@ -361,6 +369,25 @@ namespace OpenAstroAra.Test {
                     block.Items.Add(goTo);
                     block.Items.Add(imaging);
                     root.Items.Add(block);
+                    if (nextTarget) {
+                        // Simple Mode's next block: a go-to that fails ends its own target.
+                        var next = new SequentialContainer { Name = "M43" };
+                        var nextGoTo = (SlewScopeToRaDec)factory.Items.OfType<SlewScopeToRaDec>().First().Clone();
+                        nextGoTo.Coordinates = new InputCoordinates(NextTarget);
+                        nextGoTo.Center = false;
+                        nextGoTo.ErrorBehavior = OpenAstroAra.Sequencer.Utility.InstructionErrorBehavior.SkipInstructionSetOnError;
+                        next.Items.Add(nextGoTo);
+                        if (nextFlips) {
+                            var nextImaging = new SequentialContainer { Name = "Imaging M43" };
+                            nextImaging.Triggers.Add(new MeridianFlipTrigger(profile, telescope.Object, Routine));
+                            nextImaging.Items.Add(Step());
+                            nextImaging.Items.Add(Step());
+                            next.Items.Add(nextImaging);
+                            next.Items.Add((SlewScopeToRaDec)nextGoTo.Clone()); // the plan still needs the mount, as light frames do
+                        }
+                        next.Items.Add(Step());
+                        root.Items.Add(next);
+                    }
                 } else {
                     root.Items.Add(imaging);
                 }
@@ -477,6 +504,179 @@ namespace OpenAstroAra.Test {
             var told = bench.Alerts.Single(a => a.Title == SequencerService.FlipRecoveredTitle);
             Assert.That(told.Severity, Is.EqualTo(NotificationSeverity.Warning));
             Assert.That(told.Message, Is.EqualTo("Ara unparked the mount and went back to the target."));
+        }
+
+        // "Skip this target" while the failed flip has the run waiting: the target that owns the flip ends, and the
+        // Resume that follows gets the parked mount ready for the next one, without going back to the one skipped.
+
+        private static string GoToTheNextTarget => FormattableString.Invariant($"goto {NextTarget.RA:F4}h {NextTarget.Dec:F1}");
+
+        private static async Task<SequenceRunStateDto> SkipTheTargetAsync(Bench bench) {
+            Assert.That(await bench.Svc.SkipTargetAsync(bench.Id, null, CancellationToken.None), Is.Not.Null, "precondition: a target was in hand");
+            Assert.That(bench.Sent, Is.Empty, "skipping moves nothing");
+            var held = await bench.StateAsync();
+            Assert.That(held.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "skipping does not resume");
+            return held;
+        }
+
+        [Test]
+        public async Task Resume_after_skipping_the_target_of_a_failed_flip_unparks_the_mount_for_the_next_target() {
+            using var bench = new Bench(nextTarget: true);
+            await bench.RunUntilTheFlipFailedAsync();
+            await SkipTheTargetAsync(bench);
+
+            var done = await bench.ResumeAndSettleAsync(recenter: false);
+
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", "tracking=true", GoToTheNextTarget }), "never back to the skipped target");
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(done.ReasonText, Is.Null, "no step failed");
+            Assert.That(bench.Mount.AtPark, Is.False);
+            Assert.That(bench.Alerts.Single(a => a.Title == SequencerService.FlipRecoveredTitle).Message,
+                Is.EqualTo("Ara unparked the mount for the next target."));
+        }
+
+        [Test]
+        public async Task Resume_after_a_skip_leaves_a_park_made_since_the_failed_flip_and_says_the_mount_is_still_parked() {
+            using var bench = new Bench(nextTarget: true);
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.CountMountStop("park");
+            var held = await SkipTheTargetAsync(bench);
+
+            AssertHeld(bench, held, await bench.ResumeAndSettleAsync(recenter: false), StillParked);
+
+            // Unparked by hand: the next target's own go-to does the rest.
+            bench.Mount = TrackingElsewhere();
+            var done = await bench.ResumeAndSettleAsync(recenter: false);
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { GoToTheNextTarget }));
+        }
+
+        [Test]
+        public async Task Resume_after_a_skip_leaves_the_mount_parked_while_conditions_are_unsafe() {
+            using var bench = new Bench(nextTarget: true);
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.SkyIsSafe = false;
+            var held = await SkipTheTargetAsync(bench);
+
+            AssertHeld(bench, held, await bench.ResumeAndSettleAsync(recenter: false), SequencerService.SkyUnsafeParkedLine);
+        }
+
+        [Test]
+        public async Task An_unpark_that_fails_after_a_skip_keeps_the_run_waiting_and_the_next_tap_tries_again() {
+            using var bench = new Bench(nextTarget: true);
+            await bench.RunUntilTheFlipFailedAsync();
+            await SkipTheTargetAsync(bench);
+            bench.Unpark = _ => Task.FromResult(false);
+
+            var again = await bench.ResumeAndSettleAsync(recenter: false);
+
+            Assert.That(again.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(again.CurrentInstructionDescription, Is.EqualTo(
+                "Resume could not get the mount ready for the next target: the mount did not unpark. The mount is still parked. Check the mount, then press Resume"));
+
+            bench.Unpark = null;
+            bench.ForgetWhatWasSent();
+            var done = await bench.ResumeAndSettleAsync(recenter: false);
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", "tracking=true", GoToTheNextTarget }));
+        }
+
+        [Test]
+        public async Task A_skip_after_a_failed_recovery_restarts_the_clock() {
+            using var bench = new Bench(nextTarget: true);
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.Unpark = _ => Task.FromResult(false);
+            Assert.That((await bench.ResumeAndSettleAsync()).State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "precondition: the mount did not come back");
+
+            Assert.That(await bench.Svc.SkipTargetAsync(bench.Id, null, CancellationToken.None), Is.Not.Null);
+            for (var i = 0; i < 100 && !bench.Shutdown.IsCountingDown; i++) {
+                await Task.Delay(20);
+            }
+
+            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the tap stopped the clock; the run still waits for the user");
+        }
+
+        [Test]
+        public async Task Resume_after_the_last_target_was_skipped_leaves_the_mount_parked() {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+            Assert.That(await bench.Svc.SkipTargetAsync(bench.Id, null, CancellationToken.None), Is.Not.Null);
+
+            await bench.ResumeAsync(recenter: false);
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to end");
+
+            Assert.That(bench.Sent, Is.Empty, "nothing left needs the mount: it is not set tracking for the rest of the night");
+            Assert.That(bench.Mount.AtPark, Is.True);
+        }
+
+        [Test]
+        public async Task A_skip_while_the_mount_is_being_brought_back_does_not_show_the_run_as_paused() {
+            using var bench = new Bench(nextTarget: true);
+            await bench.RunUntilTheFlipFailedAsync();
+            var hold = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Unpark = _ => hold.Task;
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Running, "the recovery to start");
+
+            Assert.That(await bench.Svc.SkipTargetAsync(bench.Id, null, CancellationToken.None), Is.Not.Null);
+            await Task.Delay(200);
+            Assert.That((await bench.StateAsync()).State, Is.EqualTo(SequenceRunState.Running), "Resume's own task holds the gate, not a new pause");
+
+            hold.SetResult(true);
+            var done = await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the run to finish");
+            Assert.That(done.ReasonText, Is.Null);
+            Assert.That(bench.Sent.Last(), Is.EqualTo(GoToTheNextTarget));
+        }
+
+        // Skipped while Resume plate-solves the target (guiding was lost after its flip): the mount is in use, so nothing of that
+        // flip is left over. The next target's own flip then fails and parks the mount: Resume brings it back to that target.
+        [Test]
+        public async Task A_skip_during_the_plate_solve_leaves_the_next_targets_failed_flip_to_Resume() {
+            using var bench = new Bench(nextTarget: true, nextFlips: true) { GuidingLost = true };
+            await bench.Svc.StartAsync(bench.Id, StartReq, null, CancellationToken.None);
+            await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser, "guiding lost after the flip");
+            bench.GuidingLost = false;
+            bench.SecondFlipFailsToo = true;
+            bench.AfterTheGoTo = () => Tracking(hoursToFlip: 0.2);
+            var solve = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Centering = solve.Task;
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(_ => bench.Sent.Contains("centre"), "the plate solve");
+            Assert.That(await bench.Svc.SkipTargetAsync(bench.Id, null, CancellationToken.None), Is.Not.Null);
+            solve.SetResult();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser && bench.Routine.Flips == 2 && bench.Mount.AtPark, "the next target's flip to fail");
+
+            bench.AfterTheGoTo = () => Tracking(hoursToFlip: 11);
+            bench.ForgetWhatWasSent();
+            var done = await bench.ResumeAndSettleAsync();
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheNextTarget, "centre", GoToTheNextTarget }));
+        }
+
+        // The same skip, and a pause that has no flip to do with it: the user parks the mount there and presses Resume. The run
+        // goes on as after any pause, and is not held for the mount of the target that was skipped.
+        [Test]
+        public async Task A_skip_during_the_plate_solve_says_nothing_about_a_later_pause() {
+            using var bench = new Bench(nextTarget: true, nextFlips: true) { GuidingLost = true };
+            await bench.Svc.StartAsync(bench.Id, StartReq, null, CancellationToken.None);
+            await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser, "guiding lost after the flip");
+            bench.AfterTheGoTo = () => Tracking(hoursToFlip: 11);
+            var solve = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bench.Centering = solve.Task;
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(_ => bench.Sent.Contains("centre"), "the plate solve");
+            Assert.That(await bench.Svc.SkipTargetAsync(bench.Id, null, CancellationToken.None), Is.Not.Null);
+            bench.GoTo = async _ => await bench.Svc.HoldRunsForUserAsync(new[] { bench.Id }, "test", "Look at the rig", CancellationToken.None) == 1;
+            solve.SetResult();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser, "the pause on the next target");
+            bench.GoTo = null;
+            bench.Mount = Parked();
+
+            var done = await bench.ResumeAndSettleAsync(recenter: false);
+
+            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), $"the run went on (\"{done.CurrentInstructionDescription}\")");
+            Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
         }
 
         [Test]

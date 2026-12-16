@@ -165,6 +165,7 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(EndNightStatusDto))]
 [JsonSerializable(typeof(EndNightProgressPayload))]
 [JsonSerializable(typeof(TelescopeLimitReachedPayload))]
+[JsonSerializable(typeof(NotificationPostedPayload))]
 [JsonSerializable(typeof(ExposureStartedPayload))]
 [JsonSerializable(typeof(ExposureCompletePayload))]
 [JsonSerializable(typeof(ExposureFailedPayload))]

@@ -399,7 +399,7 @@ public sealed class SqliteCalibrationService : ICalibrationService {
         }
 
         var biasFrames = request.BiasFrameCount is int bc && bc > 0 ? bc : DefaultBiasFrames;
-        var bias = request.IncludeBias ? await UncoveredBiasAsync(conn, sessionId, biasFrames, ct) : [];
+        var bias = request.IncludeBias ? await BiasToShootAsync(conn, sessionId, biasFrames, request.IncludeCoveredBias, ct) : [];
         var totalBias = bias.Sum(b => b.FrameCount);
         var darkFrames = request.DarkFrameCount is int dc && dc > 0 ? dc : DefaultDarkFrames;
         // A camera that can't cool gets no CoolCamera before its darks (it would refuse the step).
@@ -635,12 +635,17 @@ public sealed class SqliteCalibrationService : ICalibrationService {
     internal static string SameCamera(string a, string b) =>
         $"({a}.camera_name IS NULL OR {b}.camera_name IS NULL OR {a}.camera_name = {b}.camera_name)";
 
-    // The session's (gain, offset, binning) combinations no bias frame covers yet. IS treats NULLs as
+    // The (gain, offset, binning) combinations of the session's lights.
+    private const string BiasCombinationsSql = """
+        SELECT DISTINCT l.gain, l."offset", COALESCE(l.bin, 1) FROM frames l
+        WHERE l.frame_type = 'light' AND l.session_id = $sid
+        """;
+
+    // Those of them no bias frame covers yet. IS treats NULLs as
     // equal, so camera-default lights match camera-default biases. No trailing ';' — it is embedded as a
     // subquery.
     private static readonly string BiasRequirementsSql = $"""
-        SELECT DISTINCT l.gain, l."offset", COALESCE(l.bin, 1) FROM frames l
-        WHERE l.frame_type = 'light' AND l.session_id = $sid
+        {BiasCombinationsSql}
           AND NOT EXISTS (
               SELECT 1 FROM frames b
               WHERE b.frame_type = 'bias'
@@ -726,10 +731,11 @@ public sealed class SqliteCalibrationService : ICalibrationService {
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "The only composed fragment is SameCamera's fixed alias text; the session id is a bound $sid parameter.")]
-    private static async Task<List<BiasStepSpec>> UncoveredBiasAsync(SqliteConnection conn, Guid sessionId, int frameCount, CancellationToken ct) {
+    private static async Task<List<BiasStepSpec>> BiasToShootAsync(
+            SqliteConnection conn, Guid sessionId, int frameCount, bool coveredToo, CancellationToken ct) {
         var result = new List<BiasStepSpec>();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = BiasRequirementsSql + " ORDER BY 1, 2, 3;";
+        cmd.CommandText = (coveredToo ? BiasCombinationsSql : BiasRequirementsSql) + " ORDER BY 1, 2, 3;";
         cmd.Parameters.AddWithValue("$sid", sessionId.ToString());
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) {

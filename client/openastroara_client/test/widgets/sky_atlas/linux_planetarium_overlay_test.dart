@@ -2,10 +2,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/widgets/sky_atlas/linux_planetarium_overlay.dart';
 
 const _channel = MethodChannel('org.openastro.openastroara/planetarium');
+
+class _Alarm extends SafetyAlarmController {
+  @override
+  SafetyAlarmState build() => const SafetyAlarmState();
+
+  void show(bool on) => state = state.copyWith(pending: on);
+}
 
 void main() {
   testWidgets('a window that grew while Planning was hidden re-pushes the bounds after showing', (t) async {
@@ -85,5 +93,30 @@ void main() {
     await t.pump();
     await t.pump();
     expect(calls.last, 'setVisible false');
+  });
+
+  testWidgets('the safety alarm hides the native sky, which would draw over it', (t) async {
+    final calls = <bool>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
+      if (call.method == 'setVisible') calls.add((call.arguments as Map)['visible'] as bool);
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null));
+    final container = ProviderContainer(overrides: [safetyAlarmProvider.overrideWith(_Alarm.new)]);
+    addTearDown(container.dispose);
+    await t.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: LinuxPlanetariumOverlay(url: 'http://127.0.0.1:1/')),
+    ));
+    await t.pump();
+    expect(calls.last, isTrue);
+
+    final alarm = container.read(safetyAlarmProvider.notifier) as _Alarm;
+    alarm.show(true);
+    await t.pump();
+    expect(calls.last, isFalse);
+    alarm.show(false);
+    await t.pump();
+    expect(calls.last, isTrue);
   });
 }

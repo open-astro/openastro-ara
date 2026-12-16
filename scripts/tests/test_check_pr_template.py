@@ -125,7 +125,7 @@ class CheckPrTemplateTest(unittest.TestCase):
         template = REAL_TEMPLATE.read_text(encoding="utf-8")
         r = self.run_check(template)
         self.assertEqual(r.returncode, 1)
-        for heading in ("Thinking Path", "Decision records", "Verification", "Model Used"):
+        for heading in ("Thinking Path", "Both looks", "Decision records", "Verification", "Model Used"):
             self.assertIn("'## %s'" % heading, r.stdout)
 
     def test_old_summary_style_body_fails_the_real_template(self):

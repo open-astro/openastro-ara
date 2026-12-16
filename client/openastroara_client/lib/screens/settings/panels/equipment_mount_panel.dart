@@ -5,13 +5,18 @@ import '../../../widgets/status_indicator.dart' show StatusBlink;
 import '../../../models/equipment_device_status.dart';
 import '../../../models/mount_status.dart';
 import '../../../services/equipment_device_api.dart';
+import '../../../state/equipment/mount_hold_state.dart';
 import '../../../state/equipment/mount_state.dart';
+import '../../../state/sequencer/sequence_list_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/site_settings_state.dart';
+import '../../simple/simple_mount_controls.dart' show simplePointingProvider;
 import '../../../theme/ara_colors.dart';
 import '../../../util/slew_rates.dart';
 import '../../../util/tracking_rate_words.dart';
 import '../../../widgets/help_icon.dart';
+import '../../../widgets/equipment/ask_before_gear_moves.dart';
+import '../../../widgets/equipment/mount_pointing_check.dart';
 import '../../../widgets/equipment/pose_solve_check.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
@@ -59,6 +64,11 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
           connectedBody: (context, s) => _MountBody(status: s),
         ),
         AutoConnectRow(EquipmentDeviceType.mount),
+        if (mount != null) ...[
+          SettingsSectionHeader(context.l10n.pointingLabel),
+          MountPointingCheck(mount: mount),
+          const SizedBox(height: 12),
+        ],
         // The press-and-hold direction pad sits between Auto-connect and the
         // Manual control section — shown whenever the mount can MoveAxis,
         // independent of GoTo (canSlew) capability.
@@ -84,6 +94,7 @@ class _MountBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(planOnRigProvider, (_, _) {}); // known by the time of a tap
     final s = status;
     if (s.isConnecting) return const Text('Reading…');
     if (s.connectionState == EquipmentConnectionState.error) {
@@ -205,9 +216,10 @@ class _MountBody extends ConsumerWidget {
               OutlinedButton(
                 onPressed: s.isBusy || s.positionUnverified
                     ? null
-                    : () => _run(
+                    : () => _move(
                         context,
                         ref,
+                        GearMove.parkMount,
                         'park',
                         () => ref.read(mountProvider.notifier).park(),
                       ),
@@ -236,9 +248,10 @@ class _MountBody extends ConsumerWidget {
                 key: const Key('mount_find_home'),
                 onPressed: (s.isBusy || s.parked)
                     ? null
-                    : () => _run(
+                    : () => _move(
                         context,
                         ref,
+                        GearMove.homeMount,
                         'home',
                         () => ref.read(mountProvider.notifier).findHome(),
                       ),
@@ -279,6 +292,20 @@ class _MountBody extends ConsumerWidget {
       ],
     ),
   );
+
+  /// [_run] for Park and Home: asks first while a plan is on the rig. Unpark
+  /// and Stop never ask.
+  Future<void> _move(
+    BuildContext context,
+    WidgetRef ref,
+    GearMove move,
+    String verb,
+    Future<bool> Function() action,
+  ) async {
+    if (await mayMoveGear(context, move) && context.mounted) {
+      await _run(context, ref, verb, action);
+    }
+  }
 
   Future<void> _run(
     BuildContext context,
@@ -441,7 +468,10 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
   }
 
   Widget _goTo(bool busy) {
-    return Row(
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SizedBox(
           width: 110,
@@ -454,7 +484,6 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
             ),
           ),
         ),
-        const SizedBox(width: 8),
         SizedBox(
           width: 110,
           child: TextField(
@@ -469,7 +498,6 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
             ),
           ),
         ),
-        const SizedBox(width: 12),
         FilledButton(
           onPressed: busy ? null : _dispatchGoTo,
           child: const Text('GoTo'),
@@ -573,8 +601,7 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
   // for a rate the daemon refuses.
   List<SlewRateOption> _rateOptions = const [];
 
-  static const int _primary = 0; // RA / Azimuth (E/W)
-  static const int _secondary = 1; // Dec / Altitude (N/S)
+  late final MountHold _hold;
 
   @override
   void initState() {
@@ -583,6 +610,21 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
       widget.status.capabilities?.padRateBands ?? const [],
     );
     _rate = defaultSlewRate(_rateOptions);
+    _hold = MountHold(
+      ref,
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+      onRefused: (e) =>
+          _say("Couldn't nudge the mount: ${failureReason(context.l10n, e)}"),
+      onStopFailed: (_) => _say(context.l10n.estopFailStopMount),
+    );
+  }
+
+  @override
+  void dispose() {
+    _hold.dispose();
+    super.dispose();
   }
 
   @override
@@ -612,7 +654,12 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
 
   @override
   Widget build(BuildContext context) {
-    final busy = widget.status.isBusy;
+    final blocker = watchMountHoldBlocker(ref, context.l10n, widget.status);
+    final rate = blocker == null ? _rate : null;
+    // Locked while held (a plan started, the mount parked): stop at once.
+    if (rate == null && _hold.held != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _hold.release());
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -624,21 +671,23 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
             style: TextStyle(color: AraColors.textSecondary),
           ),
         const SizedBox(height: 10),
-        _directionPad(disabled: busy || _rate == null),
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
+        _directionPad(rate),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
           child: Row(
             children: [
               Flexible(
                 child: Text(
-                  'Hold a direction to move; release to stop. Centre stops all motion.',
-                  style: TextStyle(
+                  blocker ??
+                      'Hold a direction to move; release to stop. Centre stops all motion.',
+                  key: const Key('mount_pad_hint'),
+                  style: const TextStyle(
                     color: AraColors.textSecondary,
                     fontSize: 12,
                   ),
                 ),
               ),
-              HelpIcon(helpKey: 'eq.mount.manual_move'),
+              const HelpIcon(helpKey: 'eq.mount.manual_move'),
             ],
           ),
         ),
@@ -668,12 +717,21 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
     );
   }
 
-  Widget _directionPad({required bool disabled}) {
-    Widget pad(IconData icon, List<(int, double)> moves) => _HoldButton(
+  void _press(String direction, double rate) {
+    // Before the mount reports it: Sync must never write an old solve.
+    ref.read(simplePointingProvider.notifier).moved();
+    _hold.press(direction, rate);
+  }
+
+  /// The arrows send [rate]; null: they are off. Stop never is.
+  Widget _directionPad(double? rate) {
+    Widget pad(IconData icon, String direction) => _HoldButton(
       icon: icon,
-      enabled: !disabled,
-      onStart: () => _start(moves),
-      onStop: () => _stop(moves.map((m) => m.$1).toSet()),
+      held: _hold.held == direction,
+      onDown: rate == null ? null : () => _press(direction, rate),
+      onUp: () {
+        if (_hold.held == direction) _hold.release();
+      },
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -681,25 +739,25 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            pad(Icons.north_west, [(_secondary, 1), (_primary, -1)]),
-            pad(Icons.north, [(_secondary, 1)]),
-            pad(Icons.north_east, [(_secondary, 1), (_primary, 1)]),
+            pad(Icons.north_west, 'nw'),
+            pad(Icons.north, 'n'),
+            pad(Icons.north_east, 'ne'),
           ],
         ),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            pad(Icons.west, [(_primary, -1)]),
+            pad(Icons.west, 'w'),
             _stopButton(),
-            pad(Icons.east, [(_primary, 1)]),
+            pad(Icons.east, 'e'),
           ],
         ),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            pad(Icons.south_west, [(_secondary, -1), (_primary, -1)]),
-            pad(Icons.south, [(_secondary, -1)]),
-            pad(Icons.south_east, [(_secondary, -1), (_primary, 1)]),
+            pad(Icons.south_west, 'sw'),
+            pad(Icons.south, 's'),
+            pad(Icons.south_east, 'se'),
           ],
         ),
       ],
@@ -712,7 +770,7 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
       width: 52,
       height: 52,
       child: OutlinedButton(
-        onPressed: () => ref.read(mountProvider.notifier).abortSlew(),
+        onPressed: _hold.stopAll,
         style: OutlinedButton.styleFrom(
           padding: EdgeInsets.zero,
           shape: const CircleBorder(),
@@ -722,140 +780,59 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
     ),
   );
 
-  void _start(List<(int, double)> moves) {
-    final rate = _rate;
-    if (rate == null) return;
-    for (final (axis, sign) in moves) {
-      _dispatchAxis(axis, sign * rate);
-    }
-  }
-
-  void _stop(Set<int> axes) {
-    for (final axis in axes) {
-      _dispatchAxis(axis, 0);
-    }
-  }
-
-  // Fire-and-forget one MoveAxis. The whole point is to not await (a release must
-  // not block the UI), so the returned Future's errors are caught here — both the
-  // synchronous `ref.read` (which can throw if the provider is deactivating during
-  // teardown) and the async HTTP send (e.g. a momentary network drop on release).
-  // A genuinely lost stop is covered by the deadman: the centre Stop / AbortSlew
-  // halts all axes. (A server-side MoveAxis watchdog that auto-stops on a lost
-  // heartbeat is a possible future hardening — tracked separately.)
-  //
-  // #1071 — a START the daemon refuses (409: not connected, or no usable rate for
-  // the axis yet — the first seconds after connect, or a mount whose AxisRates
-  // never answered; 400: an axis/rate it will not take) is shown once per press
-  // so the pad never looks silently dead. Stop legs (rate 0) stay silent: their
-  // backstop is Stop/AbortSlew, and a toast on every release would be noise.
-  void _dispatchAxis(int axis, double rate) {
-    try {
-      ref
-          .read(mountProvider.notifier)
-          .moveAxis(axis: axis, rate: rate)
-          .catchError((Object e) {
-        if (rate != 0 && mounted) _showNudgeRefusal(e);
-        return false;
-      });
-    } catch (_) {
-      // ref.read threw during teardown — nothing to do; Stop/AbortSlew is the backstop.
-    }
-  }
-
-  // One toast per press: a diagonal press issues two starts (both axes) and
-  // a rapid repeat press re-issues one, each refused with the same sentence —
-  // an identical message while one is showing is dropped.
-  String? _shownRefusal;
-  void _showNudgeRefusal(Object e) {
-    final text = "Couldn't nudge the mount: ${failureReason(context.l10n, e)}";
-    if (_shownRefusal == text) return;
-    _shownRefusal = text;
+  // One toast at a time: a rapid repeat press is refused with the same
+  // sentence, and an identical message while one is showing is dropped.
+  String? _shown;
+  void _say(String text) {
+    if (!mounted || _shown == text) return;
+    _shown = text;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(
-          content: Text(text),
-          backgroundColor: AraColors.accentError,
-        ))
+        .showSnackBar(
+          SnackBar(content: Text(text), backgroundColor: AraColors.accentError),
+        )
         .closed
         .then((_) {
-      if (_shownRefusal == text) _shownRefusal = null;
-    });
+          if (_shown == text) _shown = null;
+        });
   }
 }
 
-/// A press-and-hold button: fires [onStart] on pointer-down and [onStop] on
-/// pointer-up/cancel (and on dispose mid-hold), so a held direction moves the
-/// mount and releasing — or the widget going away — always stops it.
-class _HoldButton extends StatefulWidget {
+/// One arrow: [onDown] on touch, [onUp] when the touch ends however it ends.
+class _HoldButton extends StatelessWidget {
   final IconData icon;
-  final bool enabled;
-  final VoidCallback onStart;
-  final VoidCallback onStop;
+  final bool held;
+
+  /// Null: the arrow is off.
+  final VoidCallback? onDown;
+  final VoidCallback onUp;
   const _HoldButton({
     required this.icon,
-    required this.enabled,
-    required this.onStart,
-    required this.onStop,
+    required this.held,
+    required this.onDown,
+    required this.onUp,
   });
-
-  @override
-  State<_HoldButton> createState() => _HoldButtonState();
-}
-
-class _HoldButtonState extends State<_HoldButton> {
-  bool _held = false;
-
-  void _down() {
-    if (!widget.enabled || _held) return;
-    setState(() => _held = true);
-    widget.onStart();
-  }
-
-  void _up() {
-    if (!_held) return;
-    setState(() => _held = false);
-    widget.onStop();
-  }
-
-  @override
-  void didUpdateWidget(_HoldButton old) {
-    super.didUpdateWidget(old);
-    // If the button becomes disabled WHILE physically held — e.g. the mount goes busy from another
-    // source (a sequence step, a GoTo) and the parent rebuilds with enabled=false — stop the axis.
-    // Without this the icon greys out but the move keeps running until the user releases.
-    if (!widget.enabled && _held) _up();
-  }
-
-  @override
-  void dispose() {
-    // Stop the axis if torn down mid-hold. onStop → _dispatchAxis reads the provider, which may
-    // already be deactivating during teardown; _dispatchAxis's try/catch is what makes that safe, so
-    // that catch must not be removed. (Stop/AbortSlew is still the deadman if this ever no-ops.)
-    if (_held) widget.onStop();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(4),
       child: Listener(
-        onPointerDown: (_) => _down(),
-        onPointerUp: (_) => _up(),
-        onPointerCancel: (_) => _up(),
+        onPointerDown: (_) => onDown?.call(),
+        onPointerUp: (_) => onUp(),
+        onPointerCancel: (_) => onUp(),
         child: Container(
           width: 52,
           height: 52,
           decoration: BoxDecoration(
-            color: _held
+            color: held
                 ? AraColors.accentBusy.withValues(alpha: 0.25)
                 : AraColors.bgPanel,
             border: Border.all(color: AraColors.border),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
-            widget.icon,
-            color: widget.enabled ? null : AraColors.textDisabled,
+            icon,
+            color: onDown != null ? null : AraColors.textDisabled,
           ),
         ),
       ),

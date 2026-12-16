@@ -668,8 +668,6 @@ class BahtinovFrameView extends StatelessWidget {
     final jpeg = frame;
     final small = Theme.of(context).textTheme.bodySmall;
     final tappable = jpeg != null && onPick != null && frameWidth > 0 && frameHeight > 0;
-    final magnify = crop != null && zoom > 1 ? zoom.toDouble() : 1.0;
-    Widget magnified(Widget child) => magnify == 1 ? child : ClipRect(child: Transform.scale(scale: magnify, child: child));
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: Container(
@@ -684,29 +682,17 @@ class BahtinovFrameView extends StatelessWidget {
                       child: Text('Waiting for the first frame…',
                           style: small?.copyWith(color: AraColors.textSecondary)),
                     )
-                  : magnified(Image.memory(jpeg,
-                      gaplessPlayback: true, fit: BoxFit.contain, filterQuality: FilterQuality.medium)),
+                  : BahtinovPicture(
+                      frame: jpeg,
+                      overlay: overlay,
+                      offsetPx: offsetPx,
+                      frameWidth: frameWidth,
+                      frameHeight: frameHeight,
+                      crop: crop,
+                      onPick: onPick,
+                      zoom: zoom,
+                    ),
             ),
-            if (tappable)
-              Positioned.fill(
-                child: LayoutBuilder(builder: (context, constraints) {
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (d) {
-                      final p = tapToFramePixel(
-                        box: constraints.biggest,
-                        tap: d.localPosition,
-                        frameWidth: frameWidth,
-                        frameHeight: frameHeight,
-                        crop: crop,
-                        zoom: zoom,
-                      );
-                      if (p != null) onPick!(p.x, p.y);
-                    },
-                    child: const MouseRegion(cursor: SystemMouseCursors.precise),
-                  );
-                }),
-              ),
             if (tappable && overlay == null && crop == null)
               Positioned(
                 bottom: 12,
@@ -717,8 +703,8 @@ class BahtinovFrameView extends StatelessWidget {
                     color: AraColors.onImageChip,
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: const Text('Tap a star to zoom in on it',
-                      style: TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+                  child: Text(context.l10n.bahtinovTapStar,
+                      style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
                 ),
               ),
             if (jpeg != null && (crop != null || picked))
@@ -763,18 +749,11 @@ class BahtinovFrameView extends StatelessWidget {
                           visualDensity: VisualDensity.compact,
                         ),
                         icon: const Icon(Icons.zoom_out_map, size: 16),
-                        label: const Text('Whole frame', style: TextStyle(fontSize: 12)),
+                        label: Text(context.l10n.bahtinovWholeFrame, style: const TextStyle(fontSize: 12)),
                       ),
                     ],
                   ],
                 ),
-              ),
-            if (jpeg != null && overlay != null)
-              Positioned.fill(
-                // Drawn only: a CustomPaint is hit everywhere by default, and on top of
-                // the tap layer and the zoom row it swallowed every tap once a pattern
-                // fitted (review of #1365).
-                child: IgnorePointer(child: magnified(CustomPaint(painter: _SpikePainter(overlay!, offsetPx)))),
               ),
             if (jpeg != null)
               Positioned(
@@ -839,6 +818,69 @@ class BahtinovFrameView extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The picture itself: the frame with the fitted spikes over it, and a tap on it
+/// in frame pixels for [onPick]. Simple Mode fills the screen with it.
+class BahtinovPicture extends StatelessWidget {
+  final Uint8List frame;
+  final BahtinovOverlay? overlay;
+  final double? offsetPx;
+  final int frameWidth;
+  final int frameHeight;
+  final BahtinovFrameCrop? crop;
+  final void Function(int x, int y)? onPick;
+
+  /// See [BahtinovFrameView.zoom].
+  final int zoom;
+
+  const BahtinovPicture({
+    super.key,
+    required this.frame,
+    this.overlay,
+    this.offsetPx,
+    this.frameWidth = 0,
+    this.frameHeight = 0,
+    this.crop,
+    this.onPick,
+    this.zoom = 1,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final magnify = crop != null && zoom > 1 ? zoom.toDouble() : 1.0;
+    Widget magnified(Widget child) => magnify == 1 ? child : ClipRect(child: Transform.scale(scale: magnify, child: child));
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        magnified(Image.memory(frame,
+            gaplessPlayback: true, fit: BoxFit.contain, filterQuality: FilterQuality.medium)),
+        if (onPick != null && frameWidth > 0 && frameHeight > 0)
+          LayoutBuilder(builder: (context, constraints) {
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) {
+                final p = BahtinovFrameView.tapToFramePixel(
+                  box: constraints.biggest,
+                  tap: d.localPosition,
+                  frameWidth: frameWidth,
+                  frameHeight: frameHeight,
+                  crop: crop,
+                  zoom: zoom,
+                );
+                if (p != null) onPick!(p.x, p.y);
+              },
+              child: const MouseRegion(cursor: SystemMouseCursors.precise),
+            );
+          }),
+        if (overlay != null)
+          // Drawn only: a CustomPaint is hit everywhere by default, and on top of
+          // the tap layer it swallowed every tap once a pattern fitted (review of
+          // #1365).
+          IgnorePointer(child: magnified(CustomPaint(painter: _SpikePainter(overlay!, offsetPx)))),
+      ],
     );
   }
 }

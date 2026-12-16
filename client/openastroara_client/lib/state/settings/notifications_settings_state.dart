@@ -118,6 +118,9 @@ class NotificationsSettingsNotifier
       api.getNotificationsSection();
 
   @override
+  Object? wire(NotificationsSettings value) => ProfileApi.notificationsSettingsToJson(value);
+
+  @override
   Future<Tagged<NotificationsSettings>> send(
     ProfileApi api,
     NotificationsSettings value,

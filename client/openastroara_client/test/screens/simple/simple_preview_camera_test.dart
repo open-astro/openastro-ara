@@ -317,8 +317,9 @@ void main() {
   });
 
   testWidgets("Preview on Guide shows the guider's looping frames (#1875 slice 3)", (tester) async {
-    await _pump(tester, Consumer(builder: (context, ref, _) =>
-        const SimplePreviewScreen().frame(ref) ?? const SizedBox(key: Key('no-frame'))), runtime: 'looping');
+    // The shell gives the frame the whole screen.
+    await _pump(tester, SizedBox.square(dimension: 300, child: Consumer(builder: (context, ref, _) =>
+        const SimplePreviewScreen().frame(ref) ?? const SizedBox(key: Key('no-frame')))), runtime: 'looping');
     _c.read(previewCameraProvider.notifier).set(PreviewCamera.guide);
     await tester.pump();
     await tester.pump();

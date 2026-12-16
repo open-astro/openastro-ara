@@ -33,6 +33,7 @@ import '../../theme/ara_colors.dart';
 import '../../util/imaging_regions.dart';
 import '../../util/planetarium_seed.dart';
 import '../../util/gps_site_fill.dart' show clientPlatform, isTouchPlatform;
+import '../../l10n/l10n.dart';
 import '../../util/search_route.dart';
 import 'custom_target_dialog.dart';
 import 'linux_planetarium_overlay.dart';
@@ -304,7 +305,7 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
     if (event['type'] == 'selection') {
       ref
           .read(planetariumSelectionProvider.notifier)
-          .set(PlanetariumSelection.tryFromJson(event['object']));
+          .fromPage(event['object']);
       return;
     }
     if (event['type'] == 'displayPref') {
@@ -452,15 +453,8 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
     final route = routeSearch(applyImagingRegions(catalog), q);
     switch (route.kind) {
       case SearchRouteKind.coordinates:
-        // Simple Mode shows no popups: coordinate entry stays in the full UI.
-        if (widget.bare) {
-          userNotifier(context)(
-            "Coordinates can't be searched here",
-            detail: 'Search by name',
-            error: true,
-          );
-          return;
-        }
+        // Simple Mode takes them in its plan sheet before they come here.
+        if (widget.bare) return;
         await showCustomTargetDialog(context, initialText: q);
       case SearchRouteKind.catalog:
       case SearchRouteKind.engine:
@@ -831,7 +825,7 @@ class PlanetariumSearchBar extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           IconButton(
-            tooltip: 'Target by coordinates (RA/Dec)',
+            tooltip: context.l10n.coordOpen,
             icon: const Icon(Icons.add_location_alt_outlined, size: 20),
             onPressed: onCoordinates,
           ),

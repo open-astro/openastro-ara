@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/equipment_device_status.dart';
 import '../../../models/flat_panel_status.dart';
 import '../../../state/equipment/flat_panel_state.dart';
+import '../../../state/sequencer/sequence_list_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/safety_policies_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../widgets/help_icon.dart';
+import '../../../widgets/equipment/ask_before_gear_moves.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/section_load_state.dart';
@@ -127,6 +129,7 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(planOnRigProvider, (_, _) {}); // known by the time of a tap
     final s = widget.status;
     final (coverIcon, coverText) = s.isMoving
         ? (Icons.sync, 'Cover moving…')
@@ -153,12 +156,12 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
               OutlinedButton(
                 // The cover is a single motor: block both buttons while it moves
                 // rather than queue a reversal mid-travel.
-                onPressed: s.isMoving ? null : () => _apply(openCover: true),
+                onPressed: s.isMoving ? null : () => _change(openCover: true),
                 child: const Text('Open'),
               ),
               const SizedBox(width: 8),
               OutlinedButton(
-                onPressed: s.isMoving ? null : () => _apply(openCover: false),
+                onPressed: s.isMoving ? null : () => _change(openCover: false),
                 child: const Text('Close'),
               ),
               HelpIcon(helpKey: 'eq.flat.cover', device: s.name),
@@ -208,7 +211,7 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
                 // re-entrancy guard.
                 onChanged: _pendingLight != null
                     ? null
-                    : (on) => _apply(lightOn: on),
+                    : (on) => _change(lightOn: on),
               ),
               HelpIcon(helpKey: 'eq.flat.light', device: s.name),
             ],
@@ -233,7 +236,7 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
                   // Commit on release only: dragging fires continuously and each
                   // change is a blocking ASCOM CalibratorOn round-trip.
                   onChangeEnd: max > 0
-                      ? (v) => _apply(brightness: v.round())
+                      ? (v) => _change(brightness: v.round())
                       : null,
                 ),
               ),
@@ -258,6 +261,15 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
         ],
       ],
     );
+  }
+
+  /// [_apply], asked about first while a plan is on the rig: the light would
+  /// end up in its frames. Cancel puts the slider back.
+  Future<void> _change({bool? openCover, bool? lightOn, int? brightness}) async {
+    final go = await mayMoveGear(context, GearMove.changeFlatPanel);
+    if (!mounted) return;
+    if (!go) return setState(() => _dragging = null);
+    await _apply(openCover: openCover, lightOn: lightOn, brightness: brightness);
   }
 
   /// Sends one apply and reports the outcome. Any thrown error surfaces in a

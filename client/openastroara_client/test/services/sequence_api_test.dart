@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show Locale;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/util/friendly_error.dart';
 
 /// Routes canned 200 bodies by request path so list + lifecycle calls can be
 /// exercised without a live server.
@@ -603,6 +606,40 @@ void main() {
       });
       expect(await api.skipCurrent('seq-1'), 'op-skip');
       expect(captured!.path, endsWith('/sequences/seq-1/skip-current'));
+    });
+
+    test('skipTarget posts to /skip-target and returns the op id', () async {
+      RequestOptions? captured;
+      final api = _api((opts) {
+        captured = opts;
+        return {'operation_id': 'op-skip', 'operation_type': 'sequencer.skip_target'};
+      });
+      expect(await api.skipTarget('seq-1'), 'op-skip');
+      expect(captured!.path, endsWith('/sequences/seq-1/skip-target'));
+    });
+
+    test('skipTarget on a rig whose daemon has no such route says to update the rig', () async {
+      Object? error;
+      try {
+        await _api((_) => null, statusCode: 404).skipTarget('seq-1');
+      } catch (e) {
+        error = e;
+      }
+      expect(error, isA<SkipTargetUnsupported>());
+      expect(friendlyError(lookupAppLocalizations(const Locale('en')), error!),
+          'This rig cannot skip a whole target yet. Update the rig.');
+    });
+
+    test('getPlanFrames reads the frames done per row of each target', () async {
+      final api = _api((_) => {
+            'sequence_id': 'seq-1',
+            'targets': [
+              {'name': 'M 31', 'rows': [{'frames_total': 30, 'frames_done': 4}, {'frames_total': 10, 'frames_done': 0}]},
+              {'name': 'Flats', 'calibration': true, 'rows': <Object>[]},
+            ],
+          });
+      expect(await api.getPlanFrames('seq-1'), {'M 31': [4, 0], 'Flats': <int>[]});
+      expect(await _api((_) => {'error': 'unknown'}, statusCode: 404).getPlanFrames('seq-1'), isNull);
     });
 
     test('skipCurrent rejects an empty id before any request', () async {

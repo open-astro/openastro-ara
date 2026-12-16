@@ -25,6 +25,7 @@ import '../calibration/calibration_screen.dart';
 import 'live_frame_viewer_screen.dart';
 import '../../widgets/adaptive_dialog.dart';
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/page_with_stop.dart';
 
 const _monthNames = [
   'Jan',
@@ -52,7 +53,12 @@ String _friendlyDate(DateTime utc) {
 /// Photos-style layout: session sections with a lazy thumbnail grid, so
 /// off-screen tiles never fetch their thumbnails.
 class ImageLibraryScreen extends ConsumerWidget {
-  const ImageLibraryScreen({super.key});
+  const ImageLibraryScreen({super.key, this.onCalibrate, this.onResume});
+
+  /// What a session's two actions do instead, where there is no Run tab to
+  /// land on: Simple Mode opens its own Calibration and Plan.
+  final ValueChanged<LibrarySession>? onCalibrate;
+  final ValueChanged<LibrarySession>? onResume;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -143,7 +149,13 @@ class ImageLibraryScreen extends ConsumerWidget {
                         if (grouping != LibraryGrouping.bySession)
                           SliverToBoxAdapter(child: _GroupLabel(g.label)),
                         for (final s in g.sessions) ...[
-                          SliverToBoxAdapter(child: _SessionHeader(session: s)),
+                          SliverToBoxAdapter(
+                            child: _SessionHeader(
+                              session: s,
+                              onCalibrate: onCalibrate,
+                              onResume: onResume,
+                            ),
+                          ),
                           _SessionFramesGrid(sessionId: s.id),
                           const SliverToBoxAdapter(child: SizedBox(height: 24)),
                         ],
@@ -527,7 +539,13 @@ class _FilterPill extends StatelessWidget {
 /// right — actions live behind "⋯" instead of a row of link buttons.
 class _SessionHeader extends ConsumerWidget {
   final LibrarySession session;
-  const _SessionHeader({required this.session});
+  final ValueChanged<LibrarySession>? onCalibrate;
+  final ValueChanged<LibrarySession>? onResume;
+  const _SessionHeader({
+    required this.session,
+    this.onCalibrate,
+    this.onResume,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -593,7 +611,7 @@ class _SessionHeader extends ConsumerWidget {
               ),
               PopupMenuItem(
                 value: 'resume',
-                enabled: api != null,
+                enabled: api != null || onResume != null,
                 child: const ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -614,6 +632,10 @@ class _SessionHeader extends ConsumerWidget {
     String action,
   ) async {
     switch (action) {
+      case 'flats' when onCalibrate != null:
+        onCalibrate!(session);
+      case 'resume' when onResume != null:
+        onResume!(session);
       case 'flats':
         // §39.5 — live since 12f.2: cards carry real session ids.
         await showDialog<void>(
@@ -844,7 +866,7 @@ class _SessionFramesGrid extends ConsumerWidget {
                     ref.read(librarySelectionProvider.notifier).toggle(f.id);
                   } else {
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(
+                      AraPageRoute<void>(
                         builder: (_) => LiveFrameViewerScreen(frame: f),
                       ),
                     );

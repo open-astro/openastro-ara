@@ -483,6 +483,14 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     );
   }
 
+  /// Drop the unsaved edits: back to the saved copy.
+  void revert() {
+    final s = state;
+    if (s == null) return;
+    _resetHistory();
+    state = s._copyWith(body: s.originalBody, clearSelection: true);
+  }
+
   /// Clear the editor (e.g. on disconnect or sequence deselect).
   void clear() {
     _resetHistory();

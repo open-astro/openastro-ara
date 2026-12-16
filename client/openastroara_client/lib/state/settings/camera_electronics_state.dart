@@ -107,6 +107,9 @@ class CameraElectronicsNotifier extends SectionNotifier<CameraElectronics> {
       api.getCameraElectronicsSection();
 
   @override
+  Object? wire(CameraElectronics value) => ProfileApi.cameraElectronicsToJson(value);
+
+  @override
   Future<Tagged<CameraElectronics>> send(
     ProfileApi api,
     CameraElectronics value,

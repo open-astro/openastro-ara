@@ -35,6 +35,11 @@ void main() {
   SimpleModePrefsService svc() =>
       SimpleModePrefsService(supportDir: () async => dir);
 
+  SimpleModePrefsService setting() => SimpleModePrefsService(
+    supportDir: () async => dir,
+    fileName: 'simple_mode_feature.json',
+  );
+
   test('defaults to off when nothing is stored', () async {
     expect(await svc().load(), isFalse);
   });
@@ -54,7 +59,10 @@ void main() {
   test('a toggle during the initial read is not clobbered by it', () async {
     final prefs = _SlowPrefs(svc());
     final container = ProviderContainer(
-      overrides: [simpleModePrefsProvider.overrideWithValue(prefs)],
+      overrides: [
+          simpleModePrefsProvider.overrideWithValue(prefs),
+          simpleModeFeaturePrefsProvider.overrideWithValue(setting()),
+        ],
     );
     addTearDown(container.dispose);
 
@@ -71,8 +79,12 @@ void main() {
     () async {
       final prefs = svc();
       await prefs.save(true);
+      await setting().save(true);
       final container = ProviderContainer(
-        overrides: [simpleModePrefsProvider.overrideWithValue(prefs)],
+        overrides: [
+          simpleModePrefsProvider.overrideWithValue(prefs),
+          simpleModeFeaturePrefsProvider.overrideWithValue(setting()),
+        ],
       );
       addTearDown(container.dispose);
 

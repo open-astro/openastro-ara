@@ -1,0 +1,683 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/guider_status.dart';
+import 'package:openastroara/models/sequence/imaging_run_body.dart';
+import 'package:openastroara/models/sequence/instruction_catalog.dart';
+import 'package:openastroara/models/sequence/nina_dom.dart';
+import 'package:openastroara/models/sequence/queued_targets.dart';
+import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/screens/simple/simple_queue_screen.dart';
+import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/services/custom_targets_service.dart';
+import 'package:openastroara/services/dso_catalog_service.dart';
+import 'package:openastroara/models/equipment_device_status.dart';
+import 'package:openastroara/models/filter_wheel_status.dart';
+import 'package:openastroara/state/equipment/filter_wheel_state.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/plan_edit_lost_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/state/simple_run_state.dart';
+import 'package:openastroara/state/sky_atlas/custom_targets_state.dart';
+import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
+import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
+import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
+import 'package:openastroara/util/input_coordinates.dart';
+import 'package:openastroara/util/sky_tonight.dart';
+import 'package:openastroara/widgets/sequencer/run_start_dialog.dart';
+
+import '../support/imaging_sections.dart';
+import '../support/phd2_section.dart';
+import '../support/settings_values.dart';
+
+/// Record 0010 — the list of the night is the rig's: a device that did not
+/// make it (a restart, a second one) reads it back from there.
+
+const _m31 = PlanetariumSelection(
+  name: 'Andromeda Galaxy',
+  kind: 'Galaxy',
+  raHours: 0.73,
+  decDeg: 41.4,
+  raJ2000Hours: 0.71,
+  decJ2000Deg: 41.27,
+  altDeg: 62.4,
+  maxAltDeg: 74.2,
+  designations: ['M 31'],
+);
+
+const _m42 = PlanetariumSelection(
+  name: 'M42',
+  kind: 'Nebula',
+  raHours: 5.59,
+  decDeg: -5.39,
+  raJ2000Hours: 5.59,
+  decJ2000Deg: -5.39,
+  altDeg: 30,
+  maxAltDeg: 45,
+);
+
+const _m42Framed = PlanFraming(
+  on: true,
+  raDeg: 84.1,
+  decDeg: -5.1,
+  rotationDeg: 135,
+  name: 'M42',
+);
+
+class _Sel extends PlanetariumSelectionNotifier {
+  @override
+  PlanetariumSelection? build() => null;
+}
+
+/// The rig: the sequences it keeps and what runs.
+class _Rig implements SequenceClient {
+  final bodies = <String, Map<String, dynamic>>{};
+  final descriptions = <String, String?>{};
+  final changed = <String, DateTime>{};
+  final runs = <String, SequenceRunState>{};
+  final began = <String, DateTime>{};
+  final places = <String, (String, int)>{};
+  final planFrames = <String, Map<String, List<int>>>{};
+  DateTime now = DateTime.utc(2026, 12, 16, 20);
+
+  /// Runs while the rig answers a read of a sequence.
+  void Function()? whileReading;
+
+  @override
+  Future<String> create(
+    String name,
+    Map<String, dynamic> body, {
+    String? description,
+    String? idempotencyKey,
+  }) async {
+    final id = 'seq-${bodies.length + 1}';
+    bodies[id] = body;
+    descriptions[id] = description;
+    changed[id] = now;
+    return id;
+  }
+
+  @override
+  Future<SequenceDetail> getSequenceDetail(String id) async {
+    final body = bodies[id]!;
+    whileReading?.call();
+    return SequenceDetail(id: id, body: body);
+  }
+
+  @override
+  Future<SequenceDetail> updateSequence(
+    String id, {
+    String? name,
+    String? description,
+    Map<String, dynamic>? body,
+  }) async {
+    if (body != null) bodies[id] = body;
+    changed[id] = now;
+    return SequenceDetail(id: id, body: bodies[id]!);
+  }
+
+  @override
+  Future<SequencePage> list({int limit = 50, String? cursor}) async =>
+      SequencePage(
+        items: [
+          for (final id in bodies.keys)
+            SequenceListItem(
+              id: id,
+              description: descriptions[id],
+              modifiedUtc: changed[id],
+              currentRunState: runs[id],
+            ),
+        ],
+      );
+
+  @override
+  Future<SequenceRunStateInfo?> getRunState(String id) async =>
+      runs[id] == null
+      ? null
+      : SequenceRunStateInfo(
+          sequenceId: id,
+          state: runs[id],
+          startedUtc: began[id],
+          currentBlockName: places[id]?.$1,
+          planFramesDone: places[id]?.$2 ?? 0,
+        );
+
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async =>
+      planFrames[id];
+
+  @override
+  Future<bool> deleteSequence(String id) async => bodies.remove(id) != null;
+  @override
+  Future<String> start(String id) async {
+    runs[id] = SequenceRunState.running;
+    return 'op';
+  }
+
+  @override
+  void close() {}
+  @override
+  void noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+class _Wheel extends FilterWheelNotifier {
+  @override
+  Future<FilterWheelStatus?> build() async => FilterWheelStatus(
+    deviceId: 'w',
+    name: 'Wheel',
+    connectionState: EquipmentConnectionState.connected,
+    runtimeState: 'idle',
+    currentSlot: 0,
+    slots: const [],
+  );
+}
+
+class _Guider extends GuiderStatusNotifier {
+  _Guider([this.connection = 'connected']);
+  final String connection;
+
+  @override
+  Future<GuiderStatus?> build() async => GuiderStatus.fromJson({
+    'device_id': 'g',
+    'name': 'Guider',
+    'state': connection,
+    'runtime': {'state': connection == 'connected' ? 'guiding' : 'idle'},
+  });
+}
+
+class _Recent extends CustomTargetsNotifier {
+  _Recent(this.targets);
+  final List<CustomTarget> targets;
+
+  @override
+  Future<List<CustomTarget>> build() async => targets;
+}
+
+/// Where the go-to of the list's only target points.
+Object? _goesTo(_Rig rig) {
+  Object? found;
+  void walk(Map<String, dynamic> n) {
+    if (n[r'$type'] == centerAndRotateType ||
+        n[r'$type'] == slewScopeToRaDecType && n['Center'] != false) {
+      found ??= n['Coordinates'];
+    }
+    childrenOf(n).forEach(walk);
+  }
+
+  walk(rig.bodies.values.single);
+  return found;
+}
+
+/// A device on [rig]: an app just opened.
+ProviderContainer _device(
+  _Rig rig, {
+  bool guider = false,
+  bool connected = true,
+  List<CustomTarget> recent = const [],
+}) {
+  final c = ProviderContainer(
+    overrides: [
+      ...imagingSectionsFromRig(),
+      sequenceApiProvider.overrideWith((ref) => rig),
+      planetariumSelectionProvider.overrideWith(_Sel.new),
+      filterWheelProvider.overrideWith(_Wheel.new),
+      if (guider) ...[
+        guiderStatusProvider.overrideWith(
+          () => _Guider(connected ? 'connected' : 'disconnected'),
+        ),
+        phd2FromRig(),
+      ],
+      clockProvider.overrideWithValue(() => rig.now),
+      customTargetsProvider.overrideWith(() => _Recent(recent)),
+      bundledCatalogProvider.overrideWith(
+        (ref) async => const [
+          PlanningDso(
+            id: 'NGC1976',
+            name: 'Orion Nebula',
+            type: 'HII',
+            magnitude: 4,
+            raDeg: 83.82,
+            decDeg: -5.39,
+            aliases: ['M 42'],
+          ),
+        ],
+      ),
+      dsoCatalogProvider.overrideWith(
+        (ref) async => const [
+          PlanningDso(
+            id: 'NGC0224',
+            name: 'Andromeda Galaxy',
+            type: 'Galaxy',
+            magnitude: 3.4,
+            raDeg: 10.7,
+            decDeg: 41.3,
+            aliases: ['M 31'],
+          ),
+        ],
+      ),
+    ],
+  );
+  addTearDown(c.dispose);
+  c.listen(sequenceRunStateProvider, (_, _) {});
+  return c;
+}
+
+const _lrgb = [
+  FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30),
+  FilterPlanStep(filterName: 'Ha', exposureSeconds: 300, frameCount: 12),
+];
+const _oiii = [
+  FilterPlanStep(filterName: 'OIII', exposureSeconds: 300, frameCount: 20),
+];
+const _colour = [
+  FilterPlanStep(filterName: '', exposureSeconds: 60, frameCount: 200),
+];
+
+Future<void> _queue(
+  ProviderContainer c,
+  PlanetariumSelection target,
+  List<FilterPlanStep> steps, {
+  int? gain,
+  SimpleTargetFlats flats = SimpleTargetFlats.none,
+  bool guide = true,
+}) async {
+  c.read(planetariumSelectionProvider.notifier).set(target);
+  c.read(simpleRunPlanProvider.notifier).load(steps);
+  c.read(simpleRunGainProvider.notifier).seed(gain);
+  c.read(simpleRunFlatsProvider.notifier).set(flats);
+  if (!guide) c.read(simpleRunGuideProvider.notifier).set(false);
+  expect(await c.read(simpleRunProvider.notifier).create(), isTrue);
+}
+
+Future<SimpleRun> _open(ProviderContainer c) async {
+  await c.read(simpleRunProvider.notifier).readFromRig();
+  await pumpEventQueue();
+  return c.read(simpleRunProvider);
+}
+
+List<(String, double, int)> _rows(SimpleTarget t) => [
+  for (final s in t.steps) (s.filterName, s.exposureSeconds, s.frameCount),
+];
+
+void main() {
+  late _Rig rig;
+  late ProviderContainer phone;
+
+  setUp(() {
+    rig = _Rig();
+    phone = _device(rig);
+  });
+
+  test('a second device shows the whole list, not started', () async {
+    await _queue(
+      phone,
+      _m31,
+      _lrgb,
+      gain: 100,
+      flats: SimpleTargetFlats.endOfNight,
+    );
+    phone.read(planFramingProvider.notifier).set(_m42Framed);
+    await _queue(
+      phone,
+      _m42,
+      _oiii,
+      gain: 139,
+      flats: SimpleTargetFlats.afterTarget,
+    );
+    final made = phone.read(simpleRunProvider);
+
+    final tablet = _device(rig);
+    final run = await _open(tablet);
+
+    expect(run.sequenceId, made.sequenceId);
+    expect(run.started, isFalse);
+    expect([for (final t in run.targets) t.name], [
+      'Andromeda Galaxy',
+      'M42',
+      'Flats',
+    ]);
+    final [m31, m42, flats] = run.targets;
+    expect(m31.tag, made.targets[0].tag);
+    expect(_rows(m31), _rows(made.targets[0]));
+    expect(m31.gain, 100);
+    expect(m31.flats, SimpleTargetFlats.endOfNight);
+    expect(m31.raDeg, closeTo(0.71 * 15, 1e-6));
+    expect(m31.decDeg, closeTo(41.27, 1e-6));
+    expect(m31.positionAngleDeg, isNull);
+    expect(_rows(m42), _rows(made.targets[1]));
+    expect(m42.flats, SimpleTargetFlats.afterTarget);
+    expect(m42.positionAngleDeg, 135);
+    expect(m42.framingRaDeg, closeTo(84.1, 1e-6));
+    expect(m42.framingDecDeg, closeTo(-5.1, 1e-6));
+    expect(flats.calibration, isTrue);
+    expect(_rows(flats), _rows(made.targets[2]));
+    expect(tablet.read(selectedSequenceIdProvider), made.sequenceId);
+  });
+
+  group('a framed target read back', () {
+    CustomTarget typed(String name, double ra, double dec) => CustomTarget(
+      name: name,
+      raDeg: ra,
+      decDeg: dec,
+      typedAsJNow: false,
+      savedUtc: DateTime.utc(2026, 12, 16, 18),
+    );
+
+    Future<void> queueFramed([PlanetariumSelection sel = _m42]) async {
+      phone.read(planFramingProvider.notifier).set(
+        PlanFraming(
+          on: true, raDeg: 84.1, decDeg: -5.1, rotationDeg: 135, name: sel.name),
+      );
+      await _queue(phone, sel, _oiii);
+      expect(_goesTo(rig), inputCoordinatesFromDeg(84.1, -5.1));
+    }
+
+    for (final (title, recent, at) in [
+      ("the catalog's place", <CustomTarget>[], (83.82, -5.39)),
+      ('where it was typed, not the object of that name', [typed('M42', 85, -6)], (85.0, -6.0)),
+      ("the catalog's place, when the typed one is another sky", [typed('M42', 200, 30)], (83.82, -5.39)),
+    ]) {
+      test('goes back to $title when its framing is cleared', () async {
+        await queueFramed();
+        final tablet = _device(rig, recent: recent);
+        final t = (await _open(tablet)).targets.single;
+        expect(t.placeKnown, isTrue);
+        expect((t.raDeg, t.decDeg), at);
+        expect(t.framingRaDeg, closeTo(84.1, 1e-6));
+        expect(t.framingDecDeg, closeTo(-5.1, 1e-6));
+        // Read again (a reconnect): still known.
+        expect((await _open(tablet)).targets.single.raDeg, at.$1);
+        final run = tablet.read(simpleRunProvider.notifier);
+        expect(await run.edit(0, _oiii), isTrue);
+        expect(_goesTo(rig), inputCoordinatesFromDeg(84.1, -5.1));
+        expect(await run.edit(0, _oiii, unframe: true), isTrue);
+        expect(_goesTo(rig), inputCoordinatesFromDeg(at.$1, at.$2));
+      });
+    }
+
+    test('keeps its framing when nothing says where the target is', () async {
+      await queueFramed(const PlanetariumSelection(
+        name: 'My dust', kind: '', raHours: 5.59, decDeg: -5.39,
+        raJ2000Hours: 5.59, decJ2000Deg: -5.39, altDeg: 30, maxAltDeg: 45,
+      ));
+      final tablet = _device(rig);
+      final t = (await _open(tablet)).targets.single;
+      expect(t.placeKnown, isFalse);
+      expect(t.positionAngleDeg, 135);
+      expect(await tablet.read(simpleRunProvider.notifier).edit(0, _oiii, unframe: true), isTrue);
+      expect(tablet.read(simpleRunProvider).targets.single.positionAngleDeg, 135);
+      expect(_goesTo(rig), inputCoordinatesFromDeg(84.1, -5.1));
+    });
+  });
+
+  test('a target set to no guiding stops the guider first, and stays so', () async {
+    phone = _device(rig, guider: true);
+    await _queue(phone, _m31, _oiii, guide: false);
+    await _queue(phone, _m42, _oiii);
+
+    List<Object?> steps(String name) => [
+      for (final c in childrenOf(rig.bodies.values.single))
+        if (c['Name'] == name)
+          for (final s in childrenOf(c)) s[r'$type'],
+    ];
+    expect(steps('Andromeda Galaxy').first, stopGuidingType, reason: 'a go-to starts guiding again when it found it on');
+    expect(steps('Andromeda Galaxy'), isNot(contains(startGuidingType)));
+    expect(steps('M42'), contains(startGuidingType), reason: 'guiding is on for each new target');
+    expect(steps('M42'), isNot(contains(stopGuidingType)));
+
+    final tablet = _device(rig, guider: true);
+    expect([for (final t in (await _open(tablet)).targets) t.guide], [false, true]);
+    // An edit, and Undo after a removal, make the block again.
+    expect(await tablet.read(simpleRunProvider.notifier).edit(0, _lrgb, gain: 100), isTrue);
+    expect(steps('Andromeda Galaxy'), isNot(contains(startGuidingType)));
+    expect(tablet.read(simpleRunProvider).targets.first.guide, isFalse);
+  });
+
+  test('no guiding holds for a list made before the guider is connected', () async {
+    phone = _device(rig, guider: true, connected: false);
+    await _queue(phone, _m31, _oiii);
+    await _queue(phone, _m42, _oiii, guide: false);
+    final m42 = childrenOf(rig.bodies.values.single)
+        .firstWhere((c) => c['Name'] == 'M42');
+    expect(childrenOf(m42).first[r'$type'], stopGuidingType,
+        reason: 'M31 left the guider guiding');
+  });
+
+  test('the next target joins the list that was read back', () async {
+    await _queue(phone, _m31, _lrgb);
+    final tablet = _device(rig);
+    await _open(tablet);
+    await _queue(tablet, _m42, _colour);
+    expect(rig.bodies, hasLength(1));
+    expect([for (final b in queuedBlocksOf(rig.bodies['seq-1']!)) b.name], ['Andromeda Galaxy', 'M42']);
+  });
+
+  test('a list another device started is running here', () async {
+    await _queue(phone, _m31, _lrgb);
+    final tablet = _device(rig);
+    await _open(tablet);
+    rig.runs['seq-1'] = SequenceRunState.running;
+    final run = await _open(tablet);
+    expect(run.started, isTrue);
+    await tablet.read(sequenceRunStateProvider.notifier).refresh();
+    expect(
+      simpleRunPhase(run, tablet.read(sequenceRunStateProvider).value),
+      SimpleRunPhase.imaging,
+    );
+  });
+
+  test('a list started in the full UI reads back the same, with the start and the dawn picked there', () async {
+    await _queue(
+      phone,
+      _m31,
+      _lrgb,
+      gain: 100,
+      flats: SimpleTargetFlats.endOfNight,
+    );
+    await _queue(phone, _m42, _oiii, flats: SimpleTargetFlats.afterTarget);
+    final tablet = _device(rig);
+    final made = await _open(tablet);
+    expect(made.startAt, isNull);
+
+    // More than 12 hours ahead: the run is on, so the rig does wait that long.
+    final at = rig.now.add(const Duration(hours: 13)).toLocal();
+    rig.bodies['seq-1'] = RunStart(
+      at: at,
+      dawn: const StopAt('Nautical Dawn'),
+      park: false,
+    ).applyTo(rig.bodies['seq-1']!, now: rig.now.toLocal());
+    rig.runs['seq-1'] = SequenceRunState.running;
+    rig.began['seq-1'] = rig.now;
+    await tablet.read(sequenceRunStateProvider.notifier).refresh();
+    await pumpEventQueue();
+
+    final run = tablet.read(simpleRunProvider);
+    expect(run.started, isTrue);
+    expect(run.startAt, at);
+    expect(run.dawnStop, 'Nautical Dawn');
+    expect(
+      [for (final t in run.targets) (t.name, t.gain, t.flats, '${_rows(t)}')],
+      [for (final t in made.targets) (t.name, t.gain, t.flats, '${_rows(t)}')],
+    );
+  });
+
+  group('a start time of a run the rig forgot', () {
+    late String id;
+    List<String> waits() => [
+      for (final c in childrenOf(rig.bodies[id]!))
+        if (c[r'$type'] == waitForTimeType) '${c['Hours']}:${c['Minutes']}',
+    ];
+
+    setUp(() async {
+      rig.now = DateTime(2026, 12, 16, 18).toUtc();
+      await _queue(phone, _m31, _oiii);
+      final started = await phone
+          .read(simpleRunProvider.notifier)
+          .startQueue(startAt: DateTime(2026, 12, 16, 21));
+      expect(started, isTrue);
+      id = phone.read(simpleRunProvider).sequenceId!;
+      expect(waits(), contains('21:0'));
+      rig.runs.clear(); // the daemon restarted
+    });
+
+    test('once it has passed, Start leaves no wait until tomorrow', () async {
+      rig.now = DateTime(2026, 12, 16, 22, 30).toUtc();
+      final again = _device(rig);
+      final run = await _open(again);
+      expect((run.started, run.startAt), (false, null));
+      expect(await again.read(simpleRunProvider.notifier).start(), isTrue);
+      expect(waits(), isEmpty);
+    });
+
+    test('Start now on the sheet takes the old wait out too', () async {
+      rig.now = DateTime(2026, 12, 16, 20).toUtc();
+      final again = _device(rig);
+      await _open(again);
+      expect(await again.read(simpleRunProvider.notifier).startQueue(), isTrue);
+      expect(waits(), isEmpty);
+      expect(again.read(simpleRunProvider).startAt, isNull);
+    });
+
+    test('still ahead, it comes back with the list, and Start keeps it', () async {
+      rig.now = DateTime(2026, 12, 16, 20, 30).toUtc();
+      final again = _device(rig);
+      final run = await _open(again);
+      expect((run.started, run.startAt), (false, DateTime(2026, 12, 16, 21)));
+      expect(await again.read(simpleRunProvider.notifier).start(), isTrue);
+      expect(waits(), ['20:45', '21:0']);
+    });
+  });
+
+  test("the list's frames are counted while another sequence is open", () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _oiii);
+    rig.runs['seq-1'] = SequenceRunState.running;
+    rig.places['seq-1'] = ('M42', 5);
+    const done = {
+      'Andromeda Galaxy': [4, 0],
+      'M42': [1],
+    };
+    rig.planFrames['seq-1'] = done;
+    phone.read(selectedSequenceIdProvider.notifier).select('other');
+    phone.listen(simplePlanFramesProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(phone.read(simplePlanFramesProvider).value, done);
+  });
+
+  test('what does not come back: an ended list, a list from last night, and a '
+      'sequence made in Full', () async {
+    await _queue(phone, _m31, _lrgb);
+    rig.runs['seq-1'] = SequenceRunState.stopped;
+    expect((await _open(_device(rig))).sequenceId, isNull);
+
+    rig.runs.clear();
+    final made = rig.now;
+    rig.now = made.add(const Duration(days: 2));
+    expect((await _open(_device(rig))).sequenceId, isNull);
+
+    rig.now = made;
+    rig.descriptions['seq-1'] = null;
+    expect((await _open(_device(rig))).sequenceId, isNull);
+
+    rig.descriptions['seq-1'] = kSimpleQueueDescription;
+    expect((await _open(_device(rig))).sequenceId, 'seq-1');
+  });
+
+  test('a target removed on another device goes here too', () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _colour);
+    final tablet = _device(rig);
+    await _open(tablet);
+    await phone.read(simpleRunProvider.notifier).remove(0);
+    expect([for (final t in (await _open(tablet)).targets) t.name], ['M42']);
+  });
+
+  test('an edit stays with its target when another device takes one off the '
+      'list', () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _oiii);
+    final tablet = _device(rig);
+    await _open(tablet);
+    tablet.read(simpleQueueSheetProvider.notifier).open(edit: 1);
+    expect(tablet.read(simpleQueueSheetProvider).editing, 'M42');
+    await phone.read(simpleRunProvider.notifier).remove(0);
+    await _open(tablet);
+    expect(tablet.read(simpleQueueSheetProvider).editing, 'M42');
+    expect(tablet.read(simpleMessagesProvider), isEmpty);
+  });
+
+  test('an edit whose target another device removed closes and says so', () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _oiii);
+    final tablet = _device(rig);
+    await _open(tablet);
+    tablet.read(simpleQueueSheetProvider.notifier).open(edit: 1);
+    await phone.read(simpleRunProvider.notifier).remove(1);
+    await _open(tablet);
+    expect(tablet.read(simpleQueueSheetProvider), (
+      adding: false,
+      editing: null,
+    ));
+    expect(tablet.read(planEditLostProvider), 'M42');
+    expect(tablet.read(simpleMessagesProvider), isEmpty);
+    await _queue(phone, _m42, _oiii);
+    await _open(tablet);
+    expect(tablet.read(planEditLostProvider), isNull);
+  });
+
+  test('a change made here while the rig answers is kept', () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _colour);
+    rig.whileReading = () {
+      rig.whileReading = null;
+      phone.read(simpleRunProvider.notifier).newPlan();
+    };
+    expect((await _open(phone)).targets, isEmpty);
+  });
+
+  test('a list counts as the one of tonight until the next dawn', () {
+    const site = TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74);
+    final afternoon = DateTime.utc(2026, 12, 16, 20);
+    final dawn = nightEnd(site, darkStart(site, afternoon)!)!;
+    bool at(DateTime t) => simpleQueueIsTonights(afternoon, site, t);
+    expect(at(dawn.subtract(const Duration(minutes: 1))), isTrue);
+    expect(at(dawn.add(const Duration(minutes: 1))), isFalse);
+    expect(
+      simpleQueueIsTonights(
+        afternoon,
+        null,
+        afternoon.add(const Duration(hours: 23)),
+      ),
+      isTrue,
+    );
+  });
+
+  test('a plan that waits for the dark says when it starts', () {
+    final made = buildImagingRunBody(
+      raDeg: 10,
+      decDeg: 41,
+      targetName: 'M31',
+      exposureSeconds: 60,
+      frameCount: 10,
+      coolToC: -10,
+    );
+    final at = DateTime.utc(2026, 12, 16, 23, 40);
+    final body = scheduleRunBody(
+      made,
+      at,
+      now: DateTime.utc(2026, 12, 16, 20),
+      daemonUtcOffsetMinutes: -300,
+    );
+    expect(
+      scheduledStartOf(
+        body,
+        now: DateTime.utc(2026, 12, 16, 20, 5),
+        daemonUtcOffsetMinutes: -300,
+      )?.toUtc(),
+      at,
+    );
+    expect(scheduledStartOf(made, now: at), isNull);
+  });
+}

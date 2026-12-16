@@ -26,6 +26,7 @@ import 'services/window_mode.dart';
 import 'state/client_gps_state.dart';
 import 'state/album/album_art.dart';
 import 'state/backup/backup_stream_state.dart';
+import 'state/last_place_state.dart';
 import 'state/launch_gate_state.dart';
 import 'state/settings/migrated_sections.dart';
 import 'state/sky_atlas/dso_catalog_state.dart';
@@ -113,10 +114,10 @@ class OpenAstroAraApp extends StatelessWidget {
             builder: (context, ref, _) => Localizations.override(
               context: context,
               locale: ref.watch(appLocaleProvider),
-              // Simple Mode's alarm (the one popup kept) and its message
+              // The safety alarm of either look, and Simple Mode's message
               // pills, over every screen; every snackbar there is a pill.
               child: SimpleScaffoldMessenger(
-                child: SimpleSafetyAlarmLayer(
+                child: SafetyAlarmLayer(
                   child: child ?? const SizedBox.shrink(),
                 ),
               ),
@@ -168,6 +169,8 @@ class _RootRouter extends ConsumerWidget {
     // profile box, the cache seed and the gear hydration belong to the old rig.
     ref.listen(launchGateRearmProvider, (previous, next) {});
     ref.listen(migratedSectionsResetProvider, (previous, next) {});
+    // Each look opens where it was left, after a switch and a restart.
+    ref.listen(lastPlaceProvider, (previous, next) {});
     // ALP-4890 — a relaunch enters on the rig's active profile.
     ref.listen(launchAutoEnterProvider, (previous, next) {});
     // #1570 — the full UI goes back to the profile screen after 15 s without the rig.
@@ -179,7 +182,7 @@ class _RootRouter extends ConsumerWidget {
     // the profile box: with servers saved the flow would otherwise resume one
     // step in, and "back to the launchpad" should mean screen one.
     final serverChooserRequested = ref.watch(serverChooserRequestedProvider);
-    // ALP-4810 — Simple Mode (behind its experimental toggle) picks the shell.
+    // ALP-4810 — the look this computer chose (a phone: Simple Mode) picks the shell.
     final shell = shellFor(simple: ref.watch(simpleModeActiveProvider));
     final Widget routed = saved.when(
       data: (servers) => offline

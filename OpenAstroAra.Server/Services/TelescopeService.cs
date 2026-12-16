@@ -1011,7 +1011,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // motor: refuse it. #2066 — checked before the renewal, not after it: Emergency Stop's first step and a park count
         // the stop without cancelling the leases, so a renewal that only extended a lease would outlive them. A refused
         // renewal lets the lease run out, and the lease timer stops the axis.
-        if (effective != 0 && unlessAbortedSince is long since && Interlocked.Read(ref _abortEpoch) != since) {
+        // The direction pad tags nothing: its renewals count from the press they belong to. A held arrow would otherwise
+        // start the motor again after every stop, also one sent from another device.
+        var stopsAtStart = unlessAbortedSince
+            ?? (effective != 0 && leaseMs is int held ? Lease.PressBeganAt(axis, effective, held, LeaseClock.GetUtcNow(), AbortEpoch) : null);
+        if (effective != 0 && stopsAtStart is long since && Interlocked.Read(ref _abortEpoch) != since) {
             throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(since)}) after this move began; the move is not restarted");
         }
         if (effective == 0 || leaseMs is null) {
@@ -1037,7 +1041,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
         // An abort that landed between the check above and the driver call: the move may have reached the mount
         // after the AbortSlew, so stop the axis again rather than leave it running.
-        if (effective != 0 && unlessAbortedSince is long racedSince && Interlocked.Read(ref _abortEpoch) != racedSince) {
+        if (effective != 0 && stopsAtStart is long racedSince && Interlocked.Read(ref _abortEpoch) != racedSince) {
             await Task.Run(() => client.MoveAxis(axisEnum, 0), CancellationToken.None).ConfigureAwait(false);
             throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(racedSince)}) while this move started; the axis is stopped again");
         }

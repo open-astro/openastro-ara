@@ -159,9 +159,9 @@ Show the user the notes and get an OK. The wording is their call.
 2. Open the PR into the stable branch: `gh pr create --base stable/X.Y --title "Release <display>"`.
    The body fills `.github/pull_request_template.md`: the two-sentence summary from the notes under
    **What Changed** plus "Notes for the GitHub Release: `docs/releases/<display>.md`"; "No issue
-   exists" and what the release is under **Linked Issues or Issue Description**; `None` under
-   **Decision records**; the checks this command ran under **Verification**. Check it first:
-   `python3 scripts/check-pr-template.py --body-file <file>`.
+   exists" and what the release is under **Linked Issues or Issue Description**; "Both looks: no screen
+   changes of its own" under **Both looks**; `None` under **Decision records**; the checks this command
+   ran under **Verification**. Check it first: `python3 scripts/check-pr-template.py --body-file <file>`.
 3. Run `/pr-checker` on the PR for the review loop. A release PR changes no code, so one round is
    normal; the bot's notes on wording are the user's call, not defects. `stable/**` has no merge
    queue and allows only merge commits, so the merge is `gh pr merge <N> --merge`.
@@ -302,7 +302,9 @@ else
 fi
 ```
 
-The PR body fills the template (what the tag carried; "No issue exists"; Decision records `None`).
+The PR body fills the template (what the tag carried; "No issue exists"; "Both looks: no screen changes
+of its own"; Decision records `None`). Check it before the push:
+`python3 scripts/check-pr-template.py --body-file <file>`.
 No fragment and no `Falsified by:` list: the `falsified-by` gate exempts a merge down through
 `scripts/merge-down.py` when the head name matches and every non-merge commit is already on
 `stable/X.Y`. Do not push any other commit to the head, or the PR falls back under the gate.

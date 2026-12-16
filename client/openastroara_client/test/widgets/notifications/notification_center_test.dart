@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/cursor_page.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/notifications_api.dart';
@@ -53,14 +54,16 @@ class _FakeClient implements NotificationsClient {
 AraNotification _n(String id,
         {required String title,
         bool read = false,
+        NotificationSeverity severity = NotificationSeverity.warning,
+        String message = 'It could not find a star after three tries.',
         Duration age = const Duration(minutes: 4)}) =>
     AraNotification(
       id: id,
       postedUtc: DateTime.now().subtract(age),
-      severity: NotificationSeverity.warning,
+      severity: severity,
       category: NotificationCategory.equipment,
       title: title,
-      message: 'It could not find a star after three tries.',
+      message: message,
       read: read,
       dismissed: false,
     );
@@ -113,6 +116,34 @@ void main() {
     expect(find.textContaining('Equipment · 4 minutes ago'), findsOneWidget);
   });
 
+  testWidgets('the list says why the mount stopped at the meridian limit', (
+    tester,
+  ) async {
+    // As MeridianStopWatch posts it.
+    const why =
+        'Tracking stopped 10 min before the meridian (meridian flip off). Plan '
+        "paused. Ara didn't move the mount. Slew to another target before you "
+        'turn tracking back on and resume the plan.';
+    await _pump(
+      tester,
+      _FakeClient([
+        _n(
+          'a',
+          title: 'Meridian limit reached: tracking stopped',
+          severity: NotificationSeverity.critical,
+          message: why,
+        ),
+      ]),
+    );
+    await tester.tap(find.byType(IconButton).first);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Meridian limit reached: tracking stopped'),
+      findsOneWidget,
+    );
+    expect(find.text(why), findsOneWidget);
+  });
+
   testWidgets('dismiss appears when you reach for the row, not before',
       (tester) async {
     final client = _FakeClient([_n('a', title: 'Guider gave up')]);
@@ -135,7 +166,28 @@ void main() {
     expect(client.dismissed, ['a']);
     expect(find.text('Guider gave up'), findsNothing);
     expect(find.text("You're all caught up."), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'on a touch screen, which has no hover, dismiss is always there',
+    (tester) async {
+      final client = _FakeClient([_n('a', title: 'Guider gave up')]);
+      await _pump(tester, client);
+      await tester.tap(find.byType(IconButton).first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byTooltip('Dismiss')).shortestSide,
+        greaterThanOrEqualTo(44),
+      );
+      await tester.tap(find.byTooltip('Dismiss'));
+      await tester.pumpAndSettle();
+      expect(client.dismissed, ['a']);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
 
   testWidgets('a backlog reads as a timeline, not one undifferentiated wall',
       (tester) async {
@@ -154,18 +206,19 @@ void main() {
   });
 
   test('relative time reads the way you would say it', () {
+    final l10n = l10nFor(const Locale('en'));
     final now = DateTime(2026, 8, 2, 22);
-    expect(relativeTime(now.subtract(const Duration(seconds: 5)), now: now),
+    expect(relativeTime(l10n, now.subtract(const Duration(seconds: 5)), now: now),
         'just now');
-    expect(relativeTime(now.subtract(const Duration(minutes: 1)), now: now),
+    expect(relativeTime(l10n, now.subtract(const Duration(minutes: 1)), now: now),
         '1 minute ago');
-    expect(relativeTime(now.subtract(const Duration(minutes: 40)), now: now),
+    expect(relativeTime(l10n, now.subtract(const Duration(minutes: 40)), now: now),
         '40 minutes ago');
-    expect(relativeTime(now.subtract(const Duration(hours: 3)), now: now),
+    expect(relativeTime(l10n, now.subtract(const Duration(hours: 3)), now: now),
         '3 hours ago');
-    expect(relativeTime(now.subtract(const Duration(days: 1)), now: now),
+    expect(relativeTime(l10n, now.subtract(const Duration(days: 1)), now: now),
         'yesterday');
-    expect(relativeTime(now.subtract(const Duration(days: 30)), now: now),
+    expect(relativeTime(l10n, now.subtract(const Duration(days: 30)), now: now),
         '2026-07-03');
   });
 }

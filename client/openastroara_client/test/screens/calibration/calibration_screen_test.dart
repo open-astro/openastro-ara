@@ -36,6 +36,7 @@ class _FakeCalibrationClient implements CalibrationClient {
   bool? flatsPark;
   bool? flatsIncludeCovered;
   bool? flatsIncludeBias;
+  bool? flatsBiasAgain;
   bool? flatsIncludeDarks;
   bool? flatsLensCap;
   bool? flatsIncludeFlats;
@@ -76,6 +77,7 @@ class _FakeCalibrationClient implements CalibrationClient {
     bool? parkMountAfter,
     bool includeCoveredFilters = false,
     bool includeBias = false,
+    bool includeCoveredBias = false,
     bool includeDarks = false,
     bool pauseForLensCap = false,
     bool includeFlats = true,
@@ -84,6 +86,7 @@ class _FakeCalibrationClient implements CalibrationClient {
     flatsSessionId = sessionId;
     flatsIncludeFlats = includeFlats;
     flatsIncludeBias = includeBias;
+    flatsBiasAgain = includeCoveredBias;
     flatsIncludeDarks = includeDarks;
     flatsLensCap = pauseForLensCap;
     flatsPark = parkMountAfter;
@@ -248,7 +251,7 @@ void main() {
 
     await tester.tap(find.text('Capture Flats'));
     await tester.pumpAndSettle();
-    expect(find.text('The lights already have matching bias frames.'), findsOneWidget);
+    expect(find.textContaining('The lights already have matching bias frames.'), findsOneWidget);
     expect(find.textContaining('Pause for the lens cap'), findsNothing,
         reason: 'no bias or darks to shoot, so nothing to pause for');
     await tester.tap(find.text('Generate & open'));
@@ -366,7 +369,7 @@ void main() {
     ]);
     await _pump(tester, fake);
 
-    await tester.tap(find.text('Re-shoot flats'));
+    await tester.tap(find.text('Re-shoot flats or bias'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Every filter already has flats from this setup'), findsOneWidget);
     final generate = find.widgetWithText(FilledButton, 'Generate & open');
@@ -379,6 +382,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.flatsIncludeFlats, isTrue);
     expect(fake.flatsIncludeCovered, isTrue);
+  });
+
+  testWidgets('bias on file is shot again once it is ticked', (tester) async {
+    final fake = _FakeCalibrationClient(sessions: [_session(flats: true)]);
+    await _pump(tester, fake);
+    await tester.tap(find.text('Re-shoot flats or bias'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bias'));
+    await tester.pumpAndSettle();
+    expect(find.text('Capture Bias'), findsOneWidget);
+    expect(find.textContaining('Pause for the lens cap'), findsOneWidget);
+    await tester.tap(find.text('Generate & open'));
+    await tester.pumpAndSettle();
+    expect((fake.flatsIncludeFlats, fake.flatsIncludeBias), (false, true));
+    expect(fake.flatsBiasAgain, isTrue, reason: 'else the rig leaves it out');
   });
 
   testWidgets('flats can be left out for a bias-and-darks-only run',

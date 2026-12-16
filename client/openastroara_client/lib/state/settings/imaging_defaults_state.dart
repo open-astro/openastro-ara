@@ -107,6 +107,9 @@ class ImagingDefaultsNotifier extends SelfLoadingSection<ImagingDefaults> {
       api.getImagingDefaultsSection();
 
   @override
+  Object? wire(ImagingDefaults value) => ProfileApi.imagingDefaultsToJson(value);
+
+  @override
   Future<Tagged<ImagingDefaults>> send(
     ProfileApi api,
     ImagingDefaults value,

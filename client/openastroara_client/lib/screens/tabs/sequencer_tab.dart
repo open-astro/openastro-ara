@@ -14,6 +14,7 @@ import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/reduce_motion.dart';
+import '../../widgets/ask_before_losing_work.dart';
 import '../../widgets/sequencer/run_completion_sheet.dart';
 import '../../widgets/sequencer/run_dashboard_band.dart';
 import '../../widgets/sequencer/sequence_editor_tree.dart';
@@ -48,7 +49,37 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
     // ref.listen only fires on *changes*, so an already-selected sequence (e.g.
     // the tab was navigated away from and back) wouldn't load. Pick it up here.
     final id = ref.read(selectedSequenceIdProvider);
-    if (id != null) _load(id);
+    if (id != null) unawaited(_open(id));
+  }
+
+  // A question about the open sequence's unsaved edits is on screen.
+  bool _asking = false;
+
+  /// Show [id]: at once, or after the question when the open sequence has
+  /// unsaved edits. Edits to [id] itself (the tab was rebuilt) stay as they
+  /// are: Run asks which to keep when the copy on the rig changed too, Save
+  /// writes over it.
+  Future<void> _open(String id) async {
+    final open = ref.read(sequenceEditorProvider);
+    if (open == null || !open.isDirty) return _load(id);
+    if (open.id == id) {
+      _loadedId = id;
+      return;
+    }
+    if (_asking) return; // the answer below picks up the latest selection
+    _asking = true;
+    // After this frame: the tab may be just being built.
+    await WidgetsBinding.instance.endOfFrame;
+    final discard = mounted && await mayLoseUnsavedWork(context, settings: false);
+    _asking = false;
+    if (!mounted) return;
+    if (discard) {
+      final wanted = ref.read(selectedSequenceIdProvider);
+      if (wanted != null) _load(wanted);
+    } else {
+      _loadedId = open.id;
+      ref.read(selectedSequenceIdProvider.notifier).select(open.id);
+    }
   }
 
   void _load(String id) {
@@ -133,7 +164,7 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
     // Deselecting (next == null) intentionally leaves the current editor in
     // place — this slice is load-only; clearing the editor is a later slice.
     ref.listen<String?>(selectedSequenceIdProvider, (prev, next) {
-      if (next != null && next != _loadedId) _load(next);
+      if (next != null && next != _loadedId) unawaited(_open(next));
     });
     // §Run-redesign S6 — a finished run is an event: on the active→terminal
     // transition, present the completion sheet (replacing the old silent

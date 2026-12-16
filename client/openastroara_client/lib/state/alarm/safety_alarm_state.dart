@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../settings/notifications_settings_state.dart';
 import '../simple_mode_state.dart' show companionModeProvider;
 import '../ws/ws_providers.dart';
+import 'local_emergency_stop_state.dart';
 
 /// §35.5 bundled tones (generated sine-synth loops shipped in assets/audio/).
 const safetyAlarmTones = <String, String>{
@@ -220,6 +221,9 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
                 : 'Conditions are UNSAFE',
           );
         case 'safety.emergency_stop':
+          // Pressed on this device: no alarm for the person who is standing
+          // here. One that already stands for another reason stays.
+          if (ref.read(localEmergencyStopProvider.notifier).recent) return;
           _weatherActive = true;
           trigger(kEmergencyStopReason, urgent: true);
         case 'safety.safe':
@@ -386,3 +390,8 @@ final safetyAlarmProvider =
     NotifierProvider<SafetyAlarmController, SafetyAlarmState>(
       SafetyAlarmController.new,
     );
+
+/// The alarm is on the screen, ringing or about to.
+final safetyAlarmShowingProvider = Provider<bool>(
+  (ref) => ref.watch(safetyAlarmProvider.select((a) => a.pending || a.ringing)),
+);

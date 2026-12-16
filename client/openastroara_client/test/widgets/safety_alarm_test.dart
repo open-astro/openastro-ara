@@ -1,12 +1,17 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/server.dart';
+import 'package:openastroara/services/server_api.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/ws/client_session_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/theme/ara_theme.dart';
-import 'package:openastroara/widgets/safety_alarm_listener.dart';
+import 'package:openastroara/widgets/safety_alarm.dart';
 
 /// Drives alarm state manually — no WS, no player, no prefs.
 class _ManualAlarm extends SafetyAlarmController {
@@ -24,9 +29,29 @@ class _ManualAlarm extends SafetyAlarmController {
   }
 }
 
+class _Rig implements ServerApi {
+  int stops = 0;
+
+  @override
+  Future<EmergencyStopResult> emergencyStop() async {
+    stops++;
+    return const EmergencyStopResult(
+      alreadyInProgress: false,
+      runsAborted: 0,
+      exposureAborted: false,
+      guidingStopped: false,
+      mountStopped: true,
+      flatPanelLightOff: false,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   testWidgets(
-      'Silence dismisses the modal exactly once — the screen underneath survives',
+      'Silence closes the alarm and nothing else',
       (tester) async {
     final container = ProviderContainer(overrides: [
       safetyAlarmProvider.overrideWith(_ManualAlarm.new),
@@ -38,7 +63,7 @@ void main() {
         container: container,
         child: const MaterialApp(
           home: Scaffold(
-            body: SafetyAlarmListener(child: Text('UNDERLYING SCREEN')),
+            body: Stack(fit: StackFit.expand, children: [Text('UNDERLYING SCREEN'), FullSafetyAlarm()]),
           ),
         ),
       ),
@@ -55,8 +80,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('SAFETY ALERT'), findsNothing);
-    expect(find.text('UNDERLYING SCREEN'), findsOneWidget,
-        reason: 'a double pop would take the screen under the modal with it');
+    expect(find.text('UNDERLYING SCREEN'), findsOneWidget);
   });
 
   testWidgets('the alarm dialog speaks Brazilian Portuguese when that is the language (#1751)',
@@ -74,7 +98,7 @@ void main() {
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: SafetyAlarmListener(child: Text('UNDERLYING SCREEN')),
+            body: Stack(fit: StackFit.expand, children: [Text('UNDERLYING SCREEN'), FullSafetyAlarm()]),
           ),
         ),
       ),
@@ -92,7 +116,7 @@ void main() {
     expect(find.text('Silence alarm'), findsNothing);
   });
 
-  testWidgets('safety.safe clearing the state also drops the modal',
+  testWidgets('safety.safe closes the alarm too',
       (tester) async {
     final container = ProviderContainer(overrides: [
       safetyAlarmProvider.overrideWith(_ManualAlarm.new),
@@ -104,7 +128,7 @@ void main() {
         container: container,
         child: const MaterialApp(
           home: Scaffold(
-            body: SafetyAlarmListener(child: Text('UNDERLYING SCREEN')),
+            body: Stack(fit: StackFit.expand, children: [Text('UNDERLYING SCREEN'), FullSafetyAlarm()]),
           ),
         ),
       ),
@@ -138,7 +162,7 @@ void main() {
         child: MaterialApp(
           theme: buildAraTheme(),
           home: const Scaffold(
-            body: SafetyAlarmListener(child: Text('UNDERLYING SCREEN')),
+            body: Stack(fit: StackFit.expand, children: [Text('UNDERLYING SCREEN'), FullSafetyAlarm()]),
           ),
         ),
       ),
@@ -158,5 +182,57 @@ void main() {
       ),
     );
     expect(silence.style?.backgroundColor?.resolve({}), AraColors.accentError);
+  });
+
+  // Full puts the alarm above the Navigator: no dialog can open from there.
+  testWidgets('on the alarm a keyboard presses Emergency Stop twice', (
+    tester,
+  ) async {
+    final api = _Rig();
+    final page = FocusNode();
+    addTearDown(page.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        safetyAlarmProvider.overrideWith(_ManualAlarm.new),
+        activeServerProvider.overrideWithValue(
+          const AraServer(hostname: 'rig.test', port: 5555),
+        ),
+        serverApiFactoryProvider.overrideWithValue((_) => api),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          builder: (context, child) =>
+              Stack(children: [child!, const FullSafetyAlarm()]),
+          home: Scaffold(body: TextField(focusNode: page)),
+        ),
+      ),
+    );
+    page.requestFocus();
+    await tester.pump();
+    (container.read(safetyAlarmProvider.notifier) as _ManualAlarm).startPending(
+      'unsafe',
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // The first Tab goes to Silence, the second to the stop.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('Press again'), findsOneWidget);
+    expect(api.stops, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(api.stops, 1);
+    await tester.pump();
+    expect(find.text('SAFETY ALERT'), findsNothing);
+    expect(page.hasFocus, isTrue, reason: 'the keyboard is back on the page');
+    await tester.pump(const Duration(seconds: 11));
   });
 }

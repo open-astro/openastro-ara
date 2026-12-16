@@ -225,6 +225,9 @@ class FilterSetNotifier extends SectionNotifier<FilterSetSettings> {
       api.getFilterSetSection();
 
   @override
+  Object? wire(FilterSetSettings value) => ProfileApi.filterSetToJson(value);
+
+  @override
   Future<Tagged<FilterSetSettings>> send(
     ProfileApi api,
     FilterSetSettings value,

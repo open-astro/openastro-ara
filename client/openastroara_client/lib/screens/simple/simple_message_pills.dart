@@ -211,7 +211,8 @@ class _Pill extends ConsumerWidget {
     final question = m.kind == SimpleMessageKind.question;
     // A question stacks too: its words take the pill's width, its answers go
     // underneath (#1745).
-    final stacked = warning || question;
+    // So does an error with a choice (the morning message: Review, OK).
+    final stacked = warning || question || m.actions.length > 1;
     final actionBelow = stacked && m.actions.isNotEmpty;
     // A warning's first line grows with the text size; its dot and × follow.
     final line = TextPainter(
@@ -332,7 +333,7 @@ class _Pill extends ConsumerWidget {
                     m.kind == SimpleMessageKind.warning)
                   Padding(
                     padding: EdgeInsets.only(
-                      top: warning ? math.max(0, firstLineCentre - 24) : 0,
+                      top: stacked ? math.max(0, firstLineCentre - 24) : 0,
                     ),
                     child: IconButton(
                       tooltip: context.l10n.pillsDismiss,
@@ -383,8 +384,11 @@ class _Pill extends ConsumerWidget {
   }
 
   void _answer(SimpleMessagesNotifier notifier, int i) {
-    // A warning stays until it is closed or cleared; its action is help.
-    if (message.kind != SimpleMessageKind.warning) notifier.dismiss(message.id);
+    // A warning stays until it is closed or cleared; its action is help. One
+    // of the rig's notices goes when the module that raised it says so.
+    if (message.kind != SimpleMessageKind.warning && !message.fromRig) {
+      notifier.dismiss(message.id);
+    }
     message.actions[i].onPressed();
   }
 }

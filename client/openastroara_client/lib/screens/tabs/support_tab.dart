@@ -8,6 +8,7 @@ import '../../util/stream_save_location.dart';
 import '../../models/log_entry.dart';
 import '../../state/support/logs_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../widgets/settings/top_over_list.dart';
 import '../../widgets/support/daemon_restart_card.dart';
 import '../../widgets/support/bug_report_card.dart';
 import '../../widgets/support/client_log_card.dart';
@@ -201,9 +202,8 @@ class _SupportTabState extends ConsumerState<SupportTab> {
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return TopOverList(
+      top: [
         BugReportCard(savePathPicker: widget.savePathPicker),
         const Divider(height: 1),
         clientLog,
@@ -212,68 +212,86 @@ class _SupportTabState extends ConsumerState<SupportTab> {
         const Divider(height: 1),
         _toolbar(context),
         const Divider(height: 1),
-        Expanded(child: _body(context)),
       ],
+      list: _body(context),
     );
   }
 
   Widget _toolbar(BuildContext context) {
+    final filter = TextField(
+      controller: _substringCtl,
+      decoration: const InputDecoration(
+        isDense: true,
+        prefixIcon: Icon(Icons.search, size: 18),
+        hintText: 'Filter by text…',
+        helperText: 'Press Enter to filter',
+        border: OutlineInputBorder(),
+      ),
+      // Re-check _loading at call time (not just the build-time gate) so a
+      // submit in the frame before _loading flips can't fire a redundant
+      // tail. _refreshGen would absorb it anyway, but this avoids the work.
+      onSubmitted: (_) {
+        if (!_loading) _refresh();
+      },
+    );
+    final level = DropdownButton<String>(
+      value: _minLevel,
+      items: [
+        for (final l in _levels) DropdownMenuItem(value: l, child: Text(l)),
+      ],
+      onChanged: _loading
+          ? null
+          : (v) {
+              if (v == null) return;
+              setState(() => _minLevel = v);
+              _refresh();
+            },
+    );
+    final refresh = IconButton(
+      icon: const Icon(Icons.refresh),
+      tooltip: 'Refresh',
+      onPressed: _loading ? null : _refresh,
+    );
+    final download = FilledButton.icon(
+      onPressed: _downloading ? null : _download,
+      icon: _downloading
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: AdaptiveProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.download, size: 18),
+      label: const Text('Download log'),
+    );
     return Padding(
       padding: const EdgeInsets.all(8),
-      child: Row(
-        children: [
-          DropdownButton<String>(
-            value: _minLevel,
-            items: [
-              for (final l in _levels)
-                DropdownMenuItem(value: l, child: Text(l)),
-            ],
-            onChanged: _loading
-                ? null
-                : (v) {
-                    if (v == null) return;
-                    setState(() => _minLevel = v);
-                    _refresh();
-                  },
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _substringCtl,
-              decoration: const InputDecoration(
-                isDense: true,
-                prefixIcon: Icon(Icons.search, size: 18),
-                hintText: 'Filter by text…',
-                helperText: 'Press Enter to filter',
-                border: OutlineInputBorder(),
+      child: LayoutBuilder(
+        builder: (context, box) =>
+            box.maxWidth < MediaQuery.textScalerOf(context).scale(520)
+            // Too narrow for one row: the filter takes a line of its own.
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [level, refresh, download],
+                  ),
+                  filter,
+                ],
+              )
+            : Row(
+                children: [
+                  level,
+                  const SizedBox(width: 8),
+                  Expanded(child: filter),
+                  const SizedBox(width: 8),
+                  refresh,
+                  const SizedBox(width: 4),
+                  download,
+                ],
               ),
-              // Re-check _loading at call time (not just the build-time gate) so a
-              // submit in the frame before _loading flips can't fire a redundant
-              // tail. _refreshGen would absorb it anyway, but this avoids the work.
-              onSubmitted: (_) {
-                if (!_loading) _refresh();
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: _loading ? null : _refresh,
-          ),
-          const SizedBox(width: 4),
-          FilledButton.icon(
-            onPressed: _downloading ? null : _download,
-            icon: _downloading
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: AdaptiveProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.download, size: 18),
-            label: const Text('Download log'),
-          ),
-        ],
       ),
     );
   }
@@ -285,13 +303,14 @@ class _SupportTabState extends ConsumerState<SupportTab> {
     if (entries == null) {
       if (_error != null) {
         return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 8),
-              OutlinedButton(onPressed: _refresh, child: const Text('Retry')),
-            ],
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                Text(_error!, textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: _refresh, child: const Text('Retry')),
+              ],
+            ),
           ),
         );
       }

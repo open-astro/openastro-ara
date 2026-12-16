@@ -222,8 +222,8 @@ public sealed partial class GuiderRecoveryCoordinator {
             Dismissed: false,
             DismissedUtc: null,
             Payload: null,
-            RelatedEntityType: "guider",
-            RelatedEntityId: null);
+            RelatedEntityType: NotificationConditions.RelatedEntityType,
+            RelatedEntityId: NotificationConditions.GuiderLink);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Guider link lost — starting §63.3 crash recovery")]
     partial void LogRecoveryStarted();

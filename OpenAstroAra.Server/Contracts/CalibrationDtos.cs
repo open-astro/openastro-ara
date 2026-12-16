@@ -71,7 +71,7 @@ public sealed record CalibrationFilterSummaryDto(
 /// <c>IncludeCoveredFilters</c>; with every filter covered the plan is empty and nothing is stored.
 /// <c>IncludeBias</c> adds bias sets after the flats (panel off, cover still closed) for each
 /// (gain, offset, binning) of the lights that has no bias frames yet, <c>BiasFrameCount</c> each
-/// (null = the default). <c>IncludeDarks</c> adds dark sets for each (exposure, gain, temperature)
+/// (null = the default), and with <c>IncludeCoveredBias</c> for those on file too. <c>IncludeDarks</c> adds dark sets for each (exposure, gain, temperature)
 /// of the lights with no darks yet, <c>DarkFrameCount</c> each. <c>PauseForLensCap</c> opens the
 /// panel's cover and waits for the user to put the lens cap on before those bias and darks; a run
 /// that shoots sky flats always pauses, since nothing covers the optics after them.
@@ -94,7 +94,8 @@ public sealed record MatchingFlatsRequestDto(
     int? DarkFrameCount = null,
     bool PauseForLensCap = false,
     bool IncludeFlats = true,
-    bool ReshootAssumedCoverage = false);
+    bool ReshootAssumedCoverage = false,
+    bool IncludeCoveredBias = false);
 
 /// <summary>Sequence the server generated to capture matching flats for the session.
 /// <c>GeneratedSequenceId</c> is the persisted §38 sequence (runnable via

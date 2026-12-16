@@ -141,9 +141,9 @@ List<TonightSkyObject> computeTonightSkyLocal({
   /// null = off. Magnitude-less targets always stay.
   double? magnitudeFloor,
 
-  /// Plan's Tonight's Best: rank for the rest of tonight — hours above
-  /// [kRankMinAltDeg] from now to dawn first, framing then score as
-  /// tie-breaks — rather than by the whole-night score.
+  /// Tonight's Best: score for the rest of tonight. The hours that count are
+  /// those above [kRankMinAltDeg] from now to dawn, not the whole night's, and
+  /// a target with less than an hour of them left falls back.
   bool restOfNight = false,
 }) {
   // The curated imaging-regions layer (realistic extents + evocative names for
@@ -339,6 +339,15 @@ List<TonightSkyObject> computeTonightSkyLocal({
     final transitUtc = nearestTransitUtc(at, h0);
 
     final altNow = altitudeFromHourAngleDeg(o.decDeg, lat, h0);
+    final hoursLeft = span == null
+        ? null
+        : hoursAboveInSpan(
+            span,
+            o.raDeg,
+            o.decDeg,
+            site,
+            floorDeg: kRankMinAltDeg,
+          );
     final (score, framing, reasons, hoursScore) = _scoreObject(
       o,
       fov.$1,
@@ -346,6 +355,7 @@ List<TonightSkyObject> computeTonightSkyLocal({
       peakAltDeg,
       integrationHours,
       sky,
+      hoursLeft: hoursLeft,
     );
 
     // Moon context over THIS window (separation at the midpoint).
@@ -433,7 +443,7 @@ List<TonightSkyObject> computeTonightSkyLocal({
         'dark nebula — a silhouette target that needs a dark sky and long '
         'broadband integration (−40%)',
       );
-    } else if (_isTieredNebulaType(o.type) &&
+    } else if (_isTieredType(o.type) &&
         o.magnitude == null &&
         o.surfaceBrightness == null) {
       // Nebula rows with NO photometry, whatever catalog they came from:
@@ -484,6 +494,16 @@ List<TonightSkyObject> computeTonightSkyLocal({
                     '${bright ? ' under a ${sky.label} sky (−25%)' : ' (−15%)'}',
         );
       }
+    }
+    if (hoursLeft != null && hoursLeft < 1) {
+      adjusted *= hoursLeft;
+      adjustReasons.add(
+        hoursLeft <= 0
+            ? 'not above ${kRankMinAltDeg.round()}° for the rest of tonight '
+                  '(−100%)'
+            : 'under an hour left tonight '
+                  '(−${((1 - hoursLeft) * 100).round()}%)',
+      );
     }
     // #1176 moon factor, applied with the other post-sum multipliers.
     final moonFactor = tonightMoonFactor(
@@ -563,15 +583,7 @@ List<TonightSkyObject> computeTonightSkyLocal({
         transitUtc: transitUtc,
         integrationHours: double.parse(integrationHours.toStringAsFixed(2)),
         remainingHours: double.parse(remainingHours.toStringAsFixed(2)),
-        hoursLeft: span == null
-            ? 0
-            : hoursAboveInSpan(
-                span,
-                o.raDeg,
-                o.decDeg,
-                site,
-                floorDeg: kRankMinAltDeg,
-              ),
+        hoursLeft: hoursLeft ?? 0,
         track: TargetTrack.fromAltitudeSamples(
           target,
           darkTimes,
@@ -602,16 +614,6 @@ List<TonightSkyObject> computeTonightSkyLocal({
   }
 
   scored.sort((a, b) {
-    if (restOfNight) {
-      // Quarter-hour buckets, so near-equal hours fall through to framing.
-      final h = (b.$2.hoursLeft * 4).round().compareTo(
-        (a.$2.hoursLeft * 4).round(),
-      );
-      if (h != 0) return h;
-      final f = _framingRank(b.$2.framing)
-          .compareTo(_framingRank(a.$2.framing));
-      if (f != 0) return f;
-    }
     final c = b.$1.compareTo(a.$1);
     return c != 0 ? c : a.$2.id.compareTo(b.$2.id);
   });
@@ -620,13 +622,6 @@ List<TonightSkyObject> computeTonightSkyLocal({
       : scored;
   return [for (final s in capped) s.$2];
 }
-
-int _framingRank(TonightFraming f) => switch (f) {
-  TonightFraming.good => 4,
-  TonightFraming.goodFit => 3,
-  TonightFraming.tooSmall || TonightFraming.tooBig => 2,
-  _ => 1,
-};
 
 /// #1176 moon multiplier: 1 − maxPenalty × lit × moonUpFraction × proximity;
 /// proximity = clamp((60 − separation) / 60, 0, 1).
@@ -657,8 +652,9 @@ double tonightMoonFactor({
   double fovHeightArcmin,
   double peakAltDeg,
   double integrationHours,
-  SkyState sky,
-) {
+  SkyState sky, {
+  double? hoursLeft,
+}) {
   final reasons = <String>[];
 
   // 1. Framing fit (dominant) — full parity with the daemon now that the
@@ -704,13 +700,16 @@ double tonightMoonFactor({
   reasons.add('$framingTag (+${framingScore.toStringAsFixed(0)})');
 
   // 2. Integration hours — linear ramp saturating at 6 h.
-  final hoursScore =
-      _hoursWeight * (integrationHours / _hoursSaturationHours).clamp(0.0, 1.0);
-  final h = integrationHours;
+  final h = hoursLeft ?? integrationHours;
+  final hoursScore = _hoursWeight * (h / _hoursSaturationHours).clamp(0.0, 1.0);
   final hoursLabel = h == h.roundToDouble()
       ? h.toStringAsFixed(0)
       : h.toStringAsFixed(1);
-  reasons.add('$hoursLabel h dark window (+${hoursScore.toStringAsFixed(0)})');
+  reasons.add(
+    '$hoursLabel h '
+    '${hoursLeft == null ? 'dark window' : 'left above ${kRankMinAltDeg.round()}° tonight'} '
+    '(+${hoursScore.toStringAsFixed(0)})',
+  );
 
   // 3. Peak altitude — sin(peak alt) tracks 1/airmass.
   final altScore =
@@ -885,9 +884,11 @@ String _adviceTag(TonightFilterAdvice approach) => switch (approach) {
 String _shortNum(double v) =>
     v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
-/// Nebula types whose photometry-less rows are tiered (see the adjust block).
-bool _isTieredNebulaType(String type) =>
-    const {'HII', 'EmN', 'Neb', 'Cl+N', 'PN', 'RfN', 'SNR'}.contains(type);
+/// Types whose photometry-less rows are tiered (see the adjust block): the
+/// nebulae, and OpenNGC's "Other", mostly a few stars once taken for an object.
+bool _isTieredType(String type) => const {
+  'HII', 'EmN', 'Neb', 'Cl+N', 'PN', 'RfN', 'SNR', 'Other', //
+}.contains(type);
 
 /// Tier for an unlisted photometry-less row of [type]: faint planetaries,
 /// reflection nebulae and remnants are specialist targets (tier 1); an

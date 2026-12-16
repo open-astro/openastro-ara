@@ -129,6 +129,12 @@ public interface ISequencerService {
     /// best-effort — the release is never starved by a solve/AF fault.</summary>
     Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> SkipAsync(Guid id, string? idempotencyKey, CancellationToken ct);
+
+    /// <summary>Ends the target the run is on (every frame of it), or its Flats or Calibration block, so the
+    /// plan goes on with the next entry; a paused run stays paused before it. <see cref="SkipAsync"/> ends
+    /// only the step in hand, so a loop takes its next frame of the same target. Null when no target is in
+    /// hand: no active run, or it is in its own start or end steps.</summary>
+    Task<OperationAcceptedDto?> SkipTargetAsync(Guid id, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> AbortAsync(Guid id, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> StopAsync(Guid id, string? idempotencyKey, CancellationToken ct);
 
@@ -229,9 +235,9 @@ public interface ISequencerService {
         Task.FromResult<IReadOnlyList<Guid>>([]);
 
     /// <summary>
-    /// §42.2 — skip the currently-executing instructions of every active run (the guider-fault flow's
-    /// <c>skip_target</c> action). Same semantics as <see cref="SkipAsync"/> per run, but daemon-automated
-    /// (no §58.12 user-activity signal). Returns the count of runs a skip was issued on.
+    /// §42.2 — skip the target of every active run (the guider-fault flow's <c>skip_target</c> action), or
+    /// the step in hand of a run that is on none. A Flats or Calibration block goes on: it needs no guiding. As <see cref="SkipTargetAsync"/> per run, but
+    /// daemon-automated (no §58.12 user-activity signal). Returns the count of runs a skip was issued on.
     /// </summary>
     Task<int> SkipActiveRunsAsync(CancellationToken ct);
 

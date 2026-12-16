@@ -21,6 +21,10 @@ class SessionSummary {
   /// Warning-and-above notifications posted during the run, newest first.
   final List<AraNotification> incidents;
 
+  /// The three to name where there is no room for all: worst first.
+  List<AraNotification> get worstIncidents =>
+      ([...incidents]..sort(worstFirst)).take(3).toList();
+
   /// The run's end-state reason (`instruction_failed` when a step failed,
   /// `run_failed` when the run stopped on an error) and the rig's words.
   final String? reasonCode;
@@ -98,6 +102,12 @@ class SessionSummary {
   }
 }
 
+/// The worst notification first; of two as bad, the newest.
+int worstFirst(AraNotification a, AraNotification b) {
+  final worse = b.severity.index.compareTo(a.severity.index);
+  return worse != 0 ? worse : b.postedUtc.compareTo(a.postedUtc);
+}
+
 /// The run states a session summary is about: the run is over, or the daemon
 /// parked it awaiting the user (§58.12 unattended shutdown leaves the run
 /// paused so a morning resume is possible).
@@ -132,9 +142,10 @@ DateTime? sessionEndAnchor(
 
 /// Incidents are warning-and-above notifications posted from the run's start
 /// until shortly after its end anchor (the shutdown ladder posts its record a
-/// few minutes after the pause), newest first, capped so the card stays a
-/// card. With no anchor at all only notifications the daemon tied to this
-/// sequence count — a dew warning the morning after is not the night's story.
+/// few minutes after the pause), newest first. The card has room for [cap]:
+/// the worst stay, so later warnings never push a critical one out. With no
+/// anchor at all only notifications the daemon tied to this sequence count — a
+/// dew warning the morning after is not the night's story.
 /// Pure: no wall clock.
 List<AraNotification> incidentsFor(
   SequenceRunStateInfo run,
@@ -157,8 +168,9 @@ List<AraNotification> incidentsFor(
                 (end != null ? !n.postedUtc.isAfter(end) : related(n)),
           )
           .toList()
-        ..sort((a, b) => b.postedUtc.compareTo(a.postedUtc));
-  return hits.take(cap).toList();
+        ..sort(worstFirst);
+  return hits.take(cap).toList()
+    ..sort((a, b) => b.postedUtc.compareTo(a.postedUtc));
 }
 
 /// Build the card for one run, or null when its state is not worth a card.

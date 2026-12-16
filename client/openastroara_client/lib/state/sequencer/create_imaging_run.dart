@@ -168,6 +168,11 @@ Future<ImagingRunResult?> createImagingRun(
   bool recalibrateGuider = false,
   // #1757 — Simple Mode: flats right after the target (see [buildTargetBlock]).
   bool flatsAfterTarget = false,
+  bool flatsAtNightEnd = false,
+  // False: this target is imaged without guiding, whatever the plan chose.
+  bool guiding = true,
+  // Kept with a NEW sequence on the rig: how Simple Mode finds its queue again.
+  String? description,
 }) async {
   // Pin the autoDispose API for the whole create. With no widget watching
   // it (the coordinate-entry dialog, a Tonight's Sky row whose panel just
@@ -201,6 +206,9 @@ Future<ImagingRunResult?> createImagingRun(
       pauseForFilterSwap: pauseForFilterSwap,
       recalibrateGuider: recalibrateGuider,
       flatsAfterTarget: flatsAfterTarget,
+      flatsAtNightEnd: flatsAtNightEnd,
+      guiding: guiding,
+      description: description,
     );
   } finally {
     keepApi.close();
@@ -230,6 +238,10 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   bool pauseForFilterSwap = true,
   required bool recalibrateGuider,
   bool flatsAfterTarget = false,
+  bool flatsAtNightEnd = false,
+  // False: this target is imaged without guiding, whatever the plan chose.
+  bool guiding = true,
+  String? description,
 }) async {
   final api = container.read(sequenceApiProvider);
 
@@ -256,14 +268,14 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     // No daemon to ask what the rig has — settings are the best we know (the
     // cache holds no guider settings: no guider then).
     final rig = rigCapabilitiesFromSettings(
-      container.read(phd2SettingsProvider).value,
+      container.read(phd2SettingsProvider.notifier).saved,
     )
         .copyWith(pauseForFilterSwap: pauseForFilterSwap);
     // The offline cache's copy (ADR 0015): a section it lacks stops the
     // create before the plan chooser, as connected, never a client default.
     final (defaults, af, unguided) = _loadedRunSettings(container, rig);
     final choice = filterPlan != null
-        ? TargetPlanChoice(filterPlan: filterPlan, guide: rig.guider)
+        ? TargetPlanChoice(filterPlan: filterPlan, guide: rig.guider && guiding)
         : await _choosePlan(
       ref,
       container,
@@ -272,6 +284,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       decDeg: decDeg,
       remainingDarkHours: remainingDarkHours,
       rig: rig,
+      guiding: guiding,
     );
     if (choice == null) return ImagingRunResult.userCancelled;
     final exposureSeconds = exposureOverride ??
@@ -282,6 +295,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     final afEvery = af.everyNHours > 0 && exposureSeconds > 0
         ? math.max(1, ((af.everyNHours * 3600.0) / exposureSeconds).ceil())
         : null;
+    final stopGuidingFirst = _stopsGuidingFirst(choice, rig);
     var body = buildImagingRunBody(
       raDeg: panels.first.raDeg,
       decDeg: panels.first.decDeg,
@@ -307,6 +321,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       ditherEveryNExposures: _ditherCadence(container, choice),
       manualFilterSwap: choice.manualFilterSwap,
       flatsAfter: flatsAfterTarget,
+      flatsAtNightEnd: flatsAtNightEnd,
+      stopGuidingFirst: stopGuidingFirst,
     );
     // Mosaic: one further target block per remaining panel, grafted before
     // the session-end steps (same shape a manual multi-target append builds).
@@ -336,6 +352,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
           ditherEveryNExposures: _ditherCadence(container, choice),
           manualFilterSwap: choice.manualFilterSwap,
           flatsAfter: flatsAfterTarget,
+          flatsAtNightEnd: flatsAtNightEnd,
+          stopGuidingFirst: stopGuidingFirst,
         ),
       );
     }
@@ -371,6 +389,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
             ditherEveryNExposures: _ditherCadence(container, choice),
             manualFilterSwap: choice.manualFilterSwap,
             flatsAfter: flatsAfterTarget,
+            flatsAtNightEnd: flatsAtNightEnd,
+            stopGuidingFirst: stopGuidingFirst,
           ),
       ]);
       if (appended) {
@@ -408,7 +428,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   // §Run smart targets — offer the SHO / LRGB / single-filter plan chooser
   // when the filter set gives a real choice. Null = the user cancelled.
   final choice = filterPlan != null
-        ? TargetPlanChoice(filterPlan: filterPlan, guide: rig.guider)
+        ? TargetPlanChoice(filterPlan: filterPlan, guide: rig.guider && guiding)
         : await _choosePlan(
     ref,
     container,
@@ -417,8 +437,10 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     decDeg: decDeg,
     remainingDarkHours: remainingDarkHours,
     rig: rig,
+    guiding: guiding,
   );
   if (choice == null) return ImagingRunResult.userCancelled;
+  final stopGuidingFirst = _stopsGuidingFirst(choice, rig);
   final ditherEvery = _ditherCadence(container, choice);
 
   final exposureSeconds = exposureOverride ??
@@ -463,6 +485,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
           ditherEveryNExposures: ditherEvery,
           manualFilterSwap: choice.manualFilterSwap,
           flatsAfter: flatsAfterTarget,
+          flatsAtNightEnd: flatsAtNightEnd,
+          stopGuidingFirst: stopGuidingFirst,
         ),
     ];
     // §38.9 — a RUNNING selected sequence now takes the append LIVE: the
@@ -522,6 +546,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     ditherEveryNExposures: ditherEvery,
     manualFilterSwap: choice.manualFilterSwap,
     flatsAfter: flatsAfterTarget,
+    flatsAtNightEnd: flatsAtNightEnd,
+    stopGuidingFirst: stopGuidingFirst,
   );
   // Mosaic: a target block per remaining panel, before the session-end steps.
   for (final p in panels.skip(1)) {
@@ -550,6 +576,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
         ditherEveryNExposures: ditherEvery,
         manualFilterSwap: choice.manualFilterSwap,
         flatsAfter: flatsAfterTarget,
+        flatsAtNightEnd: flatsAtNightEnd,
+        stopGuidingFirst: stopGuidingFirst,
       ),
     );
   }
@@ -561,7 +589,12 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       '${identityHashCode(body).toRadixString(16)}';
   final String id;
   try {
-    id = await api.create(targetName, body, idempotencyKey: createKey);
+    id = await api.create(
+      targetName,
+      body,
+      description: description,
+      idempotencyKey: createKey,
+    );
   } on DioException catch (e) {
     // §2 offline planning — a chosen server whose daemon is down/unreachable
     // still yields a non-null api, so "offline" surfaces here as a transport
@@ -626,18 +659,19 @@ Future<TargetPlanChoice?> _choosePlan(
   required double decDeg,
   double? remainingDarkHours,
   required RigCapabilities rig,
+  required bool guiding,
 }) async {
   // The silent (no chooser) choice still guides when the rig has a guider —
   // an OSC rig with a guider skipped guiding for exactly this reason.
   if (!planOptionsAvailable(
-    container.read(filterSetProvider).value?.filters ?? const [],
+    container.read(filterSetProvider.notifier).saved?.filters ?? const [],
   )) {
-    return TargetPlanChoice(guide: rig.guider);
+    return TargetPlanChoice(guide: rig.guider && guiding);
   }
   // No widget (a container caller), or it is gone: the silent choice.
   final context = ref?.context;
   if (context == null || !context.mounted) {
-    return TargetPlanChoice(guide: rig.guider);
+    return TargetPlanChoice(guide: rig.guider && guiding);
   }
   return showTargetPlanDialog(
     context,
@@ -649,6 +683,13 @@ Future<TargetPlanChoice?> _choosePlan(
   );
 }
 
+/// Whether a target opens with Stop Guiding: one imaged without guiding on a
+/// rig that has a guider. Not asked of the guider as it is now: a list made by
+/// day, before the guider is connected, runs at night with guiding left on by
+/// the target before. The step does nothing when there is nothing to stop.
+bool _stopsGuidingFirst(TargetPlanChoice choice, RigCapabilities rig) =>
+    !choice.guide && rig.guider;
+
 /// The dither cadence for the run's imaging loops: the OpenAstro Guider settings' every-N
 /// frames when the user chose to guide and dithering is on; null = no dither
 /// trigger (also whenever guiding was declined — dithering without a guider
@@ -657,7 +698,7 @@ Future<TargetPlanChoice?> _choosePlan(
 /// a client default.
 int? _ditherCadence(ProviderContainer container, TargetPlanChoice choice) {
   if (!choice.guide) return null;
-  final phd2 = _loaded(container.read(phd2SettingsProvider));
+  final phd2 = container.read(phd2SettingsProvider.notifier).savedOrThrow;
   return phd2.ditherEnabled ? math.max(1, phd2.ditherEveryNFrames) : null;
 }
 
@@ -885,7 +926,7 @@ Future<void> _registerMosaicProject(
 
 /// The sections a run on [rig] is built from, or [SectionNotLoadedException]
 /// when one holds no copy (the rig's or the offline cache's): a run never
-/// takes a client default (ADR 0015 rule 3). Checked before the plan chooser,
+/// takes a client default (ADR 0015 rule 3), nor an edit nobody saved. Checked before the plan chooser,
 /// so a refused create has asked nothing and sent nothing. A rig with a
 /// guider needs the guider settings (the dither cadence when the user
 /// guides); one without needs the unguided knobs (the guard, probe and
@@ -895,10 +936,10 @@ Future<void> _registerMosaicProject(
   ProviderContainer container,
   RigCapabilities rig,
 ) {
-  final defaults = _loaded(container.read(imagingDefaultsProvider));
-  final af = _loaded(container.read(autofocusSettingsProvider));
+  final defaults = container.read(imagingDefaultsProvider.notifier).savedOrThrow;
+  final af = container.read(autofocusSettingsProvider.notifier).savedOrThrow;
   if (rig.guider) {
-    _loaded(container.read(phd2SettingsProvider));
+    container.read(phd2SettingsProvider.notifier).savedOrThrow;
     return (defaults, af, const UnguidedOptions());
   }
   return (defaults, af, unguidedOptionsOf(container));
@@ -912,13 +953,10 @@ Future<void> requireRunSections(ProviderContainer container) async {
   _loadedRunSettings(container, await readRigCapabilities(container));
 }
 
-T _loaded<T>(LoadedSection<T> section) =>
-    section.value ?? (throw SectionNotLoadedException(section.lastFailure));
-
 /// #1264 — the Imaging → Unguided knobs as the run builder takes them;
 /// [SectionNotLoadedException] when the section holds no copy.
 UnguidedOptions unguidedOptionsOf(ProviderContainer container) {
-  final u = _loaded(container.read(unguidedSettingsProvider));
+  final u = container.read(unguidedSettingsProvider.notifier).savedOrThrow;
   return UnguidedOptions(
     guardEnabled: u.guardEnabled,
     eccentricityTolerance: u.eccentricityTolerance,

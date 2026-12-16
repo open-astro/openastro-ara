@@ -128,6 +128,7 @@ namespace OpenAstroAra.Test {
             Assert.Multiple(() => {
                 Assert.That(published[0].Severity, Is.EqualTo(NotificationSeverity.Critical));
                 Assert.That(published[0].Category, Is.EqualTo(NotificationCategory.Safety));
+                Assert.That(published[0].RelatedEntityId, Is.EqualTo("mount.clearance_limit"));
                 Assert.That(published[0].Message, Does.Contain("80° clearance limit").And.Contain("not moved"));
             });
             NeverMoved();

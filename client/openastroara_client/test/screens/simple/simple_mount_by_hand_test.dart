@@ -19,6 +19,7 @@ import 'package:openastroara/services/plate_solve_api.dart';
 import 'package:openastroara/services/refusal.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/equipment/mount_home_state.dart';
+import 'package:openastroara/state/equipment/mount_hold_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/plate_solve/plate_solve_api_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -289,19 +290,19 @@ void main() {
     test('the pad blocker: parked, then the plan, polar alignment, guiding, a GoTo', () {
       MountStatus m({bool parked = false, String runtime = 'tracking'}) =>
           MountStatus.fromJson(_wire(parked: parked, runtime: runtime));
-      expect(simplePadBlocker(l10n, m(parked: true), planImaging: true, polarAligning: true, guiding: true),
+      expect(mountHoldBlocker(l10n, m(parked: true), planImaging: true, polarAligning: true, guiding: true),
           'Unpark to move the mount');
-      expect(simplePadBlocker(l10n, m(), planImaging: true, polarAligning: true, guiding: true),
+      expect(mountHoldBlocker(l10n, m(), planImaging: true, polarAligning: true, guiding: true),
           'Pause the plan to move the mount');
-      expect(simplePadBlocker(l10n, m(), planImaging: false, polarAligning: true, guiding: true),
+      expect(mountHoldBlocker(l10n, m(), planImaging: false, polarAligning: true, guiding: true),
           'Polar alignment is running');
-      expect(simplePadBlocker(l10n, m(), planImaging: false, polarAligning: false, guiding: true),
+      expect(mountHoldBlocker(l10n, m(), planImaging: false, polarAligning: false, guiding: true),
           'Stop guiding to move the mount');
-      expect(simplePadBlocker(l10n, m(runtime: 'slewing'), planImaging: false, polarAligning: false, guiding: false),
+      expect(mountHoldBlocker(l10n, m(runtime: 'slewing'), planImaging: false, polarAligning: false, guiding: false),
           'Moving to a target: Stop ends it');
-      expect(simplePadBlocker(l10n, m(), planImaging: false, polarAligning: false, guiding: false), isNull);
+      expect(mountHoldBlocker(l10n, m(), planImaging: false, polarAligning: false, guiding: false), isNull);
       expect(
-          simplePadBlocker(l10n, m(runtime: 'slewing'),
+          mountHoldBlocker(l10n, m(runtime: 'slewing'),
               planImaging: false, polarAligning: false, guiding: false, padMoving: true),
           isNull,
           reason: 'the pad\'s own MoveAxis reads as slewing (ASCOM Slewing is true during MoveAxis)');
@@ -424,10 +425,10 @@ void main() {
       final (c, _, _, _) = await _pump(tester, _wire());
       await tester.startGesture(tester.getCenter(find.byKey(const Key('simple-mount-pad-w'))));
       await tester.pump();
-      expect(c.read(simplePadMovingProvider), isTrue);
+      expect(c.read(mountPadMovingProvider), isTrue);
       await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const SizedBox()));
       await tester.pump(const Duration(seconds: 4));
-      expect(c.read(simplePadMovingProvider), isFalse, reason: 'a later GoTo must still block the pad and show Stop');
+      expect(c.read(mountPadMovingProvider), isFalse, reason: 'a later GoTo must still block the pad and show Stop');
     });
 
     testWidgets('Escape during a held arrow lets the pad-moving flag settle', (tester) async {
@@ -436,13 +437,13 @@ void main() {
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump();
-      expect(c.read(simplePadMovingProvider), isTrue);
+      expect(c.read(mountPadMovingProvider), isTrue);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump(const Duration(seconds: 4));
-      expect(c.read(simplePadMovingProvider), isFalse, reason: 'a later GoTo must still block the pad and show Stop');
+      expect(c.read(mountPadMovingProvider), isFalse, reason: 'a later GoTo must still block the pad and show Stop');
     });
 
     testWidgets('while the plan images the pad says why and sends nothing', (tester) async {
@@ -492,6 +493,20 @@ void main() {
       await tester.pump();
       expect(mount.calls, ['abort']);
       await tester.pump(const Duration(seconds: 4)); // the pad's "still moving" settle
+    });
+
+    testWidgets('an arrow key held while the pad loses the keyboard stops the mount', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire(home: false));
+      await tester.tap(find.byKey(const Key('simple-mount-pad-stop')));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      mount.calls.clear();
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(seconds: 5));
+      expect(mount.calls, ['move 1 0.0']);
     });
 
     testWidgets('screen readers hear each direction', (tester) async {

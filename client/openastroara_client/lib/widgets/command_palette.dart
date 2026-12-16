@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/l10n.dart';
 import '../help/registry.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../screens/calibration/calibration_screen.dart';
+import '../screens/full_ui_pages.dart';
 import '../screens/library/image_library_screen.dart';
 import '../screens/stats/stats_dashboard_screen.dart';
 import '../screens/wizard/wizard_shell.dart';
@@ -21,11 +23,14 @@ import '../state/sky_atlas/sky_atlas_state.dart';
 import '../state/sky_atlas/tonight_sky_state.dart';
 import '../theme/ara_colors.dart';
 import 'backup/backup_restore_modal.dart';
+import 'equipment/ask_before_gear_moves.dart';
 import 'help_icon.dart';
 import 'notifications/notification_center.dart';
+import 'page_with_stop.dart';
 import 'sequencer/sequence_new_dialog.dart';
 import 'sequencer/sequencer_toolbar.dart';
 import 'sky_atlas/session_plan_dialog.dart';
+import 'switch_look.dart';
 
 /// §61 ⌘K command palette. Opens as a centered dialog, indexes
 /// `settingsTree` via `buildSearchIndex()`, and on enter/click jumps to
@@ -35,8 +40,11 @@ import 'sky_atlas/session_plan_dialog.dart';
 ///
 /// Future §61.10 phases extend the corpus further — sequence templates
 /// (§38), sky-atlas targets (§36), equipment ops like "Park now", etc.
-Future<void> showCommandPalette(BuildContext context) {
-  return showDialog(
+///
+/// In Simple Mode a hit in [sharedPageActions] is the answer, for its shell to
+/// open: that page's buttons lead to Simple Mode's own places.
+Future<String?> showCommandPalette(BuildContext context) {
+  return showDialog<String>(
     context: context,
     barrierColor: AraColors.barrierPalette,
     builder: (_) => const _CommandPaletteDialog(),
@@ -63,19 +71,34 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
     super.initState();
     _controller = TextEditingController();
     _searchFocus = FocusNode();
-    _rebuildIndex();
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rebuildIndex(); // here: the index holds words in the app's language
+  }
+
   // #1170 — the index carries what the daemon offers right now (templates,
   // tonight's targets). Both are async; a still-loading list just contributes
   // nothing until build() sees it land and rebuilds the index.
   void _rebuildIndex() {
     final templates = ref.read(sequenceTemplatesProvider).asData?.value ?? const [];
-    final targets = ref.read(tonightSkyProvider).asData?.value ?? const [];
+    final targets = ref.read(tonightsBestProvider).asData?.value ?? const [];
+    final companion = ref.read(companionModeProvider);
+    final simple = ref.read(simpleModeActiveProvider);
+    final l10n = context.l10n;
     _index = buildSearchIndex(
       templateNames: templates.map((t) => t.name),
       targets: targets.map((o) => (o.id, o.name, o.type)),
-      companion: ref.read(companionModeProvider),
-      simple: ref.read(simpleModeActiveProvider),
+      companion: companion,
+      simple: simple,
+      skyAlbum: companion ? null : l10n.albumTitle,
+      switchLook: companion
+          ? null
+          : simple
+          ? l10n.switchLookToFull
+          : l10n.switchLookToSimple,
     );
     _results = searchSettings(_index, _controller.text);
     _selectedIndex = _selectedIndex.clamp(0, _results.isEmpty ? 0 : _results.length - 1);
@@ -121,6 +144,11 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
     // §61.10 slice 2 — an action hit runs its launcher on the ROOT navigator
     // (this widget's context dies with the pop, same as the help-sheet flow).
     if (entry.actionId != null) {
+      if (sharedPageActions.contains(entry.actionId) &&
+          ref.read(simpleModeActiveProvider)) {
+        Navigator.of(context).pop(entry.actionId);
+        return;
+      }
       final rootContext = Navigator.of(context, rootNavigator: true).context;
       // #1154 r1 — the run helpers await a dialog and read providers after
       // it; by then this widget (and its ref) is gone. Hand them the root
@@ -199,7 +227,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
     }
     if (actionId.startsWith(gotoActionPrefix)) {
       final id = actionId.substring(gotoActionPrefix.length);
-      final target = (container.read(tonightSkyProvider).asData?.value ?? const []).where((o) => o.id == id).firstOrNull;
+      final target = (container.read(tonightsBestProvider).asData?.value ?? const []).where((o) => o.id == id).firstOrNull;
       if (target == null) return; // the list moved on since the palette opened
       container.read(selectedTabIndexProvider.notifier).select(kPlanningTabIndex);
       // The selection provider auto-disposes with no listener; the Planning
@@ -216,12 +244,16 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
       return;
     }
     switch (actionId) {
+      case 'action.look':
+        unawaited(switchLook(rootContext));
       case 'action.mount.park':
-        _equipmentOp(rootContext, 'park the mount', () => container.read(mountProvider.notifier).park());
+        unawaited(_gearMove(rootContext, GearMove.parkMount, 'park the mount',
+            () => container.read(mountProvider.notifier).park()));
       case 'action.mount.unpark':
         _equipmentOp(rootContext, 'unpark the mount', () => container.read(mountProvider.notifier).unpark());
       case 'action.mount.home':
-        _equipmentOp(rootContext, 'find the mount\'s home', () => container.read(mountProvider.notifier).findHome());
+        unawaited(_gearMove(rootContext, GearMove.homeMount, 'find the mount\'s home',
+            () => container.read(mountProvider.notifier).findHome()));
       case 'action.mount.tracking_on':
         _equipmentOp(rootContext, 'start tracking', () => container.read(mountProvider.notifier).setTracking(true));
       case 'action.mount.tracking_off':
@@ -266,17 +298,21 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
           context: rootContext,
           builder: (_) => const SessionPlanDialog(),
         );
+      case 'action.monitor':
+        openFullMonitor(rootContext);
+      case 'action.album':
+        openFullSkyAlbum(rootContext);
       case 'action.library':
         Navigator.of(rootContext).push(
-          MaterialPageRoute<void>(builder: (_) => const ImageLibraryScreen()),
+          AraPageRoute<void>(builder: (_) => const ImageLibraryScreen()),
         );
       case 'action.calibration':
         Navigator.of(rootContext).push(
-          MaterialPageRoute<void>(builder: (_) => const CalibrationScreen()),
+          AraPageRoute<void>(builder: (_) => const CalibrationScreen()),
         );
       case 'action.stats':
         Navigator.of(rootContext).push(
-          MaterialPageRoute<void>(builder: (_) => const StatsDashboardScreen()),
+          AraPageRoute<void>(builder: (_) => const StatsDashboardScreen()),
         );
       case 'action.backup':
         showDialog<void>(
@@ -287,7 +323,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
         showNotificationCenter(rootContext);
       case 'action.wizard':
         Navigator.of(rootContext).push(
-          MaterialPageRoute<void>(
+          AraPageRoute<void>(
             builder: (_) => const WizardShell(),
             fullscreenDialog: true,
           ),
@@ -307,6 +343,14 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
   static void _say(BuildContext rootContext, String text) =>
       ScaffoldMessenger.maybeOf(rootContext)?.showSnackBar(SnackBar(content: Text(text)));
 
+  /// [_equipmentOp] for a move that asks first while a plan is on the rig.
+  static Future<void> _gearMove(
+      BuildContext rootContext, GearMove move, String what, Future<bool> Function() op) async {
+    if (await mayMoveGear(rootContext, move) && rootContext.mounted) {
+      _equipmentOp(rootContext, what, op);
+    }
+  }
+
   static void _equipmentOp(BuildContext rootContext, String what, Future<bool> Function() op) {
     final messenger = ScaffoldMessenger.maybeOf(rootContext); // grabbed before the await
     op().then((performed) {
@@ -324,7 +368,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
     // #1170 — templates and tonight's targets land asynchronously: when either
     // resolves while the palette is open, the index picks them up.
     ref.listen(sequenceTemplatesProvider, (_, _) => setState(_rebuildIndex));
-    ref.listen(tonightSkyProvider, (_, _) => setState(_rebuildIndex));
+    ref.listen(tonightsBestProvider, (_, _) => setState(_rebuildIndex));
     return Dialog(
       alignment: Alignment.topCenter,
       insetPadding: const EdgeInsets.only(top: 80, left: 24, right: 24),
@@ -339,6 +383,11 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
             SingleActivator(LogicalKeyboardKey.arrowUp): _MoveIntent(-1),
             SingleActivator(LogicalKeyboardKey.enter): _ActivateIntent(),
             SingleActivator(LogicalKeyboardKey.escape): _DismissIntent(),
+            // The search key again closes it, as in Simple Mode.
+            SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+                _DismissIntent(),
+            SingleActivator(LogicalKeyboardKey.keyK, control: true):
+                _DismissIntent(),
           },
           child: Actions(
             actions: <Type, Action<Intent>>{
@@ -431,7 +480,7 @@ class _SearchField extends StatelessWidget {
         prefixIconConstraints:
             const BoxConstraints(minWidth: 0, minHeight: 0),
         hintText:
-            'Search settings or navigate — try "dither", "park", "go to run"…',
+            'Search settings or navigate — try "dither", "park", "solver"…',
         hintStyle: Theme.of(context)
             .textTheme
             .bodyLarge

@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/state/diagnostics/diagnostics_state.dart';
 import 'package:openastroara/widgets/status_indicator.dart';
 
 WsEvent _ev(String type, Map<String, dynamic> payload, {int seq = 1}) =>
     WsEvent(type: type, ts: DateTime.utc(2026, 6, 12, 21, 30, seq), seq: seq, payload: payload);
+
+final _en = AppLocalizationsEn();
 
 void main() {
   group('severityToLevel', () {
@@ -36,7 +39,7 @@ void main() {
     test('empty state reads as nominal', () {
       final snap = DiagnosticsAccumulator().snapshot;
       expect(snap.level, StatusLevel.connected);
-      expect(snap.label, 'Diagnostics: nominal');
+      expect(snap.labelOf(_en), 'Diagnostics: nominal');
       expect(snap.events, isEmpty);
     });
 
@@ -50,7 +53,7 @@ void main() {
         'auto_action_taken': false,
       }))!;
       expect(snap.level, StatusLevel.busy);
-      expect(snap.label, 'Diagnostics: 1 issue — warning');
+      expect(snap.labelOf(_en), 'Diagnostics: 1 issue — warning');
       expect(snap.events, hasLength(1));
       expect(snap.events.first.source, 'disk.low');
       expect(snap.events.first.message, 'Low disk space — free up space');
@@ -97,7 +100,7 @@ void main() {
       acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'event_type': 'disk.low', 'severity': 'yellow'}, seq: 1));
       final snap = acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'event_type': 'temp.high', 'severity': 'red'}, seq: 2))!;
       expect(snap.level, StatusLevel.error);
-      expect(snap.label, 'Diagnostics: 2 issues — critical');
+      expect(snap.labelOf(_en), 'Diagnostics: 2 issues — critical');
     });
 
     test('cleared drops the open issue and re-rolls the level', () {
@@ -106,7 +109,7 @@ void main() {
       acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'event_type': 'temp.high', 'severity': 'red'}, seq: 2));
       final snap = acc.apply(_ev(DiagnosticsWsEvents.cleared, {'event_type': 'temp.high', 'cleared_count': 1}, seq: 3))!;
       expect(snap.level, StatusLevel.busy, reason: 'only the yellow issue remains open');
-      expect(snap.label, 'Diagnostics: 1 issue — warning');
+      expect(snap.labelOf(_en), 'Diagnostics: 1 issue — warning');
       expect(snap.events.first.source, 'temp.high');
       expect(snap.events.first.message, 'Cleared');
       expect(snap.events.first.level, StatusLevel.connected);
@@ -117,14 +120,14 @@ void main() {
       acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'event_type': 'disk.low', 'severity': 'yellow'}, seq: 1));
       final snap = acc.apply(_ev(DiagnosticsWsEvents.cleared, {'event_type': 'disk.low'}, seq: 2))!;
       expect(snap.level, StatusLevel.connected);
-      expect(snap.label, 'Diagnostics: nominal');
+      expect(snap.labelOf(_en), 'Diagnostics: nominal');
     });
 
     test('re-detecting the same type updates severity without double-counting', () {
       final acc = DiagnosticsAccumulator();
       acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'event_type': 'disk.low', 'severity': 'yellow'}, seq: 1));
       final snap = acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'event_type': 'disk.low', 'severity': 'red'}, seq: 2))!;
-      expect(snap.label, 'Diagnostics: 1 issue — critical', reason: 'same event_type stays one open issue');
+      expect(snap.labelOf(_en), 'Diagnostics: 1 issue — critical', reason: 'same event_type stays one open issue');
       expect(snap.level, StatusLevel.error);
     });
 
@@ -132,14 +135,14 @@ void main() {
       final snap = DiagnosticsAccumulator().apply(_ev(DiagnosticsWsEvents.issueDetected,
           {'event_type': 'odd.thing', 'description': 'no severity field'}))!;
       expect(snap.level, StatusLevel.info);
-      expect(snap.label, 'Diagnostics: 1 issue — info');
+      expect(snap.labelOf(_en), 'Diagnostics: 1 issue — info');
     });
 
     test('event_type-less issues are logged but not tracked as open (no unbounded growth)', () {
       final acc = DiagnosticsAccumulator();
       acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'severity': 'yellow', 'description': 'a'}, seq: 1));
       final snap = acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'severity': 'red', 'description': 'b'}, seq: 2))!;
-      expect(snap.label, 'Diagnostics: nominal',
+      expect(snap.labelOf(_en), 'Diagnostics: nominal',
           reason: 'unidentifiable (unclearable) issues do not enter the open roll-up');
       expect(snap.level, StatusLevel.connected);
       expect(snap.events.map((e) => e.message), containsAll(<String>['a', 'b']),
@@ -153,7 +156,7 @@ void main() {
       expect(result, isNull, reason: 'no removal happened → no state change to publish');
       final snap = acc.snapshot;
       expect(snap.level, StatusLevel.error, reason: 'disk.low is still open');
-      expect(snap.label, 'Diagnostics: 1 issue — critical');
+      expect(snap.labelOf(_en), 'Diagnostics: 1 issue — critical');
       expect(snap.events.where((e) => e.message == 'Cleared'), isEmpty,
           reason: 'no phantom Cleared entry for a non-existent issue');
     });
@@ -184,7 +187,7 @@ void main() {
         acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'severity': 'red', 'description': 'm$i'}, seq: i));
       }
       final snap = acc.snapshot;
-      expect(snap.label, 'Diagnostics: nominal', reason: 'none are tracked as open');
+      expect(snap.labelOf(_en), 'Diagnostics: nominal', reason: 'none are tracked as open');
       expect(snap.events, hasLength(5), reason: 'log stays bounded');
     });
 
@@ -195,7 +198,7 @@ void main() {
             {'event_type': 'type.$i', 'severity': 'yellow'}, seq: i));
       }
       // _open is capped at maxEvents; the label reflects the bounded count.
-      expect(acc.snapshot.label, 'Diagnostics: 4 issues — warning');
+      expect(acc.snapshot.labelOf(_en), 'Diagnostics: 4 issues — warning');
     });
 
     test('open-roll-up eviction is LRU — a re-detected type survives a later flood', () {
@@ -207,7 +210,7 @@ void main() {
       final snap = acc.snapshot;
       // b is least-recently-seen → evicted; a (re-detected, red) + c remain.
       expect(snap.level, StatusLevel.error, reason: 'a is still open at red — not evicted despite being older');
-      expect(snap.label, 'Diagnostics: 2 issues — critical');
+      expect(snap.labelOf(_en), 'Diagnostics: 2 issues — critical');
     });
 
     test('the log is bounded to maxEvents, most-recent first', () {
@@ -235,7 +238,7 @@ void main() {
           DiagnosticsWsEvents.snapshot, {'open_issues': <dynamic>[]},
           seq: 2))!;
       expect(snap.level, StatusLevel.connected);
-      expect(snap.label, 'Diagnostics: nominal');
+      expect(snap.labelOf(_en), 'Diagnostics: nominal');
     });
 
     test('a snapshot replaces the roll-up wholesale (adds AND drops)', () {
@@ -249,7 +252,7 @@ void main() {
         ],
       }, seq: 2))!;
       expect(snap.level, StatusLevel.error);
-      expect(snap.label, 'Diagnostics: 2 issues — critical');
+      expect(snap.labelOf(_en), 'Diagnostics: 2 issues — critical');
     });
 
     test('an identical snapshot is a no-op (apply returns null — no churn)', () {
@@ -283,7 +286,7 @@ void main() {
           {'event_type': 'c', 'severity': 'red'}, // over the cap — dropped
         ],
       }, seq: 1))!;
-      expect(snap.label, 'Diagnostics: 2 issues — warning');
+      expect(snap.labelOf(_en), 'Diagnostics: 2 issues — warning');
     });
 
     test('the snapshot never touches the event log', () {

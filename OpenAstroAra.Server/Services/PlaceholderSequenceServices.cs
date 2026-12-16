@@ -117,6 +117,10 @@ public sealed class PlaceholderSequencerService : ISequencerService {
         return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.skip", idempotencyKey));
     }
 
+    // The placeholder engine is never on a target.
+    public Task<OperationAcceptedDto?> SkipTargetAsync(Guid id, string? idempotencyKey, CancellationToken ct) =>
+        Task.FromResult<OperationAcceptedDto?>(null);
+
     public Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
         if (_runs.TryGetValue(id, out var run) && run.State == SequenceRunState.Paused) {
             run.State = SequenceRunState.Running;

@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/equipment_device_status.dart';
+import '../../state/app_shell_state.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
@@ -16,32 +18,25 @@ import '../../widgets/fit_pane.dart';
 import '../../widgets/focus/focusing_pane.dart';
 import '../../widgets/guider/guider_setup_wizard.dart';
 import '../../widgets/imaging/polar_align_panel.dart';
-import '../../widgets/preflight/preflight_checklist_card.dart';
+import '../../widgets/page_with_stop.dart';
+import '../../widgets/preflight/pre_sleep_check.dart';
 import '../calibration/calibration_screen.dart';
-import '../../widgets/adaptive_controls.dart';
 
 /// Setup tab — the dusk ritual as a two-pane surface (§25 flow redesign).
 /// Left: the checklist (Connect equipment → Smart Focus → Polar align →
 /// Calibration frames → Before you sleep), each row with a live readiness glyph. Right: the selected step's
 /// instrument. Gates are checkmarks, not dams — nothing here blocks; the rail
 /// order just reads as the night (Planning → Checklist → Sequence → Live).
-class SetupTab extends ConsumerStatefulWidget {
+class SetupTab extends ConsumerWidget {
   const SetupTab({super.key});
 
   @override
-  ConsumerState<SetupTab> createState() => _SetupTabState();
-}
-
-enum _SetupStep { connect, focus, polarAlign, calibration, preSleep }
-
-class _SetupTabState extends ConsumerState<SetupTab> {
-  _SetupStep _selected = _SetupStep.connect;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shown = ref.watch(setupStepProvider);
+    final select = ref.read(setupStepProvider.notifier).select;
     // §58.14 — the bedtime card's Adjust lands on the Before you sleep step.
     ref.listen(setupPreSleepRequestProvider, (prev, next) {
-      if (next != prev) _select(_SetupStep.preSleep);
+      if (next != prev) select(SetupStep.preSleep);
     });
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -60,34 +55,34 @@ class _SetupTabState extends ConsumerState<SetupTab> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
                   _ChecklistRow(
-                    step: _SetupStep.connect,
-                    selected: _selected,
+                    step: SetupStep.connect,
+                    selected: shown,
                     title: 'Connect equipment',
-                    onTap: _select,
+                    onTap: select,
                   ),
                   _ChecklistRow(
-                    step: _SetupStep.focus,
-                    selected: _selected,
+                    step: SetupStep.focus,
+                    selected: shown,
                     title: 'Smart Focus',
-                    onTap: _select,
+                    onTap: select,
                   ),
                   _ChecklistRow(
-                    step: _SetupStep.polarAlign,
-                    selected: _selected,
+                    step: SetupStep.polarAlign,
+                    selected: shown,
                     title: 'Polar align',
-                    onTap: _select,
+                    onTap: select,
                   ),
                   _ChecklistRow(
-                    step: _SetupStep.calibration,
-                    selected: _selected,
+                    step: SetupStep.calibration,
+                    selected: shown,
                     title: 'Calibration frames',
-                    onTap: _select,
+                    onTap: select,
                   ),
                   _ChecklistRow(
-                    step: _SetupStep.preSleep,
-                    selected: _selected,
+                    step: SetupStep.preSleep,
+                    selected: shown,
                     title: 'Before you sleep',
-                    onTap: _select,
+                    onTap: select,
                   ),
                 ],
               ),
@@ -95,26 +90,24 @@ class _SetupTabState extends ConsumerState<SetupTab> {
           ),
         ),
         Expanded(
-          child: switch (_selected) {
-            _SetupStep.connect => const _ConnectPane(),
-            _SetupStep.focus => const FocusingPane(),
-            _SetupStep.polarAlign => const _PolarAlignPane(),
-            _SetupStep.calibration => const _CalibrationPane(),
-            _SetupStep.preSleep => const _PreSleepPane(),
+          child: switch (shown) {
+            SetupStep.connect => const _ConnectPane(),
+            SetupStep.focus => const FocusingPane(),
+            SetupStep.polarAlign => const _PolarAlignPane(),
+            SetupStep.calibration => const _CalibrationPane(),
+            SetupStep.preSleep => const _PreSleepPane(),
           },
         ),
       ],
     );
   }
-
-  void _select(_SetupStep step) => setState(() => _selected = step);
 }
 
 class _ChecklistRow extends ConsumerWidget {
-  final _SetupStep step;
-  final _SetupStep selected;
+  final SetupStep step;
+  final SetupStep selected;
   final String title;
-  final void Function(_SetupStep) onTap;
+  final void Function(SetupStep) onTap;
   const _ChecklistRow({
     required this.step,
     required this.selected,
@@ -125,25 +118,25 @@ class _ChecklistRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final (state, subtitle) = switch (step) {
-      _SetupStep.connect => (
+      SetupStep.connect => (
         ref.watch(setupConnectStateProvider),
         _connectSubtitle(ref),
       ),
-      _SetupStep.focus => (
+      SetupStep.focus => (
         ref.watch(setupFocusStateProvider),
         _focusSubtitle(ref),
       ),
-      _SetupStep.polarAlign => (
+      SetupStep.polarAlign => (
         ref.watch(setupPolarAlignStateProvider),
         _polarAlignSubtitle(ref),
       ),
       // No completion signal for calibration frames yet — the library is
       // reusable across nights, so the row stays a neutral shortcut.
-      _SetupStep.calibration => (
+      SetupStep.calibration => (
         SetupStepState.pending,
         'Optional — darks, flats & the dark library',
       ),
-      _SetupStep.preSleep => (
+      SetupStep.preSleep => (
         ref.watch(setupPreSleepStateProvider),
         _preSleepSubtitle(ref),
       ),
@@ -450,7 +443,7 @@ class _CalibrationPane extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: FilledButton.icon(
           onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const CalibrationScreen()),
+            AraPageRoute<void>(builder: (_) => const CalibrationScreen()),
           ),
           icon: const Icon(Icons.flare_outlined, size: 16),
           label: const Text('Open Calibration'),
@@ -496,80 +489,14 @@ class _PaneScaffold extends StatelessWidget {
   }
 }
 
-/// §58.14 — Before you sleep: the daemon's pre-flight checklist on demand, with
-/// a Refresh (every read is a fresh self-test) and the once-per-night answer.
-class _PreSleepPane extends ConsumerWidget {
+/// §58.14 — Before you sleep: the pre-flight check, as Simple Mode's page.
+class _PreSleepPane extends StatelessWidget {
   const _PreSleepPane();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final checklist = ref.watch(preflightChecklistProvider);
-    final acked =
-        ref.watch(preflightPromptProvider).asData?.value.acknowledgedTonight ??
-        false;
-    final dim = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: AraColors.textSecondary);
-    return _PaneScaffold(
-      title: 'Before you sleep',
-      subtitle:
-          'A one-shot self-test of the rig as it stands: equipment, storage, the '
-          'plate solver, the cooler, the mount, the running sequence\'s meridian '
-          'crossings tonight, the unattended hours and the device that will sound '
-          'the alarm. After dark, with a sequence running, Ara shows it once; it '
-          'stays here with a refresh.',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          switch (checklist) {
-            AsyncData(:final value) when value != null =>
-              PreflightChecklistCard(checklist: value),
-            AsyncData() => Text(
-              'No checklist: not connected, or Ara predates the pre-sleep check.',
-              style: dim,
-            ),
-            AsyncError(:final error) => Text(
-              'Could not read the checklist: $error',
-              style: dim?.copyWith(color: AraColors.accentError),
-            ),
-            _ => const Padding(
-              padding: EdgeInsets.all(8),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: AdaptiveProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          },
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              OutlinedButton.icon(
-                onPressed: checklist.isLoading
-                    ? null
-                    : () => ref
-                          .read(preflightChecklistProvider.notifier)
-                          .refresh(),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('Refresh'),
-              ),
-              if (checklist.asData?.value != null)
-                FilledButton(
-                  onPressed: acked
-                      ? null
-                      : () => ref
-                            .read(preflightPromptProvider.notifier)
-                            .acknowledgeTonight(),
-                  child: Text(
-                    acked ? 'Answered for tonight' : 'All good for tonight',
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _PaneScaffold(
+    title: context.l10n.preSleepTitle,
+    subtitle: context.l10n.preSleepHint,
+    child: const PreSleepCheck(),
+  );
 }

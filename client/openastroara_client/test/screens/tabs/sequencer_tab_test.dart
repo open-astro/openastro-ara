@@ -87,6 +87,10 @@ class _FakeClient implements SequenceClient {
   Future<String> resume(String id,
           {bool recenter = true, bool refocus = false}) async => 'op';
   @override
+  Future<String> skipTarget(String id) => throw UnimplementedError();
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async => null;
+  @override
   Future<String> skipCurrent(String id) async => 'op';
   @override
   Future<String> abort(String id) async => 'op';
@@ -570,6 +574,9 @@ void main() {
       // pre-flight confirm intercepts the start — it suggests, never blocks.
       expect(find.text('Not polar aligned — run anyway?'), findsOneWidget);
       await tester.tap(find.text('Run anyway'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Start run'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(client.calls, contains('start'));

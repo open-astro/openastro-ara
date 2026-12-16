@@ -28,17 +28,18 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 - **Fixed slots:** nothing shifts when state changes; a panel with no data is not drawn.
 - **Immersive view:** clicking the image hides every panel, Emergency Stop included; the status pill and any alert stay. Clicking again brings them back.
 - **Status strip:** only connected devices show.
+- **Sky Map:** the full UI's sky, with the same default layers and the same saved layer and catalog choices (2026-12-16; before that a dark star chart of its own, #1647). Its cards, pick, search and framing stay Simple Mode's.
 - **Unchanged:** colours, status dots and Night-mode behaviour are as in the full UI. Emergency Stop does the same thing with the same 2 s hold, but Simple Mode's copy is its own: the rail's octagon and STOP on a desktop or iPad, and on a phone a compact STOP square with a ring, filled #D32F2F so its label reads at 4.5:1 (WCAG 2.2 AA), and keyboards press it twice instead of getting the confirm dialog.
 
 ## Scope
 
 - **One screen:** a mode grid with Autopilot · Preview · Focus · Polar align · Plan.
-- **Settings:** the strip's gear opens a menu: System (the server's figures: storage free, CPU, memory, uptime), the rig and profile with Change profile and Change rig, and All settings, which opens Settings over Simple Mode. Device dots and ⌘, open Settings over Simple Mode too. The strip's Full UI button, between Night mode and Settings, is the one way to the full UI (#1677, 2026-11-09).
-- **Getting in:** turn on Settings → System → Experimental → Simple Mode (off by default, per client), then use the frame icon in the full UI's top-right cluster, between Night mode and the gear.
+- **Settings:** the strip's gear opens a menu: System (the server's figures: storage free, CPU, memory, uptime), the rig and profile with Change profile and Change rig, and All settings, which opens Settings over Simple Mode. Device dots and ⌘, open Settings over Simple Mode too. The strip's Switch look button, between Night mode and Settings (#1677, 2026-11-09), or its hit in search is the way to the full UI.
+- **Getting in:** the Switch look button in the full UI's top-right cluster, between Night mode and the gear, or the same words in search. Until 2026-12-16 it needed Settings → System → Experimental → Simple Mode.
 - **Plan** (named Run until 2026-11-02): a quick plan builder only. It sets exposure and frame count per filter for the current target, and autofocus, dither and flats follow the profile's defaults. The sequence editor stays in the full UI only.
 - **Phones:** they run Simple Mode only, with no Sequence tab, once Simple Mode exists. Until then, PR #1474's phone layout stands.
 - **Desktop default:** decided in ADR 0009.
-- **Full UI layout untouched:** the full UI keeps its current layout (PR #1474's shell), and its look stays as on master. Approved exceptions that reach it: the Emergency Stop's 2 s hold and its cooler-off rung (ALP-4812), the Simple Mode icon in the top-right cluster, and the daemon-side plan changes both shells share (cooling while slewing, focus before centring, plain step names). Everything else lands in Simple Mode only.
+- **Full UI layout untouched** (while Simple Mode was being built; replaced on 2026-12-15 by ADR 0027: a feature works in both looks)**:** the full UI keeps its current layout (PR #1474's shell), and its look stays as on master. Approved exceptions that reach it: the Emergency Stop's 2 s hold and its cooler-off rung (ALP-4812), the Simple Mode icon in the top-right cluster, and the daemon-side plan changes both shells share (cooling while slewing, focus before centring, plain step names). Everything else lands in Simple Mode only.
 
 ## On the image during a run
 

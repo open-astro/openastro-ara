@@ -14,6 +14,7 @@ import 'calibration/calibration_state.dart';
 import 'equipment/flat_panel_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'simple_messages_state.dart';
+import 'simple_preflight_state.dart';
 import 'simple_run_state.dart';
 import 'equipment/camera_state.dart';
 import 'imaging/exposure_state.dart';
@@ -42,6 +43,35 @@ final simpleCalibrationSessionsProvider =
           ?.where((s) => !s.manualCapture)
           .toList(growable: false),
     );
+
+/// The session the Library's Capture Calibration Frames picked, by id; null:
+/// the newest. Over once Calibration is left.
+final simpleCalibrationPickProvider =
+    NotifierProvider<SimpleCalibrationPick, String?>(SimpleCalibrationPick.new);
+
+class SimpleCalibrationPick extends Notifier<String?> {
+  @override
+  String? build() {
+    ref.listen(simpleShowingProvider, (_, now) {
+      if (now != SimpleModeScreen.calibration) state = null;
+    });
+    return null;
+  }
+
+  /// Call with Calibration showing.
+  void pick(String id) => state = id;
+}
+
+/// The picked session, read from the rig by its id (an old night is further
+/// down the list than its first page), and again when the list is, as after a
+/// calibration run. Null: none picked, or still loading.
+final simplePickedCalibrationSessionProvider =
+    FutureProvider.autoDispose<CalibrationSession?>((ref) async {
+      final id = ref.watch(simpleCalibrationPickProvider);
+      if (id == null) return null;
+      ref.watch(calibrationSessionsProvider);
+      return ref.watch(calibrationApiProvider)?.getSession(id);
+    });
 
 /// The newest of [sessions] whose lights fall in [start]–[end] (a run's), or
 /// null when none does.
@@ -400,6 +430,7 @@ final simpleLibraryNeedProvider = Provider.autoDispose<LibraryNeed?>((ref) {
   final exposure = ref.watch(exposureControllerProvider);
   final camera = ref.watch(cameraStatusProvider).value;
   final cools = camera?.capabilities?.canSetTemperature ?? true;
+  ref.watch(imagingDefaultsProvider);
   return (
     exposures: {for (final s in steps) s.exposureSeconds}.toList()..sort(),
     gain:
@@ -408,7 +439,7 @@ final simpleLibraryNeedProvider = Provider.autoDispose<LibraryNeed?>((ref) {
         exposure.gain,
     offset: exposure.offset >= 0 ? exposure.offset : null,
     temperatureC: cools
-        ? ref.watch(imagingDefaultsProvider).value?.coolerTargetC
+        ? ref.read(imagingDefaultsProvider.notifier).saved?.coolerTargetC
         : null,
   );
 });

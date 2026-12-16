@@ -46,8 +46,8 @@ void main() {
     tester,
   ) async {
     await _openPalette(tester, platform: TargetPlatform.iOS, shortestSide: 390);
-    await _search(tester, 'experimental');
-    expect(find.text('Experimental'), findsNothing);
+    await _search(tester, 'switch look');
+    expect(find.textContaining('Switch look'), findsNothing);
     await _search(tester, 'planning');
     expect(find.text('Go to Planning'), findsNothing);
     await _search(tester, 'library');
@@ -62,8 +62,8 @@ void main() {
         platform: TargetPlatform.macOS,
         shortestSide: 1080,
       );
-      await _search(tester, 'experimental');
-      expect(find.text('Experimental'), findsWidgets);
+      await _search(tester, 'switch look');
+      expect(find.text('Switch look: Simple Mode'), findsOneWidget);
       await _search(tester, 'planning');
       expect(find.text('Go to Planning'), findsOneWidget);
       await _search(tester, 'library');

@@ -381,6 +381,9 @@ class Phd2SettingsNotifier extends SelfLoadingSection<Phd2Settings> {
   Future<Tagged<Phd2Settings>> fetch(ProfileApi api) => api.getPhd2Section();
 
   @override
+  Object? wire(Phd2Settings value) => ProfileApi.phd2SettingsToJson(value);
+
+  @override
   Future<Tagged<Phd2Settings>> send(
     ProfileApi api,
     Phd2Settings value,

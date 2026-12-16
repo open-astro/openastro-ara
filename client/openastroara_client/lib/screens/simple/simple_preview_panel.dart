@@ -12,6 +12,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/camera_status.dart' show CameraCapabilities;
 import '../../models/equipment_device_status.dart';
 import '../../models/guider_status.dart';
 import '../../services/equipment_driver_api.dart' show deviceDriverProvider;
@@ -62,7 +63,8 @@ import '../../services/profile_api.dart';
 import '../../state/profile_management_state.dart';
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/equipment/switch_state.dart';
-import '../../widgets/imaging/exposure_controls_panel.dart' show FilterDropdown;
+import '../../widgets/imaging/exposure_controls_panel.dart'
+    show FilterDropdown, binRange;
 import '../../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
 import '../../widgets/imaging/polar_aligner_block.dart' show polarAlignerStatusLine;
 import '../../widgets/imaging/polar_flow.dart' show polarFlowLine;
@@ -571,6 +573,7 @@ class SimpleSettingsPopover extends ConsumerWidget {
               value: params.gain,
               onSet: ctrl.setGain,
             ),
+            _OffsetBinning(caps: caps),
             if (wheel)
               FilterDropdown(
                 value: params.filterSlot,
@@ -757,6 +760,111 @@ class SimpleSettingsPopover extends ConsumerWidget {
         ),
       ],
     ];
+  }
+}
+
+/// Offset and binning of a test frame: rarely touched, so one row with their
+/// values that folds the two fields out. Nothing a camera does not have.
+class _OffsetBinning extends ConsumerStatefulWidget {
+  const _OffsetBinning({required this.caps});
+
+  final CameraCapabilities? caps;
+
+  @override
+  ConsumerState<_OffsetBinning> createState() => _OffsetBinningState();
+}
+
+class _OffsetBinningState extends ConsumerState<_OffsetBinning> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final params = ref.watch(exposureControllerProvider);
+    final ctrl = ref.read(exposureControllerProvider.notifier);
+    final caps = widget.caps;
+    if (caps == null) return const SizedBox.shrink();
+    final (lo, hi) = binRange(caps);
+    final bin = params.bin.clamp(lo, hi);
+    if (bin != params.bin) {
+      // A binning set for another camera: the frame must not be sent with it.
+      WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.setBin(bin));
+    }
+    final hasOffset = caps.maxOffset > 0;
+    final bins = {for (var b = lo; b <= hi && b < lo + 4; b++) b, bin};
+    if (!hasOffset && bins.length < 2) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s8,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: Material(
+            color: AraColors.tileFill,
+            borderRadius: BorderRadius.circular(AraRadius.container),
+            child: InkWell(
+              key: const Key('simple-offset-binning'),
+              borderRadius: BorderRadius.circular(AraRadius.container),
+              onTap: () => setState(() => _open = !_open),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AraSpace.s12,
+                  ),
+                  child: Row(
+                    spacing: AraSpace.s8,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.previewOffsetBinning,
+                          style: kSimpleText,
+                        ),
+                      ),
+                      Text(
+                        [
+                          if (hasOffset) '${params.offset}',
+                          if (bins.length > 1) '$bin×$bin',
+                        ].join(' · '),
+                        style: kSimpleText.copyWith(
+                          color: AraColors.textSecondary,
+                        ),
+                      ),
+                      Icon(
+                        _open ? Icons.expand_less : Icons.expand_more,
+                        size: 20,
+                        color: AraColors.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_open && hasOffset)
+          SimpleCountField(
+            id: 'simple-offset',
+            label: l10n.previewOffset,
+            value: params.offset,
+            min: math.max(0, caps.minOffset),
+            max: caps.maxOffset,
+            prefix: '',
+            onChanged: ctrl.setOffset,
+          ),
+        if (_open && bins.length > 1) ...[
+          Text(l10n.previewBinning, style: AraText.caption),
+          SimpleSegments<int>(
+            keyPrefix: 'simple-binning',
+            group: l10n.previewBinning,
+            options: [for (final b in bins) (b, '$b×$b', '$b')],
+            selected: bin,
+            onPick: ctrl.setBin,
+          ),
+        ],
+      ],
+    );
   }
 }
 
@@ -1186,7 +1294,11 @@ class SimpleCountField extends StatefulWidget {
     required this.onChanged,
     this.min = 1,
     this.max = 9999,
+    this.prefix = '× ',
   });
+
+  /// Before the number: "× 60" frames, nothing for a plain value.
+  final String prefix;
 
   /// Names the Keys: '[id]' the field, '[id]-down' and '[id]-up' the buttons.
   final String id;
@@ -1325,7 +1437,7 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
     ),
     decoration: InputDecoration(
       labelText: widget.label,
-      prefixText: '× ',
+      prefixText: widget.prefix,
       isDense: true,
       filled: true,
       fillColor: AraColors.tileFill,

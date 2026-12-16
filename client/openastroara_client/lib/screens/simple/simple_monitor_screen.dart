@@ -48,16 +48,29 @@ const double _kGap = 8;
 /// tiles above them; below it the grid scrolls.
 const double _kGridMinHeight = 560;
 
+/// The same in the full UI, whose status bar takes 40 of the height: the
+/// smallest laptop window (1280x668) still shows every tile whole. The timeline
+/// is lower there, so the graphs above it keep their lines.
+const double _kGridMinHeightFull = 540;
+
 /// The Now tile's height with its busiest content, and the least the Guider
 /// beside the right columns keeps below it.
 const double _kNowBusy = 296;
 const double _kGuiderLeast = 200;
 
-/// Monitor (#1724): Simple Mode's full-screen, read-only view of the Session.
+/// Monitor (#1724): the full-screen, read-only view of the Session, in both looks.
 /// It renders [monitorProvider] and nothing else; the safety alarm's layer
 /// sits above every route, so it still covers this one.
 class SimpleMonitorScreen extends ConsumerStatefulWidget {
-  const SimpleMonitorScreen({super.key, required this.onOpen});
+  const SimpleMonitorScreen({
+    super.key,
+    required this.onOpen,
+    this.ownStop = true,
+  });
+
+  /// False in the full UI, whose status bar under the page has Emergency Stop:
+  /// the tiles take the corner.
+  final bool ownStop;
 
   /// A tile was long-pressed: the shell closes Monitor and opens what owns it.
   final ValueChanged<MonitorDestination> onOpen;
@@ -102,13 +115,20 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
     // The iPad's 108 pt Stop; a phone's is the 60 px square of every phone
     // screen (board pick, 2026-11-12, #1775), growing with the text as the
     // deck's does.
-    final stop = phone ? kSimpleStopSize * simpleRailScale(context) : 108.0;
+    final stop = !widget.ownStop
+        ? null
+        : phone
+        ? kSimpleStopSize * simpleRailScale(context)
+        : 108.0;
     return Scaffold(
       key: const Key('simple-monitor'),
       backgroundColor: AraColors.bgPrimary,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(AraSpace.s12),
+          padding: EdgeInsets.symmetric(
+            horizontal: AraSpace.s12,
+            vertical: widget.ownStop ? AraSpace.s12 : AraSpace.s8,
+          ),
           child: Stack(
             children: [
               Column(
@@ -129,13 +149,14 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
                   ),
                 ],
               ),
-              Positioned(
-                right: 0,
-                bottom: 0,
-                width: stop,
-                height: stop,
-                child: EmergencyStopButton(large: !phone, compact: phone),
-              ),
+              if (stop != null)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  width: stop,
+                  height: stop,
+                  child: EmergencyStopButton(large: !phone, compact: phone),
+                ),
             ],
           ),
         ),
@@ -391,8 +412,11 @@ class _Grid extends StatelessWidget {
   final MonitorSnapshot s;
   final ValueChanged<MonitorDestination> onOpen;
 
-  /// Stop's side: the phone column's end scrolls clear of it.
-  final double stop;
+  /// Stop's side: the phone column's end scrolls clear of it. Null: the page
+  /// has none, and no corner to keep.
+  final double? stop;
+
+  double get _corner => stop == null ? 0 : stop! + _kGap;
 
   /// The enlarged tile's id.
   final String? big;
@@ -477,8 +501,8 @@ class _Grid extends StatelessWidget {
       return Padding(
         key: const Key('simple-monitor-enlarged'),
         padding: EdgeInsets.only(
-          right: narrow ? 0 : stop + _kGap,
-          bottom: narrow ? stop + _kGap : 0,
+          right: narrow ? 0 : _corner,
+          bottom: narrow ? _corner : 0,
         ),
         child: enlarged,
       );
@@ -500,7 +524,7 @@ class _Grid extends StatelessWidget {
       };
       return ListView(
         key: const Key('simple-monitor-column'),
-        padding: EdgeInsets.only(bottom: stop + _kGap),
+        padding: EdgeInsets.only(bottom: _corner),
         children: [
           for (final e in tiles.entries)
             Padding(
@@ -513,14 +537,12 @@ class _Grid extends StatelessWidget {
 
     // Short of room (a question stacked on the top line, large text), the
     // grid keeps its least height and scrolls rather than crushing tiles.
+    final least = stop == null ? _kGridMinHeightFull : _kGridMinHeight;
     return LayoutBuilder(
-      builder: (context, box) => box.maxHeight >= _kGridMinHeight
+      builder: (context, box) => box.maxHeight >= least
           ? _wide(tiles, box.maxHeight)
           : SingleChildScrollView(
-              child: SizedBox(
-                height: _kGridMinHeight,
-                child: _wide(tiles, _kGridMinHeight),
-              ),
+              child: SizedBox(height: least, child: _wide(tiles, least)),
             ),
     );
   }
@@ -535,7 +557,9 @@ class _Grid extends StatelessWidget {
   );
 
   Widget _wide(Map<String, Widget> t, double height) {
-    const strip = 56.0, night = 108.0;
+    const strip = 56.0;
+    // Stop is this square; with none, a low window's timeline gives way.
+    final night = height < _kGridMinHeight ? 104.0 : 108.0;
     final safety = t['safety'], cond = t['cond'], guide = t['guide'];
     // With no Guider, HFR and Stars take its two columns.
     final frameGraphs = Row(
@@ -548,7 +572,7 @@ class _Grid extends StatelessWidget {
     );
     // The timeline leaves Stop its corner.
     final nightRow = Padding(
-      padding: const EdgeInsets.only(right: night + _kGap),
+      padding: EdgeInsets.only(right: stop == null ? 0 : night + _kGap),
       child: t['night'],
     );
     if (cond != null) {
@@ -676,7 +700,7 @@ class _Grid extends StatelessWidget {
         SizedBox(
           height: night,
           child: Padding(
-            padding: const EdgeInsets.only(right: night + _kGap),
+            padding: EdgeInsets.only(right: stop == null ? 0 : night + _kGap),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

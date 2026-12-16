@@ -45,6 +45,22 @@
 
 -
 
+## Both looks
+
+<!--
+  Required. Ara is one app with two looks: a feature works in Simple and in
+  Full, in the same pull request (docs/adr/0027). Say how a person reaches this
+  change:
+    Simple: press ..., then ...
+    Simple on a phone: the same, or press ...
+    Full: press ..., then ...
+  Keep the feature's line in
+  client/openastroara_client/lib/features/feature_list.dart right. If the
+  change does not touch the app's screens, write why ("daemon only: ...").
+-->
+
+-
+
 ## Decision records
 
 <!--

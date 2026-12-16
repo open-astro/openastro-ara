@@ -9,6 +9,7 @@ import '../../models/sequence/sequence_summary.dart';
 import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../services/sequence_api.dart';
+import '../../services/ws_event_stream.dart' show WsConnectionState;
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
 
@@ -85,7 +86,9 @@ class SequenceListNotifier extends AsyncNotifier<List<SequenceListItem>?> {
   /// Walks every page instead of showing the first one silently: a rig with
   /// more sequences than the page limit used to lose the rest with only a
   /// debug line. Bounded so a runaway cursor can't spin forever.
-  Future<List<SequenceListItem>> _loadFirstPage(SequenceClient api) async {
+  static Future<List<SequenceListItem>> _loadFirstPage(
+    SequenceClient api,
+  ) async {
     const maxPages = 20;
     final all = <SequenceListItem>[];
     String? cursor;
@@ -228,6 +231,10 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
       final event = next.asData?.value;
       if (event != null) _applyWsEvent(event, selectedId);
     });
+    // What happened while the link was down may never be replayed.
+    ref.listen(wsConnectionStateProvider, (prev, next) {
+      if (_cameUp(prev, next)) unawaited(refresh());
+    });
 
     return _read();
   }
@@ -297,6 +304,174 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
 
 final sequenceRunStateProvider = AsyncNotifierProvider.autoDispose<
     SequenceRunStateNotifier, SequenceRunStateInfo?>(SequenceRunStateNotifier.new);
+
+/// The event link is up, and was not before this.
+bool _cameUp(
+  AsyncValue<WsConnectionState>? prev,
+  AsyncValue<WsConnectionState> next,
+) =>
+    next.value == WsConnectionState.connected &&
+    prev?.value != null &&
+    prev?.value != WsConnectionState.connected;
+
+/// How long until a rig that could not list its runs is asked again.
+const kRigRunsRetry = Duration(seconds: 5);
+
+/// The run state of every sequence on the rig, by its id, whatever is picked:
+/// [sequenceRunStateProvider] only knows the picked one, and a run goes on
+/// while another sequence is open in the editor. Kept live by the `sequence.*`
+/// events; read again when their link was down, or when a read failed.
+/// autoDispose: it costs nothing while no page asks.
+class RigRunsNotifier extends Notifier<Map<String, SequenceRunState>> {
+  /// The rig's own list is in (true), cannot be read (false), or on its way.
+  bool? get listed => _listed;
+  bool? _listed;
+  Timer? _retry;
+  int _load = 0; // only the last one asked for may answer
+
+  @override
+  Map<String, SequenceRunState> build() {
+    final api = ref.watch(sequenceApiProvider);
+    _listed = api == null ? true : null;
+    ref.onDispose(() => _retry?.cancel());
+    ref.listen(wsConnectionStateProvider, (prev, next) {
+      if (_cameUp(prev, next)) {
+        unawaited(refresh());
+      } else if (prev?.value == WsConnectionState.connected &&
+          next.value != WsConnectionState.connected) {
+        _forget(); // no event comes now, so nobody knows
+      }
+    });
+    ref.listen(wsEventsProvider, (_, next) {
+      final event = next.asData?.value;
+      if (event == null || !event.type.startsWith(SequenceWsEvents.prefix)) {
+        return;
+      }
+      final id = event.payload['sequence_id'];
+      final run = SequenceRunState.fromWire(event.payload['state']);
+      if (id is String && run != null) state = {...state, id: run};
+    });
+    if (api != null) unawaited(_read(api));
+    return const {};
+  }
+
+  void _forget() {
+    if (ref.read(sequenceApiProvider) == null) return;
+    _load++;
+    _retry?.cancel();
+    _listed = null;
+    state = {};
+  }
+
+  /// Forgets what is known and asks the rig again.
+  Future<void> refresh() async {
+    final api = ref.read(sequenceApiProvider);
+    if (api == null) return;
+    _forget();
+    await _read(api);
+  }
+
+  Future<void> _read(SequenceClient api) async {
+    final load = ++_load;
+    _retry?.cancel();
+    try {
+      final items = await SequenceListNotifier._loadFirstPage(api);
+      if (!ref.mounted || load != _load) return;
+      _listed = true;
+      // An event that came in meanwhile is newer than the list.
+      state = {
+        for (final s in items)
+          s.id: ?s.currentRunState,
+        ...state,
+      };
+    } catch (e) {
+      debugPrint('[sequencer] could not read the runs on the rig: $e');
+      if (!ref.mounted || load != _load) return;
+      _listed = false;
+      state = {...state}; // the same runs, so whoever asked hears of it
+      _retry = Timer(kRigRunsRetry, () => _read(api));
+    }
+  }
+}
+
+final rigRunsProvider =
+    NotifierProvider.autoDispose<RigRunsNotifier, Map<String, SequenceRunState>>(
+      RigRunsNotifier.new,
+    );
+
+/// The whole run state of one sequence on the rig, picked or not, kept live by
+/// the `sequence.*` events. [rigRunsProvider] has only the word.
+class RigRunNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
+  RigRunNotifier(this.id);
+  final String id;
+
+  @override
+  Future<SequenceRunStateInfo?> build() async {
+    final api = ref.watch(sequenceApiProvider);
+    ref.listen(wsConnectionStateProvider, (prev, next) {
+      if (_cameUp(prev, next)) ref.invalidateSelf();
+    });
+    ref.listen(wsEventsProvider, (_, next) {
+      final event = next.asData?.value;
+      if (event == null ||
+          !event.type.startsWith(SequenceWsEvents.prefix) ||
+          event.payload['sequence_id'] != id) {
+        return;
+      }
+      final known = state.value;
+      if (known != null) state = AsyncData(known.applyWsProgress(event.payload));
+    });
+    return api?.getRunState(id);
+  }
+}
+
+final rigRunProvider = AsyncNotifierProvider.autoDispose
+    .family<RigRunNotifier, SequenceRunStateInfo?, String>(RigRunNotifier.new);
+
+/// A plan is at work on the rig: one runs and is not paused. True for a run
+/// the user has not picked too. Null while the rig has not said, or cannot:
+/// the mount's arrows stay off then.
+final planImagingProvider = Provider.autoDispose<bool?>((ref) {
+  bool works(SequenceRunState? run) =>
+      run != null && run.isActive && !run.isAnyPaused;
+  final picked = ref.watch(sequenceRunStateProvider);
+  final rig = ref.watch(rigRunsProvider);
+  if (works(picked.value?.state)) return true;
+  final id = picked.value?.sequenceId;
+  if (rig.entries.any((r) => r.key != id && works(r.value))) return true;
+  final listed = ref.read(rigRunsProvider.notifier).listed;
+  return picked.hasValue && listed == true ? false : null;
+});
+
+/// A plan runs or is paused on the rig, picked by the user or not: what a move
+/// of the gear asks about first (record 0013). Null until the rig has said; a
+/// rig that cannot be asked counts as yes, the safe side.
+final planOnRigProvider = Provider.autoDispose<bool?>((ref) {
+  final picked = ref.watch(sequenceRunStateProvider);
+  final rig = ref.watch(rigRunsProvider);
+  if (picked.value?.state?.isActive ?? false) return true;
+  final id = picked.value?.sequenceId;
+  if (rig.entries.any((r) => r.key != id && r.value.isActive)) return true;
+  final listed = ref.read(rigRunsProvider.notifier).listed;
+  if ((picked.hasError && !picked.hasValue) || listed == false) return true;
+  return picked.hasValue && listed != null ? false : null;
+});
+
+/// [planOnRigProvider], waited for: a tap that comes before the rig has said.
+Future<bool> planRunsOnRig(ProviderContainer container) async {
+  final said = Completer<bool>();
+  final sub = container.listen(planOnRigProvider, (_, runs) {
+    if (runs != null && !said.isCompleted) said.complete(runs);
+  }, fireImmediately: true);
+  try {
+    return await said.future.timeout(planOnRigWait, onTimeout: () => true);
+  } finally {
+    sub.close();
+  }
+}
+
+/// How long a tap waits for [planOnRigProvider] before it asks anyway.
+const planOnRigWait = Duration(seconds: 3);
 
 /// True while a sequence lifecycle command (start/pause/resume/abort) is
 /// in-flight, so the toolbar can disable the controls and a rapid double-tap

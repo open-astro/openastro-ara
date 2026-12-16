@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_version.dart';
+import '../l10n/l10n.dart';
 import '../services/client_error_log.dart';
 import '../state/saved_server_state.dart';
 import '../theme/ara_colors.dart';
@@ -34,11 +35,37 @@ final _appVersionProvider = FutureProvider<String>((ref) async {
   return formatFullVersion(await PackageInfo.fromPlatform());
 });
 
-class _HelpDialog extends ConsumerWidget {
+class _HelpDialog extends StatelessWidget {
   const _HelpDialog();
 
   @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.l10n.helpTitle),
+    // Scrollable so the rows can't overflow a short viewport (a phone in
+    // landscape, or a small window) — same shape as the bug-report
+    // disclosure.
+    content: const SizedBox(
+      width: 480,
+      child: SingleChildScrollView(child: HelpBody()),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+      ),
+      const CopyDiagnosticsButton(),
+    ],
+  );
+}
+
+/// What to do about a bug, what this app is and talks to, and where to ask:
+/// the full UI's window and Simple Mode's page.
+class HelpBody extends ConsumerWidget {
+  const HelpBody({super.key});
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
     final servers = ref.watch(savedServersProvider);
     final appVersion = ref.watch(_appVersionProvider);
     // The canonical active pick, but keep the loading-vs-none display split
@@ -48,81 +75,61 @@ class _HelpDialog extends ConsumerWidget {
           ref.watch(activeServerProvider)?.toString() ?? '— (none saved)',
       orElse: () => '—',
     );
-
-    return AlertDialog(
-      title: const Text('Help / Report a bug'),
-      // Scrollable so the rows can't overflow a short viewport (a phone in
-      // landscape, or a small window) — same shape as the bug-report
-      // disclosure.
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Found a bug or have a question? Open an issue on GitHub. '
-              'The Copy diagnostics button below puts the build info on your '
-              'clipboard — paste it into the issue body so we have context.',
-            ),
-            const SizedBox(height: 16),
-            _DiagnosticRow(
-              label: 'App version',
-              value: appVersion.when(
-                data: (v) => v,
-                loading: () => '(loading...)',
-                error: (_, _) => '(unknown)',
-              ),
-            ),
-            _DiagnosticRow(label: 'Active server', value: activeServer),
-            _DiagnosticRow(
-              // Session-only since #1129: rigs confirmed since launch.
-              label: 'Rigs this session',
-              value: '${servers.value?.length ?? 0}',
-            ),
-            // Listens to the log's status so an error recorded while the
-            // dialog is open shows up, matching the Support card.
-            ValueListenableBuilder<ClientErrorLogStatus>(
-              valueListenable: ref.watch(clientErrorLogProvider).status,
-              builder: (context, _, _) => _DiagnosticRow(
-                label: 'Client log',
-                value: _clientLogLine(ref.read(clientErrorLogProvider)),
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Useful links',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 4),
-            _LinkRow(
-              url: '$_kRepoUrl/issues',
-              label: '• $_kRepoUrl/issues (file a new issue)',
-            ),
-            _LinkRow(
-              url: '$_kRepoUrl/wiki',
-              label: '• $_kRepoUrl/wiki (docs + troubleshooting)',
-            ),
-          ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l.helpBody),
+        const SizedBox(height: 16),
+        _DiagnosticRow(
+          label: l.helpAppVersion,
+          value: appVersion.when(
+            data: (v) => v,
+            loading: () => '(loading...)',
+            error: (_, _) => '(unknown)',
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+        _DiagnosticRow(label: l.helpActiveServer, value: activeServer),
+        _DiagnosticRow(
+          // Session-only since #1129: rigs confirmed since launch.
+          label: l.helpRigsThisSession,
+          value: '${servers.value?.length ?? 0}',
         ),
-        Consumer(builder: (context, ref, _) {
-          return FilledButton.icon(
-            onPressed: () => _copyDiagnostics(context, ref),
-            icon: const Icon(Icons.copy, size: 16),
-            label: const Text('Copy diagnostics'),
-          );
-        }),
+        // Listens to the log's status so an error recorded while this is
+        // open shows up, matching the Support card.
+        ValueListenableBuilder<ClientErrorLogStatus>(
+          valueListenable: ref.watch(clientErrorLogProvider).status,
+          builder: (context, _, _) => _DiagnosticRow(
+            label: l.helpClientLog,
+            value: _clientLogLine(ref.read(clientErrorLogProvider)),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(l.helpLinks, style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        _LinkRow(
+          url: '$_kRepoUrl/issues',
+          label: '• ${l.helpLinkIssues('$_kRepoUrl/issues')}',
+        ),
+        _LinkRow(
+          url: '$_kRepoUrl/wiki',
+          label: '• ${l.helpLinkWiki('$_kRepoUrl/wiki')}',
+        ),
       ],
     );
   }
+}
+
+/// Puts what a bug report needs on the clipboard.
+class CopyDiagnosticsButton extends ConsumerWidget {
+  const CopyDiagnosticsButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => FilledButton.icon(
+    onPressed: () => _copyDiagnostics(context, ref),
+    icon: const Icon(Icons.copy, size: 16),
+    label: Text(context.l10n.helpCopy),
+  );
 
   Future<void> _copyDiagnostics(BuildContext context, WidgetRef ref) async {
     final servers = ref.read(savedServersProvider);
@@ -171,15 +178,13 @@ Actual behavior:
           name: 'openastroara.help_dialog', error: e, stackTrace: st);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to copy diagnostics to clipboard.'),
-        ),
+        SnackBar(content: Text(context.l10n.helpCopyFailed)),
       );
       return;
     }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Diagnostics copied to clipboard.')),
+      SnackBar(content: Text(context.l10n.helpCopied)),
     );
   }
 }
@@ -219,7 +224,7 @@ class _LinkRow extends StatelessWidget {
       final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!ok && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open $url')),
+          SnackBar(content: Text(context.l10n.helpLinkFailed(url))),
         );
       }
     } catch (e, st) {
@@ -227,7 +232,7 @@ class _LinkRow extends StatelessWidget {
           name: 'openastroara.help_dialog', error: e, stackTrace: st);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open $url')),
+        SnackBar(content: Text(context.l10n.helpLinkFailed(url))),
       );
     }
   }

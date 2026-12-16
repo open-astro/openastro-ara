@@ -385,8 +385,8 @@ namespace OpenAstroAra.Server.Services {
                         Dismissed: false,
                         DismissedUtc: null,
                         Payload: null,
-                        RelatedEntityType: null,
-                        RelatedEntityId: null),
+                        RelatedEntityType: NotificationConditions.RelatedEntityType,
+                        RelatedEntityId: EventType),
                     ct);
             }
 
@@ -405,8 +405,8 @@ namespace OpenAstroAra.Server.Services {
                         Dismissed: false,
                         DismissedUtc: null,
                         Payload: null,
-                        RelatedEntityType: null,
-                        RelatedEntityId: null),
+                        RelatedEntityType: NotificationConditions.RelatedEntityType,
+                        RelatedEntityId: EventType),
                     ct);
             }
         }

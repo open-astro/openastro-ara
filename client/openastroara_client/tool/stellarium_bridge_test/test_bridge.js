@@ -81,12 +81,12 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     await sleep(600);
     res.yaw1 = await page.evaluate(() => window.stel.core.observer.yaw);
   }
-  // Layer state of a freshly loaded page: the Simple Mode chart (?bare=1) and
-  // the Full UI defaults (no flag).
+  // Layer state of a freshly loaded page: Simple Mode (?bare=1) and the full
+  // UI (no flag) draw one sky.
   const layerState = () => page.evaluate(() => { const c = window.stel.core; return {
     atmosphere: c.atmosphere.visible, landscape: c.landscapes.visible, milkyway: c.milkyway.visible,
     dss: c.dss.visible, art: c.constellations.images_visible, lines: c.constellations.lines_visible,
-    grid: c.lines.equatorial.visible, dsos: c.dsos.visible, hints: c.dsos.hints_visible }; });
+    grid: c.lines.equatorial.visible, level: c.lines.azimuthal.visible, dsos: c.dsos.visible, hints: c.dsos.hints_visible }; });
   const loadLayers = async (query) => {
     await page.goto(`http://localhost:${PORT}/index.html?${query}`, { waitUntil: 'load', timeout: 40000 });
     for (let i = 0; i < 20; i++) {
@@ -96,7 +96,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     return layerState();
   };
   if (ready) {
-    res.chart = await loadLayers('bare=1');
+    res.simple = await loadLayers('bare=1');
     res.full = await loadLayers('');
   }
   console.log('=== RESULT ===\n' + JSON.stringify(res, null, 2));
@@ -105,11 +105,10 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   // Verdict
   const ok = res.ready && res.fov1 < res.fov0 && Math.abs(res.yaw1 - res.yaw0) > 1e-6 &&
              Math.abs(res.latRad - -33.856784 * Math.PI / 180) < 1e-3 &&
-             // Simple Mode chart: art/atmosphere/Milky Way/DSS2 off; ground (the horizon), lines, grid, DSO hints on.
-             !res.chart.atmosphere && res.chart.landscape && !res.chart.milkyway && !res.chart.dss &&
-             !res.chart.art && res.chart.lines && res.chart.grid && res.chart.dsos && res.chart.hints &&
-             // Full UI: today's defaults (landscape and DSS2 on, atmosphere off).
-             res.full.landscape && res.full.dss && !res.full.atmosphere && res.full.lines;
+             JSON.stringify(res.simple) === JSON.stringify(res.full) &&
+             // The defaults: landscape, level grid, Milky Way and DSS2 on, atmosphere off.
+             res.full.landscape && res.full.level && res.full.milkyway && res.full.dss &&
+             !res.full.atmosphere && res.full.lines;
   console.log('VERDICT=' + (ok ? 'PASS' : 'FAIL'));
   process.exit(ok ? 0 : 2);
 })().catch(e => { console.error('HARNESS ERROR', e); process.exit(1); });

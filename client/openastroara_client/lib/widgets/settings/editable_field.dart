@@ -1,6 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import '../help_icon.dart';
 import '../../theme/ara_colors.dart';
+import 'settings_row.dart' show SettingsLabelledField;
+
+/// A settings field holds text it has not handed over yet ([waiting]), or no
+/// longer does. The settings page listens: on a touch screen no press beside
+/// the field takes the cursor out of it.
+class SettingTyped extends Notification {
+  const SettingTyped(this.waiting);
+  final bool waiting;
+}
 
 /// Shared editable form-row widgets for §25.5.5 settings panels.
 ///
@@ -57,6 +66,7 @@ class _EditableTextRowState extends State<EditableTextRow> {
     if (canonical != _controller.text) {
       _controller.text = canonical;
     }
+    if (mounted) const SettingTyped(false).dispatch(context);
   }
 
   @override
@@ -78,53 +88,48 @@ class _EditableTextRowState extends State<EditableTextRow> {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
+      child: SettingsLabelledField(
         crossAxisAlignment: widget.maxLines > 1
             ? CrossAxisAlignment.start
             : CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: 280,
-            child: Padding(
-              padding: EdgeInsets.only(top: widget.maxLines > 1 ? 12 : 0),
-              child: Row(
-                children: [
-                  // Flexible: a long label wraps inside the 280 px column
-                  // instead of overflowing past the help icon (#1306 panel
-                  // tests surfaced it on the guider rows).
-                  Flexible(
-                    // The field carries the label as its name (below).
-                    child: ExcludeSemantics(
-                      child: Text(
-                        widget.label,
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: AraColors.textSecondary),
-                      ),
-                    ),
+        label: Padding(
+          padding: EdgeInsets.only(top: widget.maxLines > 1 ? 12 : 0),
+          child: Row(
+            children: [
+              // Flexible: a long label wraps inside the 280 px column
+              // instead of overflowing past the help icon (#1306 panel
+              // tests surfaced it on the guider rows).
+              Flexible(
+                // The field carries the label as its name (below).
+                child: ExcludeSemantics(
+                  child: Text(
+                    widget.label,
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: AraColors.textSecondary),
                   ),
-                  if (widget.helpKey != null) HelpIcon(helpKey: widget.helpKey!),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            // TextField builds its own text-field node; a Semantics parent
-            // without `container` merges the label into it: one node.
-            child: Semantics(
-              label: widget.label,
-              child: TextField(
-                controller: _controller,
-                focusNode: _focusNode,
-                maxLines: widget.maxLines,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: widget.hint,
                 ),
-                onSubmitted: (_) => _commit(),
               ),
-            ),
+              if (widget.helpKey != null) HelpIcon(helpKey: widget.helpKey!),
+            ],
           ),
-        ],
+        ),
+        // TextField builds its own text-field node; a Semantics parent
+        // without `container` merges the label into it: one node.
+        field: Semantics(
+          label: widget.label,
+          child: TextField(
+            controller: _controller,
+            focusNode: _focusNode,
+            maxLines: widget.maxLines,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: widget.hint,
+            ),
+            onChanged: (text) =>
+                SettingTyped(text != widget.currentValue).dispatch(context),
+            onSubmitted: (_) => _commit(),
+          ),
+        ),
       ),
     );
   }
@@ -185,40 +190,34 @@ class SettingsDropdownRow<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 280,
-            child: Row(
-              children: [
-                Flexible(
-                  child: ExcludeSemantics(
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: AraColors.textSecondary),
-                    ),
-                  ),
+      child: SettingsLabelledField(
+        label: Row(
+          children: [
+            Flexible(
+              child: ExcludeSemantics(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: AraColors.textSecondary),
                 ),
-                if (helpKey != null) HelpIcon(helpKey: helpKey!),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Semantics(
-              label: label,
-              child: DropdownButtonFormField<T>(
-                initialValue: value,
-                isDense: true,
-                items: [
-                  for (final e in items.entries)
-                    DropdownMenuItem<T>(value: e.key, child: Text(e.value)),
-                ],
-                onChanged: onChanged,
               ),
             ),
+            if (helpKey != null) HelpIcon(helpKey: helpKey!),
+          ],
+        ),
+        field: Semantics(
+          label: label,
+          child: DropdownButtonFormField<T>(
+            initialValue: value,
+            isDense: true,
+            isExpanded: true,
+            items: [
+              for (final e in items.entries)
+                DropdownMenuItem<T>(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: onChanged,
           ),
-        ],
+        ),
       ),
     );
   }
@@ -251,48 +250,41 @@ class SettingsSwitchRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 280,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: SettingsLabelledField(
+        beside: true,
+        label: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    // Ellipsize rather than overflow the fixed 280px column when the
-                    // label is long (or rendered in a wide font).
-                    Flexible(
-                      // The switch carries the label as its name (below).
-                      child: ExcludeSemantics(
-                        child: Text(
-                          label,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: AraColors.textSecondary),
-                        ),
-                      ),
-                    ),
-                    if (helpKey != null) HelpIcon(helpKey: helpKey!),
-                  ],
-                ),
-                if (hint != null)
-                  ExcludeSemantics(
+                Flexible(
+                  // The switch carries the label as its name (below).
+                  child: ExcludeSemantics(
                     child: Text(
-                      hint!,
-                      style: Theme.of(context).textTheme.labelSmall
-                          ?.copyWith(color: AraColors.textTertiary),
+                      label,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: AraColors.textSecondary),
                     ),
                   ),
+                ),
+                if (helpKey != null) HelpIcon(helpKey: helpKey!),
               ],
             ),
-          ),
-          Semantics(
-            label: label,
-            hint: hint,
-            child: Switch(value: value, onChanged: onChanged),
-          ),
-        ],
+            if (hint != null)
+              ExcludeSemantics(
+                child: Text(
+                  hint!,
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: AraColors.textTertiary),
+                ),
+              ),
+          ],
+        ),
+        field: Semantics(
+          label: label,
+          hint: hint,
+          child: Switch(value: value, onChanged: onChanged),
+        ),
       ),
     );
   }

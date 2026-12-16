@@ -213,7 +213,7 @@
     "description": "Simple Mode Mount window: the clearance limit is on; limit is in degrees, whole or with one decimal rounded down (#1589)",
     "placeholders": {"limit": {"type": "String"}}
   },
-  "deviceClearanceLimitHint": "Set in the full app: Settings › Unattended running › When to stop.",
+  "deviceClearanceLimitHint": "Set in All settings › When to stop.",
   "@deviceClearanceLimitHint": {"description": "Simple Mode Mount window: where the clearance limit is set (#1589)"},
   "deviceAuto": "Auto",
   "@deviceAuto": {
@@ -572,6 +572,13 @@
       "duration": {"type": "String", "example": "1 h 12 min"}
     }
   },
+  "deviceSafetyLastChange": "Last change: {time}",
+  "@deviceSafetyLastChange": {
+    "description": "Full UI, Safety Monitor page: when the monitor last went from safe to unsafe or back",
+    "placeholders": {
+      "time": {"type": "String", "example": "2026-12-15 02:14 UTC"}
+    }
+  },
   "deviceUnsafeSince": "Unsafe since {time}",
   "@deviceUnsafeSince": {
     "description": "Status pill detail while the safety monitor reads unsafe (local 24 h time)",
@@ -849,7 +856,7 @@
       "hours": {"type": "String", "example": "2"}
     }
   },
-  "deviceKeepSharpCustomHint": "Set in Advanced Mode's Settings. Pick a preset to replace those values.",
+  "deviceKeepSharpCustomHint": "Set in All settings › Autofocus. Pick a preset to replace those values.",
   "@deviceKeepSharpCustomHint": {
     "description": "Focuser window: under Keep focus sharp when the triggers match no preset"
   },
@@ -1133,6 +1140,12 @@
   "@previewClipped": {
     "description": "Simple Mode Info tile label: share of saturated (clipped) highlight pixels"
   },
+  "previewOffsetBinning": "Offset and binning",
+  "@previewOffsetBinning": {"description": "Row in Preview's settings that folds out the two rarely used settings of a test frame"},
+  "previewOffset": "Offset",
+  "@previewOffset": {"description": "Label of the camera offset field, a number the camera adds to every pixel"},
+  "previewBinning": "Binning",
+  "@previewBinning": {"description": "Label of the binning choice: 1×1, 2×2, …"},
   "previewLoop": "Loop",
   "@previewLoop": {
     "description": "Simple Mode Preview settings: segment for continuous live view (frames not saved)"
@@ -1496,10 +1509,6 @@
   "@searchSettingPermanentPier": {
     "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
   },
-  "searchSettingSimpleMode": "Simple Mode",
-  "@searchSettingSimpleMode": {
-    "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
-  },
   "searchSettingChangeProfile": "Change profile",
   "@searchSettingChangeProfile": {
     "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
@@ -1590,10 +1599,6 @@
   },
   "searchWordsPermanentPier": "polar alignment observatory",
   "@searchWordsPermanentPier": {
-    "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type"
-  },
-  "searchWordsSimpleMode": "full ui advanced",
-  "@searchWordsSimpleMode": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type"
   },
   "searchWordsChangeProfile": "profile",
@@ -2007,6 +2012,28 @@
   "@shellAddDevice": {
     "description": "Simple Mode Settings › Devices row and dialog title: pick a device this rig has none of yet"
   },
+  "gearConnectAtStart": "Connect at start",
+  "@gearConnectAtStart": {
+    "description": "Settings › Devices, under a device's ⋯: On / Off, whether the rig connects this device by itself when the rig starts"
+  },
+  "gearRemove": "Remove this device",
+  "@gearRemove": {
+    "description": "Settings › Devices, under the ⋯ of a device that is not connected: asks in place, then the rig forgets it"
+  },
+  "gearRemoveAsk": "Remove {name}? The rig forgets it and no longer connects it. Add a device brings it back.",
+  "@gearRemoveAsk": {
+    "description": "Settings › Devices: the in-place question after Remove this device",
+    "placeholders": {
+      "name": {"type": "String", "example": "ZWO EAF"}
+    }
+  },
+  "gearMore": "More for {title}",
+  "@gearMore": {
+    "description": "Settings › Devices: the tooltip of a device row's ⋯ button",
+    "placeholders": {
+      "title": {"type": "String", "example": "Focuser · ZWO EAF"}
+    }
+  },
   "shellChooseDevice": "Choose…",
   "@shellChooseDevice": {
     "description": "Simple Mode Settings › Devices row button: open the device chooser"
@@ -2107,10 +2134,6 @@
     "placeholders": {
       "step": {}
     }
-  },
-  "shellFullUi": "Full UI",
-  "@shellFullUi": {
-    "description": "Simple Mode status strip: tooltip of the button back to the Full UI"
   },
   "shellOpenSourceLicenses": "Open-source licenses",
   "@shellOpenSourceLicenses": {
@@ -2342,6 +2365,152 @@
   "@planSearch": {
     "description": "Tooltip of the plan sheet's search button"
   },
+  "coordTitle": "Target by coordinates",
+  "@coordTitle": {"description": "Title of the form that takes a target as typed RA and Dec; also the search row that opens it"},
+  "coordOpen": "Target by coordinates (RA/Dec)",
+  "@coordOpen": {"description": "Button: opens the form that takes a target as typed RA and Dec"},
+  "coordResolvedTitle": "Resolved target",
+  "@coordResolvedTitle": {"description": "Title of the same form when the rig looked the name up"},
+  "coordName": "Name",
+  "@coordName": {"description": "Field: what to call the typed target"},
+  "coordNameHint": "AB Cas, TOI-700 field, …",
+  "@coordNameHint": {"description": "Example names in the empty Name field"},
+  "coordRaUnreadable": "Can't read this RA",
+  "@coordRaUnreadable": {"description": "Under the RA field when the text is no right ascension"},
+  "coordDecUnreadable": "Can't read this Dec",
+  "@coordDecUnreadable": {"description": "Under the Dec field when the text is no declination"},
+  "coordEpochHelp": "J2000: catalogs, SIMBAD, Gaia, plate solves. JNow: a hand controller or planetarium readout for tonight — converted to J2000 for the run.",
+  "@coordEpochHelp": {"description": "Help on the choice between the J2000 and JNow epochs; keep J2000 and JNow"},
+  "coordRaUnitHelp": "A single decimal RA below 24 could be hours or degrees — pick which.",
+  "@coordRaUnitHelp": {"description": "Help on the choice between hours and degrees for a typed decimal RA"},
+  "coordRaInDegrees": "RA in °",
+  "@coordRaInDegrees": {"description": "Choice: the typed decimal RA is in degrees"},
+  "coordRaInHours": "RA in h",
+  "@coordRaInHours": {"description": "Choice: the typed decimal RA is in hours"},
+  "coordFromJNow": "from JNow {position} (today)",
+  "@coordFromJNow": {"description": "Under the J2000 position: the JNow position it was converted from; {position} is a formatted RA and Dec", "placeholders": {"position": {"type": "String"}}},
+  "coordHelp": "Paste a position from SIMBAD, Gaia or your mount — sexagesimal or decimal.",
+  "@coordHelp": {"description": "What the empty form takes"},
+  "coordRecent": "Recent",
+  "@coordRecent": {"description": "Heading over the targets typed lately"},
+  "coordForget": "Forget",
+  "@coordForget": {"description": "Button: takes a target out of the recent ones"},
+  "coordOfflineIndex": "Offline index",
+  "@coordOfflineIndex": {"description": "Where a recent target's position came from: the rig's own list of objects"},
+  "coordAlso": "also {names}",
+  "@coordAlso": {"description": "A recent target's other names, after where it came from", "placeholders": {"names": {"type": "String"}}},
+  "coordShowOnSky": "Show on sky",
+  "@coordShowOnSky": {"description": "Button: points the sky map at the typed position"},
+  "coordAddToPlan": "Add to plan",
+  "@coordAddToPlan": {"description": "Button: makes an imaging run of the typed position"},
+  "coordUse": "Use as target",
+  "@coordUse": {"description": "Simple Mode button: plans the typed position"},
+  "planFraming": "Framing {angle}°",
+  "@planFraming": {"description": "Plan sheet row: the picked target is framed at this camera angle; {angle} is whole degrees", "placeholders": {"angle": {"type": "String"}}},
+  "planFramingOffCenter": "Framing {angle}° · off center",
+  "@planFramingOffCenter": {"description": "Plan sheet row: as planFraming, and the frame is not centered on the target", "placeholders": {"angle": {"type": "String"}}},
+  "planFramingClear": "Clear framing",
+  "@planFramingClear": {"description": "Plan sheet button: plans the target centered, at any camera angle"},
+  "planRotateCamera": "Rotate camera",
+  "@planRotateCamera": {"description": "Plan sheet button: opens the live readout for turning the camera to the planned angle by hand"},
+  "rotateTitle": "Rotate camera by hand",
+  "@rotateTitle": {"description": "Title of the readout for turning the camera by hand; the full UI shows it in capitals"},
+  "rotateClose": "Close",
+  "@rotateClose": {"description": "Closes the readout for turning the camera by hand"},
+  "rotateChecking": "Checking at 1×1…",
+  "@rotateChecking": {"description": "Button while one full-resolution frame checks the camera angle"},
+  "rotateExposing": "Exposing & solving…",
+  "@rotateExposing": {"description": "Button while a frame is taken and plate-solved"},
+  "rotateTakeFrame": "Take frame",
+  "@rotateTakeFrame": {"description": "Button: takes one frame to read the camera angle"},
+  "rotateStopLoop": "Stop loop",
+  "@rotateStopLoop": {"description": "Button: stops taking frames"},
+  "rotateStartLoop": "Start loop",
+  "@rotateStartLoop": {"description": "Button: takes frames one after the other to read the camera angle"},
+  "rotateDone": "Done",
+  "@rotateDone": {"description": "Button: the camera is turned; checks the angle with one full-resolution frame"},
+  "rotateNoFraming": "Switch on Framing on the sky and put the box on your target — the dial's angle is what the camera is measured against.",
+  "@rotateNoFraming": {"description": "Shown when nothing is framed on the sky map"},
+  "rotateStale": "Plan angle changed — this readout measured against {old}°. Start again to measure against {now}°.",
+  "@rotateStale": {"description": "The planned angle changed after the readout started; whole degrees", "placeholders": {"old": {"type": "String"}, "now": {"type": "String"}}},
+  "rotateExposureRange": "Exposure must be between 0.01 and 60 seconds.",
+  "@rotateExposureRange": {"description": "The typed exposure is out of range"},
+  "rotateTargetFallback": "Framed target",
+  "@rotateTargetFallback": {"description": "Stands in for the name of a framed target without one"},
+  "rotateNoFramingTitle": "No framing on the sky",
+  "@rotateNoFramingTitle": {"description": "In place of the target's name when nothing is framed"},
+  "rotateFromDial": "Planned framing from the dial",
+  "@rotateFromDial": {"description": "Under the target's name: where the planned angle comes from"},
+  "rotateFramingOff": "Framing is off",
+  "@rotateFramingOff": {"description": "Under rotateNoFramingTitle"},
+  "rotatePlannedAngle": "planned angle",
+  "@rotatePlannedAngle": {"description": "Under the planned camera angle, a number of degrees"},
+  "rotateExposure": "Exposure",
+  "@rotateExposure": {"description": "Label of the exposure field"},
+  "rotatePerFrame": "per frame; the solve follows",
+  "@rotatePerFrame": {"description": "After the exposure field"},
+  "rotateLoop": "Loop",
+  "@rotateLoop": {"description": "Choice: frame after frame"},
+  "rotateSingle": "Single",
+  "@rotateSingle": {"description": "Choice: one frame at a time"},
+  "rotateBinning": "Binning for the readout",
+  "@rotateBinning": {"description": "Label of the binning choice"},
+  "rotateBinAuto": "Auto ({bin}×)",
+  "@rotateBinAuto": {"description": "Choice: the binning Ara picks; {bin} is 1, 2 or 4", "placeholders": {"bin": {"type": "String"}}},
+  "rotateIntro": "Point the mount at the target first (GoTo on the sky), loosen the camera, then take a frame. Each solve shows how far to turn and draws where the camera really points on the sky.",
+  "@rotateIntro": {"description": "Full UI: how to turn the camera by hand, before the first frame"},
+  "rotateIntroSimple": "Point the telescope at any clear patch of stars away from the pole, loosen the camera, then press Start loop. Ara only reads the angle: it never moves the mount. Each frame shows how far to turn.",
+  "@rotateIntroSimple": {"description": "Simple Mode: how to turn the camera by hand, before the first frame; 'Start loop' is the button rotateStartLoop"},
+  "rotateToGo": "to go · target {target} · solved {solved} · ±{tolerance}",
+  "@rotateToGo": {"description": "After the number of degrees left to turn; the placeholders are angles with their degree sign", "placeholders": {"target": {"type": "String"}, "solved": {"type": "String"}, "tolerance": {"type": "String"}}},
+  "rotateFrameNoteMatch": "Frame {frame} · the arrow is north in this picture; turn the camera until the picture's edges line up with the green rectangle. On the sky, the amber scope box shows where the camera points right now beside the planned framing.",
+  "@rotateFrameNoteMatch": {"description": "Under the picture, when the angle matches; {frame} is its number, e.g. '3 (2×2)'", "placeholders": {"frame": {"type": "String"}}},
+  "rotateFrameNoteOff": "Frame {frame} · the arrow is north in this picture; turn the camera until the picture's edges line up with the amber rectangle. On the sky, the amber scope box shows where the camera points right now beside the planned framing.",
+  "@rotateFrameNoteOff": {"description": "Under the picture, when the angle is off; {frame} is its number, e.g. '3 (2×2)'", "placeholders": {"frame": {"type": "String"}}},
+  "rotateFrameCheck": "{frame} (1×1 check)",
+  "@rotateFrameCheck": {"description": "The number of the frame that checked the angle at full resolution", "placeholders": {"frame": {"type": "String"}}},
+  "rotateHintChecking": "Checking at full resolution",
+  "@rotateHintChecking": {"description": "Readout for turning the camera: what happens now"},
+  "rotateHintCheckingDetail": "One 1×1 frame at the full plate-solve exposure — hold the camera still.",
+  "@rotateHintCheckingDetail": {"description": "Under rotateHintChecking"},
+  "rotateHintApproved": "Framing approved",
+  "@rotateHintApproved": {"description": "Readout: the camera is at the planned angle"},
+  "rotateHintApprovedDetail": "The full-resolution solve reads {angle}°, within ±{tolerance}° of the plan. Tighten the camera — you are done.",
+  "@rotateHintApprovedDetail": {"description": "Under rotateHintApproved", "placeholders": {"angle": {"type": "String"}, "tolerance": {"type": "String"}}},
+  "rotateHintNotQuite": "Not quite",
+  "@rotateHintNotQuite": {"description": "Readout: the check found the camera off the planned angle"},
+  "rotateHintNotQuiteDetail": "At full resolution the camera is {angle}° off the plan. Keep adjusting, then press Done again.",
+  "@rotateHintNotQuiteDetail": {"description": "Under rotateHintNotQuite; 'Done' is the button rotateDone", "placeholders": {"angle": {"type": "String"}}},
+  "rotateHintNoCamera": "Camera unavailable",
+  "@rotateHintNoCamera": {"description": "Readout: the camera stopped answering"},
+  "rotateHintNoCameraDetail": "The camera stopped responding. Check its USB cable and power, then try again.",
+  "@rotateHintNoCameraDetail": {"description": "Under rotateHintNoCamera"},
+  "rotateHintNoSolve": "No solve",
+  "@rotateHintNoSolve": {"description": "Readout: the frame could not be plate-solved"},
+  "rotateHintNoSolveDetail": "The field would not solve. Check the sky and the exposure, then try again.",
+  "@rotateHintNoSolveDetail": {"description": "Under rotateHintNoSolve"},
+  "rotateHintSolving": "Solving",
+  "@rotateHintSolving": {"description": "Readout: waiting for the first frame"},
+  "rotateHintSolvingDetail": "The first frame is on its way.",
+  "@rotateHintSolvingDetail": {"description": "Under rotateHintSolving"},
+  "rotateHintOnTarget": "On target",
+  "@rotateHintOnTarget": {"description": "Readout: the camera is at the planned angle, before the check"},
+  "rotateHintOnTargetDetail": "Tighten the camera here — the framing matches the plan.",
+  "@rotateHintOnTargetDetail": {"description": "Under rotateHintOnTarget"},
+  "rotateHintMove": "Make a move",
+  "@rotateHintMove": {"description": "Readout: turn the camera a little to see which way is right"},
+  "rotateHintMoveDetail": "Turn the camera about {angle} either way, then watch which way the number goes.",
+  "@rotateHintMoveDetail": {"description": "Under rotateHintMove; {angle} has its degree sign", "placeholders": {"angle": {"type": "String"}}},
+  "rotateHintBack": "Go back",
+  "@rotateHintBack": {"description": "Readout: the last turn went the wrong way or too far"},
+  "rotateHintPastDetail": "You went past it — back the other way, about {angle}.",
+  "@rotateHintPastDetail": {"description": "Under rotateHintBack, when the turn went too far", "placeholders": {"angle": {"type": "String"}}},
+  "rotateHintWrongWayDetail": "The other way from your last turn — about {angle}.",
+  "@rotateHintWrongWayDetail": {"description": "Under rotateHintBack, when the turn went the wrong way", "placeholders": {"angle": {"type": "String"}}},
+  "rotateHintKeep": "Keep going",
+  "@rotateHintKeep": {"description": "Readout: the last turn was the right way"},
+  "rotateHintKeepDetail": "Same way you just turned — about {angle} more.",
+  "@rotateHintKeepDetail": {"description": "Under rotateHintKeep", "placeholders": {"angle": {"type": "String"}}},
   "planSearchOrPick": "Search, or pick in the sky.",
   "@planSearchOrPick": {
     "description": "Plan sheet hint when no target is picked"
@@ -2453,6 +2622,8 @@
   "@planSaving": {
     "description": "Plan sheet save button while saving"
   },
+  "planEditedTargetGone": "{name} is no longer on the list",
+  "@planEditedTargetGone": {"description": "Message: another device took the target being edited off the list of the night, so the edit closed", "placeholders": {"name": {"type": "String"}}},
   "planSave": "Save",
   "@planSave": {
     "description": "Plan sheet button: save the edited target"
@@ -2636,6 +2807,39 @@
   "@planStopPlanConfirm": {
     "description": "Plan's panel: confirms stopping the plan (not an Emergency Stop)"
   },
+  "planSkipTarget": "Skip this target",
+  "@planSkipTarget": {
+    "description": "Button while a plan runs, in Plan's panel (asks in place first) and on the Sequence tab: ends the target being imaged and goes on with the next entry"
+  },
+  "planSkipTargetAsk": "Skip {name}? Its frames so far are kept. The plan goes on with the next target, or ends if this is the last.",
+  "@planSkipTargetAsk": {
+    "description": "Plan's panel: the in-place question after Skip this target",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "planSkipTargetConfirm": "Skip",
+  "@planSkipTargetConfirm": {
+    "description": "Plan's panel: confirms skipping the target"
+  },
+  "planActionSkipTarget": "skip the target",
+  "@planActionSkipTarget": {
+    "description": "The action in a could-not message, e.g. Could not skip the target"
+  },
+  "skipTargetUnsupported": "This rig cannot skip a whole target yet. Update the rig.",
+  "@skipTargetUnsupported": {
+    "description": "Skip this target, refused: the software on the rig is from before it. The whole message; nothing was skipped or resumed"
+  },
+  "planVerifyPosition": "Verify position",
+  "@planVerifyPosition": {
+    "description": "Plan's panel after a mount stop: takes one 2 s picture and solves it, to show where the mount points. Nothing moves"
+  },
+  "planVerifyingPosition": "Taking a 2 s picture…",
+  "@planVerifyingPosition": {
+    "description": "Plan's panel: Verify position is at work (the picture, then the solve)"
+  },
   "planKeepImaging": "Keep imaging",
   "@planKeepImaging": {
     "description": "Plan's panel: answers the stop question with no stop"
@@ -2721,6 +2925,10 @@
   },
   "@shellLanguageSystem": {
     "description": "Settings › Rig language picker: follow the device's language"
+  },
+  "settingsLanguageHint": "System follows this device. Only on this device, until Ara is closed. Much of the full UI is still in English only.",
+  "@settingsLanguageHint": {
+    "description": "Full UI Settings, Language page: the line under the language choice"
   },
   "estopCompactStop": "STOP",
   "@estopCompactStop": {
@@ -3514,6 +3722,12 @@
   "@bahtinovPxFromFocus": {
     "description": "Simple Focus Manual: unit under the big offset number"
   },
+  "bahtinovTapStar": "Tap a star to zoom in on it",
+  "@bahtinovTapStar": {"description": "Over the whole picture of the Bahtinov mask readout: a tap picks the star to measure"},
+  "bahtinovWholeFrame": "Whole frame",
+  "@bahtinovWholeFrame": {"description": "Button: drops the picked star and shows the whole picture again"},
+  "bahtinovZoom": "Zoom",
+  "@bahtinovZoom": {"description": "Label of the choice between 1×, 2× and 4× for the Bahtinov mask picture"},
   "bahtinovFinish": "Finish",
   "@bahtinovFinish": {
     "description": "Simple Focus Manual: finish focusing (then asks to take the mask off)"
@@ -5143,6 +5357,8 @@
   "@padUnparkToMove": {"description": "Direction pad: why it is off while the mount is parked"},
   "padPausePlan": "Pause the plan to move the mount",
   "@padPausePlan": {"description": "Direction pad: why it is off while the plan is imaging"},
+  "padCheckingPlan": "Checking for a running plan",
+  "@padCheckingPlan": {"description": "Direction pad: why it is off until the rig has said whether a plan runs"},
   "padPolarRunning": "Polar alignment is running",
   "@padPolarRunning": {"description": "Direction pad and Check: why they are off while polar alignment runs"},
   "padStopGuiding": "Stop guiding to move the mount",
@@ -6493,6 +6709,21 @@
       "what": {"type": "String", "example": "Dark library"}
     }
   },
+  "calibrationFlatsForNight": "Filters of {date} · {target}",
+  "@calibrationFlatsForNight": {
+    "description": "Calibration panel, Flats: the section heading over the filter rows of an earlier night, picked in the Image Library",
+    "placeholders": {
+      "date": {"type": "String", "example": "Oct 4"},
+      "target": {"type": "String", "example": "NGC 7000"}
+    }
+  },
+  "libraryTargetUnknown": "Ara does not know where {name} is in the sky. Search for it, or pick it on the sky.",
+  "@libraryTargetUnknown": {
+    "description": "Message after Resume Target in the Image Library, when the target's name is in no catalog and was never searched",
+    "placeholders": {
+      "name": {"type": "String", "example": "NGC 7000"}
+    }
+  },
   "calibrationFlatsForSession": "Tonight's filters · {target}",
   "@calibrationFlatsForSession": {
     "description": "Calibration panel, Flats: the section heading over the filter rows, naming the latest plan's target",
@@ -6708,6 +6939,30 @@
   "planFlatsEndOfNight": "End of night",
   "@planFlatsEndOfNight": {
     "description": "Plan sheet, Flats row: flats for this target's filters after the queue's last target (#1757)"
+  },
+  "previewStarPick": "Tap a star to guide on it",
+  "@previewStarPick": {
+    "description": "Simple Mode, over the foot of the guide camera's looping picture: no guide star is picked"
+  },
+  "previewStarPicked": "Guide star picked. Tap it again to clear it",
+  "@previewStarPicked": {
+    "description": "Simple Mode, over the foot of the guide camera's looping picture: a guide star is picked"
+  },
+  "guideAdvancedSettings": "Advanced guider settings…",
+  "@guideAdvancedSettings": {
+    "description": "Simple Mode, the guider's window: opens the page with every guider setting"
+  },
+  "planGuiding": "Guiding",
+  "@planGuiding": {
+    "description": "Simple Mode's plan sheet: On / Off, whether this target is imaged with guiding"
+  },
+  "planGuidingOffHint": "Imaged without guiding: it is stopped before the mount goes there. Keep the exposures short.",
+  "@planGuidingOffHint": {
+    "description": "Simple Mode's plan sheet, under Guiding when it is Off"
+  },
+  "planNotGuided": "not guided",
+  "@planNotGuided": {
+    "description": "Simple Mode's list of the night: ends the line of a target imaged without guiding, after its frames and time"
   },
   "planFlatsHint": "After target: right after its last frame, at its rotator angle. End of night: after the last target. With no panel the run asks for a screen first.",
   "@planFlatsHint": {
@@ -8254,9 +8509,9 @@
   "@bestSort": {
     "description": "Sort control label"
   },
-  "bestSortScore": "Score",
+  "bestSortScore": "Best",
   "@bestSortScore": {
-    "description": "Sort by score"
+    "description": "Sort: the ranking itself, best first"
   },
   "bestSortTransit": "Transit",
   "@bestSortTransit": {
@@ -8367,7 +8622,7 @@
   "@bestFitsOff": {
     "description": "Every Target, whatever its fit"
   },
-  "bestFieldUnknown": "Field not known. Set your camera and telescope in Settings > Rig.",
+  "bestFieldUnknown": "Field not known. Set your camera and telescope in Settings.",
   "@bestFieldUnknown": {
     "description": "Why Fits my field is off"
   },
@@ -8858,7 +9113,7 @@
   "@limitsMeasuredHorizon": {
     "description": "Simple Mode Mount window, Limits: the read-only Lowest altitude when the profile uses a measured (custom) horizon"
   },
-  "limitsMeasuredHorizonCaption": "Change it in Advanced Mode › Settings › Site.",
+  "limitsMeasuredHorizonCaption": "Change it in All settings › Where you observe.",
   "@limitsMeasuredHorizonCaption": {
     "description": "Caption under 'Your measured horizon': where the measured horizon is edited"
   },
@@ -9322,8 +9577,300 @@
   "@liveFlipMountMoves": {"description": "Live tab flip timer: the mount stands still until the target is past the meridian, then moves", "placeholders": {"time": {"type": "String"}}},
   "liveFlipInProgress": "Meridian flip in progress",
   "@liveFlipInProgress": {"description": "Live tab flip timer: the flip has started and no wait is counting down"},
+  "rigNoticesSeveral": "{count} warnings from the rig",
+  "@rigNoticesSeveral": {"description": "Simple Mode message when the rig has more than three warnings to read; the worst one's own title follows", "placeholders": {"count": {"type": "int"}}},
+  "noticesTitle": "Notifications",
+  "@noticesTitle": {"description": "Notifications list: its title, and the tooltip of the bell with nothing unread"},
+  "noticesUnread": "{count, plural, =1{1 unread notification} other{{count} unread notifications}}",
+  "@noticesUnread": {"description": "Tooltip of the notifications bell", "placeholders": {"count": {"type": "int"}}},
+  "noticesClose": "Close notifications",
+  "@noticesClose": {"description": "Notifications list: tooltip of its close button"},
+  "noticesMarkAllRead": "Mark all read",
+  "@noticesMarkAllRead": {"description": "Notifications list: button"},
+  "noticesNoRig": "Connect to your rig to see its notifications.",
+  "@noticesNoRig": {"description": "Notifications list with no rig connected"},
+  "noticesNone": "You're all caught up.",
+  "@noticesNone": {"description": "Notifications list with nothing in it"},
+  "noticesNoneDetail": "Anything Ara decides on its own — a guider that gave up, a run that stopped early — waits for you here.",
+  "@noticesNoneDetail": {"description": "Notifications list with nothing in it: the line under the title"},
+  "noticesTruncated": "Showing the newest {count}. Older ones are still on your rig.",
+  "@noticesTruncated": {"description": "Foot of a notifications list that is too long to show whole", "placeholders": {"count": {"type": "int"}}},
+  "noticesToday": "Today",
+  "@noticesToday": {"description": "Notifications list: heading over a day"},
+  "noticesYesterday": "Yesterday",
+  "@noticesYesterday": {"description": "Notifications list: heading over a day"},
+  "noticesJustNow": "just now",
+  "@noticesJustNow": {"description": "Notifications list: how long ago"},
+  "noticesMinutesAgo": "{count, plural, =1{1 minute ago} other{{count} minutes ago}}",
+  "@noticesMinutesAgo": {"description": "Notifications list: how long ago", "placeholders": {"count": {"type": "int"}}},
+  "noticesHoursAgo": "{count, plural, =1{1 hour ago} other{{count} hours ago}}",
+  "@noticesHoursAgo": {"description": "Notifications list: how long ago", "placeholders": {"count": {"type": "int"}}},
+  "noticesDaysAgo": "{count, plural, =1{yesterday} other{{count} days ago}}",
+  "@noticesDaysAgo": {"description": "Notifications list: how long ago, up to a week", "placeholders": {"count": {"type": "int"}}},
+  "noticesCategoryEquipment": "Equipment",
+  "@noticesCategoryEquipment": {"description": "Notifications list: what a notification is about"},
+  "noticesCategoryRun": "Run",
+  "@noticesCategoryRun": {"description": "Notifications list: what a notification is about (a sequence run)"},
+  "noticesCategoryStorage": "Storage",
+  "@noticesCategoryStorage": {"description": "Notifications list: what a notification is about"},
+  "noticesCategorySafety": "Safety",
+  "@noticesCategorySafety": {"description": "Notifications list: what a notification is about"},
+  "noticesCategoryAlarm": "Alarm",
+  "@noticesCategoryAlarm": {"description": "Notifications list: what a notification is about"},
+  "rigNoticesReview": "Review",
+  "@rigNoticesReview": {"description": "Button on a message: opens the list of the rig's notifications"},
   "surveyPictureCredit": "DSS2 color survey (CDS hips2fits)",
   "@surveyPictureCredit": {
     "description": "Simple Mode Plan target card and Sky Map pick card: credit shown on a tap on the survey picture that stands in for missing Album Art (#1958)"
-  }
+  },
+  "unsavedAsk": "Discard your changes?",
+  "@unsavedAsk": {
+    "description": "Question before the app goes where unsaved changes would be lost (the other design, the launchpad, another sequence or profile)"
+  },
+  "unsavedSequence": "Your changes to the sequence are not saved.",
+  "@unsavedSequence": {
+    "description": "Under unsavedAsk: the sequence editor holds unsaved changes"
+  },
+  "unsavedSettings": "Your changes in Settings are not saved.",
+  "@unsavedSettings": {
+    "description": "Under unsavedAsk: a Settings page holds unsaved changes"
+  },
+  "launchpadAsk": "Back to the launchpad?",
+  "@launchpadAsk": {
+    "description": "Full UI question before leaving for the rig and profile screens"
+  },
+  "launchpadAskHint": "You go back to choosing a rig and a profile. Nothing running on the rig is affected.",
+  "@launchpadAskHint": {
+    "description": "Under launchpadAsk"
+  },
+  "switchLookToFull": "Switch look: Full UI",
+  "@switchLookToFull": {
+    "description": "Tooltip of the button between Night mode and Settings, and its search hit, while Simple Mode shows: it goes to the full UI. The first words are the same as in switchLookToSimple"
+  },
+  "switchLookToSimple": "Switch look: Simple Mode",
+  "@switchLookToSimple": {
+    "description": "Tooltip of the button between Night mode and Settings while the full UI shows: it goes to Simple Mode. The first words are the same as in switchLookToFull"
+  },
+  "switchLookStopsPolar": "Switching stops the polar alignment",
+  "@switchLookStopsPolar": {
+    "description": "Question before the app goes to the other look while the polar alignment that Preflight started still runs"
+  },
+  "switchLookStopsPolarHint": "Preflight started it and it moves the mount. Stay here to finish it.",
+  "@switchLookStopsPolarHint": {
+    "description": "Under switchLookStopsPolar"
+  },
+  "switchLookStopPolar": "Stop it and switch",
+  "@switchLookStopPolar": {
+    "description": "Answer to switchLookStopsPolar"
+  },
+  "switchLookStay": "Stay",
+  "@switchLookStay": {
+    "description": "Answer before switching to the other look: do not switch"
+  },
+  "switchLookAnyway": "Switch anyway",
+  "@switchLookAnyway": {
+    "description": "Answer to the Bahtinov mask question before switching to the other look: the mask stays on, switch"
+  },
+  "settingsAll": "All settings",
+  "@settingsAll": {
+    "description": "Simple Mode: the link at the foot of Settings, and its search hit, to every settings page Ara has (the full UI's pages); title of that page, and tooltip of the button from a page back to the list. Other strings name it in a path: 'Set in All settings › When to stop.'"
+  },
+  "searchWordsSettingsAll": "advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats",
+  "@searchWordsSettingsAll": {
+    "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find All settings; translate as search words people might type"
+  },
+  "deviceClearanceLimitChange": "Change the clearance limit",
+  "@deviceClearanceLimitChange": {
+    "description": "Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit"
+  },
+  "searchWordsSwitchLook": "full ui advanced simple mode design layout",
+  "@searchWordsSwitchLook": {
+    "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find Switch look; translate as search words people might type"
+  },
+  "diagnosticsNotConnected": "Diagnostics: not connected",
+  "@diagnosticsNotConnected": {
+    "description": "Diagnostics row (bell's list in Simple Mode, Live tab): the app has no link to the rig"
+  },
+  "diagnosticsNominal": "Diagnostics: nominal",
+  "@diagnosticsNominal": {
+    "description": "Diagnostics row (bell's list in Simple Mode, Live tab): no open issue"
+  },
+  "diagnosticsCritical": "{count, plural, =1{Diagnostics: 1 issue — critical} other{Diagnostics: {count} issues — critical}}",
+  "@diagnosticsCritical": {
+    "description": "Diagnostics row: how many issues are open; the word after the dash names the worst one",
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "diagnosticsWarning": "{count, plural, =1{Diagnostics: 1 issue — warning} other{Diagnostics: {count} issues — warning}}",
+  "@diagnosticsWarning": {
+    "description": "Diagnostics row: how many issues are open; the word after the dash names the worst one",
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "diagnosticsInfo": "{count, plural, =1{Diagnostics: 1 issue — info} other{Diagnostics: {count} issues — info}}",
+  "@diagnosticsInfo": {
+    "description": "Diagnostics row: how many issues are open; the word after the dash names the worst one",
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "diagnosticsOpen": "{count, plural, =1{Diagnostics: 1 open issue} other{Diagnostics: {count} open issues}}",
+  "@diagnosticsOpen": {
+    "description": "Diagnostics row: how many issues are open, none of them a warning",
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "diagnosticsEvents": "{count, plural, =1{1 event} other{{count} events}}",
+  "@diagnosticsEvents": {
+    "description": "Diagnostics row, at its end: how many entries the log under it holds",
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "faultsNoneStanding": "Faults: none standing",
+  "@faultsNoneStanding": {
+    "description": "Faults row (bell's list in Simple Mode, Live tab): no device has a fault now"
+  },
+  "faultsCritical": "Faults: {count} standing — critical",
+  "@faultsCritical": {
+    "description": "Faults row: how many devices have a fault now; at least one is serious",
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "faultsAdvisory": "Faults: {count} standing — advisory",
+  "@faultsAdvisory": {
+    "description": "Faults row: how many devices have a fault now; none is serious",
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "faultsRefresh": "Refresh fault history",
+  "@faultsRefresh": {
+    "description": "Faults row, opened: tooltip of the button that reads the list again"
+  },
+  "faultsNoServer": "No server connected",
+  "@faultsNoServer": {
+    "description": "Faults row, opened: the app has no link to the rig"
+  },
+  "faultsNoneRecorded": "No faults recorded",
+  "@faultsNoneRecorded": {
+    "description": "Faults row, opened: the rig's fault history is empty"
+  },
+  "faultsLoadMore": "Load more…",
+  "@faultsLoadMore": {
+    "description": "Faults row, opened: last line of the list, reads older faults"
+  },
+  "faultUnresolved": "unresolved",
+  "@faultUnresolved": {
+    "description": "Fault history: one fault that is not over yet and has no action of Ara's to name"
+  },
+  "runStartTitle": "Start the run",
+  "@runStartTitle": {"description": "Run in the Sequence tab: title of the dialog that asks when to start"},
+  "runStartNow": "Now",
+  "@runStartNow": {"description": "Run dialog, when to start: at once"},
+  "runStartAtDark": "At dark ({time})",
+  "@runStartAtDark": {"description": "Run dialog, when to start: when it gets dark (HH:MM)", "placeholders": {"time": {"type": "String"}}},
+  "runStartAtTime": "At a time",
+  "@runStartAtTime": {"description": "Run dialog, when to start: at a time the user picks; a button beside it opens the clock"},
+  "runStartWaitRemoved": "The sequence's own wait until {time} is taken out.",
+  "@runStartWaitRemoved": {
+    "description": "Run window, with Now chosen: the sequence starts with a wait until this time (HH:MM), which goes out of the saved sequence when the run starts",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "runStartStopAtDawn": "Stop at dawn",
+  "@runStartStopAtDawn": {"description": "Run dialog, tick box: the light frames end at dawn"},
+  "runStartStopAtDawnAt": "Stop at dawn ({time})",
+  "@runStartStopAtDawnAt": {"description": "Run dialog, tick box: the light frames end at dawn (HH:MM)", "placeholders": {"time": {"type": "String"}}},
+  "runStartNoSite": "Set where you observe in Settings, so Ara knows when dawn is.",
+  "@runStartNoSite": {"description": "Run dialog, under the greyed Stop at dawn: the site is not set"},
+  "runStartNotDark": "It is not dark at that start, so there is no dawn to stop at yet.",
+  "@runStartNotDark": {"description": "Run dialog, under the greyed Stop at dawn: the run would start by day"},
+  "runStartLooseLights": "Light frames outside a block go on after dawn.",
+  "@runStartLooseLights": {"description": "Run dialog, under Stop at dawn: part of the sequence cannot be stopped. A block is a container in the sequence tree"},
+  "runStartPark": "Park the mount at the end",
+  "@runStartPark": {"description": "Run dialog, tick box: the mount parks after the last step"},
+  "runStartParkInPlan": "A step of the sequence already does this.",
+  "@runStartParkInPlan": {"description": "Run dialog, under the greyed Park the mount at the end"},
+  "runStartSaved": "Ara saves these choices as steps of the sequence.",
+  "@runStartSaved": {"description": "Run dialog, last line"},
+  "runStartGo": "Start run",
+  "@runStartGo": {"description": "Run dialog, main button when the run starts at once"},
+  "runStartReadFailed": "The sequence couldn't be read, so the run didn't start. Check the connection and try again.",
+  "@runStartReadFailed": {"description": "Run in the Sequence tab: the rig did not answer"},
+  "runStartWhichVersion": "Which version do you want?",
+  "@runStartWhichVersion": {"description": "Run in the Sequence tab with unsaved edits, while the copy on the rig is newer than the one they were made on: title of the question"},
+  "runStartChangedElsewhere": "This sequence was changed on another device, and you have changes here that are not saved. Only one version can stay. The other one is lost.",
+  "@runStartChangedElsewhere": {"description": "Under runStartWhichVersion"},
+  "runStartKeepMine": "Keep mine",
+  "@runStartKeepMine": {"description": "Answer to runStartWhichVersion: save the version of this device over the rig's"},
+  "runStartTakeTheirs": "Take the rig's version",
+  "@runStartTakeTheirs": {"description": "Answer to runStartWhichVersion: drop the unsaved changes and load the copy on the rig"},
+  "runStartClockFailed": "The rig's clock couldn't be read, so the start time wasn't set and the run didn't start. Try again, or start now.",
+  "@runStartClockFailed": {"description": "Run dialog answered with a later start, but the rig's time zone is not known"},
+  "rigPromptsTitle": "The rig needs you",
+  "@rigPromptsTitle": {"description": "Full UI: title of the dialog that lists what the rig asks or warns of right now"},
+  "rigPromptRunWaits": "The run is paused and waits for you.",
+  "@rigPromptRunWaits": {"description": "A run needs somebody to press Resume. In the full UI what the rig says about it follows on the next line; in Simple Mode it shows only when the rig says nothing"},
+  "rigPromptsClose": "Close",
+  "@rigPromptsClose": {"description": "Full UI: puts the rig's dialog away"},
+  "bestWhy": "Why?",
+  "@bestWhy": {"description": "Tonight's Best row: opens the reasons this target is suggested"},
+  "bestWhyHide": "Hide",
+  "@bestWhyHide": {"description": "Tonight's Best row: folds the reasons away again"},
+  "bestSortAndFilter": "Sort and filter",
+  "@bestSortAndFilter": {"description": "Full UI, Planning panel: opens the sort and filter controls of Tonight's Best"},
+  "subCalculatorTitle": "Optimal Sub calculator",
+  "@subCalculatorTitle": {"description": "Title and button of the calculator for the best sub-exposure length"},
+  "whyHoursNeeded": "Hours needed: {tiers}",
+  "@whyHoursNeeded": {"description": "Why a target is suggested: hours per depth tier, e.g. core ~2 h · full ~9 h", "placeholders": {"tiers": {"type": "String"}}},
+  "whyCaptured": "You have {hours} h captured on this target so far.",
+  "@whyCaptured": {"description": "Why a target is suggested: hours already in the library", "placeholders": {"hours": {"type": "String"}}},
+  "whySubLength": "Optimal sub ≈ {length}",
+  "@whySubLength": {"description": "Why a target is suggested: the best sub length, e.g. 90 s", "placeholders": {"length": {"type": "String"}}},
+  "whySubCredit": "Sub-exposure criterion popularised by Dr. Robin Glover (SharpCap)",
+  "@whySubCredit": {"description": "Credit under the optimal sub length; required"},
+  "bestNotUpTitle": "Nothing on the list is up right now",
+  "@bestNotUpTitle": {"description": "Tonight's Best, Up now: every target rises later tonight"},
+  "bestNotUpBody": "The next one opens at {time}.",
+  "@bestNotUpBody": {"description": "Tonight's Best, Up now with no rows: when the next target's dark window opens", "placeholders": {"time": {"type": "String"}}},
+  "bestShowAllNight": "Show the whole night",
+  "@bestShowAllNight": {"description": "Tonight's Best, Up now with no rows: shows the whole night instead"},
+  "bestSortHours": "Most hours",
+  "@bestSortHours": {"description": "Tonight's Best sort: the targets that stay above 30 degrees longest for the rest of tonight"},
+  "preSleepTitle": "Before you sleep",
+  "@preSleepTitle": {"description": "Title of the pre-flight check in both looks"},
+  "preSleepHint": "A one-shot self-test of the rig as it stands: equipment, storage, the plate solver, the cooler, the mount, the running sequence's meridian crossings tonight, the unattended hours and the device that will sound the alarm. After dark, with a sequence running, Ara shows it once; it stays here with a refresh.",
+  "@preSleepHint": {"description": "Under the title of the pre-flight check"},
+  "preSleepNone": "No checklist: not connected, or Ara predates the pre-sleep check.",
+  "@preSleepNone": {"description": "Pre-flight check with no answer from the rig"},
+  "preSleepFailed": "Could not read the checklist: {reason}",
+  "@preSleepFailed": {"description": "Pre-flight check that could not be read", "placeholders": {"reason": {"type": "String"}}},
+  "preSleepRefresh": "Refresh",
+  "@preSleepRefresh": {"description": "Button that runs the pre-flight check again"},
+  "preSleepAnswered": "Answered for tonight",
+  "@preSleepAnswered": {"description": "Pre-flight check button once it was answered"},
+  "preSleepAllGood": "All good for tonight",
+  "@preSleepAllGood": {"description": "Pre-flight check button that answers it for the night"},
+  "helpTitle": "Help / Report a bug",
+  "@helpTitle": {"description": "Title of the help window and of Simple Mode's help page, and the link to it"},
+  "helpBody": "Found a bug or have a question? Open an issue on GitHub. The Copy diagnostics button below puts the build info on your clipboard — paste it into the issue body so we have context.",
+  "@helpBody": {"description": "Help window text"},
+  "helpAppVersion": "App version",
+  "@helpAppVersion": {"description": "Help window row"},
+  "helpActiveServer": "Active server",
+  "@helpActiveServer": {"description": "Help window row: the rig in use"},
+  "helpRigsThisSession": "Rigs this session",
+  "@helpRigsThisSession": {"description": "Help window row: how many rigs were seen since the app started"},
+  "helpClientLog": "Client log",
+  "@helpClientLog": {"description": "Help window row: the app's own error log"},
+  "helpLinks": "Useful links",
+  "@helpLinks": {"description": "Help window heading"},
+  "helpLinkIssues": "{url} (file a new issue)",
+  "@helpLinkIssues": {"description": "Help window link", "placeholders": {"url": {"type": "String"}}},
+  "helpLinkWiki": "{url} (docs + troubleshooting)",
+  "@helpLinkWiki": {"description": "Help window link", "placeholders": {"url": {"type": "String"}}},
+  "helpCopy": "Copy diagnostics",
+  "@helpCopy": {"description": "Help window button"},
+  "helpCopied": "Diagnostics copied to clipboard.",
+  "@helpCopied": {"description": "After Copy diagnostics"},
+  "helpCopyFailed": "Failed to copy diagnostics to clipboard.",
+  "@helpCopyFailed": {"description": "After Copy diagnostics failed"},
+  "helpLinkFailed": "Could not open {url}",
+  "@helpLinkFailed": {"description": "A help link that did not open", "placeholders": {"url": {"type": "String"}}},
+  "calibrationBiasAgain": "The lights already have matching bias frames. Tick it to shoot them again.",
+  "@calibrationBiasAgain": {"description": "Flats dialog of the full UI: the Bias box when bias is on file"}
 }

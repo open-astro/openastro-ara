@@ -345,6 +345,21 @@ void main() {
       expect(r.read().verdict.status, MonitorStatus.normal);
     });
 
+    test("a queue that waits is not the Target of another run", () async {
+      final r = await _rig(
+        run: const SequenceRunStateInfo(
+          sequenceId: 'built-by-hand',
+          runId: 'r9',
+          state: SequenceRunState.running,
+          currentTargetName: 'Rosette',
+        ),
+        plan: const SimpleRun(sequenceId: 'seq-1', targets: [_m42]),
+      );
+      expect(r.read().verdict.target, 'Rosette');
+      expect(r.read().now.target, 'Rosette');
+      expect(r.read().now.filters, isEmpty);
+    });
+
     test('no plan', () async {
       final r = await _rig(plan: const SimpleRun());
       expect(r.read().verdict.kind, MonitorVerdictKind.noPlan);
@@ -459,6 +474,20 @@ void main() {
       expect(r.read().verdict.message?.title, 'Emergency Stop did NOT happen');
     });
 
+    test("the rig's notice, however bad, waits behind what is wrong now and a question", () async {
+      final r = await _rig(run: _running(), safe: false);
+      final m = r.c.read(simpleMessagesProvider.notifier);
+      m.show(SimpleMessageKind.error, 'Mount NOT parked', sticky: true, fromRig: true);
+      expect(r.read().verdict.kind, MonitorVerdictKind.unsafe);
+
+      final calm = await _rig(run: _running());
+      final messages = calm.c.read(simpleMessagesProvider.notifier);
+      messages.show(SimpleMessageKind.error, 'Mount NOT parked', sticky: true, fromRig: true);
+      expect(calm.read().verdict.message?.title, 'Mount NOT parked');
+      messages.show(SimpleMessageKind.question, 'Swap in Ha', actions: [SimpleMessageAction('Confirm', () {})]);
+      expect(calm.read().verdict.kind, MonitorVerdictKind.question);
+    });
+
     test('with the link lost, a failed Stop still takes the top line (re-audit 3)', () async {
       final r = await _rig(run: _running());
       r.read();
@@ -514,6 +543,13 @@ void main() {
       final dusk = await _rig(plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: const [_m42], startAt: _t0.add(const Duration(hours: 1))));
       expect(dusk.read().verdict.kind, MonitorVerdictKind.waitingForDark);
       expect(dusk.read().now.countdownTo, _t0.add(const Duration(hours: 1)));
+    });
+
+    test('a list with a start time that nobody started is not waiting for the dark', () async {
+      final ready = await _rig(plan: SimpleRun(sequenceId: 'seq-1', targets: const [_m42], startAt: _t0.add(const Duration(hours: 1))));
+      expect(ready.read().verdict.kind, MonitorVerdictKind.noPlan);
+      expect(ready.read().now.word, MonitorNowWord.idle);
+      expect(ready.read().now.countdownTo, isNull);
     });
   });
 

@@ -17,6 +17,12 @@ bool isPlanChangedError(Object e) {
   return type is String && type.endsWith('/sequence-plan-changed');
 }
 
+/// The rig's daemon is from before `skip-target`. Never answered with
+/// `skip-current` instead: that goes on with the same target.
+class SkipTargetUnsupported implements Exception {
+  const SkipTargetUnsupported();
+}
+
 /// The §38 sequencer operations the state layer depends on. An interface so
 /// tests can supply a pure fake (no Dio); [SequenceApi] is the Dio-backed
 /// production implementation.
@@ -110,6 +116,17 @@ abstract interface class SequenceClient {
   /// target that's no longer well-positioned) so the sequence advances to the
   /// next item. A no-op the daemon still 202-accepts when nothing is running.
   Future<String> skipCurrent(String id);
+
+  /// End the target the run is on, every frame of it (or its Flats or
+  /// Calibration block); [skipCurrent] ends only the step in hand. A paused run
+  /// stays paused before the next entry. 409 when no target is in hand;
+  /// [SkipTargetUnsupported] from a rig with an older daemon.
+  Future<String> skipTarget(String id);
+
+  /// #1875 — the frames done per row of each entry of the plan, by the entry's
+  /// name: the rig's own count, so a target that ended early reads short.
+  /// Null for an unknown id.
+  Future<Map<String, List<int>>?> getPlanFrames(String id);
   Future<String> abort(String id);
   Future<String> stop(String id);
 
@@ -443,6 +460,39 @@ class SequenceApi implements SequenceClient {
 
   @override
   Future<String> skipCurrent(String id) => _lifecycle(id, 'skip-current');
+
+  @override
+  Future<String> skipTarget(String id) async {
+    try {
+      return await _lifecycle(id, 'skip-target');
+    } on DioException catch (e) {
+      // The route answers an unknown run with a 409: a 404 is no route.
+      if (e.response?.statusCode == 404) throw const SkipTargetUnsupported();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async {
+    try {
+      final res = await _dio.get<dynamic>(
+          '/api/v1/sequences/${Uri.encodeComponent(id)}/plan');
+      return {
+        if (res.data case {'targets': final List<dynamic> targets})
+          for (final t in targets)
+            if (t case {'name': final String name, 'rows': final List<dynamic> rows})
+              name: [
+                for (final r in rows)
+                  r is Map && r['frames_done'] is num
+                      ? (r['frames_done'] as num).toInt()
+                      : 0,
+              ],
+      };
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
 
   @override
   Future<String> abort(String id) => _lifecycle(id, 'abort');

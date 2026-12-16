@@ -78,6 +78,7 @@ Future<void> _pump(
         phone ? TargetPlatform.iOS : TargetPlatform.linux,
       ),
       simpleModePrefsProvider.overrideWithValue(_Prefs()),
+      simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs()),
       serverLinkUpProvider.overrideWithValue(true),
       discoveredServersProvider.overrideWith(
         (ref) => const Stream<AraServer>.empty(),
@@ -89,6 +90,8 @@ Future<void> _pump(
         (ref) => Stream.value((level: 64, charging: false)),
       ),
       siteSettingsProvider.overrideWith(_Site.new),
+      // By day, so Show starts on the whole night at any hour of the test.
+      clockProvider.overrideWithValue(() => DateTime.utc(2026, 11, 17, 22)),
       skyClockProvider.overrideWith((ref) => const Stream<int>.empty()),
       tonightsBestProvider.overrideWith((ref) async => const [_m42]),
       statsTargetsProvider.overrideWith(_Stats.new),
@@ -139,7 +142,7 @@ void main() {
   });
 
   testWidgets(
-    "the phone deck opens Tonight's Best from its seventh word and Back returns",
+    "the phone deck opens Tonight's Best from its last word and Back returns",
     (tester) async {
       await _pump(tester, const Size(390, 844), phone: true);
       final monitor = tester.getTopLeft(
@@ -153,11 +156,10 @@ void main() {
         greaterThan(monitor.dx),
         reason: 'Best sits right of Monitor',
       );
-      await tester.drag(
-        find.byKey(const Key('companion-sections')),
-        const Offset(-400, 0),
+      await tester.ensureVisible(
+        find.byKey(const Key('companion-section-best')),
       );
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
       await tester.tap(find.byKey(const Key('companion-section-best')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('best-screen')), findsOneWidget);

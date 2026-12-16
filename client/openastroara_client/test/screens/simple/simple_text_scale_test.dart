@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
+import 'package:openastroara/services/notifications_api.dart';
+import 'package:openastroara/state/notifications/notifications_state.dart';
 import 'package:openastroara/state/server_state.dart' show discoveredServersProvider;
 import 'package:openastroara/models/polar_align.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
@@ -151,6 +153,19 @@ class _Guiding extends GuiderStatusNotifier {
       });
 }
 
+/// One long unread notice, for the bell's list.
+class _Notices extends NotificationInboxNotifier {
+  @override
+  Future<List<AraNotification>?> build() async => [
+        AraNotification(
+            id: 'n', postedUtc: DateTime.now(), severity: NotificationSeverity.critical,
+            category: NotificationCategory.safety,
+            title: 'Meridian limit reached: the mount did NOT stop tracking',
+            message: 'The mount did not stop tracking 10 min before the meridian (meridian flip off); Ara keeps trying.',
+            read: false, dismissed: false),
+      ];
+}
+
 /// An imaged target with a long name, for Search's result rows.
 class _Sessions extends LiveLibrarySessionsNotifier {
   @override
@@ -202,7 +217,7 @@ void main() {
   final lang = locale.toLanguageTag();
   final l = lookupAppLocalizations(locale);
   for (final (scale, size) in cases) {
-    for (final open in ['Preview settings', 'Plan', 'Stop armed', 'Modes', 'Settings', 'Rig', 'Camera', 'Filter wheel 5', 'Filter wheel 12', 'Settings Focuser', 'Search', 'Wheels lat', 'Wheels lng', 'Wheels aperture', 'Wheels focal', 'Settings Guider', 'Guiding', 'Focus Auto', 'Focus Manual', 'Focus Guide', 'Focus Offsets', 'Focus Offsets results', 'Polar adjusting', 'Guide', 'Preflight', 'Calibration flats', 'Calibration darks', 'Calibration guide']) {
+    for (final open in ['Preview settings', 'Plan', 'Stop armed', 'Modes', 'Settings', 'Rig', 'Camera', 'Filter wheel 5', 'Filter wheel 12', 'Settings Focuser', 'Search', 'Notices', 'Wheels lat', 'Wheels lng', 'Wheels aperture', 'Wheels focal', 'Settings Guider', 'Guiding', 'Focus Auto', 'Focus Manual', 'Focus Guide', 'Focus Offsets', 'Focus Offsets results', 'Polar adjusting', 'Guide', 'Preflight', 'Calibration flats', 'Calibration darks', 'Calibration guide']) {
       testWidgets('$lang text ${scale}x at ${size.width.toInt()}x${size.height.toInt()}, $open: nothing overflows',
           skip: !hasFonts, (tester) async {
         tester.view.physicalSize = size;
@@ -212,6 +227,7 @@ void main() {
           // flutter_test runs as Android: at 320 wide that is a phone, whose deck replaces the rails these cases open.
           companionPlatformProvider.overrideWithValue(TargetPlatform.linux),
           simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
+          simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
           selectedTabIndexProvider.overrideWith(_StartOnLive.new),
           // The Connect to your rig card (no rig link here) scans: no network in a test.
           discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
@@ -226,6 +242,7 @@ void main() {
           if (open == 'Settings Focuser') focuserProvider.overrideWith(_Focuser.new),
           if (open.startsWith('Filter wheel')) filterWheelProvider.overrideWith(() => _Wheel(int.parse(open.split(' ').last))),
           if (open == 'Search') liveLibrarySessionsProvider.overrideWith(_Sessions.new),
+          if (open == 'Notices') notificationInboxProvider.overrideWith(_Notices.new),
           if (open == 'Settings Guider' || open == 'Guiding' || open == 'Focus Guide' || open == 'Guide' ||
               open == 'Calibration guide')
             guiderStatusProvider.overrideWith(_Guiding.new),
@@ -380,6 +397,10 @@ void main() {
           await tester.pump();
           await tester.pump();
           expect(find.byKey(const Key('simple-search-image-0')), findsOneWidget);
+        } else if (open == 'Notices') {
+          await tester.tap(find.byKey(const Key('simple-bell')));
+          await tester.pump();
+          expect(find.byKey(const Key('simple-notices')), findsOneWidget);
         } else if (open == 'Preflight') {
           // The step strip once it runs.
           void whole(Finder of) {
@@ -573,6 +594,7 @@ void main() {
       addTearDown(tester.view.reset);
       final c = ProviderContainer(overrides: [
         simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
+        simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
         selectedTabIndexProvider.overrideWith(_StartOnLive.new),
         discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
         sequenceRunStateProvider.overrideWith(() => _SkippedRun()),
@@ -616,6 +638,7 @@ void main() {
         final c = ProviderContainer(
           overrides: [
             simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
+            simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
             selectedTabIndexProvider.overrideWith(_StartOnLive.new),
             discoveredServersProvider.overrideWith(
               (ref) => const Stream<AraServer>.empty(),
@@ -683,6 +706,7 @@ void main() {
       addTearDown(tester.view.reset);
       final c = ProviderContainer(overrides: [
         simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
+        simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
         selectedTabIndexProvider.overrideWith(_StartOnLive.new),
         discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
         serverLinkUpProvider.overrideWithValue(true),

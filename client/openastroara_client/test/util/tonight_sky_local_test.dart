@@ -8,7 +8,8 @@ import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart'
-    show clockProvider, skyClockProvider, tonightSkyUpNowProvider;
+    show clockProvider, skyClockProvider;
+import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/util/imaging_regions.dart';
 import 'package:openastroara/util/tonight_sky_local.dart';
 import '../support/settings_values.dart';
@@ -53,21 +54,96 @@ void main() {
           restOfNight: rest,
         );
 
-    test('hours above 30° from now to dawn lead the order; one that never clears 30° has 0 and goes last', () {
+    test('a Target worth more leads, and one that never clears 30° goes last', () {
       final r = rank(DateTime.utc(2026, 1, 15, 3));
-      final quarters = [for (final o in r) (o.hoursLeft * 4).round()];
-      expect(
-        quarters,
-        [...quarters]..sort((a, b) => b.compareTo(a)),
-        reason: 'most hours left first',
-      );
-      expect(r.first.hoursLeft, greaterThan(3));
+      final scores = [for (final o in r) o.score!];
+      expect(scores, [...scores]..sort((a, b) => b.compareTo(a)));
       expect(r.firstWhere((o) => o.id == 'HIGH').hoursLeft, greaterThan(3));
       expect(r.firstWhere((o) => o.id == 'LOW').hoursLeft, 0);
       expect(
         r.map((o) => o.id).toList().indexOf('HIGH'),
         lessThan(r.map((o) => o.id).toList().indexOf('LOW')),
       );
+    });
+
+    test('a showpiece with fewer hours beats a faint Target that is up all night', () {
+      // The old order put the hours first: in December the top 30 were tiny
+      // circumpolar galaxies, with the Rosette and the Flaming Star left out.
+      List<TonightSkyObject> at(DateTime t) => computeTonightSkyLocal(
+        site: site,
+        optics: const TestOpticsSettings(
+          focalLengthMm: 530,
+          sensorWidthPx: 6248,
+          sensorHeightPx: 4176,
+          pixelSizeUm: 3.76,
+        ),
+        atUtc: t,
+        catalog: const [
+          PlanningDso(
+            id: 'POLE',
+            name: 'Pole',
+            type: 'G',
+            magnitude: 14,
+            raDeg: 90,
+            decDeg: 80,
+            sizeMajArcmin: 1.5,
+            surfaceBrightness: 23.5,
+          ),
+          PlanningDso(
+            id: 'ORION',
+            name: 'Orion',
+            type: 'HII',
+            magnitude: 4,
+            raDeg: 83.8,
+            decDeg: 5,
+            sizeMajArcmin: 80,
+            surfaceBrightness: 18,
+          ),
+        ],
+        restOfNight: true,
+      );
+      TonightSkyObject of(List<TonightSkyObject> l, String id) =>
+          l.firstWhere((o) => o.id == id);
+      final evening = at(DateTime.utc(2026, 1, 15, 3));
+      final orion = of(evening, 'ORION');
+      final pole = of(evening, 'POLE');
+      expect(orion.hoursLeft, lessThan(pole.hoursLeft));
+      expect(orion.score, greaterThan(pole.score!));
+      expect(
+        orion.scoreReasons!.join(' '),
+        contains('left above 30° tonight'),
+      );
+      // About to sink below 30°: it falls back, and says why.
+      final late = at(DateTime.utc(2026, 1, 15, 7));
+      final sinking = of(late, 'ORION');
+      expect(sinking.hoursLeft, inExclusiveRange(0, 0.5));
+      expect(sinking.score, lessThan(of(late, 'POLE').score!));
+      expect(
+        sinking.scoreReasons!.join(' '),
+        contains('under an hour left tonight'),
+      );
+    });
+
+    test('an "Other" row with no figures at all never crowds out real Targets', () {
+      // OpenNGC's "Other" is mostly a few stars that looked like an object:
+      // with nothing known it scored the neutral half of every figure.
+      PlanningDso bare(String id, String type) => PlanningDso(
+        id: id,
+        name: id,
+        type: type,
+        magnitude: null,
+        raDeg: 135.0,
+        decDeg: 41.3,
+      );
+      final r = computeTonightSkyLocal(
+        site: site,
+        optics: const TestOpticsSettings(),
+        atUtc: DateTime.utc(2026, 1, 15, 3),
+        catalog: [bare('OTHER', 'Other'), bare('GALAXY', 'G')],
+        restOfNight: true,
+      );
+      double score(String id) => r.firstWhere((o) => o.id == id).score!;
+      expect(score('OTHER'), closeTo(score('GALAXY') / 2, 0.2));
     });
 
     test('the hours left shrink as the night goes: it is re-ranked from the clock, not from last night', () {
@@ -1285,14 +1361,14 @@ void main() {
       final c = ProviderContainer();
       addTearDown(c.dispose);
       // Unset site → auto = off.
-      expect(c.read(tonightSkyUpNowProvider), isFalse);
-      c.read(tonightSkyUpNowProvider.notifier).set(true);
-      expect(c.read(tonightSkyUpNowProvider), isTrue);
+      expect(c.read(tonightsBestShowProvider), BestShow.allNight);
+      c.read(tonightsBestChoicesProvider.notifier).setShow(BestShow.upNow);
+      expect(c.read(tonightsBestShowProvider), BestShow.upNow);
       // A site edit re-runs build(); the pin must win over the auto rule
       // (daylight at this site would otherwise flip it off).
       c.read(siteSettingsProvider.notifier).setLatitudeDeg(34.0);
       c.read(siteSettingsProvider.notifier).setLongitudeDeg(-106.0);
-      expect(c.read(tonightSkyUpNowProvider), isTrue);
+      expect(c.read(tonightsBestShowProvider), BestShow.upNow);
     },
   );
 
@@ -1311,23 +1387,23 @@ void main() {
         ],
       );
       addTearDown(c.dispose);
-      final keep = c.listen(tonightSkyUpNowProvider, (_, _) {});
+      final keep = c.listen(tonightsBestShowProvider, (_, _) {});
       addTearDown(keep.close);
-      expect(c.read(tonightSkyUpNowProvider), isFalse);
+      expect(c.read(tonightsBestShowProvider), BestShow.allNight);
       // The evening passes; the next tick re-evaluates against the new clock.
       now = DateTime.utc(2026, 9, 26, 4, 43); // 22:43 MDT
       ticks.add(1);
       return Future<void>.delayed(Duration.zero)
           .then((_) {
-            expect(c.read(tonightSkyUpNowProvider), isTrue, reason: 'dark now');
+            expect(c.read(tonightsBestShowProvider), BestShow.upNow, reason: 'dark now');
             // A tap pins it; later ticks leave it alone.
-            c.read(tonightSkyUpNowProvider.notifier).set(false);
+            c.read(tonightsBestChoicesProvider.notifier).setShow(BestShow.allNight);
             now = DateTime.utc(2026, 9, 26, 5, 30);
             ticks.add(2);
             return Future<void>.delayed(Duration.zero);
           })
           .then((_) {
-            expect(c.read(tonightSkyUpNowProvider), isFalse, reason: 'pinned');
+            expect(c.read(tonightsBestShowProvider), BestShow.allNight, reason: 'pinned');
           });
     },
   );
@@ -1348,9 +1424,9 @@ void main() {
     }
 
     final dusk = DateTime.utc(2026, 11, 6, 1, 17);
-    expect(at(TwilightDefinition.astronomical, dusk).read(tonightSkyUpNowProvider), isFalse);
-    expect(at(TwilightDefinition.nautical, dusk).read(tonightSkyUpNowProvider), isTrue);
-    expect(at(TwilightDefinition.astronomical, DateTime.utc(2026, 11, 6, 2, 0)).read(tonightSkyUpNowProvider), isTrue);
+    expect(at(TwilightDefinition.astronomical, dusk).read(tonightsBestShowProvider), BestShow.allNight);
+    expect(at(TwilightDefinition.nautical, dusk).read(tonightsBestShowProvider), BestShow.upNow);
+    expect(at(TwilightDefinition.astronomical, DateTime.utc(2026, 11, 6, 2, 0)).read(tonightsBestShowProvider), BestShow.upNow);
   });
   test('a Wolf-Rayet star never enters the ranked list, however bright', () {
     // Review #1105: a WR* row has no size, so the framing score is the

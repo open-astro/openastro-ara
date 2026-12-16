@@ -56,6 +56,8 @@ void main() {
       expect(StellariumServer.isDssMediaType('Norder3/Dir0/Npix1.jpg', ContentType.json), isFalse);
       expect(StellariumServer.isDssMediaType('Norder3/Dir0/Npix1.jpg', null), isFalse);
       expect(StellariumServer.isDssMediaType('properties', ContentType('image', 'jpeg')), isFalse);
+      // CDS stopped typing the manifest (2026-12); its body is checked instead.
+      expect(StellariumServer.isDssMediaType('properties', null), isTrue);
     });
   });
 
@@ -329,6 +331,7 @@ void main() {
     final savedCap = StellariumServer.maxDssResourceBytes;
     final savedBodyTimeout = StellariumServer.dssBodyTimeout;
     final stalled = <HttpResponse>[];
+    var manifest = '';
 
     setUpAll(() async {
       origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -343,6 +346,10 @@ void main() {
           // The cache-buster rides the query; the body says which release.
           req.response.headers.contentType = ContentType('image', 'jpeg');
           req.response.add(utf8.encode('v=${req.uri.queryParameters['v']}'));
+        } else if (path == '/properties') {
+          // Without a media type, as CDS serves it.
+          req.response.headers.removeAll(HttpHeaders.contentTypeHeader);
+          req.response.add(utf8.encode(manifest));
         } else if (path.startsWith('/Norder7/')) {
           // Answers after a delay WITHOUT arming the backoff: the slot frees
           // on success, which is where a soft cap lets every waiter through.
@@ -431,6 +438,20 @@ void main() {
       expect(second.body, tile);
       expect(originHits - before, 1, reason: 'second request must be a cache hit');
       expect((await status())['offline'], false);
+    });
+
+    test('a manifest without a media type is taken only when it is one', () async {
+      final file = File('${server.dssCacheDir.path}/properties');
+      manifest = '<html>hips_ login</html>';
+      expect((await get('${server.dssPathPrefix}properties')).status, isNot(HttpStatus.ok));
+      expect(file.existsSync(), isFalse, reason: 'a login page is never kept as the manifest');
+
+      server.resetDssState();
+      manifest = 'a = b\nhips_order = 9\n';
+      final got = await get('${server.dssPathPrefix}properties');
+      expect(got.status, HttpStatus.ok);
+      expect(utf8.decode(got.body), manifest);
+      expect(await file.readAsString(), manifest);
     });
 
     test('the engine\'s ?v= cache-buster is part of the cache key (#1143)', () async {

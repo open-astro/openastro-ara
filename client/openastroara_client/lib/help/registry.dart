@@ -2241,7 +2241,9 @@ const Map<String, Help> helpRegistry = {
         'that maximum (low ones for fine centering, 100% for crossing the sky), while a mount with fixed steps shows '
         'exactly those steps. Speeds are limited to what both axes accept wherever the mount allows it, so a diagonal '
         'press moves both axes. The '
-        'center button is an immediate all-stop.',
+        'center button is an immediate all-stop. If this app or its connection to the rig drops while you hold an '
+        'arrow, the mount stops by itself within about a second. The arrows are off while a plan runs, while guiding '
+        'and during polar alignment; the center button always works.',
   ),
   'eq.dome.shutter': Help(
     key: 'eq.dome.shutter',
@@ -2294,7 +2296,8 @@ const Map<String, Help> helpRegistry = {
     body:
         'Move turns the rotator to the entered angle. Sync does NOT move anything — it tells the rotator "your '
         'current position IS this angle", re-zeroing its scale, typically after a plate solve measured the true sky '
-        'angle. Use Sync to calibrate, Move to actually rotate the camera for framing.',
+        'angle. Use Sync to calibrate, Move to actually rotate the camera for framing. Stop halts it where it is; it '
+        'always works, also while a plan runs.',
 
     driverNotes: {
       'ZWO':

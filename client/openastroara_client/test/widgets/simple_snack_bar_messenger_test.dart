@@ -26,7 +26,7 @@ Future<(ProviderContainer, BuildContext)> _pump(
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => SimpleScaffoldMessenger(
-          child: SimpleSafetyAlarmLayer(child: child!),
+          child: SafetyAlarmLayer(child: child!),
         ),
         home: Scaffold(
           body: Builder(

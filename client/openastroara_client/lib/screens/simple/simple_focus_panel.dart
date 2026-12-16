@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -32,6 +34,7 @@ import '../../widgets/focus/guide_focus_card.dart'
 import '../../widgets/focus/v_curve_chart.dart';
 import '../../state/setup/setup_readiness.dart';
 import '../../state/simple_preflight_state.dart';
+import 'simple_focus_frame.dart' show simpleMaskZoomProvider;
 import 'simple_preview_panel.dart' show SimpleShutterButton, kSimpleText;
 import 'simple_guide_panel.dart'
     show SimpleToolRow, SimpleToolStatus, simpleToolButton;
@@ -1191,6 +1194,37 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                   : (s) => ref
                         .read(simpleBahtinovExposureProvider.notifier)
                         .set(s),
+            ),
+          ],
+        ),
+      ),
+      _keepRoom(
+        visible: live.frame != null && !live.finished,
+        child: Row(
+          spacing: AraSpace.s12,
+          children: [
+            Expanded(
+              child: status.active && status.hasPick
+                  ? OutlinedButton(
+                      key: const Key('simple-bahtinov-whole-frame'),
+                      onPressed: live.busy
+                          ? null
+                          : () => unawaited(
+                              ref
+                                  .read(bahtinovFocusProvider.notifier)
+                                  .clearPick(),
+                            ),
+                      child: Text(l10n.bahtinovWholeFrame),
+                    )
+                  : Text(l10n.bahtinovZoom, style: kSimpleText),
+            ),
+            SimpleSegments<double>(
+              keyPrefix: 'simple-bahtinov-zoom',
+              group: l10n.bahtinovZoom,
+              expand: false,
+              options: const [(1, '1×', '1'), (2, '2×', '2'), (4, '4×', '4')],
+              selected: ref.watch(simpleMaskZoomProvider),
+              onPick: ref.read(simpleMaskZoomProvider.notifier).set,
             ),
           ],
         ),

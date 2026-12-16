@@ -150,6 +150,7 @@ Future<ProviderContainer> _pump(
         phone ? TargetPlatform.iOS : TargetPlatform.linux,
       ),
       simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
+      simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
       discoveredServersProvider.overrideWith(
         (ref) => const Stream<AraServer>.empty(),
       ),

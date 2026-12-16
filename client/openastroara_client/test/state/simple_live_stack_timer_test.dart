@@ -65,6 +65,27 @@ void main() {
     });
   });
 
+  test('a read that lands while nobody watches starts no timer; a watcher '
+      'that comes back does', () {
+    fakeAsync((async) {
+      final daemon = _SlowDaemon()
+        ..enabled = true
+        ..stackOne()
+        ..slow = true;
+      final c = _container(daemon);
+      final watcher = c.listen(simpleLiveStackProvider, (_, _) {});
+      async.flushMicrotasks();
+      watcher.pause();
+      daemon.gates.single.complete();
+      async.flushMicrotasks();
+      expect(async.periodicTimerCount, 0);
+      watcher.resume();
+      async.flushMicrotasks();
+      expect(async.periodicTimerCount, 1);
+      c.dispose();
+    });
+  });
+
   test('a daemon that reports the stack off but still counts lights holds '
       'no frame', () {
     fakeAsync((async) {

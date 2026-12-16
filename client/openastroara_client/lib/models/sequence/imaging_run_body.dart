@@ -152,6 +152,9 @@ Map<String, dynamic> buildImagingRunBody({
   bool parkAtEnd = false,
   // #1757 — see [buildTargetBlock].
   bool flatsAfter = false,
+  bool flatsAtNightEnd = false,
+  // Declined guiding on a guider that is connected: see [buildTargetBlock].
+  bool stopGuidingFirst = false,
 }) {
   // #1577 — nothing regulates a set-point on this camera: no Cool Camera step.
   if (!rig.coolerRegulates) coolToC = null;
@@ -178,6 +181,8 @@ Map<String, dynamic> buildImagingRunBody({
     unguidedOptions: unguidedOptions,
     trackingPriorSeconds: trackingPriorSeconds,
     flatsAfter: flatsAfter,
+    flatsAtNightEnd: flatsAtNightEnd,
+    stopGuidingFirst: stopGuidingFirst,
     coolToC: coolToC,
     alwaysCenter: alwaysCenter,
     stopAtDawn: stopAtDawn,
@@ -279,6 +284,12 @@ Map<String, dynamic> buildTargetBlock({
   // #1757 — flats for the plan's filters right after its last frame, at its
   // rotator angle.
   bool flatsAfter = false,
+  // This target's flats are in the queue's Flats block: the note that says so,
+  // the one place the rig keeps that choice ([kFlatsAtNightEndNote]).
+  bool flatsAtNightEnd = false,
+  // Declined guiding on a guider that is connected: end what the target before
+  // this one left on.
+  bool stopGuidingFirst = false,
 }) {
   // #1577 — nothing regulates a set-point on this camera: no Cool Camera step.
   if (!rig.coolerRegulates) coolToC = null;
@@ -310,7 +321,7 @@ Map<String, dynamic> buildTargetBlock({
   // frame's length. Its TimeCondition also interrupts whatever is still
   // running at dawn (its 1 s watchdog).
   Map<String, dynamic>? dawn() =>
-      stopAtDawn == null ? null : _dawnCondition(stopAtDawn);
+      stopAtDawn == null ? null : dawnCondition(stopAtDawn);
   if (exposureSeconds <= 0) {
     throw ArgumentError.value(
       exposureSeconds,
@@ -573,6 +584,9 @@ Map<String, dynamic> buildTargetBlock({
     // run: the Plan screen's "Rotate camera" panel plate-solves the camera
     // against the framing so it can be turned by hand. Center and Rotate then
     // centres (and, without a rotator, leaves the angle as the user set it).
+    // Imaged without guiding: a go-to starts guiding again when it found it on
+    // (the target before this one), so it is stopped before the go-to.
+    if (stopGuidingFirst && !guide) _item(stopGuidingType),
     focusFirst ? blindSlew : goToTarget,
     // Autofocus runs through the plan's FIRST filter (or the single chosen
     // one) — focusing through a random previously-loaded filter would hand
@@ -614,6 +628,7 @@ Map<String, dynamic> buildTargetBlock({
       ),
     if (flatsAfter && plan != null)
       ...flatSets([for (final p in plan) p.filterName], rig, gain: gain, offset: offset),
+    if (flatsAtNightEnd) _item(annotationType)..['Text'] = kFlatsAtNightEndNote,
   ];
 
   var block = _item(sequentialContainerType);
@@ -682,7 +697,7 @@ Map<String, dynamic> inheritDawnStop(
   Map<String, dynamic> targetBlock,
 ) {
   final dawn = dawnStopOf(root);
-  if (dawn == null || _dawnOf(targetBlock) != null) return targetBlock;
+  if (dawn == null || dawnOf(targetBlock) != null) return targetBlock;
   return _blockDawn(targetBlock, dawn);
 }
 
@@ -711,6 +726,10 @@ Map<String, dynamic> calibrationQueueBody(Map<String, dynamic> block) =>
 
 /// Flats per set Simple Mode shoots.
 const kSimpleFlatFrames = 25;
+
+/// The note a target block carries when its flats wait for the end of the
+/// night. The daemon's plan route reads the same text (`SequencePlanFlats`).
+const kFlatsAtNightEndNote = 'Flats: end of night';
 
 /// The name of the Queue's end-of-night flats block (#1757, ADR 0010 rule 4).
 const kEndFlatsBlockName = 'Flats';
@@ -842,8 +861,8 @@ Map<String, dynamic> _blockDawn(Map<String, dynamic> block, String? dawn) {
   Map<String, dynamic> stops(Map<String, dynamic> n, String? at) =>
       withConditions(n, [
         for (final c in conditionsOf(n))
-          if (_dawnLabel(c) == null) c,
-        if (at != null) _dawnCondition(at),
+          if (dawnLabel(c) == null) c,
+        if (at != null) dawnCondition(at),
       ]);
   Map<String, dynamic> inner(Map<String, dynamic> n) {
     final kids = childrenOf(n);
@@ -852,7 +871,7 @@ Map<String, dynamic> _blockDawn(Map<String, dynamic> block, String? dawn) {
       for (final c in kids)
         if (!isContainer(c))
           c
-        else if (_dawnOf(c) == null)
+        else if (dawnOf(c) == null)
           inner(c)
         else
           stops(inner(c), _hasLoop(c) ? dawn : null),
@@ -877,27 +896,28 @@ String? dawnStopOf(Map<String, dynamic> root) {
   if (!isContainer(root)) return null;
   for (final c in childrenOf(root)) {
     if (!isContainer(c)) continue;
-    if (_dawnOf(c) case final dawn?) return dawn;
+    if (dawnOf(c) case final dawn?) return dawn;
   }
   return null;
 }
 
 /// The dawn label of [node]'s own dawn `TimeCondition`, or null.
-String? _dawnOf(Map<String, dynamic> node) {
+String? dawnOf(Map<String, dynamic> node) {
   for (final c in conditionsOf(node)) {
-    if (_dawnLabel(c) case final label?) return label;
+    if (dawnLabel(c) case final label?) return label;
   }
   return null;
 }
 
 /// The dawn label ('Civil Dawn' …) when [condition] is a dawn `TimeCondition`.
-String? _dawnLabel(Map<String, dynamic> condition) {
-  if (condition[r'$type'] != timeConditionType) return null;
+String? dawnLabel(Map<String, dynamic> condition) {
+  if (!isType(condition, timeConditionType)) return null;
   final label = timeProviderLabel(condition['SelectedProvider']);
   return label.endsWith(' Dawn') ? label : null;
 }
 
-Map<String, dynamic> _dawnCondition(String label) {
+/// The condition that ends a container at the dawn named [label].
+Map<String, dynamic> dawnCondition(String label) {
   final def = conditionForType(timeConditionType);
   if (def == null) {
     throw StateError('TimeCondition missing from the condition catalog');
@@ -921,7 +941,7 @@ int liveAppendIndex(Map<String, dynamic> root) {
 /// A leaf step that belongs at the very end of a session — appending a target
 /// after it would image with a warm sensor / a parked mount.
 bool _isSessionEndStep(Map<String, dynamic> node) =>
-    node[r'$type'] == warmCameraType || node[r'$type'] == parkScopeType;
+    isType(node, warmCameraType) || isType(node, parkScopeType);
 
 /// Index of the target block named [targetName] among [root]'s children — the
 /// per-target container [buildTargetBlock] emits and [appendTargetToRunBody]
@@ -955,43 +975,108 @@ Map<String, dynamic>? removeTargetFromRunBody(
   return withChildren(root, childrenOf(root)..removeAt(index));
 }
 
+/// How far ahead a wait has to be to be written into a plan. The daemon's Wait
+/// waits for the NEXT time its clock reads that hour (#1608), so a minute that
+/// passes before the run gets there would hold it for a whole day.
+const _waitMargin = Duration(minutes: 2);
+
+/// A Wait on the plain clock before anything else of the plan: the steps ahead
+/// of the first block that a scheduled start writes and takes out again. A wait
+/// for a sky event (dusk) is the plan's own and stays.
+bool _isStartWait(Map<String, dynamic> step) =>
+    isType(step, waitForTimeType) && step['SelectedProvider'] == null;
+
+/// Where [root]'s lead-in ends: its first block, or the end.
+int _leadIn(List<Map<String, dynamic>> children) {
+  final block = children.indexWhere(isContainer);
+  return block < 0 ? children.length : block;
+}
+
+/// When [root] waits to start, from [now] on: the last clock wait of its
+/// lead-in, or null when it has none or its time has passed. The daemon's
+/// clock is read at [daemonUtcOffsetMinutes], as [scheduleRunBody] writes it.
+/// The body holds an hour and no date, so a wait further ahead than [within]
+/// counts as passed. With the moment a run began as [now] the rig itself waits
+/// for the next such hour: a whole day then.
+DateTime? scheduledStartOf(
+  Map<String, dynamic> root, {
+  required DateTime now,
+  int? daemonUtcOffsetMinutes,
+  Duration within = const Duration(hours: 12),
+}) {
+  final children = childrenOf(root);
+  final wait = children
+      .take(_leadIn(children))
+      .where(_isStartWait)
+      .lastOrNull;
+  if (wait == null) return null;
+  int part(String key) => (wait[key] as num?)?.toInt() ?? 0;
+  final shift = Duration(minutes: daemonUtcOffsetMinutes ?? 0);
+  final clock = daemonUtcOffsetMinutes == null ? now : now.toUtc().add(shift);
+  final minute = part('Minutes'), hour = part('Hours');
+  var at = clock.isUtc
+      ? DateTime.utc(clock.year, clock.month, clock.day, hour, minute)
+      : DateTime(clock.year, clock.month, clock.day, hour, minute);
+  if (!at.isAfter(clock)) {
+    at = clock.isUtc
+        ? DateTime.utc(at.year, at.month, at.day + 1, hour, minute)
+        : DateTime(at.year, at.month, at.day + 1, hour, minute);
+  }
+  if (at.difference(clock) > within) return null;
+  return daemonUtcOffsetMinutes == null ? at : at.subtract(shift).toLocal();
+}
+
 /// A scheduled start: the run waits until [startAt], cooling 15 minutes
 /// before so the camera is cold on time. Replaces the waits of an earlier
-/// schedule; a null [startAt] just removes them. The daemon's Wait (until
-/// time) compares hours and minutes with its own local clock, so they are
-/// written at [daemonUtcOffsetMinutes] (from GET /server/time-sync).
+/// schedule; a null [startAt] just removes them. A time already here at [now]
+/// gets no wait: the daemon would hold the run until tomorrow. The daemon's
+/// Wait (until time) compares hours and minutes with its own local clock, so
+/// they are written at [daemonUtcOffsetMinutes] (from GET /server/time-sync).
 // shortcut: a daemon too old to report its offset (null) gets the client's
 // wall clock, right only when both share a time zone.
 Map<String, dynamic> scheduleRunBody(
   Map<String, dynamic> root,
   DateTime? startAt, {
+  required DateTime now,
   int? daemonUtcOffsetMinutes,
 }) {
-  final children = childrenOf(root)
-      .where((c) => c[r'$type'] != waitForTimeType)
-      .toList();
+  final all = childrenOf(root);
+  final leadIn = _leadIn(all);
+  if (startAt == null && !all.take(leadIn).any(_isStartWait)) return root;
+  final children = [
+    for (final (i, c) in all.indexed)
+      if (i >= leadIn || !_isStartWait(c)) c,
+  ];
   if (startAt != null) {
-    Map<String, dynamic> waitUntil(DateTime instant) {
+    Map<String, dynamic>? waitUntil(DateTime instant) {
       final t = daemonUtcOffsetMinutes == null
           ? instant
           : instant.toUtc().add(Duration(minutes: daemonUtcOffsetMinutes));
+      // The wait ends on the full minute.
+      final ends = instant.subtract(
+        Duration(
+          seconds: instant.second,
+          milliseconds: instant.millisecond,
+          microseconds: instant.microsecond,
+        ),
+      );
+      if (ends.difference(now) < _waitMargin) return null;
       return _item(waitForTimeType)
         ..['Hours'] = t.hour
         ..['Minutes'] = t.minute
         ..['Seconds'] = 0;
     }
 
-    final cool = children.indexWhere((c) => c[r'$type'] == coolCameraType);
-    if (cool < 0) {
-      children.insert(0, waitUntil(startAt));
-    } else {
-      children
-        ..insert(cool + 1, waitUntil(startAt))
-        ..insert(
-          cool,
-          waitUntil(startAt.subtract(const Duration(minutes: 15))),
-        );
-    }
+    final start = waitUntil(startAt);
+    // Cooling ahead is for a plan that opens with it. Any other step first
+    // (an unpark) would move the mount before its time.
+    final coolsFirst =
+        children.isNotEmpty && isType(children.first, coolCameraType);
+    final cool = coolsFirst
+        ? waitUntil(startAt.subtract(const Duration(minutes: 15)))
+        : null;
+    if (start != null) children.insert(coolsFirst ? 1 : 0, start);
+    if (cool != null) children.insert(0, cool);
   }
   return withChildren(root, children);
 }

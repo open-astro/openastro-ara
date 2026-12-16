@@ -334,7 +334,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
             if (plan.RetrySchedule.Count == 0 && plan.TerminalAction == FaultTerminalAction.None) {
                 await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
-                await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{fault.DeviceType} fault: {EquipmentFaultHub.WireToken(fault.Kind)}",
+                await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, $"{fault.DeviceType} fault: {EquipmentFaultHub.WireToken(fault.Kind)}",
                     $"'{label}' reported {EquipmentFaultHub.WireToken(fault.Kind)}{Detail(fault)}.").ConfigureAwait(false);
                 return;
             }
@@ -354,7 +354,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             if (plan.RetrySchedule.Count > 0) {
                 await PublishActionAsync(fault, "reconnecting", extra: p => p["max_attempts"] = plan.RetrySchedule.Count)
                     .ConfigureAwait(false);
-                await NotifyQuietlyAsync(NotificationSeverity.Warning, $"{fault.DeviceType} lost — recovering",
+                await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Warning, $"{fault.DeviceType} lost — recovering",
                     $"'{label}' {EquipmentFaultHub.WireToken(fault.Kind)}{Detail(fault)}; attempting recovery "
                     + $"(up to {plan.RetrySchedule.Count} tries{(pausedRuns.Count > 0 ? ", sequence paused" : "")}).")
                     .ConfigureAwait(false);
@@ -384,9 +384,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                             p["attempts"] = n;
                             p["resumed_runs"] = resumed;
                         }).ConfigureAwait(false);
-                        await NotifyQuietlyAsync(NotificationSeverity.Info, $"{fault.DeviceType} recovered",
-                            $"'{label}' recovered on attempt {attempt}"
-                            + $"{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}.").ConfigureAwait(false);
+                        await NotifyBackQuietlyAsync(fault.DeviceType, $"{fault.DeviceType} recovered",
+                            $"'{label}' recovered on attempt {attempt}", pausedRuns, resumed).ConfigureAwait(false);
                         LogRecovered(fault.DeviceType, attempt);
                         return;
                     }
@@ -466,7 +465,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             // Nothing needs tracking (no run, or darks, bias or flats): the user is told, nothing is held, and
             // tracking is left off (no unasked mount motion).
             await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
-            await NotifyQuietlyAsync(NotificationSeverity.Warning, "Mount stopped tracking",
+            await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Warning, "Mount stopped tracking",
                 runs.Unfinished > 0 ? NoTrackingRunStopText : NoRunTrackingStopText).ConfigureAwait(false);
             LogTrackingStopHeld(0, hourAngle);
             return;
@@ -477,7 +476,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             reenableTried = true;
             await PublishActionAsync(fault, "reconnecting", extra: p => p["max_attempts"] = plan.RetrySchedule.Count)
                 .ConfigureAwait(false);
-            await NotifyQuietlyAsync(NotificationSeverity.Warning, "Mount stopped tracking — turning it back on",
+            await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Warning, "Mount stopped tracking — turning it back on",
                 $"'{label}' stopped tracking; Ara is turning tracking back on (up to {plan.RetrySchedule.Count} tries"
                 + $"{(pausedRuns.Count > 0 ? ", run paused" : "")}).").ConfigureAwait(false);
             for (var attempt = 1; attempt <= plan.RetrySchedule.Count; attempt++) {
@@ -524,7 +523,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 p["paused_runs"] = held;
             }
         }).ConfigureAwait(false);
-        await NotifyQuietlyAsync(plan.GiveUpSeverity,
+        await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity,
             held > 0 ? "Mount stopped tracking: run paused" : "Mount stopped tracking",
             held > 0 ? text : NotHeldTrackingStopText(reenableTried, runs.UserPaused.Count > 0)).ConfigureAwait(false);
         LogTrackingStopHeld(held, hourAngle);
@@ -537,9 +536,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             p["attempts"] = attempts;
             p["resumed_runs"] = resumed;
         }).ConfigureAwait(false);
-        await NotifyQuietlyAsync(NotificationSeverity.Info, $"{fault.DeviceType} recovered",
-            $"'{label}' is tracking again{(attempts > 0 ? $" (attempt {attempts})" : "")}"
-            + $"{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}.").ConfigureAwait(false);
+        await NotifyBackQuietlyAsync(fault.DeviceType, $"{fault.DeviceType} recovered",
+            $"'{label}' is tracking again{(attempts > 0 ? $" (attempt {attempts})" : "")}", pausedRuns, resumed).ConfigureAwait(false);
         LogRecovered(fault.DeviceType, attempts);
     }
 
@@ -549,7 +547,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         await PublishActionAsync(fault, "released", persistAs: "released:user_command", extra: p => {
             p["paused_runs"] = pausedRuns.Count;
         }).ConfigureAwait(false);
-        await NotifyQuietlyAsync(NotificationSeverity.Info, "Mount stopped tracking",
+        await NotifyFaultQuietlyAsync(fault.DeviceType, ReleasedSeverity(pausedRuns), "Mount stopped tracking",
             $"'{label}' was used while Ara was turning tracking back on, so Ara stopped. "
             + (pausedRuns.Count > 0 ? "The run stays paused. Press Resume when the mount is ready." : "Tracking was left as you set it."))
             .ConfigureAwait(false);
@@ -811,7 +809,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             return;
         }
         await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = paused.Count).ConfigureAwait(false);
-        await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{what} — sequence paused",
+        await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, $"{what} — sequence paused",
             $"'{label}' reported {fault.Details}: {paused.Count} run(s) paused so no unguided frame burns sky time. "
             + $"They resume on their own once the guider is back; otherwise Resume them.{advice}").ConfigureAwait(false);
 
@@ -891,7 +889,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             "equipment_disconnected" => "Guide camera back",
             _ => "Guiding restored",
         };
-        await NotifyQuietlyAsync(NotificationSeverity.Info, $"{back} — sequence resumed",
+        await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Info, $"{back} — sequence resumed",
             $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again; {resumed} paused sequence run(s) resumed.").ConfigureAwait(false);
     }
 
@@ -903,7 +901,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
         var cameraDrop = fault.Details == "equipment_disconnected";
         var reason = cameraDrop ? "lost its guide camera and is reconnecting it" : $"reported {fault.Details}";
-        await NotifyQuietlyAsync(plan.GiveUpSeverity, what, $"'{label}' {reason}; no sequence was running.{advice}").ConfigureAwait(false);
+        await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, what, $"'{label}' {reason}; {(plan.Skip ? "no target was being imaged" : "no sequence was running")}.{advice}").ConfigureAwait(false);
         if (!cameraDrop) {
             return;
         }
@@ -1007,13 +1005,18 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }).ConfigureAwait(false);
         var outcome = plan.TerminalAction switch {
             FaultTerminalAction.PauseSequence when pausedNow > 0 => $"; sequence paused ({pausedNow} run(s))",
-            FaultTerminalAction.AbortAndPark => $"; {aborted} run(s) aborted, park {(parked ? "dispatched" : "failed")}",
             _ => "",
         };
-        await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{fault.DeviceType} not recovered",
+        await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, $"{fault.DeviceType} not recovered",
             $"'{label}' did not recover"
             + $"{(plan.RetrySchedule.Count > 0 ? $" after {plan.RetrySchedule.Count} attempts" : "")}{outcome}.")
             .ConfigureAwait(false);
+        if (plan.TerminalAction == FaultTerminalAction.AbortAndPark) {
+            // Its own notice: the device coming back does not bring the run back or park the mount.
+            await NotifyQuietlyAsync(plan.GiveUpSeverity,
+                (aborted > 0 ? "Sequence aborted, mount " : "Mount ") + (parked ? "sent to park" : "NOT parked"),
+                $"'{label}' did not recover; {aborted} run(s) aborted, park {(parked ? "dispatched" : "failed")}.").ConfigureAwait(false);
+        }
         LogGaveUp(fault.DeviceType, plan.RetrySchedule.Count, terminal);
         return stillPaused;
     }
@@ -1039,7 +1042,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         await PublishActionAsync(fault, "released", persistAs: "released:user_disconnect", extra: p => {
             p["paused_runs"] = pausedRuns.Count;
         }).ConfigureAwait(false);
-        await NotifyQuietlyAsync(NotificationSeverity.Info, $"{fault.DeviceType} released",
+        await NotifyFaultQuietlyAsync(fault.DeviceType, ReleasedSeverity(pausedRuns), $"{fault.DeviceType} released",
             $"'{label}' was disconnected by hand while recovery was running; recovery stopped"
             + $"{(pausedRuns.Count > 0 ? $", {pausedRuns.Count} paused sequence run(s) left paused" : "")}.")
             .ConfigureAwait(false);
@@ -1095,9 +1098,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 p["linger_attempts"] = n;
                 p["resumed_runs"] = resumed;
             }).ConfigureAwait(false);
-            await NotifyQuietlyAsync(NotificationSeverity.Info, $"{fault.DeviceType} re-adopted",
-                $"'{label}' came back after the recovery ladder had given up and was reconnected"
-                + $"{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}.").ConfigureAwait(false);
+            await NotifyBackQuietlyAsync(fault.DeviceType, $"{fault.DeviceType} re-adopted",
+                $"'{label}' came back after the recovery ladder had given up and was reconnected", pausedRuns, resumed).ConfigureAwait(false);
             LogReadopted(fault.DeviceType, attempt);
             return;
         }
@@ -1317,7 +1319,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         retry.Told = true;
         var title = camera ? "Guide camera not back yet — still trying, sequence stays paused"
             : "Guiding not back yet — still trying, sequence stays paused";
-        await NotifyQuietlyAsync(NotificationSeverity.Warning, title, camera
+        await NotifyFaultQuietlyAsync(DeviceType.Guider, NotificationSeverity.Warning, title, camera
             ? $"'{label}' sends no guide frames yet, so {paused.Count} run(s) stay paused. "
               + "Ara keeps checking and resumes them once the guide camera is back. You can also Resume them yourself."
             : $"'{label}' did not {(guided ? "restart guiding and settle" : "send guide frames")} yet, so {paused.Count} run(s) stay paused "
@@ -1439,6 +1441,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         var (motionStopped, stopped) = await ReactionMountStops.StopMotionAndTrackingAsync(_telescope, MountStopReasons.FaultReaction, LogRungFailed)
             .ConfigureAwait(false);
         LogParkRefusedUnverified(stopped);
+        // Not tied to the fault: no later word about the device ("not recovered") may take this one's place.
         await NotifyQuietlyAsync(NotificationSeverity.Critical, "Mount NOT parked (position unverified)",
             "An equipment fault asked for a park, but the mount was not parked: its position is unverified (it may have lost power), so a park could drive it to the wrong place. "
             + (motionStopped ? "Its motion was stopped. " : "Stopping its motion FAILED. ")
@@ -1506,9 +1509,29 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
     }
 
+    // The device is back, and so are its runs: info, which takes the fault's earlier warning back. A run that did
+    // not resume keeps a warning up.
+    private async Task NotifyBackQuietlyAsync(DeviceType device, string title, string message, IReadOnlyList<Guid> pausedRuns, int resumed) {
+        var stillPaused = resumed < pausedRuns.Count && await AnyStillDaemonPausedAsync(pausedRuns).ConfigureAwait(false);
+        await NotifyFaultQuietlyAsync(device, stillPaused ? NotificationSeverity.Warning : NotificationSeverity.Info,
+            stillPaused ? $"{title}, sequence still paused" : title,
+            $"{message}{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}."
+            + (stillPaused ? " The sequence is still paused. Press Resume when the rig is ready." : "")).ConfigureAwait(false);
+    }
+
+    // A run left paused waits for the user, so the notice stays up.
+    private static NotificationSeverity ReleasedSeverity(IReadOnlyList<Guid> pausedRuns) =>
+        pausedRuns.Count > 0 ? NotificationSeverity.Warning : NotificationSeverity.Info;
+
+    // Each word about a device's fault names that device, so the newest one takes the place of those before it. What
+    // a fault cost the night (a run aborted or skipped, no park) goes out through NotifyQuietlyAsync, untied: it
+    // stands until the user closes it.
+    private Task NotifyFaultQuietlyAsync(DeviceType device, NotificationSeverity severity, string title, string message) =>
+        NotifyQuietlyAsync(severity, title, message, NotificationConditions.Fault(device));
+
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the reaction itself. CA1031's log-and-recover boundary applies.")]
-    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message) {
+    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null) {
         if (_notifications is null) {
             return;
         }
@@ -1524,8 +1547,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
-                RelatedEntityType: null,
-                RelatedEntityId: null), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityType: condition is null ? null : NotificationConditions.RelatedEntityType,
+                RelatedEntityId: condition), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("notify", ex);
         }

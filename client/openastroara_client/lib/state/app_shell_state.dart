@@ -51,3 +51,17 @@ final visitedTabsProvider =
 final selectedTabIndexProvider =
     NotifierProvider<SelectedTabIndexNotifier, int>(
         SelectedTabIndexNotifier.new);
+
+/// The steps of the Checklist tab, top to bottom.
+enum SetupStep { connect, focus, polarAlign, calibration, preSleep }
+
+/// The step the Checklist shows beside its list.
+class SetupStepNotifier extends Notifier<SetupStep> {
+  @override
+  SetupStep build() => SetupStep.connect;
+  void select(SetupStep step) => state = step;
+}
+
+final setupStepProvider = NotifierProvider<SetupStepNotifier, SetupStep>(
+  SetupStepNotifier.new,
+);

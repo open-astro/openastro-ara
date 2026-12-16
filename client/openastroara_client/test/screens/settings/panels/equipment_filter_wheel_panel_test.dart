@@ -14,6 +14,7 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/focus/filter_offset_calibration_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/filter_wheel_labels_state.dart';
 import 'package:openastroara/state/settings/filter_wheel_policy_state.dart';
 import 'package:openastroara/widgets/settings/section_load_state.dart';
@@ -137,6 +138,7 @@ Future<_FakeFwApi> _pump(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]),
         ),
         filterWheelApiFactoryProvider.overrideWithValue((_) => api),
+        sequenceApiProvider.overrideWithValue(null), // no plan on the rig
         if (offsets != null)
           filterOffsetCalibrationProvider.overrideWith(() => offsets),
       ],
@@ -439,6 +441,10 @@ void main() {
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsNothing,
         reason: 'the spinner must clear after a stalled command');
+    expect(find.textContaining("didn't start moving"), findsOneWidget,
+        reason: 'and it says so, as the Live tab does');
+    ScaffoldMessenger.of(tester.element(find.text('Hα'))).clearSnackBars();
+    await tester.pumpAndSettle();
     expect(api.calls, contains('command:change:1'));
 
     // The list is re-enabled: tapping again issues a fresh command.

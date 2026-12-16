@@ -394,7 +394,7 @@ public sealed partial class GuiderService {
         if (notify) {
             await NotifyQuietlyAsync(NotificationSeverity.Warning, "Guide star still lost — re-center failed, Ara keeps trying",
                 $"Stars are back on the guide frames but the recovery did not go through ({why}). The run stays paused; "
-                + $"Ara tries again in {(int)backoff.TotalMinutes} min and keeps trying until the run resumes, you act, or the safety engine takes over.")
+                + $"Ara tries again in {(int)backoff.TotalMinutes} min and keeps trying until the run resumes, you act, or the safety engine takes over.", NotificationConditions.Fault(DeviceType.Guider))
                 .ConfigureAwait(false);
         }
         return backoff;
@@ -414,7 +414,7 @@ public sealed partial class GuiderService {
             _recoveryStoppedGuiding = false;
         }
         LogStarLostRecoveryGaveUp(title);
-        await NotifyQuietlyAsync(NotificationSeverity.Warning, title, message).ConfigureAwait(false);
+        await NotifyQuietlyAsync(NotificationSeverity.Warning, title, message, NotificationConditions.Fault(DeviceType.Guider)).ConfigureAwait(false);
         if (restart) {
             // After the notice: a relock from the restarted guider resumes the run once guiding settles, with
             // its own "Guide star back" notice, and that must read as the later event.

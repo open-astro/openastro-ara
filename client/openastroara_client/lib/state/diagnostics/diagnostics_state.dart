@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/ws_event.dart';
 import '../../widgets/status_indicator.dart';
 import '../ws/ws_providers.dart';
@@ -23,21 +24,35 @@ abstract final class DiagnosticsWsEvents {
 }
 
 /// Snapshot of the daemon's diagnostic state, rolled up from §60.9
-/// `diagnostics.*` WS events: an overall health [level]/[label] plus a rolling
+/// `diagnostics.*` WS events: an overall health [level] plus a rolling
 /// log of recent [events] (most-recent first).
 class DiagnosticsSnapshot {
   final StatusLevel level;
-  final String label;
   final List<DiagnosticEvent> events;
 
   /// The issue types open right now (#1564), for a client that watches one.
   final Set<String> openTypes;
   const DiagnosticsSnapshot({
     required this.level,
-    required this.label,
     this.events = const <DiagnosticEvent>[],
     this.openTypes = const <String>{},
   });
+
+  /// The roll-up in words. The count is the honest total of open issues; the
+  /// word after it names the *worst* severity (not a per-severity count), so a
+  /// mixed set reads accurately and a screen reader says what the pill's colour
+  /// shows (§53).
+  String labelOf(AppLocalizations l10n) {
+    final n = openTypes.length;
+    return switch (level) {
+      StatusLevel.disconnected => l10n.diagnosticsNotConnected,
+      _ when n == 0 => l10n.diagnosticsNominal,
+      StatusLevel.error => l10n.diagnosticsCritical(n),
+      StatusLevel.busy => l10n.diagnosticsWarning(n),
+      StatusLevel.info || StatusLevel.changing => l10n.diagnosticsInfo(n),
+      StatusLevel.connected || StatusLevel.active => l10n.diagnosticsOpen(n),
+    };
+  }
 }
 
 /// One entry in the §51 diagnostic event log.
@@ -119,7 +134,6 @@ class DiagnosticsAccumulator {
     final level = _overallLevel();
     return DiagnosticsSnapshot(
       level: level,
-      label: _label(level),
       events: List<DiagnosticEvent>.unmodifiable(_log),
       openTypes: Set<String>.unmodifiable(_open.keys),
     );
@@ -241,35 +255,6 @@ class DiagnosticsAccumulator {
     return _open.values.reduce((a, b) => _rank(a) >= _rank(b) ? a : b);
   }
 
-  String _label(StatusLevel level) {
-    if (_open.isEmpty) return 'Diagnostics: nominal';
-    final n = _open.length;
-    final plural = n == 1 ? '' : 's';
-    // The count is the honest total of open issues; the suffix names the *worst*
-    // severity (not a per-severity count) so a mixed set reads accurately — and
-    // so the §53 a11y text conveys severity a screen reader can't see in the
-    // pill colour.
-    switch (level) {
-      case StatusLevel.error:
-        return 'Diagnostics: $n issue$plural — critical';
-      case StatusLevel.busy:
-        return 'Diagnostics: $n issue$plural — warning';
-      case StatusLevel.info:
-      case StatusLevel.changing:
-        // Worst open issue had an unknown/absent severity — still name it so the
-        // a11y text isn't blank for exactly the malformed-payload case.
-        return 'Diagnostics: $n issue$plural — info';
-      case StatusLevel.connected:
-      case StatusLevel.active:
-        // All open issues are green-severity — not warnings, so no suffix.
-        return 'Diagnostics: $n open issue$plural';
-      case StatusLevel.disconnected:
-        // Not reachable from _overallLevel (it never yields disconnected), but
-        // the switch is exhaustive over StatusLevel.
-        return 'Diagnostics: $n open issue$plural';
-    }
-  }
-
   // Severity ordering for the worst-open roll-up. disconnected ranks lowest and
   // is unreachable here (severityToLevel never yields it); it's listed only to
   // keep the switch exhaustive if a StatusLevel is added later.
@@ -305,7 +290,6 @@ class DiagnosticsNotifier extends Notifier<DiagnosticsSnapshot> {
     if (stream == null) {
       return const DiagnosticsSnapshot(
         level: StatusLevel.disconnected,
-        label: 'Diagnostics: not connected',
       );
     }
     final acc = DiagnosticsAccumulator();

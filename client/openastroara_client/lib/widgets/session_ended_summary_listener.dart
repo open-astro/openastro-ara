@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../services/notifications_api.dart';
 import '../state/app_shell_state.dart';
+import '../state/notifications/rig_notices_state.dart';
 import '../state/sequencer/sequence_list_state.dart';
 import '../l10n/l10n.dart';
 import '../state/session/session_summary_state.dart';
@@ -65,6 +66,13 @@ class _SessionEndedSummaryListenerState
     // The pill can outlive this listener (a switch to the full UI): its
     // action goes through the container, never this widget's ref.
     final container = ProviderScope.containerOf(context, listen: false);
+    void acknowledge() {
+      unawaited(
+        container.read(sessionSummaryProvider.notifier).acknowledge(summary),
+      );
+      if (mounted) _showingRunId = null;
+    }
+
     // A night with a failed step is an error that waits to be read (it
     // leads Monitor's top line until OK), not a quiet question.
     container
@@ -74,17 +82,20 @@ class _SessionEndedSummaryListenerState
               ? SimpleMessageKind.error
               : SimpleMessageKind.question,
           summary.title,
-          detail: '${summary.headline}\n${summary.framesLine}',
+          detail: [
+            summary.headline,
+            summary.framesLine,
+            for (final n in summary.worstIncidents) n.title,
+          ].join('\n'),
           sticky: summary.hadErrors,
           actions: [
-            SimpleMessageAction(context.l10n.shellOk, () {
-              unawaited(
-                container
-                    .read(sessionSummaryProvider.notifier)
-                    .acknowledge(summary),
-              );
-              if (mounted) _showingRunId = null;
-            }),
+            // As the full UI's card: only with something to review.
+            if (summary.incidents.isNotEmpty)
+              SimpleMessageAction(context.l10n.rigNoticesReview, () {
+                acknowledge();
+                container.read(noticeListAskedProvider.notifier).ask();
+              }),
+            SimpleMessageAction(context.l10n.shellOk, acknowledge),
           ],
         );
   }

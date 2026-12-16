@@ -57,6 +57,9 @@ namespace OpenAstroAra.Test {
             public Mock<ITelescopeMediator> Mount { get; } = new(MockBehavior.Strict);
             public Mock<ISequencerService> Sequencer { get; } = new();
             public List<(string Event, JsonElement Payload)> Published { get; } = [];
+            public List<NotificationDto> Notices { get; } = [];
+            public Mock<IWsBroadcaster> Ws { get; } = new();
+            public int EventsBeforeNotice { get; private set; }
             public MeridianStopWatch Watch { get; }
             public TelescopeInfo Info { get; set; }
 
@@ -67,12 +70,18 @@ namespace OpenAstroAra.Test {
                 Mount.Setup(m => m.SetTrackingEnabled(false)).Returns(true);
                 Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                     .ReturnsAsync(paused ?? [Guid.NewGuid()]);
-                var ws = new Mock<IWsBroadcaster>();
-                ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                Ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
                     .Callback<WsEvent, JsonElement, CancellationToken>((e, p, _) => Published.Add((e.Token, p)))
                     .Returns(Task.CompletedTask);
-                Watch = new MeridianStopWatch(Profiles.Object, Mount.Object, () => Sequencer.Object, ws.Object,
-                    NullLogger<MeridianStopWatch>.Instance, guider: guider);
+                var notifications = new Mock<INotificationService>();
+                notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                    .Callback<NotificationDto, CancellationToken>((n, _) => {
+                        Notices.Add(n);
+                        EventsBeforeNotice = Published.Count;
+                    })
+                    .Returns(Task.CompletedTask);
+                Watch = new MeridianStopWatch(Profiles.Object, Mount.Object, () => Sequencer.Object, Ws.Object,
+                    NullLogger<MeridianStopWatch>.Instance, guider: guider, notifications: notifications.Object);
             }
         }
 
@@ -91,6 +100,47 @@ namespace OpenAstroAra.Test {
             Assert.That(payload.GetProperty("minutes").GetInt32(), Is.EqualTo(10));
             Assert.That(payload.GetProperty("tracking_stopped").GetBoolean(), Is.True);
             Assert.That(payload.GetProperty("runs_paused").GetInt32(), Is.EqualTo(1));
+        }
+
+        // Full shows no live event for this stop, and an app that was closed missed it: the notice list says why.
+        [Test]
+        public async Task The_stop_leaves_one_critical_notice_that_says_why_and_what_to_do() {
+            var rig = new Rig(Safety(flipAuto: false, stopBefore: 10), Tracking(9));
+            await rig.Watch.TickAsync(CancellationToken.None);
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            Assert.That(rig.Notices, Has.Count.EqualTo(1));
+            var notice = rig.Notices[0];
+            Assert.That(notice.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(notice.Category, Is.EqualTo(NotificationCategory.Safety));
+            Assert.That(notice.Title, Is.EqualTo("Meridian limit reached: tracking stopped"));
+            Assert.That(notice.Message, Is.EqualTo("Tracking stopped 10 min before the meridian (meridian flip off). Plan paused. "
+                + "Ara didn't move the mount. Slew to another target before you turn tracking back on and resume the plan."));
+            Assert.That((notice.RelatedEntityType, notice.RelatedEntityId), Is.EqualTo(("condition", "mount.meridian_limit")));
+            Assert.That(rig.EventsBeforeNotice, Is.EqualTo(1), "an app that showed the live event knows the notice for the same stop");
+        }
+
+        [Test]
+        public async Task A_mount_that_did_not_stop_gets_a_notice_that_says_so_and_asks_for_no_slew_first() {
+            var rig = new Rig(Safety(flipAuto: false, stopBefore: 10), Tracking(9), paused: []);
+            rig.Mount.Setup(m => m.SetTrackingEnabled(false)).Returns(false);
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            Assert.That(rig.Notices, Has.Count.EqualTo(1));
+            Assert.That(rig.Notices[0].Title, Is.EqualTo("Meridian limit reached: the mount did NOT stop tracking"));
+            Assert.That(rig.Notices[0].Message, Is.EqualTo("The mount did not stop tracking 10 min before the meridian (meridian flip off); "
+                + "Ara keeps trying, but stop it by hand. Ara didn't move the mount."));
+        }
+
+        [Test]
+        public async Task The_notice_is_posted_even_when_the_live_event_fails() {
+            var rig = new Rig(Safety(flipAuto: false, stopBefore: 10), Tracking(9));
+            rig.Ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("no sockets"));
+
+            await Assert.ThatAsync(() => rig.Watch.TickAsync(CancellationToken.None), Throws.InvalidOperationException);
+
+            Assert.That(rig.Notices, Has.Count.EqualTo(1));
         }
 
         [Test]

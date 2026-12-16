@@ -30,6 +30,7 @@ public sealed class MoveAxisLease {
 
     private readonly object _gate = new();
     private readonly Dictionary<int, (DateTimeOffset Deadline, double Rate)> _deadlines = [];
+    private readonly Dictionary<int, (DateTimeOffset Until, double Rate, long Stops)> _presses = [];
 
     public static int Clamp(int leaseMs) => Math.Clamp(leaseMs, MinMs, MaxMs);
 
@@ -60,12 +61,26 @@ public sealed class MoveAxisLease {
         }
     }
 
-    public void Cancel(int axis) {
+    /// <summary>The stop count under which the direction pad's press on <paramref name="axis"/> began. The pad sends the
+    /// same move again while the arrow is held, so an ask at the same rate within a lease of the last one is the same press:
+    /// it keeps the count from its start, whatever stopped the mount meanwhile. After <see cref="Cancel"/> (the arrow was let
+    /// go), another rate or a lease without an ask, it is a new press, under <paramref name="stops"/>.</summary>
+    public long PressBeganAt(int axis, double rate, int leaseMs, DateTimeOffset now, long stops) {
         lock (_gate) {
-            _deadlines.Remove(axis);
+            var began = _presses.TryGetValue(axis, out var press) && press.Rate == rate && press.Until > now ? press.Stops : stops;
+            _presses[axis] = (now.AddMilliseconds(Clamp(leaseMs)), rate, began);
+            return began;
         }
     }
 
+    public void Cancel(int axis) {
+        lock (_gate) {
+            _deadlines.Remove(axis);
+            _presses.Remove(axis);
+        }
+    }
+
+    /// <summary>A stop: every deadline ends. The presses are still known, so a held arrow is refused (<see cref="PressBeganAt"/>).</summary>
     public void CancelAll() {
         lock (_gate) {
             _deadlines.Clear();

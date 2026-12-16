@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/sequence/instruction_catalog.dart'
-    show slewScopeToRaDecType, switchFilterType;
+    show filterInfoName, slewScopeToRaDecType, switchFilterType;
 import '../../models/sequence/nina_dom.dart';
 import '../../services/optimal_sub_api.dart' show OptimalSubResult;
 import '../../state/settings/camera_electronics_state.dart';
@@ -49,21 +49,12 @@ String? filterNameForExposure(Map<String, dynamic> body, NodePath path) {
     for (var i = 0; i < index && i < siblings.length; i++) {
       final sibling = siblings[i];
       if (sibling[r'$type'] == switchFilterType) {
-        final n = _filterInfoName(sibling['Filter']);
+        final n = filterInfoName(sibling['Filter']);
         if (n != null) name = n;
       }
     }
   }
   return name;
-}
-
-/// The display name inside a `FilterInfo` value — the daemon serialises the
-/// backing field as `_name` (what [buildFilterInfo] writes), while some NINA
-/// exports carry a public `Name`. Either counts.
-String? _filterInfoName(Object? filter) {
-  if (filter is! Map) return null;
-  final n = filter['_name'] ?? filter['Name'];
-  return n is String && n.trim().isNotEmpty ? n.trim() : null;
 }
 
 /// §3.1 — the target position (J2000 decimal DEGREES) in effect for a

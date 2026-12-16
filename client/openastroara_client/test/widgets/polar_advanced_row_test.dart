@@ -14,6 +14,7 @@ import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/state/saved_server_state.dart'
     show activeServerProvider;
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/widgets/imaging/polar_align_panel.dart';
 
 import '../support/fake_mount.dart';
@@ -65,6 +66,7 @@ Future<FakePolarAlignSection> _pump(
     ProviderScope(
       overrides: [
         ...polarAlignSectionOverrides(api),
+        sequenceApiProvider.overrideWithValue(null),
         polarAlignApiProvider.overrideWithValue(_Api()),
         polarAlignLiveProvider.overrideWith(() => _Live(live)),
         // At Home: the Ready step offers Start.

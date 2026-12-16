@@ -14,12 +14,19 @@ class PlanFraming {
   final double rotationDeg;
   final String name;
 
+  /// J2000 degrees of the target the box was opened on, wherever the box is
+  /// now; null when the page did not say.
+  final double? targetRaDeg;
+  final double? targetDecDeg;
+
   const PlanFraming({
     this.on = false,
     this.raDeg,
     this.decDeg,
     this.rotationDeg = 0,
     this.name = '',
+    this.targetRaDeg,
+    this.targetDecDeg,
   });
 
   static const none = PlanFraming();
@@ -36,6 +43,8 @@ class PlanFraming {
       decDeg: (event['decDeg'] as num?)?.toDouble(),
       rotationDeg: rot.isFinite ? ((rot % 360) + 360) % 360 : 0,
       name: ((event['name'] as String?) ?? '').trim(),
+      targetRaDeg: (event['targetRaDeg'] as num?)?.toDouble(),
+      targetDecDeg: (event['targetDecDeg'] as num?)?.toDouble(),
     );
   }
 
@@ -46,10 +55,20 @@ class PlanFraming {
       other.raDeg == raDeg &&
       other.decDeg == decDeg &&
       other.rotationDeg == rotationDeg &&
-      other.name == name;
+      other.name == name &&
+      other.targetRaDeg == targetRaDeg &&
+      other.targetDecDeg == targetDecDeg;
 
   @override
-  int get hashCode => Object.hash(on, raDeg, decDeg, rotationDeg, name);
+  int get hashCode => Object.hash(
+    on,
+    raDeg,
+    decDeg,
+    rotationDeg,
+    name,
+    targetRaDeg,
+    targetDecDeg,
+  );
 }
 
 class PlanFramingNotifier extends Notifier<PlanFraming> {

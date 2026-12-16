@@ -776,7 +776,7 @@ void main() {
       expect(chipFor('simple-focuser-sharp-custom'), findsOneWidget);
       expect(
         find.text(
-          "Set in Advanced Mode's Settings. Pick a preset to replace those values.",
+          'Set in All settings › Autofocus. Pick a preset to replace those values.',
         ),
         findsOneWidget,
       );

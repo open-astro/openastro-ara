@@ -220,6 +220,9 @@ class SiteSettingsNotifier extends SelfLoadingSection<SiteSettings> {
   Future<Tagged<SiteSettings>> fetch(ProfileApi api) => api.getSiteSection();
 
   @override
+  Object? wire(SiteSettings value) => ProfileApi.siteSettingsToJson(value);
+
+  @override
   Future<Tagged<SiteSettings>> send(
     ProfileApi api,
     SiteSettings value,

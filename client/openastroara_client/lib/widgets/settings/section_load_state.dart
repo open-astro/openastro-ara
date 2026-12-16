@@ -33,7 +33,8 @@ class SectionNotLoaded extends ConsumerWidget {
       );
     }
     final failure = section.lastFailure;
-    return Padding(
+    // It scrolls where a phone held sideways is too low for it.
+    return SingleChildScrollView(
       padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

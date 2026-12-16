@@ -109,9 +109,12 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
     final n = ref.read(safetyPoliciesProvider.notifier);
     SafetyPolicies now() => ref.read(safetyPoliciesProvider).value!;
 
-    return ListView(
+    // Not a lazy list: the Mount window's link scrolls to the clearance limit.
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         ?sectionConflict(),
         const SettingsSectionHeader('On unsafe weather'),
         SettingsDropdownRow<UnsafeAction>(
@@ -252,13 +255,16 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           onChanged: n.setMeridianUseSideOfPier,
         ),
         // #1589 — the clearance limit (the rig's value, off until turned on).
-        SettingsSwitchRow(
-          key: const Key('safety-clearance-limit'),
-          label: context.l10n.safetyClearanceLimitLabel,
-          helpKey: 'safety.policies.clearance_limit_enabled',
-          hint: context.l10n.safetyClearanceLimitHint,
-          value: s.clearanceLimitEnabled,
-          onChanged: n.setClearanceLimitEnabled,
+        SearchHighlight(
+          settingId: 'safety.policies.clearance_limit_enabled',
+          child: SettingsSwitchRow(
+            key: const Key('safety-clearance-limit'),
+            label: context.l10n.safetyClearanceLimitLabel,
+            helpKey: 'safety.policies.clearance_limit_enabled',
+            hint: context.l10n.safetyClearanceLimitHint,
+            value: s.clearanceLimitEnabled,
+            onChanged: n.setClearanceLimitEnabled,
+          ),
         ),
         if (s.clearanceLimitEnabled)
           EditableNumberRow(
@@ -486,7 +492,8 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
         ],
         // Save lives in the settings-shell header (PanelSaveRegistration) —
         // fixed chrome, always visible, no scrolling to find it.
-      ],
+        ],
+      ),
     );
   }
 }

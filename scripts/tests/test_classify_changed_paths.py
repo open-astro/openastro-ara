@@ -295,6 +295,7 @@ class ClassifyTest(unittest.TestCase):
             "scripts/check-adr-shape.py",
             "scripts/changelog-fragments.py",
             "scripts/check-falsified-by.py",
+            "scripts/check-feature-gaps.py",
             "scripts/check-pr-template.py",
             "scripts/check-flutter-release.py",
             "scripts/check-settings-registry.mjs",

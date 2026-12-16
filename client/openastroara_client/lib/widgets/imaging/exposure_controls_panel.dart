@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/camera_status.dart' show CameraCapabilities;
 import '../../models/filter_wheel_status.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/filter_choices_state.dart';
@@ -16,6 +17,7 @@ import '../../state/settings/filter_wheel_labels_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
+import '../equipment/ask_before_gear_moves.dart';
 
 /// Right-side controls in the Imaging tab per §25.5.1 — exposure / gain /
 /// offset / bin / filter / frame type + Take One + Live View toggle.
@@ -311,6 +313,19 @@ class _IntFieldState extends State<IntField> {
   }
 }
 
+/// The symmetric binnings the camera takes, lowest and highest: 1 to 8 without
+/// its capabilities, as in [_BinDropdown]. Simple Mode's row reads it too.
+(int, int) binRange(CameraCapabilities? caps) {
+  if (caps == null || caps.maxBinX <= 0 || caps.maxBinY <= 0) return (1, 8);
+  final l = caps.minBinX > caps.minBinY ? caps.minBinX : caps.minBinY;
+  final h = caps.maxBinX < caps.maxBinY ? caps.maxBinX : caps.maxBinY;
+  // A malformed capability report (min above max) keeps the 1..8
+  // fallback instead of silently collapsing the range to one entry.
+  if (l > h) return (1, 8);
+  final lo = l < 1 ? 1 : l;
+  return (lo, h < lo ? lo : h);
+}
+
 /// Binning for manual captures, as a dropdown of the camera's supported
 /// symmetric modes (1x1, 2x2, …). Option A — client-only: the list is derived
 /// from the capabilities' bin range so it works with any daemon (the daemon
@@ -336,18 +351,7 @@ class _BinDropdown extends ConsumerWidget {
       AsyncData(:final value) => value?.capabilities,
       _ => null,
     };
-    var lo = 1;
-    var hi = 8;
-    if (caps != null && caps.maxBinX > 0 && caps.maxBinY > 0) {
-      final l = caps.minBinX > caps.minBinY ? caps.minBinX : caps.minBinY;
-      final h = caps.maxBinX < caps.maxBinY ? caps.maxBinX : caps.maxBinY;
-      // A malformed capability report (min above max) keeps the 1..8
-      // fallback instead of silently collapsing the range to one entry.
-      if (l <= h) {
-        lo = l < 1 ? 1 : l;
-        hi = h < lo ? lo : h;
-      }
-    }
+    final (lo, hi) = binRange(caps);
     final shown = value.clamp(lo, hi);
     if (shown != value) {
       // Correct the state, not just the pixels (see class doc). Post-frame:
@@ -496,25 +500,9 @@ class _FilterDropdownState extends ConsumerState<FilterDropdown>
   /// (Simple Mode has no popups).
   Future<void> _ask() async {
     final cmd = ref.read(filterWheelCommandProvider.notifier);
-    final l10n = context.l10n;
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        content: Text(l10n.devicePlanRunningChangeFilter),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.planCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.deviceChangeAnyway),
-          ),
-        ],
-      ),
-    );
+    final go = await askToMoveGear(context, GearMove.changeFilter);
     if (!mounted) return;
-    if (go ?? false) {
+    if (go) {
       cmd.confirm();
     } else {
       cmd.cancel();

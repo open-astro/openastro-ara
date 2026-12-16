@@ -33,6 +33,7 @@ import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/imaging/guider_advanced_dialog.dart';
 import 'package:openastroara/widgets/imaging/guiding_strip.dart';
 import 'package:openastroara/widgets/imaging/guiding_tune_dialog.dart';
+import 'package:openastroara/state/imaging/main_camera_state.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import '../../support/settings_values.dart';
 
@@ -204,6 +205,7 @@ Future<ProviderContainer> _pump(WidgetTester tester,
   final container = ProviderContainer(overrides: [
     savedServerServiceProvider.overrideWithValue(
         _FakeSavedServerService(withServer ? const [_server] : const [])),
+    rigCameraTakingFramesProvider.overrideWithValue(false),
     guiderApiFactoryProvider.overrideWithValue((_) => api),
     // The strip's guide-step buffer listens to the WS stream; a real stream
     // would try to dial the fake server.
@@ -832,6 +834,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       savedServerServiceProvider
           .overrideWithValue(_FakeSavedServerService(const [_server])),
+      rigCameraTakingFramesProvider.overrideWithValue(false),
       guiderApiFactoryProvider.overrideWithValue((_) => api),
       wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
       profileApiProvider.overrideWith((ref) => ref.watch(_apiSwitchProvider)),

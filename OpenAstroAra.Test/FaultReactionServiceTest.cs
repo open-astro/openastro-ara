@@ -599,6 +599,100 @@ namespace OpenAstroAra.Test {
                 Times.Never);
         }
 
+        // An app shows the newest word about a device, so "lost" makes way for "recovered".
+        [Test]
+        public async Task Each_notice_of_a_fault_names_its_device() {
+            ReconnectSucceeds(DeviceType.Camera);
+
+            service.OnFault(Fault(DeviceType.Camera));
+            await service.WhenIdleAsync();
+
+            List<NotificationDto> notices;
+            lock (posted) { notices = [.. posted]; }
+            Assert.That(string.Join("; ", notices.Select(n => n.Title)), Is.EqualTo("Camera lost — recovering; Camera recovered"));
+            Assert.That(notices.Select(n => (n.RelatedEntityType, n.RelatedEntityId)), Is.All.EqualTo(("condition", "fault.camera")));
+        }
+
+        // What an app still shows: the newest word about a fault stands for those before it, a notice with no
+        // condition stands by itself, and info is not shown.
+        private List<NotificationDto> Standing() {
+            lock (posted) {
+                return [.. posted.Where((n, i) => n.Severity > NotificationSeverity.Info
+                    && (n.RelatedEntityId is null || !posted.Skip(i + 1).Any(later => later.RelatedEntityId == n.RelatedEntityId)))];
+            }
+        }
+
+        private string StandingTitles() => string.Join("; ", Standing().Select(n => n.Title));
+
+        // The device is back, the night is not: the run is gone and nobody parked the mount.
+        [Test]
+        public async Task A_run_aborted_with_a_failed_park_still_stands_after_the_mount_is_readopted() {
+            reconnector.Setup(r => r.RecoverAsync(DeviceType.Telescope, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ReconnectOutcome(1, 1));
+            reconnector.Setup(r => r.GetConnectionStateAsync(DeviceType.Telescope, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Actions().Contains("gave_up") ? EquipmentConnectionState.Connected : EquipmentConnectionState.Error);
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+            telescope.Setup(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("no link"));
+            service.LingerMaxAttempts = 10;
+
+            service.OnFault(Fault(DeviceType.Telescope));
+            await service.WhenIdleAsync();
+
+            Assert.That(Actions().Last(), Is.EqualTo("readopted"));
+            Assert.That(StandingTitles(), Is.EqualTo("Sequence aborted, mount NOT parked"));
+            Assert.That(Standing()[0].Severity, Is.EqualTo(NotificationSeverity.Error));
+        }
+
+        [Test]
+        public async Task An_escalation_s_outcome_is_not_tied_to_the_fault() {
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+            for (var i = 0; i < 3; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+                await service.WhenIdleAsync();
+            }
+            // Later the same night the link drops and comes back.
+            ReconnectSucceeds(DeviceType.Telescope);
+            service.OnFault(Fault(DeviceType.Telescope));
+            await service.WhenIdleAsync();
+
+            Assert.That(StandingTitles(), Is.EqualTo("Telescope: persistent op faults"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_device_that_is_back_without_its_run_says_the_run_is_still_paused(bool afterGiveUp) {
+            var run = Guid.NewGuid();
+            sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid> { run });
+            sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<Guid> { run });
+            ReconnectSucceeds(DeviceType.Camera);
+            if (afterGiveUp) {
+                reconnector.Setup(r => r.GetConnectionStateAsync(DeviceType.Camera, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(() => Actions().Contains("gave_up") ? EquipmentConnectionState.Connected : EquipmentConnectionState.Error);
+                service.LingerMaxAttempts = 10;
+            }
+
+            service.OnFault(Fault());
+            await service.WhenIdleAsync();
+
+            Assert.That(StandingTitles(),
+                Is.EqualTo(afterGiveUp ? "Camera re-adopted, sequence still paused" : "Camera recovered, sequence still paused"));
+            Assert.That(Standing()[0].Message, Does.Contain("Press Resume"));
+        }
+
+        [Test]
+        public async Task A_device_taken_away_by_hand_says_the_run_is_still_paused() {
+            sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid> { Guid.NewGuid() });
+            reconnector.Setup(r => r.GetConnectionStateAsync(DeviceType.Camera, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(EquipmentConnectionState.Disconnected);
+
+            service.OnFault(Fault());
+            await service.WhenIdleAsync();
+
+            Assert.That(StandingTitles(), Is.EqualTo("Camera released"));
+        }
+
         [Test]
         public async Task An_unrecovered_mount_aborts_and_best_effort_parks() {
             ReconnectAlwaysFails(DeviceType.Telescope);

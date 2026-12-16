@@ -132,6 +132,7 @@ Future<_World> _pump(
   List<String> queued = const [],
   List<String> collected = const [],
   List<int>? builds,
+  DateTime Function()? clock,
   SimpleRunNotifier Function() simpleRun = _FakeRun.new,
 }) async {
   tester.view.physicalSize = size;
@@ -143,6 +144,8 @@ Future<_World> _pump(
   final container = ProviderContainer(
     overrides: [
       siteSettingsProvider.overrideWith(() => _Site(siteSet)),
+      // Nine in the morning at the site: Show starts on the whole night.
+      clockProvider.overrideWithValue(clock ?? () => _now),
       // A live Stream.periodic would outlive the test; the list follows this
       // provider, so a tick is simulated by invalidating the ranking.
       skyClockProvider.overrideWith((ref) => const Stream<int>.empty()),
@@ -277,6 +280,67 @@ void main() {
     expect(row.top - count.bottom, AraSpace.s8);
   });
 
+  testWidgets('Why? says why a Target is suggested, the advice and the hours', (
+    tester,
+  ) async {
+    final o = TonightSkyObject(
+      id: 'M42',
+      name: 'Orion Nebula',
+      type: 'HII',
+      magnitude: 4,
+      raDeg: 83.8,
+      decDeg: -5.4,
+      altitudeDeg: 40,
+      maxAltitudeDeg: 60,
+      windowStartUtc: _now.subtract(const Duration(hours: 1)),
+      windowEndUtc: _now.add(const Duration(hours: 4)),
+      scoreReasons: const ['fills the frame (+35)'],
+      adviceReason: 'Narrowband sees less sky glow.',
+      integrationBudget: 'core ~2 h',
+      optimalSubS: 600,
+    );
+    await _pump(tester, [o, a]);
+    expect(find.text('• fills the frame (+35)'), findsNothing);
+    await _tap(tester, 'best-why-M42');
+    for (final line in [
+      '• fills the frame (+35)',
+      'Narrowband sees less sky glow.',
+      'Hours needed: core ~2 h',
+      'Optimal sub ≈ 10 min',
+    ]) {
+      expect(find.text(line), findsOneWidget);
+    }
+    await _tap(tester, 'best-why-M42');
+    expect(find.text('• fills the frame (+35)'), findsNothing);
+    expect(
+      find.byKey(const Key('best-why-A')),
+      findsNothing,
+      reason: 'nothing to say',
+    );
+  });
+
+  testWidgets('after dark with nothing up yet, the page says when the next one opens', (
+    tester,
+  ) async {
+    // 22:30 in Sydney; the only Target's window opens two hours later.
+    final night = DateTime.utc(2026, 11, 17, 11, 30);
+    await _pump(
+      tester,
+      [
+        _o(
+          'LATE',
+          start: night.add(const Duration(hours: 2)),
+          end: night.add(const Duration(hours: 5)),
+        ),
+      ],
+      clock: () => night,
+    );
+    expect(find.byKey(const Key('best-empty-up')), findsOneWidget);
+    expect(find.textContaining('The next one opens at'), findsOneWidget);
+    await _tap(tester, 'best-show-all-night');
+    expect(_order(tester), ['LATE']);
+  });
+
   testWidgets('a Target below the horizon now says so in the altitude line', (
     tester,
   ) async {
@@ -347,7 +411,7 @@ void main() {
       expect(find.byKey(const Key('best-field-unknown')), findsOneWidget);
       expect(
         find.text(
-          'Field not known. Set your camera and telescope in Settings > Rig.',
+          'Field not known. Set your camera and telescope in Settings.',
         ),
         findsOneWidget,
       );

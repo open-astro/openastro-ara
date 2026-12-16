@@ -15,13 +15,12 @@ import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/emergency_stop_button.dart';
+import '../../widgets/sky_atlas/best_controls.dart';
+import '../../widgets/sky_atlas/optimal_sub_calculator_dialog.dart';
+import '../../widgets/sky_atlas/target_why.dart';
 import '../../state/settings/site_settings_state.dart';
 import 'simple_plan_panel.dart' show simpleSelectionOf;
-import 'simple_shell.dart'
-    show SimpleSegments, kSimpleStopSize, simpleRailScale;
-
-String _minHhmm(int m) =>
-    '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+import 'simple_shell.dart' show kSimpleStopSize, simpleRailScale;
 
 String _hhmm(DateTime t) {
   final l = t.toLocal();
@@ -53,8 +52,9 @@ class TonightsBestScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final list = ref.watch(tonightsBestListProvider);
-    final ranked = ref.watch(tonightsBestProvider);
-    final choices = ref.watch(tonightsBestChoicesProvider);
+    final choices = ref.watch(tonightsBestShownChoicesProvider);
+    final ranked = ref.watch(tonightsBestProvider).value ?? const [];
+    final anyRises = ranked.any((o) => o.maxAltitudeDeg > 0);
     // A site not loaded shows as no site (ADR 0015: no client default).
     final site = ref.watch(siteSettingsProvider).value;
     final noSite =
@@ -64,7 +64,7 @@ class TonightsBestScreen extends ConsumerWidget {
     // Hide the controls when there is nothing to sort: no site, or nothing
     // well placed (the list after the never-rises cut, not the ranker's).
     final showControls =
-        !noSite && (rows == null || rows.isNotEmpty || choices.filtered);
+        !noSite && (rows == null || rows.isNotEmpty || (choices.filtered && anyRises));
     final empty = switch ((noSite, list)) {
       (true, _) => _Empty(
         key: const Key('best-empty-site'),
@@ -75,7 +75,7 @@ class TonightsBestScreen extends ConsumerWidget {
         onAction: onSetSite,
         amber: true,
       ),
-      (_, AsyncData(:final value)) when value.isEmpty && !choices.filtered =>
+      (_, AsyncData(:final value)) when value.isEmpty && !(choices.filtered && anyRises) =>
         _Empty(
           key: const Key('best-empty-none'),
           title: l10n.bestNoneTitle,
@@ -84,14 +84,31 @@ class TonightsBestScreen extends ConsumerWidget {
           actionKey: 'best-search',
           onAction: onSearch,
         ),
-      (_, AsyncData(:final value)) when value.isEmpty => _Empty(
-        key: const Key('best-empty-match'),
-        title: l10n.bestNoMatchTitle,
-        body: l10n.bestNoMatchBody,
-        action: l10n.bestClearFilters,
-        actionKey: 'best-clear-filters',
-        onAction: ref.read(tonightsBestChoicesProvider.notifier).clearFilters,
-      ),
+      (_, AsyncData(:final value)) when value.isEmpty => switch (onlyNotUpYet(
+        ranked,
+        choices,
+        nowUtc: ref.read(clockProvider)().toUtc(),
+      )) {
+        null => _Empty(
+          key: const Key('best-empty-match'),
+          title: l10n.bestNoMatchTitle,
+          body: l10n.bestNoMatchBody,
+          action: l10n.bestClearFilters,
+          actionKey: 'best-clear-filters',
+          onAction: ref.read(tonightsBestChoicesProvider.notifier).clearFilters,
+        ),
+        // Nobody need have picked a filter here: Show follows the sky.
+        (:final opensUtc) => _Empty(
+          key: const Key('best-empty-up'),
+          title: l10n.bestNotUpTitle,
+          body: opensUtc == null ? null : l10n.bestNotUpBody(_hhmm(opensUtc)),
+          action: l10n.bestShowAllNight,
+          actionKey: 'best-show-all-night',
+          onAction: () => ref
+              .read(tonightsBestChoicesProvider.notifier)
+              .setShow(BestShow.allNight),
+        ),
+      },
       (_, AsyncError()) => _Empty(
         key: const Key('best-error'),
         title: l10n.bestLoadFailed,
@@ -130,14 +147,7 @@ class TonightsBestScreen extends ConsumerWidget {
                         if (showControls)
                           Padding(
                             padding: const EdgeInsets.only(bottom: AraSpace.s8),
-                            child: _Controls(
-                              choices: choices,
-                              fieldKnown: fieldKnown(ranked.value ?? const []),
-                              shown: rows?.length,
-                              total: ranked.value
-                                  ?.where((o) => o.maxAltitudeDeg > 0)
-                                  .length,
-                            ),
+                            child: const BestControls(),
                           ),
                         ?empty,
                         if (!noSite && empty == null)
@@ -146,6 +156,9 @@ class TonightsBestScreen extends ConsumerWidget {
                               padding: const EdgeInsets.only(
                                 bottom: AraSpace.s8,
                               ),
+                              // By object, so an open Why stays with its Target
+                              // when the list is ranked again.
+                              key: ValueKey(r.object.id),
                               child: _Row(row: r, onImage: onImage),
                             ),
                       ],
@@ -210,6 +223,13 @@ class _Header extends ConsumerWidget {
           ),
         ),
         IconButton(
+          key: const Key('best-sub-calculator'),
+          tooltip: l10n.subCalculatorTitle,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          onPressed: () => openSubCalculatorPage(context, ref),
+          icon: const Icon(Icons.calculate_outlined),
+        ),
+        IconButton(
           key: const Key('best-refresh'),
           tooltip: l10n.bestRefresh,
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
@@ -253,253 +273,6 @@ class _OfflineNote extends StatelessWidget {
       ],
     );
   }
-}
-
-class _Controls extends ConsumerWidget {
-  const _Controls({
-    required this.choices,
-    required this.fieldKnown,
-    required this.shown,
-    required this.total,
-  });
-
-  final BestChoices choices;
-  final bool fieldKnown;
-  final int? shown;
-  final int? total;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final n = ref.read(tonightsBestChoicesProvider.notifier);
-    final types = [
-      (null, l10n.bestTypeAll, 'all'),
-      (BestType.galaxy, l10n.bestTypeGalaxy, 'galaxy'),
-      (BestType.nebula, l10n.bestTypeNebula, 'nebula'),
-      (BestType.cluster, l10n.bestTypeCluster, 'cluster'),
-      (BestType.planetary, l10n.bestTypePlanetary, 'planetary'),
-      (BestType.other, l10n.bestTypeOther, 'other'),
-    ];
-    // Each group only as wide as its segments need (the full width when they
-    // need more), so the Wrap can put groups side by side on a wide window.
-    Widget group(String label, Widget child) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      spacing: 2,
-      children: [
-        Text(label, style: kSimpleCaption),
-        IntrinsicWidth(child: child),
-      ],
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: AraSpace.s8,
-      children: [
-        Wrap(
-          spacing: AraSpace.s12,
-          runSpacing: AraSpace.s8,
-          children: [
-            group(
-              l10n.bestSort,
-              SimpleSegments<BestSort>(
-                keyPrefix: 'best-sort',
-                expand: false,
-                group: l10n.bestSort,
-                selected: choices.sort,
-                onPick: n.setSort,
-                options: [
-                  (BestSort.score, l10n.bestSortScore, 'score'),
-                  (BestSort.transit, l10n.bestSortTransit, 'transit'),
-                  (BestSort.altitudeNow, l10n.bestSortAltitude, 'altitude'),
-                ],
-              ),
-            ),
-            group(
-              l10n.bestShow,
-              SimpleSegments<BestShow>(
-                keyPrefix: 'best-show',
-                expand: false,
-                group: l10n.bestShow,
-                selected: choices.show,
-                onPick: n.setShow,
-                options: [
-                  (BestShow.allNight, l10n.bestShowAll, 'all'),
-                  (BestShow.upNow, l10n.bestShowUp, 'up'),
-                ],
-              ),
-            ),
-            group(
-              l10n.bestField,
-              // A pair of named segments, never a bare Switch (DESIGN.md).
-              // Locked when no row knows its framing.
-              SimpleSegments<bool>(
-                keyPrefix: 'best-fits',
-                expand: false,
-                group: l10n.bestField,
-                selected: choices.fitsField && fieldKnown,
-                onPick: fieldKnown ? n.setFitsField : null,
-                options: [
-                  (true, l10n.bestFitsOn, 'on'),
-                  (false, l10n.bestFitsOff, 'off'),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (!fieldKnown)
-          Text(
-            l10n.bestFieldUnknown,
-            key: const Key('best-field-unknown'),
-            style: kSimpleCaption,
-          ),
-        group(
-          l10n.bestPeak,
-          SimpleSegments<int>(
-            keyPrefix: 'best-peak',
-            expand: false,
-            group: l10n.bestPeak,
-            selected: choices.minPeakAltDeg,
-            onPick: n.setMinPeakAlt,
-            options: [
-              for (final d in kBestPeakAlts)
-                (
-                  d,
-                  d == 0 ? l10n.bestPeakAny : l10n.bestPeakDeg(d),
-                  d == 0 ? 'any' : '$d',
-                ),
-            ],
-          ),
-        ),
-        group(
-          l10n.bestHours,
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: AraSpace.s8,
-              children: [
-                _Chip(
-                  key: const Key('best-window-any'),
-                  label: l10n.bestHoursAny,
-                  selected: choices.windowFromMin == null,
-                  onTap: n.clearWindow,
-                ),
-                _Chip(
-                  key: const Key('best-window-pick'),
-                  label: choices.windowFromMin == null
-                      ? l10n.bestHoursPick
-                      : l10n.bestHoursRange(
-                          _minHhmm(choices.windowFromMin!),
-                          _minHhmm(choices.windowToMin!),
-                        ),
-                  selected: choices.windowFromMin != null,
-                  onTap: () => _pickWindow(context, choices, n),
-                ),
-              ],
-            ),
-          ),
-        ),
-        group(
-          l10n.bestType,
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: AraSpace.s8,
-              children: [
-                for (final (t, label, id) in types)
-                  _Chip(
-                    key: Key('best-type-$id'),
-                    label: label,
-                    selected: t == null
-                        ? choices.types.isEmpty
-                        : choices.types.contains(t),
-                    onTap: t == null ? n.clearTypes : () => n.toggleType(t),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        Text(
-          [
-            if (shown != null && total != null) l10n.bestCount(shown!, total!),
-            l10n.bestKept,
-          ].join(' · '),
-          key: const Key('best-count'),
-          style: kSimpleCaption,
-        ),
-      ],
-    );
-  }
-}
-
-/// From, then To, in the system time picker; backing out of either keeps
-/// the range as it was. Hours are the device's local day, as the rows show,
-/// and read 24-hour like the chip and the rows.
-Future<void> _pickWindow(
-  BuildContext context,
-  BestChoices choices,
-  TonightsBestChoicesNotifier n,
-) async {
-  final l10n = context.l10n;
-  TimeOfDay of(int? m, int fallback) =>
-      TimeOfDay(hour: (m ?? fallback) ~/ 60, minute: (m ?? fallback) % 60);
-  Widget twentyFour(BuildContext context, Widget? child) => MediaQuery(
-    data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-    child: child!,
-  );
-  final from = await showTimePicker(
-    context: context,
-    initialTime: of(choices.windowFromMin, 21 * 60),
-    helpText: l10n.bestHoursFromHelp,
-    builder: twentyFour,
-  );
-  if (from == null || !context.mounted) return;
-  final to = await showTimePicker(
-    context: context,
-    initialTime: of(choices.windowToMin, 60),
-    helpText: l10n.bestHoursToHelp,
-    builder: twentyFour,
-  );
-  if (to == null) return;
-  n.setWindow(from.hour * 60 + from.minute, to.hour * 60 + to.minute);
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    child: Material(
-      color: selected ? AraColors.selectionBg : AraColors.tileFill,
-      borderRadius: BorderRadius.circular(AraRadius.container),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AraRadius.container),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: kSimpleText.copyWith(
-              color: selected ? AraColors.selectionFg : AraColors.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _Skeleton extends StatelessWidget {
@@ -576,14 +349,23 @@ class _Empty extends StatelessWidget {
   );
 }
 
-class _Row extends ConsumerWidget {
+class _Row extends ConsumerStatefulWidget {
   const _Row({required this.row, required this.onImage});
 
   final BestRow row;
   final ValueChanged<TonightSkyObject> onImage;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Row> createState() => _RowState();
+}
+
+class _RowState extends ConsumerState<_Row> {
+  bool _why = false;
+
+  BestRow get row => widget.row;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final o = row.object;
     final selection = simpleSelectionOf(o);
@@ -610,7 +392,20 @@ class _Row extends ConsumerWidget {
     final start = o.windowStartUtc;
     final end = o.windowEndUtc;
     final transit = o.transitUtc;
-    final image = _imageButton(context, ref, running);
+    final image = Wrap(
+      spacing: AraSpace.s8,
+      runSpacing: AraSpace.s8,
+      children: [
+        _imageButton(context, ref, running),
+        if (TargetWhy.has(o))
+          TextButton(
+            key: Key('best-why-${o.id}'),
+            onPressed: () => setState(() => _why = !_why),
+            style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+            child: Text(_why ? l10n.bestWhyHide : l10n.bestWhy),
+          ),
+      ],
+    );
     return Material(
       color: AraColors.tileFill,
       borderRadius: BorderRadius.circular(AraRadius.container),
@@ -704,7 +499,7 @@ class _Row extends ConsumerWidget {
                     ),
                 ],
               );
-              return box.maxWidth < 560
+              final content = box.maxWidth < 560
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: AraSpace.s8,
@@ -718,6 +513,15 @@ class _Row extends ConsumerWidget {
                         image,
                       ],
                     );
+              if (!_why) return content;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AraSpace.s12,
+                children: [
+                  content,
+                  TargetWhy(object: o, style: kSimpleText),
+                ],
+              );
             },
           ),
         ),
@@ -748,7 +552,7 @@ class _Row extends ConsumerWidget {
     final selection = simpleSelectionOf(o);
     ref.read(planetariumSelectionProvider.notifier).set(selection);
     // No plan running (no rig included): the plan sheet plans it.
-    if (!running) return onImage(o);
+    if (!running) return widget.onImage(o);
     final messages = ref.read(simpleMessagesProvider.notifier);
     final run = ref.read(simpleRunProvider.notifier);
     // Read before the await: Back may close this page before the rig answers.

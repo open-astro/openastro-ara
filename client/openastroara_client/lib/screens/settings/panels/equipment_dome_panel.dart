@@ -8,11 +8,13 @@ import '../../../models/dome_status.dart';
 import '../../../models/equipment_device_status.dart';
 import '../../../state/equipment/dome_state.dart';
 import '../../../state/profile_management_state.dart';
+import '../../../state/sequencer/sequence_list_state.dart';
 import '../../../state/settings/dome_settings_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../theme/ara_metrics.dart';
 import '../../../widgets/help_icon.dart';
+import '../../../widgets/equipment/ask_before_gear_moves.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/settings/editable_field.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
@@ -256,6 +258,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(planOnRigProvider, (_, _) {}); // known by the time of a tap
     final s = widget.status;
     if (s.isConnecting) return const Text('Reading…');
     if (s.connectionState == EquipmentConnectionState.error) {
@@ -301,22 +304,24 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
           ),
         const SizedBox(height: 8),
         if (caps?.canSetShutter ?? false)
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               OutlinedButton(
                 onPressed: s.isBusy
                     ? null
-                    : () => _run(
+                    : () => _move(
                         'open shutter',
                         ref.read(domeProvider.notifier).openShutter,
                       ),
                 child: const Text('Open shutter'),
               ),
-              const SizedBox(width: 8),
               OutlinedButton(
                 onPressed: s.isBusy
                     ? null
-                    : () => _run(
+                    : () => _move(
                         'close shutter',
                         ref.read(domeProvider.notifier).closeShutter,
                       ),
@@ -336,7 +341,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                   onPressed: s.isBusy
                       ? null
                       : () =>
-                            _run('park', ref.read(domeProvider.notifier).park),
+                            _move('park', ref.read(domeProvider.notifier).park),
                   child: const Text('Park'),
                 ),
               if (caps?.canSetPark ?? false)
@@ -353,7 +358,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                 OutlinedButton(
                   onPressed: s.isBusy
                       ? null
-                      : () => _run(
+                      : () => _move(
                           'find home',
                           ref.read(domeProvider.notifier).findHome,
                         ),
@@ -372,7 +377,10 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
         if (caps?.canSetAzimuth ?? false)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Row(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SizedBox(
                   width: 130,
@@ -393,18 +401,15 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
                 FilledButton(
                   onPressed: s.isBusy ? null : _slew,
                   child: const Text('Slew'),
                 ),
-                if (caps?.canSyncAzimuth ?? false) ...[
-                  const SizedBox(width: 8),
+                if (caps?.canSyncAzimuth ?? false)
                   OutlinedButton(
                     onPressed: s.isBusy ? null : _sync,
                     child: const Text('Sync'),
                   ),
-                ],
               ],
             ),
           ),
@@ -435,7 +440,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
       );
       return;
     }
-    await _run('slew', () => ref.read(domeProvider.notifier).slew(v));
+    await _move('slew', () => ref.read(domeProvider.notifier).slew(v));
   }
 
   Future<void> _sync() async {
@@ -451,6 +456,13 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
       return;
     }
     await _run('sync', () => ref.read(domeProvider.notifier).syncToAzimuth(v));
+  }
+
+  /// [_run] for what moves the dome: asks first while a plan is on the rig.
+  Future<void> _move(String verb, Future<bool> Function() action) async {
+    if (await mayMoveGear(context, GearMove.changeDome) && mounted) {
+      await _run(verb, action);
+    }
   }
 
   Future<void> _run(String verb, Future<bool> Function() action) async {

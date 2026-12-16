@@ -37,6 +37,9 @@
   /* ?bare=1 (Simple Mode): sky only, the app's own panels float over it. The
      one exception is the framing box's own controls (#f-bare, #frame). */
   .bare .ui:not(#frame):not(#f-bare) { display: none !important; }
+  /* Simple Mode's own panel scrim (AraColors.overlayScrim): the text reads
+     over a bright nebula in a sky photo too. */
+  :root.bare:not(.no-glass) { --mat: rgba(26,26,26,0.90); }
   /* Clear of Simple Mode's own chrome: the device strip (16 + 56 px from the top)
      and the right rail (16 + 72 px from the right), each plus a 16 px gap. */
   .bare #frame { left: auto; right: 104px; top: 136px; }
@@ -45,7 +48,7 @@
      padding and border included, stops above the bottom row (16 + 56 px plus
      a 16 px gap). */
   .bare #frame { box-sizing: border-box; width: 274px; max-height: calc(100% - 224px); }
-  .bare #frame .card-title, .bare #frame .frow .k, .bare #frame .frow .val, .bare #frame #f-msg { font-size: 14px; }
+  .bare #frame .card-title, .bare #frame .frow .k, .bare #frame .frow .val, .bare #frame #f-msg, .bare #frame #f-dss { font-size: 14px; }
   .bare #frame .card-title .close { min-width: 44px; min-height: 44px; }
   .bare #frame .frot button { width: 44px; height: 44px; }
   .bare #frame .dial { width: 110px; height: 110px; }
@@ -64,7 +67,7 @@
     .bare #frame .dial { width: 66px; height: 66px; }
     .bare #frame .dial-hand { height: 27px; }
     .bare #frame #f-snap { float: right; width: calc(100% - 178px); min-height: 66px; margin: 0; padding: 8px 10px; }
-    .bare #frame #f-msg { clear: both; }
+    .bare #frame #f-msg, .bare #frame #f-dss { clear: both; }
   }
   #f-bare { display: none; left: auto; right: 104px; top: 88px; padding: 8px 14px; background: var(--mat);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 0.5px solid var(--hair);
@@ -310,7 +313,7 @@
   <button id="f-add" class="full-only">Create Run</button>
   <button id="f-rotcam" class="full-only" title="Plate-solve the camera against this framing angle so you can turn it by hand">Rotate camera by hand</button>
   <div id="f-msg"></div>
-  <div id="f-dss" class="full-only" hidden></div>
+  <div id="f-dss" hidden></div>
 </div>
 
 
@@ -371,6 +374,38 @@ function araSkySetHidden(s, hidden) {
   s.hidden = hidden;
   if (!hidden) araSkyRun(s);
 }
+
+// Sky photos (DSS2) take at most [max] of the six connections the browser
+// opens to this server. At a dark site a tile that is not on disk can hang for
+// seconds, and six of them held up the command poll (a search, a goto) and the
+// star tiles with it. The engine loads every tile through XMLHttpRequest.
+// Only the photo route has '/dss-' in its path (DSS_BASE below), so nothing else waits.
+function araPhotoLanes(proto, max) {
+  var open = proto.open, send = proto.send, abort = proto.abort;
+  var loading = 0, waiting = [];
+  function next() {
+    while (loading < max && waiting.length) {
+      loading++;
+      var xhr = waiting.shift();
+      xhr.addEventListener('loadend', function () { loading--; next(); });
+      send.call(xhr, null);
+    }
+  }
+  proto.open = function (method, url) {
+    this.araPhoto = String(url).indexOf('/dss-') >= 0;
+    return open.apply(this, arguments);
+  };
+  proto.send = function () {
+    if (!this.araPhoto) return send.apply(this, arguments);
+    waiting.push(this);
+    next();
+  };
+  proto.abort = function () {
+    waiting = waiting.filter(function (x) { return x !== this; }, this);
+    return abort.call(this);
+  };
+}
+araPhotoLanes(XMLHttpRequest.prototype, 4);
 </script>
 <script src="./stellarium-web-engine.js"></script>
 <script>
@@ -380,25 +415,11 @@ var D2R = Math.PI / 180.0;
 function mjdFromUnixMs(ms) { return ms / 86400000.0 + 40587.0; }
 function qp(name, dflt) { var v = new URLSearchParams(location.search).get(name); return v === null ? dflt : v; }
 if (qp('bare', '0') === '1') document.documentElement.classList.add('bare');
-// Simple Mode draws a dark star chart (applyChartPreset) and never writes the
-// Full UI's saved layer toggles back (postDisplayPrefs, the dss goto flag).
+// Simple Mode: the app's own cards, pick, search and framing flow, and no page
+// panels. The sky it draws is the full UI's, with the same saved layer choices;
+// it has no control for them, so it never writes them back. (The name is from the
+// dark chart it drew until 2026-12-16.)
 var CHART = document.documentElement.classList.contains('bare');
-
-// The Simple Mode chart: layers only, on the engine's default black sky, over
-// the ground so the horizon shows.
-function applyChartPreset(core) {
-  core.atmosphere.visible = false;
-  core.landscapes.visible = true;
-  core.milkyway.visible = false;
-  core.dss.visible = false;
-  core.constellations.images_visible = false;
-  core.constellations.lines_visible = true;
-  core.constellations.labels_visible = true;
-  core.lines.equatorial.visible = true;
-  core.lines.azimuthal.visible = false;
-  core.dsos.visible = true;
-  core.dsos.hints_visible = true;
-}
 
 // Config from the URL (the Flutter app injects these when it loads the page).
 var LAT = parseFloat(qp('lat', '0'));
@@ -480,8 +501,8 @@ function renderClock() {
 // Apply a `{layer|cat:id: bool}` map: from the load URL at boot (`boot`: an off
 // catalog needs nothing), or pushed live when another device changed a toggle
 // (an off catalog is switched off; nothing is posted back, the value came from
-// the rig's copy of the same prefs). A pushed toggle never lights the Simple
-// Mode chart: its preset goes back on top, as after the saved toggles at boot.
+// the rig's copy of the same prefs). Both looks draw the same layers, the
+// `cat:` rings too.
 function applyDisplayPrefs(prefs, boot) {
   var core = stel.core;
   Object.keys(prefs).forEach(function (k) {
@@ -491,7 +512,6 @@ function applyDisplayPrefs(prefs, boot) {
     else setLayer(k, on);
   });
   if (boot) return;
-  if (CHART) applyChartPreset(core);
   renderDisplayPanel();
 }
 function setLayer(name, on) {
@@ -550,9 +570,33 @@ function postSelection(obj) {
     body: JSON.stringify({ type: 'selection', object: obj }) }).catch(function () {});
 }
 
+// Simple Mode: a picked place the engine has no object for (typed coordinates,
+// a name only Simbad knows). It is posted like an object, so its card opens and
+// Plan takes it; picking an object ends it.
+var placePick = null;
+function placeSelection(c) {
+  var v = stel.s2c(c.raDeg * D2R, c.decDeg * D2R), o = stel.core.observer;
+  var jnow = stel.c2s(stel.convertFrame(o, 'ICRF', 'JNOW', v));
+  var dec = stel.anpm(jnow[1]) / D2R;
+  return {
+    name: c.name, kind: '', place: true,
+    raHours: stel.anp(jnow[0]) * 12 / Math.PI, decDeg: dec,
+    altDeg: stel.anpm(stel.c2s(stel.convertFrame(o, 'ICRF', 'OBSERVED', v))[1]) / D2R,
+    raJ2000Hours: c.raDeg / 15, decJ2000Deg: c.decDeg,
+    maxAltDeg: 90 - Math.abs(LAT - dec), riseMs: null,
+    designations: c.id && c.id !== c.name ? [c.id, c.name] : [c.name],
+  };
+}
+function pickPlace(c) {
+  placePick = CHART && c.name && (c.place || c.select)
+    ? { id: c.id, name: c.name, raDeg: +c.ra, decDeg: +c.dec } : null;
+  if (placePick) postSelection(placeSelection(placePick));
+}
+
 function renderInfo(sel) {
   var el = document.getElementById('info');
-  if (!sel) { el.style.display = 'none'; selRaHours = selDecDeg = selAltDeg = null; selRiseStr = null; postSelection(null); return; }
+  if (!sel) { el.style.display = 'none'; selRaHours = selDecDeg = selAltDeg = null; selRiseStr = null; postSelection(placePick ? placeSelection(placePick) : null); return; }
+  placePick = null;
   selAltDeg = null; selRiseStr = null;
 
   var names = [];
@@ -763,8 +807,7 @@ function updateStarScale() {
   // NB: the fov attribute lives on core — a bare `stel.fov` is undefined, which
   // silently turned this whole function into NaN math (and garbage attr writes).
   var fovDeg = stel.core.fov / D2R;
-  // The chart holds the crisp-point end (0) at every field of view.
-  var t = CHART ? 0 : Math.max(0, Math.min(1, (fovDeg - 4) / (15 - 4))); // 0 ≤4° … 1 ≥15°
+  var t = Math.max(0, Math.min(1, (fovDeg - 4) / (15 - 4))); // 0 ≤4° … 1 ≥15°
   // core.fov can read NaN for the first frames after load; setting a NaN scale
   // reaches the engine as JSON null, which its float parser can't take (debug
   // builds assert in args_vget; release builds store an undefined value).
@@ -951,9 +994,10 @@ function pointRaDec(raDeg, decDeg, name) {
 }
 
 // A search in Simple Mode: select the object so its card opens; a goto alone
-// only centres it. An object the engine doesn't know stays a plain goto.
+// only centres it. An object the engine doesn't know, and a `place` (typed
+// coordinates: a name is only a name), go to pickPlace instead.
 function selectForGoto(c) {
-  if (!c.select) return false;
+  if (!c.select || c.place) return false;
   var o = (c.id && resolveQuery(c.id)) || (c.name && resolveQuery(c.name));
   if (!o) return false;
   selectObject(o);
@@ -1027,6 +1071,7 @@ function renderDisplayPanel() {
 var DISPLAY_LAYERS = ['dsos', 'constellationLines', 'constellationArt',
   'equatorialGrid', 'azimuthalGrid', 'dss', 'atmosphere', 'landscape'];
 function postDisplayPrefs() {
+  if (CHART) return;   // Simple Mode follows the choices, it never makes one
   var layers = {};
   DISPLAY_LAYERS.forEach(function (k) { layers[k] = dispState(k); });
   // Catalogs-overlay toggles ride the same channel, namespaced `cat:{id}` — the
@@ -1314,6 +1359,7 @@ function wireCatalogs() {
 var frameOn = false;
 var frameRotDeg = 0, frameCols = 1, frameRows = 1, frameOverlap = 10;
 var frameRaDeg = null, frameDecDeg = null, frameTargetName = '';
+var frameTargetRaDeg = null, frameTargetDecDeg = null;   // the target itself, wherever the box is panned to
 var frameCatPaDeg = null;   // catalogue position angle of the Target, deg east of north, or null
 var optics = null;          // { ok, fovWDeg, fovHDeg } from the profile, or null
 var _frameGeo = null;       // the engine GeoJSON object holding the box/mosaic
@@ -1375,6 +1421,7 @@ function setFrameTarget(raDeg, decDeg, name, catPaDeg) {
     if (frameOn) toggleFrame(false);
   }
   frameRaDeg = raDeg; frameDecDeg = decDeg; frameTargetName = next;
+  frameTargetRaDeg = raDeg; frameTargetDecDeg = decDeg;
   if (frameOn) updateFrame(); else if (CHART) renderFramePanel();
 }
 
@@ -1585,6 +1632,9 @@ function framingPayload() {
     raDeg: frameRaDeg == null ? null : +frameRaDeg.toFixed(3),
     decDeg: frameDecDeg == null ? null : +frameDecDeg.toFixed(3),
     rotationDeg: frameRotDeg, name: cleanName(frameTargetName) || '',
+    // Two places can share a name (typed coordinates), so say which it is.
+    targetRaDeg: frameTargetRaDeg == null ? undefined : +frameTargetRaDeg.toFixed(3),
+    targetDecDeg: frameTargetDecDeg == null ? undefined : +frameTargetDecDeg.toFixed(3),
   };
 }
 function postFraming() {
@@ -1853,6 +1903,13 @@ function addFrameToSequence() {
 // fought by it — the reported failure was the wide end only.
 var MIN_FOV = 0.05 * D2R, MAX_FOV = 120 * D2R;
 var lastGoodFov = 90 * D2R;
+// How far up the first view looks, so the ground fills only the bottom 30 % of
+// the screen (level, it fills half). The projection is stereographic, and the
+// field of view spans the short side.
+function startPitch(fov, w, h) {
+  var halfHeight = 2 * Math.tan(fov / 4) * (h > w && w > 0 ? h / w : 1);
+  return 2 * Math.atan(halfHeight * (1 - 2 * 0.3) / 2);
+}
 function fovIsUsable(fov) { return isFinite(fov) && fov > 0 && fov <= MAX_FOV; }
 // Diagnostics reach Flutter only when it asked (debug builds pass ?debug=1).
 var DEBUG = qp('debug', '') === '1';
@@ -1942,6 +1999,8 @@ function pollCmd() {
           var sel0 = stel.core.selection; if (sel0) renderInfo(sel0);
         }
       }
+      // Clear framing in Simple Mode's plan: the box goes and its angle with it.
+      else if (c.type === 'frameOff') { frameRotDeg = 0; toggleFrame(false); }
       else if (c.type === 'optics') { pushedOptics = c; applyOptics(c); }
       else if (c.type === 'prefs' && c.prefs && stel) { applyDisplayPrefs(c.prefs, false); }
       // The daemon's latest solve → the amber scope box ({clear:true} removes it).
@@ -1952,6 +2011,7 @@ function pollCmd() {
       else if (c.type === 'goto' && c.ra != null) {
         if (selectForGoto(c)) return;
         stel.core.selection = 0;
+        pickPlace(c);
         // A framing goto (Tonight's Sky row tap) opens the framing overlay so
         // the box lands ON the object (setFrameTarget inside pointRaDec
         // replaces the open-seed centre); a plain goto stays centre-only.
@@ -1959,6 +2019,7 @@ function pollCmd() {
         // `dss: true` (the session planner's "Show on the planetarium") turns
         // the DSS2 photo layer on so the user sees the real field; the
         // Display panel dot + stored prefs follow, same as a manual toggle.
+        // Not in Simple Mode: it follows the saved choice and cannot make one.
         if (c.dss && !CHART && !dispState('dss')) { setLayer('dss', true); renderDisplayPanel(); postDisplayPrefs(); }
         // `rot` (degrees) presets the framing dial — the session planner's
         // per-slot rotation lands on the box so the user sees the layout
@@ -2271,8 +2332,8 @@ StelWebEngine({
     // failed boot-time fetch reverts the toggle honestly and the merge-save keeps
     // the stored key for the next launch).
     try { applyDisplayPrefs(JSON.parse(qp('prefs', '{}')), true); } catch (e) {}
-    if (CHART) applyChartPreset(core);   // over the saved toggles
     s.zoomTo(90 * D2R, 0);
+    core.observer.pitch = startPitch(90 * D2R, window.innerWidth, window.innerHeight);
 
     // Self-init the observer from the URL params, then start the clock + controls.
     core.observer.latitude = LAT * D2R;

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../state/imaging/capture_progress_state.dart';
 import '../../state/imaging/live_view_state.dart';
 import '../../widgets/imaging/diagnostic_panel.dart';
@@ -13,6 +14,7 @@ import '../../widgets/imaging/exposure_timer_banner.dart';
 import '../../widgets/imaging/flip_timer_banner.dart';
 import '../../widgets/imaging/guiding_strip.dart';
 import '../../widgets/imaging/histogram_strip.dart';
+import '../../widgets/imaging/live_stack_panel.dart';
 import '../../widgets/imaging/solve_panel.dart';
 import '../../widgets/status_indicator.dart';
 import '../imaging_actions.dart';
@@ -67,7 +69,7 @@ class ImagingTab extends ConsumerWidget {
           child: Column(
             children: [
               _ImagingHeader(),
-              Expanded(child: FrameViewer()),
+              Expanded(child: LiveStackViewer(viewer: FrameViewer())),
             ],
           ),
         ),
@@ -116,6 +118,7 @@ class ImagingTab extends ConsumerWidget {
                 // border as the separator — plate-solve the frame you just
                 // took without scrolling.
                 const SolvePanel(),
+                const LiveStackPanel(),
                 // Separation before the cooling target section.
                 const _RailGap(),
                 // §25.5.5 — cooler on/off + target presets (−10/−5/0/+5 °C) +
@@ -178,7 +181,7 @@ class _ImagingHeader extends ConsumerWidget {
               final diag = ref.watch(diagnosticsStateProvider);
               return StatusIndicator(
                 level: diag.level,
-                label: diag.label,
+                label: diag.labelOf(context.l10n),
                 // §51 — the health chip is the summary; tapping opens the same
                 // diagnostics panel that lives in the right-hand column, so the
                 // "why is it amber?" answer is one tap away from any scroll

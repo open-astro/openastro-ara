@@ -8,15 +8,18 @@ import 'package:path_provider/path_provider.dart';
 import '../../services/dso_catalog_service.dart' show designationKey;
 import '../../services/tonight_sky_api.dart';
 import '../../models/stats/stats_target.dart';
+import '../../util/sky_tonight.dart' show isDarkNow;
+import '../settings/site_settings_state.dart';
 import '../simple_run_state.dart';
 import '../stats/stats_targets_state.dart';
 import 'tonight_sky_state.dart';
 
-/// Tonight's Best screen (#1900): the ranker's list as the person sorts and
-/// filters it. The screen renders this module and holds no sort, filter or
-/// marker logic.
+/// Tonight's Best (#1900): the ranker's list as the person sorts and filters
+/// it, one list for both looks (Simple Mode's page, the full UI's Planning
+/// panel). Both render this module and hold no sort, filter or marker logic.
 
-enum BestSort { score, transit, altitudeNow }
+/// [score] is the ranking itself.
+enum BestSort { score, hoursLeft, transit, altitudeNow }
 
 /// Show: the whole ranked night, or the Targets whose dark window is open now.
 enum BestShow { allNight, upNow }
@@ -26,18 +29,20 @@ enum BestType { galaxy, nebula, cluster, planetary, other }
 /// Peak altitude choices (degrees); 0 is Any.
 const kBestPeakAlts = [0, 30, 45, 60];
 
-/// The Type chip of an OpenNGC type code. Own switch, not `typeClass`: that
+/// The Type chip of an OpenNGC type code, or of the starter list's plain
+/// words. Own switch, not `typeClass`: that
 /// one keeps dark nebulae apart and passes an unknown code through.
 BestType bestTypeOf(String openNgcCode) => switch (openNgcCode) {
-  'G' || 'GGroup' || 'GPair' || 'GTrpl' => BestType.galaxy,
+  'G' || 'GGroup' || 'GPair' || 'GTrpl' || 'galaxy' => BestType.galaxy,
   'HII' ||
   'EmN' ||
   'RfN' ||
   'Neb' ||
   'SNR' ||
   'Cl+N' ||
-  'DrkN' => BestType.nebula,
-  'OCl' || 'GCl' || '*Ass' => BestType.cluster,
+  'DrkN' ||
+  'nebula' => BestType.nebula,
+  'OCl' || 'GCl' || '*Ass' || 'cluster' => BestType.cluster,
   'PN' => BestType.planetary,
   _ => BestType.other,
 };
@@ -47,7 +52,7 @@ class BestChoices {
   const BestChoices({
     this.sort = BestSort.score,
     this.types = const {},
-    this.show = BestShow.allNight,
+    this.show,
     this.minPeakAltDeg = 0,
     this.fitsField = false,
     this.windowFromMin,
@@ -58,7 +63,10 @@ class BestChoices {
 
   /// Empty = All.
   final Set<BestType> types;
-  final BestShow show;
+
+  /// Null until the person picks one: [tonightsBestShowProvider] then follows
+  /// the sky.
+  final BestShow? show;
   final int minPeakAltDeg;
   final bool fitsField;
 
@@ -89,7 +97,7 @@ class BestChoices {
   /// Whether a filter (not Sort) is set.
   bool get filtered =>
       types.isNotEmpty ||
-      show != BestShow.allNight ||
+      show == BestShow.upNow ||
       minPeakAltDeg != 0 ||
       fitsField ||
       windowFromMin != null;
@@ -97,7 +105,7 @@ class BestChoices {
   Map<String, Object> toJson() => {
     'sort': sort.name,
     'types': [for (final t in types) t.name],
-    'show': show.name,
+    'showPicked': ?show?.name,
     'minPeakAltDeg': minPeakAltDeg,
     'fitsField': fitsField,
     'windowFromMin': ?windowFromMin,
@@ -122,7 +130,11 @@ class BestChoices {
         if (types is List)
           for (final t in types) ?BestType.values.asNameMap()[t],
       },
-      show: BestShow.values.asNameMap()[raw['show']] ?? BestShow.allNight,
+      // The version before wrote 'show' with every change of another choice, so
+      // its 'allNight' says nothing; its 'upNow' was picked.
+      show:
+          BestShow.values.asNameMap()[raw['showPicked']] ??
+          (raw['show'] == BestShow.upNow.name ? BestShow.upNow : null),
       // A hand-edited 30.0 equals 30 but is a double, not an int.
       minPeakAltDeg: kBestPeakAlts.contains(peak) ? (peak as num).toInt() : 0,
       fitsField: raw['fitsField'] is bool ? raw['fitsField'] as bool : false,
@@ -261,6 +273,11 @@ List<BestRow> bestRows(
   int cmp((int, BestRow) a, (int, BestRow) b) {
     final c = switch (choices.sort) {
       BestSort.score => 0,
+      // Quarter hours, so near-equal ones keep the ranking's order.
+      BestSort.hoursLeft =>
+        (b.$2.object.hoursLeft * 4).round().compareTo(
+          (a.$2.object.hoursLeft * 4).round(),
+        ),
       BestSort.transit => switch ((
         a.$2.object.transitUtc,
         b.$2.object.transitUtc,
@@ -279,6 +296,32 @@ List<BestRow> bestRows(
 
   order.sort(cmp);
   return [for (final e in order) e.$2];
+}
+
+/// Whether only "Up now" hides every row of [ranked], and when the first of
+/// them opens (null: none opens later). Null when something else hides them.
+({DateTime? opensUtc})? onlyNotUpYet(
+  List<TonightSkyObject> ranked,
+  BestChoices choices, {
+  required DateTime nowUtc,
+}) {
+  if (choices.show != BestShow.upNow) return null;
+  final night = bestRows(
+    ranked,
+    choices.copyWith(show: BestShow.allNight),
+    nowUtc: nowUtc,
+  );
+  if (night.isEmpty) return null;
+  DateTime? next;
+  for (final r in night) {
+    final start = r.object.windowStartUtc;
+    if (start != null &&
+        start.isAfter(nowUtc) &&
+        (next == null || start.isBefore(next))) {
+      next = start;
+    }
+  }
+  return (opensUtc: next);
 }
 
 /// Saves [BestChoices] to `tonights_best.json` in app support: this device
@@ -376,14 +419,12 @@ class TonightsBestChoicesNotifier extends Notifier<BestChoices> {
   }
 
   /// Resets the five filters (types, Show, Peak altitude, Fits my field,
-  /// Imaging hours); Sort stays.
+  /// Imaging hours); Sort stays, and so does a picked All night, which filters
+  /// nothing. Show goes back to following the sky.
   void clearFilters() => _set(
-    state.copyWith(
-      types: const {},
-      show: BestShow.allNight,
-      minPeakAltDeg: 0,
-      fitsField: false,
-      clearWindow: true,
+    BestChoices(
+      sort: state.sort,
+      show: state.show == BestShow.allNight ? BestShow.allNight : null,
     ),
   );
 }
@@ -393,10 +434,32 @@ final tonightsBestChoicesProvider =
       TonightsBestChoicesNotifier.new,
     );
 
-/// The list the screen shows. It follows [tonightsBestProvider], which
+/// Show, as picked, else by the sky: "Up now" once the sun is below the site's
+/// own twilight line, where the dark windows open; the whole night before that
+/// (a plan made in the afternoon needs the Targets that rise later). A site
+/// not loaded, or an unset one, is never dark.
+final tonightsBestShowProvider = Provider<BestShow>((ref) {
+  final picked = ref.watch(tonightsBestChoicesProvider.select((c) => c.show));
+  if (picked != null) return picked;
+  // A session opened at dusk turns over when it gets dark (#1105).
+  ref.watch(skyClockProvider);
+  final site = ref.watch(siteSettingsProvider).value;
+  final dark = isDarkNow(site, nowUtc: ref.read(clockProvider)());
+  return dark ? BestShow.upNow : BestShow.allNight;
+});
+
+/// The choices the list is made with: [tonightsBestChoicesProvider] with Show
+/// filled in.
+final tonightsBestShownChoicesProvider = Provider<BestChoices>(
+  (ref) => ref
+      .watch(tonightsBestChoicesProvider)
+      .copyWith(show: ref.watch(tonightsBestShowProvider)),
+);
+
+/// The list both looks show. It follows [tonightsBestProvider], which
 /// re-ranks on each sky clock tick by itself, so no listener of its own.
 final tonightsBestListProvider = Provider<AsyncValue<List<BestRow>>>((ref) {
-  final choices = ref.watch(tonightsBestChoicesProvider);
+  final choices = ref.watch(tonightsBestShownChoicesProvider);
   final ranked = ref.watch(tonightsBestProvider);
   final queued = ref.watch(
     simpleRunProvider.select((r) => [for (final t in r.targets) t.name]),

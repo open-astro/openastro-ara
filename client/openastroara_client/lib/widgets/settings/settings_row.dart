@@ -5,6 +5,57 @@ import '../help_icon.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../theme/ara_colors.dart';
 
+/// A settings row: [label] in its column, then [field]. Too narrow for both (a
+/// phone held upright), the field goes under its label, or, when it is as small
+/// as a switch ([beside]), stays at the end of the label's line.
+class SettingsLabelledField extends StatelessWidget {
+  const SettingsLabelledField({
+    super.key,
+    this.label,
+    required this.field,
+    this.beside = false,
+    this.crossAxisAlignment = CrossAxisAlignment.center,
+  });
+
+  /// Null for a note or button that belongs under the row above it.
+  final Widget? label;
+  final Widget field;
+  final bool beside;
+
+  /// Side by side only.
+  final CrossAxisAlignment crossAxisAlignment;
+
+  /// The label's 280 px column and room for a field.
+  static const double sideBySide = 480;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => box.maxWidth >= sideBySide
+        ? Row(
+            crossAxisAlignment: crossAxisAlignment,
+            children: [
+              SizedBox(width: 280, child: label),
+              if (beside) field else Expanded(child: field),
+            ],
+          )
+        : beside
+        ? Row(
+            children: [
+              Expanded(child: label ?? const SizedBox()),
+              const SizedBox(width: 8),
+              field,
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (label case final label?) ...[label, const SizedBox(height: 4)],
+              field,
+            ],
+          ),
+  );
+}
+
 /// Reusable label/value row for read-only settings panels.
 class SettingsRow extends StatelessWidget {
   final String label;
@@ -23,46 +74,36 @@ class SettingsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
+      child: SettingsLabelledField(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 280,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        label: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    // Ellipsize rather than overflow the fixed 280px column when the
-                    // label is long (or rendered in a wide font).
-                    Flexible(
-                      child: Text(label,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: AraColors.textSecondary,
-                                  )),
-                    ),
-                    if (helpKey != null) HelpIcon(helpKey: helpKey!),
-                  ],
+                Flexible(
+                  child: Text(label,
+                      style:
+                          Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: AraColors.textSecondary,
+                              )),
                 ),
-                if (hint != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      hint!,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: AraColors.textDisabled,
-                          ),
-                    ),
-                  ),
+                if (helpKey != null) HelpIcon(helpKey: helpKey!),
               ],
             ),
-          ),
-          Expanded(
-            child: Text(value, style: Theme.of(context).textTheme.bodyMedium),
-          ),
-        ],
+            if (hint != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  hint!,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: AraColors.textDisabled,
+                      ),
+                ),
+              ),
+          ],
+        ),
+        field: Text(value, style: Theme.of(context).textTheme.bodyMedium),
       ),
     );
   }
@@ -102,10 +143,11 @@ class SettingsSectionHeader extends StatelessWidget {
 }
 
 
-/// Wrapper that adds a highlight border when its [settingId] is targetted by
-/// the search registry. Per §61.2, highlight is a yellow border that fades.
-class SearchHighlight extends ConsumerWidget {
-  final String? settingId;
+/// Marks its [child] when a search hit or a link points at [settingId]: scrolls
+/// it into view and draws a yellow border that fades (§61.2). The list around
+/// it must build all its rows, or a row further down has no place to go to.
+class SearchHighlight extends ConsumerStatefulWidget {
+  final String settingId;
   final Widget child;
 
   const SearchHighlight({
@@ -115,24 +157,39 @@ class SearchHighlight extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (settingId == null) return child;
-    final highlightedId = ref.watch(highlightedSettingProvider);
-    final isHighlighted = highlightedId == settingId;
+  ConsumerState<SearchHighlight> createState() => _SearchHighlightState();
+}
 
+class _SearchHighlightState extends ConsumerState<SearchHighlight> {
+  @override
+  void initState() {
+    super.initState();
+    // Picked before its page opened.
+    _show(ref.read(highlightedSettingProvider));
+  }
+
+  void _show(String? hit) {
+    if (hit != widget.settingId) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Scrollable.ensureVisible(context, alignment: 0.2);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(highlightedSettingProvider, (_, hit) => _show(hit));
+    final lit = ref.watch(highlightedSettingProvider) == widget.settingId;
+    // In front, so the row keeps its place among its neighbours.
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
-      decoration: BoxDecoration(
+      foregroundDecoration: BoxDecoration(
         border: Border.all(
-          color: isHighlighted
-              ? AraColors.searchHighlight
-              : Colors.transparent,
+          color: lit ? AraColors.searchHighlight : Colors.transparent,
           width: 2,
         ),
         borderRadius: BorderRadius.circular(4),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: child,
+      child: widget.child,
     );
   }
 }

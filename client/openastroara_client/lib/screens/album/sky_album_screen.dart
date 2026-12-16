@@ -15,6 +15,8 @@ import '../../state/album/album_art.dart';
 import '../../state/album/album_matching.dart';
 import '../../state/album/album_state.dart';
 import '../../state/saved_server_state.dart';
+import '../../state/simple_preflight_state.dart'
+    show SimplePage, SimplePageLabels;
 import '../../state/sky_atlas/dso_catalog_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart';
 import '../../theme/ara_colors.dart';
@@ -25,9 +27,6 @@ import '../../widgets/album/album_card.dart';
 
 /// The shelf shows at most this many missing cards.
 const int albumShelfCap = 8;
-
-/// The album's icon, shared by its title and its menu entry.
-const IconData albumIcon = Icons.style_outlined;
 
 /// Which of the Book's cards the grid shows.
 enum AlbumFilter { all, collected, missing }
@@ -271,7 +270,7 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(albumIcon),
+            Icon(SimplePage.album.icon),
             const SizedBox(width: 8),
             Flexible(child: Text(l.albumTitle, overflow: TextOverflow.ellipsis)),
           ],

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/sequence/sequence_summary.dart';
 import '../../services/profile_share_file.dart' show shareFileName;
 import '../../state/sequencer/draft_sequences_state.dart';
+import '../../state/sequencer/sequence_editor_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../theme/ara_colors.dart';
 import 'run_state_badge.dart';
@@ -207,6 +208,12 @@ class _DraftsSectionState extends ConsumerState<_DraftsSection> {
       // Was the pushed draft the one open in the editor? Read BEFORE the push
       // (the await is a gap the selection could change under).
       final wasOpen = ref.read(selectedSequenceIdProvider) == id;
+      // The push sends what the editor shows: save its edits first.
+      final editor = ref.read(sequenceEditorProvider);
+      if (editor != null && editor.id == id && editor.isDirty) {
+        await ref.read(draftSequencesProvider.notifier).saveBody(id, editor.body);
+        ref.read(sequenceEditorProvider.notifier).markSaved(editor.body);
+      }
       final newId =
           await ref.read(draftSequencesProvider.notifier).push(id);
       // Swap the editor to the pushed copy ONLY when this draft was already

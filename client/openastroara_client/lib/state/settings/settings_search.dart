@@ -84,6 +84,10 @@ const Map<String, List<String>> _panelKeywords = {
     'limit',
     'sidereal',
     'stop mount',
+    'check pointing',
+    'centre',
+    'center',
+    'sync',
     'safety',
     'slew safety',
   ],
@@ -262,14 +266,7 @@ const Map<String, List<String>> _panelKeywords = {
     'nina profile',
   ],
   'profile.wizard': ['wizard', 'rerun', 'setup', 'walkthrough'],
-  'app.experimental': [
-    'experimental',
-    'simple mode',
-    'feature',
-    'preview features',
-    'labs',
-    'beta',
-  ],
+  'app.language': ['language', 'idioma', 'english', 'portuguese', 'português', 'translation'],
   'app.changelog': [
     'changelog',
     'release notes',
@@ -325,6 +322,12 @@ const List<SettingsSearchEntry> _actionEntries = <SettingsSearchEntry>[
     label: 'Open Image Library',
     groupLabel: 'Actions',
     keywords: ['image library', 'library', 'photos', 'frames', 'gallery', 'fits', 'catalog'],
+  ),
+  SettingsSearchEntry(
+    actionId: 'action.monitor',
+    label: 'Monitor', // l10n-ok
+    groupLabel: 'Actions',
+    keywords: ['monitor', 'night', 'overview', 'charts', 'awake', 'trends', 'countdown'],
   ),
   SettingsSearchEntry(
     actionId: 'action.calibration',
@@ -451,42 +454,77 @@ List<SettingsSearchEntry> targetEntries(Iterable<(String id, String name, String
     ),
 ];
 
-/// #1774 — the action hits that open a full-UI screen or dialog.
-const Set<String> _fullUiActions = {
+/// The Sky Album, [label] being its title.
+SettingsSearchEntry albumEntry(String label) => SettingsSearchEntry(
+  actionId: 'action.album',
+  label: label,
+  groupLabel: 'Actions',
+  keywords: const ['sky album', 'collection', 'cards', 'messier', 'caldwell', 'collected'],
+);
+
+/// The other look, [label] being the button's own words (switch_look.dart).
+SettingsSearchEntry switchLookEntry(String label) => SettingsSearchEntry(
+  actionId: 'action.look',
+  label: label,
+  groupLabel: 'Actions',
+  keywords: const ['simple mode', 'full ui', 'advanced', 'design', 'layout', 'experimental'],
+);
+
+/// The action hits for a page that both looks have, each in its own place. In
+/// Simple Mode its shell opens them. A phone's deck has them, so its search
+/// does not (#1774).
+const Set<String> sharedPageActions = {
+  'action.monitor',
   'action.library',
+  'action.album',
   'action.calibration',
   'action.stats',
+};
+
+/// The action hits that only the full UI has. Simple Mode plans, starts and
+/// pauses on its own Plan.
+const Set<String> _fullUiActions = {
   'action.plan.tonight',
+  'action.run.start',
+  'action.run.pause',
 };
 
 List<SettingsSearchEntry> buildSearchIndex({
   Iterable<String> templateNames = const [],
   Iterable<(String id, String name, String type)> targets = const [],
   bool companion = false,
-  bool simple = true,
+  bool simple = false,
+  // The button's words; null on a phone, which has one look.
+  String? switchLook,
+  // The Sky Album's title; null on a phone, whose left rail has it.
+  String? skyAlbum,
 }) {
   final entries = <SettingsSearchEntry>[];
   // 0. §61.10 — tab navigation ("go to run", "planning", …) + actions.
-  // #1774 — Companion Mode drops the hits that open a full-UI tab or screen.
-  if (!companion) entries.addAll(_navEntries);
+  // Simple Mode drops the hits that open a full-UI tab or dialog, so that only
+  // Switch look leaves it.
+  final full = !companion && !simple;
+  if (full) entries.addAll(_navEntries);
   entries.addAll(
-    companion
-        ? _actionEntries.where((e) => !_fullUiActions.contains(e.actionId))
-        : _actionEntries,
+    _actionEntries.where(
+      (e) =>
+          (full || !_fullUiActions.contains(e.actionId)) &&
+          (!companion || !sharedPageActions.contains(e.actionId)),
+    ),
   );
+  if (skyAlbum != null) entries.add(albumEntry(skyAlbum));
+  if (switchLook != null) entries.add(switchLookEntry(switchLook));
   entries.addAll(_equipmentActionEntries);
   // #1170 — what the daemon offers right now: templates and tonight's targets.
-  // #1774 — Companion Mode drops both: a template opens the Run tab and a
-  // goto only reaches the full UI's Planning tab sky view.
-  if (!companion) {
+  // Simple Mode drops both: a template opens the Sequence tab and a goto only
+  // reaches the full UI's Planning tab sky view.
+  if (full) {
     entries.addAll(templateEntries(templateNames));
     entries.addAll(targetEntries(targets));
   }
   // 1. Index panels.
   for (final group in settingsTree) {
     for (final panel in group.panels) {
-      // Companion Mode has no Experimental toggle to find.
-      if (companion && panel.id == 'app.experimental') continue;
       entries.add(SettingsSearchEntry(
         panelId: panel.id,
         label: panel.label,

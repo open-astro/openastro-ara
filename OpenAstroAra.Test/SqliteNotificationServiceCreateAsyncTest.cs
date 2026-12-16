@@ -12,12 +12,16 @@
 
 #endregion "copyright"
 
+using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -104,6 +108,41 @@ namespace OpenAstroAra.Test {
 
             var unread = await _svc.ListAsync(50, null, unreadOnly: true, CancellationToken.None);
             Assert.That(unread.Items.Any(x => x.Id == id), Is.True);
+        }
+
+        [Test]
+        public async Task CreateAsync_tells_connected_apps_once_the_row_can_be_read() {
+            var ws = new Mock<IWsBroadcaster>();
+            var svc = new SqliteNotificationService(_db, logger: null, ws: ws.Object);
+            var id = Guid.NewGuid();
+            var sent = new List<(string Token, JsonElement Payload, bool InList)>();
+            ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                .Returns<WsEvent, JsonElement, CancellationToken>(async (e, p, ct) => {
+                    var page = await svc.ListAsync(50, null, null, ct);
+                    sent.Add((e.Token, p, page.Items.Any(n => n.Id == id)));
+                });
+
+            await svc.CreateAsync(Sample(id, NotificationSeverity.Critical, "Mount NOT parked"), CancellationToken.None);
+
+            Assert.That(sent, Has.Count.EqualTo(1));
+            Assert.That(sent[0].Token, Is.EqualTo("notification.posted"));
+            Assert.That(sent[0].Payload.GetProperty("id").GetString(), Is.EqualTo(id.ToString()));
+            Assert.That(sent[0].Payload.GetProperty("severity").GetString(), Is.EqualTo("critical"));
+            Assert.That(sent[0].InList, Is.True, "an app that reads the list on the event finds it there");
+        }
+
+        [Test]
+        public async Task A_broadcast_that_fails_does_not_lose_the_notification() {
+            var ws = new Mock<IWsBroadcaster>();
+            ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("no sockets"));
+            var svc = new SqliteNotificationService(_db, logger: null, ws: ws.Object);
+            var id = Guid.NewGuid();
+
+            await svc.CreateAsync(Sample(id, NotificationSeverity.Warning, "Low disk space"), CancellationToken.None);
+
+            var page = await svc.ListAsync(50, null, null, CancellationToken.None);
+            Assert.That(page.Items.Any(n => n.Id == id), Is.True);
         }
 
         // ─── §58.10 — unattended-hours severity escalation at the CreateAsync chokepoint ───

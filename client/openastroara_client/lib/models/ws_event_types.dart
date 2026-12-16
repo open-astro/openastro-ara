@@ -100,6 +100,7 @@ abstract final class WsEventTypes {
   static const String serverRestartImminent = 'server.restart_imminent';
   static const String serverRestartPending = 'server.restart_pending';
   static const String serverRestartCancelled = 'server.restart_cancelled';
+  static const String notificationPosted = 'notification.posted';
   static const String storageDevicesChanged = 'storage.devices_changed';
   static const String dataManagerDownloadProgress =
       'data_manager.download.progress';
@@ -210,6 +211,23 @@ final class TelescopeLimitReachedPayload {
   final bool trackingStopped;
   final int runsPaused;
   final String detail;
+}
+
+/// Payload of `notification.posted`; a missing or mistyped field throws a [TypeError].
+final class NotificationPostedPayload {
+  const NotificationPostedPayload({
+    required this.id,
+    required this.severity,
+  });
+
+  factory NotificationPostedPayload.fromJson(Map<String, dynamic> json) =>
+      NotificationPostedPayload(
+        id: json['id'] as String,
+        severity: json['severity'] as String,
+      );
+
+  final String id;
+  final String severity;
 }
 
 /// Payload of `end_night.progress`; a missing or mistyped field throws a [TypeError].

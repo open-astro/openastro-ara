@@ -1,0 +1,149 @@
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/widgets/emergency_stop_button.dart';
+
+import 'looks.dart';
+
+final _string = RegExp(
+  r"""r?(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")""",
+);
+final _test = RegExp(
+  '\\b(?:test|testWidgets)\\(\\s*((?:(?:${_string.pattern})\\s*)+)',
+);
+
+/// The names of the tests in a Dart file, as they stand there: `$size` stays
+/// `$size`, and the strings of a name that goes over lines are joined.
+Set<String> testNames(String source) => {
+  for (final t in _test.allMatches(source))
+    _string
+        .allMatches(t[1]!)
+        .map((s) => s[1] ?? s[2]!)
+        .join()
+        .replaceAllMapped(RegExp(r"""\\(['"])"""), (q) => q[1]!),
+};
+
+/// Simple's sections have a rail button on a desktop and a deck button on a
+/// phone, under two names for two of them.
+const _railNames = {'polarAlign': 'polar', 'guide': 'guider'};
+
+Finder _find(String spot, Look look) {
+  if (spot.startsWith('#')) return find.byKey(Key(spot.substring(1)));
+  if (spot.startsWith('tip:')) {
+    return find.byTooltip(RegExp('^${RegExp.escape(spot.substring(4))}'));
+  }
+  if (spot.startsWith('section:')) {
+    final name = spot.substring(8);
+    return find.byKey(
+      Key(
+        look == Look.phone
+            ? 'companion-section-$name'
+            : 'simple-rail-tab-${_railNames[name] ?? name}',
+      ),
+    );
+  }
+  return find.text(spot);
+}
+
+/// The sky is a web page, so its controls are looked up in the page. Simple
+/// hides all of them but the framing button (`.bare` in the page's styles).
+bool _onSkyPage(String id, Look look) =>
+    (look == Look.full || id == 'f-bare') &&
+    File('assets/stellarium/index.html')
+        .readAsStringSync()
+        .contains(' id="$id"');
+
+/// [_reach], asked again for as long as a page may take to load.
+Future<Finder?> _await(WidgetTester tester, String spot, Look look) async {
+  for (var i = 0; i < 5; i++) {
+    final found = await _reach(tester, spot, look);
+    if (found != null) return found;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await settle(tester);
+  }
+  return null;
+}
+
+/// Brings [spot] on screen, scrolling any list it may sit further down in.
+Future<Finder?> _reach(WidgetTester tester, String spot, Look look) async {
+  final target = _find(spot, look);
+  Future<Finder?> inView() async {
+    if (target.evaluate().isEmpty) return null;
+    await Scrollable.ensureVisible(target.evaluate().last, alignment: 0.5);
+    await tester.pump();
+    final shown = target.hitTestable();
+    return shown.evaluate().isEmpty ? null : shown.first;
+  }
+
+  final here = await inView();
+  if (here != null) return here;
+  final lists = tester
+      .stateList<ScrollableState>(find.byType(Scrollable).hitTestable())
+      .toList();
+  for (final list in lists) {
+    var last = double.negativeInfinity;
+    // A list that springs back (a message came up over it) is let go.
+    while (list.mounted &&
+        list.position.pixels < list.position.maxScrollExtent &&
+        list.position.pixels > last) {
+      final at = list.position;
+      last = at.pixels;
+      at.jumpTo(
+        min(at.pixels + at.viewportDimension * 0.7, at.maxScrollExtent),
+      );
+      await tester.pump();
+      final found = await inView();
+      if (found != null) return found;
+    }
+  }
+  return null;
+}
+
+/// Follows [way] in the look on screen. Null when it opens, else what is wrong
+/// with it, in plain words.
+Future<String?> follow(WidgetTester tester, Look look, Way way) async {
+  final pressed = <String>[];
+  String after() => pressed.isEmpty
+      ? 'On the first screen'
+      : 'After pressing ${pressed.map((p) => '"$p"').join(', then ')}';
+  for (final (i, press) in way.presses.indexed) {
+    if (i == way.presses.length - 1 &&
+        !way.shows.startsWith('sky:') &&
+        _find(way.shows, look).hitTestable().evaluate().isNotEmpty) {
+      return '"${way.shows}" is there before "$press" is pressed, so it proves '
+          'nothing. Name something only that page shows.';
+    }
+    if (press.startsWith('type:')) {
+      final field = find.byType(EditableText).hitTestable();
+      if (field.evaluate().isEmpty) {
+        return '${after()}, there is no text field.';
+      }
+      await tester.enterText(field.first, press.substring(5));
+    } else {
+      final target = await _await(tester, press, look);
+      if (target == null) return '${after()}, there is no "$press" to press.';
+      await tester.tap(target);
+    }
+    await settle(tester);
+    pressed.add(press);
+  }
+  final found = way.shows.startsWith('sky:')
+      ? _onSkyPage(way.shows.substring(4), look)
+      : await _await(tester, way.shows, look) != null;
+  return found ? null : '${after()}, "${way.shows}" is not on the screen.';
+}
+
+/// Emergency Stop can be pressed now. A popup covers it like everything else
+/// and is no page: a press beside it or Escape brings Stop back.
+bool stopInReach() =>
+    find.byType(EmergencyStopButton).hitTestable().evaluate().isNotEmpty ||
+    find.byType(Dialog).evaluate().isNotEmpty ||
+    find
+        .byWidgetPredicate((w) => w is ModalBarrier && w.dismissible)
+        .evaluate()
+        .isNotEmpty;

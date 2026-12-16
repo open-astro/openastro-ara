@@ -192,6 +192,7 @@ namespace OpenAstroAra.Test {
                 "safety.unsafe must fire before the action per §35.4");
             Assert.That(postedNotifications, Has.Count.EqualTo(1));
             Assert.That(postedNotifications[0].Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(postedNotifications[0].RelatedEntityId, Is.EqualTo("safety.unsafe"));
         }
 
         private static readonly string[] PolarAlignThenAlignerThenPark = { "polar safety_park", "aligner", "park" };

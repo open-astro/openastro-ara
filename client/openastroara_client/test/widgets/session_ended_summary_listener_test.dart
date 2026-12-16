@@ -5,6 +5,7 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/notifications_api.dart';
 import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/notifications/rig_notices_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/session/session_summary_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -114,8 +115,8 @@ void main() {
     expect(m.kind, SimpleMessageKind.question, reason: 'stays until answered');
     expect(m.title, 'Session paused — the rig needs you');
     expect(m.detail, contains('47 frames captured'));
-    expect(m.actions.map((a) => a.label), ['OK'], reason: 'no Open the run: that is the full UI');
-    m.actions.single.onPressed();
+    expect(m.actions.map((a) => a.label), ['Review', 'OK'], reason: 'no Open the run: that is the full UI');
+    m.actions.last.onPressed();
     await tester.pump();
     expect(notifier.acked, ['r1']);
     expect(container.read(selectedTabIndexProvider), isNot(kRunTabIndex));
@@ -156,12 +157,24 @@ void main() {
     expect(notifier.acked, ['r3']);
   });
 
+  testWidgets("in Simple Mode the morning message names what went wrong, and Review asks for the list",
+      (tester) async {
+    final (container, notifier) = await pump(tester, summary, quiet: true);
+    final m = container.read(simpleMessagesProvider).single;
+    expect(m.detail, contains('Unattended shutdown executed'));
+    expect(container.read(noticeListAskedProvider), 0);
+    m.actions.first.onPressed();
+    await tester.pump();
+    expect(container.read(noticeListAskedProvider), 1);
+    expect(notifier.acked, ['r1'], reason: 'seen: it does not come back');
+  });
+
   testWidgets("the Simple Mode pill's OK still acknowledges after its listener has gone (a switch to the full UI)",
       (tester) async {
     final (container, notifier) = await pump(tester, summary, quiet: true);
     final m = container.read(simpleMessagesProvider).single;
     await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const MaterialApp(home: SizedBox())));
-    m.actions.single.onPressed();
+    m.actions.last.onPressed();
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(notifier.acked, ['r1']);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +26,12 @@ import '../adaptive_controls.dart';
 class RotationAssistPanel extends ConsumerStatefulWidget {
   static const double width = 360;
 
-  const RotationAssistPanel({super.key});
+  const RotationAssistPanel({super.key, this.onClose});
+
+  /// Simple Mode: the readout inside the plan sheet, as wide as the sheet and
+  /// scrolling with it, what it reads first and its settings last. Close calls
+  /// this, and a loop started here stops with the panel.
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<RotationAssistPanel> createState() =>
@@ -41,8 +47,21 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
   // by a later status poll.
   bool _exposureSeeded = false;
 
+  bool get _inSheet => widget.onClose != null;
+
+  /// Text under 14 px: Simple Mode's smallest is its caption.
+  double _small(double full) =>
+      _inSheet ? math.max(AraFontSize.simpleCaption, full) : full;
+  VisualDensity get _density =>
+      _inSheet ? VisualDensity.standard : VisualDensity.compact;
+
+  // Kept for dispose, where `ref` is gone.
+  late RotationAssistNotifier _assist;
+
   @override
   void dispose() {
+    // What was started here stops here: in Simple Mode nothing else shows it.
+    if (_inSheet) unawaited(_assist.stopOwnLoop());
     _exposureCtrl.dispose();
     super.dispose();
   }
@@ -93,17 +112,17 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     return v;
   }
 
-  Future<void> _start(double positionAngleDeg) => ref
-      .read(rotationAssistProvider.notifier)
-      .start(
-        positionAngleDeg: positionAngleDeg,
-        exposureSeconds: _exposureSeconds,
-        mode: _mode,
-        binning: _binning,
-      );
+  Future<void> _start(double positionAngleDeg) => _assist.start(
+    positionAngleDeg: positionAngleDeg,
+    exposureSeconds: _exposureSeconds,
+    mode: _mode,
+    binning: _binning,
+  );
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    _assist = ref.watch(rotationAssistProvider.notifier);
     final live = ref.watch(rotationAssistProvider);
     final status = live.status;
     final framing = ref.watch(planFramingProvider);
@@ -128,6 +147,158 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
         hasTarget &&
         !stale;
 
+    final buttons = Row(
+      children: [
+        Expanded(
+          child: status.confirming
+              ? FilledButton.tonalIcon(
+                  key: const Key('rotation-assist-confirming'),
+                  onPressed: null,
+                  icon: const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: AdaptiveProgressIndicator(
+                      strokeWidth: 2,
+                    ),
+                  ),
+                  label: Text(l10n.rotateChecking),
+                )
+              : single
+              ? FilledButton.icon(
+                  key: const Key('rotation-assist-take-frame'),
+                  onPressed: canStart
+                      ? () =>
+                            unawaited(_start(framing.rotationDeg))
+                      : null,
+                  icon: status.active
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: AdaptiveProgressIndicator(
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.camera_alt_outlined,
+                          size: 18,
+                        ),
+                  label: Text(
+                    status.active
+                        ? l10n.rotateExposing
+                        : l10n.rotateTakeFrame,
+                  ),
+                )
+              : status.active
+              ? FilledButton.tonalIcon(
+                  key: const Key('rotation-assist-stop'),
+                  onPressed: live.busy
+                      ? null
+                      : () => unawaited(_assist.stop()),
+                  icon: const Icon(Icons.stop_rounded, size: 18),
+                  label: Text(l10n.rotateStopLoop),
+                )
+              : FilledButton.icon(
+                  key: const Key('rotation-assist-start'),
+                  onPressed: canStart
+                      ? () =>
+                            unawaited(_start(framing.rotationDeg))
+                      : null,
+                  icon: const Icon(Icons.loop, size: 18),
+                  label: Text(l10n.rotateStartLoop),
+                ),
+        ),
+        const SizedBox(width: AraSpace.s8),
+        // Done: the approval comes from one 1×1 frame at the
+        // full exposure, never from the quick binned loop.
+        FilledButton.icon(
+          key: const Key('rotation-assist-done'),
+          style: FilledButton.styleFrom(
+            backgroundColor: AraColors.accentConnected,
+            // Simple Mode's go buttons: dark words read on the green.
+            foregroundColor: _inSheet ? AraColors.bgPrimary : null,
+          ),
+          onPressed: canConfirm
+              ? () => unawaited(_assist.confirm())
+              : null,
+          icon: const Icon(Icons.task_alt, size: 18),
+          label: Text(l10n.rotateDone),
+        ),
+      ],
+    );
+    final warnings = [
+      if (!hasTarget)
+        Padding(
+          padding: const EdgeInsets.only(top: AraSpace.s8),
+          child: Text(
+            l10n.rotateNoFraming,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AraColors.textSecondary,
+              height: 1.3,
+            ),
+          ),
+        ),
+      if (stale)
+        Padding(
+          padding: const EdgeInsets.only(top: AraSpace.s8),
+          child: Text(
+            l10n.rotateStale(
+              status.targetPositionAngleDeg.toStringAsFixed(0),
+              framing.rotationDeg.toStringAsFixed(0),
+            ),
+            key: const Key('rotation-assist-stale'),
+            style: const TextStyle(
+              fontSize: 12,
+              color: AraColors.accentWarning,
+              height: 1.3,
+            ),
+          ),
+        ),
+      if (!exposureOk)
+        Padding(
+          padding: const EdgeInsets.only(top: AraSpace.s8),
+          child: Text(
+            l10n.rotateExposureRange,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AraColors.accentError,
+            ),
+          ),
+        ),
+    ];
+    if (_inSheet) {
+      return Column(
+        key: const Key('rotation-assist-panel'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AraSpace.s12,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.rotateTitle,
+                  style: const TextStyle(
+                    fontSize: AraFontSize.simpleHeading,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const Key('rotation-assist-close'),
+                tooltip: l10n.rotateClose,
+                icon: const Icon(Icons.close, size: 20),
+                onPressed: widget.onClose,
+              ),
+            ],
+          ),
+          _targetBlock(framing),
+          _readout(live),
+          buttons,
+          ...warnings,
+          _captureControls(single, status),
+        ],
+      );
+    }
     return Material(
       color: AraColors.bgPanel,
       child: SizedBox(
@@ -150,133 +321,8 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                   const SizedBox(height: AraSpace.s12),
                   _captureControls(single, status),
                   const SizedBox(height: AraSpace.s12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: status.confirming
-                            ? FilledButton.tonalIcon(
-                                key: const Key('rotation-assist-confirming'),
-                                onPressed: null,
-                                icon: const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: AdaptiveProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                                label: const Text('Checking at 1×1…'),
-                              )
-                            : single
-                            ? FilledButton.icon(
-                                key: const Key('rotation-assist-take-frame'),
-                                onPressed: canStart
-                                    ? () =>
-                                          unawaited(_start(framing.rotationDeg))
-                                    : null,
-                                icon: status.active
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: AdaptiveProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.camera_alt_outlined,
-                                        size: 18,
-                                      ),
-                                label: Text(
-                                  status.active
-                                      ? 'Exposing & solving…'
-                                      : 'Take frame',
-                                ),
-                              )
-                            : status.active
-                            ? FilledButton.tonalIcon(
-                                key: const Key('rotation-assist-stop'),
-                                onPressed: live.busy
-                                    ? null
-                                    : () => unawaited(
-                                        ref
-                                            .read(
-                                              rotationAssistProvider.notifier,
-                                            )
-                                            .stop(),
-                                      ),
-                                icon: const Icon(Icons.stop_rounded, size: 18),
-                                label: const Text('Stop loop'),
-                              )
-                            : FilledButton.icon(
-                                key: const Key('rotation-assist-start'),
-                                onPressed: canStart
-                                    ? () =>
-                                          unawaited(_start(framing.rotationDeg))
-                                    : null,
-                                icon: const Icon(Icons.loop, size: 18),
-                                label: const Text('Start loop'),
-                              ),
-                      ),
-                      const SizedBox(width: AraSpace.s8),
-                      // Done: the approval comes from one 1×1 frame at the
-                      // full exposure, never from the quick binned loop.
-                      FilledButton.icon(
-                        key: const Key('rotation-assist-done'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AraColors.accentConnected,
-                        ),
-                        onPressed: canConfirm
-                            ? () => unawaited(
-                                ref
-                                    .read(rotationAssistProvider.notifier)
-                                    .confirm(),
-                              )
-                            : null,
-                        icon: const Icon(Icons.task_alt, size: 18),
-                        label: const Text('Done'),
-                      ),
-                    ],
-                  ),
-                  if (!hasTarget)
-                    const Padding(
-                      padding: EdgeInsets.only(top: AraSpace.s8),
-                      child: Text(
-                        'Switch on Framing on the sky and put the box on your '
-                        'target — the dial\'s angle is what the camera is '
-                        'measured against.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AraColors.textSecondary,
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                  if (stale)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AraSpace.s8),
-                      child: Text(
-                        'Plan angle changed — this readout measured against '
-                        '${status.targetPositionAngleDeg.toStringAsFixed(0)}°. '
-                        'Start again to measure against '
-                        '${framing.rotationDeg.toStringAsFixed(0)}°.',
-                        key: const Key('rotation-assist-stale'),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AraColors.accentWarning,
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                  if (!exposureOk)
-                    const Padding(
-                      padding: EdgeInsets.only(top: AraSpace.s8),
-                      child: Text(
-                        'Exposure must be between 0.01 and 60 seconds.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AraColors.accentError,
-                        ),
-                      ),
-                    ),
+                  buttons,
+                  ...warnings,
                   const SizedBox(height: AraSpace.s16),
                   _readout(live),
                 ],
@@ -297,28 +343,28 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     ),
     child: Row(
       children: [
-        const Expanded(
+        Expanded(
           child: Row(
             children: [
               Flexible(
                 child: Text(
-                  'ROTATE CAMERA BY HAND',
+                  context.l10n.rotateTitle.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 11,
                     letterSpacing: 1.1,
                     color: AraColors.textSecondary,
                   ),
                 ),
               ),
-              HelpIcon(helpKey: 'session.rotate_by_hand'),
+              const HelpIcon(helpKey: 'session.rotate_by_hand'),
             ],
           ),
         ),
         IconButton(
           key: const Key('rotation-assist-close'),
-          tooltip: 'Close',
+          tooltip: context.l10n.rotateClose,
           icon: const Icon(Icons.close, size: 18),
           onPressed: () => ref
               .read(skyAtlasModeProvider.notifier)
@@ -329,7 +375,10 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
   );
 
   Widget _targetBlock(PlanFraming framing) {
-    final name = framing.name.isEmpty ? 'Framed target' : framing.name;
+    final l10n = context.l10n;
+    final name = framing.name.isEmpty
+        ? l10n.rotateTargetFallback
+        : framing.name;
     return Container(
       padding: const EdgeInsets.all(AraSpace.s12),
       decoration: BoxDecoration(
@@ -344,7 +393,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  framing.hasTarget ? name : 'No framing on the sky',
+                  framing.hasTarget ? name : l10n.rotateNoFramingTitle,
                   key: const Key('rotation-assist-target'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -357,8 +406,8 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                 const SizedBox(height: 2),
                 Text(
                   framing.hasTarget
-                      ? 'Planned framing from the dial'
-                      : 'Framing is off',
+                      ? l10n.rotateFromDial
+                      : l10n.rotateFramingOff,
                   style: const TextStyle(
                     fontSize: 12,
                     color: AraColors.textSecondary,
@@ -382,9 +431,12 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
-              const Text(
-                'planned angle',
-                style: TextStyle(fontSize: 11, color: AraColors.textSecondary),
+              Text(
+                l10n.rotatePlannedAngle,
+                style: TextStyle(
+                  fontSize: _small(11),
+                  color: AraColors.textSecondary,
+                ),
               ),
             ],
           ),
@@ -398,9 +450,9 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     children: [
       Row(
         children: [
-          const Text(
-            'Exposure',
-            style: TextStyle(fontSize: 13, color: AraColors.textSecondary),
+          Text(
+            context.l10n.rotateExposure,
+            style: const TextStyle(fontSize: 13, color: AraColors.textSecondary),
           ),
           const SizedBox(width: AraSpace.s8),
           SizedBox(
@@ -422,12 +474,15 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
             ),
           ),
           const SizedBox(width: AraSpace.s8),
-          const Expanded(
+          Expanded(
             child: Text(
-              'per frame; the solve follows',
-              maxLines: 1,
+              context.l10n.rotatePerFrame,
+              maxLines: _inSheet ? 2 : 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, color: AraColors.textSecondary),
+              style: TextStyle(
+                fontSize: _small(11.5),
+                color: AraColors.textSecondary,
+              ),
             ),
           ),
         ],
@@ -438,20 +493,22 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
       SegmentedButton<String>(
         key: const Key('rotation-assist-mode'),
         showSelectedIcon: false,
-        style: const ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        style: ButtonStyle(
+          visualDensity: _density,
+          tapTargetSize: _inSheet
+              ? MaterialTapTargetSize.padded
+              : MaterialTapTargetSize.shrinkWrap,
         ),
-        segments: const [
+        segments: [
           ButtonSegment(
             value: RotationAssistModes.loop,
-            label: Text('Loop'),
-            icon: Icon(Icons.loop, size: 16),
+            label: Text(context.l10n.rotateLoop),
+            icon: const Icon(Icons.loop, size: 16),
           ),
           ButtonSegment(
             value: RotationAssistModes.single,
-            label: Text('Single'),
-            icon: Icon(Icons.camera, size: 16),
+            label: Text(context.l10n.rotateSingle),
+            icon: const Icon(Icons.camera, size: 16),
           ),
         ],
         selected: {_mode},
@@ -471,10 +528,14 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
       final selected = _binning == b;
       return ChoiceChip(
         key: Key('rotation-assist-bin-${b ?? 'auto'}'),
-        label: Text(b == null ? 'Auto ($auto×)' : '$b×$b'),
+        label: Text(
+          b == null
+              ? context.l10n.rotateBinAuto('$auto')
+              : '$b×$b', // l10n-ok
+        ),
         selected: selected,
         onSelected: allowed ? (_) => _pickBinning(b, status) : null,
-        visualDensity: VisualDensity.compact,
+        visualDensity: _density,
         labelStyle: const TextStyle(fontSize: 12),
       );
     }
@@ -482,9 +543,9 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Binning for the readout',
-          style: TextStyle(fontSize: 13, color: AraColors.textSecondary),
+        Text(
+          context.l10n.rotateBinning,
+          style: const TextStyle(fontSize: 13, color: AraColors.textSecondary),
         ),
         const SizedBox(height: 4),
         Wrap(
@@ -497,6 +558,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
   }
 
   Widget _readout(RotationAssistLive live) {
+    final l10n = context.l10n;
     final status = live.status;
     final latest = status.latest;
     final hasSomething =
@@ -505,19 +567,17 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
         status.state == RotationAssistStates.error ||
         live.error != null;
     if (!hasSomething) {
-      return const Text(
-        'Point the mount at the target first (GoTo on the sky), loosen the '
-        'camera, then take a frame. Each solve shows how far to turn and draws '
-        'where the camera really points on the sky.',
-        key: Key('rotation-assist-intro'),
-        style: TextStyle(
+      return Text(
+        _inSheet ? l10n.rotateIntroSimple : l10n.rotateIntro,
+        key: const Key('rotation-assist-intro'),
+        style: const TextStyle(
           fontSize: 12.5,
           color: AraColors.textSecondary,
           height: 1.35,
         ),
       );
     }
-    final hint = rotationHint(status);
+    final hint = rotationHint(status, l10n);
     final delta = latest?.deltaDeg;
     final onTarget =
         hint.advice == RotateAdvice.onTarget ||
@@ -563,7 +623,12 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     String deg(double? v, [int d = 1]) =>
         v == null ? '—' : '${v.toStringAsFixed(d)}°';
     final error =
-        live.error == null ? status.error : failureReason(context.l10n, live.error!);
+        live.error == null ? status.error : failureReason(l10n, live.error!);
+    final frame = status.confirmation?.seq == live.frameSeq
+        ? l10n.rotateFrameCheck('${live.frameSeq}')
+        : status.binning > 1
+        ? '${live.frameSeq} (${status.binning}×${status.binning})'
+        : '${live.frameSeq}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -579,7 +644,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
           ),
         ),
         Text(
-          'to go · target ${deg(status.targetPositionAngleDeg)} · solved ${deg(latest?.solvedPositionAngleDeg)} · ±${deg(status.toleranceDeg)}',
+          l10n.rotateToGo(
+            deg(status.targetPositionAngleDeg),
+            deg(latest?.solvedPositionAngleDeg),
+            deg(status.toleranceDeg),
+          ),
           style: const TextStyle(fontSize: 12, color: AraColors.textSecondary),
         ),
         const SizedBox(height: AraSpace.s8),
@@ -654,13 +723,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Frame ${live.frameSeq}${status.confirmation?.seq == live.frameSeq
-                ? ' (1×1 check)'
-                : status.binning > 1
-                ? ' (${status.binning}×${status.binning})'
-                : ''} · the arrow is north in this picture; turn the camera until the picture\'s edges line up with the ${onTarget ? 'green' : 'amber'} rectangle. On the sky, the amber scope box shows where the camera points right now beside the planned framing.',
-            style: const TextStyle(
-              fontSize: 11.5,
+            onTarget
+                ? l10n.rotateFrameNoteMatch(frame)
+                : l10n.rotateFrameNoteOff(frame),
+            style: TextStyle(
+              fontSize: _small(11.5),
               color: AraColors.textSecondary,
               height: 1.3,
             ),

@@ -13,6 +13,8 @@ import '../../models/profile_share_export.dart';
 import '../../services/profile_share_file.dart';
 import '../../state/profile_management_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../widgets/ask_before_losing_work.dart';
+import '../../widgets/page_with_stop.dart';
 import '../../widgets/profile/delete_profile_dialog.dart';
 import '../../widgets/profile/profile_import_flow.dart';
 import '../wizard/wizard_shell.dart';
@@ -61,7 +63,7 @@ class ProfileManagementScreen extends ConsumerWidget {
     // save, so this list refreshes on its own — no onComplete/refresh needed here.
     // (A cancelled wizard never invalidates, so there's no needless re-fetch.)
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const WizardShell()),
+      AraPageRoute(builder: (_) => const WizardShell()),
     );
   }
 
@@ -124,6 +126,8 @@ class _ProfileListView extends ConsumerWidget {
     final notifier = ref.read(profileManagementProvider.notifier);
     switch (action) {
       case 'select':
+        // The other profile has its own settings.
+        if (!await mayLoseUnsavedWork(context, sequence: false)) break;
         await _run(messenger, () async {
           showProfileDeviceMessages(messenger, await notifier.select(p.id));
         }, 'Couldn\'t switch profile');

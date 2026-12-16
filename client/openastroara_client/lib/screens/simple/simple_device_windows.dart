@@ -17,6 +17,8 @@ import '../../models/filter_wheel_status.dart';
 import '../../models/focuser_status.dart';
 import '../../models/switch_device.dart';
 import '../../models/weather_status.dart';
+import '../../widgets/equipment/device_driver_rows.dart';
+import '../../widgets/equipment/ask_before_gear_moves.dart';
 import '../../widgets/equipment/cooling_fan_picker.dart';
 import '../../widgets/equipment/pose_solve_check.dart';
 import '../../widgets/settings/section_load_state.dart';
@@ -43,12 +45,15 @@ import '../../state/focus/autofocus_live_state.dart';
 import '../../state/focus/focus_presets.dart';
 import '../../state/settings/autofocus_settings_state.dart';
 import '../../state/imaging/exposure_state.dart';
+import '../../state/equipment/mount_hold_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/equipment/mount_home_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/settings/safety_policies_state.dart';
+import '../../state/settings/settings_nav.dart'
+    show highlightedSettingProvider, openSettingsPanel;
 import '../../state/profile_management_state.dart';
 import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/loaded_section.dart';
@@ -78,6 +83,9 @@ import 'simple_mount_controls.dart';
 import 'simple_mount_limits.dart';
 import '../../util/tracking_rate_words.dart';
 import '../../util/friendly_error.dart';
+import '../../widgets/imaging/guider_advanced_dialog.dart'
+    show GuiderAdvancedPanel;
+import '../../widgets/page_with_stop.dart' show AraPageRoute;
 import '../../widgets/adaptive_controls.dart';
 
 /// One window per device in Simple Mode (design/briefs/simple-mode-settings.md):
@@ -526,13 +534,7 @@ void _sayBusy(WidgetRef ref, AppLocalizations l10n) {
 /// What the rig reports of a device's versions, set out like Rig's (only in
 /// Settings, under a divider); nothing when it reports none.
 List<Widget> _versions(BuildContext context, DeviceDriver? d) {
-  final l10n = context.l10n;
-  final rows = [
-    if (d?.sdkVersion != null) (l10n.deviceSdk, d!.sdkVersion!),
-    if (d?.driverVersion != null) (l10n.deviceDriver, d!.driverVersion!),
-    if (d?.firmware != null) (l10n.deviceFirmware, d!.firmware!),
-    if (d?.serialNumber != null) (l10n.deviceSerialNumber, d!.serialNumber!),
-  ];
+  final rows = deviceDriverRows(context.l10n, d);
   return rows.isEmpty
       ? const []
       : [const Divider(height: AraSpace.s16), SimpleVersions(rows: rows)];
@@ -1007,6 +1009,9 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   /// Parked (false: Home) tapped while a plan runs: the window asks first.
   bool? _asking;
 
+  /// A plan is on the rig, or the rig has not said yet.
+  bool get _mustAsk => ref.read(planOnRigProvider) ?? true;
+
   /// "The mount IS at Home" tapped: the window asks first (#2070).
   bool _confirmingHome = false;
 
@@ -1050,8 +1055,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       final parking = ref.watch(simpleMountMotionProvider);
       final moving = parking != null || m.runtimeState == 'unparking';
       // Watched, so it's known by the time Parked is tapped.
-      final planRunning =
-          ref.watch(sequenceRunStateProvider).value?.state?.isActive ?? false;
+      final planRunning = ref.watch(planOnRigProvider) ?? false;
       if (caps?.canSetTracking ?? false) {
         children.add(
           simpleWindowRow(
@@ -1159,7 +1163,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                           context.l10n.deviceParked,
                           // #2070 — a park from an unverified position is refused.
                           (caps?.canPark ?? false) && !m.positionUnverified,
-                          () => planRunning
+                          () => _mustAsk
                               ? setState(() => _asking = true)
                               : _park(context, true),
                         ),
@@ -1187,14 +1191,12 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
         ),
       );
       if (_asking case final park?) {
+        final (question, anyway) =
+            (park ? GearMove.parkMount : GearMove.homeMount).words(context.l10n);
         children.add(
           simpleWindowConfirm(
-            question: park
-                ? context.l10n.devicePlanRunningParkAnyway
-                : context.l10n.devicePlanRunningHomeAnyway,
-            confirm: park
-                ? context.l10n.deviceParkAnyway
-                : context.l10n.deviceHomeAnyway,
+            question: question,
+            confirm: anyway,
             onCancel: () => setState(() => _asking = null),
             onConfirm: () {
               setState(() => _asking = null);
@@ -1221,22 +1223,40 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
           ),
         );
         // #1589 — the rig's clearance limit, read-only here: it is measured
-        // per rig and set in the full app.
+        // per rig and set on its page in All settings.
         children.add(
           simpleWindowRow(
             context.l10n.deviceClearanceLimit,
             id: 'Clearance limit',
-            Tooltip(
-              message: context.l10n.deviceClearanceLimitHint,
-              child: Text(
-                p.clearanceLimitEnabled
-                    ? context.l10n.deviceClearanceLimitAt(
-                        _clearanceDegText(p.clearanceMaxAltitudeDeg),
-                      )
-                    : context.l10n.deviceOff,
-                key: const Key('simple-mount-clearance'),
-                style: kSimpleText,
-              ),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Tooltip(
+                  message: context.l10n.deviceClearanceLimitHint,
+                  child: Text(
+                    p.clearanceLimitEnabled
+                        ? context.l10n.deviceClearanceLimitAt(
+                            _clearanceDegText(p.clearanceMaxAltitudeDeg),
+                          )
+                        : context.l10n.deviceOff,
+                    key: const Key('simple-mount-clearance'),
+                    style: kSimpleText,
+                  ),
+                ),
+                TextButton(
+                  key: const Key('simple-mount-clearance-change'),
+                  onPressed: () {
+                    ref
+                        .read(highlightedSettingProvider.notifier)
+                        .highlight('safety.policies.clearance_limit_enabled');
+                    openSettingsPanel(ref, 'safety.policies');
+                  },
+                  child: Text(
+                    context.l10n.shellChange,
+                    semanticsLabel: context.l10n.deviceClearanceLimitChange,
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -1284,8 +1304,6 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     final l10n = context.l10n;
     final caps = m.capabilities;
     final scale = simpleRailScale(context);
-    final run = ref.watch(sequenceRunStateProvider).value?.state;
-    final planImaging = (run?.isActive ?? false) && !run!.isAnyPaused;
     final guiding =
         ref.watch(guiderStatusProvider).value?.stopEndsPhase ?? false;
     final polar = ref.watch(polarAlignLiveProvider).isActive;
@@ -1310,23 +1328,16 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
             // (a Home, a GoTo, a park); a pad move stops on letting go.
             moving:
                 ref.watch(mountHomeProvider) ||
-                (m.isBusy && !ref.watch(simplePadMovingProvider)),
+                (m.isBusy && !ref.watch(mountPadMovingProvider)),
             canHome: caps?.canFindHome ?? false,
             // #2173 — Home stays on while the position is unverified (NINA allows
             // Find Home at any time): it is the way out of an unverified position.
             onHome: m.parked || m.isBusy
                 ? null
-                : () => planRunning
+                : () => _mustAsk
                       ? setState(() => _asking = false)
                       : _home(context),
-            blocker: simplePadBlocker(
-              l10n,
-              m,
-              planImaging: planImaging,
-              polarAligning: polar,
-              guiding: guiding,
-              padMoving: ref.watch(simplePadMovingProvider),
-            ),
+            blocker: watchMountHoldBlocker(ref, l10n, m),
           );
     final checkBusy = !cameraOn
         ? l10n.pointingNoCamera
@@ -2739,6 +2750,27 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
     }
     // The guide camera's gain, the same slider and value as Guide mode's.
     children.add(const SimpleGuideGainSlider());
+    // Rare and for experts: the full UI's own list, not a panel here.
+    children.add(
+      TextButton(
+        key: const Key('simple-guider-advanced'),
+        style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+        onPressed: () => unawaited(
+          Navigator.of(context).push(
+            AraPageRoute<void>(
+              builder: (_) => const Scaffold(
+                body: SafeArea(
+                  child: Center(
+                    child: SizedBox(width: 760, child: GuiderAdvancedPanel()),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        child: Text(context.l10n.guideAdvancedSettings),
+      ),
+    );
     if (widget.inSettings) children.addAll(_versions(context, camera));
     return Column(
       key: const Key('simple-device-guider'),
@@ -3036,6 +3068,7 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
     final l10n = context.l10n;
     try {
       await ref.read(rotatorProvider.notifier).halt();
+      if (mounted) ref.read(rotatorCommandProvider.notifier).stopped();
     } catch (e) {
       notify(
         l10n.deviceCouldntStopRotator,
@@ -4117,12 +4150,11 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
         ),
       );
     } else {
-      // Watched, so it's known by the time a control is used.
-      final planRunning =
-          ref.watch(sequenceRunStateProvider).value?.state?.isActive ?? false;
+      // Listened to, so it's known by the time a control is used.
+      ref.listen(planOnRigProvider, (_, _) {});
       final asking = _asking != null;
       void send({bool? openCover, bool? lightOn, int? brightness}) =>
-          planRunning
+          ref.read(planOnRigProvider) ?? true
           ? setState(
               () => _asking = (
                 openCover: openCover,
@@ -4248,10 +4280,11 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
       );
       if (_asking != null) {
         final ask = _asking!;
+        final (question, anyway) = GearMove.changeFlatPanel.words(l10n);
         children.add(
           simpleWindowConfirm(
-            question: l10n.devicePlanRunningChangeFlatPanel,
-            confirm: l10n.deviceChangeAnyway,
+            question: question,
+            confirm: anyway,
             onCancel: () => setState(() {
               _asking = null;
               _level = null;
@@ -5082,14 +5115,14 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
         ),
       );
     } else {
-      // Watched, so it's known by the time a control is used.
-      final planRunning =
-          ref.watch(sequenceRunStateProvider).value?.state?.isActive ?? false;
+      // Listened to, so it's known by the time a control is used.
+      ref.listen(planOnRigProvider, (_, _) {});
+      bool planRunning() => ref.read(planOnRigProvider) ?? true;
       final shutter = ref.watch(domeShutterProvider);
       final caps = s.capabilities;
       final locked = _asking != null || s.isBusy;
       void send(_DomeMove move) =>
-          planRunning ? setState(() => _asking = move) : _run(move);
+          planRunning() ? setState(() => _asking = move) : _run(move);
       final turning = s.runtimeState == 'slewing';
       // Turning is working: blinking green; the shutter on its way between
       // open and closed is a change: blue (DESIGN.md status rule). Which way
@@ -5244,7 +5277,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
                 onTap: s.isBusy
                     ? _stop
                     : !locked && _target != null
-                    ? () => planRunning
+                    ? () => planRunning()
                           ? setState(() {
                               _asking = _DomeMove.turn;
                               _askingTarget = _target;
@@ -5346,10 +5379,11 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
       if (_asking != null) {
         final move = _asking!;
         final target = _askingTarget;
+        final (question, anyway) = GearMove.changeDome.words(l10n);
         children.add(
           simpleWindowConfirm(
-            question: l10n.devicePlanRunningChangeDome,
-            confirm: l10n.deviceChangeAnyway,
+            question: question,
+            confirm: anyway,
             onCancel: () => setState(() {
               _asking = null;
               _askingTarget = null;

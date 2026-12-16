@@ -125,9 +125,23 @@ void main() {
     );
     await container.read(savedServersProvider.future);
     await container.read(simpleModeProvider.future);
-    await container.read(simpleModeFeatureProvider.future);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a page that goes while its stop is held leaves no error', (
+    tester,
+  ) async {
+    await pumpButton(tester);
+    final press = await tester.startGesture(
+      tester.getCenter(find.byType(EmergencyStopButton)),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpWidget(const SizedBox());
+    await press.up();
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+    expect(fake.calls, 0);
+  });
 
   /// Keyboard Enter / a screen reader's activate: no hold possible, so the
   /// button falls back to the confirm dialog.

@@ -76,6 +76,27 @@ Refusal _r(
 );
 
 void main() {
+  test('the answer stays while one of two windows on it closes', () async {
+    // All settings' mount page over Simple Mode's Mount window.
+    final c = ProviderContainer(
+      overrides: [
+        mountProvider.overrideWith(_Mount.new),
+        plateSolveApiProvider.overrideWithValue(
+          _Solver(_r(RefusalCause.opticsNotSet)),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    final pointing = c.read(simplePointingProvider.notifier)
+      ..opened()
+      ..opened();
+    await pointing.check();
+    pointing.closed();
+    expect(c.read(simplePointingProvider).phase, SimplePointingPhase.error);
+    pointing.closed();
+    expect(c.read(simplePointingProvider).phase, SimplePointingPhase.idle);
+  });
+
   test('optics not set offers the Optics settings', () async {
     final r = _r(
       RefusalCause.opticsNotSet,

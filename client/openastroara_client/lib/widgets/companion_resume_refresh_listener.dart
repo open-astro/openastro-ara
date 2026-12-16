@@ -13,11 +13,13 @@ import '../state/equipment/rotator_state.dart';
 import '../state/equipment/safety_monitor_state.dart';
 import '../state/equipment/switch_state.dart';
 import '../state/equipment/weather_state.dart';
+import '../state/notifications/notifications_state.dart';
+import '../state/sequencer/sequence_list_state.dart';
 import '../state/simple_mode_state.dart';
 
 /// §41.3 — a phone's socket can sleep while the app is in the background, so
-/// what was last shown may be stale. Re-reads every equipment status the app
-/// holds from its REST endpoint. Overridable in tests.
+/// what was last shown may be stale. Re-reads every equipment status and what
+/// runs, as far as the app holds it, from the REST endpoints. Overridable in tests.
 final rigSnapshotRefreshProvider = Provider<Future<void> Function()>((ref) {
   return () async {
     final reads = <Future<void>>[];
@@ -65,6 +67,18 @@ final rigSnapshotRefreshProvider = Provider<Future<void> Function()>((ref) {
     again(
       ref.read(safetyMonitorProvider.exists),
       () => ref.read(safetyMonitorProvider.notifier).refresh(),
+    );
+    again(
+      ref.read(notificationInboxProvider.exists),
+      () => ref.read(notificationInboxProvider.notifier).refresh(),
+    );
+    again(
+      ref.read(rigRunsProvider.exists),
+      () => ref.read(rigRunsProvider.notifier).refresh(),
+    );
+    again(
+      ref.read(sequenceRunStateProvider.exists),
+      () => ref.read(sequenceRunStateProvider.notifier).refresh(),
     );
     await Future.wait(reads);
   };

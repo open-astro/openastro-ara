@@ -181,7 +181,7 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
                 await _notifications.CreateAsync(new NotificationDto(
                     Id: Guid.NewGuid(), PostedUtc: now, Severity: NotificationSeverity.Warning, Category: NotificationCategory.Equipment,
                     Title: "Dew formation suspected", Message: description,
-                    Read: false, Dismissed: false, DismissedUtc: null, Payload: null, RelatedEntityType: null, RelatedEntityId: null), ct)
+                    Read: false, Dismissed: false, DismissedUtc: null, Payload: null, RelatedEntityType: NotificationConditions.RelatedEntityType, RelatedEntityId: EventType), ct)
                     .ConfigureAwait(false);
             } catch (Exception ex) when (ex is not OperationCanceledException) {
                 LogNotifyFailed(ex); // best effort: the diagnostic already carries the advisory

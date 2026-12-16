@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../../services/notifications_api.dart';
 import '../../state/notifications/notifications_state.dart';
@@ -23,13 +24,26 @@ import '../adaptive_controls.dart';
 /// Panel geometry. One place, so the open animation and the layout can't drift.
 const double _panelWidth = 400;
 const double _panelMaxHeight = 540;
+
+/// Below this the rows under the list scroll with it, at its top.
+const double _shortList = 320;
 const Duration _openDuration = Duration(milliseconds: 220);
 const Duration _rowLeaveDuration = Duration(milliseconds: 180);
 
 /// Top-bar bell with an unread badge. Silent when there is nothing waiting —
-/// no badge, no colour, just the outline icon.
+/// no badge, no colour, just the outline icon. Both looks use it: Full's opens
+/// the list over the app, Simple's [onPressed] opens it as a popover.
 class NotificationBell extends ConsumerWidget {
-  const NotificationBell({super.key});
+  const NotificationBell({
+    super.key,
+    this.iconSize = 18,
+    this.style,
+    this.onPressed,
+  });
+
+  final double iconSize;
+  final ButtonStyle? style;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,13 +54,12 @@ class NotificationBell extends ConsumerWidget {
       children: [
         IconButton(
           icon: Icon(unread > 0 ? Icons.notifications : Icons.notifications_none,
-              size: 18),
+              size: iconSize),
+          style: style,
           tooltip: unread == 0
-              ? 'Notifications'
-              : unread == 1
-                  ? '1 unread notification'
-                  : '$unread unread notifications',
-          onPressed: () => showNotificationCenter(context),
+              ? context.l10n.noticesTitle
+              : context.l10n.noticesUnread(unread),
+          onPressed: onPressed ?? () => showNotificationCenter(context),
         ),
         // The badge grows in rather than blinking on, and slides to its new
         // number — a count that changes silently is a count you don't notice.
@@ -101,7 +114,7 @@ Future<void> showNotificationCenter(BuildContext context) =>
     showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Close notifications',
+      barrierLabel: context.l10n.noticesClose,
       barrierColor: AraColors.barrierLight,
       transitionDuration: _openDuration,
       pageBuilder: (_, _, _) => const _NotificationCenter(),
@@ -124,8 +137,6 @@ class _NotificationCenter extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(notificationInboxProvider);
-    final unread = ref.watch(unreadNotificationCountProvider);
     return Align(
       alignment: Alignment.topRight,
       child: Padding(
@@ -149,37 +160,8 @@ class _NotificationCenter extends ConsumerWidget {
                       color: AraColors.panelShadow, blurRadius: 28, offset: Offset(0, 8)),
                 ],
               ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _Header(unread: unread),
-                    Flexible(
-                      child: AnimatedSize(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOut,
-                        alignment: Alignment.topCenter,
-                        child: async.when(
-                          loading: () => const SizedBox(
-                              height: 170,
-                              child: Center(
-                                  child: SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: AdaptiveProgressIndicator(
-                                          strokeWidth: 2)))),
-                          error: (e, _) => _Empty(
-                            icon: Icons.cloud_off,
-                            title:
-                                friendlyError(context.l10n, e, action: context.l10n.actionLoadNotifications),
-                          ),
-                          data: (items) => _Body(items: items),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              child: NotificationList(
+                onClose: () => Navigator.of(context).pop(),
               ),
             ),
           ),
@@ -189,10 +171,91 @@ class _NotificationCenter extends ConsumerWidget {
   }
 }
 
+/// The list itself, without its frame: what both looks' bells open.
+class NotificationList extends ConsumerWidget {
+  const NotificationList({
+    super.key,
+    required this.onClose,
+    this.footer = const [],
+  });
+
+  final VoidCallback onClose;
+
+  /// Always in view under the list; on a small or sideways phone the first rows
+  /// of the list, scrolling with it.
+  final List<Widget> footer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(notificationInboxProvider);
+    final unread = ref.watch(unreadNotificationCountProvider);
+    return Material(
+      type: MaterialType.transparency,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final short =
+              box.maxHeight < MediaQuery.textScalerOf(context).scale(_shortList);
+          final inList = short ? footer : const <Widget>[];
+          Widget note(Widget child) => inList.isEmpty
+              ? child
+              : ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  children: [...inList, child],
+                );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _Header(unread: unread, onClose: onClose),
+              Flexible(
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: async.when(
+                    loading: () => note(const SizedBox(
+                        height: 170,
+                        child: Center(
+                            child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child:
+                                    AdaptiveProgressIndicator(strokeWidth: 2))))),
+                    error: (e, _) => note(_Empty(
+                      icon: Icons.cloud_off,
+                      title: friendlyError(context.l10n, e,
+                          action: context.l10n.actionLoadNotifications),
+                    )),
+                    data: (items) => items == null || items.isEmpty
+                        ? note(_Empty.of(context, items))
+                        : _Body(items: items, first: inList),
+                  ),
+                ),
+              ),
+              // Never more than half, so an opened row leaves the notices room.
+              if (!short && footer.isNotEmpty)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: box.maxHeight / 2),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: footer,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _Header extends ConsumerWidget {
-  const _Header({required this.unread});
+  const _Header({required this.unread, required this.onClose});
 
   final int unread;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -202,7 +265,7 @@ class _Header extends ConsumerWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text('Notifications',
+            child: Text(context.l10n.noticesTitle,
                 style: theme.textTheme.titleMedium
                     ?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -0.2)),
           ),
@@ -223,17 +286,17 @@ class _Header extends ConsumerWidget {
                   textStyle: theme.textTheme.bodySmall,
                   foregroundColor: AraColors.accentInfo,
                 ),
-                child: const Text('Mark all read'),
+                child: Text(context.l10n.noticesMarkAllRead),
               ),
             ),
           ),
           const SizedBox(width: 2),
           IconButton(
             icon: const Icon(Icons.close, size: 15),
-            tooltip: 'Close',
+            tooltip: context.l10n.noticesClose,
             visualDensity: VisualDensity.compact,
             color: AraColors.textSecondary,
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: onClose,
           ),
         ],
       ),
@@ -242,35 +305,22 @@ class _Header extends ConsumerWidget {
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.items});
+  const _Body({required this.items, required this.first});
 
-  final List<AraNotification>? items;
+  final List<AraNotification> items;
+  final List<Widget> first;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final list = items;
-    if (list == null) {
-      return const _Empty(
-        icon: Icons.cloud_off,
-        title: 'Connect to your rig to see its notifications.',
-      );
-    }
-    if (list.isEmpty) {
-      return const _Empty(
-        icon: Icons.check_circle_outline,
-        title: "You're all caught up.",
-        detail: 'Anything Ara decides on its own — a guider that gave up, a '
-            'run that stopped early — waits for you here.',
-      );
-    }
     final truncated = ref.read(notificationInboxProvider.notifier).truncated;
     // Day headings the way you'd say them, so a long backlog reads as a
     // timeline instead of one undifferentiated wall.
-    final rows = <Widget>[];
+    final rows = <Widget>[...first];
     String? lastDay;
     for (final n in list) {
-      final day = _dayLabel(n.postedUtc);
+      final day = _dayLabel(context.l10n, n.postedUtc);
       if (day != lastDay) {
         rows.add(_DayHeading(label: day));
         lastDay = day;
@@ -281,7 +331,7 @@ class _Body extends ConsumerWidget {
       rows.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Text(
-          'Showing the newest ${list.length}. Older ones are still on your rig.',
+          context.l10n.noticesTruncated(list.length),
           style: theme.textTheme.bodySmall
               ?.copyWith(color: AraColors.textDisabled),
         ),
@@ -298,23 +348,16 @@ class _Body extends ConsumerWidget {
   }
 }
 
-String _dayLabel(DateTime when, {DateTime? now}) {
+String _dayLabel(AppLocalizations l10n, DateTime when, {DateTime? now}) {
   final today = now ?? DateTime.now();
   final day = DateTime(when.year, when.month, when.day);
   final delta = DateTime(today.year, today.month, today.day).difference(day).inDays;
-  if (delta <= 0) return 'Today';
-  if (delta == 1) return 'Yesterday';
-  if (delta < 7) return _weekdays[day.weekday - 1];
-  return '${_months[day.month - 1]} ${day.day}';
+  if (delta <= 0) return l10n.noticesToday;
+  if (delta == 1) return l10n.noticesYesterday;
+  final locale = l10n.localeName;
+  return (delta < 7 ? DateFormat.EEEE(locale) : DateFormat.MMMMd(locale))
+      .format(day);
 }
-
-const _weekdays = [
-  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
-];
-const _months = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
 
 class _DayHeading extends StatelessWidget {
   const _DayHeading({required this.label});
@@ -337,7 +380,7 @@ class _DayHeading extends StatelessWidget {
 }
 
 /// One entry. Hovering reveals the dismiss control — at rest the row is just
-/// what happened. Dismissing collapses the row instead of making the list jump.
+/// what happened. A touch screen has no hover: there it always shows. Dismissing collapses the row instead of making the list jump.
 class _Row extends ConsumerStatefulWidget {
   const _Row({super.key, required this.item});
 
@@ -363,6 +406,10 @@ class _RowState extends ConsumerState<_Row> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final item = widget.item;
+    final touch = switch (theme.platform) {
+      TargetPlatform.iOS || TargetPlatform.android => true,
+      _ => false,
+    };
     return AnimatedSize(
       duration: _rowLeaveDuration,
       curve: Curves.easeInOut,
@@ -421,7 +468,7 @@ class _RowState extends ConsumerState<_Row> {
                               ],
                               const SizedBox(height: 3),
                               Text(
-                                '${_categoryLabel(item.category)} · ${relativeTime(item.postedUtc)}',
+                                '${_categoryLabel(context.l10n, item.category)} · ${relativeTime(context.l10n, item.postedUtc)}',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                     fontSize: 11,
                                     color: AraColors.textDisabled),
@@ -433,19 +480,24 @@ class _RowState extends ConsumerState<_Row> {
                         // what you see at rest, the X is what you get when you
                         // reach for the row.
                         SizedBox(
-                          width: 26,
+                          width: touch ? 44 : 26,
                           child: Center(
                             child: AnimatedSwitcher(
                               duration: const Duration(milliseconds: 140),
-                              child: _hovered
+                              child: _hovered || touch
                                   ? IconButton(
                                       key: const ValueKey('dismiss'),
-                                      icon: const Icon(Icons.close, size: 13),
-                                      tooltip: 'Dismiss',
+                                      icon: Icon(Icons.close, size: touch ? 18 : 13),
+                                      tooltip: context.l10n.pillsDismiss,
                                       padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(
-                                          minWidth: 24, minHeight: 24),
-                                      visualDensity: VisualDensity.compact,
+                                      constraints: touch
+                                          ? const BoxConstraints(
+                                              minWidth: 44, minHeight: 44)
+                                          : const BoxConstraints(
+                                              minWidth: 24, minHeight: 24),
+                                      visualDensity: touch
+                                          ? VisualDensity.standard
+                                          : VisualDensity.compact,
                                       color: AraColors.textSecondary,
                                       onPressed: _dismiss,
                                     )
@@ -488,39 +540,39 @@ class _RowState extends ConsumerState<_Row> {
           AraColors.accentError,
       };
 
-  static String _categoryLabel(NotificationCategory c) => switch (c) {
-        NotificationCategory.equipment => 'Equipment',
-        NotificationCategory.sequence => 'Run',
-        NotificationCategory.storage => 'Storage',
+  static String _categoryLabel(AppLocalizations l10n, NotificationCategory c) => switch (c) {
+        NotificationCategory.equipment => l10n.noticesCategoryEquipment,
+        NotificationCategory.sequence => l10n.noticesCategoryRun,
+        NotificationCategory.storage => l10n.noticesCategoryStorage,
         NotificationCategory.software => 'Ara',
-        NotificationCategory.safety => 'Safety',
-        NotificationCategory.alarm => 'Alarm',
+        NotificationCategory.safety => l10n.noticesCategorySafety,
+        NotificationCategory.alarm => l10n.noticesCategoryAlarm,
       };
 }
 
 /// "4 minutes ago" beats a timestamp when you're reading the night back.
 /// Falls back to a date once it stops being about tonight.
-String relativeTime(DateTime when, {DateTime? now}) {
+String relativeTime(AppLocalizations l10n, DateTime when, {DateTime? now}) {
   final delta = (now ?? DateTime.now()).difference(when);
-  if (delta.isNegative || delta.inSeconds < 45) return 'just now';
-  if (delta.inMinutes < 60) {
-    final m = delta.inMinutes;
-    return m == 1 ? '1 minute ago' : '$m minutes ago';
-  }
-  if (delta.inHours < 24) {
-    final h = delta.inHours;
-    return h == 1 ? '1 hour ago' : '$h hours ago';
-  }
-  if (delta.inDays < 7) {
-    final d = delta.inDays;
-    return d == 1 ? 'yesterday' : '$d days ago';
-  }
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${when.year}-${two(when.month)}-${two(when.day)}';
+  if (delta.isNegative || delta.inSeconds < 45) return l10n.noticesJustNow;
+  if (delta.inMinutes < 60) return l10n.noticesMinutesAgo(delta.inMinutes);
+  if (delta.inHours < 24) return l10n.noticesHoursAgo(delta.inHours);
+  if (delta.inDays < 7) return l10n.noticesDaysAgo(delta.inDays);
+  return DateFormat('yyyy-MM-dd').format(when);
 }
 
 class _Empty extends StatelessWidget {
   const _Empty({required this.icon, required this.title, this.detail});
+
+  /// No rig to ask (null), or nothing to tell.
+  factory _Empty.of(BuildContext context, List<AraNotification>? items) =>
+      items == null
+          ? _Empty(icon: Icons.cloud_off, title: context.l10n.noticesNoRig)
+          : _Empty(
+              icon: Icons.check_circle_outline,
+              title: context.l10n.noticesNone,
+              detail: context.l10n.noticesNoneDetail,
+            );
 
   final IconData icon;
   final String title;

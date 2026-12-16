@@ -1,0 +1,188 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
+
+import 'fake_rig.dart';
+import 'looks.dart';
+
+/// What the rig answers for its list of notices, newest first.
+Map<String, Object?> _list(List<Map<String, Object?>> items) => {
+  'items': items,
+  'has_more': false,
+};
+
+Map<String, Object?> _notice(
+  String id,
+  String title, {
+  String severity = 'warning',
+  String? condition,
+  String message = 'What Ara did about it.',
+}) => {
+  'id': id,
+  'posted_utc': DateTime.now().toUtc().toIso8601String(),
+  'severity': severity,
+  'category': 'equipment',
+  'title': title,
+  'message': message,
+  'read': false,
+  'dismissed': false,
+  'related_entity_type': condition == null ? null : 'condition',
+  'related_entity_id': condition,
+};
+
+const _path = '/api/v1/notifications';
+
+void main() {
+  setUpAll(prepareLooks);
+
+  List<SimpleMessage> pills(ProviderContainer shell) =>
+      shell.read(simpleMessagesProvider);
+
+  for (final look in [Look.simple, Look.phone]) {
+    testWidgets("${look.title}: the rig's warnings and critical notices show, and × reads them", (
+      tester,
+    ) async {
+      final rig = FakeRig({
+        _path: _list([
+          _notice('a', 'Camera lost — recovering', condition: 'fault.camera'),
+          _notice('b', 'Autofocus done', severity: 'info'),
+          _notice('c', 'Mount NOT parked', severity: 'critical'),
+        ]),
+      });
+      final shell = await showLook(tester, look, rig);
+      expect(find.textContaining('Camera lost — recovering'), findsOneWidget);
+      expect(find.textContaining('Autofocus done'), findsNothing);
+      expect(
+        [for (final p in pills(shell)) (p.title, p.kind)],
+        unorderedEquals([
+          ('Camera lost — recovering', SimpleMessageKind.warning),
+          ('Mount NOT parked', SimpleMessageKind.error),
+        ]),
+      );
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey(pills(shell).last.id)),
+          matching: find.byTooltip('Dismiss'),
+        ),
+      );
+      final left = pills(shell).single;
+      // A minute and more later the other one still waits to be read.
+      await tester.pump(const Duration(minutes: 2));
+      await settle(tester);
+      expect(pills(shell), [left]);
+      expect(
+        rig.told.where((p) => p.startsWith('$_path/')),
+        hasLength(1),
+        reason: 'read on the rig, so on every device',
+      );
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('Simple: a notice posted while a page is open shows on it at once', (
+    tester,
+  ) async {
+    final link = RigLink();
+    final rig = FakeRig();
+    final shell = await showLook(tester, Look.simple, rig, socket: link.call);
+    await tester.tap(find.byKey(const Key('simple-library')));
+    await settle(tester);
+    expect(pills(shell), isEmpty);
+
+    rig.answers[_path] = _list([_notice('a', 'Low disk space')]);
+    link.send('notification.posted', {'id': 'a', 'severity': 'warning'});
+    await settle(tester);
+    expect(
+      find.textContaining('Low disk space').hitTestable(),
+      findsOneWidget,
+    );
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Simple: the meridian stop shows once', (tester) async {
+    final link = RigLink();
+    final rig = FakeRig();
+    final shell = await showLook(tester, Look.simple, rig, socket: link.call);
+    link.send('telescope.limit_reached', {
+      'limit': 'stop_before_meridian',
+      'minutes': 10,
+      'tracking_stopped': true,
+      'runs_paused': 1,
+      'detail': 'Tracking stopped 10 min before the meridian.',
+    });
+    rig.answers[_path] = _list([
+      _notice(
+        'a',
+        'Meridian limit reached: tracking stopped',
+        severity: 'critical',
+        condition: 'mount.meridian_limit',
+      ),
+    ]);
+    link.send('notification.posted', {'id': 'a', 'severity': 'critical'});
+    await settle(tester);
+    expect(pills(shell), hasLength(1));
+    expect(pills(shell).single.title, contains('before the meridian'));
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Simple: a mount fault the rig tells of takes the place of did-not-connect', (
+    tester,
+  ) async {
+    final link = RigLink();
+    final mount = {
+      ...rigAnswers()['/api/v1/equipment/telescope']! as Map<String, Object?>,
+      'state': 'error',
+    };
+    final rig = FakeRig({'/api/v1/equipment/telescope': mount});
+    final shell = await showLook(tester, Look.simple, rig, socket: link.call);
+    expect(find.textContaining("Mount didn't connect"), findsOneWidget);
+
+    rig.answers[_path] = _list([
+      _notice('a', 'Telescope not recovered', condition: 'fault.telescope'),
+    ]);
+    link.send('notification.posted', {'id': 'a', 'severity': 'warning'});
+    await settle(tester);
+    expect(find.textContaining('Telescope not recovered'), findsOneWidget);
+    expect(find.textContaining("Mount didn't connect"), findsNothing);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Simple: a full night of notices is one message that names the worst', (
+    tester,
+  ) async {
+    final rig = FakeRig({
+      _path: _list([
+        for (final i in [1, 2, 3, 4]) _notice('w$i', 'Warning $i'),
+        _notice('x', 'Mount NOT parked', severity: 'critical'),
+      ]),
+    });
+    final shell = await showLook(tester, Look.simple, rig);
+    final pill = pills(shell).single;
+    expect(
+      (pill.title, pill.detail, pill.kind),
+      ('5 warnings from the rig', 'Mount NOT parked', SimpleMessageKind.error),
+    );
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('a notice follows the look: its pill goes with Simple', (
+    tester,
+  ) async {
+    final rig = FakeRig({
+      _path: _list([_notice('a', 'Low disk space')]),
+    });
+    final shell = await showLook(tester, Look.simple, rig, launch: true);
+    expect(pills(shell), hasLength(1));
+    await tester.tap(find.byKey(const Key('switch-look')));
+    await settle(tester);
+    expect(pills(shell), isEmpty);
+    expect(
+      rig.told.where((p) => p.startsWith('$_path/')),
+      isEmpty,
+      reason: 'nobody read it: it waits behind the bell',
+    );
+    await closeLook(tester, shell);
+  });
+}

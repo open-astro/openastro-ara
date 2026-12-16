@@ -15,6 +15,7 @@ import '../../../state/equipment/rotator_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../widgets/help_icon.dart';
+import '../../../widgets/equipment/ask_before_gear_moves.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/settings_row.dart';
@@ -93,33 +94,14 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
   /// still this panel's: another window may have replaced or ended it.
   Future<void> _ask(RotatorTarget target) async {
     final cmd = ref.read(rotatorCommandProvider.notifier);
-    final l10n = context.l10n;
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        content: Text(
-          target.isSync
-              ? l10n.devicePlanRunningSync
-              : l10n.devicePlanRunningRotate,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.planCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(
-              target.isSync ? l10n.deviceSyncAnyway : l10n.deviceRotateAnyway,
-            ),
-          ),
-        ],
-      ),
+    final go = await askToMoveGear(
+      context,
+      target.isSync ? GearMove.syncRotator : GearMove.rotate,
     );
     if (!mounted) return;
     final now = ref.read(rotatorCommandProvider);
     if (now.phase != DeviceCommandPhase.asking || now.by != this) return;
-    if (go ?? false) {
+    if (go) {
       cmd.confirm();
     } else {
       cmd.cancel();
@@ -195,7 +177,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
         if (caps?.canReverse ?? false)
           Row(
             children: [
-              const Text('Reverse direction'),
+              const Flexible(child: Text('Reverse direction')),
               const HelpIcon(helpKey: 'eq.rotator.reverse'),
               const Spacer(),
               Switch(
@@ -205,7 +187,10 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
             ],
           ),
         const SizedBox(height: 8),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SizedBox(
               width: 130,
@@ -226,15 +211,19 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
             FilledButton(
               onPressed: busy ? null : _move,
               child: const Text('Move'),
             ),
-            const SizedBox(width: 8),
             OutlinedButton(
               onPressed: busy ? null : _sync,
               child: const Text('Sync'),
+            ),
+            // Never disabled and never asks, as the dome's and the mount's.
+            OutlinedButton(
+              key: const Key('rotator-stop'),
+              onPressed: _halt,
+              child: Text(context.l10n.deviceStop),
             ),
             HelpIcon(helpKey: 'eq.rotator.move', device: s.name),
           ],
@@ -245,7 +234,9 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
               value: _useSkyAngle,
               onChanged: (v) => setState(() => _useSkyAngle = v ?? true),
             ),
-            const Text('Move to sky angle (off = mechanical)'),
+            const Flexible(
+              child: Text('Move to sky angle (off = mechanical)'),
+            ),
             const HelpIcon(helpKey: 'eq.rotator.sky_angle'),
           ],
         ),
@@ -295,6 +286,24 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     ref
         .read(rotatorCommandProvider.notifier)
         .request(RotatorTarget.sync(angle), by: this);
+  }
+
+  Future<void> _halt() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
+    try {
+      await ref.read(rotatorProvider.notifier).halt();
+      if (mounted) ref.read(rotatorCommandProvider.notifier).stopped();
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '${l10n.deviceCouldntStopRotator}: ${failureReason(l10n, e)}',
+          ),
+          backgroundColor: AraColors.accentError,
+        ),
+      );
+    }
   }
 
   Future<void> _setReverse(bool reverse) async {

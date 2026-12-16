@@ -261,6 +261,7 @@ Future<void> _pumpDevices(WidgetTester tester, PolarAligner device) async {
     ProviderScope(
       overrides: [
         simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
+        simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
         serverLinkUpProvider.overrideWithValue(true),
         discoveredServersProvider.overrideWith(
           (ref) => const Stream<AraServer>.empty(),

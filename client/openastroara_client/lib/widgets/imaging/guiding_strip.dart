@@ -15,6 +15,7 @@ import '../../state/guider/guide_step_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/guider/pa_residual_state.dart';
 import '../../state/guider/live_guiding_state.dart';
+import '../../state/imaging/main_camera_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../l10n/l10n.dart';
 import '../../services/guider_api.dart' show GuideStartFailed;
@@ -988,7 +989,10 @@ class _GuideButtonState extends ConsumerState<_GuideButton> {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(friendlyError(context.l10n, failed))));
     });
     final guiding = widget.status.stopEndsPhase;
-    return TextButton.icon(
+    // Calibration turns the mount: no start under a main-camera frame. Stop
+    // never waits.
+    final waits = !guiding && ref.watch(rigCameraTakingFramesProvider);
+    final button = TextButton.icon(
       key: const Key('guide-toggle-button'),
       style: TextButton.styleFrom(
         visualDensity: VisualDensity.compact,
@@ -997,9 +1001,12 @@ class _GuideButtonState extends ConsumerState<_GuideButton> {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: Theme.of(context).textTheme.bodySmall,
       ),
-      onPressed: _busy ? null : () => _run(guiding),
+      onPressed: _busy || waits ? null : () => _run(guiding),
       icon: Icon(guiding ? Icons.stop : Icons.play_arrow, size: 16),
       label: Text(guiding ? 'Stop guiding' : 'Guide'),
     );
+    return waits
+        ? Tooltip(message: context.l10n.shellMainCameraBusy, child: button)
+        : button;
   }
 }

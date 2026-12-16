@@ -68,6 +68,9 @@ class _FakeClient implements SequenceClient {
   final Map<String, dynamic>? startRefusal;
   final List<String> calls = [];
 
+  /// A daemon from before the skip-target route.
+  bool oldRig = false;
+
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async => runState;
   @override
@@ -123,6 +126,14 @@ class _FakeClient implements SequenceClient {
     calls.add('resume');
     return 'op';
   }
+  @override
+  Future<String> skipTarget(String id) async {
+    if (oldRig) throw const SkipTargetUnsupported();
+    calls.add('skip-target');
+    return 'op';
+  }
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async => null;
   @override
   Future<String> skipCurrent(String id) async => (calls..add('skip-current')).last;
   @override
@@ -368,6 +379,69 @@ void main() {
       expect(fake.calls, contains('skip-current'));
     });
 
+    testWidgets('Skip this target ends the target, and is there only while one is in hand',
+        (tester) async {
+      await wideSurface(tester);
+      final container = await pump(
+        tester,
+        run: const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          state: SequenceRunState.running,
+          currentBlockName: 'M 31',
+        ),
+      );
+      btn(tester, 'Skip this target').onPressed!();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('skip-target-confirm')));
+      await tester.pumpAndSettle();
+      final fake = container.read(sequenceApiProvider) as _FakeClient;
+      expect(fake.calls, ['skip-target']);
+      await pump(tester, run: _info(SequenceRunState.running));
+      expect(find.text('Skip this target'), findsNothing);
+    });
+
+    testWidgets('Skip this target on a rig that has no such route says to update the rig', (tester) async {
+      await wideSurface(tester);
+      final container = await pump(
+        tester,
+        run: const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          state: SequenceRunState.running,
+          currentBlockName: 'M 31',
+        ),
+      );
+      (container.read(sequenceApiProvider) as _FakeClient).oldRig = true;
+      btn(tester, 'Skip this target').onPressed!();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('skip-target-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('This rig cannot skip a whole target yet. Update the rig.'), findsOneWidget);
+    });
+
+    testWidgets('one click on Skip this target asks and sends nothing', (tester) async {
+      // It ends every frame left of the target, between Skip and Abort, on a
+      // narrow window as a bare icon.
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = await pump(
+        tester,
+        run: const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          state: SequenceRunState.running,
+          currentBlockName: 'M 31',
+        ),
+      );
+      final fake = container.read(sequenceApiProvider) as _FakeClient;
+      await tester.tap(find.byTooltip('Skip this target'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Skip M 31?'), findsOneWidget);
+      expect(fake.calls, isEmpty);
+      await tester.tap(find.text('Keep imaging'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Skip M 31?'), findsNothing);
+      expect(fake.calls, isEmpty);
+    });
+
     testWidgets('the icon-only Skip (phone width) fires skip-current too',
         (tester) async {
       // Skip is the one run verb rendered by _CompactToolButton below the
@@ -474,6 +548,8 @@ void main() {
       final (container, fake) = await pumpAlignedWithEdit(tester);
       btn(tester, 'Run').onPressed!();
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Start run'));
+      await tester.pumpAndSettle();
       expect(fake.calls, ['save', 'start']);
       expect(container.read(sequenceEditorProvider)!.isDirty, isFalse);
     });
@@ -482,6 +558,8 @@ void main() {
         (tester) async {
       final (container, fake) = await pumpAlignedWithEdit(tester, refuseSave: true);
       btn(tester, 'Run').onPressed!();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start run'));
       await tester.pumpAndSettle();
       expect(fake.calls, ['save'], reason: 'not started on the old copy');
       expect(find.textContaining("couldn't be saved, so the run didn't start"), findsOneWidget);

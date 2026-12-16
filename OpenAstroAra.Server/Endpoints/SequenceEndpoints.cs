@@ -271,6 +271,19 @@ public static class SequenceEndpoints {
            .ProducesProblem(StatusCodes.Status409Conflict)
            .WithName("SkipCurrentSequence");
 
+        // "Skip this target": the whole target ends (a cloud, a tree), not only the frame in hand.
+        seq.MapPost("/{id:guid}/skip-target",
+                async (Guid id, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, CancellationToken ct) =>
+                    await svc.SkipTargetAsync(id, key, ct) is { } accepted
+                        ? Results.Accepted(value: accepted)
+                        : Results.Problem(
+                            title: "no_target_in_hand",
+                            detail: "The plan is not on a target right now, so there is none to skip.",
+                            statusCode: StatusCodes.Status409Conflict))
+           .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+           .ProducesProblem(StatusCodes.Status409Conflict)
+           .WithName("SkipTarget");
+
         // §38.9 — live mid-run editing: add / remove / reorder PENDING items while
         // the run executes. Positions at/above the running item are locked; the
         // stored body is updated in the same operation (file == executing plan).

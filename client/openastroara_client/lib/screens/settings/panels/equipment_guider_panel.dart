@@ -17,6 +17,7 @@ import '../../../state/settings/optics_settings_state.dart';
 import '../../../state/settings/phd2_settings_state.dart';
 import '../../../util/guide_optics.dart';
 import '../../../util/host_port.dart';
+import '../../../widgets/equipment/device_driver_rows.dart';
 import '../../../widgets/equipment/guider_calibration_dialog.dart';
 import '../../../widgets/equipment/guider_dialog.dart';
 import '../../../widgets/guider/guider_setup_wizard.dart';
@@ -100,12 +101,12 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
   /// and Reload, and after a rig or profile change), then derive an OAG focal
   /// length and read the Alpaca servers the settings name.
   @override
-  Future<void> loadSections() async {
+  Future<void> loadSections({bool keepEdits = false}) async {
     _autoSave?.cancel();
     _pendingFlush = null;
     _loading = true;
     try {
-      await super.loadSections();
+      await super.loadSections(keepEdits: keepEdits);
       // A load the section's own first load superseded lands nothing and
       // fails nothing: load once more (the module's rigCopy).
       for (final section in sections) {
@@ -605,6 +606,11 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
         ),
         const SettingsSectionHeader('Guider equipment'),
         ..._equipmentSection(context),
+        // The guide camera's, when the rig can tell them.
+        DeviceDriverRows(
+          type: 'guidecamera',
+          device: ref.watch(phd2SettingsProvider).value?.guiderCamera,
+        ),
         const SizedBox(height: 24),
         if (_lastError != null) ...[
           Text(

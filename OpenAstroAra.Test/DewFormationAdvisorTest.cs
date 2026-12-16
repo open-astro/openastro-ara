@@ -102,7 +102,8 @@ namespace OpenAstroAra.Test {
             diagnostics.Verify(d => d.CreateEventAsync(It.Is<DiagnosticEventDto>(e => e.EventType == "dew_formation" && e.Severity == DiagnosticHealth.Yellow),
                 It.IsAny<string?>(), false, It.IsAny<CancellationToken>()), Times.Once);
             notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(x => x.Title == "Dew formation suspected" && x.Severity == NotificationSeverity.Warning
-                && x.Category == NotificationCategory.Equipment && x.Message.Contains("Wipe the optics")), It.IsAny<CancellationToken>()), Times.Once);
+                && x.Category == NotificationCategory.Equipment && x.Message.Contains("Wipe the optics")
+                && x.RelatedEntityType == "condition" && x.RelatedEntityId == "dew_formation"), It.IsAny<CancellationToken>()), Times.Once);
             diagnostics.Verify(d => d.ClearOpenEventsByTypeAsync(It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
 
             dto = dto with { HumidityPct = 70 }; // the air dried out

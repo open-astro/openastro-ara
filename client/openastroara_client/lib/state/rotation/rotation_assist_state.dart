@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/rotation_assist.dart';
 import '../../models/server.dart';
 import '../../services/rotation_assist_api.dart';
@@ -66,12 +67,16 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
   Timer? _timer;
   int _generation = 0;
   int _consecutiveErrors = 0;
+
+  /// The start of a loop asked for on this device that nobody ended yet.
+  Future<void>? _loop;
   static const _pollInterval = Duration(seconds: 1);
   static const _idlePollInterval = Duration(seconds: 4);
 
   @override
   RotationAssistLive build() {
     _generation++;
+    _loop = null;
     _timer?.cancel();
     _timer = null;
     ref.onDispose(() => _timer?.cancel());
@@ -126,9 +131,21 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
     double? exposureSeconds,
     String mode = RotationAssistModes.loop,
     int? binning,
-  }) async {
+  }) {
     final api = ref.read(rotationAssistApiProvider);
-    if (api == null || state.busy) return;
+    if (api == null || state.busy) return Future.value();
+    final started = _start(api, positionAngleDeg, exposureSeconds, mode, binning);
+    _loop = mode == RotationAssistModes.loop ? started : null;
+    return started;
+  }
+
+  Future<void> _start(
+    RotationAssistClient api,
+    double positionAngleDeg,
+    double? exposureSeconds,
+    String mode,
+    int? binning,
+  ) async {
     state = state.copyWith(busy: true, clearError: true);
     try {
       await api.start(
@@ -152,6 +169,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
   Future<void> confirm() async {
     final api = ref.read(rotationAssistApiProvider);
     if (api == null || state.busy) return;
+    _loop = null; // the check stops it, and finishes on its own
     state = state.copyWith(busy: true, clearError: true);
     try {
       await api.confirm();
@@ -164,9 +182,21 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
     }
   }
 
+  /// Ends the loop started on this device, one still starting too, where
+  /// nothing shows it any more. A loop another device runs goes on.
+  Future<void> stopOwnLoop() async {
+    final started = _loop;
+    if (started == null) return;
+    _loop = null;
+    await started;
+    await stop();
+  }
+
   Future<void> stop() async {
+    if (!ref.mounted) return;
     final api = ref.read(rotationAssistApiProvider);
     if (api == null || state.busy) return;
+    _loop = null;
     state = state.copyWith(busy: true, clearError: true);
     try {
       await api.stop();
@@ -247,23 +277,26 @@ class RotationHint {
 /// A change smaller than this between two solves is solver jitter, not a move.
 const double rotationMoveThresholdDeg = 0.4;
 
-RotationHint rotationHint(RotationAssistStatus status) {
+RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
   final latest = status.latest;
   // The Done check outranks the loop's advice: its verdict comes from the
   // full-resolution frame.
   if (status.confirming) {
-    return const RotationHint(
+    return RotationHint(
       RotateAdvice.confirming,
-      'Checking at full resolution',
-      'One 1×1 frame at the full plate-solve exposure — hold the camera still.',
+      l.rotateHintChecking,
+      l.rotateHintCheckingDetail,
     );
   }
   if (status.state == RotationAssistStates.confirmed &&
       status.confirmation != null) {
     return RotationHint(
       RotateAdvice.confirmed,
-      'Framing approved',
-      'The full-resolution solve reads ${status.confirmation!.solvedPositionAngleDeg.toStringAsFixed(1)}°, within ±${status.toleranceDeg.toStringAsFixed(1)}° of the plan. Tighten the camera — you are done.',
+      l.rotateHintApproved,
+      l.rotateHintApprovedDetail(
+        status.confirmation!.solvedPositionAngleDeg.toStringAsFixed(1),
+        status.toleranceDeg.toStringAsFixed(1),
+      ),
     );
   }
   if (status.state == RotationAssistStates.notConfirmed &&
@@ -271,38 +304,37 @@ RotationHint rotationHint(RotationAssistStatus status) {
     final off = status.confirmation!.deltaDeg;
     return RotationHint(
       RotateAdvice.notConfirmed,
-      'Not quite',
-      'At full resolution the camera is ${off.abs().toStringAsFixed(1)}° off the plan. Keep adjusting, then press Done again.',
+      l.rotateHintNotQuite,
+      l.rotateHintNotQuiteDetail(off.abs().toStringAsFixed(1)),
     );
   }
   if (status.state == RotationAssistStates.error && status.cameraLost) {
     return RotationHint(
       RotateAdvice.noSolve,
-      'Camera unavailable',
-      status.error ??
-          'The camera stopped responding. Check its USB cable and power, then try again.',
+      l.rotateHintNoCamera,
+      status.error ?? l.rotateHintNoCameraDetail,
     );
   }
   if (status.state == RotationAssistStates.error) {
-    return const RotationHint(
+    return RotationHint(
       RotateAdvice.noSolve,
-      'No solve',
-      'The field would not solve. Check the sky and the exposure, then try again.',
+      l.rotateHintNoSolve,
+      l.rotateHintNoSolveDetail,
     );
   }
   if (latest == null) {
-    return const RotationHint(
+    return RotationHint(
       RotateAdvice.wait,
-      'Solving',
-      'The first frame is on its way.',
+      l.rotateHintSolving,
+      l.rotateHintSolvingDetail,
     );
   }
   final size = '${latest.deltaDeg.abs().toStringAsFixed(1)}°';
   if (status.withinTolerance || latest.deltaDeg.abs() <= status.toleranceDeg) {
-    return const RotationHint(
+    return RotationHint(
       RotateAdvice.onTarget,
-      'On target',
-      'Tighten the camera here — the framing matches the plan.',
+      l.rotateHintOnTarget,
+      l.rotateHintOnTargetDetail,
     );
   }
   // The user's last move: the newest earlier sample whose delta differs by
@@ -320,8 +352,8 @@ RotationHint rotationHint(RotationAssistStatus status) {
   if (before == null) {
     return RotationHint(
       RotateAdvice.makeAMove,
-      'Make a move',
-      'Turn the camera about $size either way, then watch which way the number goes.',
+      l.rotateHintMove,
+      l.rotateHintMoveDetail(size),
     );
   }
   // A sign flip means the turn went PAST the target: the remaining delta is
@@ -330,20 +362,20 @@ RotationHint rotationHint(RotationAssistStatus status) {
   if (passed) {
     return RotationHint(
       RotateAdvice.goBack,
-      'Go back',
-      'You went past it — back the other way, about $size.',
+      l.rotateHintBack,
+      l.rotateHintPastDetail(size),
     );
   }
   if (latest.deltaDeg.abs() < before.deltaDeg.abs()) {
     return RotationHint(
       RotateAdvice.keepGoing,
-      'Keep going',
-      'Same way you just turned — about $size more.',
+      l.rotateHintKeep,
+      l.rotateHintKeepDetail(size),
     );
   }
   return RotationHint(
     RotateAdvice.goBack,
-    'Go back',
-    'The other way from your last turn — about $size.',
+    l.rotateHintBack,
+    l.rotateHintWrongWayDetail(size),
   );
 }

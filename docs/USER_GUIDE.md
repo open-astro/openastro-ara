@@ -10,6 +10,61 @@ Installation is covered elsewhere: [`DEPLOY.md`](DEPLOY.md) for putting a releas
 Throughout the app, **⌘K / Ctrl-K** searches every setting by keyword, and the **?** affordances open
 contextual help — when this guide says "find the X setting," search is the fast way there.
 
+### Two looks
+
+Ara is one app with two looks over the same rig: **Simple Mode**, with big buttons around the
+picture, and the **full UI**, with every option in view. On a computer or tablet the **Switch look**
+button changes between them, at the same spot in both: between Night mode and Settings. Search finds
+it too. A plan, guiding and a focus run carry on; Ara asks first when the switch would end
+something, such as a polar alignment or unsaved changes. A phone always shows Simple Mode.
+Not every feature is in both looks yet.
+
+Simple Mode's Settings hold what most nights need. For the rest, press **All settings** at the
+bottom of them, on a phone too. It opens every settings page of the full UI, with *When to stop* and
+*Notifications* at the top of the list. On a phone you see the list first, then the page you pick;
+Back returns to the list. The search there opens Simple Mode's own pages too, such as the Image
+Library; only *Switch look* leaves Simple Mode. Where this guide says **Settings ›** or **Settings →**, look there.
+
+On a phone held upright, the row of words above the buttons has every part of Simple Mode: swipe it for
+Calibration, Preflight, Stats, Sky Album, Monitor and Best.
+
+Simple Mode's list of targets for the night is kept on the rig. Close the app or pick up another
+phone or tablet: the list is there when Simple Mode opens, started or not. A list nobody started is
+gone after dawn.
+
+With a Bahtinov mask (**Focus › Focus by hand** in Simple Mode), a tap on the picture picks the star to
+measure; **Whole frame** in the panel goes back to the whole picture. Pinch or turn the mouse wheel to zoom
+any focus picture, or use the panel's 1×, 2× and 4× for the mask's.
+
+A test frame's offset and binning are in Simple Mode's **Preview** settings, in the row *Offset and
+binning* (the full UI has them on the **Live** tab). They are for single frames and for the loop's binning;
+a plan keeps its own.
+
+To choose the guide star yourself in Simple Mode, put **Preview** on the guide camera and start its
+loop: a tap on a star picks it, a tap on the picked star clears it. **Advanced guider settings…** in
+the guider's window opens the full list of guider settings.
+
+On a rig with a guider, **Guiding** on Simple Mode's plan sheet takes guiding off for that one
+target: the guider is stopped before the mount goes there, and the next target guides again. Keep
+the exposures short without guiding.
+
+Simple Mode's **Settings › Devices** connects, disconnects and chooses each device. While one is
+connecting, **Cancel** stops it. **⋯** has **Connect at start** and, for a device that is not
+connected, **Remove this device**. **Choose…** on the guider opens the page where the guide camera
+is picked: pick it there, then press **Apply to guider**.
+
+**Skip this target** leaves the target being imaged and goes on with the next one: a cloud, a tree,
+enough frames. It asks first. In Simple Mode it is in the plan's panel; in the full UI it is on
+the Sequence tab while a target is in hand; **Skip** beside it ends only the step in hand, such as
+one frame. The frames taken are kept; the skipped target gets no flats of its own. After you stop the
+mount during a plan, the same panel has **Verify position** (one picture, solved; nothing moves),
+**Skip this target** and **Stop plan…**. Skipping then sends the mount to the next target. After a
+failed meridian flip that had parked the mount, Ara unparks it for the next target, unless the weather
+is unsafe or somebody parked it since: then the run keeps waiting and says why.
+
+The app's language is picked in **Settings → Language / Idioma** (Simple Mode: Settings → Rig). It holds until
+you close Ara. Much of the full UI is still in English only.
+
 ---
 
 ## 1. First contact
@@ -60,7 +115,11 @@ devices are discovered on the LAN, and the daemon remembers your choices for aut
   sensor temperature), gain/offset/binning capabilities, readout-mode picker where the driver
   offers modes. Connecting a camera auto-fills your profile's optics geometry for framing.
 - **Mount** — slew/park/tracking controls plus a big Stop. Ara's meridian-flip handling is on the
-  Sequencer side (see §7).
+  Sequencer side (see §7). **Pointing → Check** takes a short photo, solves it and says how far the
+  telescope is from where the last GoTo aimed. It moves nothing. **Center** then slews and solves
+  until the target is in the middle, and **Sync** tells the mount where it points. Sync shows only
+  while no plan runs, the guider does not guide and the mount is still; moving the mount drops the
+  answer. Simple Mode has the same under Settings → Mount.
 - **Guider** — Ara drives a separate guiding daemon (openastro-guider, a PHD2 fork) over its own
   port. The top-bar Guider button opens its Settings page: connect it from the connection card
   there, and the page's Calibration section builds its **dark library / defect
@@ -72,6 +131,11 @@ devices are discovered on the LAN, and the daemon remembers your choices for aut
   change the guide camera, Ara flags the existing dark library as stale and recommends a rebuild.
 - **Dome / flat panel / switches / safety monitor / observing conditions** — each has a panel with
   the controls its capabilities report.
+
+The **Safety Monitor** page says why the rig is unsafe: the monitor itself (which never tells a
+reason) and every weather reading past the limit you set, when weather may trigger safety. It also
+says since when the monitor reads unsafe. Wind past its limit makes the rig unsafe even while the
+monitor reads Safe.
 
 If a device drops mid-session, the daemon attempts hot-reconnects and raises a diagnostic; the
 health pill (see §9) turns amber/red until it clears.
@@ -103,14 +167,34 @@ only if you know what you are doing).
 
 The **Planning** tab is a full planetarium (Stellarium engine, offline once sky data is
 installed). Search anything ("M 42", "NGC 7000", "Vega"), explore, and toggle display layers.
+Simple Mode's **Sky Map** is the same sky: it shows the layers and catalog rings you picked under
+**Display** and **Catalogs** in the full UI, on this device or on another one on the same rig. Simple Mode
+has no buttons for them yet. Zoomed in, the sky shows real photographs, which need internet the first
+time; with none, you see the drawn stars and objects, and the framing card says that photos are missing.
 
 - **Tonight's Sky** ranks deep-sky targets for *your* site, horizon, and rig: visibility windows,
   transit times, achievable integration hours, and a 0–100 score. Tap a row to frame it.
+  In Simple Mode the same list is the **Best** page (Tonight's Best): the same targets in the same
+  order. The score counts what is left of the night, the hours above 30° from now to dawn, so a
+  target that is about to set falls back. **Sort and filter** (always open in Simple Mode) sorts by
+  best, most hours, transit or altitude now, and filters by type, peak altitude, the hours you image
+  and what fits your field. **Up now** switches itself on after dark until you choose yourself.
+  **Why?** on a row gives the reasons behind the score, the filter advice, the hours the target needs
+  and the sub length; the calculator button beside Refresh works out a sub length for any numbers.
 - **Target by coordinates** — the pin button beside the search box (or pasting a position such as
   `02 37 31.5 +71 18 16` or `39.381 71.304` into the search) takes an RA/Dec from SIMBAD, Gaia or
   your mount, as J2000 or JNow, with a name. *Add to plan* builds the same imaging run as a
   Tonight's Sky row, so the sequence slews there; *Show on sky* frames it. Recent typed targets
-  are kept on the device for the dark site.
+  are kept on the device for the dark site. In Simple Mode the same pin button is in the search box of
+  the plan sheet (or type the position into any search): *Use as target* makes it the plan's target.
+- **Framing in Simple Mode** — switch on **Framing** on the Sky Map, drag the sky until the box sits where
+  you want it and turn its dial. The plan sheet then says *Framing 35°* (and *off center* when the box is
+  not on the target itself); **Clear framing** goes back to the target in the middle at any camera angle. After a restart, or on
+  another device, it shows only for a target found by name, in Recent or the catalogs.
+  With a rotator the run turns the camera. Without one, press **Rotate camera** on the plan sheet before you
+  start (in the full UI: **Rotate camera by hand** beside the framing dial): Ara takes frame after frame and shows how
+  many degrees are left to turn by hand, then **Done** checks the angle once more. It never moves the
+  mount. Closing it in Simple Mode stops the frames, and so does *Switch look* from either look.
 - **Catalogs** — highlight a whole catalog on the sky: colored rings mark every Messier, Caldwell,
   NGC, or IC object (or a type — galaxies, globular clusters, planetary nebulae, …), brightest
   500 first, sized by magnitude so the showpieces stand out. Toggle several at once; each catalog
@@ -132,6 +216,11 @@ The **Sequencer** tab is where the night gets defined.
   instruction set executes natively; anything unknown is shown and skipped safely).
 - Templates let you save shapes you reuse ("LRGB target", "flats at dawn").
 - Start/pause/resume/abort from the toolbar; a running sequence's file is protected from edits.
+- **Run** asks when to start: **now**, **at dark** or **at a time**. The rig then waits by itself, so
+  you can close the app. **Stop at dawn** is on: no light frame starts after the dawn of your
+  twilight setting, and the steps after the targets still run. **Park the mount at the end** is off
+  unless the sequence already parks it. Your choices are saved as steps of the sequence, so you see
+  them in the tree. A run that starts by day has no dawn to stop at yet.
 - While a run is up, the band above the tree shows the current step and, under it, what the guider
   is doing in the same words as the Live tab's guiding strip — *Looping*, *Star selected*,
   *Calibrating · North step 7 · 11.9 px*, *Guiding*, *Settling*, *Star lost* — so a long
@@ -172,11 +261,23 @@ The **Live** tab shows the live story: current frame with stretch control, expos
 HFR/star metrics, guiding, and **Take One** for a quick snapshot. **Live View** runs a fast
 framing/focus loop when you need to point or focus by eye.
 
+- **Monitor.** One page for the whole night, opened from the bottom bar in the full UI and from the
+  left rail (or the section row of a phone) in Simple Mode: what the rig does now, the target, the
+  flip, safety, the weather, guiding, and the sharpness and star count of every frame. Tap a tile to
+  enlarge it, hold it to open the page it belongs to. The screen stays awake while it shows. Its
+  charts start when Ara is opened, in either look, and follow the run on the rig even when you have
+  another sequence open. A run built in the full UI shows its target and its current step, not the
+  frames per filter: Monitor reads those from a plan made in Simple Mode.
 - **Exposure timer.** Whenever the daemon is exposing — a sequence light, a Smart Focus probe or a
   plate-solve capture — a timer appears in the right-hand panel under **Take One** with the frame
   type and filter, the elapsed / total clock and a progress bar. It switches to **Downloading** ("Reading out the
   sensor…") once the shutter should have closed and disappears when the frame has landed. Your own Take One
   shows its progress on the Take One card instead, and Live View frames have no timer.
+- **Live Stack.** With a colour camera, **Live Stack** under **Solve frame** (Simple Mode: in the plan's
+  panel) adds up the lights of the night into one picture that gets cleaner with every frame. Turn it
+  on and the stacked picture takes the viewer's place, with how many lights are in it. **Last light**
+  brings the single frames back, a Take One does too, and **Reset** starts an empty stack. It is for
+  looking: your saved frames stay as they are.
 - **Guiding strip.** The guide graph runs along the bottom of the Live tab and behaves like PHD2's
   graph window (the guider *is* PHD2): RA error in blue, Dec in red, correction pulses as faint
   bars from the zero line, newest frame at the right. Dithers are marked with a dashed line and the
@@ -200,6 +301,9 @@ framing/focus loop when you need to point or focus by eye.
   guiding continues. Multi-star is on unless you turn it off; saving it briefly reconnects the guider's equipment, so it is refused while guiding (stop guiding first) - the **Multi-star** / **Single star** chip in the Guide camera window changes it the same way. Setting a row back
   to the guider's (or **All guider's**) only stops Ara sending it: the guider keeps whatever value it has,
   including one Ara sent before.
+- **Guide and Polar Align wait for the main camera.** Both can turn the mount, which would spoil a
+  frame. While the main camera takes a frame, or a plan is imaging, **Guide** and Polar Align's
+  **Start** are off and say why. Polar Align also waits for a paused plan. Stop always works.
 - **Guiding Assistant.** The Guide camera dialog's assistant button (also under Checklist → Smart Focus →
   Guide camera) runs PHD2's Guiding Assistant from Ara. Loop, pick a star and calibrate once (start
   guiding, or let a run do it), then choose how long to sample (two minutes is plenty) and whether to
@@ -382,6 +486,9 @@ Ara assumes you're asleep while it works:
   twilight, so you can leave it parked on the wait and it fires itself when the sky is right.
   Tick "remember my choice" to stop the prompt. You can always capture matching flats later from
   the Image Library instead.
+- **Bias again**: with matching bias on file, the flats window leaves Bias unticked. Tick it to shoot
+  new ones, after a camera update for example. In Simple Mode the Bias chip on Calibration › Darks
+  does the same.
 - **Flats expose themselves**: each generated per-filter set is a **Flat Panel Flats** step — it
   lights a connected flat panel, probes short exposures until the frame's mean brightness hits
   your target ADU, then captures the set at the converged exposure. Tune the target, tolerance,
@@ -396,16 +503,21 @@ Ara assumes you're asleep while it works:
   Set the target ADU, frames per filter, the sky patch (azimuth/altitude), the stop-above/below
   bounds, and the wait-for sun altitude under **Settings → Session → Calibration**; the step is
   also in the sequence editor's Calibration category for hand-built plans.
-- **Emergency stop**: the red **Emergency Stop** button on the app's bottom status bar is always
-  there, on every tab. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
+- **Emergency stop**: the red **Emergency Stop** button is on every page, in both looks: on the
+  status bar at the bottom of the full UI, on the main screen of Simple Mode, and at the bottom of
+  pages that cover those (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm
+  has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
   With a keyboard or screen reader, activating it opens a "Stop everything now?" confirmation
   instead (in Simple Mode, press it again within 3 s). Before anything else it latches the stop, so a
   polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), abort
   the in-flight exposure, stop the guide-camera focus loop, the Bahtinov readout, a running autofocus and polar alignment, stop guiding, stop the mount and the Polar Aligner again if a polar alignment was running, switch the flat panel light off, and switch the camera's cooler off — then reports honestly what each step did (an unreachable mount is called out loudly so you go check,
   never papered over). A panicked double-press is ignored while the first stop is running.
-- **Audible alarm**: when anything above reports UNSAFE, the app pops a safety modal at once and,
-  after a short silent delay (default 5 s — silence it from the screen before it ever rings),
-  loops an alarm tone at full volume until you silence it or conditions clear. Pick the tone and
+- **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
+  once and, after a short silent delay (default 5 s — silence it from the screen before it ever
+  rings), loops an alarm tone at full volume until you silence it or conditions clear. Press
+  **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing cannot silence it.
+  The alarm ends a move of the mount by hand. An Emergency Stop you press on this device raises no
+  alarm on it; other devices still get one. Pick the tone and
   delay under **Settings → Session → Notifications**; the master switch is the "Sound alert"
   toggle there.
 - **Safety monitor reactions**: with an Alpaca SafetyMonitor connected, the daemon polls it every
@@ -509,7 +621,7 @@ Ara assumes you're asleep while it works:
   and guiding, pauses the run and sends a critical alert saying why; it never slews or parks the
   mount on its own. Slew to a lower target before you turn tracking back on. The limit is off on
   a new profile and on an upgraded one, it is one value per profile (it does not follow the
-  rotator angle), and Simple Mode's Mount window shows it.
+  rotator angle). Simple Mode's Mount window shows it, with a **Change** button that opens this page.
 - **Guiding after a flip:** the first flip on a mount makes a full guider calibration (a few
   minutes). Ara compares it with the one from before the flip and saves whether this mount needs
   Dec reversed, as the guider's **Meridian flip reverses Dec**. Later flips reuse the calibration.
@@ -590,6 +702,17 @@ Ara assumes you're asleep while it works:
   parked, accessories disconnected, cooler warmed gently at your ramp rate, camera last — and
   leaves a morning summary. Any sign of you (opening the app, dismissing the alert, any command)
   cancels the countdown. A plan's own wait-for-user step doesn't start it. Configurable under Settings → Safety → Policies.
+- **A question before gear moves**: while a plan runs, Park, Home, a filter change, a rotator turn, the
+  dome and the flat panel ask first, in both looks. Ara also asks when the rig cannot say whether a
+  plan runs. Stop never asks.
+- **Where notices show**: the **bell** in both looks opens the list of what the rig reported, with the
+  number of unread ones on it. Simple Mode also shows warnings and critical notices as messages over
+  the page; they stay until you close them.
+- **What needs you right now**: a run that waits for you, a cooler that gets no power, a device that
+  failed, dew, or a guider that could not calibrate. Simple Mode shows each as a message, the full UI
+  as one window over any tab, with the buttons that help (Resume, Reconnect, the settings page) and
+  Emergency Stop. It goes by itself when the trouble is over. Close puts it away until the trouble
+  comes back.
 - **Notifications** escalate in severity during astronomical darkness so the alarm-worthy ones
   reach you; the §35 alarm loops on Critical until acknowledged.
 
@@ -599,6 +722,12 @@ Ara assumes you're asleep while it works:
   auto-rating with HFR drift, bulk operations, and **Resume Target** to pick up where a previous
   night stopped. A session that was guided shows the polar alignment left after Align in its
   header (**PA ≥ 48″**); hover it for every measurement that night.
+  In Simple Mode, Resume Target opens Plan with the same target, for you to set the filters and
+  frames, and **Capture Calibration Frames** opens Calibration on that night.
+- **Sky Album** collects the objects you have imaged as cards, from the Messier, Caldwell, RCW, NGC,
+  IC and Sharpless catalogues. It is in the bottom bar of the full UI and in the left rail of Simple
+  Mode. Open a card and **Image this** plans that object: the full UI asks for the plan and adds it
+  to the sequence.
 - **Stats** rolls the catalog up: per-target integration, focus-vs-temperature trends, guiding
   RMS history, frame-quality scoring, best-frames sorting, calendar heatmap, CSV export.
 
@@ -637,10 +766,14 @@ resumes where it left off, and transfers pause while an exposure is downloading 
 
 | I want to… | Go to |
 |---|---|
-| find any setting | ⌘K / Ctrl-K |
+| ask for help or report a bug | the **?** in the full UI's bottom bar, or Settings › Rig in Simple Mode |
+| check the rig before bed | Checklist → Before you sleep, or Settings › Rig → Before you sleep in Simple Mode |
+| see a device's driver and firmware | Settings → the device, in both looks |
+| find any setting | ⌘K / Ctrl-K, in both looks |
+| open Settings | ⌘, / Ctrl-, in both looks |
 | connect gear | top-bar equipment chips |
 | pick tonight's target | Planning → Tonight's Sky |
 | define the night | Sequencer (or import your NINA sequence) |
-| check on it from bed | Imaging tab (phone works — same app) |
+| check on it from bed | Monitor (phone works — same app) |
 | see why the pill is amber | tap the health pill |
 | morning report | Notifications + the Stats tab |

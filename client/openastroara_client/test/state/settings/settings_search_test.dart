@@ -123,18 +123,21 @@ void main() {
 
   group('§61.10 action entries', () {
     test('every action id is unique and prefixed action.', () {
-      final index = buildSearchIndex();
+      final index = buildSearchIndex(switchLook: 'Switch look: Full UI', skyAlbum: 'Sky Album');
       final actions = index.where((e) => e.actionId != null).toList();
-      expect(actions, hasLength(15));
+      expect(actions, hasLength(18));
       expect(actions.map((e) => e.id).toSet().length, actions.length);
       expect(actions.map((e) => e.id), everyElement(startsWith('action.')));
     });
 
     test('actions are reachable by intent words', () {
-      final index = buildSearchIndex();
+      final index = buildSearchIndex(skyAlbum: 'Sky Album');
       expect(searchSettings(index, 'image library').any((e) => e.actionId == 'action.library'), isTrue);
       expect(searchSettings(index, 'dark library').any((e) => e.actionId == 'action.calibration'), isTrue);
       expect(searchSettings(index, 'best frames').any((e) => e.actionId == 'action.stats'), isTrue);
+      expect(searchSettings(index, 'monitor').any((e) => e.actionId == 'action.monitor'), isTrue);
+      expect(searchSettings(index, 'messier').any((e) => e.actionId == 'action.album'), isTrue);
+      expect(searchSettings(index, 'idioma').any((e) => e.panelId == 'app.language'), isTrue);
       expect(searchSettings(index, 'backup').any((e) => e.actionId == 'action.backup'), isTrue);
       expect(searchSettings(index, 'wizard').any((e) => e.actionId == 'action.wizard'), isTrue);
       expect(searchSettings(index, 'unread').any((e) => e.actionId == 'action.notifications'), isTrue);

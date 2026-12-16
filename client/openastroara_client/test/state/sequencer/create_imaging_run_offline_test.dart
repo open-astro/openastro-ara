@@ -85,6 +85,7 @@ void main() {
     WidgetTester tester, {
     required SequenceClient? api,
     ProviderContainer? container,
+    bool guiding = true,
   }) async {
     final owned = container == null;
     container ??= ProviderContainer(overrides: [
@@ -100,7 +101,7 @@ void main() {
         home: Consumer(
           builder: (context, ref, _) => ElevatedButton(
             onPressed: () => pending = createImagingRun(ref,
-                    raDeg: 10.7, decDeg: 41.3, targetName: 'M 31')
+                    raDeg: 10.7, decDeg: 41.3, targetName: 'M 31', guiding: guiding)
                 .then<({ImagingRunResult? result, Object? error})>(
                     (r) => (result: r, error: null),
                     onError: (Object e) => (result: null, error: e)),
@@ -186,6 +187,22 @@ void main() {
     expect(outcome.error, isNull);
     expect(drafts.store.values.single.body.toString(),
         contains(startGuidingType));
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('no server: a target without guiding stops the guider first, in a new '
+      'draft and in an open one', (tester) async {
+    final c = ProviderContainer(overrides: [
+      draftSequenceServiceProvider.overrideWithValue(drafts),
+      ...imagingSectionsFromRig(),
+      sequenceApiProvider.overrideWith((ref) => null),
+      phd2SettingsProvider.overrideWith(_GuiderPhd2.new),
+    ]);
+    addTearDown(c.dispose);
+    await run(tester, api: null, container: c, guiding: false);
+    expect(stopGuidingType.allMatches(drafts.store.values.single.body.toString()), hasLength(1));
+    await run(tester, api: null, container: c, guiding: false);
+    expect(stopGuidingType.allMatches(drafts.store.values.single.body.toString()), hasLength(2));
     await tester.pump(const Duration(seconds: 5));
   });
 

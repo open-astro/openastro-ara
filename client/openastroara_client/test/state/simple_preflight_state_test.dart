@@ -189,12 +189,10 @@ void main() {
   // Falsified by: simple_preflight_state.dart SimpleShowingNotifier.build, drop the simpleModeProvider listen.
   for (final (name, toggle) in [
     ('the mode', (ProviderContainer c, bool on) => c.read(simpleModeProvider.notifier).set(on)),
-    ('the feature', (ProviderContainer c, bool on) => c.read(simpleModeFeatureProvider.notifier).set(on)),
   ]) {
     test('Simple Mode opening again ($name toggled) shows Preview and ends a Preflight left running', () async {
       final c = await _container();
       await c.read(simpleModeProvider.future);
-      await c.read(simpleModeFeatureProvider.future);
       expect(c.read(simpleModeActiveProvider), isTrue);
       c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
       await toggle(c, false);
@@ -248,12 +246,10 @@ void main() {
   // Falsified by: simple_preflight_state.dart SimplePreflightNotifier.build, drop the close listens (#1513).
   for (final (name, toggle) in [
     ('the mode', (ProviderContainer c) => c.read(simpleModeProvider.notifier).set(false)),
-    ('the feature', (ProviderContainer c) => c.read(simpleModeFeatureProvider.notifier).set(false)),
   ]) {
     test('Simple Mode closing ($name off) ends Preflight: a focus finished in Advanced starts no polar routine', () async {
       final c = await _container();
       await c.read(simpleModeProvider.future);
-      await c.read(simpleModeFeatureProvider.future);
       c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
       c.read(simplePreflightProvider.notifier).next();
       expect(c.read(simplePreflightProvider), SimplePreflightStep.focus);
@@ -269,7 +265,6 @@ void main() {
   test('#1774 Companion Mode ending (a split-screen tablet widened past 600) ends Preflight: a focus finished in the full UI starts no polar routine', () async {
     final c = await _container(prefs: false);
     await c.read(simpleModeProvider.future);
-    await c.read(simpleModeFeatureProvider.future);
     c.read(_side.notifier).set(390);
     expect(c.read(simpleModeActiveProvider), isTrue);
     c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
@@ -287,7 +282,6 @@ void main() {
   test('#1774 Companion Mode starting with both prefs off opens Simple Mode on Preview', () async {
     final c = await _container(prefs: false);
     await c.read(simpleModeProvider.future);
-    await c.read(simpleModeFeatureProvider.future);
     expect(c.read(simpleModeActiveProvider), isFalse);
     c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.focus);
     c.read(_side.notifier).set(390);
@@ -298,7 +292,6 @@ void main() {
   Future<ProviderContainer> onPolar() async {
     final c = await _container();
     await c.read(simpleModeProvider.future);
-    await c.read(simpleModeFeatureProvider.future);
     c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
     c.read(_focus.notifier).set(SetupStepState.done);
     c.read(simplePreflightProvider.notifier).next();
@@ -311,7 +304,6 @@ void main() {
   test('entering Polar over a finished check keeps the verdict: no start, so no Home and no wiped readout', () async {
     final c = await _container();
     await c.read(simpleModeProvider.future);
-    await c.read(simpleModeFeatureProvider.future);
     (c.read(polarAlignLiveProvider.notifier) as _Live).checked();
     c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
     c.read(_focus.notifier).set(SetupStepState.done);
@@ -338,7 +330,6 @@ void main() {
   test('a queue Preflight started keeps running after Simple Mode closes', () async {
     final c = await _container();
     await c.read(simpleModeProvider.future);
-    await c.read(simpleModeFeatureProvider.future);
     c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
     (c.read(simpleRunProvider.notifier) as _Plan).queued();
     c.read(_focus.notifier).set(SetupStepState.done);

@@ -1,0 +1,148 @@
+import 'condition_catalog.dart';
+import 'imaging_run_body.dart';
+import 'instruction_catalog.dart';
+import 'nina_dom.dart';
+
+/// How a run starts and ends, as the full UI's Run asks it, read from and
+/// written into the plan's body. Pure. The choices are steps of the saved plan,
+/// not of one run: the rig runs what is saved, and Simple Mode's plans hold the
+/// same steps.
+
+bool _isDawn(Map<String, dynamic> condition) => dawnLabel(condition) != null;
+
+bool _isExposure(Map<String, dynamic> step) => isType(step, takeExposureType);
+
+/// The rig takes an exposure with no image type as a light frame.
+bool _isLight(Map<String, dynamic> step) =>
+    _isExposure(step) &&
+    const {'', 'LIGHT'}.contains('${step['ImageType'] ?? ''}'.trim().toUpperCase());
+
+/// A step that has to run after dawn too: the gear is put away, or the frames
+/// need no dark sky. A block that holds one gets no dawn stop.
+bool _isEndOfNight(Map<String, dynamic> step) =>
+    const [
+      warmCameraType,
+      parkScopeType,
+      flatPanelFlatsType,
+      skyFlatsType,
+      closeFlatPanelCoverType,
+    ].any((type) => isType(step, type)) ||
+    '${step[r'$type']}'.contains('.SequenceItem.Dome.') ||
+    (_isExposure(step) && !_isLight(step));
+
+bool _any(Map<String, dynamic> node, bool Function(Map<String, dynamic>) test) =>
+    childrenOf(node).any((c) => test(c) || _any(c, test));
+
+/// Whether [root] takes light frames: without, there is nothing to stop at
+/// dawn.
+bool takesLights(Map<String, dynamic> root) => _any(root, _isLight);
+
+/// The dawn labels of the dawn stops in [root].
+Set<String> dawnStopsIn(Map<String, dynamic> root) => {
+  for (final c in conditionsOf(root)) ?dawnLabel(c),
+  for (final c in childrenOf(root)) ...dawnStopsIn(c),
+};
+
+/// Whether a light frame of [root] has no dawn stop over it.
+bool _lightsPastDawn(Map<String, dynamic> node) =>
+    dawnOf(node) == null &&
+    childrenOf(node).any(
+      (c) => _isLight(c) || (isContainer(c) && _lightsPastDawn(c)),
+    );
+
+/// [root] with its light frames ending at the dawn named [label], and whether
+/// all of them do. One condition on the outermost block is enough: the rig
+/// checks the conditions of every block around a step before it runs it. A dawn
+/// stop the plan already has stays as it is. A light frame right in the plan,
+/// or in a block that also ends the night, has no block to stop.
+({Map<String, dynamic> body, bool all}) withDawnStops(
+  Map<String, dynamic> root,
+  String label,
+) {
+  Map<String, dynamic> stop(Map<String, dynamic> node) {
+    if (!isContainer(node) || !_lightsPastDawn(node)) return node;
+    // The steps of a parallel block do not look at its conditions.
+    if (_any(node, _isEndOfNight) || isType(node, _parallelType)) {
+      return withChildren(node, [for (final c in childrenOf(node)) stop(c)]);
+    }
+    final conditions = conditionsOf(node);
+    return withConditions(node, [
+      // A block repeats while its conditions hold: a dawn stop alone would
+      // take its frames again until dawn.
+      if (conditions.isEmpty)
+        conditionForType(loopConditionType)!.build()..['Iterations'] = 1,
+      ...conditions,
+      dawnCondition(label),
+    ]);
+  }
+
+  if (!_lightsPastDawn(root)) return (body: root, all: true);
+  final body = withChildren(root, [for (final c in childrenOf(root)) stop(c)]);
+  return (body: body, all: !_lightsPastDawn(body));
+}
+
+const _parallelType =
+    'OpenAstroAra.Sequencer.Container.ParallelContainer, OpenAstroAra.Sequencer';
+
+/// [root] without its dawn stops. A block with no other condition keeps its
+/// own: "until dawn" is then how long it repeats, not a stop.
+Map<String, dynamic> withoutDawnStops(Map<String, dynamic> node) {
+  if (dawnStopsIn(node).isEmpty) return node;
+  final conditions = conditionsOf(node);
+  final kept = [for (final c in conditions) if (!_isDawn(c)) c];
+  final stopsHere = kept.isNotEmpty && kept.length < conditions.length;
+  final kids = childrenOf(node);
+  final out = kids.isEmpty
+      ? node
+      : withChildren(node, [for (final c in kids) withoutDawnStops(c)]);
+  return stopsHere ? withConditions(out, kept) : out;
+}
+
+/// Whether [root] itself waits for the dark or an hour before its first light
+/// frame, so it can start by day and still stop at the next dawn. The waits a
+/// scheduled start writes are not its own.
+bool waitsForTheNight(Map<String, dynamic> root) {
+  bool? walk(Map<String, dynamic> node) {
+    for (final c in childrenOf(node)) {
+      if (_isLight(c)) return false;
+      if (isType(c, _waitForSunType) || isType(c, waitForTimeType)) return true;
+      if (walk(c) case final found?) return found;
+    }
+    return null;
+  }
+
+  // Scheduling nothing takes the start's own waits out.
+  return walk(scheduleRunBody(root, null, now: DateTime(2000))) ?? false;
+}
+
+const _waitForSunType =
+    'OpenAstroAra.Sequencer.SequenceItem.Utility.WaitForSunAltitude, OpenAstroAra.Sequencer';
+
+/// Whether [root] parks the mount as one of its last steps.
+bool parksAtEnd(Map<String, dynamic> root) =>
+    childrenOf(root).skip(liveAppendIndex(root)).any(_isPark);
+
+/// Whether a step inside a block parks the mount: that one is the plan's, not
+/// the box's to take out.
+bool parksInABlock(Map<String, dynamic> root) =>
+    childrenOf(root).any((c) => _any(c, _isPark));
+
+bool _isPark(Map<String, dynamic> step) => isType(step, parkScopeType);
+
+/// [root] parking the mount after its last block, before the camera warms up,
+/// or without that step.
+Map<String, dynamic> withParkAtEnd(Map<String, dynamic> root, bool park) {
+  if (park == parksAtEnd(root)) return root;
+  final at = liveAppendIndex(root);
+  final kids = childrenOf(root);
+  if (park) {
+    return withChildren(
+      root,
+      kids..insert(at, instructionForType(parkScopeType)!.build()),
+    );
+  }
+  return withChildren(root, [
+    for (final (i, c) in kids.indexed)
+      if (i < at || !_isPark(c)) c,
+  ]);
+}

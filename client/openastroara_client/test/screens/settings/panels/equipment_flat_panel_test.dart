@@ -7,10 +7,12 @@ import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/flat_panel_status.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/settings/panels/equipment_flat_panel.dart';
+import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/equipment/flat_panel_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
 import 'package:openastroara/widgets/settings/section_load_state.dart';
@@ -99,6 +101,8 @@ Future<_FakeFlatApi> _pump(WidgetTester tester, FlatPanelStatus? status, {FakeSa
       savedServerServiceProvider.overrideWithValue(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
       flatPanelApiFactoryProvider.overrideWithValue((_) => api),
+      deviceDriverProvider.overrideWith((ref, type) async => null),
+      sequenceApiProvider.overrideWithValue(null), // no plan on the rig
       if (safety != null) ...[
         // The rig's safety policies, loaded as in the app (ADR 0015).
         profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
@@ -202,6 +206,8 @@ void main() {
         savedServerServiceProvider.overrideWithValue(
             _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
         flatPanelApiFactoryProvider.overrideWithValue((_) => api),
+        deviceDriverProvider.overrideWith((ref, type) async => null),
+        sequenceApiProvider.overrideWithValue(null), // no plan on the rig
       ],
       child: const MaterialApp(home: Scaffold(body: EquipmentFlatPanel())),
     ));

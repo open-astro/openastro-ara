@@ -75,19 +75,16 @@ void main() {
         featurePrefs: feature,
         simplePrefs: simple,
       );
-      await c.read(simpleModeFeatureProvider.future);
       await c.read(simpleModeProvider.future);
       expect(c.read(simpleModeActiveProvider), isTrue);
       expect(feature.saves, isEmpty);
       expect(simple.saves, isEmpty);
       expect(c.read(simpleModeProvider).value, isFalse);
-      expect(c.read(simpleModeFeatureProvider).value, isFalse);
     },
   );
 
   test('outside Companion Mode the saved prefs decide', () async {
     final c = _container(TargetPlatform.macOS, 390);
-    await c.read(simpleModeFeatureProvider.future);
     await c.read(simpleModeProvider.future);
     expect(c.read(simpleModeActiveProvider), isFalse);
   });

@@ -266,7 +266,13 @@ class TonightSkyObject {
   }
 }
 
-
+/// §36.8 slice-4 — where "now" falls against an object's dark window, driving
+/// the timing line's at-a-glance treatment: **open** (shoot it now — green),
+/// **upcoming** (neutral, the default look), **passed** (dimmed — tonight's
+/// chance is gone), **none** (no window on the wire). Pure and
+/// instant-parameterised so it unit-tests without a clock seam. Boundary
+/// instants count as open (isBefore/isAfter are strict) — an exposure started
+/// in the window's last minute is still in the window.
 enum TonightWindowState { none, upcoming, open, passed }
 
 TonightWindowState windowStateFor(TonightSkyObject o, DateTime nowUtc) {

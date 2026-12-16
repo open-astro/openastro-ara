@@ -337,6 +337,7 @@ namespace OpenAstroAra.Test {
             Assert.That(postedNotifications, Has.Count.EqualTo(1));
             Assert.That(postedNotifications[0].Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(postedNotifications[0].Category, Is.EqualTo(NotificationCategory.Safety));
+            Assert.That(postedNotifications[0].RelatedEntityId, Is.EqualTo("safety.emergency_stop"));
         }
 
         [Test]

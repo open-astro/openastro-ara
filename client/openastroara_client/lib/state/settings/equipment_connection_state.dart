@@ -63,6 +63,9 @@ class EquipmentConnectionNotifier
       api.getEquipmentConnectionSection();
 
   @override
+  Object? wire(EquipmentConnectionSettings value) => ProfileApi.equipmentConnectionToJson(value);
+
+  @override
   Future<Tagged<EquipmentConnectionSettings>> send(
     ProfileApi api,
     EquipmentConnectionSettings value,

@@ -182,8 +182,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get deviceClearanceLimitHint =>
-      'Set in the full app: Settings › Unattended running › When to stop.';
+  String get deviceClearanceLimitHint => 'Set in All settings › When to stop.';
 
   @override
   String get deviceAuto => 'Auto';
@@ -448,6 +447,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String deviceSafetyLastChange(String time) {
+    return 'Last change: $time';
+  }
+
+  @override
   String deviceUnsafeSince(String time) {
     return 'Unsafe since $time';
   }
@@ -665,7 +669,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceKeepSharpCustomHint =>
-      'Set in Advanced Mode\'s Settings. Pick a preset to replace those values.';
+      'Set in All settings › Autofocus. Pick a preset to replace those values.';
 
   @override
   String get settingsAdvancedToggle => 'Advanced';
@@ -875,6 +879,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get previewClipped => 'Clipped';
+
+  @override
+  String get previewOffsetBinning => 'Offset and binning';
+
+  @override
+  String get previewOffset => 'Offset';
+
+  @override
+  String get previewBinning => 'Binning';
 
   @override
   String get previewLoop => 'Loop';
@@ -1140,9 +1153,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchSettingPermanentPier => 'Permanent pier';
 
   @override
-  String get searchSettingSimpleMode => 'Simple Mode';
-
-  @override
   String get searchSettingChangeProfile => 'Change profile';
 
   @override
@@ -1210,9 +1220,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchWordsPermanentPier => 'polar alignment observatory';
-
-  @override
-  String get searchWordsSimpleMode => 'full ui advanced';
 
   @override
   String get searchWordsChangeProfile => 'profile';
@@ -1494,6 +1501,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellAddDevice => 'Add a device';
 
   @override
+  String get gearConnectAtStart => 'Connect at start';
+
+  @override
+  String get gearRemove => 'Remove this device';
+
+  @override
+  String gearRemoveAsk(String name) {
+    return 'Remove $name? The rig forgets it and no longer connects it. Add a device brings it back.';
+  }
+
+  @override
+  String gearMore(String title) {
+    return 'More for $title';
+  }
+
+  @override
   String get shellChooseDevice => 'Choose…';
 
   @override
@@ -1565,9 +1588,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String previewPreflightWaiting(Object step) {
     return '$step: waiting for you';
   }
-
-  @override
-  String get shellFullUi => 'Full UI';
 
   @override
   String get shellOpenSourceLicenses => 'Open-source licenses';
@@ -1725,6 +1745,268 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planSearch => 'Search';
 
   @override
+  String get coordTitle => 'Target by coordinates';
+
+  @override
+  String get coordOpen => 'Target by coordinates (RA/Dec)';
+
+  @override
+  String get coordResolvedTitle => 'Resolved target';
+
+  @override
+  String get coordName => 'Name';
+
+  @override
+  String get coordNameHint => 'AB Cas, TOI-700 field, …';
+
+  @override
+  String get coordRaUnreadable => 'Can\'t read this RA';
+
+  @override
+  String get coordDecUnreadable => 'Can\'t read this Dec';
+
+  @override
+  String get coordEpochHelp =>
+      'J2000: catalogs, SIMBAD, Gaia, plate solves. JNow: a hand controller or planetarium readout for tonight — converted to J2000 for the run.';
+
+  @override
+  String get coordRaUnitHelp =>
+      'A single decimal RA below 24 could be hours or degrees — pick which.';
+
+  @override
+  String get coordRaInDegrees => 'RA in °';
+
+  @override
+  String get coordRaInHours => 'RA in h';
+
+  @override
+  String coordFromJNow(String position) {
+    return 'from JNow $position (today)';
+  }
+
+  @override
+  String get coordHelp =>
+      'Paste a position from SIMBAD, Gaia or your mount — sexagesimal or decimal.';
+
+  @override
+  String get coordRecent => 'Recent';
+
+  @override
+  String get coordForget => 'Forget';
+
+  @override
+  String get coordOfflineIndex => 'Offline index';
+
+  @override
+  String coordAlso(String names) {
+    return 'also $names';
+  }
+
+  @override
+  String get coordShowOnSky => 'Show on sky';
+
+  @override
+  String get coordAddToPlan => 'Add to plan';
+
+  @override
+  String get coordUse => 'Use as target';
+
+  @override
+  String planFraming(String angle) {
+    return 'Framing $angle°';
+  }
+
+  @override
+  String planFramingOffCenter(String angle) {
+    return 'Framing $angle° · off center';
+  }
+
+  @override
+  String get planFramingClear => 'Clear framing';
+
+  @override
+  String get planRotateCamera => 'Rotate camera';
+
+  @override
+  String get rotateTitle => 'Rotate camera by hand';
+
+  @override
+  String get rotateClose => 'Close';
+
+  @override
+  String get rotateChecking => 'Checking at 1×1…';
+
+  @override
+  String get rotateExposing => 'Exposing & solving…';
+
+  @override
+  String get rotateTakeFrame => 'Take frame';
+
+  @override
+  String get rotateStopLoop => 'Stop loop';
+
+  @override
+  String get rotateStartLoop => 'Start loop';
+
+  @override
+  String get rotateDone => 'Done';
+
+  @override
+  String get rotateNoFraming =>
+      'Switch on Framing on the sky and put the box on your target — the dial\'s angle is what the camera is measured against.';
+
+  @override
+  String rotateStale(String old, String now) {
+    return 'Plan angle changed — this readout measured against $old°. Start again to measure against $now°.';
+  }
+
+  @override
+  String get rotateExposureRange =>
+      'Exposure must be between 0.01 and 60 seconds.';
+
+  @override
+  String get rotateTargetFallback => 'Framed target';
+
+  @override
+  String get rotateNoFramingTitle => 'No framing on the sky';
+
+  @override
+  String get rotateFromDial => 'Planned framing from the dial';
+
+  @override
+  String get rotateFramingOff => 'Framing is off';
+
+  @override
+  String get rotatePlannedAngle => 'planned angle';
+
+  @override
+  String get rotateExposure => 'Exposure';
+
+  @override
+  String get rotatePerFrame => 'per frame; the solve follows';
+
+  @override
+  String get rotateLoop => 'Loop';
+
+  @override
+  String get rotateSingle => 'Single';
+
+  @override
+  String get rotateBinning => 'Binning for the readout';
+
+  @override
+  String rotateBinAuto(String bin) {
+    return 'Auto ($bin×)';
+  }
+
+  @override
+  String get rotateIntro =>
+      'Point the mount at the target first (GoTo on the sky), loosen the camera, then take a frame. Each solve shows how far to turn and draws where the camera really points on the sky.';
+
+  @override
+  String get rotateIntroSimple =>
+      'Point the telescope at any clear patch of stars away from the pole, loosen the camera, then press Start loop. Ara only reads the angle: it never moves the mount. Each frame shows how far to turn.';
+
+  @override
+  String rotateToGo(String target, String solved, String tolerance) {
+    return 'to go · target $target · solved $solved · ±$tolerance';
+  }
+
+  @override
+  String rotateFrameNoteMatch(String frame) {
+    return 'Frame $frame · the arrow is north in this picture; turn the camera until the picture\'s edges line up with the green rectangle. On the sky, the amber scope box shows where the camera points right now beside the planned framing.';
+  }
+
+  @override
+  String rotateFrameNoteOff(String frame) {
+    return 'Frame $frame · the arrow is north in this picture; turn the camera until the picture\'s edges line up with the amber rectangle. On the sky, the amber scope box shows where the camera points right now beside the planned framing.';
+  }
+
+  @override
+  String rotateFrameCheck(String frame) {
+    return '$frame (1×1 check)';
+  }
+
+  @override
+  String get rotateHintChecking => 'Checking at full resolution';
+
+  @override
+  String get rotateHintCheckingDetail =>
+      'One 1×1 frame at the full plate-solve exposure — hold the camera still.';
+
+  @override
+  String get rotateHintApproved => 'Framing approved';
+
+  @override
+  String rotateHintApprovedDetail(String angle, String tolerance) {
+    return 'The full-resolution solve reads $angle°, within ±$tolerance° of the plan. Tighten the camera — you are done.';
+  }
+
+  @override
+  String get rotateHintNotQuite => 'Not quite';
+
+  @override
+  String rotateHintNotQuiteDetail(String angle) {
+    return 'At full resolution the camera is $angle° off the plan. Keep adjusting, then press Done again.';
+  }
+
+  @override
+  String get rotateHintNoCamera => 'Camera unavailable';
+
+  @override
+  String get rotateHintNoCameraDetail =>
+      'The camera stopped responding. Check its USB cable and power, then try again.';
+
+  @override
+  String get rotateHintNoSolve => 'No solve';
+
+  @override
+  String get rotateHintNoSolveDetail =>
+      'The field would not solve. Check the sky and the exposure, then try again.';
+
+  @override
+  String get rotateHintSolving => 'Solving';
+
+  @override
+  String get rotateHintSolvingDetail => 'The first frame is on its way.';
+
+  @override
+  String get rotateHintOnTarget => 'On target';
+
+  @override
+  String get rotateHintOnTargetDetail =>
+      'Tighten the camera here — the framing matches the plan.';
+
+  @override
+  String get rotateHintMove => 'Make a move';
+
+  @override
+  String rotateHintMoveDetail(String angle) {
+    return 'Turn the camera about $angle either way, then watch which way the number goes.';
+  }
+
+  @override
+  String get rotateHintBack => 'Go back';
+
+  @override
+  String rotateHintPastDetail(String angle) {
+    return 'You went past it — back the other way, about $angle.';
+  }
+
+  @override
+  String rotateHintWrongWayDetail(String angle) {
+    return 'The other way from your last turn — about $angle.';
+  }
+
+  @override
+  String get rotateHintKeep => 'Keep going';
+
+  @override
+  String rotateHintKeepDetail(String angle) {
+    return 'Same way you just turned — about $angle more.';
+  }
+
+  @override
   String get planSearchOrPick => 'Search, or pick in the sky.';
 
   @override
@@ -1799,6 +2081,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planSaving => 'Saving…';
+
+  @override
+  String planEditedTargetGone(String name) {
+    return '$name is no longer on the list';
+  }
 
   @override
   String get planSave => 'Save';
@@ -1930,6 +2217,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planStopPlanConfirm => 'Stop plan';
 
   @override
+  String get planSkipTarget => 'Skip this target';
+
+  @override
+  String planSkipTargetAsk(String name) {
+    return 'Skip $name? Its frames so far are kept. The plan goes on with the next target, or ends if this is the last.';
+  }
+
+  @override
+  String get planSkipTargetConfirm => 'Skip';
+
+  @override
+  String get planActionSkipTarget => 'skip the target';
+
+  @override
+  String get skipTargetUnsupported =>
+      'This rig cannot skip a whole target yet. Update the rig.';
+
+  @override
+  String get planVerifyPosition => 'Verify position';
+
+  @override
+  String get planVerifyingPosition => 'Taking a 2 s picture…';
+
+  @override
   String get planKeepImaging => 'Keep imaging';
 
   @override
@@ -1991,6 +2302,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shellLanguageSystem => 'System';
+
+  @override
+  String get settingsLanguageHint =>
+      'System follows this device. Only on this device, until Ara is closed. Much of the full UI is still in English only.';
 
   @override
   String get estopCompactStop => 'STOP';
@@ -2558,6 +2873,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bahtinovPxFromFocus => 'px from focus';
+
+  @override
+  String get bahtinovTapStar => 'Tap a star to zoom in on it';
+
+  @override
+  String get bahtinovWholeFrame => 'Whole frame';
+
+  @override
+  String get bahtinovZoom => 'Zoom';
 
   @override
   String get bahtinovFinish => 'Finish';
@@ -4094,6 +4418,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get padPausePlan => 'Pause the plan to move the mount';
 
   @override
+  String get padCheckingPlan => 'Checking for a running plan';
+
+  @override
   String get padPolarRunning => 'Polar alignment is running';
 
   @override
@@ -5096,6 +5423,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String calibrationFlatsForNight(String date, String target) {
+    return 'Filters of $date · $target';
+  }
+
+  @override
+  String libraryTargetUnknown(String name) {
+    return 'Ara does not know where $name is in the sky. Search for it, or pick it on the sky.';
+  }
+
+  @override
   String calibrationFlatsForSession(String target) {
     return 'Tonight\'s filters · $target';
   }
@@ -5294,6 +5631,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planFlatsEndOfNight => 'End of night';
+
+  @override
+  String get previewStarPick => 'Tap a star to guide on it';
+
+  @override
+  String get previewStarPicked => 'Guide star picked. Tap it again to clear it';
+
+  @override
+  String get guideAdvancedSettings => 'Advanced guider settings…';
+
+  @override
+  String get planGuiding => 'Guiding';
+
+  @override
+  String get planGuidingOffHint =>
+      'Imaged without guiding: it is stopped before the mount goes there. Keep the exposures short.';
+
+  @override
+  String get planNotGuided => 'not guided';
 
   @override
   String get planFlatsHint =>
@@ -6413,7 +6769,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bestSort => 'Sort';
 
   @override
-  String get bestSortScore => 'Score';
+  String get bestSortScore => 'Best';
 
   @override
   String get bestSortTransit => 'Transit';
@@ -6493,7 +6849,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bestFieldUnknown =>
-      'Field not known. Set your camera and telescope in Settings > Rig.';
+      'Field not known. Set your camera and telescope in Settings.';
 
   @override
   String bestCount(int shown, int total) {
@@ -6994,7 +7350,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get limitsMeasuredHorizonCaption =>
-      'Change it in Advanced Mode › Settings › Site.';
+      'Change it in All settings › Where you observe.';
 
   @override
   String get limitsAtMeridian => 'At the meridian';
@@ -7492,5 +7848,448 @@ class AppLocalizationsEn extends AppLocalizations {
   String get liveFlipInProgress => 'Meridian flip in progress';
 
   @override
+  String rigNoticesSeveral(int count) {
+    return '$count warnings from the rig';
+  }
+
+  @override
+  String get noticesTitle => 'Notifications';
+
+  @override
+  String noticesUnread(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unread notifications',
+      one: '1 unread notification',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noticesClose => 'Close notifications';
+
+  @override
+  String get noticesMarkAllRead => 'Mark all read';
+
+  @override
+  String get noticesNoRig => 'Connect to your rig to see its notifications.';
+
+  @override
+  String get noticesNone => 'You\'re all caught up.';
+
+  @override
+  String get noticesNoneDetail =>
+      'Anything Ara decides on its own — a guider that gave up, a run that stopped early — waits for you here.';
+
+  @override
+  String noticesTruncated(int count) {
+    return 'Showing the newest $count. Older ones are still on your rig.';
+  }
+
+  @override
+  String get noticesToday => 'Today';
+
+  @override
+  String get noticesYesterday => 'Yesterday';
+
+  @override
+  String get noticesJustNow => 'just now';
+
+  @override
+  String noticesMinutesAgo(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes ago',
+      one: '1 minute ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String noticesHoursAgo(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours ago',
+      one: '1 hour ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String noticesDaysAgo(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days ago',
+      one: 'yesterday',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noticesCategoryEquipment => 'Equipment';
+
+  @override
+  String get noticesCategoryRun => 'Run';
+
+  @override
+  String get noticesCategoryStorage => 'Storage';
+
+  @override
+  String get noticesCategorySafety => 'Safety';
+
+  @override
+  String get noticesCategoryAlarm => 'Alarm';
+
+  @override
+  String get rigNoticesReview => 'Review';
+
+  @override
   String get surveyPictureCredit => 'DSS2 color survey (CDS hips2fits)';
+
+  @override
+  String get unsavedAsk => 'Discard your changes?';
+
+  @override
+  String get unsavedSequence => 'Your changes to the sequence are not saved.';
+
+  @override
+  String get unsavedSettings => 'Your changes in Settings are not saved.';
+
+  @override
+  String get launchpadAsk => 'Back to the launchpad?';
+
+  @override
+  String get launchpadAskHint =>
+      'You go back to choosing a rig and a profile. Nothing running on the rig is affected.';
+
+  @override
+  String get switchLookToFull => 'Switch look: Full UI';
+
+  @override
+  String get switchLookToSimple => 'Switch look: Simple Mode';
+
+  @override
+  String get switchLookStopsPolar => 'Switching stops the polar alignment';
+
+  @override
+  String get switchLookStopsPolarHint =>
+      'Preflight started it and it moves the mount. Stay here to finish it.';
+
+  @override
+  String get switchLookStopPolar => 'Stop it and switch';
+
+  @override
+  String get switchLookStay => 'Stay';
+
+  @override
+  String get switchLookAnyway => 'Switch anyway';
+
+  @override
+  String get settingsAll => 'All settings';
+
+  @override
+  String get searchWordsSettingsAll =>
+      'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats';
+
+  @override
+  String get deviceClearanceLimitChange => 'Change the clearance limit';
+
+  @override
+  String get searchWordsSwitchLook =>
+      'full ui advanced simple mode design layout';
+
+  @override
+  String get diagnosticsNotConnected => 'Diagnostics: not connected';
+
+  @override
+  String get diagnosticsNominal => 'Diagnostics: nominal';
+
+  @override
+  String diagnosticsCritical(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Diagnostics: $count issues — critical',
+      one: 'Diagnostics: 1 issue — critical',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagnosticsWarning(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Diagnostics: $count issues — warning',
+      one: 'Diagnostics: 1 issue — warning',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagnosticsInfo(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Diagnostics: $count issues — info',
+      one: 'Diagnostics: 1 issue — info',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagnosticsOpen(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Diagnostics: $count open issues',
+      one: 'Diagnostics: 1 open issue',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagnosticsEvents(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count events',
+      one: '1 event',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get faultsNoneStanding => 'Faults: none standing';
+
+  @override
+  String faultsCritical(int count) {
+    return 'Faults: $count standing — critical';
+  }
+
+  @override
+  String faultsAdvisory(int count) {
+    return 'Faults: $count standing — advisory';
+  }
+
+  @override
+  String get faultsRefresh => 'Refresh fault history';
+
+  @override
+  String get faultsNoServer => 'No server connected';
+
+  @override
+  String get faultsNoneRecorded => 'No faults recorded';
+
+  @override
+  String get faultsLoadMore => 'Load more…';
+
+  @override
+  String get faultUnresolved => 'unresolved';
+
+  @override
+  String get runStartTitle => 'Start the run';
+
+  @override
+  String get runStartNow => 'Now';
+
+  @override
+  String runStartAtDark(String time) {
+    return 'At dark ($time)';
+  }
+
+  @override
+  String get runStartAtTime => 'At a time';
+
+  @override
+  String runStartWaitRemoved(String time) {
+    return 'The sequence\'s own wait until $time is taken out.';
+  }
+
+  @override
+  String get runStartStopAtDawn => 'Stop at dawn';
+
+  @override
+  String runStartStopAtDawnAt(String time) {
+    return 'Stop at dawn ($time)';
+  }
+
+  @override
+  String get runStartNoSite =>
+      'Set where you observe in Settings, so Ara knows when dawn is.';
+
+  @override
+  String get runStartNotDark =>
+      'It is not dark at that start, so there is no dawn to stop at yet.';
+
+  @override
+  String get runStartLooseLights =>
+      'Light frames outside a block go on after dawn.';
+
+  @override
+  String get runStartPark => 'Park the mount at the end';
+
+  @override
+  String get runStartParkInPlan => 'A step of the sequence already does this.';
+
+  @override
+  String get runStartSaved =>
+      'Ara saves these choices as steps of the sequence.';
+
+  @override
+  String get runStartGo => 'Start run';
+
+  @override
+  String get runStartReadFailed =>
+      'The sequence couldn\'t be read, so the run didn\'t start. Check the connection and try again.';
+
+  @override
+  String get runStartWhichVersion => 'Which version do you want?';
+
+  @override
+  String get runStartChangedElsewhere =>
+      'This sequence was changed on another device, and you have changes here that are not saved. Only one version can stay. The other one is lost.';
+
+  @override
+  String get runStartKeepMine => 'Keep mine';
+
+  @override
+  String get runStartTakeTheirs => 'Take the rig\'s version';
+
+  @override
+  String get runStartClockFailed =>
+      'The rig\'s clock couldn\'t be read, so the start time wasn\'t set and the run didn\'t start. Try again, or start now.';
+
+  @override
+  String get rigPromptsTitle => 'The rig needs you';
+
+  @override
+  String get rigPromptRunWaits => 'The run is paused and waits for you.';
+
+  @override
+  String get rigPromptsClose => 'Close';
+
+  @override
+  String get bestWhy => 'Why?';
+
+  @override
+  String get bestWhyHide => 'Hide';
+
+  @override
+  String get bestSortAndFilter => 'Sort and filter';
+
+  @override
+  String get subCalculatorTitle => 'Optimal Sub calculator';
+
+  @override
+  String whyHoursNeeded(String tiers) {
+    return 'Hours needed: $tiers';
+  }
+
+  @override
+  String whyCaptured(String hours) {
+    return 'You have $hours h captured on this target so far.';
+  }
+
+  @override
+  String whySubLength(String length) {
+    return 'Optimal sub ≈ $length';
+  }
+
+  @override
+  String get whySubCredit =>
+      'Sub-exposure criterion popularised by Dr. Robin Glover (SharpCap)';
+
+  @override
+  String get bestNotUpTitle => 'Nothing on the list is up right now';
+
+  @override
+  String bestNotUpBody(String time) {
+    return 'The next one opens at $time.';
+  }
+
+  @override
+  String get bestShowAllNight => 'Show the whole night';
+
+  @override
+  String get bestSortHours => 'Most hours';
+
+  @override
+  String get preSleepTitle => 'Before you sleep';
+
+  @override
+  String get preSleepHint =>
+      'A one-shot self-test of the rig as it stands: equipment, storage, the plate solver, the cooler, the mount, the running sequence\'s meridian crossings tonight, the unattended hours and the device that will sound the alarm. After dark, with a sequence running, Ara shows it once; it stays here with a refresh.';
+
+  @override
+  String get preSleepNone =>
+      'No checklist: not connected, or Ara predates the pre-sleep check.';
+
+  @override
+  String preSleepFailed(String reason) {
+    return 'Could not read the checklist: $reason';
+  }
+
+  @override
+  String get preSleepRefresh => 'Refresh';
+
+  @override
+  String get preSleepAnswered => 'Answered for tonight';
+
+  @override
+  String get preSleepAllGood => 'All good for tonight';
+
+  @override
+  String get helpTitle => 'Help / Report a bug';
+
+  @override
+  String get helpBody =>
+      'Found a bug or have a question? Open an issue on GitHub. The Copy diagnostics button below puts the build info on your clipboard — paste it into the issue body so we have context.';
+
+  @override
+  String get helpAppVersion => 'App version';
+
+  @override
+  String get helpActiveServer => 'Active server';
+
+  @override
+  String get helpRigsThisSession => 'Rigs this session';
+
+  @override
+  String get helpClientLog => 'Client log';
+
+  @override
+  String get helpLinks => 'Useful links';
+
+  @override
+  String helpLinkIssues(String url) {
+    return '$url (file a new issue)';
+  }
+
+  @override
+  String helpLinkWiki(String url) {
+    return '$url (docs + troubleshooting)';
+  }
+
+  @override
+  String get helpCopy => 'Copy diagnostics';
+
+  @override
+  String get helpCopied => 'Diagnostics copied to clipboard.';
+
+  @override
+  String get helpCopyFailed => 'Failed to copy diagnostics to clipboard.';
+
+  @override
+  String helpLinkFailed(String url) {
+    return 'Could not open $url';
+  }
+
+  @override
+  String get calibrationBiasAgain =>
+      'The lights already have matching bias frames. Tick it to shoot them again.';
 }

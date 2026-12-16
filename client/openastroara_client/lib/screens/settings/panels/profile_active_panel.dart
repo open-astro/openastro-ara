@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../state/profile_management_state.dart';
 import '../../../theme/ara_colors.dart';
+import '../../../widgets/page_with_stop.dart';
 import '../../../widgets/profile/profile_import_flow.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../profile_management_screen.dart';
@@ -91,7 +92,7 @@ class ProfileActivePanel extends ConsumerWidget {
           children: [
             FilledButton.icon(
               onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
+                AraPageRoute(
                   builder: (_) => const ProfileManagementScreen(),
                 ),
               ),

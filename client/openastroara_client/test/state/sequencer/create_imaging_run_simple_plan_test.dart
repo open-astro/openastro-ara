@@ -11,12 +11,14 @@ import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/models/focuser_status.dart';
 import 'package:openastroara/state/equipment/focuser_state.dart';
 import 'package:openastroara/state/settings/autofocus_settings_state.dart';
+import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/settings/filter_set_state.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 
+import '../../support/fake_section_rig.dart' show rigDefaults;
 import '../../support/section_load.dart';
 import '../../support/imaging_sections.dart';
 import '../../support/settings_values.dart';
@@ -175,6 +177,30 @@ void main() {
     expect(json, contains('"Iterations":30'));
   });
 
+  testWidgets('what was typed in Settings and not saved stays out of the run', (
+    tester,
+  ) async {
+    container.dispose();
+    container = ProviderContainer(overrides: [
+      ...imagingSectionsFromRig().skip(1),
+      sequenceApiProvider.overrideWith((ref) => seq),
+    ]);
+    await tester.runAsync(
+      () => loadSection(container, imagingDefaultsProvider, 'imaging-defaults'),
+    );
+    final section = container.read(imagingDefaultsProvider.notifier);
+    const typed = Duration(seconds: 777);
+    section.edit((d) => d.copyWith(defaultExposure: typed));
+
+    await _run(tester, container, frameCount: 30);
+    expect(jsonEncode(seq.bodies.single), contains('"ExposureTime":5.0'));
+    expect(
+      container.read(imagingDefaultsProvider).value!.defaultExposure,
+      typed,
+      reason: 'the page keeps it',
+    );
+  });
+
   testWidgets('connected with the imaging defaults not loaded from the rig, no run is built from the class defaults (ADR 0015)', (
     tester,
   ) async {
@@ -290,9 +316,11 @@ void main() {
         ],
       );
       await tester.runAsync(
-        () => loadSection(container, autofocusSettingsProvider, 'autofocus'),
+        () => loadSection(container, autofocusSettingsProvider, 'autofocus', {
+          ...rigDefaults['autofocus']!,
+          'trigger_temp_delta_c': 1.5,
+        }),
       );
-      container.read(autofocusSettingsProvider.notifier).setTriggerTempDeltaC(1.5);
       await _run(
         tester,
         container,

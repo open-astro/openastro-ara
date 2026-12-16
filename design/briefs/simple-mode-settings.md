@@ -4,7 +4,7 @@ Shaped 2026-11-03 (`/impeccable shape`). Mock: [`design/preview/simple-settings-
 
 ## Rule: 4×90% and KISS
 
-Simple Mode covers the top 90 % most used features, for 90 % of the people, 90 % of the time, 90 % faster (the user's "4×90%"), and only the bare minimum for a successful imaging night (KISS). When in doubt, leave it out. A value another Simple Mode control already sets is not repeated (the guiding graph on the bottom row). Settings that only look alike are different settings and each has its own place: Preview's chip sets the gain for Preview's shots, the Camera window the profile's gain that plans shoot at (user, 2026-11-03). Everything else stays in the Advanced UI, and the strip's Full UI button is Simple Mode's one link to it (#1677).
+Simple Mode covers the top 90 % most used features, for 90 % of the people, 90 % of the time, 90 % faster (the user's "4×90%"), and only the bare minimum for a successful imaging night (KISS). When in doubt, leave it out. A value another Simple Mode control already sets is not repeated (the guiding graph on the bottom row). Settings that only look alike are different settings and each has its own place: Preview's chip sets the gain for Preview's shots, the Camera window the profile's gain that plans shoot at (user, 2026-11-03). Everything else stays on the full UI's settings pages. Since 2026-12-16 one link at the foot of Settings, **All settings**, opens them over Simple Mode, on a phone too; it stays one link, never more rows in the windows below.
 
 ## Job and audience
 
@@ -21,6 +21,8 @@ Simple Mode covers the top 90 % most used features, for 90 % of the people, 90 %
 - **Values are shared** with the Advanced UI: Simple Mode only hides settings, so switching modes resets nothing.
 
 ## Content (bare minimum)
+
+The third column is what Simple Mode does not repeat; its settings are behind All settings.
 
 | Place | Holds | Stays in the Advanced UI |
 |---|---|---|

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n.dart';
 import '../services/server_api.dart';
 import '../state/equipment/camera_state.dart';
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../theme/ara_colors.dart';
 import '../state/saved_server_state.dart';
 import '../util/friendly_error.dart';
@@ -130,6 +131,8 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   }
 
   void _pressEnd(PointerEvent _) {
+    // The finger can outlast the page the button was on.
+    if (!mounted) return;
     // A release short of 2 s sends nothing.
     if (_holding) {
       setState(() => _holding = false);
@@ -710,23 +713,3 @@ class _HoldSweep extends CustomPainter {
   @override
   bool shouldRepaint(_HoldSweep old) => old.progress != progress;
 }
-
-/// When Emergency Stop was last pressed on this device: Simple Mode doesn't
-/// sound the safety alarm for a stop its user just pressed (the stop's own
-/// summary pill says what happened).
-class LocalEmergencyStopNotifier extends Notifier<DateTime?> {
-  @override
-  DateTime? build() => null;
-
-  void pressed() => state = DateTime.now();
-
-  /// Pressed here within the last minute.
-  bool get recent =>
-      state != null &&
-      DateTime.now().difference(state!) < const Duration(minutes: 1);
-}
-
-final localEmergencyStopProvider =
-    NotifierProvider<LocalEmergencyStopNotifier, DateTime?>(
-      LocalEmergencyStopNotifier.new,
-    );

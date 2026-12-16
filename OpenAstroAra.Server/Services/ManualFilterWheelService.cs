@@ -569,8 +569,8 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
-                RelatedEntityType: null,
-                RelatedEntityId: null), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityType: NotificationConditions.RelatedEntityType,
+                RelatedEntityId: NotificationConditions.ManualFilterSwap), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogNotifyFailed(ex);
         }
