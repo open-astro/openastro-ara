@@ -163,6 +163,34 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task SolveImage_honours_the_blind_fallback_switch() {
+            // #1589 — with "Use blind solve as fallback" off, a hinted solve (the Solve button, center after
+            // drift) must not fall back to a slow whole-sky solve; the parameter's own default is on.
+            var settings = new Mock<IPlateSolveSettings>();
+            settings.SetupGet(s => s.BlindFailoverEnabled).Returns(false);
+            var profileService = new Mock<IProfileService>();
+            profileService.SetupGet(p => p.ActiveProfile.PlateSolveSettings).Returns(settings.Object);
+            profileService.SetupGet(p => p.ActiveProfile.TelescopeSettings.FocalLength).Returns(800);
+            profileService.SetupGet(p => p.ActiveProfile.CameraSettings.PixelSize).Returns(3.8);
+            PlateSolveParameter? captured = null;
+            var imageSolver = new Mock<IImageSolver>();
+            imageSolver
+                .Setup(s => s.Solve(It.IsAny<IImageData>(), It.IsAny<PlateSolveParameter>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<IImageData, PlateSolveParameter, IProgress<ApplicationStatus>?, CancellationToken>((_, p, _, _) => captured = p)
+                .ReturnsAsync(new PlateSolveResult { Success = true });
+            var factory = new Mock<IPlateSolverFactory>();
+            factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
+            factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
+            factory.Setup(f => f.GetImageSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>())).Returns(imageSolver.Object);
+            var sut = new PlateSolveService(profileService.Object, factory.Object);
+
+            await sut.SolveImage(Mock.Of<IImageData>(), new Coordinates(Angle.ByHours(3), Angle.ByDegree(10), Epoch.J2000), null,
+                CancellationToken.None);
+
+            Assert.That(captured!.BlindFailoverEnabled, Is.False);
+        }
+
+        [Test]
         public void SolveImage_throws_on_a_null_image() {
             var sut = new PlateSolveService(new Mock<IProfileService>().Object, new Mock<IPlateSolverFactory>().Object);
             Assert.Throws<ArgumentNullException>(

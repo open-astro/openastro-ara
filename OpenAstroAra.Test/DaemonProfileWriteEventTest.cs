@@ -283,14 +283,99 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_route_write_with_no_IfMatch_is_refused_and_publishes_nothing() {
+            var etag = await Tag("site");
+            var site = _store.GetSiteSettings();
+            _ws.Clear();
+            using var content = JsonContent(site with { BortleClass = site.BortleClass == 4 ? 5 : 4 });
+            using var put = await _http.PutAsync(new Uri("/api/v1/profile/site", UriKind.Relative), content);
+            Assert.That((int)put.StatusCode, Is.EqualTo(StatusCodes.Status428PreconditionRequired));
+            Assert.That(Seen(), Is.Empty, "a refused write publishes no profile.updated");
+            Assert.That(_store.GetSiteSettings(), Is.EqualTo(site), "nothing is written");
+            Assert.That(await Tag("site"), Is.EqualTo(etag));
+        }
+
+        [TestCase(90.0)]
+        [TestCase(0.0)]
+        public async Task A_safety_PUT_with_a_clearance_limit_out_of_range_answers_400_and_writes_nothing(double limit) {
+            // #1589 — the route itself refuses the limit, on or off, before the store sees the record.
+            var etag = await Tag("safety");
+            var safety = _store.GetSafetyPolicies();
+            _ws.Clear();
+            using var request = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/safety", UriKind.Relative)) {
+                Content = JsonContent(safety with { ClearanceMaxAltitudeDeg = limit, ResumeDelayMin = safety.ResumeDelayMin + 1 }),
+            };
+            request.Headers.TryAddWithoutValidation("If-Match", etag);
+            using var put = await _http.SendAsync(request);
+            Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That(put.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/problem+json"));
+            Assert.That(_store.GetSafetyPolicies(), Is.EqualTo(safety), "nothing is written");
+            Assert.That(Seen(), Is.Empty, "a refused write publishes no profile.updated");
+        }
+
+        [TestCase(0)]
+        [TestCase(12)]
+        public async Task A_safety_PUT_with_a_meridian_pause_off_the_list_answers_400_and_writes_nothing(int pause) {
+            // #1589 — "Stop before meridian" is 5, 10, 15, 20 or 30 minutes; 0 (no early stop) is gone.
+            var etag = await Tag("safety");
+            var safety = _store.GetSafetyPolicies();
+            _ws.Clear();
+            using var request = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/safety", UriKind.Relative)) {
+                Content = JsonContent(safety with { MeridianPauseMin = pause, ResumeDelayMin = safety.ResumeDelayMin + 1 }),
+            };
+            request.Headers.TryAddWithoutValidation("If-Match", etag);
+            using var put = await _http.SendAsync(request);
+            Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That(put.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/problem+json"));
+            Assert.That(_store.GetSafetyPolicies(), Is.EqualTo(safety), "nothing is written");
+            Assert.That(Seen(), Is.Empty, "a refused write publishes no profile.updated");
+        }
+
+        [Test]
+        public async Task A_safety_PUT_without_the_side_of_pier_key_stores_it_on_and_one_with_it_off_is_served_and_stored_off() {
+            // #1589 — an older client's body has no meridian_use_side_of_pier: that is on, never a silent off.
+            _store.UpdateSafetyPolicies(current => current with { MeridianUseSideOfPier = false });
+            var body = JsonNode.Parse(JsonSerializer.Serialize(_store.GetSafetyPolicies(), AraJsonSerializerContext.Default.SafetyPoliciesDto))!.AsObject();
+            Assert.That(body.Remove("meridian_use_side_of_pier"), Is.True, "the daemon serves the key");
+            using (var older = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/safety", UriKind.Relative)) {
+                Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+            }) {
+                older.Headers.TryAddWithoutValidation("If-Match", await Tag("safety"));
+                using var put = await _http.SendAsync(older);
+                Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            }
+            Assert.That(_store.GetSafetyPolicies().MeridianUseSideOfPier, Is.True, "a missing key means on");
+
+            // Off, as the switch sends it: stored, served back and still there after a restart.
+            _ws.Clear();
+            using (var off = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/safety", UriKind.Relative)) {
+                Content = JsonContent(_store.GetSafetyPolicies() with { MeridianUseSideOfPier = false }),
+            }) {
+                off.Headers.TryAddWithoutValidation("If-Match", await Tag("safety"));
+                using var put = await _http.SendAsync(off);
+                Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            }
+            Assert.That(Seen(), Is.EqualTo("safety"), "the save is announced like any other");
+            using var get = await _http.GetAsync(new Uri("/api/v1/profile/safety", UriKind.Relative));
+            var served = JsonNode.Parse(await get.Content.ReadAsStringAsync())!.AsObject();
+            Assert.That(served["meridian_use_side_of_pier"]!.GetValue<bool>(), Is.False, "GET serves what was saved");
+            Assert.That(new FileProfileStore(_dir).GetSafetyPolicies().MeridianUseSideOfPier, Is.False, "re-read from disk");
+            _store.UpdateSafetyPolicies(current => current with { MeridianUseSideOfPier = true }); // as the other cases found it
+        }
+
+        [Test]
         public async Task An_optics_route_write_that_clears_the_flip_confirmation_also_publishes_safety() {
             // The store clears first_flip_confirmed on a real optics change: the safety tag moves too.
             _store.UpdateSafetyPolicies(current => current with { FirstFlipConfirmed = true });
             var safety = await Tag("safety");
             _ws.Clear();
             var optics = _store.GetOpticsSettings();
-            using var content = JsonContent(optics with { ApertureMm = optics.ApertureMm + 10 });
-            using var put = await _http.PutAsync(new Uri("/api/v1/profile/optics", UriKind.Relative), content);
+            using var request = new HttpRequestMessage(HttpMethod.Put, new Uri("/api/v1/profile/optics", UriKind.Relative)) {
+                Content = JsonContent(optics with { ApertureMm = optics.ApertureMm + 10 }),
+            };
+            request.Headers.TryAddWithoutValidation("If-Match", await Tag("optics"));
+            _ws.Clear();
+            using var put = await _http.SendAsync(request);
             Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(Seen(), Is.EqualTo("optics,safety"));
             Assert.That(await Tag("safety"), Is.Not.EqualTo(safety));

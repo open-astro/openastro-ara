@@ -1,11 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/util/tonight_sky_local.dart';
 
+import '../support/settings_values.dart';
+
 void main() {
   test('fixed winter catalog keeps the same Tonight’s Best ranking', () {
-    const site = SiteSettings(
+    const site = TestSiteSettings(
       latitudeDeg: 34,
       longitudeDeg: -84,
       defaultHorizonAltitudeDeg: 20,
@@ -13,7 +14,7 @@ void main() {
     );
     final rows = computeTonightSkyLocal(
       site: site,
-      optics: const OpticsSettings(),
+      optics: const TestOpticsSettings(),
       atUtc: DateTime.utc(2026, 1, 15, 3),
       catalog: starterTonightCatalog,
       restOfNight: true,
@@ -43,14 +44,14 @@ void main() {
   test(
     'a ranked row retains samples before the target clears the site horizon',
     () {
-      const site = SiteSettings(
+      const site = TestSiteSettings(
         latitudeDeg: 34,
         longitudeDeg: -84,
         defaultHorizonAltitudeDeg: 20,
       );
       final rows = computeTonightSkyLocal(
         site: site,
-        optics: const OpticsSettings(),
+        optics: const TestOpticsSettings(),
         atUtc: DateTime.utc(2026, 1, 15, 3),
         restOfNight: true,
       );

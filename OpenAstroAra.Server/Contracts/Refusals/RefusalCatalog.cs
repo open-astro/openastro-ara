@@ -59,49 +59,43 @@ public static class RefusalCatalog {
     public static readonly RefusalCause EndNightInProgress = new("end-night-in-progress", 409, "End Night is already running");
 
     // Slice 2: a mount whose reported position is not trusted after a power loss (#2070).
-    public static readonly RefusalCause MountPositionUnverified = new("mount-position-unverified", 409, "The mount's position is unverified", "position_unverified_reason");
+    public static readonly RefusalCause MountPositionUnverified = new("mount-position-unverified", 409, "The mount's position is unverified", "position_unverified_reason", "home_is_sensor_search");
 
-    // #2048 — Polar Align starts like NINA's: from where the user pointed the mount, never from a parked mount, and only
-    // after the user confirmed the start and its RA turn direction (direction = the way the run would turn now).
+    // Polar Align never unparks the mount: unpark it and send it Home first.
     public static readonly RefusalCause PolarAlignMountParked = new("polar-align-mount-parked", 409, "The mount is parked");
-    public static readonly RefusalCause PolarAlignUnconfirmed = new("polar-align-unconfirmed", 409, "Polar alignment needs your confirmation before the mount moves", "direction");
-    // #2089 — the RA axis has turned too far from where Polar Align started this session (offset_deg from the origin,
-    // limit_deg the bound): slew it back near the pole and confirm again.
-    public static readonly RefusalCause PolarAlignSweepLimit = new("polar-align-sweep-limit", 409, "The mount has turned too far from where Polar Align started", "offset_deg", "limit_deg");
+    // Polar Align starts from the mount's Home position: a mount that can find Home by itself and is not there is refused.
+    // Send it Home first, then start again.
+    public static readonly RefusalCause PolarAlignNotHome = new("polar-align-not-home", 409, "The mount is not at Home");
     // #2066 — Polar Align holds the mount's motion owner for its whole run (its solves and the adjust loop included): a GoTo,
     // a sync, Center, Park or Home meanwhile is refused, a REST Park or Home whose checks were still running when it took the
     // mount too. A pad move is refused only while a turn runs (or its stop is not confirmed yet). Stop Polar Align first. A
     // pad stop (rate 0) and Stop Mount are never refused; the safety, fault and shutdown parks end Polar Align first.
     public static readonly RefusalCause PolarAlignMovingMount = new("polar-align-moving-mount", 409, "Polar alignment is moving the mount");
-    // #2082 — the scope points within 3° of the pole: the camera would look along the RA axis, and nothing tilts it off the
-    // axis any more. Point it 2–5° from the pole and start again.
-    public static readonly RefusalCause PolarAlignOnAxis = new("polar-align-on-axis", 409, "The scope points too close to the pole");
-    // #2066 (ARA-5) — Polar Align plans only from a fresh reading of the mount: none came, it was the (0, 0) placeholder,
-    // or it was more than 2 s old. Check the mount's connection and start again.
-    public static readonly RefusalCause PolarAlignPointingUnknown = new("polar-align-pointing-unknown", 409, "No fresh reading of where the mount points");
-    // #2066 (ARA-5) — the mount reads Dec past ±90° (its Dec axis over the pole): the pier side and hour angle are
-    // ambiguous, so nothing moves. Point it near the pole by its own controls (or Home) and start again.
-    public static readonly RefusalCause PolarAlignPoseAmbiguous = new("polar-align-pose-ambiguous", 409, "The mount reads a Dec past the pole");
-    // #2066 (ARA-2) — the mount slews (or does not say whether it does), or the guider guides or calibrates: Polar Align
-    // would turn the mount beside another motion. Let the slew end, or stop guiding, and start again.
+    // Another routine holds the mount's motion owner, or the guider guides or calibrates: Polar Align would turn the
+    // mount beside another motion. Let it end, or stop guiding, and start again.
     public static readonly RefusalCause PolarAlignMountBusy = new("polar-align-mount-busy", 409, "The mount or the guider is busy");
 
     // #1589 — the user confirms a profile's meridian flip only after one ran to the end.
     public static readonly RefusalCause FirstFlipNotCompleted = new("first-flip-not-completed", 409, "No completed meridian flip to confirm");
 
-    // #2083 — a Start while a run is active that asks for the other way of turning RA (by hand, or with the motor): the
-    // user confirmed something the running run does not do. A matching retry is still a no-op accept.
-    public static readonly RefusalCause PolarAlignAlreadyRunning = new("polar-align-already-running", 409, "Polar alignment is already running");
+    // #1589 — a GoTo to a target at or above the profile's clearance limit (clearance_limit_enabled on): the camera
+    // or rotator could reach the pier or tripod there.
+    public static readonly RefusalCause AboveClearanceLimit = new("above-clearance-limit", 409, "The target is above the clearance limit", "altitude_deg", "limit_deg");
 
-    // #2083 — a hand-turn run saw RA turn with the clutch open, so the mount's reading is off by the user's turns: a start
-    // that turns RA with the motor is refused until the mount is synced or reconnected (a hand-turn start goes ahead).
-    public static readonly RefusalCause PolarAlignClutchTurned = new("polar-align-clutch-turned", 409, "RA was turned with the clutch open");
+    // #2173 — the plate-solve check of the mount's position while it is trusted already (or not read yet): nothing to check.
+    public static readonly RefusalCause PoseCheckNotNeeded = new("pose-check-not-needed", 409, "The mount's position is not unverified");
+    // #2173 — the plate-solve check's Sync with no current mismatch offer (no check_id, a stale one, or another mount session):
+    // check the position again, then tap Sync.
+    public static readonly RefusalCause PoseSyncNotOffered = new("pose-sync-not-offered", 409, "No plate-solve Sync is on offer");
+    // #2173 — the plate-solve check with no mount connected.
+    public static readonly RefusalCause MountNotConnected = new("mount-not-connected", 409, "No mount is connected");
 
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
         EndNightInProgress, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
-        PolarAlignMountParked, PolarAlignUnconfirmed, PolarAlignSweepLimit, PolarAlignMovingMount, PolarAlignOnAxis,
-        PolarAlignPointingUnknown, PolarAlignPoseAmbiguous, PolarAlignMountBusy,
-        FirstFlipNotCompleted, MountClockNotVerified, PolarAlignAlreadyRunning, PolarAlignClutchTurned,
+        PolarAlignMountParked, PolarAlignNotHome, PolarAlignMovingMount, PolarAlignMountBusy,
+        FirstFlipNotCompleted, MountClockNotVerified,
+        AboveClearanceLimit,
+        PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected,
     ];
 }

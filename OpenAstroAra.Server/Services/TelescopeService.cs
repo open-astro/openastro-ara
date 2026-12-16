@@ -69,6 +69,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // ↑ara#1846 — the connect-time optics fill (MaybeAutoPopulateOptics) writes the Optics section through it.
     private readonly IProfileStore? _profileStore;
     private readonly MountTrackingWatch _trackingWatch = new();
+    // 2026-12-03 review — the tracking_lost fault the watch raised and no tracking read has ended yet; the
+    // watch's Recovered clears it through the hub. Under _gate.
+    private EquipmentFaultEvent? _trackingLostFault;
     // §57.8 — slew lifecycle events from observed IsSlewing transitions (internal for tests).
     internal SlewEventWatch SlewWatch { get; } = new();
     // ADR 0011 — connect, disconnect, forget, supersede, refresh, probe, read health, the clean-read
@@ -227,6 +230,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // comes through the adopt, and a bridge still latched after it must stay one
         // episode (#1193). A hand-connected different device clears it on its first clean tick.
         _trackingWatch.Reset();     // §42.2 — no expectations carry across sessions
+        _trackingLostFault = null;  // a fresh connect clears the client's chip on its own
         SlewWatch.Reset();          // §57.8 — no slew episode carries across sessions
         TargetLatch.Reset();        // §57.9 — a fresh session trusts the mount's own target registers again
         BeginPoseSessionLocked();   // #2070 — the first read decides again; an unverified position stays unverified
@@ -240,7 +244,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     /// <summary>A person's GoTo or sync (the REST endpoint). #2139 — a GoTo is checked by Move Admission's person row
     /// (record 0026), in the order the endpoint and this service checked it before: Polar Align moving and the motion
-    /// owner, the mount held (<see cref="MountHeldException"/>), the range, the horizon, the counterweight, then the
+    /// owner, the mount held (<see cref="MountHeldException"/>), the range, the horizon, the clearance limit (#1589), the counterweight, then the
     /// connection, the clock and the position. A sync is not a move: it keeps its own checks (the range, the clock; the
     /// endpoint checks Polar Align and the owner for it).</summary>
     public Task<OperationAcceptedDto> SlewAsync(SlewRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -285,7 +289,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 "RightAscensionHours must be in [0, 24) and DeclinationDegrees in [-90, 90].");
         }
         if (!sync && !IsCoordinateOutOfRange(request.RightAscensionHours, request.DeclinationDegrees)) {
-            // #2044, #2073 — the target's limits, after its range (an out-of-range target keeps the range answer).
+            // #2044, #1589, #2073 — the target's limits (horizon, clearance, counterweight), after its range (an out-of-range target keeps the range answer).
             var target = new Coordinates(request.RightAscensionHours, request.DeclinationDegrees, Epoch.J2000, Coordinates.RAType.Hours);
             if (MoveAdmission.LimitRefusal(MoveAsker.Person, _profileStore, target, MountAlignmentMode, _logger) is { } limit) {
                 throw limit;
@@ -378,6 +382,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // §57.8 — the upcoming slew_started event carries the commanded target (a sync
                 // moves nothing, so it never opens a slew episode).
                 SlewWatch.NoteSlewTarget(ra, dec);
+                // #2173 — the Dec the GoTo lands at is its own, never a jump, however long the slew runs.
+                PoseTrust.NoteGotoTarget(dec, PoseClock.GetUtcNow());
             }
         }
         // #2066 — the GoTo's checks are done: its calls (the tracking enable, then the PUT) start here.
@@ -504,7 +510,26 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                             LogParkDroppedAfterAbort(StoppedSinceWords(abortEpoch)); // #2107 — named: a second park in flight too
                             return;
                         }
-                        SendMotion(motion, c, c.Park);
+                        var poseMove = BeginPoseMove(); // #2173 — the park's own motion, while its call runs and after
+                        var parkSent = false;
+                        try {
+                            SendMotion(motion, c, c.Park);
+                            parkSent = true;
+                        } finally {
+                            if (parkSent) {
+                                // #2173 review — many drivers return from Park at once: the move stays Ara's own until the
+                                // mount reports AtPark or not slewing (bounded), off this control call.
+                                _ = Task.Run(async () => {
+                                    try {
+                                        await HoldPoseMoveUntilSettledAsync(c, abortEpoch, d => d.AtPark).ConfigureAwait(false);
+                                    } finally {
+                                        EndPoseMove(poseMove, arrived: true);
+                                    }
+                                }, CancellationToken.None);
+                            } else {
+                                EndPoseMove(poseMove, arrived: false);
+                            }
+                        }
                     });
                 });
             }, CancellationToken.None);
@@ -539,15 +564,32 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
         Justification = "#2066 — the dispatch scope is handed to the background send, which disposes it when the move is sent or dropped; a throw before the hand-off disposes it here.")]
     private async Task<OperationAcceptedDto> FindHomeAfterGuidingStoppedAsync(ITelescopeDevice client, string? idempotencyKey, long abortEpoch, long motion, CancellationToken ct) {
+        // #2173 — NINA allows Find Home at any time, so the user's Home is not refused while the position is unverified on
+        // any mount whose Alpaca CanFindHome is true (ADR 0003 rule 2: no brand or driver check): it is the way out, and a
+        // search seen to run that ends at Home trusts the position again by itself only for a reason that leaves the
+        // mount's own model intact; otherwise the user confirms Home by eye after it (TrustPoseAfterHomeSearchAsync). A
+        // mount that cannot find Home keeps the #2070 refusal, with the hand controller's search as the way out. GoTo, Park
+        // and polar alignment stay refused either way, and so does the sequencer's Find Home instruction (RunMountCommandAsync).
+        bool? freshCanFindHome;
         try {
-            // #2070 — FindHome goes to Home by the mount's model on today's drivers (AlpacaBridge's iOptron
-            // sends :MH#, a no-op at a false zero), so it is refused while the position is unverified.
-            if (MoveAdmission.Binds(MoveAsker.Person, MoveKind.Home, MoveRule.Pose)) {
-                await ThrowIfPoseUnverifiedAsync(client, "findhome", ct).ConfigureAwait(false);
-            }
+            freshCanFindHome = await Task.Run(() => ReadCanFindHomeBestEffort(client), CancellationToken.None)
+                .WaitAsync(PoseReadTimeout, ct).ConfigureAwait(false);
+        } catch (TimeoutException) {
+            freshCanFindHome = null;
         } catch {
             NoteMotionFailed(motion, client);
             throw;
+        }
+        // #2173 review — a read that failed or timed out (a slow link) falls back to the connect's capability read, so a
+        // capable mount is not refused for it, and the refusal below words the same answer the decision used.
+        var canFindHome = freshCanFindHome ?? CanFindHomeKnown;
+        if (!canFindHome && MoveAdmission.Binds(MoveAsker.Person, MoveKind.Home, MoveRule.Pose)) {
+            try {
+                await ThrowIfPoseUnverifiedAsync(client, "findhome", ct, canFindHome: false).ConfigureAwait(false);
+            } catch {
+                NoteMotionFailed(motion, client);
+                throw;
+            }
         }
         // #2066 (ARA-2) — the user's Find Home (nothing else calls this) is counted in the dispatch as the user's park is.
         var dispatch = MoveAdmission.Binds(MoveAsker.Person, MoveKind.Home, MoveRule.MotionOwner)
@@ -570,19 +612,39 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // so a motion note would leave the old expectation armed and fire a spurious TrackingLost
             // ~6 s after a normal Find Home (review finding).
             NoteMountCommand(w => w.NoteParkCommanded());
-            _ = Task.Run(() => {
-                using var sending = dispatch;
-                RunControlInBackground("telescope.findhome", client, c => {
-                    // #2066 — a stop that landed after this Find Home was accepted (Stop Mount, Emergency Stop's latch, the
-                    // watchdog) wins, as it does over a park or a GoTo: the homing is dropped rather than moving the mount
-                    // after the stop.
-                    if (AbortedSince(fence)) {
-                        NoteMotionFailed(motion, c);
-                        LogFindHomeDroppedAfterAbort(StoppedSinceWords(fence));
-                        return;
+            _ = Task.Run(async () => {
+                var sent = false;
+                PoseReading atSend = default;
+                long homeEpoch = 0;
+                var poseMove = BeginPoseMove(); // #2173 — the search's own motion, until it ends or is given up on
+                try {
+                    using (dispatch) {
+                        RunControlInBackground("telescope.findhome", client, c => {
+                            // #2066 — a stop that landed after this Find Home was accepted (Stop Mount, Emergency Stop's latch, the
+                            // watchdog) wins, as it does over a park or a GoTo: the homing is dropped rather than moving the mount
+                            // after the stop.
+                            if (AbortedSince(fence)) {
+                                NoteMotionFailed(motion, c);
+                                LogFindHomeDroppedAfterAbort(StoppedSinceWords(fence));
+                                return;
+                            }
+                            atSend = canFindHome ? ReadPoseBestEffort(c) : default; // #2173 — where the search starts
+                            homeEpoch = SessionEpoch; // #2173 — a reconnect after this voids the search
+                            SendMotion(motion, c, c.FindHome);
+                            sent = true;
+                        });
                     }
-                    SendMotion(motion, c, c.FindHome);
-                });
+                    if (sent && canFindHome) {
+                        await TrustPoseAfterHomeSearchAsync(client, fence, homeEpoch, atSend).ConfigureAwait(false);
+                    } else if (sent) {
+                        // #2173 review — a Home on a mount that says it cannot find Home (sent only from a trusted
+                        // position) whose call returned at once may still move: it stays Ara's own until the mount
+                        // reports Home or not slewing (bounded).
+                        await HoldPoseMoveUntilSettledAsync(client, fence, d => d.AtHome).ConfigureAwait(false);
+                    }
+                } finally {
+                    EndPoseMove(poseMove, arrived: sent);
+                }
             }, CancellationToken.None);
         } catch {
             dispatch?.Dispose();
@@ -698,6 +760,19 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
         }
         return null;
+    }
+
+    public IReadOnlyList<string>? AbortReasonsSince(long abortEpoch) {
+        lock (_abortReasonsGate) {
+            // Every count is queued with its reason under this lock (BumpAbortEpoch), one epoch apart: the reasons since are
+            // all kept exactly when the queue holds one for each count after abortEpoch.
+            var since = Interlocked.Read(ref _abortEpoch) - abortEpoch;
+            if (since <= 0) {
+                return [];
+            }
+            var kept = _abortReasons.Where(r => r.Epoch > abortEpoch).Select(r => r.Reason).ToList();
+            return kept.Count == since ? kept : null;
+        }
     }
 
     // #2066 — the motion commands (a GoTo or slew, a park, a Find Home; REST, sequencer or mediator) and the abort-count
@@ -888,11 +963,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private long _sessionEpoch;
 
     public long SessionEpoch => Interlocked.Read(ref _sessionEpoch);
-
-    // #2083 — bumped by each sync the driver accepted (the mediator's, the REST slew's sync).
-    private long _syncEpoch;
-
-    public long SyncEpoch => Interlocked.Read(ref _syncEpoch);
 
     public Task MoveAxisAsync(int axis, double rate, int? leaseMs, CancellationToken ct) =>
         MoveAxisAsync(axis, rate, leaseMs, unlessAbortedSince: null, ct);
@@ -1173,7 +1243,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             _deferredReAbort = null; // #2066 — this AbortSlew stops a raced GoTo whose second abort was kept back
         }
         Lease.CancelAll();
-        NoteMountCommand(w => w.NoteMotionCommanded());
+        // Some mounts stop tracking on an abort: the stop is the user's, not a tracking loss.
+        NoteMountCommand(w => w.NoteStopCommanded());
         lock (_gate) {
             PoseTrust.NoteAllAxesStopped(PoseClock.GetUtcNow()); // #2070
         }
@@ -1251,12 +1322,14 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 }
                 LogSlewDroppedOwned(sync ? "sync" : "slew", raHours, decDeg, owner!);
                 ClearPendingSlewTarget();
+                if (!sync) {
+                    ClearPoseGotoTarget(); // #2173 review — never sent: its target explains no later Dec
+                }
                 return;
             }
             if (sync) {
                 // Sync recalibrates the pointing model to the given coordinates without moving.
                 client.SyncToCoordinates(raHours, decDeg);
-                Interlocked.Increment(ref _syncEpoch);
             } else {
                 // #2073 — a Stop Mount or emergency stop (AbortSlew, then Tracking off) that landed after
                 // this goto was accepted wins: the goto is dropped rather than turning tracking back on
@@ -1273,6 +1346,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                     }
                     LogSlewDroppedAfterAbort(raHours, decDeg);
                     ClearPendingSlewTarget();
+                    ClearPoseGotoTarget(); // #2173 review — never sent
                     return;
                 }
                 // Async goto: returns immediately, Slewing goes true; the refresh cache surfaces
@@ -1325,6 +1399,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // The dispatch failed — no episode will open for this command, so its noted target
             // must not ride an unrelated later episode's slew_started (#836 r2).
             ClearPendingSlewTarget();
+            // #2173 review — nor may it excuse a later jump near that Dec for the rest of the session.
+            if (!sync) {
+                ClearPoseGotoTarget();
+            }
         }
     }
 
@@ -1340,6 +1418,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         var trackingTurnedOn = TryEnableTracking(client);
         if (AbortedSince(abortEpoch)) {
             if (trackingTurnedOn) {
+                NoteMountCommand(w => w.NoteTrackingCommanded(false));
                 _ = TrySetTracking(client, enabled: false);
             }
             return false;
@@ -1380,7 +1459,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             needEquatorialSystem = !_equatorialSystemKnown;
             readPierSide = !_sideOfPierUnsupported;
         }
-        var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingUnknown);
+        var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingUnknown, out var trackingUnknown);
         // #1732 — asked only while tracking reads off on an unparked mount; the watch ignores a parked one.
         var pulseGuiding = !runtime.Tracking && !runtime.Parked && ReadPulseGuiding(client);
         var (sideOfPier, pierSideUnsupported) = readPierSide ? ReadSideOfPier(client) : (PierSide.pierUnknown, true);
@@ -1414,6 +1493,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // the device counts as success and stops the retries).
         var equatorialSystem = needEquatorialSystem ? ReadEquatorialSystem(client) : null;
         var trackingVerdict = TrackingWatchVerdict.Idle;
+        EquipmentFaultEvent? trackingLostFault = null;
         var slewVerdict = new SlewEventWatch.Verdict(SlewEventWatch.Kind.None);
         DiscoveredDeviceDto? watchedDevice = null;
         string? axisRatesUnknownReason = null;
@@ -1482,7 +1562,20 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                     // #1246 — a latched Slewing read is a fallback; a goto the daemon saw start still counts.
                     slewing: runtime.State == "slewing" || (slewingUnknown && SlewWatch.InSlew),
                     parked: runtime.Parked,
-                    pulseGuiding: pulseGuiding);
+                    pulseGuiding: pulseGuiding,
+                    // 2026-12-03 review — a Tracking read that threw is no evidence of a stop (a link blip).
+                    trackingKnown: !trackingUnknown);
+                watchedDevice = _lifecycle.Device;
+                if (trackingVerdict == TrackingWatchVerdict.Lost) {
+                    _trackingLostFault = new EquipmentFaultEvent(DeviceType.Telescope,
+                        watchedDevice?.UniqueId, watchedDevice?.Name, EquipmentFaultKind.TrackingLost,
+                        $"tracking reported off for {MountTrackingWatch.DefaultDropThreshold} consecutive status ticks with no daemon command",
+                        DateTimeOffset.UtcNow);
+                    trackingLostFault = _trackingLostFault;
+                } else if (trackingVerdict == TrackingWatchVerdict.Recovered) {
+                    trackingLostFault = _trackingLostFault;
+                    _trackingLostFault = null;
+                }
                 // §57.8 — slew lifecycle from the same observed snapshot.
                 // #1246 — a latched Slewing read is a fallback false, not an answer: feeding it would
                 // close the episode the guard above relies on. The watch waits for a real read. (A
@@ -1492,7 +1585,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // #2070 — the same snapshot decides whether the position can be trusted.
                 poseFlagged = ObservePoseLocked(runtime, slewingUnknown);
                 poseReason = PoseTrust.Reason;
-                watchedDevice = _lifecycle.Device;
             },
             AfterCommit: () => {
                 if (poseFlagged && poseReason is not null) {
@@ -1518,14 +1610,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                         ["duration_seconds"] = slewVerdict.DurationSeconds,
                     });
                 }
-                if (trackingVerdict == TrackingWatchVerdict.Lost) {
+                if (trackingVerdict == TrackingWatchVerdict.Lost && trackingLostFault is not null) {
                     LogTrackingLost(watchedDevice?.Name ?? "?");
-                    _faults?.Publish(new EquipmentFaultEvent(DeviceType.Telescope,
-                        watchedDevice?.UniqueId, watchedDevice?.Name, EquipmentFaultKind.TrackingLost,
-                        $"tracking reported off for {MountTrackingWatch.DefaultDropThreshold} consecutive status ticks with no daemon command",
-                        DateTimeOffset.UtcNow));
+                    _faults?.Publish(trackingLostFault);
                 } else if (trackingVerdict == TrackingWatchVerdict.Recovered) {
                     LogTrackingRecovered(watchedDevice?.Name ?? "?");
+                    // 2026-12-03 review — the mount tracks again (the user's Resume after a hold, or a fix at the
+                    // mount): the standing tracking_lost fault is cleared, so the mount chip is not left red.
+                    if (trackingLostFault is not null) {
+                        _faults?.Recovered(trackingLostFault);
+                    }
                 }
                 // Outside the lock: it does profile IO. caps is non-null only on the first read of a connect.
                 if (caps is not null) {
@@ -1642,6 +1736,40 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // §42.2 — every daemon-issued mount command is noted BEFORE its device write is dispatched,
     // so a refresh tick that commits after the command already sees the grace window (a command
     // noted after dispatch could race a tick observing its effect and accuse the mount).
+    /// <summary>Tracking=true reads after the last command's grace window (<see cref="MountTrackingWatch.ConfirmedOnTicks"/>).</summary>
+    public int TrackingConfirmedTicks {
+        get {
+            lock (_gate) {
+                return _trackingWatch.ConfirmedOnTicks;
+            }
+        }
+    }
+
+    /// <summary>Tracking=false reads that did not throw, after the last command's grace window (<see cref="MountTrackingWatch.ConfirmedOffTicks"/>).</summary>
+    public int TrackingOffTicks {
+        get {
+            lock (_gate) {
+                return _trackingWatch.ConfirmedOffTicks;
+            }
+        }
+    }
+
+    /// <summary>Mount commands the tracking watch was told of (<see cref="MountTrackingWatch.CommandGeneration"/>).</summary>
+    public long TrackingCommandGeneration {
+        get {
+            lock (_gate) {
+                return _trackingWatch.CommandGeneration;
+            }
+        }
+    }
+
+    /// <summary>The user's Resume: a tracking loss already reported may be reported again (<see cref="MountTrackingWatch.Rearm"/>).</summary>
+    public void RearmTrackingWatch() {
+        lock (_gate) {
+            _trackingWatch.Rearm();
+        }
+    }
+
     private void NoteMountCommand(Action<MountTrackingWatch> note) {
         lock (_gate) {
             note(_trackingWatch);
@@ -1662,7 +1790,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Telescope '{Device}' tracking recovered — watch re-armed (§42.2)")]
     private partial void LogTrackingRecovered(string device);
 
-    private static TelescopeStateDto ReadRuntime(ITelescopeDevice c) => ReadRuntime(c, out _, out _, out _);
+    private static TelescopeStateDto ReadRuntime(ITelescopeDevice c) => ReadRuntime(c, out _, out _, out _, out _);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Per-field read boundary: a mount that cannot report it counts as not pulsing, so the tracking watch keeps working.")]
@@ -1683,8 +1811,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // out of it: they legitimately throw before the first target is set. slewingUnknown: the
     // Slewing read itself threw, so the "slewing" state is a fallback, not an answer. positionError: the
     // first exception the RA/Dec reads threw (the mount's essential read), null when both answered.
+    // trackingUnknown: the Tracking read threw, so its false is a fallback, not an answer (2026-12-03 review).
     private static TelescopeStateDto ReadRuntime(ITelescopeDevice c, out Exception? readError, out Exception? positionError,
-            out bool slewingUnknown) {
+            out bool slewingUnknown, out bool trackingUnknown) {
         List<Exception>? errors = null;
         T Read<T>(Func<T> read, T fallback) {
             try {
@@ -1718,7 +1847,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // #1649 — the drive rate, best-effort like the targets (many mounts NotImplement it).
         string? trackingRate;
         try { trackingRate = c.TrackingRate.ToString(); } catch (Exception) { trackingRate = null; }
+        var errorsBeforeTracking = errors?.Count ?? 0;
         var tracking = Read(() => c.Tracking, false);
+        trackingUnknown = (errors?.Count ?? 0) > errorsBeforeTracking;
         var parked = Read(() => c.AtPark, false);
         var atHome = Read(() => c.AtHome, false);
         readError = errors is null ? null : errors.Count == 1 ? errors[0] : new AggregateException(errors);
@@ -1829,7 +1960,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             MoveAxisRatesDegPerSec: [.. EndpointsOf(padBands)],
             MoveAxisRateBandsDegPerSec: BandDtosOf(padBands),
             // #1264 — the bridge's spec sheet rides the same once-per-connect read; null without one.
-            MountSpecs: MountSpecSheet.TryRead(c));
+            MountSpecs: MountSpecSheet.TryRead(c),
+            // #2173 — the same once-per-connect read: does the driver's FindHome search a home sensor?
+            HomeIsSensorSearch: ReadHomeIsSensorSearch(c));
     }
 
     /// <summary>#1971 — the connected mount's driver actions, or null when it is not connected.</summary>
@@ -2021,7 +2154,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
-    /// <summary>#2073 — the mount type read at connect; see <see cref="ITelescopeService.MountAlignmentMode"/>.</summary>
+    /// <summary>#2073 — the mount type read at connect; see <see cref="IMountMotionControl.MountAlignmentMode"/>.</summary>
     public AlignmentMode? MountAlignmentMode {
         get {
             lock (_gate) {

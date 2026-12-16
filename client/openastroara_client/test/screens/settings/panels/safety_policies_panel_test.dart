@@ -1,15 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/help/registry.dart';
 import 'package:openastroara/screens/settings/panels/safety_policies_panel.dart';
 import 'package:openastroara/screens/settings/panels/session_calibration_panel.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/panel_save_registry.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
+import 'package:openastroara/widgets/help_icon.dart';
 
 import '../../../support/fake_section_rig.dart';
 import '../../../support/safety_section.dart';
+import '../../../support/settings_values.dart';
 
 // ADR 0015: Unattended running and Calibration edit the rig's copy of the
 // safety section.
@@ -19,14 +22,16 @@ void main() {
     WidgetTester tester,
     Widget panel, {
     bool loaded = true,
+    SafetyPolicies rig = const TestSafetyPolicies(
+      meridianPauseMin: 15,
+      flatFramesPerFilter: 40,
+    ),
   }) async {
     tester.view.physicalSize = const Size(1600, 4000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final section = FakeSafetySection(
-      initial: loaded
-          ? const SafetyPolicies(meridianPauseMin: 12, flatFramesPerFilter: 40)
-          : null,
+      initial: loaded ? rig : null,
     );
     await tester.pumpWidget(
       ProviderScope(
@@ -74,7 +79,7 @@ void main() {
     'Unattended running: Save sends the edit made on the rig copy (ADR 0015)',
     (tester) async {
       final section = await pumpOnRig(tester, const SafetyPoliciesPanel());
-      expect(find.text('12'), findsOneWidget, reason: 'the rig\'s pause');
+      expect(find.text('15 min'), findsOneWidget, reason: 'the rig\'s pause');
       containerOf(tester, SafetyPoliciesPanel)
           .read(safetyPoliciesProvider.notifier)
           .setMeridianFlipAuto(false);
@@ -82,7 +87,7 @@ void main() {
       expect(section.puts.single.meridianFlipAuto, isFalse);
       expect(
         section.puts.single.meridianPauseMin,
-        12,
+        15,
         reason: 'the rest of the rig\'s copy goes back unchanged',
       );
       expect(find.text('Saved.'), findsOneWidget);
@@ -124,10 +129,161 @@ void main() {
       expect(section.puts.single.postFlatParkMount, isTrue);
       expect(
         section.puts.single.meridianPauseMin,
-        12,
+        15,
         reason: 'the rest of the rig\'s copy goes back unchanged',
       );
       expect(find.text('Saved.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Unattended running: the clearance altitude row shows only while the clearance limit is on, and both save to the rig (#1589)',
+    (tester) async {
+      final section = await pumpOnRig(tester, const SafetyPoliciesPanel());
+      expect(find.byKey(const Key('safety-clearance-limit')), findsOneWidget);
+      expect(
+        find.byKey(const Key('safety-clearance-max-altitude')),
+        findsNothing,
+        reason: 'off on the rig: no altitude to set',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('safety-clearance-limit')),
+          matching: find.byType(Switch),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('safety-clearance-max-altitude')), findsOneWidget);
+      expect(find.text('80.0'), findsOneWidget, reason: "the rig's altitude");
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.clearanceLimitEnabled, isTrue);
+      expect(section.puts.single.clearanceMaxAltitudeDeg, 80.0);
+    },
+  );
+
+  Finder pausePicker() => find.descendant(
+    of: find.byKey(const Key('safety-meridian-pause')),
+    matching: find.byType(DropdownButton<int>),
+  );
+
+  testWidgets(
+    'Unattended running: Stop before meridian offers exactly 5, 10, 15, 20 and 30 min, and picking 15 saves it to the rig (#1589)',
+    (tester) async {
+      final section = await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianPauseMin: 5),
+      );
+      expect(
+        tester.widget<DropdownButton<int>>(pausePicker()).items!.map((i) => i.value),
+        [5, 10, 15, 20, 30],
+      );
+      await tester.tap(pausePicker());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15 min').last);
+      await tester.pumpAndSettle();
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.meridianPauseMin, 15);
+    },
+  );
+
+  testWidgets(
+    "Unattended running: an older rig's Stop before meridian off the list still shows (#1589)",
+    (tester) async {
+      await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianPauseMin: 12),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('12 min'), findsOneWidget);
+    },
+  );
+
+  Finder sideOfPierSwitch() => find.descendant(
+    of: find.byKey(const Key('safety-use-side-of-pier')),
+    matching: find.byType(Switch),
+  );
+
+  testWidgets(
+    "Unattended running: the side of pier switch sits with the meridian flip rows and shows the rig's value (#1589)",
+    (tester) async {
+      await pumpOnRig(tester, const SafetyPoliciesPanel());
+      final row = find.byKey(const Key('safety-use-side-of-pier'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.text('Use telescope side of pier'),
+        ),
+        findsOneWidget,
+      );
+      const helpKey = 'safety.policies.meridian_use_side_of_pier';
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w is HelpIcon && w.helpKey == helpKey,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(helpRegistry.containsKey(helpKey), isTrue);
+      final y = tester.getTopLeft(row).dy;
+      expect(y, greaterThan(tester.getTopLeft(find.text('Auto flip')).dy));
+      expect(
+        y,
+        lessThan(tester.getTopLeft(find.text('Re-center after flip')).dy),
+      );
+      expect(
+        tester.widget<Switch>(sideOfPierSwitch()).value,
+        isTrue,
+        reason: 'on on the rig',
+      );
+
+      // A rig whose profile has it off shows it off.
+      await tester.pumpWidget(const SizedBox());
+      await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianUseSideOfPier: false),
+      );
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Unattended running: turning the side of pier switch off saves it to the rig (#1589)',
+    (tester) async {
+      final section = await pumpOnRig(tester, const SafetyPoliciesPanel());
+      await tester.tap(sideOfPierSwitch());
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isFalse);
+      expect(section.puts, isEmpty, reason: 'nothing is written before Save');
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.meridianUseSideOfPier, isFalse);
+      expect(
+        section.puts.single.meridianPauseMin,
+        15,
+        reason: "the rest of the rig's copy goes back unchanged",
+      );
+    },
+  );
+
+  testWidgets(
+    'Unattended running: turning the side of pier switch back on saves it to the rig (#1589)',
+    (tester) async {
+      final section = await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        rig: const TestSafetyPolicies(meridianUseSideOfPier: false),
+      );
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isFalse);
+      await tester.tap(sideOfPierSwitch());
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(sideOfPierSwitch()).value, isTrue);
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.meridianUseSideOfPier, isTrue);
     },
   );
 }

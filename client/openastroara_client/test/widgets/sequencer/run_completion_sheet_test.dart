@@ -56,4 +56,27 @@ void main() {
     expect(find.text('Run complete'), findsOneWidget);
     expect(_headIcon(tester).color, AraColors.accentConnected);
   });
+
+  testWidgets('a completed run with a failed step is red and says why', (
+    tester,
+  ) async {
+    // 2026-12-03: a refused go-to skipped the only target and the run read
+    // as a clean "Completed".
+    await _pump(
+      tester,
+      const SequenceRunStateInfo(
+        sequenceId: 'seq-1',
+        state: SequenceRunState.completed,
+        reasonCode: 'instruction_failed',
+        reasonText: 'A step failed in M51: Mount position unverified. Press Home.',
+      ),
+    );
+    expect(find.text('Run had errors'), findsOneWidget);
+    expect(_headIcon(tester).color, AraColors.accentError);
+    expect(_headIcon(tester).icon, Icons.error_outline);
+    expect(
+      find.text('A step failed in M51: Mount position unverified. Press Home.'),
+      findsOneWidget,
+    );
+  });
 }

@@ -29,6 +29,20 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class TelescopeServiceTest {
 
+        // 2026-12-03 — where a mount that stopped tracking points, east (negative) or west of the meridian.
+        [Test]
+        public void HourAngleHours_is_sidereal_time_minus_the_JNow_right_ascension() {
+            var east = new OpenAstroAra.Astrometry.Coordinates(OpenAstroAra.Astrometry.Angle.ByHours(7),
+                OpenAstroAra.Astrometry.Angle.ByDegree(20), OpenAstroAra.Astrometry.Epoch.JNOW);
+            Assert.That(TelescopeService.HourAngleHours(east, 6.0), Is.EqualTo(-1.0).Within(1e-9), "an hour east of the meridian");
+
+            var acrossZero = new OpenAstroAra.Astrometry.Coordinates(OpenAstroAra.Astrometry.Angle.ByHours(23.5),
+                OpenAstroAra.Astrometry.Angle.ByDegree(20), OpenAstroAra.Astrometry.Epoch.JNOW);
+            Assert.That(TelescopeService.HourAngleHours(acrossZero, 0.5), Is.EqualTo(1.0).Within(1e-9), "wrapped to -12..12 h");
+
+            Assert.That(TelescopeService.HourAngleHours(null, 6.0), Is.Null, "no position, no hour angle");
+        }
+
         [Test]
         public async Task ForgetAsync_with_no_device_retained_returns_false() {
             using var svc = new TelescopeService();

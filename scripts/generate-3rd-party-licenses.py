@@ -84,11 +84,6 @@ NUGET_OVERRIDES: dict[str, dict[str, str]] = {
         "(port changes MIT; original DotNetZip/Ionic.Zlib code Ms-PL)",
         "version": "1.0.0",
     },
-    "K4os.Compression.LZ4": {
-        "license": "MIT",
-        "source": "https://github.com/MiloszKrajewski/K4os.Compression.LZ4/blob/master/LICENSE",
-        "version": "1.3.8",
-    },
     "Makaretu.Dns": {
         "license": "MIT",
         "source": "https://github.com/richardschneider/net-dns (README: MIT)",
@@ -215,8 +210,8 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright (c) 2018 Miguel Ruivo",
     },
     "fl_chart": {
-        # 1.3.1 verified 2026-11-12: LICENSE byte-identical to 1.3.0 and 1.2.0 (MIT, Flutter 4 Fun).
-        "version": "1.3.1",
+        # 1.3.2 verified 2026-12-03: LICENSE byte-identical to 1.3.1, 1.3.0 and 1.2.0 (MIT, Flutter 4 Fun).
+        "version": "1.3.2",
         "license": "MIT",
         "copyright": "Copyright (c) 2022 Flutter 4 Fun",
     },

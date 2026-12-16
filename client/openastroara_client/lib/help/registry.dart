@@ -446,10 +446,13 @@ const Map<String, Help> helpRegistry = {
     body:
         'A meridian flip is when a German Equatorial Mount (GEM) swaps sides of the pier to keep tracking a target that crossed the meridian (south line at culmination).\n\n'
         '* **On** (recommended): the mount flips automatically when the target reaches the configured meridian-limit (set per-mount by the mount-safety policy). Exposure pauses, mount flips, plate-solve re-centers, guider re-calibrates, exposure resumes.\n'
-        '* **Off**: the run does not flip and does not pause at the meridian-limit. It keeps imaging, so on a German mount stop the run yourself before the scope reaches the pier.\n\n'
-        'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.',
+        '* **Off**: the run does not flip and does not pause at the meridian-limit. It keeps imaging, so on a German mount set Stop before meridian, flip off (min), or stop the run yourself before the scope reaches the pier.\n\n'
+        'Fork-mounted scopes (CGEM-DX, alt-az without wedge) don\'t need a meridian flip — turn this off and the meridian-limit policy is ignored.\n\n'
+        'Some mounts have their own meridian limit: iOptron, ZWO AM, and AlpacaBridge\'s Sky-Watcher limit. Set it to stop at least 5° past the meridian (20 minutes; AlpacaBridge\'s Sky-Watcher limit is in minutes, so enter 20 or more), later than Ara\'s flip. A mount that stops first stops tracking before Ara can flip: Ara then pauses the run and sounds the alarm. The other fix is a longer Stop before meridian, so Ara pauses before the mount\'s limit. A mount set to flip by itself at its limit should flip later than Ara too.',
     relatedSettings: [
       'safety.policies.meridian_pause_min',
+      'safety.policies.stop_before_meridian_min',
+      'safety.policies.meridian_use_side_of_pier',
       'safety.policies.meridian_recenter',
       'safety.policies.meridian_guider_recal',
     ],
@@ -498,16 +501,17 @@ const Map<String, Help> helpRegistry = {
     key: 'safety.policies.meridian_pause_min',
     title: 'Stop before meridian',
     body:
-        'How many minutes before the meridian imaging stops. At that moment the run pauses, waits for the target to cross the meridian, and then flips, so the scope never reaches the pier while it is still exposing. '
-        'On a mount where the scope or camera can touch the pier, set this to the time the target takes to get from a safe angle to the meridian, and leave a little extra. 0 turns the early stop off: the flip then runs inside the after-meridian window.',
+        'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.\n\n'
+        'Pick 5, 10, 15, 20 or 30 minutes. At that moment imaging stops, the run waits for the target to cross the meridian, and then flips. There is no off setting. '
+        'If your mount stops tracking on its own near the meridian, or the scope or camera can touch the pier, pick a longer time.',
     relatedSettings: ['safety.policies.meridian_flip_auto'],
   ),
   'safety.policies.minutes_after_meridian': Help(
     key: 'safety.policies.minutes_after_meridian',
     title: 'Flip after the meridian',
     body:
-        'How many minutes the mount keeps tracking past the meridian before the automatic flip. The flip can run from then until the latest flip time. '
-        'It is ignored while Stop before meridian (min) is above 0: that early stop is a hard stop, and the flip then runs once the meridian has passed. Simple Mode sets it from Mount › At the meridian.',
+        'How many minutes past the meridian the automatic flip runs. Tracking has already stopped, at Stop before meridian (min), so the mount stands still from then until the flip. '
+        'A mount that only turns over once the target is well past the meridian needs a few minutes here. Simple Mode sets it from Mount › At the meridian (5 to 30 minutes).',
     relatedSettings: [
       'safety.policies.max_minutes_after_meridian',
       'safety.policies.meridian_pause_min',
@@ -517,19 +521,52 @@ const Map<String, Help> helpRegistry = {
     key: 'safety.policies.max_minutes_after_meridian',
     title: 'Latest flip after the meridian',
     body:
-        'The end of the flip window: the latest the automatic flip may run, in minutes past the meridian. It is never below Flip after the meridian (min). Simple Mode sets it 5 min after that value.',
+        'The end of the flip window: the latest Ara counts the automatic flip as due, in minutes past the meridian. It is never below Flip after the meridian (min). Simple Mode sets it 5 min after that value.',
     relatedSettings: ['safety.policies.minutes_after_meridian'],
   ),
   'safety.policies.stop_before_meridian_min': Help(
     key: 'safety.policies.stop_before_meridian_min',
     title: 'Stop before meridian, flip off',
     body:
-        'Only with Auto flip off. That many minutes before the meridian, Ara stops tracking and pauses the plan, and says why. It never moves the mount. 0 is off: the mount tracks through the meridian and only its own firmware limit stops it. '
+        'Only with Auto flip off. That many minutes before the meridian, Ara stops tracking and pauses the plan, and says why. It never moves the mount. 0 is off: the mount tracks through the meridian, and only the clearance limit, when it is on, or its own firmware limit stops it. '
         'With Auto flip on, Stop before meridian (min) does the early stop instead.',
     relatedSettings: [
       'safety.policies.meridian_flip_auto',
       'safety.policies.meridian_pause_min',
     ],
+  ),
+  'safety.policies.meridian_use_side_of_pier': Help(
+    key: 'safety.policies.meridian_use_side_of_pier',
+    title: 'Use telescope side of pier',
+    body:
+        'A German mount tells Ara which side of the pier the scope is on. With this on, Ara trusts that: it skips a flip the mount says is already done, and after a flip it checks that the side changed.\n\n'
+        '* **On** (leave it on normally): right for a mount that reports its side of pier correctly.\n'
+        '* **Off**: Ara ignores the side the mount reports. It flips by time alone and does not check the side after the flip, so watch one flip by eye. The other flip checks stay on. In the first 10 minutes after the target crosses the meridian the flip routine can run once more: when a run starts or is stopped and started again, when the same target is queued twice, when a run made before this version changes filter, or when mosaic panels sit very close together. The mount stays on its side; if the re-center fails, the run pauses.\n\n'
+        'Turn it off when the mount reports the wrong side, or when the flip never starts after the target crosses the meridian. Some mount drivers work the side out from where the scope points, so the mount reads as already flipped the moment the target crosses, and Ara puts the flip off.\n\n'
+        'A mount that reports no side at all needs no change. Ara treats it as if this were off: it flips once for each target by time alone and cannot check the side after the flip, so watch one flip by eye. If the mount stays on its old side, Ara cannot tell and does not try again. The flip routine can run once more in the same cases as with this off.',
+    relatedSettings: ['safety.policies.meridian_flip_auto'],
+    keywords: ['side of pier', 'pier side', 'flip never starts', 'no flip'],
+  ),
+  'safety.policies.clearance_limit_enabled': Help(
+    key: 'safety.policies.clearance_limit_enabled',
+    title: 'Clearance limit',
+    body:
+        'A per-rig limit for where the camera, rotator or tube can reach the pier or tripod, most often near the zenith. It is off until you turn it on.\n\n'
+        'While it is on:\n\n'
+        '* A GoTo (from the app or a plan, a Center step or a meridian flip) to a target at or above the highest safe altitude is refused, and nothing moves.\n'
+        '* When the mount tracks up to it, Ara stops tracking and guiding, pauses the run and tells you why. It never slews, parks or unparks the mount.\n\n'
+        'One value covers the whole profile: it does not follow the rotator angle, so set it for the angle where the camera comes closest.',
+    relatedSettings: [
+      'safety.policies.clearance_max_altitude_deg',
+      'safety.policies.meridian_pause_min',
+    ],
+  ),
+  'safety.policies.clearance_max_altitude_deg': Help(
+    key: 'safety.policies.clearance_max_altitude_deg',
+    title: 'Highest safe altitude',
+    body:
+        'The altitude, in degrees, at which Ara stops: above 0 and under 90. To measure it, point the scope higher by hand with the stop controls ready, using the rotator angle and imaging train you image with, until the camera comes close to the pier or tripod. Read the altitude there and set a few degrees less.',
+    relatedSettings: ['safety.policies.clearance_limit_enabled'],
   ),
   'safety.policies.on_guider_lost': Help(
     key: 'safety.policies.on_guider_lost',
@@ -1134,31 +1171,28 @@ const Map<String, Help> helpRegistry = {
     relatedSettings: [],
     keywords: ['bahtinov', 'mask', 'focus', 'spikes', 'manual focuser', 'critical focus zone'],
   ),
-  'setup.polar_align.stages': Help(
-    key: 'setup.polar_align.stages',
-    title: 'Polar alignment: one measurement per Start',
+  'setup.polar_align.flow': Help(
+    key: 'setup.polar_align.flow',
+    title: 'Polar alignment: Home, Start, adjust, Done',
     body:
-        '* **Start** — point the tube 2–5° from the pole with the counterweights down, then start. Ara never sends the mount Home or slews it, and it refuses a parked mount (unpark it first) and a tube within 3° of the pole (it no longer tilts it off with the Dec motor). Before anything moves it shows which way RA will turn — east or west: away from the meridian on the first start, later back toward where Polar Align first started — and how far (about 10° twice), and the mount moves only when you confirm. Keep a hand on the mount\'s power switch.\n'
-        '* **Where to point** (NINA\'s advice) — pick a field fairly high toward the pole for your hemisphere, at least about 15° above the horizon when you can, and a start whose turns do not cross the meridian, so the tube cannot swing into the pier. Keep a hand on the mount\'s power switch the first time you run this on a mount.\n'
-        '* **One measurement** — the guide camera solves a frame at each of three stops while the RA motor makes two turns of the profile\'s seed turn (10° for a new profile). The circle through them is where the mount\'s axis really points (a camera not square to the axis adds nothing false); then tracking stops and every solve shows your knob adjustments live, until Done or Stop. Lower/Raise and Move east/west name the knob to turn. A Start never moves on to another measurement by itself.\n'
-        '* **Check** — on the adjust screen once inside the tolerance, and again after Done: three solves from where the mount is, turning the profile\'s check step (10° for a new profile) between them. It says how far it turns before it moves, and goes through the same confirm step. From the adjust screen it ends the live loop first. Three points fix the axis exactly, with nothing taken from the live loop, so the verdict says how good the alignment really is; a check whose three frames do not describe a turn (a slipping clutch) gives no verdict. *Disagreement* is how far the check\'s axis sits from the last run\'s readout: more than 2′ means trust the check and adjust again.\n'
-        '* **Rough first (main camera)** — offered when the guide camera could not solve the pole field: the same measurement on the main camera, slower frames, for the big moves. It says how far it turns (2 × the turn) and goes through the same confirm step. Within a few arcminutes, stop and start again for the guide camera. To measure with the main camera every time, set *Polar align camera* to the main camera.\n'
+        '* **Home** — every run starts from the mount\'s Home position (tube at the pole, counterweights down). On a mount that can find Home by itself, tap Home and wait until it gets there; on any other mount, put it in its home position yourself. A parked mount is unparked first.\n'
+        '* **Start Polar Alignment** — the camera solves a frame at each of three stops while the RA motor makes two turns of the profile\'s turn (10° for a new profile), the way the *Polar align turn direction* setting says (east in the north, west in the south unless you change it). The circle through the three points is where the mount\'s axis really points (a camera not square to the axis adds nothing false). Keep a hand on the mount\'s power switch the first time you run this on a mount.\n'
+        '* **Adjust** — every solve then shows your knob adjustments live. Lower/Raise and Move east/west name the knob to turn. Press Done whenever you are happy with it: nothing holds it back.\n'
+        '* **Done** — the mount goes Home, three more solves around two RA turns measure the result with nothing taken from the live readout, and the mount goes Home again. The result says how good the alignment really is. Adjust again starts a new run from Home.\n'
         '* **Frames per point** — each of the three points averages several frames (3 by default). A point that stays scattered over 3″ after one retake marks the result *noisy*.\n'
-        '* Every move is one motor at a time, never a GoTo, a Find Home or a Dec move, as NINA\'s three-point polar alignment. Every Start\'s turns stay within a sweep limit of RA from where Polar Align first started: the larger of 30° and twice the turn plus 2° (30° for the default 10° turns, 62° for 30° turns). Stop halts the motor at once. The mount\'s own limits still apply.\n'
-        '* **Stop** stops the mount where it is: it stops both motors and checks that the mount stands still. Every end of a run leaves tracking off unless *Stop tracking when polar align ends* is off and the run finished.\n'
-        '* **Turn RA by hand** — on the confirm step you can turn RA yourself instead of the motor (the hand pad, or the clutch open), like NINA\'s manual mode. Ara then moves nothing: no motor move, no GoTo, no Find Home, no Polar Aligner motor, and it never turns tracking on while it measures (at the end it gives back your tracking only if *Stop tracking when polar align ends* is off). It asks for each of the measurement\'s two turns (about the step, the way shown), and takes the next frame once the mount is still. With the hand pad it shows how far the mount says you have turned; with the clutch open it shows no number (the mount does not see the turn), and waits until the view has moved far enough and stayed still for a few frames. A Check can be turned by hand the same way: pick *Turn RA by hand* on its confirm step.\n'
+        '* Every measuring turn is the RA motor alone, never a GoTo or a Dec move, as NINA\'s three-point polar alignment. The mount\'s own limits still apply.\n'
+        '* **Stop** stops the mount where it is, in every step and while it goes Home.\n'
         '* **Azimuth** is a true arc on the sky (cos alt applied). NINA shows the angle itself, about 1/cos(latitude) larger (1.5× at 48°); the Full UI shows NINA\'s figure beside Ara\'s.\n'
-        '* A measurement that starts more than 2° from the pole warns that the correction is less reliable: get closer, then run again. Over 10°, check the site location, the start field, and that the mount turned only in RA.',
+        '* A measurement that starts more than 2° from the pole warns that the correction is less reliable: get closer, then run again. Over 10°, check the site location and that the mount turned only in RA.',
     relatedHelpKeys: [
-      'img.polar.stop_tracking_when_done',
       'img.polar.seed_rotation_deg',
-      'img.polar.check_step_deg',
       'img.polar.coarse_exposure_seconds',
       'img.polar.camera',
       'img.polar.frames_per_point',
+      'img.polar.east_direction',
     ],
     relatedSettings: ['eq.guider.guide_focal_length', 'eq.guider.guide_pixel_size'],
-    keywords: ['polar', 'alignment', 'confirm', 'parked', 'three point', 'check', 'coarse', 'fine', 'pole', 'east', 'west', 'hand', 'manual', 'nina', 'azimuth'],
+    keywords: ['polar', 'alignment', 'home', 'parked', 'three point', 'done', 'verify', 'pole', 'east', 'west', 'nina', 'azimuth'],
   ),
   'setup.focusing.guide': Help(
     key: 'setup.focusing.guide',
@@ -1314,11 +1348,23 @@ const Map<String, Help> helpRegistry = {
   ),
   'img.platesolve.max_iterations': Help(
     key: 'img.platesolve.max_iterations',
-    title: 'Max centering iterations',
+    title: 'Solve tries',
     body:
-        'Center-after-slew loops solve→slew→solve→slew until the target is within tolerance OR this many iterations have run.\n\n'
-        '5 is enough for most mounts (each iteration typically halves the pointing error). Bump to 8-10 for cone-error setups where pointing improves slowly; drop to 2-3 for fast precision mounts that converge in one pass.',
-    relatedSettings: ['img.platesolve.convergence_tolerance_arcsec'],
+        'How many times Ara takes a picture and tries to plate solve it before centering gives up.\n\n'
+        '5 is enough for most nights. Raise it if thin cloud often spoils a frame; lower it to give up sooner.\n\n'
+        'After a meridian flip with Extra care on flips when you are away turned on, Ara always makes 5 tries, whatever this says.',
+    relatedSettings: [
+      'img.platesolve.retry_delay_sec',
+      'img.platesolve.convergence_tolerance_arcsec',
+    ],
+  ),
+  'img.platesolve.retry_delay_sec': Help(
+    key: 'img.platesolve.retry_delay_sec',
+    title: 'Wait between tries',
+    body:
+        'How long Ara waits before trying a failed plate solve again. 0 tries again right away.\n\n'
+        'Set a wait (in seconds, up to 600) if passing cloud often spoils a frame and you would rather give it time to clear.',
+    relatedSettings: ['img.platesolve.max_iterations'],
   ),
   'img.platesolve.convergence_tolerance_arcsec': Help(
     key: 'img.platesolve.convergence_tolerance_arcsec',
@@ -2438,16 +2484,8 @@ const Map<String, Help> helpRegistry = {
     key: 'img.polar.target_tolerance_arcmin',
     title: 'Polar align tolerance',
     body:
-        'How close to the pole counts as aligned. Done turns on once the error is inside it, in the rough step too.',
+        'How close to the pole counts as aligned. A Polar Aligner\'s motors stop once the error is inside it, and the readout says when a measurement inside it is too uncertain to confirm. Done does not wait for it: that is your call.',
     relatedSettings: ['img.polar.target_tolerance_arcmin'],
-  ),
-  'img.polar.stop_tracking_when_done': Help(
-    key: 'img.polar.stop_tracking_when_done',
-    title: 'Stop tracking when polar align ends',
-    body:
-        'On (the default, as NINA): every end of a run turns tracking off, so the mount cannot track into the pier while nobody watches. Off: a run that finishes (Done, or a check\'s result) gives back the tracking it found. A Stop or a failure always leaves tracking off. Starting guiding while a run is open gives back the tracking it found, because guiding needs it.\n\n'
-        'Every end of a run also stops the mount first: Ara stops both motors and checks that the mount stands still. If it cannot confirm that, it tells you to cut the mount\'s power.',
-    relatedSettings: ['img.polar.stop_tracking_when_done'],
   ),
   'img.polar.polar_aligner_auto': Help(
     key: 'img.polar.polar_aligner_auto',
@@ -2463,36 +2501,38 @@ const Map<String, Help> helpRegistry = {
         'Each of the two RA turns between the three frames that measure the axis, from 5° to 30° (10° by default, as NINA). A Start turns twice by it and no further. The mount turns with its RA motor, never a GoTo.',
     relatedSettings: ['img.polar.seed_rotation_deg'],
   ),
-  'img.polar.check_step_deg': Help(
-    key: 'img.polar.check_step_deg',
-    title: 'Check step',
-    body:
-        'The RA turn between the three frames of a Check, from 5° to 30° (10° by default). The Check says how far it turns (2 × the step) before the mount moves. The mount turns with its RA motor, never a GoTo.',
-    relatedSettings: ['img.polar.check_step_deg'],
-  ),
   'img.polar.coarse_exposure_seconds': Help(
     key: 'img.polar.coarse_exposure_seconds',
-    title: 'Rough step exposure',
+    title: 'Main camera exposure',
     body:
-        'The main camera\'s exposure in the rough step, from 0.1 to 60 seconds, and in every measurement when Polar align\'s camera is the main camera. The pole field is sparse, so use a longer one for a slow camera.',
+        'The main camera\'s exposure, from 0.1 to 60 seconds, in every measurement when Polar align\'s camera is the main camera. The pole field is sparse, so use a longer one for a slow camera.',
     relatedSettings: ['img.polar.coarse_exposure_seconds'],
   ),
   'img.polar.camera': Help(
     key: 'img.polar.camera',
     title: 'Polar align camera',
     body:
-        'Which camera measures the RA axis, shows your knob turns live and takes the Check.\n\n'
+        'Which camera measures the RA axis, shows your knob turns live and takes the solves after Done.\n\n'
         '* **Guide camera** (the default): a frame about every second through the guider, solved with the guide optics.\n'
-        '* **Main camera**: its own plate solver and optics, at the rough step exposure. Slower, but it sees more stars; use it when the guide camera cannot solve the pole field. Start refuses while the main camera is not connected.\n\n'
-        '*Rough first (main camera)*, offered after the guide camera could not solve, always uses the main camera for that one run.',
+        '* **Main camera**: its own plate solver and optics, at the main camera exposure. Slower, but it sees more stars; use it when the guide camera cannot solve the pole field. Start refuses while the main camera is not connected.',
     relatedSettings: ['img.polar.camera', 'img.polar.coarse_exposure_seconds'],
+  ),
+  'img.polar.east_direction': Help(
+    key: 'img.polar.east_direction',
+    title: 'Polar align turn direction',
+    body:
+        'Which way the RA axis turns in a Polar align run. NINA\'s three-point polar alignment turns east by default.\n\n'
+        '* **Automatic** (the default): east in the northern hemisphere, west in the southern.\n'
+        '* **East** or **West**: always that way.\n\n'
+        'Every run starts from Home, where two turns either way are safe. If your mount turns the other way than the setting says, the measurement still works: the solved frames say where it went.',
+    relatedSettings: ['img.polar.east_direction'],
   ),
   'img.polar.frames_per_point': Help(
     key: 'img.polar.frames_per_point',
     title: 'Frames per point',
     body:
         'A measurement solves three points around two RA turns. At each point Polar align takes this many frames with the mount still (1 to 5, 3 by default) and averages them, so one noisy solve does not move the axis. The scatter of the solves is in the log.\n\n'
-        'A point whose solves scatter more than 3″ is retaken once. If it is still scattered, the run goes on, but the readout or the Check says the measurement is noisy: check focus and seeing, or take more frames per point.',
+        'A point whose solves scatter more than 3″ is retaken once. If it is still scattered, the run goes on, but the readout or the result says the measurement is noisy: check focus and seeing, or take more frames per point.',
     relatedSettings: ['img.polar.frames_per_point'],
   ),
   'img.unguided.eccentricity': Help(

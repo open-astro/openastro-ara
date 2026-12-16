@@ -177,6 +177,14 @@ namespace OpenAstroAra.Test {
                 occupancy.RegisterRotationAssist(() => rotation.Object);
                 return () => runs;
             });
+            yield return new Routine("the mount position check", RigHolding.MainCamera | RigHolding.GuideCamera, "stop_position_check", (occupancy, ended) => {
+                var runs = true;
+                var check = new Mock<IPoseSolveCheckService>();
+                check.SetupGet(c => c.IsChecking).Returns(() => runs);
+                check.Setup(c => c.StopAsync(It.IsAny<CancellationToken>())).Callback(() => { runs = false; ended(); }).Returns(Task.CompletedTask);
+                occupancy.RegisterPoseSolveCheck(() => check.Object);
+                return () => runs;
+            });
             yield return new Routine("Live View", RigHolding.MainCamera, "stop_live_view", (occupancy, ended) => {
                 var runs = true;
                 var camera = new Mock<ICameraService>();

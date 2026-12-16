@@ -24,6 +24,8 @@ Refusal _known(RefusalCause cause) => Refusal(
       ? const {'job_id': '0b6c0e8e-4c1f-4d43-9b9a-2f7d1c4e5a10'}
       : cause == RefusalCause.belowHorizonLimit
       ? const {'altitude_deg': 14.2, 'limit_deg': 20}
+      : cause == RefusalCause.aboveClearanceLimit
+      ? const {'altitude_deg': 84.6, 'limit_deg': 80}
       : cause == RefusalCause.counterweightLimit
       ? const {
           'hour_angle_hours': -11.13,
@@ -93,6 +95,28 @@ void main() {
     }
   });
 
+  test('the clearance sentence names the altitude and the limit, in both languages (#1589)', () {
+    for (final l in [_en, _pt]) {
+      final words = failureReason(l, _known(RefusalCause.aboveClearanceLimit));
+      expect(words, contains('84.6'));
+      expect(words, contains('80.0'));
+    }
+  });
+
+  test('a polar-align start away from Home says to send the mount Home first, in both languages', () {
+    const refusal = Refusal(
+      cause: RefusalCause.polarAlignNotHome,
+      reason: 'polar-align-not-home',
+      detail: _detail,
+    );
+    expect(
+      failureReason(_en, refusal),
+      'The mount is not at Home. Send it Home first, then start polar alignment.',
+    );
+    expect(failureReason(_pt, refusal), _pt.refusalPolarAlignNotHome);
+    expect(_pt.refusalPolarAlignNotHome, isNot(_en.refusalPolarAlignNotHome));
+  });
+
   test('an unverified mount position read too early says to try again (#2070)', () {
     for (final l in [_en, _pt]) {
       const early = Refusal(
@@ -119,6 +143,33 @@ void main() {
     }
     expect(_pt.refusalMountPositionStopUnconfirmed, isNot(_en.refusalMountPositionStopUnconfirmed));
   });
+  // #2173 — on a mount whose driver says its Home is a sensor search, Home
+  // clears the warning by itself, after a power loss too: no eye check.
+  test('a refusal on a sensor-search mount says Home clears it by itself, in both languages (#2173)', () {
+    for (final l in [_en, _pt]) {
+      const sensor = Refusal(
+        cause: RefusalCause.mountPositionUnverified,
+        reason: 'mount-position-unverified',
+        detail: 'The daemon detail.',
+        parameters: {
+          'position_unverified_reason': 'at_home_on_connect',
+          'home_is_sensor_search': true,
+        },
+      );
+      const model = Refusal(
+        cause: RefusalCause.mountPositionUnverified,
+        reason: 'mount-position-unverified',
+        detail: 'The daemon detail.',
+        parameters: {
+          'position_unverified_reason': 'at_home_on_connect',
+          'home_is_sensor_search': false,
+        },
+      );
+      expect(failureReason(l, sensor), l.refusalMountPositionSensorSearch);
+      expect(failureReason(l, model), l.refusalMountPositionUnverified);
+    }
+    expect(_pt.refusalMountPositionSensorSearch, isNot(_en.refusalMountPositionSensorSearch));
+  });
   test(
     'the counterweight sentence names the hour angle, the angle and the limit',
     () {
@@ -130,20 +181,6 @@ void main() {
       }
     },
   );
-  test('the sweep-limit sentence says how far the mount turned, in whole degrees (#2089)', () {
-    const r = Refusal(
-      cause: RefusalCause.polarAlignSweepLimit,
-      reason: 'polar-align-sweep-limit',
-      detail: _detail,
-      parameters: {'offset_deg': -60.3, 'limit_deg': 30},
-    );
-    expect(
-      failureReason(_en, r),
-      'The mount has turned 60° from where Polar Align started. Slew it back near the pole, counterweights down, and start again.',
-    );
-    expect(failureReason(_pt, r), contains('60°'));
-  });
-
   test('a cause the app does not know shows the daemon detail', () {
     const r = Refusal(
       cause: null,

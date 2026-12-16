@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
@@ -68,8 +69,10 @@ namespace OpenAstroAra.Test {
             "StartGuiding",
         };
 
-        private void SetupProfile(bool recenter = true, bool autoFocus = false, int settleTime = 0) {
+        private void SetupProfile(bool recenter = true, bool autoFocus = false, int settleTime = 0, bool useSideOfPier = true) {
             var settings = new Mock<IMeridianFlipSettings>();
+            // On is the profile default (NINA's and the store's); a bare mock would read off.
+            settings.SetupGet(s => s.UseSideOfPier).Returns(useSideOfPier);
             settings.SetupGet(s => s.Recenter).Returns(recenter);
             settings.SetupGet(s => s.AutoFocusAfterFlip).Returns(autoFocus);
             settings.SetupGet(s => s.SettleTime).Returns(settleTime);
@@ -101,6 +104,10 @@ namespace OpenAstroAra.Test {
             centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
                     It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("Recenter")).ReturnsAsync(new PlateSolveResult { Success = true });
+            // #1589 — the flip-safety recenter (one centre, 5 tries, a 2° bound) calls the options overload.
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = SafeTarget });
 
             dome = new Mock<IDomeMediator>();
             dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
@@ -184,6 +191,8 @@ namespace OpenAstroAra.Test {
                 domeFollower.Object, profileStore.Object, notifications.Object, reconnector.Object,
                 camera.Object, focuser.Object) {
                 // Spec timings shrunk so the watchdog/reconnect tests run in milliseconds.
+                // Near the meridian, as at any flip: at other hours the weight limit refuses SafeTarget.
+                UtcNow = () => FlipInstant,
                 WatchdogSampleInterval = TimeSpan.FromMilliseconds(20),
                 WatchdogStallWindow = TimeSpan.FromMilliseconds(60),
                 WatchdogHardCap = TimeSpan.FromSeconds(30),
@@ -197,7 +206,12 @@ namespace OpenAstroAra.Test {
         /// <summary>Records reports synchronously (Progress&lt;T&gt; posts to the pool and would reorder them).</summary>
         private sealed class RecordingProgress : IProgress<ApplicationStatus> {
             public readonly List<ApplicationStatus> Reports = new();
-            public void Report(ApplicationStatus value) => Reports.Add(value);
+            /// <summary>Runs after each report is on record, on the reporting thread.</summary>
+            public Action<ApplicationStatus>? Then { get; init; }
+            public void Report(ApplicationStatus value) {
+                Reports.Add(value);
+                Then?.Invoke(value);
+            }
         }
 
         private const string RecalibrateAndGuide = "RecalibrateAndGuide";
@@ -641,43 +655,76 @@ namespace OpenAstroAra.Test {
 
         // ─── §58.9 Layer 3 — post-flip verification gate ───
 
+        /// <summary>#1589 — the safety recenter's one centre call, with what it returns.</summary>
+        private void SetupSafetyRecenter(PlateSolveResult result) =>
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ReturnsAsync(result);
+
         [Test]
-        public async Task Recenter_that_never_verifies_fails_the_flip_after_three_attempts() {
+        public async Task Recenter_with_safety_makes_one_centre_of_5_solve_tries_with_a_2_degree_bound_and_pauses_when_it_fails() {
+            // #1589 owner decision: 5 solve tries back to back, then alert and pause.
             SetupProfile(recenter: true);
             SetupSafety(Safety());
-            SetupHealthyTrackingMount();
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupHealthyTrackingMount();   // CanPark false → safe rest stops tracking
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.False, "no verified pointing → imaging must not resume");
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(),
+                It.Is<CenterOptions>(o => o.Attempts == 5 && o.MaxSolveOffsetDeg == 2.0), It.IsAny<IProgress<PlateSolveProgress>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
             centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
-            Assert.That(published.Single().Message, Does.Contain("verification failed"));
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(False)"), "safe rest ran");
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("did not succeed after 5 tries"));
         }
 
         [Test]
-        public async Task A_solve_far_from_the_target_is_not_trusted_but_a_close_retry_passes() {
+        public async Task A_post_flip_centre_that_solves_but_never_settles_says_it_could_not_centre_not_that_solving_failed() {
+            // Centering gives up after its re-slews with the last solve's coordinates: the solves worked.
             SetupProfile(recenter: true);
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
-            // First solve says the scope is ~30° away (don't trust it); the retry lands 0.5° out.
-            var wayOff = new Coordinates(Angle.ByHours(5), Angle.ByDegree(59), Epoch.J2000);
-            var close = new Coordinates(Angle.ByHours(5), Angle.ByDegree(88.5), Epoch.J2000);
-            centering.SetupSequence(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = wayOff })
-                .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = close });
+            SetupSafetyRecenter(new PlateSolveResult {
+                Success = false, Coordinates = new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000),
+            });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
-            Assert.That(ok, Is.True, "the in-bounds retry verifies the pointing");
-            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+            Assert.That(ok, Is.False, "an unverified pointing still fails the flip");
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("could not be centred").And.Not.Contain("did not succeed"));
+        }
+
+        [Test]
+        public async Task A_solve_more_than_2_degrees_off_fails_the_flip_at_once_and_names_the_offset() {
+            // #1589 owner decision: a solve that says the scope is more than 2° off alerts and pauses at once.
+            // Centering refused it before any sync or slew (CenteringSolver); the flip makes no second call.
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            SetupSafetyRecenter(new CenteringSolveResult(new PlateSolveResult { Success = false },
+                    new OpenAstroAra.Equipment.Model.CaptureSequence(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []) {
+                OffsetRefused = true,
+                RefusedOffsetDeg = 30.04,
+            });
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            var n = published.Single();
+            Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(n.Message, Does.Contain("the scope is 30° from the target"));
         }
 
         [Test]
@@ -697,6 +744,82 @@ namespace OpenAstroAra.Test {
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        private void SetupRecenterThatThrows(Exception ex) {
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ThrowsAsync(ex);
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Recenter")).ThrowsAsync(ex);
+        }
+
+        // #2142 — the safety or fault park ends the flip's re-center through Rig Occupancy and then parks the mount. The run
+        // itself is only paused: the flip failed, and what it would send the mount now would land beside that park.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_recenter_stopped_for_a_park_fails_the_flip_and_sends_the_mount_nothing_more(bool flipSafety) {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: flipSafety));
+            SetupHealthyTrackingMount();
+            SetupRecenterThatThrows(new CenteringStoppedException());
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "the trigger holds the run for the user");
+            Assert.That(callLog.Last(), Is.EqualTo("Recenter"), "no tracking write and no guiding start after the stop: " + string.Join(",", callLog));
+            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()),
+                Times.Never, "the ladder parks the mount, not the flip");
+            Assert.That(sut.GuidingLeftStopped, Is.True, "guiding is owed after Resume");
+            Assert.That(published.Single().Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(published.Single().Title, Is.EqualTo("Meridian flip failed"));
+        }
+
+        // A device call that timed out throws a cancel too; nobody else has the mount then, so the safe rest runs.
+        [Test]
+        public async Task A_recenter_that_times_out_is_a_failed_flip_with_its_safe_rest_and_not_a_Stop() {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();   // CanPark false → safe rest stops tracking
+            SetupRecenterThatThrows(new TaskCanceledException());
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(False)"), "safe rest ran");
+            Assert.That(sut.GuidingLeftStopped, Is.True);
+            Assert.That(published.Single().Message, Does.Contain("did not answer in time").And.Not.Contain("cancel"));
+        }
+
+        [Test]
+        public async Task A_dome_sync_that_times_out_does_not_end_the_flip() {
+            SetupProfile(recenter: false);
+            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = true, CanSetAzimuth = true });
+            domeFollower.SetupGet(d => d.IsFollowing).Returns(true);
+            domeFollower.Setup(d => d.WaitForDomeSynchronization(It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
+
+            var ok = await CreateSUT().MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the dome sync is best effort");
+            Assert.That(callLog.Last(), Is.EqualTo("StartGuiding"));
+        }
+
+        [Test]
+        public async Task A_reconnect_that_times_out_in_the_flight_check_refuses_the_flip_and_says_so() {
+            SetupProfile();
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = false });
+            reconnector.Setup(r => r.ReconnectAsync(It.IsAny<DeviceType>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
+
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            Assert.That(callLog, Is.Empty, "nothing was touched");
+            Assert.That(published.Single().Title, Is.EqualTo("Meridian flip aborted before it started"));
+        }
+
         // ─── §58.9 Layer 4 — safe rest on failure ───
 
         [Test]
@@ -712,9 +835,7 @@ namespace OpenAstroAra.Test {
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });   // Layer 3 fails → Layer 4
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });   // Layer 3 fails → Layer 4
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -764,9 +885,7 @@ namespace OpenAstroAra.Test {
                 .Callback(() => side = PierSide.pierWest).ReturnsAsync(true);
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);   // parkable, but this attempt fails
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -782,9 +901,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: true);
             SetupSafety(Safety());
             SetupHealthyTrackingMount();   // CanPark defaults to false
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -862,9 +979,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: true);
             SetupSafety(Safety(firstFlipConfirmed: false));
             SetupHealthyTrackingMount();
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
-                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PlateSolveResult { Success = false });
+            SetupSafetyRecenter(new PlateSolveResult { Success = false });
             var sut = CreateSafetySUT();
 
             Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
@@ -896,6 +1011,107 @@ namespace OpenAstroAra.Test {
             Assert.That(record.FirstFlipPierSideChanged, Is.False, "the mount showed no pier-side change");
             Assert.That(record.FirstFlipConfirmed, Is.False, "the executor never confirms a flip");
             Assert.That(published.Last().Message, Does.Contain("same pier side").And.Contain("check by eye"));
+        }
+
+        /// <summary>A healthy tracking mount that reports pierEast before and after the flip slew.</summary>
+        private void SetupMountThatReportsOnePierSide() =>
+            telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = PierSide.pierEast,
+                RightAscension = 5, Declination = 20,
+            });
+
+        [Test]
+        public async Task With_the_side_of_pier_switch_off_an_unchanged_pier_side_completes_the_flip_with_flip_safety_on() {
+            // #1589: a driver that takes the pier side from the hour angle (iOptron, ZWO) reads the same
+            // side before and after a flip that starts past the meridian. With "Use telescope side of
+            // pier" off the trigger flips by time alone, so the flip must not then fail on that reading.
+            // Flip safety stays on: the flight check and the watchdog still run.
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupMountThatReportsOnePierSide();
+
+            // Control, today's behaviour: with the switch on the same reading fails the flip.
+            SetupProfile(recenter: false, useSideOfPier: true);
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False,
+                "switch on: an unchanged pier side fails the flip");
+            Assert.That(safetyWrites, Is.Empty, "a failed flip is nothing to confirm");
+
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupProfile(recenter: false, useSideOfPier: false);
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "switch off: the reported pier side is not compared");
+            Assert.That(published.Select(n => n.Title), Has.None.EqualTo("The mount may not have flipped"),
+                "no pier-side warning either: nothing was compared");
+            var record = safetyWrites.Single();
+            Assert.That(record.FirstFlipCompletedUtc, Is.Not.Null, "the user can confirm what they watched");
+            Assert.That(record.FirstFlipPierSideChanged, Is.False, "no pier-side change was seen");
+            Assert.That(published.Last().Message, Does.Contain("\"Use telescope side of pier\" is off").And.Contain("check by eye"),
+                "the notice names the switch as Settings does");
+        }
+
+        [Test]
+        public async Task With_the_side_of_pier_switch_off_and_flip_safety_off_an_unchanged_pier_side_sends_no_may_not_have_flipped_warning() {
+            // #1589: flip safety off only softens the pier-side check to a warning. The switch turns the check off.
+            SetupMountThatReportsOnePierSide();
+
+            // Control: switch on, flip safety off. The same reading warns.
+            SetupSafety(Safety(enabled: false, firstFlipConfirmed: false));
+            SetupProfile(recenter: false, useSideOfPier: true);
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            var warning = published.Single(n => n.Title == "The mount may not have flipped");
+            Assert.That(warning.Message, Does.Contain("turn off \"Use telescope side of pier\""),
+                "the warning names the switch that fixes a mount like this");
+            Assert.That(published.Last().Message, Does.Contain("same pier side").And.Contain("check by eye"));
+
+            SetupSafety(Safety(enabled: false, firstFlipConfirmed: false));
+            SetupProfile(recenter: false, useSideOfPier: false);
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(published.Select(n => n.Title), Has.None.EqualTo("The mount may not have flipped"),
+                "nothing was compared, so there is nothing to warn about");
+            var record = safetyWrites.Single();
+            Assert.That(record.FirstFlipCompletedUtc, Is.Not.Null, "the user can confirm what they watched");
+            Assert.That(record.FirstFlipPierSideChanged, Is.False, "no pier-side change was seen");
+            Assert.That(published.Last().Message, Does.Contain("\"Use telescope side of pier\" is off").And.Contain("check by eye")
+                .And.Not.Contain("same pier side"));
+        }
+
+        [Test]
+        public async Task The_side_of_pier_switch_as_it_was_at_flip_start_judges_the_pier_side_after_the_slew() {
+            // #1589: a save during the flip slew must not change how that flip is checked. The switch is on
+            // when the flip starts and turned off while the mount slews; with flip safety on, the unchanged
+            // pier side still fails the flip.
+            SetupSafety(Safety());
+            SetupMountThatReportsOnePierSide();
+            var useSideOfPier = true;
+            // Recenter, refocus and settle read their mock defaults: off and 0.
+            var settings = new Mock<IMeridianFlipSettings>();
+            settings.SetupGet(s => s.UseSideOfPier).Returns(() => useSideOfPier);
+            profileService.SetupGet(p => p.ActiveProfile.MeridianFlipSettings).Returns(settings.Object);
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => useSideOfPier = false).ReturnsAsync(true);
+
+            var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(useSideOfPier, Is.False, "control: the switch was turned off during the slew");
+            Assert.That(ok, Is.False, "the switch was on at flip start, so the unchanged pier side fails the flip");
+            Assert.That(published.Single(n => n.Severity == NotificationSeverity.Critical).Message,
+                Does.Contain("same pier side"));
+        }
+
+        [Test]
+        public async Task With_flip_safety_on_an_unchanged_pier_side_fails_the_flip_and_names_the_side_of_pier_switch() {
+            // #1589: the fix for a mount that misreports its pier side is the switch, not flip safety off.
+            SetupSafety(Safety());
+            SetupMountThatReportsOnePierSide();
+            SetupProfile(recenter: false, useSideOfPier: true);
+
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+
+            var failure = published.Single(n => n.Severity == NotificationSeverity.Critical);
+            Assert.That(failure.Message, Does.Contain("turn off \"Use telescope side of pier\""));
+            Assert.That(failure.Message, Does.Not.Contain("disable flip safety"), "that would drop the flight check and the watchdog too");
         }
 
         [Test]
@@ -997,7 +1213,435 @@ namespace OpenAstroAra.Test {
 
             var n = published.Single();
             Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Critical));
-            Assert.That(n.Message, Does.Contain("paused"));
+            Assert.That(n.Title, Is.EqualTo(GuidingDidNotComeBackTitle));
+            Assert.That(n.Message, Does.StartWith("The mount flipped, but guiding did not start again on a new calibration or on an earlier one. The run is paused"));
+            Assert.That(n.Message, Does.Contain("Check the guider, then press Resume"));
+        }
+
+        // ─── #1589 — the guider will not start again after a good flip, on a plan that does not recalibrate ───
+
+        private const string GuidingDidNotComeBackTitle = "Guiding did not come back after the flip";
+        private const string EquipmentNotConnected = "all equipment must be connected first";
+
+        /// <summary>The guider's answers to the flip's guiding starts, in order (an answer may throw). Returns
+        /// the calibration flag of every start that was asked for.</summary>
+        private List<bool> SetupGuidingStarts(params Func<bool>[] answers) {
+            var asked = new List<bool>();
+            var left = new Queue<Func<bool>>(answers);
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => {
+                    asked.Add(force);
+                    callLog.Add("StartGuiding");
+                    return Task.FromResult(left.Dequeue()());
+                });
+            return asked;
+        }
+
+        /// <summary>The sequencer's guider connect (what the flip waits on when the link is down).</summary>
+        private void SetupGuiderConnect(Action onConnect, bool reconnects = true) =>
+            guider.Setup(g => g.Connect()).Returns(() => {
+                callLog.Add("Connect");
+                onConnect();
+                return Task.FromResult(reconnects);
+            });
+
+        private static readonly string[] TrackingOffThenOn = { "SetTracking(False)", "SetTracking(True)" };
+        private static readonly string[] ConnectThenPickThenTwoStarts = { "Connect", "AutoSelectGuideStar", "StartGuiding", "StartGuiding" };
+        private static readonly string[] PickThenTwoStarts = { "AutoSelectGuideStar", "StartGuiding", "StartGuiding" };
+        private static readonly string[] RecalibrateThenConnectThenRecalibrate = { RecalibrateAndGuide, "Connect", "AutoSelectGuideStar", RecalibrateAndGuide };
+        private static readonly bool[] TrueTwice = { true, true };
+
+        private static bool Refused() => false;
+
+        private static bool Started() => true;
+
+        /// <summary>A good flip with flip safety on (the default), on a mount that can park.</summary>
+        private MeridianFlipExecutor AGoodFlipWithFlipSafetyOn(string? guiderRecal = null) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety() with { MeridianGuiderRecal = guiderRecal });
+            var side = PierSide.pierEast;
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = side, RightAscension = 5, Declination = 20, CanPark = true,
+            });
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => { callLog.Add("Flip"); side = PierSide.pierWest; }).ReturnsAsync(true);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("Park")).ReturnsAsync(true);
+            return CreateSafetySUT();
+        }
+
+        [Test]
+        public async Task A_guiding_start_refused_twice_after_a_good_flip_alerts_with_the_reason_and_leaves_the_mount_tracking() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, Refused);
+            guider.SetupGet(g => g.LastStartError).Returns(EquipmentNotConnected);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>(), "the trigger reads this as: flipped, guiding down, pause the run");
+
+            Assert.That(asked, Has.Count.EqualTo(2), "the start and one more try");
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle));
+            Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(alert.Message, Does.Contain("guiding did not start again (the guider's camera or mount is not connected)"));
+            Assert.That(alert.Message, Does.Contain("paused").And.Contain("Check the guider, then press Resume"));
+            // The flip was good: no safe rest. Tracking went off once, for the meridian wait, and is on.
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+            Assert.That(callLog.Where(c => c.StartsWith("SetTracking", StringComparison.Ordinal)), Is.EqualTo(TrackingOffThenOn));
+            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once, "only the flip's own stop: nothing stops the guider again");
+        }
+
+        [Test]
+        public async Task A_guider_that_did_not_answer_is_named_in_plain_words_in_the_alert() {
+            // The guider client's own text for a guider that did not answer names a program the user never sees.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupGuidingStarts(Refused, Refused);
+            guider.SetupGet(g => g.LastStartError).Returns("Unable to get response from phd2");
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            var alert = published.Single();
+            Assert.That(alert.Message, Does.Contain("guiding did not start again (the guider did not answer)"));
+            Assert.That(alert.Message, Does.Not.Contain("phd2"));
+        }
+
+        [Test]
+        public async Task A_guiding_start_refused_once_after_a_good_flip_is_tried_again_and_the_flip_completes_with_no_alert() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, Started);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published, Is.Empty, "a retry that worked is not an alert");
+        }
+
+        [Test]
+        public async Task With_full_recalibration_set_the_second_try_asks_for_a_new_calibration_too() {
+            var sut = AGoodFlipWithFlipSafetyOn(guiderRecal: "full");
+            var asked = SetupGuidingStarts(Refused, Started);
+
+            Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+
+            Assert.That(asked, Is.EqualTo(TrueTwice));
+        }
+
+        [Test]
+        public async Task A_guiding_start_that_throws_after_a_good_flip_is_guiding_that_did_not_come_back_and_not_a_failed_flip() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, () => throw new InvalidOperationException("the guider's settings do not match the profile"));
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(asked, Has.Count.EqualTo(2));
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle), "not \"Meridian flip failed\": the mount did flip");
+            Assert.That(alert.Message, Does.Contain("(the guider's settings do not match the profile)"));
+            Assert.That(callLog, Has.None.EqualTo("Park"), "a mount that flipped is not parked for a guider error");
+        }
+
+        [Test]
+        public async Task A_first_guiding_start_that_throws_after_a_good_flip_is_tried_again_and_the_flip_completes() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(() => throw new InvalidOperationException("the guider's settings do not match the profile"), Started);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "one guider error is not a failed flip");
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published, Is.Empty);
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+        }
+
+        [Test]
+        public async Task A_guiding_start_that_is_cancelled_with_no_Stop_is_a_guider_fault_that_is_tried_again_and_then_alerted() {
+            // A timeout inside the guider client can come out as a cancel. Passed on, the trigger would
+            // read it as a Stop and the run would go on unguided with no alert.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(
+                () => throw new TaskCanceledException("the guider did not answer"),
+                () => throw new TaskCanceledException("the guider did not answer"));
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published.Single().Title, Is.EqualTo(GuidingDidNotComeBackTitle));
+            Assert.That(published.Single().Message, Does.Contain("(the guider did not answer)"));
+        }
+
+        [Test]
+        public async Task A_guide_star_pick_that_throws_after_a_good_flip_is_not_a_failed_flip_and_guiding_is_still_started() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            guider.Setup(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("AutoSelectGuideStar")).ThrowsAsync(new InvalidOperationException("guider fault while picking a star"));
+            var asked = SetupGuidingStarts(Refused, Started);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the guiding start picks a star itself");
+            Assert.That(callLog.SkipWhile(c => c != "Flip").Skip(1), Is.EqualTo(PickThenTwoStarts), "one pick, and both asks");
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published, Is.Empty);
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+        }
+
+        // ─── #1589 — the same on a plan that recalibrates (a Simple Mode plan, #1716) ───
+
+        [Test]
+        public async Task On_a_plan_that_recalibrates_the_alert_gives_the_guiders_reason_and_the_guider_is_not_asked_a_third_time() {
+            // RecalibrateAndGuide is two asks already: a new calibration, then the earlier one.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupRecalibrateAndGuide(false);
+            guider.SetupGet(g => g.LastStartError).Returns(EquipmentNotConnected);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(callLog.Count(c => c == RecalibrateAndGuide), Is.EqualTo(1));
+            guider.Verify(g => g.Connect(), Times.Never, "the link is up: nothing to wait for");
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle));
+            Assert.That(alert.Message, Does.Contain(
+                "guiding did not start again on a new calibration or on an earlier one (the guider's camera or mount is not connected)"));
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+        }
+
+        [Test]
+        public async Task On_a_plan_that_recalibrates_a_guider_whose_link_dropped_is_waited_for_and_asked_once_more() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            // The first ask finds the link gone; the second works only when the link is back.
+            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => {
+                    callLog.Add(RecalibrateAndGuide);
+                    var was = connected;
+                    connected = callLog.Contains("Connect");
+                    return Task.FromResult(was && connected);
+                });
+            SetupGuiderConnect(() => connected = true);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "a short link drop during the flip does not stop the night");
+            Assert.That(callLog.SkipWhile(c => c != RecalibrateAndGuide), Is.EqualTo(RecalibrateThenConnectThenRecalibrate));
+            Assert.That(published, Is.Empty);
+        }
+
+        [Test]
+        public async Task On_a_plan_that_recalibrates_a_guider_that_stays_disconnected_alerts_that_it_is_not_connected() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => { callLog.Add(RecalibrateAndGuide); connected = false; return Task.FromResult(false); });
+            SetupGuiderConnect(() => { }, reconnects: false);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            guider.Verify(g => g.Connect(), Times.Once, "one wait for the link");
+            Assert.That(published.Single().Message, Does.Contain("(the guider is not connected)"));
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+        }
+
+        [Test]
+        public async Task On_a_plan_that_recalibrates_a_guiding_start_that_throws_after_a_good_flip_is_not_a_failed_flip() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add(RecalibrateAndGuide))
+                .ThrowsAsync(new InvalidOperationException("the guider's settings do not match the profile"));
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(callLog.Count(c => c == RecalibrateAndGuide), Is.EqualTo(2), "a start that throws is tried once more, as on any plan");
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle), "not \"Meridian flip failed\": the mount did flip");
+            Assert.That(alert.Message, Does.Contain("(the guider's settings do not match the profile)"));
+            Assert.That(callLog, Has.None.EqualTo("Park"), "a mount that flipped is not parked for a guider error");
+        }
+
+        [Test]
+        public async Task A_guider_that_refuses_with_no_reason_gets_an_alert_with_no_empty_reason() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupGuidingStarts(Refused, Refused);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(published.Single().Message, Does.StartWith("The mount flipped, but guiding did not start again. The run is paused"));
+        }
+
+        [Test]
+        public async Task A_guider_whose_link_dropped_during_the_flip_is_reconnected_before_the_second_try() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            // The first start finds the link gone (the guider service answers false at once); the second
+            // works only when the link is back.
+            var asked = SetupGuidingStarts(() => connected = false, () => connected);
+            SetupGuiderConnect(() => connected = true);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "a short link drop during the flip slew does not stop the night");
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published, Is.Empty);
+            Assert.That(callLog.Count(c => c == "AutoSelectGuideStar"), Is.EqualTo(2), "a star is picked again on the new link");
+        }
+
+        [Test]
+        public async Task A_guider_whose_link_is_down_when_the_flip_gets_to_it_is_waited_for_and_then_asked_as_any_other() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            // The link drops during the flip slew.
+            telescope.Setup(t => t.SetTrackingEnabled(true)).Callback(() => { callLog.Add("SetTracking(True)"); connected = false; }).Returns(true);
+            SetupGuiderConnect(() => connected = true);
+            var asked = SetupGuidingStarts(Refused, Started);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(callLog.SkipWhile(c => c != "Flip").Skip(1), Is.EqualTo(ConnectThenPickThenTwoStarts),
+                "the wait comes first, and the guider still gets its two asks");
+            Assert.That(asked, Has.Count.EqualTo(2));
+            Assert.That(published, Is.Empty);
+        }
+
+        [Test]
+        public async Task The_wait_for_a_dropped_guider_link_is_the_sequencers_connect_and_never_the_users() {
+            // The user's connect (the reconnector's) ends the guider's own recovery and dials one time: a
+            // guider that needs longer than that one dial to come back would never be reconnected.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            SetupGuidingStarts(() => connected = false, () => connected);
+            SetupGuiderConnect(() => connected = true);
+
+            Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+
+            guider.Verify(g => g.Connect(), Times.Once, "one wait for the link");
+            Assert.That(reconnector.Invocations, Is.Empty, "the reconnector's connect is the user's connect");
+        }
+
+        [Test]
+        public async Task A_Stop_during_the_wait_for_the_guider_link_is_a_cancel_and_not_a_guider_alert() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            using var cts = new CancellationTokenSource();
+            var asked = SetupGuidingStarts(() => connected = false, Refused);
+            // The connect is still waiting on the guider's recovery when the user presses Stop.
+            var never = new TaskCompletionSource<bool>();
+            guider.Setup(g => g.Connect()).Returns(async () => {
+                await cts.CancelAsync();
+                return await never.Task;
+            });
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, cts.Token),
+                Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(asked, Has.Count.EqualTo(1), "no second try after a Stop");
+            Assert.That(published, Is.Empty, "a Stop is not a guider failure");
+        }
+
+        [Test]
+        public async Task A_guider_that_stays_disconnected_after_the_flip_alerts_that_it_is_not_connected() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var connected = true;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            SetupGuidingStarts(() => connected = false, Refused);
+            SetupGuiderConnect(() => { }, reconnects: false); // waited for, and it never comes back
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(published.Single().Message, Does.Contain("guiding did not start again (the guider is not connected)"));
+            Assert.That(callLog, Has.None.EqualTo("Park"));
+        }
+
+        [Test]
+        public async Task A_Stop_during_the_guiding_start_after_the_flip_is_a_cancel_and_not_a_guider_alert() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            using var cts = new CancellationTokenSource();
+            // The guider's start answers false when the run is stopped under it.
+            var asked = SetupGuidingStarts(() => { cts.Cancel(); return false; }, Refused);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, cts.Token),
+                Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(asked, Has.Count.EqualTo(1), "no second try after a Stop");
+            Assert.That(published, Is.Empty, "a Stop is not a guider failure");
+        }
+
+        [Test]
+        public async Task A_Stop_during_a_recalibration_after_the_flip_is_a_cancel_and_not_a_guider_alert() {
+            // #1716's path (a Simple Mode plan): the same false answer on a Stop.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            using var cts = new CancellationTokenSource();
+            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => cts.Cancel()).ReturnsAsync(false);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, cts.Token),
+                Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(published, Is.Empty, "a Stop is not a guider failure");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)] // a Simple Mode plan
+        public async Task A_flip_whose_guiding_did_not_come_back_leaves_a_run_status_that_says_what_to_do(bool recalibrateGuider) {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupGuidingStarts(Refused, Refused);
+            SetupRecalibrateAndGuide(false);
+            var progress = new RecordingProgress();
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider, progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            // The run status keeps the last report that has text: the closing one is empty.
+            var shown = progress.Reports.Last(r => !string.IsNullOrWhiteSpace(r.Status));
+            Assert.That(shown.Status, Does.Contain("Guiding did not come back").And.Contain("press Resume"));
+        }
+
+        [Test]
+        public async Task A_failed_flip_tells_the_user_when_the_guider_refused_to_start_again() {
+            // The flip slew failed with flip safety off: Ara hands the mount back guided when it can.
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: false));
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            SetupGuidingStarts(Refused);
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo("Meridian flip failed"));
+            Assert.That(alert.Message, Does.Contain("could NOT be resumed"), "a refusal is an answer, not only a thrown error");
+        }
+
+        [Test]
+        public async Task A_failed_flip_asks_the_guider_to_start_only_once() {
+            // No second try here: the alert and the tracking restore come after this call, and Stop cannot cut it short.
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: false));
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            var asked = SetupGuidingStarts(Refused, Started);
+            var sut = CreateSafetySUT();
+
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+
+            Assert.That(asked, Has.Count.EqualTo(1));
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(True)"), "tracking is restored right after the one try");
         }
 
         [Test]
@@ -1170,6 +1814,70 @@ namespace OpenAstroAra.Test {
             Assert.That(callLog, Does.Not.Contain("AutoSelectGuideStar"));
         }
 
+        // ── #1589 rig night 2026-12-15: Ara learns whether a flip reverses Dec ──
+
+        private static GuiderCalibrationData Calibration(double raDeg, double decDeg, bool calibrated = true) =>
+            new(calibrated, raDeg, decDeg, 0.585, 1.056, "+", "-", 58.4);
+
+        // The first row is that night's West calibration and an East one on the same mount.
+        [TestCase(-80.1, 12.1, 99.0, -168.5, true)]
+        [TestCase(-80.1, 12.1, 99.9, 12.1, false)]
+        [TestCase(170.0, -95.0, -8.0, 88.0, true)]
+        [TestCase(-80.1, 12.1, -79.0, -168.5, null)] // RA did not turn round
+        [TestCase(-80.1, 12.1, 99.9, 100.0, null)]   // Dec is neither kept nor turned round
+        public void Two_calibrations_say_whether_a_flip_reverses_Dec(double ra1, double dec1, double ra2, double dec2, bool? expected) {
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(Calibration(ra1, dec1), Calibration(ra2, dec2)), Is.EqualTo(expected));
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(Calibration(ra1, dec1), Calibration(ra2, dec2, calibrated: false)), Is.Null);
+            Assert.That(MeridianFlipPolicy.FlipReversesDec(null, Calibration(ra2, dec2)), Is.Null);
+        }
+
+        /// <summary>One guided flip that changes the pier side, on a store that keeps its settings.</summary>
+        private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt = true) {
+            var sut = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = mode }, AutofocusLogging(), null, 10);
+            var kept = new GuiderAdvancedSettingsDto() with { CalFlipRequiresDecFlip = known };
+            profileStore.Setup(p => p.GetGuiderAdvancedSettings()).Returns(() => kept);
+            profileStore.Setup(p => p.PutGuiderAdvancedSettings(It.IsAny<GuiderAdvancedSettingsDto>())).Callback<GuiderAdvancedSettingsDto>(v => kept = v);
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = callLog.Contains("Flip") ? PierSide.pierEast : PierSide.pierWest,
+            });
+            guider.Setup(g => g.GetCalibration(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => callLog.Contains("Flip") ? Calibration(99.0, -168.5) : Calibration(-80.1, 12.1));
+            guider.Setup(g => g.SetFlipReversesDec(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, CancellationToken>((on, _) => callLog.Add($"SetFlipReversesDec({on})")).ReturnsAsync(guiderTakesIt);
+            var calibrations = new List<bool>();
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).ReturnsAsync(true);
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            return (kept, calibrations);
+        }
+
+        [TestCase("auto_restore")]
+        [TestCase("full")]
+        public async Task The_first_flip_calibrates_again_and_keeps_the_Dec_direction_it_learns(string mode) {
+            var (kept, calibrations) = await FlipAndLearn(known: null, mode);
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
+            Assert.That(callLog, Does.Contain("SetFlipReversesDec(True)"), "the running guider gets it too");
+        }
+
+        [Test]
+        public async Task A_known_Dec_direction_needs_no_new_calibration_and_is_never_changed() {
+            var (kept, calibrations) = await FlipAndLearn(known: false, "auto_restore");
+            Assert.That(calibrations, Is.EqualTo(OnlyFalse));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.False);
+
+            callLog.Clear();
+            (kept, calibrations) = await FlipAndLearn(known: false, "full");
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.False, "the user's value stays");
+        }
+
+        [Test]
+        public async Task A_Dec_direction_the_guider_does_not_take_is_not_kept() {
+            var (kept, _) = await FlipAndLearn(known: null, "auto_restore", guiderTakesIt: false);
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.Null, "the next flip calibrates again");
+        }
+
         [Test]
         public async Task A_rig_without_a_focuser_flips_with_the_default_policies_and_never_refocuses() {
             // Review of #1320: a manual-focus refractor has no focuser; the default if_temp_drifted must
@@ -1184,6 +1892,7 @@ namespace OpenAstroAra.Test {
             var sut = new MeridianFlipExecutor(profileService.Object, telescope.Object, guider.Object,
                 centering.Object, dome.Object, domeFollower.Object, profileStore.Object,
                 notifications.Object, reconnector.Object, camera.Object, focuser.Object, autofocus.Object, History(null)) {
+                UtcNow = () => FlipInstant,
                 WatchdogSampleInterval = TimeSpan.FromMilliseconds(20), WatchdogStallWindow = TimeSpan.FromMilliseconds(60),
                 WatchdogHardCap = TimeSpan.FromSeconds(30), ReconnectPollInterval = TimeSpan.FromMilliseconds(10),
                 ReconnectWait = TimeSpan.FromMilliseconds(60), FirstFlipConfirmWait = TimeSpan.FromMilliseconds(30),
@@ -1262,6 +1971,437 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A healthy tracking mount whose pier side flips east→west when MeridianFlip is
         /// called — so safety tests that should PASS the pier-side gate do.</summary>
+        // ─── #1589 — the clearance limit ───
+
+        /// <summary>A target at the zenith at <see cref="FlipInstant"/> from the lat 40 N, lon 0 test site.</summary>
+        private static Coordinates ZenithTarget() =>
+            new(Angle.ByDegree(SiteAstrometry.LocalSiderealTimeDeg(FlipInstant, 0)), Angle.ByDegree(40), Epoch.J2000);
+
+        [Test]
+        public async Task With_the_clearance_limit_on_a_flip_to_a_target_above_it_is_refused_before_anything_moves() {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety() with { ClearanceLimitEnabled = true, ClearanceMaxAltitudeDeg = 80 });
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+            sut.UtcNow = () => FlipInstant;
+            var progress = new RecordingProgress();
+
+            var ok = await sut.MeridianFlip(ZenithTarget(), TimeSpan.Zero, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            telescope.Verify(t => t.SetTrackingEnabled(It.IsAny<bool>()), Times.Never, "the pre-flip state is untouched");
+            telescope.Verify(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            var refused = progress.Reports.Single(r => r.Status.StartsWith("Flip refused:", StringComparison.Ordinal));
+            Assert.That(refused.Status, Does.Contain("80° clearance limit"));
+            Assert.That(published.Single().Severity, Is.EqualTo(NotificationSeverity.Critical));
+        }
+
+        [Test]
+        public async Task The_clearance_limit_refuses_the_flip_even_with_flip_safety_off() {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety(enabled: false) with { ClearanceLimitEnabled = true, ClearanceMaxAltitudeDeg = 80 });
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+            sut.UtcNow = () => FlipInstant;
+
+            var ok = await sut.MeridianFlip(ZenithTarget(), TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            telescope.Verify(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        public async Task With_the_clearance_limit_off_a_flip_near_the_zenith_runs_as_before() {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+            sut.UtcNow = () => FlipInstant;
+
+            var ok = await sut.MeridianFlip(ZenithTarget(), TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(callLog, Has.Member("Flip"));
+        }
+
+        // ─── #1589 — guiding after Resume: what a failed flip owes, and the guider step alone ───
+
+        /// <summary>A flip slew that the mount reports as failed, on a mount that can park.</summary>
+        private void SetupAFlipThatFails() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = PierSide.pierEast,
+                RightAscension = 5, Declination = 20, CanPark = true,
+            });
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        }
+
+        // (flip safety: on = safe rest keeps the guider stopped; off = the fail-safe restart, whose answer
+        // is not known)
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_failed_flip_on_a_guided_run_says_it_left_guiding_stopped(bool flipSafety) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety(enabled: flipSafety));
+            SetupAFlipThatFails();
+            var sut = CreateSafetySUT();
+            Assert.That(sut.GuidingLeftStopped, Is.False, "precondition: nothing is said before a flip");
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "precondition: the flip failed");
+            Assert.That(callLog, Has.Member("StopGuiding"), "precondition: the flip stopped the guider");
+            Assert.That(sut.GuidingLeftStopped, Is.True);
+        }
+
+        [Test]
+        public async Task A_failed_flip_with_an_idle_guider_does_not_say_it_left_guiding_stopped() {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety());
+            SetupAFlipThatFails();
+            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, Guiding = false });
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "precondition: the flip failed");
+            Assert.That(sut.GuidingLeftStopped, Is.False, "an unguided run is owed no guiding");
+        }
+
+        [Test]
+        public async Task A_flip_refused_by_the_flight_check_does_not_say_it_left_guiding_stopped() {
+            SetupProfile();
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(LowTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "precondition: the flight check refused the flip");
+            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never, "precondition: the guider was not touched");
+            Assert.That(sut.GuidingLeftStopped, Is.False, "the guider is still guiding");
+        }
+
+        [Test]
+        public async Task The_next_flip_forgets_that_the_last_one_left_guiding_stopped() {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety());
+            SetupAFlipThatFails();
+            var sut = CreateSafetySUT();
+            await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+            Assert.That(sut.GuidingLeftStopped, Is.True, "precondition");
+            SetupHealthyTrackingMount();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "precondition: this flip worked");
+            Assert.That(sut.GuidingLeftStopped, Is.False);
+        }
+
+        private static readonly string[] OnlyAStop = { "StopGuiding" };
+        private const string StartOnTheCalibrationItHas = "StartGuiding(False)";
+        private const string StartWithANewCalibration = "StartGuiding(True)";
+
+        /// <summary>A mount fit to be guided, a guider that is connected and stopped, and a guider log that
+        /// says whether a start asked for a calibration.</summary>
+        private void SetupForRestoringGuiding(SafetyPoliciesDto safety, bool guiderInASession = false, int settleTime = 0) {
+            SetupProfile(recenter: false, settleTime: settleTime);
+            SetupSafety(safety);
+            SetupHealthyTrackingMount();
+            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, Guiding = guiderInASession });
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => callLog.Add($"StartGuiding({force})")).ReturnsAsync(true);
+            SetupRecalibrateAndGuide(true);
+        }
+
+        private static string[] Statuses(RecordingProgress progress) =>
+            progress.Reports.Select(r => r.Status).Where(s => !string.IsNullOrEmpty(s)).ToArray();
+
+        // (the profile's "Guiding after flip", the plan recalibrates, what the guider is asked)
+        [TestCase(null, false, StartOnTheCalibrationItHas, "Resuming guiding")]
+        [TestCase("auto_restore", false, StartOnTheCalibrationItHas, "Resuming guiding")]
+        [TestCase("full", false, StartWithANewCalibration, "Recalibrating the guider")]
+        [TestCase(null, true, RecalibrateAndGuide, "Recalibrating the guider")]
+        [TestCase("full", true, RecalibrateAndGuide, "Recalibrating the guider")]
+        public async Task Restoring_guiding_picks_a_star_and_starts_guiding_the_way_a_flip_does(string? mode, bool recalibrate, string start, string status) {
+            SetupForRestoringGuiding(Safety() with { MeridianGuiderRecal = mode });
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(recalibrate, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(callLog, Is.EqualTo(new[] { "AutoSelectGuideStar", start }), "a star, then one start; the mount is sent nothing");
+            Assert.That(Statuses(progress), Is.EqualTo(new[] { status }), "the Run tab says what is going on");
+            Assert.That(published, Is.Empty, "no alert when guiding came back");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Restoring_guiding_with_do_not_resume_guiding_sends_the_guider_nothing(bool recalibrate) {
+            SetupForRestoringGuiding(Safety() with { MeridianGuiderRecal = "skip" });
+
+            var ok = await CreateSafetySUT().RestoreGuiding(recalibrate, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "nothing is owed: the run carries on unguided, as the profile says");
+            Assert.That(callLog, Is.Empty);
+            Assert.That(published, Is.Empty);
+        }
+
+        // A guider that reads as guiding may be guiding, calibrating or looking for a lost star.
+        [TestCase(null, false)]
+        [TestCase("full", false)]
+        [TestCase(null, true)]
+        public async Task Restoring_guiding_on_a_guider_already_in_a_session_picks_no_star_and_asks_for_no_new_calibration(string? mode, bool recalibrate) {
+            SetupForRestoringGuiding(Safety() with { MeridianGuiderRecal = mode }, guiderInASession: true);
+
+            var ok = await CreateSafetySUT().RestoreGuiding(recalibrate, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(callLog, Is.EqualTo(new[] { StartOnTheCalibrationItHas }),
+                "no star pick (it would end a running calibration); the start waits for a calibration or starts again after a lost star");
+        }
+
+        [Test]
+        public async Task Restoring_guiding_lets_guiding_settle_after_a_start_and_not_when_the_guider_was_already_in_a_session() {
+            // The settle is real seconds: the first report of it stops the run, so the test does not wait it out.
+            SetupForRestoringGuiding(Safety(), settleTime: 30);
+            using var stop = new CancellationTokenSource();
+            var started = new RecordingProgress {
+                Then = report => {
+                    if (report.Status?.StartsWith("Settling", StringComparison.Ordinal) == true) {
+                        stop.Cancel();
+                    }
+                },
+            };
+            await Assert.ThatAsync(async () => await CreateSafetySUT().RestoreGuiding(false, started, stop.Token),
+                Throws.InstanceOf<OperationCanceledException>(), "the start was followed by the settle wait");
+            Assert.That(Statuses(started), Has.Some.StartsWith("Settling"));
+
+            SetupForRestoringGuiding(Safety(), guiderInASession: true, settleTime: 1);
+            var alreadyGuiding = new RecordingProgress();
+            Assert.That(await CreateSafetySUT().RestoreGuiding(false, alreadyGuiding, CancellationToken.None), Is.True);
+            Assert.That(Statuses(alreadyGuiding), Has.None.StartsWith("Settling"));
+        }
+
+        private void AssertToldGuidingDidNotStart(RecordingProgress progress, string why, string check) {
+            var alert = published.Single();
+            Assert.That(alert.Title, Is.EqualTo(MeridianFlipExecutor.GuidingNotRestartedTitle));
+            Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(alert.Message, Does.Contain($"guiding did not start again ({why})").And.Contain($"Check {check}, then press Resume to try again"));
+            Assert.That(alert.Message, Does.Contain("stop the run"));
+            // The other way out, carrying on unguided, is not offered for a mount at rest: the frames would be taken there.
+            Assert.That(alert.Message, check == "the guider" ? Does.Contain("\"Do not resume guiding\"") : Does.Not.Contain("Do not resume guiding"));
+            // That setting outlives the night: the alert that points at it also says to set it back.
+            Assert.That(alert.Message, check == "the guider" ? Does.Contain("set it back") : Does.Not.Contain("set it back"));
+            Assert.That(Statuses(progress).Last(), Is.EqualTo($"Guiding did not start ({why}) — check {check}, then press Resume to try again"),
+                "the run status keeps the reason while the run waits");
+        }
+
+        // (the plan recalibrates)
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Restoring_guiding_on_a_guider_that_refuses_says_why_and_reports_failure(bool recalibrate) {
+            SetupForRestoringGuiding(Safety());
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            SetupRecalibrateAndGuide(false);
+            guider.SetupGet(g => g.LastStartError).Returns("Calibration failed: the star did not move enough.");
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(recalibrate, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            AssertToldGuidingDidNotStart(progress, "Calibration failed: the star did not move enough", "the guider");
+        }
+
+        [Test]
+        public async Task Restoring_guiding_on_a_guider_that_refuses_once_asks_it_once_more_as_after_a_flip() {
+            SetupForRestoringGuiding(Safety());
+            var answers = new Queue<bool>();
+            answers.Enqueue(false);
+            answers.Enqueue(true);
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => {
+                    callLog.Add($"StartGuiding({force})");
+                    return Task.FromResult(answers.Dequeue());
+                });
+            guider.SetupGet(g => g.LastStartError).Returns("the guide star was lost");
+
+            var ok = await CreateSafetySUT().RestoreGuiding(false, new RecordingProgress(), CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the second ask worked");
+            Assert.That(callLog.Count(c => c.StartsWith("StartGuiding", StringComparison.Ordinal)), Is.EqualTo(2));
+            Assert.That(published, Is.Empty, "nothing to tell the user");
+        }
+
+        [Test]
+        public async Task Restoring_guiding_on_a_guider_that_throws_says_why_and_reports_failure() {
+            SetupForRestoringGuiding(Safety());
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("all equipment must be connected first"));
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "an error is guiding that did not come back, never an escape that lets the frames go on");
+            AssertToldGuidingDidNotStart(progress, "the guider's camera or mount is not connected", "the guider");
+        }
+
+        [Test]
+        public async Task Restoring_guiding_when_the_guider_cannot_be_read_reports_failure_and_does_not_throw() {
+            SetupForRestoringGuiding(Safety());
+            guider.Setup(g => g.GetInfo()).Throws(new TimeoutException("The guider did not answer"));
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            AssertToldGuidingDidNotStart(progress, "The guider did not answer", "the guider");
+        }
+
+        [Test]
+        public async Task Restoring_guiding_with_the_guider_not_connected_waits_once_for_its_link_and_says_so_when_it_stays_down() {
+            // The flip's own guider step: one wait on the guider's recovery, then the start and one more try.
+            SetupForRestoringGuiding(Safety());
+            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = false });
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => callLog.Add($"StartGuiding({force})")).ReturnsAsync(false);
+            SetupGuiderConnect(() => { }, reconnects: false);
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            guider.Verify(g => g.Connect(), Times.Once, "one wait for the link, as after a flip");
+            AssertToldGuidingDidNotStart(progress, "the guider is not connected", "the guider");
+        }
+
+        private static readonly string[] ConnectThenStart = { "Connect", "StartGuiding(False)" };
+
+        [Test]
+        public async Task Restoring_guiding_after_the_guider_link_comes_back_starts_guiding_the_way_a_flip_does() {
+            SetupForRestoringGuiding(Safety());
+            var connected = false;
+            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected });
+            SetupGuiderConnect(() => connected = true);
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the guider's own recovery brought the link back: guiding starts");
+            Assert.That(callLog.Where(c => c is "Connect" || c.StartsWith("StartGuiding", StringComparison.Ordinal)),
+                Is.EqualTo(ConnectThenStart), "the wait for the link comes before the start");
+            Assert.That(published, Is.Empty);
+        }
+
+        public static IEnumerable<TestCaseData> MountsThatCannotBeGuided() {
+            yield return new TestCaseData(new TelescopeInfo { Connected = false }, "the mount is not connected").SetArgDisplayNames("not connected");
+            yield return new TestCaseData(new TelescopeInfo { Connected = true, AtPark = true }, "the mount is parked").SetArgDisplayNames("parked");
+            yield return new TestCaseData(new TelescopeInfo { Connected = true, TrackingEnabled = false }, "the mount is not tracking").SetArgDisplayNames("not tracking");
+            yield return new TestCaseData(new TelescopeInfo { Connected = true, TrackingEnabled = true, Slewing = true }, "the mount is still moving").SetArgDisplayNames("still moving");
+        }
+
+        [TestCaseSource(nameof(MountsThatCannotBeGuided))]
+        public async Task Restoring_guiding_on_a_mount_that_cannot_be_guided_asks_the_guider_nothing_and_points_at_the_mount(TelescopeInfo mount, string why) {
+            // A calibration on a parked, stopped or moving mount would be wrong all night.
+            SetupForRestoringGuiding(Safety());
+            telescope.Setup(t => t.GetInfo()).Returns(mount);
+            var progress = new RecordingProgress();
+
+            var ok = await CreateSafetySUT().RestoreGuiding(true, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            Assert.That(callLog, Is.Empty, "the guider was sent nothing");
+            AssertToldGuidingDidNotStart(progress, why, "the mount");
+        }
+
+        // (how the guider's start ends when the run is stopped: it answers no, or it throws the cancel)
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_stop_while_guiding_is_restored_is_a_cancel_and_not_a_guider_failure(bool startThrows) {
+            SetupForRestoringGuiding(Safety());
+            using var stop = new CancellationTokenSource();
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (bool _, IProgress<ApplicationStatus> _, CancellationToken token) => {
+                    await stop.CancelAsync();
+                    if (startThrows) {
+                        token.ThrowIfCancellationRequested();
+                    }
+                    return false;
+                });
+            var sut = CreateSafetySUT();
+
+            await Assert.ThatAsync(async () => await sut.RestoreGuiding(false, Progress, stop.Token), Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(published, Is.Empty, "no \"Guiding did not start again\" alert for a run the user stopped");
+        }
+
+        // ---- the guider before Resume's own go-to back to the target ----
+
+        [Test]
+        public async Task Before_resumes_go_to_a_guider_in_a_session_is_stopped_and_guiding_is_owed() {
+            // The user started guiding while the run waited, or a flip that failed with flip safety off put it back.
+            SetupForRestoringGuiding(Safety(), guiderInASession: true);
+
+            var owed = await CreateSafetySUT().StopGuidingBeforeMountMove(CancellationToken.None);
+
+            Assert.That(owed, Is.True, "the trigger brings guiding back after the move");
+            Assert.That(callLog, Is.EqualTo(OnlyAStop), "the guider is stopped, and nothing else is sent");
+        }
+
+        // (the guider is connected)
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Before_resumes_go_to_a_guider_that_is_not_guiding_is_sent_nothing_and_nothing_is_owed(bool connected) {
+            SetupForRestoringGuiding(Safety());
+            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = connected, Guiding = false });
+
+            var owed = await CreateSafetySUT().StopGuidingBeforeMountMove(CancellationToken.None);
+
+            Assert.That(owed, Is.False);
+            Assert.That(callLog, Is.Empty, "a guider that only loops, or an unguided rig's, is left alone");
+        }
+
+        [Test]
+        public async Task Before_resumes_go_to_a_guider_that_will_not_stop_does_not_block_the_move_and_guiding_is_still_owed() {
+            SetupForRestoringGuiding(Safety(), guiderInASession: true);
+            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("the guider did not answer"));
+
+            var owed = await CreateSafetySUT().StopGuidingBeforeMountMove(CancellationToken.None);
+
+            Assert.That(owed, Is.True, "the mount is moved all the same, and guiding is asked for after it");
+        }
+
+        [Test]
+        public async Task Before_resumes_go_to_a_guider_that_never_answers_the_stop_holds_the_move_only_for_the_bound() {
+            SetupForRestoringGuiding(Safety(), guiderInASession: true);
+            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // PHD2 hung
+            var sut = CreateSafetySUT();
+            sut.StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(50);
+
+            var call = sut.StopGuidingBeforeMountMove(CancellationToken.None);
+            var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(5)));
+
+            Assert.That(finished, Is.SameAs(call), "the move back to the target goes ahead once the bound passes");
+            Assert.That(await call, Is.True, "the stop was sent: guiding is still owed after the move");
+        }
+
+        [Test]
+        public async Task Before_resumes_go_to_a_Stop_Mount_ends_the_wait_for_a_guider_that_never_answers_and_guiding_is_still_owed() {
+            SetupForRestoringGuiding(Safety(), guiderInASession: true);
+            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // ignores its token
+            var sut = CreateSafetySUT();
+            sut.StopGuidingBeforeMoveTimeout = TimeSpan.FromMinutes(5);
+            using var move = new CancellationTokenSource();
+
+            var call = sut.StopGuidingBeforeMountMove(move.Token);
+            await move.CancelAsync(); // the Stop Mount
+            var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(5)));
+
+            Assert.That(finished, Is.SameAs(call), "the cancel ends the wait at once, not at the bound");
+            Assert.That(await call, Is.True, "the stop was sent: the caller's token ends the move, and guiding stays owed");
+        }
+
         private void SetupHealthyTrackingMount() {
             var side = PierSide.pierEast;
             telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {

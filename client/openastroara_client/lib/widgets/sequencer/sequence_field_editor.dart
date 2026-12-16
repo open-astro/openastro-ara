@@ -56,7 +56,16 @@ class SequenceFieldEditor extends ConsumerWidget {
     final parent = type == takeExposureType && selectedPath.isNotEmpty
         ? nodeAt(editor!.body, selectedPath.sublist(0, selectedPath.length - 1))
         : null;
-    final repeatLine = parent == null ? null : exposureRepeatLine(parent);
+    final repeatLine = parent == null
+        ? null
+        : exposureRepeatLine(
+            parent,
+            // The containers above the loop: one of them may carry the flip.
+            ancestors: [
+              for (var depth = 0; depth < selectedPath.length - 1; depth++)
+                ?nodeAt(editor!.body, selectedPath.sublist(0, depth)),
+            ],
+          );
 
     final children = <Widget>[
       // S9 — the title echoes the instruction's category hue (icon) and, for

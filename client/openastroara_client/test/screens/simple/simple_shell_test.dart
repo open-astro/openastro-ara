@@ -37,8 +37,10 @@ import 'package:openastroara/widgets/stats/targets_section.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/services/sequence_api.dart' show SequenceClient;
+import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/screens/simple/simple_devices_empty.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart';
@@ -169,7 +171,10 @@ import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show planni
 import 'package:openastroara/widgets/support/bug_report_card.dart';
 
 import '../../support/fake_section_rig.dart';
+import '../../support/imaging_sections.dart';
+import '../../support/phd2_section.dart';
 import '../../support/polar_align_section.dart';
+import '../../support/settings_values.dart';
 import 'package:openastroara/l10n_delegates.dart';
 
 /// The session's rigs, without storage.
@@ -257,7 +262,8 @@ final _en = lookupAppLocalizations(const Locale('en'));
 Future<ProviderContainer> _pump(WidgetTester tester, Size size,
     {List<GuideStep> steps = const [], AraServer? server, FrameHistogram? histogram,
     ServerInternalState? internal, StorageSpace? storage, ProfileList? profiles, SimpleRun? plan, SequenceRunStateInfo? runState, bool queueing = false, bool manualAlarm = false, bool feature = false, bool pier = false, bool linkUp = false, List<Override> gear = const [], DaemonVersions? versions, List<String>? starDatabases, Locale? locale, SimpleModePrefsService? modePrefs, TargetPlatform platform = TargetPlatform.linux, bool skyReady = true, bool rigOptics = true,
-    SiteSettings? rigSite = const SiteSettings(), Object? siteRefuse, FakePolarAlignSection? polar, bool rigPolar = true}) async {
+    SiteSettings? rigSite = const TestSiteSettings(), Object? siteRefuse, FakePolarAlignSection? polar, bool rigPolar = true,
+    bool rigImaging = true, bool rigPhd2 = false}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -279,6 +285,10 @@ Future<ProviderContainer> _pump(WidgetTester tester, Size size,
     if (rigSite != null) siteSettingsProvider.overrideWith(() => _RigSite(rigSite, refuse: siteRefuse)),
     // The profile's polar-align section as the rig's copy (ADR 0015), with no HTTP.
     if (rigPolar) polarAlignSettingsProvider.overrideWith(() => polar ?? FakePolarAlignSection(loaded: true)),
+    // The imaging defaults as the rig's copy (ADR 0015): Plan's rows take their sub from them.
+    if (rigImaging) imagingDefaultsFromRig(),
+    // The guider settings as the rig's copy, for a test with no rig to load them from.
+    if (rigPhd2) phd2FromRig(),
     ...gear,
     if (versions != null) daemonVersionsProvider.overrideWith((ref) async => versions),
     if (starDatabases != null)
@@ -503,7 +513,7 @@ class _FlakyPoliciesApi extends ProfileApi {
   @override
   Future<({SafetyPolicies value, String? etag})> getSafetySection() async {
     if (++calls == 1) throw StateError('unreachable');
-    return (value: const SafetyPolicies(weatherTriggersEnabled: true), etag: '"v1"');
+    return (value: const TestSafetyPolicies(weatherTriggersEnabled: true), etag: '"v1"');
   }
 }
 
@@ -511,7 +521,7 @@ class _FlakyPoliciesApi extends ProfileApi {
 class _EditedPolicies extends SafetyPoliciesNotifier {
   @override
   LoadedSection<SafetyPolicies> build() => const LoadedSection(
-    value: SafetyPolicies(weatherTriggersEnabled: true, meridianPauseMin: 12),
+    value: TestSafetyPolicies(weatherTriggersEnabled: true, meridianPauseMin: 12),
     source: SectionSource.rig,
     etag: '"v1"',
   );
@@ -524,7 +534,7 @@ class _CountingPoliciesApi extends ProfileApi {
   @override
   Future<({SafetyPolicies value, String? etag})> getSafetySection() async {
     calls++;
-    return (value: const SafetyPolicies(), etag: '"v2"');
+    return (value: const TestSafetyPolicies(), etag: '"v2"');
   }
 }
 
@@ -752,12 +762,9 @@ class _PolarAlignerDown extends _PolarAligner {
 /// [FakePolarAlignSection], ADR 0015.)
 class _PolarProfile implements PolarAlignClient {
   @override
-  Future<PolarAlignStartPlan> startPlan({String? stage}) async =>
-      PolarAlignStartPlan(stage: stage, direction: PolarAlignDirections.east);
-  @override
   Future<PolarAlignStatus?> getStatus() async => null;
   @override
-  Future<void> start(PolarAlignStartPlan plan) async {}
+  Future<void> start() async {}
   @override
   Future<void> stop() async {}
   @override
@@ -838,7 +845,7 @@ class _GuiderConnecting extends _GuiderCalls {
 /// The rig's guider section, tagged (ADR 0015): [fill] is the rig filling the
 /// guide optics from the guider once it connects, which moves the tag on.
 class _GuideOpticsApi extends ProfileApi {
-  _GuideOpticsApi([this.phd2 = const Phd2Settings()]) : super(const AraServer(hostname: 'test', port: 1));
+  _GuideOpticsApi([this.phd2 = const TestPhd2Settings()]) : super(const AraServer(hostname: 'test', port: 1));
   Phd2Settings phd2;
   int version = 1;
   int reads = 0;
@@ -863,7 +870,7 @@ class _GuideOpticsApi extends ProfileApi {
   }
   @override
   Future<({OpticsSettings value, String? etag})> getOpticsSection() async =>
-      (value: const OpticsSettings(), etag: '"v1"');
+      (value: const TestOpticsSettings(), etag: '"v1"');
 }
 
 /// A rig that holds the permanent pier on and refuses to change it.
@@ -879,13 +886,13 @@ class _PierRefusedApi extends ProfileApi {
       throw StateError('unreachable');
   @override
   Future<({Phd2Settings value, String? etag})> getPhd2Section() async =>
-      (value: const Phd2Settings(), etag: '"v1"');
+      (value: const TestPhd2Settings(), etag: '"v1"');
 }
 
 /// The rig's guider section as a tagged store: reads return it, a save with
 /// the tag it holds replaces it, one with an older tag is refused (412).
 class _Phd2StoreApi extends ProfileApi {
-  _Phd2StoreApi([this.stored = const Phd2Settings()]) : super(const AraServer(hostname: 'test', port: 1));
+  _Phd2StoreApi([this.stored = const TestPhd2Settings()]) : super(const AraServer(hostname: 'test', port: 1));
   Phd2Settings stored;
   int version = 1;
   final saved = <Phd2Settings>[];
@@ -914,7 +921,7 @@ class _Phd2StoreApi extends ProfileApi {
   }
   @override
   Future<({OpticsSettings value, String? etag})> getOpticsSection() async =>
-      (value: const OpticsSettings(), etag: '"v1"');
+      (value: const TestOpticsSettings(), etag: '"v1"');
 }
 
 /// The rig's answer once the guider is disconnected: no guider (404).
@@ -1016,7 +1023,7 @@ class _ParkingMount extends MountNotifier {
 class _RigOptics extends OpticsSettingsNotifier {
   @override
   LoadedSection<OpticsSettings> build() =>
-      const LoadedSection(value: OpticsSettings(), source: SectionSource.rig, etag: '"v1"');
+      const LoadedSection(value: TestOpticsSettings(), source: SectionSource.rig, etag: '"v1"');
 }
 
 /// The rig's site: loaded from the start, every save that reached it in
@@ -1085,7 +1092,7 @@ class _OpticsApi extends ProfileApi {
   // The guider settings load themselves when Rig opens; no network here.
   @override
   Future<({Phd2Settings value, String? etag})> getPhd2Section() async =>
-      (value: const Phd2Settings(), etag: '"v1"');
+      (value: const TestPhd2Settings(), etag: '"v1"');
   /// The optics read fails, as against a rig that does not answer.
   bool fail = false;
   @override
@@ -1264,9 +1271,27 @@ class _ResumeSeq implements SequenceClient {
     return id;
   }
 
+  /// #2168 — the Sequencer editor's unsaved settings sent ahead of a resume.
+  @override
+  Future<SequenceDetail> setRunFields(String id, List<FieldChange> changes, {String? baseModifiedUtc}) async {
+    calls.add('fields $id');
+    return SequenceDetail(id: id, body: applyFieldChanges(_lensCapPlan().body, changes));
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// #2168 — the paused calibration run's plan, as the Sequencer editor holds it.
+SequenceDetail _lensCapPlan() => SequenceDetail(id: 'cal-run', body: {
+      r'$type': 'X.SequentialContainer',
+      'Items': {
+        r'$type': itemsWrapperType,
+        r'$values': [
+          {r'$type': 'X.TakeExposure', 'ExposureTime': 60.0},
+        ],
+      },
+    });
 
 const _queuedM31 = SimpleRun(sequenceId: 'seq-1', targets: [
   SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
@@ -1418,6 +1443,28 @@ void main() {
     await tester.pump();
     expect(c.read(simpleMessagesProvider).where((m) => m.kind == SimpleMessageKind.question), isEmpty,
         reason: "the Plan's pause keeps its amber pill and the shutter's Resume");
+  });
+
+  testWidgets("the lens-cap pill's Resume sends the Sequencer's unsaved settings first (#2168)", (tester) async {
+    final seq = _ResumeSeq();
+    final c = await _pump(tester, const Size(1024, 768), plan: _queuedM31, gear: [
+      sequenceRunStateProvider.overrideWith(() => _MovingRun(const SequenceRunStateInfo(
+          sequenceId: 'cal-run',
+          state: SequenceRunState.pausedAwaitingUser,
+          currentInstructionDescription: 'Put the lens cap on, then resume.'))),
+      sequenceApiProvider.overrideWithValue(seq),
+    ]);
+    await tester.pump();
+    await tester.pump();
+    final editor = c.read(sequenceEditorProvider.notifier);
+    editor.load(_lensCapPlan());
+    editor.setNodeField(const [0], 'ExposureTime', 180.0);
+    expect(c.read(sequenceEditorProvider)!.isDirty, isTrue);
+    final asked = c.read(simpleMessagesProvider).firstWhere((m) => m.kind == SimpleMessageKind.question);
+    asked.actions.single.onPressed();
+    await tester.pump();
+    await tester.pump();
+    expect(seq.calls, ['fields cal-run', 'resume cal-run recenter=false']);
   });
 
 
@@ -3750,7 +3797,7 @@ void main() {
 
   testWidgets('Rig sets the telescope with digit wheels and the site with this device\'s location, adjust wheels and '
       'an elevation stepper, saved to the profile; no text fields', (tester) async {
-    final optics = _OpticsApi(const OpticsSettings(apertureMm: 80, focalLengthMm: 480));
+    final optics = _OpticsApi(const TestOpticsSettings(apertureMm: 80, focalLengthMm: 480));
     final c = await _pump(tester, const Size(1024, 768), rigOptics: false,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
       profileApiProvider.overrideWithValue(optics),
@@ -3835,7 +3882,7 @@ void main() {
       timeSyncApiProvider.overrideWithValue(clock),
       clientGpsPrefsServiceProvider.overrideWithValue(_GpsPrefs()),
       // A rig to save the site to (the site itself is the rig's copy, no HTTP).
-      profileApiProvider.overrideWithValue(_OpticsApi(const OpticsSettings())),
+      profileApiProvider.overrideWithValue(_OpticsApi(const TestOpticsSettings())),
     ]);
     c.read(siteSettingsProvider.notifier).setTimeZone('Europe/London');
     await _openSection(tester, 'Rig');
@@ -4133,7 +4180,7 @@ void main() {
     await _pump(tester, const Size(1024, 768), rigOptics: false,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
       // The optics load themselves from the rig (ADR 0015).
-      profileApiProvider.overrideWithValue(_OpticsApi(const OpticsSettings(apertureMm: 80))),
+      profileApiProvider.overrideWithValue(_OpticsApi(const TestOpticsSettings(apertureMm: 80))),
       planningSettingsBootstrapProvider.overrideWith((ref) async {
         loaded++;
         await Future<void>.value(); // like the real fetch: no writes during the provider's build
@@ -4187,7 +4234,7 @@ void main() {
 
   testWidgets('#2041 a mount or camera connect reads the optics the rig filled; the app writes none', (tester) async {
     // The rig filled the aperture from the mount (#1994); the focal length was the profile's.
-    final api = _OpticsApi(const OpticsSettings(focalLengthMm: 600, apertureMm: 80));
+    final api = _OpticsApi(const TestOpticsSettings(focalLengthMm: 600, apertureMm: 80));
     final camera = _SensorCamera();
     final c = await _pump(tester, const Size(1024, 768), rigOptics: false, gear: [
       profileApiProvider.overrideWithValue(api),
@@ -4209,7 +4256,7 @@ void main() {
 
   testWidgets('the telescope rows wait for the profile from the rig: no wheel, and nothing is sent (ADR 0015)',
       (tester) async {
-    final optics = _OpticsApi(const OpticsSettings(apertureMm: 80))..fail = true;
+    final optics = _OpticsApi(const TestOpticsSettings(apertureMm: 80))..fail = true;
     await _pump(tester, const Size(1024, 768), rigOptics: false,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
       profileApiProvider.overrideWithValue(optics),
@@ -4233,13 +4280,13 @@ void main() {
 
   testWidgets('a telescope wheel on the offline cache copy is refused: nothing sent, it says why (ADR 0015)',
       (tester) async {
-    final optics = _OpticsApi(const OpticsSettings())..fail = true;
+    final optics = _OpticsApi(const TestOpticsSettings())..fail = true;
     final c = await _pump(tester, const Size(1024, 768), rigOptics: false,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
       profileApiProvider.overrideWithValue(optics),
     ]);
     await tester.pump();
-    c.read(opticsSettingsProvider.notifier).seed(const OpticsSettings(apertureMm: 80));
+    c.read(opticsSettingsProvider.notifier).seed(const TestOpticsSettings(apertureMm: 80));
     await tester.pump();
     await _openSection(tester, 'Rig');
     await tester.ensureVisible(find.byKey(const Key('simple-rig-aperture')));
@@ -4256,10 +4303,10 @@ void main() {
 
   testWidgets('the site rows wait for the profile from the rig: no wheel, and nothing is sent (ADR 0015)',
       (tester) async {
-    final site = _SiteSection(const SiteSettings(latitudeDeg: -37.2037));
+    final site = _SiteSection(const TestSiteSettings(latitudeDeg: -37.2037));
     await _pump(tester, const Size(1024, 768), rigSite: null,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
-      profileApiProvider.overrideWithValue(_OpticsApi(const OpticsSettings())),
+      profileApiProvider.overrideWithValue(_OpticsApi(const TestOpticsSettings())),
       siteSettingsProvider.overrideWith(() => site),
     ]);
     await tester.pump();
@@ -4281,14 +4328,14 @@ void main() {
 
   testWidgets('a site change on the offline cache copy is refused: nothing sent, it says why (ADR 0015)',
       (tester) async {
-    final site = _SiteSection(const SiteSettings());
+    final site = _SiteSection(const TestSiteSettings());
     final c = await _pump(tester, const Size(1024, 768), rigSite: null,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
-      profileApiProvider.overrideWithValue(_OpticsApi(const OpticsSettings())),
+      profileApiProvider.overrideWithValue(_OpticsApi(const TestOpticsSettings())),
       siteSettingsProvider.overrideWith(() => site),
     ]);
     await tester.pump();
-    c.read(siteSettingsProvider.notifier).seed(const SiteSettings(elevationM: 71));
+    c.read(siteSettingsProvider.notifier).seed(const TestSiteSettings(elevationM: 71));
     await tester.pump();
     await _openSection(tester, 'Rig');
     final up = find.byKey(const Key('simple-rig-elevation-up'));
@@ -4303,7 +4350,7 @@ void main() {
   });
 
   testWidgets('a mount that reports no optics leaves the profile alone', (tester) async {
-    final api = _OpticsApi(const OpticsSettings());
+    final api = _OpticsApi(const TestOpticsSettings());
     await _pump(tester, const Size(1024, 768), rigOptics: false, gear: [
       profileApiProvider.overrideWithValue(api),
       mountProvider.overrideWith(() => _OpticsMount({})),
@@ -4315,7 +4362,7 @@ void main() {
 
   testWidgets('#2041 two optics reads overlap at the mount connect: no save sends the rig\'s sensor back as 0',
       (tester) async {
-    const rig = OpticsSettings(
+    const rig = TestOpticsSettings(
         focalLengthMm: 1260, apertureMm: 200, sensorWidthPx: 800, sensorHeightPx: 600, pixelSizeUm: 5.6);
     final api = _GatedOpticsApi(rig);
     final c = await _pump(tester, const Size(1024, 768), rigOptics: false, gear: [
@@ -4343,7 +4390,7 @@ void main() {
 
   testWidgets('#2041 no telescope wheel moves before the optics load from the rig; then it saves over the rig\'s sensor',
       (tester) async {
-    const rig = OpticsSettings(
+    const rig = TestOpticsSettings(
         focalLengthMm: 1260, apertureMm: 200, sensorWidthPx: 800, sensorHeightPx: 600, pixelSizeUm: 5.6);
     final api = _GatedOpticsApi(rig);
     final c = await _pump(tester, const Size(1024, 768), rigOptics: false,
@@ -4383,14 +4430,14 @@ void main() {
 
   testWidgets('#2041 a wheel on the offline copy whose own optics read is overtaken never sends the sensor back as 0',
       (tester) async {
-    const rig = OpticsSettings(
+    const rig = TestOpticsSettings(
         focalLengthMm: 1260, apertureMm: 200, sensorWidthPx: 800, sensorHeightPx: 600, pixelSizeUm: 5.6);
     final api = _GatedOpticsApi(rig);
     final c = await _pump(tester, const Size(1024, 768), rigOptics: false, feature: true,
         gear: [profileApiProvider.overrideWithValue(api)]);
     await tester.pump();
     // The offline cache's copy shows; it has no sensor (the camera never connected offline).
-    c.read(opticsSettingsProvider.notifier).seed(const OpticsSettings(focalLengthMm: 1260, apertureMm: 200));
+    c.read(opticsSettingsProvider.notifier).seed(const TestOpticsSettings(focalLengthMm: 1260, apertureMm: 200));
     await tester.pump();
     await _openSection(tester, 'Rig');
     await tester.ensureVisible(find.byKey(const Key('simple-rig-aperture')));
@@ -4718,7 +4765,7 @@ void main() {
           activeId: 'p1',
           profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')],
         ),
-        rigSite: const SiteSettings(permanentPier: true),
+        rigSite: const TestSiteSettings(permanentPier: true),
         siteRefuse: StateError('The rig refused the change.'),
         gear: [profileApiProvider.overrideWithValue(_PierRefusedApi())],
       );
@@ -4757,7 +4804,7 @@ void main() {
   });
 
   testWidgets("Rig names the main scope's optics and shows the guide scope's, kept in the profile", (tester) async {
-    final api = _Phd2StoreApi(const Phd2Settings(guideFocalLength: 128, guidePixelSize: 3.75));
+    final api = _Phd2StoreApi(const TestPhd2Settings(guideFocalLength: 128, guidePixelSize: 3.75));
     final c = await _pump(tester, const Size(1024, 768), linkUp: true,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
       guiderStatusProvider.overrideWith(_GuiderGone.new),
@@ -4807,7 +4854,7 @@ void main() {
   testWidgets("Rig reads the guide optics from the rig when it opens, the guider already connected", (tester) async {
     // On the iPad (2026-11-03): the rig held 128 mm / 3.75 µm but Rig showed Not set — nothing read the
     // profile's guider section unless the guider connected while Rig was open.
-    final api = _GuideOpticsApi(const Phd2Settings(guideFocalLength: 128, guidePixelSize: 3.75));
+    final api = _GuideOpticsApi(const TestPhd2Settings(guideFocalLength: 128, guidePixelSize: 3.75));
     await _pump(tester, const Size(1024, 768), linkUp: true,
         profiles: const ProfileList(activeId: 'p1', profiles: [ProfileMeta(id: 'p1', name: 'Backyard Rig')]), gear: [
       guiderStatusProvider.overrideWith(_GuiderUp.new),
@@ -4823,7 +4870,7 @@ void main() {
   testWidgets("every Rig adjustment is one width: the wheels, the elevation stepper and the read-only tile",
       (tester) async {
     // User, 2026-11-04: the elevation stepper was wider than the rows above it.
-    await _pump(tester, const Size(1024, 768));
+    await _pump(tester, const Size(1024, 768), rigPhd2: true);
     await _openSection(tester, 'Rig');
     final elevation = find.byKey(const Key('simple-rig-elevation'));
     await tester.ensureVisible(elevation);
@@ -4840,7 +4887,7 @@ void main() {
   });
 
   testWidgets("Rig's two guide rows show Not set in the same tile, the same size and edge", (tester) async {
-    await _pump(tester, const Size(1024, 768));
+    await _pump(tester, const Size(1024, 768), rigPhd2: true);
     await _openSection(tester, 'Rig');
     await tester.ensureVisible(find.byKey(const Key('simple-rig-guidepixel')));
     await tester.pumpAndSettle();
@@ -4924,7 +4971,7 @@ void main() {
     await _openSection(tester, 'Rig');
     await tester.pump();
     expect(find.text('Not set'), findsWidgets, reason: 'precondition: Rig read the section unset');
-    api.daemonWrote(const Phd2Settings(guideFocalLength: 128, guidePixelSize: 3.75)); // the rig's fill, unheard
+    api.daemonWrote(const TestPhd2Settings(guideFocalLength: 128, guidePixelSize: 3.75)); // the rig's fill, unheard
     await tester.ensureVisible(find.byKey(const Key('simple-rig-guidefocal')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('simple-rig-guidefocal')));
@@ -4949,7 +4996,7 @@ void main() {
 
   testWidgets("a Rig edit with no rig link says it wasn't saved instead of nothing", (tester) async {
     // Review: _save returned silently when there was no ProfileApi, and the value reverted at the next read.
-    final c = await _pump(tester, const Size(1024, 768), feature: true);
+    final c = await _pump(tester, const Size(1024, 768), feature: true, rigPhd2: true);
     expect(c.read(profileApiProvider), isNull, reason: 'precondition: no rig');
     await _openSection(tester, 'Rig');
     await tester.ensureVisible(find.byKey(const Key('simple-rig-guidefocal')));
@@ -6413,9 +6460,18 @@ void main() {
           runState: const SequenceRunStateInfo(
               sequenceId: 'seq-1', state: SequenceRunState.running, currentInstructionDescription: 'Taking frames'));
       await tester.pump();
-      expect(pill(), contains('Pausing after this frame'));
+      expect(pill(), contains('Pausing…'), reason: 'a plain Pause stops the frame in hand (#2172)');
       final dot = tester.widget<StatusDot>(find.descendant(of: find.byType(SimpleStatusPill), matching: find.byType(StatusDot)).first);
       expect((dot.color, dot.ring), (AraColors.accentInfo, true));
+    });
+
+    testWidgets('a Pause after this frame on its way: the Plan pill says the frame finishes first (#2172)', (tester) async {
+      await _pump(tester, const Size(1024, 768),
+          plan: SimpleRun(sequenceId: 'seq-1', started: true, pausing: true, pausingAfterFrame: true, targets: plan.targets),
+          runState: const SequenceRunStateInfo(
+              sequenceId: 'seq-1', state: SequenceRunState.running, currentInstructionDescription: 'Taking frames'));
+      await tester.pump();
+      expect(pill(), contains('Pausing after this frame'));
     });
 
     testWidgets('an older daemon (the code, no seconds) keeps its reason text', (tester) async {
@@ -6452,6 +6508,30 @@ void main() {
     // Simple Mode's own words, keyed on the code, not the daemon's English text.
     expect(pill(), contains('Skipped: conditions not met'));
     expect(pill(), isNot(contains('M31 did not run')));
+  });
+
+  testWidgets('the plan pill says a run had a failed step in red and in the app words, not the rig sentence', (tester) async {
+    // The red end-of-run pill carries the daemon's reason; the Plan pill says
+    // it once in the app's language instead of repeating the English text.
+    const why = 'A step failed in M31: Mount position unverified. Press Home.';
+    String pill() => find
+        .descendant(of: find.byType(SimpleStatusPill), matching: find.byType(RichText))
+        .evaluate()
+        .map((e) => (e.widget as RichText).text.toPlainText())
+        .join();
+    const plan = SimpleRun(sequenceId: 'seq-1', started: true, targets: [
+      SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
+    ]);
+    await _pump(tester, const Size(1024, 768), plan: plan,
+        runState: const SequenceRunStateInfo(
+            sequenceId: 'seq-1', state: SequenceRunState.completed,
+            reasonCode: 'instruction_failed', reasonText: why));
+    await tester.pump();
+    expect(pill(), contains('Something failed, so not all of the plan ran.'));
+    expect(pill(), isNot(contains('Mount position unverified')));
+    final dot = tester.widget<StatusDot>(
+        find.descendant(of: find.byType(SimpleStatusPill), matching: find.byType(StatusDot)).first);
+    expect(dot.color, AraColors.accentError);
   });
 
   testWidgets('while a plan runs and the camera is idle, the status pill says which step is running', (tester) async {
@@ -7616,7 +7696,7 @@ void main() {
     await _pump(tester, const Size(1024, 768), linkUp: true, gear: [
       safetyMonitorProvider.overrideWith(() => _Safety(EquipmentConnectionState.connected)),
       weatherProvider.overrideWith(() => _Windy()),
-      profileApiProvider.overrideWithValue(_PoliciesApi(const SafetyPolicies(weatherTriggersEnabled: true))),
+      profileApiProvider.overrideWithValue(_PoliciesApi(const TestSafetyPolicies(weatherTriggersEnabled: true))),
     ]);
     await tester.pump();
     await tester.pump();
@@ -7633,7 +7713,7 @@ void main() {
       weatherProvider.overrideWith(() => _Windy()),
       profileApiProvider.overrideWithValue(_PoliciesApi(null)),
     ]);
-    c.read(safetyPoliciesProvider.notifier).seed(const SafetyPolicies(weatherTriggersEnabled: true));
+    c.read(safetyPoliciesProvider.notifier).seed(const TestSafetyPolicies(weatherTriggersEnabled: true));
     await tester.pump();
     await tester.pump();
     expect(find.descendant(of: find.byType(SimpleStatusPill), matching: find.textContaining('Wind 41')),
@@ -7670,7 +7750,7 @@ void main() {
     await tester.pump();
     expect(api.calls, greaterThan(0));
     // Anything that rebuilds the pill retries after the failed first load.
-    c.read(safetyPoliciesProvider.notifier).seed(const SafetyPolicies(weatherTriggersEnabled: true));
+    c.read(safetyPoliciesProvider.notifier).seed(const TestSafetyPolicies(weatherTriggersEnabled: true));
     await tester.pump();
     await tester.pump();
     await tester.pump();
@@ -7683,7 +7763,7 @@ void main() {
     final c = await _pump(tester, const Size(1024, 768), linkUp: true, gear: [
       safetyMonitorProvider.overrideWith(() => _Safety(EquipmentConnectionState.connected)),
       weatherProvider.overrideWith(() => _Windy()),
-      _rigProvider.overrideWith(() => _Rig(_PoliciesApi(const SafetyPolicies(weatherTriggersEnabled: true)))),
+      _rigProvider.overrideWith(() => _Rig(_PoliciesApi(const TestSafetyPolicies(weatherTriggersEnabled: true)))),
       profileApiProvider.overrideWith((ref) => ref.watch(_rigProvider)),
     ]);
     await tester.pump();
@@ -8482,6 +8562,17 @@ void main() {
     expect(simpleMemory(1536 * 1048576), '1.5 GB');
   });
 
+  test('Simple search finds Stop before meridian in the Mount section, only when a mount is there (#1589)', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    List<(String, String)> settings(Set<String>? sections) => simpleSearch(en, 'pause',
+            sections: sections ?? const {'Rig', 'Devices'})
+        .whereType<SimpleSettingHit>()
+        .map((h) => (h.title, h.section))
+        .toList();
+    expect(settings({'Rig', 'Devices', 'Mount'}), contains(('Stop before meridian', 'Mount')));
+    expect(settings(null).map((h) => h.$1), isNot(contains('Stop before meridian')), reason: 'no mount');
+  });
+
   test('Simple search: settings only for the devices there, modes by name, each imaged target once', () {
     final en = lookupAppLocalizations(const Locale('en'));
     expect(simpleSearch(en, 'c'), isEmpty, reason: 'two characters at least');
@@ -8657,7 +8748,7 @@ void main() {
   testWidgets('a Rig wheel turns with the arrow keys and sets the value', (tester) async {
     final c = await _pump(tester, const Size(1024, 768), gear: [
       // A rig to save the site to (the site itself is the rig's copy, no HTTP).
-      profileApiProvider.overrideWithValue(_OpticsApi(const OpticsSettings())),
+      profileApiProvider.overrideWithValue(_OpticsApi(const TestOpticsSettings())),
     ]);
     await _openSection(tester, 'Rig');
     final before = c.read(siteSettingsProvider).value!.latitudeDeg;
@@ -8744,6 +8835,7 @@ void main() {
         tester,
         screen,
         server: rig,
+        rigPhd2: true,
         gear: [
           _factsHolder.overrideWith(() => _FactsHolder(facts)),
           rigSetupFactsProvider.overrideWith((ref) => ref.watch(_factsHolder)),

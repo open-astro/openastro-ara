@@ -65,8 +65,9 @@ const double _siderealDegPerDay = 360.98564736629;
 
 /// When it gets dark tonight at [site] (the sun below its twilight line), to
 /// the minute; null when it is dark already, the site is unset, or it doesn't
-/// get dark in the next day (a polar summer).
-DateTime? darkStart(SiteSettings site, DateTime nowUtc) {
+/// get dark in the next day (a polar summer). A site not loaded (null) is
+/// unset here and below (ADR 0015: no client default stands in for it).
+DateTime? darkStart(SiteSettings? site, DateTime nowUtc) {
   final darkness = _SolarDarkness(site);
   if (!darkness.hasSite) return null;
   final now = _utcMinute(nowUtc);
@@ -77,7 +78,7 @@ DateTime? darkStart(SiteSettings site, DateTime nowUtc) {
 /// Whether a start later today can be scheduled: not while the sun is below
 /// the horizon and rising (the night's end, until sunrise), when the daemon's
 /// clock rolls over at sunrise and reads an evening time as yesterday's.
-bool scheduleAllowed(SiteSettings site, DateTime nowUtc) {
+bool scheduleAllowed(SiteSettings? site, DateTime nowUtc) {
   final darkness = _SolarDarkness(site);
   if (!darkness.hasSite) return true;
   final sun = darkness.sunAltitudeAt;
@@ -88,7 +89,7 @@ bool scheduleAllowed(SiteSettings site, DateTime nowUtc) {
 /// When the dark that [startUtc] falls in ends at [site] (the sun back above
 /// its twilight line), to the minute; null when [startUtc] isn't dark, the
 /// site is unset, or the dark doesn't end within a day (a polar winter).
-DateTime? nightEnd(SiteSettings site, DateTime startUtc) {
+DateTime? nightEnd(SiteSettings? site, DateTime startUtc) {
   final darkness = _SolarDarkness(site);
   final start = startUtc.toUtc();
   if (!darkness.isDark(start)) return null;
@@ -102,7 +103,7 @@ const double kRankMinAltDeg = 30;
 /// dawn of the site's twilight line (the same dawn the plan stops at, #1560).
 /// Null with no site, or when there is no night to run into.
 ({DateTime from, DateTime to})? restOfNightSpan(
-  SiteSettings site,
+  SiteSettings? site,
   DateTime nowUtc,
 ) {
   final from = darkStart(site, nowUtc) ?? nowUtc.toUtc();
@@ -137,8 +138,8 @@ double hoursAboveInSpan(
 /// a `TimeCondition` provider label ('Civil Dawn' …), or null for none: a
 /// start in daylight (an indoor test runs on), or a night with no dawn for the
 /// daemon's provider to find.
-String? dawnStopFor(SiteSettings site, DateTime startUtc) {
-  if (nightEnd(site, startUtc) == null) return null;
+String? dawnStopFor(SiteSettings? site, DateTime startUtc) {
+  if (site == null || nightEnd(site, startUtc) == null) return null;
   return switch (site.twilightDefinition) {
     TwilightDefinition.civil => 'Civil Dawn',
     TwilightDefinition.nautical => 'Nautical Dawn',
@@ -349,13 +350,19 @@ double _sinDeg(double deg) => math.sin(deg2rad(mod360(deg)));
 
 /// Solar darkness at the site's configured twilight line.
 class _SolarDarkness {
-  _SolarDarkness(this.site)
-    : _line = _twilightSunAltitudeDeg(site.twilightDefinition);
+  /// A site not loaded (null) is unset, so never dark (ADR 0015).
+  _SolarDarkness(SiteSettings? site)
+    : _latitudeDeg = site?.latitudeDeg ?? 0,
+      _longitudeDeg = site?.longitudeDeg ?? 0,
+      _line = site == null
+          ? double.negativeInfinity
+          : _twilightSunAltitudeDeg(site.twilightDefinition);
 
-  final SiteSettings site;
+  final double _latitudeDeg;
+  final double _longitudeDeg;
   final double _line;
 
-  bool get hasSite => site.latitudeDeg != 0 || site.longitudeDeg != 0;
+  bool get hasSite => _latitudeDeg != 0 || _longitudeDeg != 0;
 
   bool _belowLine(double sunAltitudeDeg) => sunAltitudeDeg < _line;
 
@@ -364,8 +371,8 @@ class _SolarDarkness {
     return altitudeDegAt(
       sun.$1,
       sun.$2,
-      latitudeDeg: site.latitudeDeg,
-      longitudeDeg: site.longitudeDeg,
+      latitudeDeg: _latitudeDeg,
+      longitudeDeg: _longitudeDeg,
       utc: utc,
     );
   }
@@ -374,14 +381,14 @@ class _SolarDarkness {
 }
 
 /// Whether the sun is below the site's configured twilight line at [nowUtc].
-bool isDarkNow(SiteSettings site, {required DateTime nowUtc}) =>
+bool isDarkNow(SiteSettings? site, {required DateTime nowUtc}) =>
     _SolarDarkness(site).isDark(nowUtc);
 
 typedef DarkSpan = ({DateTime? start, DateTime? end, bool inProgress});
 
 /// The current dark, or the next dark within a day, in UTC. During continuous
 /// darkness the start is bounded to one day back and the dawn can be absent.
-DarkSpan darkSpan(SiteSettings site, DateTime nowUtc) {
+DarkSpan darkSpan(SiteSettings? site, DateTime nowUtc) {
   final darkness = _SolarDarkness(site);
   if (!darkness.hasSite) return (start: null, end: null, inProgress: false);
   final now = _utcMinute(nowUtc);

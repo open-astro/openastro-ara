@@ -20,5 +20,9 @@ namespace OpenAstroAra.PlateSolving {
         /// <summary>#2139 — who asks for the re-slews (record 0026): Move Admission checks them for that asker's rules.
         /// Required, so a new caller must say who it is.</summary>
         public required OpenAstroAra.Equipment.Interfaces.Mediator.MoveAsker Asker { get; init; }
+
+        /// <summary>Ara #1589 — a solve farther than this (degrees) from the target is not trusted: the
+        /// centering stops at once without syncing or slewing to it. Null = no bound (NINA's behaviour).</summary>
+        public double? MaxSolveOffsetDeg { get; set; }
     }
 }

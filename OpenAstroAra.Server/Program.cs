@@ -135,12 +135,15 @@ public partial class Program {
             };
             return Task.CompletedTask;
         }).AddOperationTransformer((op, ctx, _) => {
-            // ADR 0015 — a section PUT takes the tag of the copy the client loaded (WithSection).
+            // ADR 0015 — a section PUT must send the tag of the copy the client loaded (WithSection).
             if (ctx.Description.HttpMethod == "PUT"
                 && ctx.Description.ActionDescriptor.EndpointMetadata.OfType<ProfileSection>().Any()) {
                 (op.Parameters ??= []).Add(new Microsoft.OpenApi.OpenApiParameter {
                     Name = "If-Match",
                     In = Microsoft.OpenApi.ParameterLocation.Header,
+                    Required = true,
+                    Description = "The ETag of the section copy this write was made from, or * to write over any copy. "
+                        + "Missing or empty: 428; another copy's tag: 412. Nothing is written either way.",
                     Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
                 });
             }
@@ -276,13 +279,32 @@ public partial class Program {
         // §28 centering — slew → solve → sync → re-slew loop over live equipment (the §58.4 flip recenter uses it).
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.ICenteringService, OpenAstroAra.Server.Services.CenteringService>();
         // §57.4 — Verify-Position after a Stop Mount: one snapshot, solved, beside the mount's figures.
-        // The main-camera capture-and-solve shared by Verify Position and the polar-align coarse stage.
+        // The main-camera capture-and-solve shared by Verify Position and polar alignment's main-camera measurement.
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.MainCameraPointingSolver>();
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPolarAlignMainCameraSolver>(sp =>
             sp.GetRequiredService<OpenAstroAra.Server.Services.MainCameraPointingSolver>());
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IVerifyPositionService>(sp =>
             new OpenAstroAra.Server.Services.VerifyPositionService(sp.GetRequiredService<OpenAstroAra.Server.Services.MainCameraPointingSolver>(),
                 () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()));
+        // #2173 — clear an unverified mount position with a plate solve (no motion): the main camera, or the guide camera
+        // only when there is no main camera, solved by ASTAP through the existing pipelines.
+        builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPoseSolveCamera>(sp =>
+            new OpenAstroAra.Server.Services.PoseSolveCamera(
+                sp.GetRequiredService<OpenAstroAra.Server.Services.MainCameraPointingSolver>(),
+                sp.GetService<ICameraService>(),
+                sp.GetService<GuiderService>(),
+                sp.GetRequiredService<IPolarAlignFrameSolver>(),
+                sp.GetRequiredService<IPolarAlignFrameFetcher>(),
+                sp.GetRequiredService<IProfileStore>(),
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()));
+        builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPoseSolveCheckService>(sp =>
+            new OpenAstroAra.Server.Services.PoseSolveCheckService(
+                sp.GetRequiredService<ITelescopeService>(),
+                sp.GetRequiredService<OpenAstroAra.Server.Services.IPoseSolveCamera>(),
+                sp.GetService<IProfileStore>(),
+                sp.GetRequiredService<IPoseSolvePaStore>(),
+                sp.GetService<ILogger<OpenAstroAra.Server.Services.PoseSolveCheckService>>(),
+                maxMinutesAfterMeridian: () => sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()?.ActiveProfile?.MeridianFlipSettings?.MaxMinutesAfterMeridian ?? 0.0));
         // §58.4 — the real meridian-flip orchestration (stop guiding → pass meridian → flip slew → recenter →
         // resume guiding), replacing the throwing placeholder. Handed into the sequencer factory below so the
         // MeridianFlipTrigger prototype runs it. Mount-gated to live-validate.
@@ -351,9 +373,10 @@ public partial class Program {
         // #2142 — and its stop: every stop ladder ends routines through the register.
         builder.Services.AddSingleton(sp => new RigOccupancy()
             .RegisterSession(sp.GetRequiredService<ActiveRunSessionRegistry>(), () => sp.GetService<ISequencerService>())
-            .RegisterPolarAlign(() => sp.GetService<IPolarAlignService>())
+            .RegisterPolarAlign(() => sp.GetService<IPolarAlignService>(), () => sp.GetService<TelescopeService>())
             .RegisterCenter(() => sp.GetService<ICenteringService>())
             .RegisterEndNight(() => sp.GetService<EndNightService>())
+            .RegisterPoseSolveCheck(() => sp.GetService<IPoseSolveCheckService>())
             .RegisterFilterOffsetCalibration(() => sp.GetService<FilterOffsetCalibrationService>())
             .RegisterAutofocus(() => sp.GetService<AutofocusRunTracker>())
             .RegisterBahtinov(() => sp.GetService<IBahtinovFocusService>())
@@ -457,7 +480,8 @@ public partial class Program {
         builder.Services.AddSingleton<PolarAlignerService>(sp => new PolarAlignerService(
             sp.GetRequiredService<SwitchService>(), sp.GetRequiredService<TelescopeService>(),
             // Resolved at the call, not here: the routine itself is built from this service.
-            () => sp.GetRequiredService<IPolarAlignService>() as IPolarAlignerDriver));
+            () => sp.GetRequiredService<IPolarAlignService>() as IPolarAlignerDriver,
+            sp.GetRequiredService<ILogger<PolarAlignerService>>()));
         builder.Services.AddSingleton<IPolarAlignerService>(sp => sp.GetRequiredService<PolarAlignerService>());
         builder.Services.AddSingleton<IPolarAlignerSource>(sp => sp.GetRequiredService<PolarAlignerService>());
         // §14e — second real device service: live weather sensors over REST (read-only, §32.4
@@ -540,6 +564,13 @@ public partial class Program {
             guider.PolarAlignmentLog = sp.GetService<IPolarAlignmentLog>();
             guider.ActiveRunSession = () => sp.GetService<ActiveRunSessionRegistry>()?.Current;
             guider.MountTracking = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t ? t.TrackingEnabled : null;
+            guider.MountPierSide = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
+                ? t.SideOfPier switch {
+                    OpenAstroAra.Core.Enums.PierSide.pierEast => "East",
+                    OpenAstroAra.Core.Enums.PierSide.pierWest => "West",
+                    _ => null,
+                }
+                : null;
             guider.MountPointing = () => {
                 var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
                 if (info is not { Connected: true } || !double.IsFinite(info.SiderealTime)) {
@@ -573,7 +604,7 @@ public partial class Program {
                 sp.GetRequiredService<ILogger<PolarAlignService>>(),
                 sp.GetRequiredService<IPolarAlignFrameSolver>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
-                sp.GetRequiredService<ITelescopeService>(), // #2066 — the IMountMotionControl seam: the same TelescopeService
+                sp.GetRequiredService<ITelescopeService>(), // the IMountMotionControl seam: the same TelescopeService
                 sp.GetRequiredService<IProfileStore>(),
                 sp.GetService<IWsBroadcaster>(),
                 sp.GetRequiredService<IPolarAlignmentLog>(),
@@ -696,6 +727,9 @@ public partial class Program {
         // #2070 — the mounts whose position is unverified (a false zero after a power loss) stay so across a restart.
         builder.Services.AddSingleton<IMountPoseStore>(sp =>
             new FileMountPoseStore(profileDir, sp.GetService<ILogger<FileMountPoseStore>>()));
+        // #2173 — the last trusted plate solve's position angle per mount, camera and rotator angle (the pier-side check).
+        builder.Services.AddSingleton<IPoseSolvePaStore>(sp =>
+            new FilePoseSolvePaStore(profileDir, sp.GetService<ILogger<FilePoseSolvePaStore>>()));
         // §63.4 — guider-twin deletes waiting for a connected, idle guider (survive a daemon restart).
         builder.Services.AddSingleton<IGuiderTwinDeleteStore>(sp =>
             new FileGuiderTwinDeleteStore(profileDir, sp.GetService<ILogger<FileGuiderTwinDeleteStore>>()));
@@ -1065,7 +1099,16 @@ public partial class Program {
                 // Background frame saves: a run waits for its last frames before it ends.
                 () => sp.GetService<ICameraService>(),
                 // A run starting over an open Polar Align routine ends that routine first.
-                () => sp.GetService<IPolarAlignService>()));
+                () => sp.GetService<IPolarAlignService>(),
+                // #1589 — Resume after a failed flip: the mount it reads and brings back, and the safety
+                // monitor and safety reaction (weather limits too) it asks before it moves the mount. By
+                // hand, like the rest: left out, Resume moves nothing.
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                () => sp.GetService<SafetyReactionService>(),
+                // 2026-12-03 — a user's Resume re-arms the mount's tracking watch, and turns tracking
+                // back on after a hold for a tracking stop.
+                () => sp.GetService<ITelescopeService>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
         // The same singleton as a hosted service so its IHostedService.StopAsync
         // cancels any in-flight sequence runs on daemon shutdown.
@@ -1104,6 +1147,18 @@ public partial class Program {
         // Hosted so the poll timer starts with the daemon and a shutdown cancels a
         // pending auto-resume countdown.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SafetyReactionService>());
+        // #1589 — the clearance limit while the mount tracks: stop tracking and guiding, pause the run, say why.
+        // Inert while the profile's clearance limit is off (the default).
+        builder.Services.AddSingleton<MountClearanceWatch>(sp => new MountClearanceWatch(
+            sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
+            sp.GetService<IProfileStore>(),
+            () => sp.GetService<ISequencerService>(),
+            sp.GetService<IGuiderService>(),
+            sp.GetService<INotificationService>(),
+            sp.GetService<ILogger<MountClearanceWatch>>(),
+            // The mount's RA follows its own clock: while that clock is unverified the watch reads the mount's LST.
+            sp.GetService<IMountClockGate>()));
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<MountClearanceWatch>());
         // §42.2 row 18 — dew formation advisory: humidity + dew-point gap + the HFR trend → the
         // dew_formation diagnostic (which defers autofocus) and one Warning per episode. Advisory only.
         builder.Services.AddSingleton<DewFormationAdvisor>(sp => new DewFormationAdvisor(
@@ -1168,7 +1223,9 @@ public partial class Program {
             sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
             () => sp.GetService<ISequencerService>(),
             sp.GetService<IWsBroadcaster>(),
-            sp.GetRequiredService<ILogger<MeridianStopWatch>>()));
+            sp.GetRequiredService<ILogger<MeridianStopWatch>>(),
+            // As the clearance watch: a guider chasing the star would push the stopped mount on.
+            guider: sp.GetService<IGuiderService>()));
         // §42.5 — fault-log retention sweep (#1145): drops fault rows older than storage.fault_log_retention_days
         // two minutes after start, then once a day. 0 keeps everything.
         builder.Services.AddHostedService<FaultLogRetentionService>();

@@ -175,8 +175,8 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly string[] ComposedRoutines = {
-            RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, "filter-offset calibration", "autofocus",
-            "the Bahtinov focus readout", "guide-camera focus", "the rotation readout", "Live View", "a disk-to-disk copy",
+            RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, "the mount position check",
+            "filter-offset calibration", "autofocus", "the Bahtinov focus readout", "guide-camera focus", "the rotation readout", "Live View", "a disk-to-disk copy",
         };
 
         // #2143 — every routine is registered once, in this order: the Session first (it names a refusal during a run),
@@ -366,6 +366,23 @@ namespace OpenAstroAra.Test {
         [Test] public void SafetyMonitor_mediator_is_the_live_service() => AssertLive<ISafetyMonitorMediator, SafetyMonitorService>();
         [Test] public void Telescope_mediator_is_the_live_service() => AssertLive<ITelescopeMediator, TelescopeService>();
         [Test] public void Guider_mediator_is_the_live_service() => AssertLive<IGuiderMediator, GuiderService>();
+
+        [Test]
+        public void Resume_after_a_failed_flip_reaches_the_live_mount_and_safety_monitor() {
+            // #1589 — Program.cs hands the sequencer service these by resolver. Without them Resume after a
+            // failed flip would quietly be the plain Resume: nothing held, nothing brought back.
+            var sequencer = app.Services.GetRequiredService<SequencerService>();
+            Assert.That(sequencer.MountForResume, Is.SameAs(app.Services.GetRequiredService<TelescopeService>()));
+            Assert.That(sequencer.SafetyMonitorForResume, Is.SameAs(app.Services.GetRequiredService<SafetyMonitorService>()));
+        }
+
+        [Test]
+        public void Resume_after_a_failed_flip_reaches_the_live_safety_reaction() {
+            // #1589 — the safety reaction holds Ara's whole unsafe verdict: the safety monitor and the
+            // weather limits. Without it Resume would unpark in wind that Ara itself calls unsafe.
+            var sequencer = app.Services.GetRequiredService<SequencerService>();
+            Assert.That(sequencer.SafetyReactionForResume, Is.SameAs(app.Services.GetRequiredService<SafetyReactionService>()));
+        }
 
         [Test]
         public void The_guider_hands_the_camera_over_through_the_one_custody_module() {

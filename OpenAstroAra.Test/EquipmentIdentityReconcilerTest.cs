@@ -47,9 +47,23 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void Decide_compares_ids_ordinally_after_trimming() {
-            Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1"), new("ZWO EAF", " EAF_1 ")), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
+            Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1", "ZWO EAF"), new("ZWO EAF", " EAF_1 ")), Is.EqualTo(EquipmentIdentityOutcome.Unchanged));
             Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1"), new("ZWO EAF", "eaf_1")), Is.EqualTo(EquipmentIdentityOutcome.Changed));
             Assert.That(EquipmentIdentityReconcile.Decide(Stored("EAF_1"), new("Pegasus FocusCube", "PEG_FC3_77")), Is.EqualTo(EquipmentIdentityOutcome.Changed));
+        }
+
+        [Test]
+        public void Decide_reads_a_new_device_name_under_the_same_id_as_a_swap() {
+            // #1589 field report: a different camera in the same slot answered with the slot's UniqueID; no
+            // warning, and the profile kept the old name.
+            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", "ZWO ASI2600MC Pro"), new("ZWO ASI294MC Pro", "CAM_0")),
+                Is.EqualTo(EquipmentIdentityOutcome.Changed));
+            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", "ZWO ASI2600MC Pro"), new(" zwo asi2600mc pro ", "CAM_0")),
+                Is.EqualTo(EquipmentIdentityOutcome.Unchanged), "case and spaces are not a new device");
+            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", ""), new("ZWO ASI294MC Pro", "CAM_0")),
+                Is.EqualTo(EquipmentIdentityOutcome.Unchanged), "no stored name: nothing to compare");
+            Assert.That(EquipmentIdentityReconcile.Decide(Stored("CAM_0", "ZWO ASI2600MC Pro"), new("", "CAM_0")),
+                Is.EqualTo(EquipmentIdentityOutcome.Unchanged), "no live name: nothing to compare");
         }
 
         [Test]
@@ -207,11 +221,13 @@ namespace OpenAstroAra.Test {
             await rig.ConnectAsync(DeviceType.Telescope).ConfigureAwait(false);
             rig.Store.PutTrackingCalibration(Tracking());
             rig.Store.PutFocusCalibration(Focus());
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = true });
 
             rig.Offer("192.0.2.10", 11111, new() { ["telescope/0"] = new("OnStep", "ONSTEP_9") });
             await rig.ConnectAsync(DeviceType.Telescope).ConfigureAwait(false);
 
             Assert.That(rig.Store.GetTrackingCalibration(), Is.Null);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().CalFlipRequiresDecFlip, Is.Null, "it was the old mount's answer (#1589)");
             Assert.That(rig.Store.GetFocusCalibration(), Is.Not.Null);
             rig.GuiderLive.Verify(g => g.ClearCalibrationAsync(It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(rig.Posted.Single().Title, Is.EqualTo("Mount changed: EQMOD → OnStep"));

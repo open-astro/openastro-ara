@@ -18,6 +18,7 @@ import 'package:openastroara/services/center_api.dart';
 import 'package:openastroara/services/plate_solve_api.dart';
 import 'package:openastroara/services/refusal.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
+import 'package:openastroara/state/equipment/mount_home_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/plate_solve/plate_solve_api_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -204,6 +205,10 @@ Future<(ProviderContainer, _Mount, _Solver, _Centre)> _pump(
   double textScale = 1,
   bool withPill = false,
 }) async {
+  // Tall enough that the pad and Check sit on screen under the meridian rows.
+  tester.view.physicalSize = const Size(800, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(const SizedBox());
   final mount = _Mount(wire);
   final solver = _Solver();
@@ -602,16 +607,23 @@ void main() {
       expect(find.text('Finding home…'), findsNothing);
       expect(find.text('Position · At home'), findsOneWidget);
       expect(find.byKey(const Key('simple-mount-park-home')), findsNothing, reason: 'Parked / Unparked only');
-      expect(c.read(simpleMountHomeProvider), isFalse);
+      expect(c.read(mountHomeProvider), isFalse);
     });
 
-    testWidgets('an unverified Home is no Home: the row says Position and the pad centre sends nothing (#2070)', (tester) async {
+    // #2173 — Home is the way out of an unverified position: the pad centre runs the mount's home search, and the
+    // row says At home once the rig trusts the position again.
+    testWidgets('an unverified Home is no Home on the row, and the pad centre runs the Home search that clears it (#2173)', (tester) async {
       final (_, mount, _, _) = await _pump(tester, _wire(atHome: true, runtime: 'idle', unverified: true));
       expect(find.text('Position · At home'), findsNothing, reason: 'the mount reports Home wherever it points');
       expect(find.text('Position'), findsOneWidget);
       await tester.tap(find.byKey(const Key('simple-mount-pad-home')));
       await tester.pump();
-      expect(mount.calls, isEmpty, reason: 'Home by the mount model is refused while unverified');
+      expect(mount.calls, ['home'], reason: 'Home stays on while the position is unverified');
+      mount.set(_wire(runtime: 'slewing', unverified: true));
+      await tester.pump();
+      mount.set(_wire(atHome: true, runtime: 'idle'));
+      await tester.pump();
+      expect(find.text('Position · At home'), findsOneWidget, reason: 'the search ended at Home: trusted again');
       await tester.pump(const Duration(seconds: 4));
     });
 
@@ -694,7 +706,7 @@ void main() {
       await tester.tap(find.byKey(const Key('simple-mount-pad-home')));
       await tester.pump();
       await tester.pump(const Duration(seconds: 4));
-      expect(c.read(simpleMountHomeProvider), isFalse);
+      expect(c.read(mountHomeProvider), isFalse);
     });
 
     testWidgets('no Home without the capability; Home takes no tap while parked', (tester) async {

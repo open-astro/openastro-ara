@@ -110,7 +110,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Sync_on_a_mount_without_CanSync_is_false_and_sends_nothing() {
-            using var mount = new FakeTelescopeDevice { CanSyncValue = false };
+            using var mount = new FakeTelescopeDevice { SyncCapable = false };
             using var svc = await ConnectedAsync(mount);
             Assert.That(await svc.Sync(Here), Is.False);
             Assert.That(mount.Syncs, Is.Zero);

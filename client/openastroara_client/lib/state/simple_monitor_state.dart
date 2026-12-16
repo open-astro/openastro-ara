@@ -67,6 +67,9 @@ enum MonitorVerdictKind {
   paused,
   waitingForYou,
   waitingForDark,
+  // The run ended with a failed step or on an error: its reason, until the
+  // next run (the end-of-run pill fades; an app opened later had none).
+  runHadErrors,
   noPlan,
   allGood,
 }
@@ -660,7 +663,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final storage = ref.watch(storageSpaceProvider).value;
     final coolerOff = ref.watch(monitorCoolerOffProvider);
     final trends = ref.watch(monitorTrendsProvider);
-    final site = ref.watch(siteSettingsProvider).value ?? const SiteSettings();
+    // Null until the rig's copy (or the offline cache's) is in: no dark, no curve.
+    final site = ref.watch(siteSettingsProvider).value;
     final guidingRms = ref.watch(guidingRmsProvider).value;
     ref.watch(skyClockProvider);
 
@@ -778,6 +782,10 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning, text: info?.reasonText)
         : startAt != null
         ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
+        // 2026-12-03 — the run ended with a failed step or on an error: its
+        // reason stays on the top line until the next run, not "no plan".
+        : simpleRunEndedWithErrors(info)
+        ? MonitorVerdict(MonitorVerdictKind.runHadErrors, MonitorStatus.fault, text: info!.reasonText)
         : !active
         ? const MonitorVerdict(MonitorVerdictKind.noPlan, MonitorStatus.normal)
         : MonitorVerdict(MonitorVerdictKind.allGood, MonitorStatus.normal,
@@ -870,10 +878,10 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     MonitorTarget? targetTile;
     if (target != null) {
       // The curve changes only with the Target or the night.
-      final curveKey = (target.raDeg, target.decDeg, site.latitudeDeg, site.longitudeDeg, darkStart, darkEnd);
+      final curveKey = (target.raDeg, target.decDeg, site?.latitudeDeg, site?.longitudeDeg, darkStart, darkEnd);
       if (curveKey != _curveKey) {
         _curveKey = curveKey;
-        final track = darkStart == null || darkEnd == null
+        final track = site == null || darkStart == null || darkEnd == null
             ? null
             : targetTrack(
                 site, target.raDeg, target.decDeg,

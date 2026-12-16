@@ -195,6 +195,45 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         }
     }
 
+    /// <summary>2026-12-03 — where a mount that stopped tracking points: its hour angle (LST minus the JNow
+    /// RA, in -12..12 h; negative = east of the meridian) and the latest Ara may flip (the profile's
+    /// <c>MaxMinutesAfterMeridian</c>). Null hour angle when it cannot be said: not connected, no
+    /// position or site, or the J2000→JNow natives missing. A stopped mount's hour angle stays where it
+    /// stopped (its RA follows the sky), so a read seconds later still says where the stop happened.</summary>
+    public (double? HourAngleHours, double FlipMaxMinutesAfterMeridian) TrackingStopPosition() {
+        var info = GetInfo();
+        var profile = _profileService?.ActiveProfile;
+        var flipMax = profile?.MeridianFlipSettings?.MaxMinutesAfterMeridian ?? 10;
+        if (!info.Connected || profile?.AstrometrySettings.Longitude is not double longitude || double.IsNaN(longitude)) {
+            return (null, flipMax);
+        }
+        // The RA is the cached read: if fresh reads keep failing it is a little older than this LST, so the
+        // hour angle can read a few seconds further west than the mount is. That only leans toward "do not
+        // turn tracking on", the safe side.
+        var lstHours = SiteAstrometry.LocalSiderealTimeDeg(UtcNow(), longitude) / 15.0;
+        return (HourAngleHours(info.Coordinates, lstHours), flipMax);
+    }
+
+    /// <summary>The hour angle in hours, -12..12 (negative = east), of <paramref name="coordinates"/> at the
+    /// local sidereal time <paramref name="lstHours"/>; null when unknown. Extracted for direct unit testing.</summary>
+    internal static double? HourAngleHours(Coordinates? coordinates, double lstHours) {
+        if (coordinates is null || double.IsNaN(lstHours)) {
+            return null;
+        }
+        try {
+            var hourAngle = (lstHours - coordinates.Transform(Epoch.JNOW).RA) % 24.0;
+            if (hourAngle < -12.0) {
+                hourAngle += 24.0;
+            } else if (hourAngle >= 12.0) {
+                hourAngle -= 24.0;
+            }
+            return hourAngle;
+        } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException
+                or BadImageFormatException or TypeInitializationException) {
+            return null; // the same native-load failures MeridianBookkeeping tolerates
+        }
+    }
+
     // TrackingModes drives SetTracking.Validate (it checks Contains(TrackingMode)). The cached
     // capability strings are our own ReadSiderealRates output (DriveRate.ToString()), so exact
     // enum-name matching is correct; Stopped is always reachable when the mount lets us stop tracking.
@@ -406,7 +445,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                         c.SlewToCoordinatesAsync(targetRa, targetDec);
                     },
                     c => !ReadSlewing(c) && PointingNear(c, targetRa, targetDec),
-                    token).ConfigureAwait(false);
+                    token,
+                    gotoTargetDecDeg: targetDec).ConfigureAwait(false);
             } finally {
                 // Consume-or-clear (#836 r2/r5): when the op returns — success, failure, or throw —
                 // this command's episode is over. Either the poll consumed the target (clear is a
@@ -481,8 +521,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         if (client is null) {
             return false;
         }
-        // A mode change asserts tracking on most drivers — expected-on with grace.
-        NoteMountCommand(w => w.NoteTrackingCommanded(true));
+        // A mode change asserts tracking on most drivers — expected-on with grace. Stopped is a plan's own
+        // tracking off (darks, flats): expected off, never a tracking loss.
+        NoteMountCommand(w => w.NoteTrackingCommanded(trackingMode != TrackingMode.Stopped));
         return TrySetTrackingMode(client, trackingMode);
     }
 
@@ -559,7 +600,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // (not connected = false, nothing sent: the instruction's Validate has already blocked this).
     // #2139 — move: who moves the mount and how, explicit (null only for an unpark, which is not a move Move Admission
     // admits); the owner and position checks run where the table binds the asker (record 0026).
-    private async Task<bool> RunMountCommandAsync(DeviceCommandPolicy policy, string op, (MoveAsker Asker, MoveKind Kind)? move, Action<ITelescopeDevice> action, Func<ITelescopeDevice, bool> isDone, CancellationToken ct) {
+    private async Task<bool> RunMountCommandAsync(DeviceCommandPolicy policy, string op, (MoveAsker Asker, MoveKind Kind)? move, Action<ITelescopeDevice> action, Func<ITelescopeDevice, bool> isDone, CancellationToken ct,
+            double? gotoTargetDecDeg = null) {
         bool Binds(MoveRule rule) => move is { } m && MoveAdmission.Binds(m.Asker, m.Kind, rule);
         if (move is { } asked) {
             _ = MoveAdmission.RulesFor(asked.Asker, asked.Kind); // an asker with no row for this move cannot ask for it
@@ -615,13 +657,24 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         if (motion is long sending) {
             _ = NoteMotionOnTheWire(sending);
         }
-        await Command(policy).RunAsync(MountRequest(client, op, () => {
-            if (motion is long token) {
-                SendMotion(token, client, () => action(client));
-            } else {
-                action(client);
-            }
-        }, isDone), ct).ConfigureAwait(false);
+        // #2173 — the move (its call and the wait for its end) is Ara's own: no change it makes reads as a jump,
+        // however long a slew, park or Home runs, and the quiet window counts from its end. A GoTo's target Dec stays
+        // its own after that too (a re-center after a resume that outlasts the window with no Slewing read).
+        var poseMove = BeginPoseMove(gotoTargetDecDeg);
+        var arrived = false;
+        try {
+            await Command(policy).RunAsync(MountRequest(client, op, () => {
+                if (motion is long token) {
+                    SendMotion(token, client, () => action(client));
+                } else {
+                    action(client);
+                }
+            }, isDone), ct).ConfigureAwait(false);
+            arrived = true;
+        } finally {
+            // #2173 review — a move that failed or timed out: a GoTo's target no longer explains a later Dec.
+            EndPoseMove(poseMove, arrived);
+        }
         return true;
     }
 
@@ -879,7 +932,6 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 }
                 TryEnableTracking(client); // some mounts require tracking engaged to accept a sync
                 client.SyncToCoordinates(syncRa, syncDec);
-                Interlocked.Increment(ref _syncEpoch); // #2083
                 RefreshCacheOnce(); // reflect the recalibrated pointing into the §32.4 cache
                 synced = true;
             }, isDone: null), CancellationToken.None).ConfigureAwait(false);
@@ -918,7 +970,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             LogSlewTargetRefused("telescope.flip", refusal);
             throw new SequenceEntityFailedException(refusal);
         }
-        // #2140 — the position limits, before the pier-side write too (the flip executor also asks in its flight check).
+        // #2140, #1589 — the position limits (the clearance limit too), before the pier-side write (the flip executor also asks in its flight check).
         await ThrowIfPastALimitAsync(flip, targetCoordinates, "telescope.flip").ConfigureAwait(false);
         // #2071 — before the pier-side hint: some mounts start the flip slew on that write. Waits for a
         // clock push in flight like the goto does, so a time sync landing at the flip does not abort it.
@@ -1024,7 +1076,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     /// it (inside a <see cref="SequenceEntityFailedException"/>, so the block's error setting decides what is next), and a
     /// notice says why, the same kind as "target is low". Nothing is sent to the mount.</summary>
     private async Task ThrowIfPastALimitAsync(MoveAsker asker, Coordinates target, string op) {
-        if (MoveAdmission.LimitRefusal(asker, _profileStore, target, MountAlignmentMode, _logger) is not { } limit) {
+        if (MoveAdmission.LimitRefusal(asker, _profileStore, target, MountAlignmentMode, _logger, UtcNow()) is not { } limit) {
             return;
         }
         LogSlewTargetRefused(op, limit.Message);
@@ -1044,8 +1096,12 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 PostedUtc: DateTimeOffset.UtcNow,
                 Severity: NotificationSeverity.Warning,
                 Category: NotificationCategory.Sequence,
-                Title: limit.Cause == RefusalCatalog.BelowHorizonLimit ? "GoTo refused — the target is below the horizon limit" : "GoTo refused — past the counterweight limit",
-                Message: limit.Message + " Nothing was sent to the mount; the sequence's error setting decides what comes next.",
+                Title: limit.Cause == RefusalCatalog.BelowHorizonLimit ? "GoTo refused — the target is below the horizon limit"
+                    : limit.Cause == RefusalCatalog.AboveClearanceLimit ? "GoTo refused — the target is above the clearance limit"
+                    : "GoTo refused — past the counterweight limit",
+                // #1589 — the clearance text already says that nothing was sent.
+                Message: limit.Message + (limit.Cause == RefusalCatalog.AboveClearanceLimit ? " The" : " Nothing was sent to the mount; the")
+                    + " sequence's error setting decides what comes next.",
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,

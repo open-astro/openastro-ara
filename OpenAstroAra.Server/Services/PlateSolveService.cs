@@ -102,6 +102,8 @@ public class PlateSolveService : IPlateSolveService {
             Binning = BinningOf(image),
             Coordinates = approxCoordinates,
             Timeout = TimeoutFrom(settings),
+            // #1589 — the user's "Use blind solve as fallback" (the parameter defaults to on).
+            BlindFailoverEnabled = settings.BlindFailoverEnabled,
         };
 
         return RefusingSolverSetupFaults(() => learnOptics

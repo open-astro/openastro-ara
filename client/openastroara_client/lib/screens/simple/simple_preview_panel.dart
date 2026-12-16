@@ -49,6 +49,7 @@ import '../../widgets/focus/guide_focus_card.dart'
 import '../../widgets/status_indicator.dart'
     show StatusBlink, StatusDot, StatusLevel;
 import '../../state/equipment/camera_state.dart';
+import '../../state/equipment/mount_home_state.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/focuser_state.dart';
 import '../../state/equipment/dome_state.dart';
@@ -64,6 +65,7 @@ import '../../state/equipment/switch_state.dart';
 import '../../widgets/imaging/exposure_controls_panel.dart' show FilterDropdown;
 import '../../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
 import '../../widgets/imaging/polar_aligner_block.dart' show polarAlignerStatusLine;
+import '../../widgets/imaging/polar_flow.dart' show polarFlowLine;
 import '../../state/settings/site_settings_state.dart';
 import '../imaging_actions.dart';
 import 'simple_guide_panel.dart'
@@ -72,8 +74,7 @@ import 'simple_guide_panel.dart'
         simpleGuiderColour,
         simpleGuiderExposureText,
         simpleGuiderPendingProvider;
-import 'simple_plan_panel.dart' show simpleRunProvider;
-import 'simple_polar_panel.dart' show simplePolarActive, simplePolarPhase;
+import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunProvider;
 import 'simple_device_windows.dart'
     show
         SimpleGainSlider,
@@ -83,7 +84,6 @@ import 'simple_device_windows.dart'
         simpleDomeAskLabel,
         simpleDomeAskProvider,
         simpleWeatherBreaches,
-        simpleMountHomeProvider,
         simpleMountMotionProvider,
         simpleSwitchSettingProvider;
 import 'simple_mount_controls.dart'
@@ -194,9 +194,10 @@ class _PreviewShot extends Notifier<PreviewShot> {
 String simpleSettingsSummary(BuildContext context, WidgetRef ref) {
   if (simplePreviewGuide(ref)) {
     // The guider's own exposure: the one Preview › Guide's loop runs at.
-    final phd2 = ref.watch(phd2SettingsProvider).value ?? const Phd2Settings();
-    final exposure = simpleGuiderExposureText(context.l10n, phd2.guideExposureMs);
-    return '${context.l10n.focusScopeGuide}\n$exposure · ${phd2.guideCameraGain}';
+    // Not loaded: "—" for each (ADR 0015).
+    final phd2 = ref.watch(phd2SettingsProvider).value;
+    final exposure = simpleGuiderExposureText(context.l10n, phd2?.guideExposureMs);
+    return '${context.l10n.focusScopeGuide}\n$exposure · ${phd2?.guideCameraGain ?? '—'}';
   }
   final p = ref.watch(exposureControllerProvider);
   return '${formatExposure(p.exposure)} · ${p.gain}';
@@ -384,14 +385,10 @@ class _GuideInfoTiles extends ConsumerWidget {
     // A focus loop found running reports its own exposure; otherwise the
     // frames are the guider's loop, at the guider's exposure.
     final guiderMs = ref.watch(
-      phd2SettingsProvider.select(
-        (p) => (p.value ?? const Phd2Settings()).guideExposureMs,
-      ),
+      phd2SettingsProvider.select((p) => p.value?.guideExposureMs),
     );
     final gain = ref.watch(
-      phd2SettingsProvider.select(
-        (p) => (p.value ?? const Phd2Settings()).guideCameraGain,
-      ),
+      phd2SettingsProvider.select((p) => p.value?.guideCameraGain),
     );
     return SimpleFactTiles(
       facts: [
@@ -405,7 +402,7 @@ class _GuideInfoTiles extends ConsumerWidget {
                 )
               : simpleGuiderExposureText(l10n, guiderMs),
         ),
-        (l10n.deviceGain, '$gain %'),
+        (l10n.deviceGain, gain == null ? '—' : '$gain %'),
       ],
     );
   }
@@ -1777,12 +1774,19 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // meridian countdown) are the daemon's live text, like the step itself.
         : run?.reasonCode == 'target_skipped'
         ? l10n.previewPlanSkipped
+        // A failed step or a failed run: the short line in the app's words;
+        // the red end-of-run pill and Night done carry the rig's reason.
+        : simpleRunEndedWithErrors(run)
+        ? l10n.planSomeStepsFailed
         // #1747: the meridian wait in the person's words, counting down.
         : run?.meridianWaitLeft != null
         ? l10n.previewWaitingForFlip(simpleCountdown(run!.meridianWaitLeft!))
         : run?.reasonText ?? run?.currentInstructionDescription;
     final flipWait = run?.meridianWaitLeft != null;
-    // A pause asked here, until the frame in hand lands (user, 2026-11-11).
+    // A pause asked here, until the run reports Paused (user, 2026-11-11).
+    final pausingAfterFrame = ref.watch(
+      simpleRunProvider.select((r) => r.pausingAfterFrame),
+    );
     final pausing =
         ref.watch(simpleRunProvider.select((r) => r.pausing)) &&
         (run?.state?.isActive ?? false) &&
@@ -1820,7 +1824,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     // A park or unpark asked for in Simple Mode, until the mount gets there.
     final parking = ref.watch(simpleMountMotionProvider);
     // Home asked in the Mount window, from the tap (#1649).
-    final homing = ref.watch(simpleMountHomeProvider);
+    final homing = ref.watch(mountHomeProvider);
     // The Mount window's Check or Center under way: the main camera takes a
     // frame for it, so it has a pill as any frame does (#1650).
     final pointing = ref.watch(simplePointingProvider.select((p) => p.phase));
@@ -1985,11 +1989,12 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
               ),
       // A running plan says what it's doing (cooling, slewing, centring,
       // focusing), with how far the step has got along the pill's foot.
-      // #1596: a finished run that imaged nothing keeps its reason on the pill.
+      // #1596: a finished run that imaged nothing keeps its reason on the pill;
+      // so does one that ended with a failed step, in red.
       // A running plan's autofocus has the Focus pill alone; this one returns
       // after it (#1875 slice 3). Paused or pausing, it stays: it answers the
       // person.
-      if ((planActive || run?.reasonText != null) &&
+      if ((planActive || run?.reasonText != null || simpleRunEndedWithErrors(run)) &&
           !(af.isRunning && planActive && !paused && !pausing) &&
           step != null &&
           step.isNotEmpty)
@@ -1997,7 +2002,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
           SimpleStatusOrigin.plan,
           paused ? l10n.previewPlanPaused : l10n.previewPlan,
           pausing
-              ? l10n.planPausingAfterFrame
+              ? (pausingAfterFrame ? l10n.planPausingAfterFrame : l10n.planPausing)
               // The Guider's calibration inside a plan: its leg on this pill,
               // and no Guider pill of its own (#1875 slice 3).
               : planCalibrating
@@ -2011,7 +2016,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
           // look (amber).
           // Waiting out the meridian is on its way between two states: a
           // blue ring, not imaging (#1747).
-          run!.state == SequenceRunState.pausedAwaitingUser || !planActive
+          simpleRunEndedWithErrors(run!)
+              ? AraColors.accentError
+              : run.state == SequenceRunState.pausedAwaitingUser || !planActive
               ? AraColors.accentBusy
               : paused || flipWait || pausing
               ? AraColors.accentInfo
@@ -2295,11 +2302,11 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
           AraColors.accentConnected,
           working: true,
         ),
-      if (simplePolarActive(polar))
+      if (polarFlowLine(l10n, polar) case final line?)
         _PillData(
           SimpleStatusOrigin.polar,
           l10n.shellModePolarAlign,
-          simplePolarPhase(polar, l10n),
+          line,
           AraColors.accentInfo,
           ring: true,
         ),

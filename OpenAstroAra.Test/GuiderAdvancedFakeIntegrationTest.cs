@@ -88,6 +88,19 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_learned_Dec_direction_reaches_the_running_guider() {
+            var (fake, svc, _) = await ConnectedAsync().ConfigureAwait(false);
+            await using var _f = fake;
+            using var _s = svc;
+            JsonNode? asked = null;
+            fake.OnRpc("set_mount_options", req => { asked = req["params"]?.DeepClone(); return JsonValue.Create(0); });
+
+            Assert.That(await svc.SetFlipReversesDec(true, CancellationToken.None).ConfigureAwait(false), Is.True);
+
+            Assert.That(asked?.ToJsonString(), Is.EqualTo("{\"CalFlipRequiresDecFlip\":true}"), "this setting and no other");
+        }
+
+        [Test]
         public async Task The_read_back_maps_every_group_the_guider_answers() {
             var (fake, svc, _) = await ConnectedAsync(setup: f => {
                 f.OnRpc("get_guider_options", _ => new JsonObject { ["FastRecenter"] = true, ["TolerateJumps"] = false, ["TolerateJumpsThreshold"] = 4.5 });

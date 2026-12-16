@@ -133,7 +133,7 @@ jobs:
 
       - name: Setup Flutter at the new pin
         if: steps.check.outputs.update == 'true' && steps.existing.outputs.open == 'false'
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2  # v2.x pinned per zizmor immutable-ref policy
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc  # v2.24.0 pinned per zizmor immutable-ref policy
         with:
           flutter-version: ${{ steps.check.outputs.latest }}
           channel: stable
@@ -145,6 +145,13 @@ jobs:
         if: steps.check.outputs.update == 'true' && steps.existing.outputs.open == 'false'
         working-directory: client/openastroara_client
         run: flutter pub get
+
+      # A new SDK can change gen-l10n's output with no .arb edit (3.50.3 did), and
+      # ci.yml fails a PR whose committed lib/l10n differs from a fresh run.
+      - name: flutter gen-l10n
+        if: steps.check.outputs.update == 'true' && steps.existing.outputs.open == 'false'
+        working-directory: client/openastroara_client
+        run: flutter gen-l10n
 
       - name: flutter analyze
         if: steps.check.outputs.update == 'true' && steps.existing.outputs.open == 'false'
@@ -231,6 +238,7 @@ jobs:
             client/openastroara_client/.flutter-version \
             client/openastroara_client/pubspec.yaml \
             client/openastroara_client/pubspec.lock \
+            client/openastroara_client/lib/l10n \
             3rd-party-licenses.txt
           git commit -m "build(client): update Flutter to ${LATEST}
 
@@ -268,6 +276,7 @@ jobs:
           ## Verified before this PR opened
 
           - \`flutter pub get\`
+          - \`flutter gen-l10n\` (a change to \`lib/l10n\` in this PR is the new SDK's generator output)
           - \`flutter analyze\`
           - \`flutter test\`
 

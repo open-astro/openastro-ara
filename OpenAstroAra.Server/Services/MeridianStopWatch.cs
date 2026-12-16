@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -36,6 +37,12 @@ namespace OpenAstroAra.Server.Services;
 /// <see cref="WsEventCatalog.TelescopeLimitReached"/>. It runs with or without a plan, never slews or parks, and
 /// does nothing with the flip on. One trip per approach: it re-arms once the target is outside the window again
 /// (past the meridian, or a slew elsewhere), so a user who turns tracking back on inside the window is not fought.
+/// <para>Three watches share the job and none covers another's case: the flip trigger stops before the meridian with
+/// the flip on (<c>meridian_pause_min</c>), this one with the flip off (<c>stop_before_meridian_min</c>), and
+/// <see cref="MountClearanceWatch"/> at the clearance altitude with either. As that one does, this watch stops guiding
+/// too (a guider chasing the star would push the mount on), and a stop the mount did not take is sent again each tick,
+/// past the meridian too, until it is taken, tracking reads off or the mount points elsewhere: the mount never tracks
+/// on because one write failed. The runs are paused and the event is sent once.</para>
 /// </summary>
 public sealed partial class MeridianStopWatch : BackgroundService {
 
@@ -54,16 +61,24 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     private readonly IWsBroadcaster? _ws;
     private readonly ILogger<MeridianStopWatch> _logger;
     private readonly TimeSpan _interval;
+    // How far (RA or Dec, degrees) the mount may read from where the failed stop found it and still be on the same target.
+    private const double SameTargetDeg = 1.0;
+
+    private readonly IGuiderService? _guider;
     private bool _tripped;
+    // Where the mount pointed when its tracking did not stop; null when nothing is owed.
+    private Coordinates? _stopOwedAt;
 
     public MeridianStopWatch(IProfileStore profiles, ITelescopeMediator telescope, Func<ISequencerService?> sequencer,
-            IWsBroadcaster? ws, ILogger<MeridianStopWatch> logger, TimeSpan? interval = null) {
+            IWsBroadcaster? ws, ILogger<MeridianStopWatch> logger, TimeSpan? interval = null,
+            IGuiderService? guider = null) {
         _profiles = profiles;
         _telescope = telescope;
         _sequencer = sequencer;
         _ws = ws;
         _logger = logger;
         _interval = interval ?? DefaultInterval;
+        _guider = guider;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -87,9 +102,28 @@ public sealed partial class MeridianStopWatch : BackgroundService {
         var stopBefore = !policies.MeridianFlipAuto && policies.StopBeforeMeridianMin is int n && n > 0 ? n : (int?)null;
         if (stopBefore is null) {
             _tripped = false;
+            _stopOwedAt = null;
             return;
         }
         var info = _telescope.GetInfo();
+        if (_stopOwedAt is { } owedAt) {
+            // The last stop did not take: the mount still tracks toward (or past) the meridian.
+            if (info.Connected && info.TrackingEnabled && !info.AtPark && SameTarget(info.Coordinates, owedAt)) {
+                if (info.Slewing) {
+                    return;
+                }
+                var taken = _telescope.SetTrackingEnabled(false);
+                await StopGuidingQuietlyAsync().ConfigureAwait(false);
+                LogStopRepeated(taken);
+                if (taken) {
+                    _stopOwedAt = null;
+                }
+                return;
+            }
+            if (info.Connected) {
+                _stopOwedAt = null; // tracking reads off, the mount is parked, or it points elsewhere
+            }
+        }
         if (MinutesToMeridian(info) is not double minutes || minutes > stopBefore.Value) {
             _tripped = false;
             return;
@@ -99,6 +133,8 @@ public sealed partial class MeridianStopWatch : BackgroundService {
         }
         _tripped = true;
         var stopped = _telescope.SetTrackingEnabled(false);
+        _stopOwedAt = stopped ? null : info.Coordinates;
+        await StopGuidingQuietlyAsync().ConfigureAwait(false);
         var paused = _sequencer() is { } sequencer ? (await sequencer.PauseActiveRunsAsync(ct).ConfigureAwait(false)).Count : 0;
         var detail = Detail(stopBefore.Value, stopped, paused);
         LogTripped(detail);
@@ -107,6 +143,26 @@ public sealed partial class MeridianStopWatch : BackgroundService {
             await _ws.PublishAsync(WsEventCatalog.TelescopeLimitReached,
                 JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.TelescopeLimitReachedPayload),
                 ct).ConfigureAwait(false);
+        }
+    }
+
+    private static bool SameTarget(Coordinates? now, Coordinates then) =>
+        now is not null && Math.Abs(now.Dec - then.Dec) <= SameTargetDeg
+            && Math.Abs(AstroUtil.EuclidianModulus(now.RADegrees - then.RADegrees + 180, 360) - 180) <= SameTargetDeg;
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort step: a disconnected or faulting guider must not keep the runs from being paused or the stop from being reported; logged, never rethrown.")]
+    private async Task StopGuidingQuietlyAsync() {
+        if (_guider is null) {
+            return;
+        }
+        try {
+            var guider = await _guider.GetAsync(CancellationToken.None).ConfigureAwait(false);
+            if (guider is { State: EquipmentConnectionState.Connected } && guider.Runtime.State != "stopped") {
+                await _guider.StopGuidingAsync(null, CancellationToken.None).ConfigureAwait(false);
+            }
+        } catch (Exception ex) {
+            LogStopGuidingFailed(ex);
         }
     }
 
@@ -129,11 +185,17 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     internal static string Detail(int minutes, bool trackingStopped, int runsPaused) =>
         (trackingStopped
             ? string.Create(CultureInfo.InvariantCulture, $"Tracking stopped {minutes} min before the meridian (meridian flip off).")
-            : string.Create(CultureInfo.InvariantCulture, $"The mount did not stop tracking {minutes} min before the meridian (meridian flip off); stop it by hand."))
+            : string.Create(CultureInfo.InvariantCulture, $"The mount did not stop tracking {minutes} min before the meridian (meridian flip off); Ara keeps trying, but stop it by hand."))
         + (runsPaused > 0 ? " Plan paused." : "") + " Ara didn't move the mount.";
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop (#2044): {Detail}")]
     private partial void LogTripped(string detail);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop (#2044): the mount still tracked after the stop; the stop was sent again (taken={Taken})")]
+    private partial void LogStopRepeated(bool taken);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop (#2044): guiding could not be stopped")]
+    private partial void LogStopGuidingFailed(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop watch tick failed (#2044); retrying next tick")]
     private partial void LogTickFailed(Exception ex);

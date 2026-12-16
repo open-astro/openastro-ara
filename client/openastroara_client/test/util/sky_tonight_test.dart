@@ -2,13 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/util/sky_tonight.dart';
 
+import '../support/settings_values.dart';
+
 void main() {
-  const site = SiteSettings(latitudeDeg: 34, longitudeDeg: -84);
+  const site = TestSiteSettings(latitudeDeg: 34, longitudeDeg: -84);
 
   test(
     'the coming dark and the dark under way report the same dusk and dawn',
     () {
-      const site = SiteSettings(latitudeDeg: 34, longitudeDeg: -84);
+      const site = TestSiteSettings(latitudeDeg: 34, longitudeDeg: -84);
       final afternoon = DateTime.utc(2026, 1, 14, 20);
       final night = DateTime.utc(2026, 1, 15, 3);
       final coming = darkSpan(site, afternoon);
@@ -24,7 +26,7 @@ void main() {
   );
 
   test('a target track gives altitude, compass bearing, peak, transit and hours above a floor', () {
-    const site = SiteSettings();
+    const site = TestSiteSettings();
     final transit = DateTime.utc(2000, 1, 1, 12);
     final track = targetTrack(
       site,
@@ -81,7 +83,7 @@ void main() {
     );
     expect((h * 12) % 1, 0, reason: 'whole 5-minute slots');
     expect(
-      restOfNightSpan(const SiteSettings(), now),
+      restOfNightSpan(const TestSiteSettings(), now),
       isNull,
       reason: 'no site',
     );
@@ -121,7 +123,7 @@ void main() {
     });
 
     test('follows the twilight definition', () {
-      SiteSettings at(TwilightDefinition d) => SiteSettings(
+      SiteSettings at(TwilightDefinition d) => TestSiteSettings(
         latitudeDeg: site.latitudeDeg,
         longitudeDeg: site.longitudeDeg,
         twilightDefinition: d,
@@ -135,14 +137,14 @@ void main() {
     });
 
     test('no dawn to stop at: a site never astronomically dark (high-latitude summer), or no site', () {
-      const north = SiteSettings(
+      const north = TestSiteSettings(
         latitudeDeg: 51.477833,
         longitudeDeg: -0.001500,
         twilightDefinition: TwilightDefinition.astronomical,
       );
       expect(dawnStopFor(north, DateTime.utc(2026, 6, 21, 23)), isNull);
       expect(
-        dawnStopFor(const SiteSettings(), DateTime.utc(2026, 1, 15, 3)),
+        dawnStopFor(const TestSiteSettings(), DateTime.utc(2026, 1, 15, 3)),
         isNull,
       );
     });
@@ -160,16 +162,28 @@ void main() {
   });
 
   test('isDarkNow follows the sun at the site, never for an unset site', () {
-    const belen = SiteSettings(latitudeDeg: 34.67, longitudeDeg: -106.79);
+    const belen = TestSiteSettings(latitudeDeg: 34.67, longitudeDeg: -106.79);
     // 22:43 MDT on 2026-09-25 = 04:43 UTC on the 26th: well after dusk.
     expect(isDarkNow(belen, nowUtc: DateTime.utc(2026, 9, 26, 4, 43)), isTrue);
     // 15:00 MDT = 21:00 UTC: broad daylight.
     expect(isDarkNow(belen, nowUtc: DateTime.utc(2026, 9, 25, 21, 0)), isFalse);
     // The (0, 0) "not set" sentinel is never dark.
     expect(
-      isDarkNow(const SiteSettings(), nowUtc: DateTime.utc(2026, 9, 26, 4, 43)),
+      isDarkNow(const TestSiteSettings(), nowUtc: DateTime.utc(2026, 9, 26, 4, 43)),
       isFalse,
     );
+  });
+
+  test('a site not loaded yet is never dark and has no dusk, dawn or dawn stop', () {
+    // Night at the test site, so any stand-in site could read as dark.
+    final night = DateTime.utc(2026, 1, 15, 3);
+    expect(isDarkNow(null, nowUtc: night), isFalse);
+    expect(darkSpan(null, night), (start: null, end: null, inProgress: false));
+    expect(darkStart(null, night), isNull);
+    expect(nightEnd(null, night), isNull);
+    expect(restOfNightSpan(null, night), isNull);
+    expect(dawnStopFor(null, night), isNull);
+    expect(scheduleAllowed(null, night), isTrue);
   });
 
   test('the altitude of a position from the site at a moment', () {
@@ -199,7 +213,7 @@ void main() {
   });
 
   test('dusk and dawn follow each configured twilight definition', () {
-    const belen = SiteSettings(latitudeDeg: 34.67, longitudeDeg: -106.79);
+    const belen = TestSiteSettings(latitudeDeg: 34.67, longitudeDeg: -106.79);
     final daylight = DateTime.utc(2026, 7, 19, 2);
     final crossings = [
       (TwilightDefinition.civil, 2, 48, 11, 40),

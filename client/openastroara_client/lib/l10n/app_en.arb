@@ -195,6 +195,26 @@
   "@deviceMeridianFlip": {
     "description": "Mount window row: the automatic meridian flip"
   },
+  "deviceStopBeforeMeridian": "Stop before meridian",
+  "@deviceStopBeforeMeridian": {"description": "Simple Mode Mount window: the row that picks how long before the meridian Ara stops tracking for the flip (#1589)"},
+  "deviceStopBeforeMeridianHint": "Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.",
+  "@deviceStopBeforeMeridianHint": {"description": "Simple Mode Mount window: the line under Stop before meridian (#1589)"},
+  "deviceCouldntSaveStopBeforeMeridian": "Couldn't save Stop before meridian",
+  "@deviceCouldntSaveStopBeforeMeridian": {"description": "Simple Mode Mount window: error when the Stop before meridian choice could not be saved (#1589)"},
+  "deviceMinutesShort": "{minutes} min",
+  "@deviceMinutesShort": {
+    "description": "Simple Mode Mount window: one Stop before meridian choice, in minutes (#1589)",
+    "placeholders": {"minutes": {"type": "int"}}
+  },
+  "deviceClearanceLimit": "Clearance limit",
+  "@deviceClearanceLimit": {"description": "Simple Mode Mount window: the row that shows the profile's clearance limit (#1589)"},
+  "deviceClearanceLimitAt": "Stops at {limit}°",
+  "@deviceClearanceLimitAt": {
+    "description": "Simple Mode Mount window: the clearance limit is on; limit is in degrees, whole or with one decimal rounded down (#1589)",
+    "placeholders": {"limit": {"type": "String"}}
+  },
+  "deviceClearanceLimitHint": "Set in the full app: Settings › Unattended running › When to stop.",
+  "@deviceClearanceLimitHint": {"description": "Simple Mode Mount window: where the clearance limit is set (#1589)"},
   "deviceAuto": "Auto",
   "@deviceAuto": {
     "description": "Mount window segment in the Meridian flip row: flip automatically"
@@ -1278,7 +1298,7 @@
   "@polarSingle": {
     "description": "Simple Mode Polar align panel: single mode segment (waits for a tap before each frame); also the rail chip caption"
   },
-  "polarStart": "Start polar alignment",
+  "polarStart": "Start Polar Alignment",
   "@polarStart": {
     "description": "Polar align shutter button's spoken label when idle"
   },
@@ -1306,10 +1326,6 @@
   "@polarActionComplete": {
     "description": "Simple Mode Polar align panel: error message tail after \"Couldn't \" when finishing the routine fails; lower-case, no period"
   },
-  "polarPhaseSeeding": "Finding the pole…",
-  "@polarPhaseSeeding": {
-    "description": "Simple Mode Polar align panel: routine phase: first frames, locating the pole"
-  },
   "polarPhaseAdjusting": "Adjusting",
   "@polarPhaseAdjusting": {
     "description": "Simple Mode Polar align panel: routine phase: the user turns the mount bolts"
@@ -1322,34 +1338,10 @@
   "@polarPhaseFailed": {
     "description": "Simple Mode Polar align panel: routine phase: failed"
   },
-  "polarPhaseReady": "Ready",
-  "@polarPhaseReady": {
-    "description": "Simple Mode Polar align panel: routine phase: idle"
-  },
   "polarPhaseHoming": "Going Home…",
-  "@polarPhaseHoming": {
-    "description": "Simple Mode Polar align panel: routine phase: the mount is finding its home position"
-  },
-  "polarPhaseNeedsHome": "Put the mount at Home",
-  "@polarPhaseNeedsHome": {
-    "description": "Simple Mode Polar align panel: routine phase: waiting for the user to put the mount at Home"
-  },
-  "polarPhaseRough": "Rough step",
-  "@polarPhaseRough": {
-    "description": "Simple Mode Polar align panel: routine phase: the coarse (main camera at Home) stage"
-  },
-  "polarPhaseChecking": "Checking {done} of {total}",
-  "@polarPhaseChecking": {
-    "description": "Simple Mode Polar align panel: routine phase: the three-point check, solves done so far of the daemon's total",
-    "placeholders": {
-      "done": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
+  "@polarPhaseHoming": {"description": "Polar align: the calm line while the mount goes Home (the Home button, and after Done)"},
+  "polarPhaseChecking": "Checking the alignment — {point} of {total}",
+  "@polarPhaseChecking": {"description": "Polar align: the calm line while the three solves after Done run: the solve being taken of the daemon's total", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
   "polarVerdictExcellent": "Excellent",
   "@polarVerdictExcellent": {
     "description": "Simple Mode Polar align panel: the daemon's check verdict 'excellent' (1 arcminute or better)"
@@ -1369,85 +1361,6 @@
   "polarVerdictFarOff": "Far off",
   "@polarVerdictFarOff": {
     "description": "Simple Mode Polar align panel: the daemon's check verdict 'far_off' (worse than 30 arcminutes)"
-  },
-  "polarPhaseChecked": "Checked",
-  "@polarPhaseChecked": {
-    "description": "Simple Mode Polar align panel: routine phase: the three-point check has its result"
-  },
-  "polarRoughWaiting": "The main camera measures the mount axis with a turn in RA, then follows your knob moves. Waiting for the first solve…",
-  "@polarRoughWaiting": {
-    "description": "Simple Mode Polar align panel: rough stage before the first solve"
-  },
-  "polarSideOnPole": "The mount axis is on the pole.",
-  "@polarSideOnPole": {
-    "description": "Simple Mode Polar align panel, rough stage: the axis sits within half an arcminute of the pole"
-  },
-  "polarSideSits": "The mount axis sits {parts} of the pole.",
-  "@polarSideSits": {
-    "description": "Simple Mode Polar align panel, rough stage: which side of the pole the axis sits; parts is e.g. 'above and east'",
-    "placeholders": {
-      "parts": {
-        "type": "String"
-      }
-    }
-  },
-  "polarSideSitsVertical": "The mount axis sits {parts} the pole.",
-  "@polarSideSitsVertical": {
-    "description": "Simple Mode Polar align panel, rough stage: the axis sits only above or below the pole (no east/west part), so English drops the 'of'",
-    "placeholders": {
-      "parts": {
-        "type": "String"
-      }
-    }
-  },
-  "polarSideAbove": "above",
-  "@polarSideAbove": {
-    "description": "Simple Mode Polar align panel, rough stage: the axis sits above the pole (fills polarSideSits)"
-  },
-  "polarSideBelow": "below",
-  "@polarSideBelow": {
-    "description": "Simple Mode Polar align panel, rough stage: the axis sits below the pole (fills polarSideSits)"
-  },
-  "polarSideEast": "east",
-  "@polarSideEast": {
-    "description": "Simple Mode Polar align panel, rough stage: the axis sits east of the pole (fills polarSideSits)"
-  },
-  "polarSideWest": "west",
-  "@polarSideWest": {
-    "description": "Simple Mode Polar align panel, rough stage: the axis sits west of the pole (fills polarSideSits)"
-  },
-  "polarSideJoin": " and ",
-  "@polarSideJoin": {
-    "description": "Simple Mode Polar align panel, rough stage: joins the two directions in polarSideSits ('above' + ' and ' + 'east')"
-  },
-  "polarCheckedLine": "Three-point check: {verdict}",
-  "@polarCheckedLine": {
-    "description": "Simple Mode Polar align panel: the check's verdict",
-    "placeholders": {
-      "verdict": {
-        "type": "String"
-      }
-    }
-  },
-  "polarCheckedVsFine": "Three-point check: {verdict}, {delta}′ from the last run's readout",
-  "@polarCheckedVsFine": {
-    "description": "Simple Mode Polar align panel: the check's verdict and its disagreement with the readout of the last run (#2082)",
-    "placeholders": {
-      "verdict": {
-        "type": "String"
-      },
-      "delta": {
-        "type": "String"
-      }
-    }
-  },
-  "polarCheck": "Check",
-  "@polarCheck": {
-    "description": "Polar align: the button that starts a three-point check, a confirmed new measurement (#2082): on the adjust screen it ends the adjust loop first"
-  },
-  "polarActionCheck": "start the check",
-  "@polarActionCheck": {
-    "description": "Completes \"Couldn't …\" for the Check it button"
   },
   "polarAltitude": "Altitude",
   "@polarAltitude": {
@@ -1639,6 +1552,10 @@
   "@searchSettingMeridianFlip": {
     "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
   },
+  "searchSettingStopBeforeMeridian": "Stop before meridian",
+  "@searchSettingStopBeforeMeridian": {
+    "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
+  },
   "searchSettingFocuserStep": "Focuser step",
   "@searchSettingFocuserStep": {
     "description": "Simple Mode search panel: a setting's name as a result; should match its name in Settings"
@@ -1717,6 +1634,10 @@
   },
   "searchWordsMeridianFlip": "mount pier side",
   "@searchWordsMeridianFlip": {
+    "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type"
+  },
+  "searchWordsStopBeforeMeridian": "meridian flip pause wait minutes",
+  "@searchWordsStopBeforeMeridian": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find this setting; translate as search words people might type"
   },
   "searchWordsFocuser": "focus position knob move",
@@ -2328,7 +2249,7 @@
   },
   "planPausing": "Pausing…",
   "@planPausing": {
-    "description": "Plan square: the run is pausing after the current frame"
+    "description": "Plan square and pill: a Pause is on its way (the frame in hand stops; a flat set or meridian flip finishes first)"
   },
   "planPaused": "Paused",
   "@planPaused": {
@@ -2341,6 +2262,10 @@
   "planDone": "Done",
   "@planDone": {
     "description": "Plan square: the target or run is finished"
+  },
+  "planSquareFailed": "Failed",
+  "@planSquareFailed": {
+    "description": "Plan square state word: the run ended with a failed step and this target did not take all its frames (a go-to refused, say). One short word: the square has 60 px for it."
   },
   "planMoreInQueue": "{count, plural, other{{count} more in the queue}}",
   "@planMoreInQueue": {
@@ -2374,7 +2299,11 @@
   },
   "planPauseAfterFrame": "Pause after this frame",
   "@planPauseAfterFrame": {
-    "description": "Shutter screen-reader label while imaging"
+    "description": "Progress panel button while imaging: the frame in hand finishes and is saved, then the run pauses (#2172)"
+  },
+  "planPauseNow": "Pause",
+  "@planPauseNow": {
+    "description": "Shutter screen-reader label while imaging: pauses now, the frame in hand stops and is taken again on Resume (#2172)"
   },
   "planPausingLabel": "Pausing",
   "@planPausingLabel": {
@@ -2382,7 +2311,7 @@
   },
   "planPausingAfterFrame": "Pausing after this frame",
   "@planPausingAfterFrame": {
-    "description": "Plan pill and the greyed shutter's tap while a pause waits for the frame in hand to finish"
+    "description": "Plan pill and run tracker while a Pause after this frame waits for the frame in hand to finish (the shutter stays live; a tap pauses now)"
   },
   "planPauseAfterFlip": "Pause after the flip",
   "@planPauseAfterFlip": {
@@ -2632,6 +2561,10 @@
   "@planFailed": {
     "description": "Night done summary, lowercase: the run failed"
   },
+  "planSomeStepsFailed": "Something failed, so not all of the plan ran.",
+  "@planSomeStepsFailed": {
+    "description": "Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line."
+  },
   "planStoppedAt": "Stopped at: {step}",
   "@planStoppedAt": {
     "description": "Night done: the step where the run stopped",
@@ -2682,7 +2615,7 @@
   "@planRecenterAndRefocus": {
     "description": "Progress panel button while paused: resume after re-centering and refocusing"
   },
-  "planHintPause": "Tap the shutter to pause after this frame.",
+  "planHintPause": "Tap the shutter to pause now.",
   "@planHintPause": {
     "description": "Progress panel hint while imaging"
   },
@@ -7843,61 +7776,43 @@
       }
     }
   },
-  "polarStepRough": "Rough",
-  "@polarStepRough": {
-    "description": "Simple Mode Polar align stepper: the rough step"
-  },
-  "polarStepFine": "Fine",
-  "@polarStepFine": {
-    "description": "Simple Mode Polar align stepper: the fine step"
-  },
-  "polarStepVerify": "Check",
-  "@polarStepVerify": {
-    "description": "Simple Mode Polar align stepper: the verify step"
-  },
-  "polarSetup": "Setup",
-  "@polarSetup": {
-    "description": "Simple Mode Polar align panel: heading over the routine's settings"
-  },
-  "polarErrorHeading": "Error",
-  "@polarErrorHeading": {
-    "description": "Simple Mode Polar align panel: heading over the bullseye and the turns"
-  },
-  "polarInsideTolerance": "Inside your {tolerance}′ tolerance. Done keeps this alignment; stop and start again to refine it with the guide camera.",
-  "@polarInsideTolerance": {
-    "description": "Simple Mode Polar align rough step: caption once the error is inside the profile's tolerance",
-    "placeholders": {
-      "tolerance": {
-        "type": "String"
-      }
-    }
-  },
-  "polarOutsideTolerance": "Outside your {tolerance}′ tolerance: stop with the shutter, then start again to refine it with the guide camera.",
-  "@polarOutsideTolerance": {
-    "description": "Simple Mode Polar align rough step: caption while the error is outside the profile's tolerance",
-    "placeholders": {
-      "tolerance": {
-        "type": "String"
-      }
-    }
-  },
-  "polarCheckCaption": "Check turns the mount 2 × {step}° and takes three frames to measure the alignment.",
-  "@polarCheckCaption": {
-    "description": "Polar align (#2082): caption with the Check button, how far it turns the mount (the profile's check step, whole degrees) before it moves",
-    "placeholders": {"step": {"type": "String"}}
-  },
-  "polarRoughFirst": "Rough first (main camera)",
-  "@polarRoughFirst": {
-    "description": "Polar align (#2082): after the guide camera could not solve the pole field, a start that measures with the main camera first (it goes through the confirm step)"
-  },
-  "polarRoughFirstCaption": "Rough first turns the mount 2 × {step}° and measures with the main camera.",
-  "@polarRoughFirstCaption": {
-    "description": "Polar align (#2082): caption with the Rough first button, how far it turns the mount (the profile's turn, whole degrees) before it moves",
-    "placeholders": {"step": {"type": "String"}}
-  },
   "polarNoisyMeasurement": "Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.",
   "@polarNoisyMeasurement": {
     "description": "Polar align (#2082): caution under the readout or the check's verdict when a point's frames stayed scattered after their retake"
+  },
+  "polarErrorWithSigma": "{value} ± {sigma}",
+  "@polarErrorWithSigma": {
+    "description": "Polar align readout (#2072): an error with its 1σ uncertainty, e.g. '+0.2′ ± 1.1′'",
+    "placeholders": {
+      "value": {"type": "String"},
+      "sigma": {"type": "String"}
+    }
+  },
+  "polarUnconfirmedBySigma": "Inside your {tolerance}′ tolerance, but at ± {sigma} this measurement can't confirm the alignment. Larger turns help most: 20° in place of 10° cuts the uncertainty about four times (Polar align turn in Settings).",
+  "@polarUnconfirmedBySigma": {
+    "description": "Polar align (#2072): the error is inside the tolerance but the error plus twice its 1σ is not, so the alignment is not confirmed (Done stays available)",
+    "placeholders": {
+      "tolerance": {"type": "String"},
+      "sigma": {"type": "String"}
+    }
+  },
+  "polarAlignerConvergedUnconfirmed": "The motors stopped inside your {tolerance}′ tolerance, but at ± {sigma} this measurement can't confirm the alignment. More moves cannot help; larger turns do (20° in place of 10° cuts the uncertainty about four times), so start again with a larger turn.",
+  "@polarAlignerConvergedUnconfirmed": {
+    "description": "Polar Aligner block (#2072): the motors converged inside the tolerance, but the error plus twice its 1σ is outside it, so the alignment is not confirmed",
+    "placeholders": {
+      "tolerance": {"type": "String"},
+      "sigma": {"type": "String"}
+    }
+  },
+  "paResidualDetailDisagreeSigma": "Polar Align and guiding disagree ({align} ± {alignSigma} vs at least {guiding} ± {guidingSigma}), by more than their combined uncertainty. Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about {align} again points at backlash, much more points at the mount or the alignment.",
+  "@paResidualDetailDisagreeSigma": {
+    "description": "Guiding residual tooltip (#2072): the residual is above Polar Align's figure by more than their combined 1σ; both figures with their uncertainty, both causes and how to tell them apart",
+    "placeholders": {
+      "align": {"type": "String"},
+      "alignSigma": {"type": "String"},
+      "guiding": {"type": "String"},
+      "guidingSigma": {"type": "String"}
+    }
   },
   "polarKnobCamera": "Camera",
   "@polarKnobCamera": {
@@ -7919,14 +7834,6 @@
   "@polarKnobFramesPerPointHint": {
     "description": "Settings > Imaging > Polar align (#2082): hint under frames per point"
   },
-  "polarConfirmMainCamera": "This measurement uses the main camera.",
-  "@polarConfirmMainCamera": {
-    "description": "Polar align start confirm dialog (#2082): shown when the run measures with the main camera (Rough first, or the profile's camera)"
-  },
-  "polarStepDone": "Done",
-  "@polarStepDone": {
-    "description": "Simple Mode Polar align stepper: what a screen reader says for a step with a tick"
-  },
   "polarKnobSection": "Polar align",
   "@polarKnobSection": {
     "description": "Settings \u2192 Imaging \u2192 Polar align: section heading over the routine's knobs"
@@ -7939,15 +7846,11 @@
   "@polarKnobTurn": {
     "description": "Settings \u2192 Imaging \u2192 Polar align: RA turn field label with its accepted range"
   },
-  "polarKnobVerifyStep": "Check step (°, 5 to 30)",
-  "@polarKnobVerifyStep": {
-    "description": "Settings \u2192 Imaging \u2192 Polar align: Verify step field label with its accepted range"
+  "polarKnobMainExposure": "Main camera exposure (s, 0.1 to 60)",
+  "@polarKnobMainExposure": {
+    "description": "Settings \u2192 Imaging \u2192 Polar align: main camera exposure field label with its accepted range"
   },
-  "polarKnobRoughExposure": "Rough step exposure (s, 0.1 to 60)",
-  "@polarKnobRoughExposure": {
-    "description": "Settings \u2192 Imaging \u2192 Polar align: rough step exposure field label with its accepted range"
-  },
-  "polarKnobToleranceHint": "Done turns on once the error is inside it",
+  "polarKnobToleranceHint": "A Polar Aligner's motors stop once the error is inside it",
   "@polarKnobToleranceHint": {
     "description": "Imaging > Polar align settings panel hint"
   },
@@ -7955,15 +7858,11 @@
   "@polarKnobTurnHint": {
     "description": "Imaging > Polar align settings panel hint"
   },
-  "polarKnobVerifyStepHint": "Kept between 5° and 30°",
-  "@polarKnobVerifyStepHint": {
-    "description": "Imaging > Polar align settings panel hint"
-  },
   "polarAligner": "Polar Aligner",
   "@polarAligner": {
     "description": "The Polar Aligner (glossary term): a motorised device that turns the mount's polar axis. Block heading in Polar align, row in Settings > Devices, status line"
   },
-  "polarAlignerIdle": "Tap the shutter to start. Ara measures, makes a small test move on each axis, then turns the motors until the error is inside your {tolerance}′ tolerance.",
+  "polarAlignerIdle": "After Start, Ara measures, makes a small test move on each axis, then turns the motors until the error is inside your {tolerance}′ tolerance.",
   "@polarAlignerIdle": {
     "description": "Polar Aligner block before the routine starts",
     "placeholders": {
@@ -8023,7 +7922,7 @@
   "@polarAlignerHoming": {
     "description": "Polar Aligner block: the device is going home"
   },
-  "polarAlignerConverged": "{moves, plural, =1{Inside your {tolerance}′ tolerance after 1 move.} other{Inside your {tolerance}′ tolerance after {moves} moves.}} Finish with Check or Done. If the error drifts out, the motors correct again.",
+  "polarAlignerConverged": "{moves, plural, =1{Inside your {tolerance}′ tolerance after 1 move.} other{Inside your {tolerance}′ tolerance after {moves} moves.}} Finish with Done. If the error drifts out, the motors correct again.",
   "@polarAlignerConverged": {
     "description": "Polar Aligner block: the motors rest inside the tolerance",
     "placeholders": {
@@ -8035,7 +7934,7 @@
       }
     }
   },
-  "polarAlignerConvergedPlain": "{moves, plural, =1{Inside your tolerance after 1 move.} other{Inside your tolerance after {moves} moves.}} Check and Done wait for your polar-align settings to load. If the error drifts out, the motors correct again.",
+  "polarAlignerConvergedPlain": "{moves, plural, =1{Inside your tolerance after 1 move.} other{Inside your tolerance after {moves} moves.}} If the error drifts out, the motors correct again.",
   "@polarAlignerConvergedPlain": {
     "description": "Polar Aligner block: the motors rest inside the tolerance, while the polar-align settings (and so the tolerance in arcminutes) are not loaded from the rig",
     "placeholders": {
@@ -8116,7 +8015,7 @@
   "@polarAlignerTurnByHand": {
     "description": "Polar Aligner block: follows a not-drivable sentence"
   },
-  "polarAlignerStopWrongDirection": "The test move on {axis} went the wrong way, so Ara stopped the motors. The Polar Aligner may be set up reversed on that axis.",
+  "polarAlignerStopWrongDirection": "A move on {axis} went the wrong way, so Ara stopped the motors. The Polar Aligner may be set up reversed on that axis.",
   "@polarAlignerStopWrongDirection": {
     "description": "Polar Aligner stop cause wrong_direction",
     "placeholders": {
@@ -8125,7 +8024,7 @@
       }
     }
   },
-  "polarAlignerStopWrongScale": "The test move on {axis} didn't go the distance asked, so Ara stopped the motors. Check the Polar Aligner's step setting.",
+  "polarAlignerStopWrongScale": "A move on {axis} didn't go the distance asked, so Ara stopped the motors. Check the Polar Aligner's step setting.",
   "@polarAlignerStopWrongScale": {
     "description": "Polar Aligner stop cause wrong_scale",
     "placeholders": {
@@ -8184,6 +8083,22 @@
   "polarAlignerStopByUser": "You stopped the motors.",
   "@polarAlignerStopByUser": {
     "description": "Polar Aligner stop cause stopped_by_user"
+  },
+  "polarAlignerStopNotConfirmed": "Ara sent Stop, but the Polar Aligner didn't confirm its motors stopped. Cut its power if it still moves. Ara sends Stop again at each measurement.",
+  "@polarAlignerStopNotConfirmed": {
+    "description": "Polar Aligner stop cause stop_not_confirmed (#2069): the device did not report both axes still after three Stops in 3 s"
+  },
+  "polarAlignerStopConfirmed": "The Polar Aligner has now confirmed its motors stopped. Ara won't move them again until you Resume.",
+  "@polarAlignerStopConfirmed": {
+    "description": "Polar Aligner stop cause stop_confirmed (#2069): a Stop owed from before the run was confirmed at a later measurement; the run waits for the person's Resume"
+  },
+  "polarAlignerStopTravelLimit": "The Polar Aligner has moved as far as one run allows, so Ara stopped the motors. Check the alignment by hand.",
+  "@polarAlignerStopTravelLimit": {
+    "description": "Polar Aligner stop cause travel_limit (#2069): the next move would take an axis past the run's travel cap"
+  },
+  "polarAlignerStopMoveLimit": "The Polar Aligner made 40 moves without reaching your tolerance, so Ara stopped the motors.",
+  "@polarAlignerStopMoveLimit": {
+    "description": "Polar Aligner stop cause move_limit (#2069): a run sends 40 moves at most"
   },
   "polarAlignerStopUnknown": "Ara stopped the motors.",
   "@polarAlignerStopUnknown": {
@@ -8274,31 +8189,12 @@
   "@polarKnobAlignerAutoOff": {
     "description": "Imaging > Polar align settings panel hint"
   },
-  "polarKnobStopTracking": "Stop tracking when polar align ends",
-  "@polarKnobStopTracking": {
-    "description": "Imaging > Polar align settings panel: switch for the profile's stop_tracking_when_done (NINA's StopTrackingWhenDone)"
-  },
-  "polarKnobStopTrackingOn": "Every end of a run turns tracking off",
-  "@polarKnobStopTrackingOn": {
-    "description": "Imaging > Polar align settings panel hint while stop_tracking_when_done is on"
-  },
-  "polarKnobStopTrackingOff": "Off: a run that finishes gives back the tracking it found. A Stop always leaves tracking off",
-  "@polarKnobStopTrackingOff": {
-    "description": "Imaging > Polar align settings panel hint while stop_tracking_when_done is off"
-  },
   "polarAdvancedTitle": "Advanced",
   "@polarAdvancedTitle": {
     "description": "Advanced Mode Polar Align Start card: the row that opens the routine's four knobs"
   },
-  "polarAdvancedSummary": "{turn}° turn · {step}° step · {exposure} s",
-  "@polarAdvancedSummary": {
-    "description": "Advanced Mode Polar Align Start card: the collapsed Advanced row's one-line summary of the seed turn, the Verify step and the rough exposure",
-    "placeholders": {
-      "turn": {"type": "String"},
-      "step": {"type": "String"},
-      "exposure": {"type": "String"}
-    }
-  },
+  "polarAdvancedSummary": "{turn}° turn · {exposure} s",
+  "@polarAdvancedSummary": {"description": "Polar align Start card, collapsed Advanced row: the turn and the main camera exposure", "placeholders": {"turn": {"type": "String"}, "exposure": {"type": "String"}}},
   "polarAdvancedRange": "{min} to {max}",
   "@polarAdvancedRange": {
     "description": "Advanced Mode Polar Align Start card: the range a knob accepts, as it follows 'Use '",
@@ -8658,21 +8554,34 @@
     "description": "Refusal (counterweight-limit): a GoTo to a target below the pole that would turn the counterweight past the limit; hourAngle is hours with one decimal, angle and limit are whole degrees",
     "placeholders": {"hourAngle": {"type": "String"}, "angle": {"type": "String"}, "limit": {"type": "String"}}
   },
+  "refusalAboveClearanceLimit": "That target is at {altitude}°, at or above your {limit}° clearance limit, where the camera can reach the mount. Pick a lower target, or try again when it is lower.",
+  "@refusalAboveClearanceLimit": {
+    "description": "Refusal (above-clearance-limit, #1589): a GoTo to a target at or above the profile's clearance limit; altitude and limit are degrees with one decimal",
+    "placeholders": {"altitude": {"type": "String"}, "limit": {"type": "String"}}
+  },
   "refusalEndNightInProgress": "End Night is already running. Wait for it to finish, or cancel it, before starting it again.",
   "@refusalEndNightInProgress": {"description": "Refusal (end-night-in-progress): End Night was started while it is already running"},
-  "refusalMountPositionUnverified": "The mount's position is unverified: it may have lost power, and it reports Home wherever it points. Run the mount's zero search from its hand controller or app, or confirm it is physically at Home.",
-  "@refusalMountPositionUnverified": {"description": "Refusal (mount-position-unverified): GoTo, Park, Home and Polar Align are blocked because the mount's reported position is not trusted after a power loss"},
-  "refusalMountPositionNotReadYet": "The mount's position has not been read since it connected. Try again in a few seconds.",
-  "@refusalMountPositionNotReadYet": {"description": "Refusal (mount-position-unverified, not yet read): a move right after the mount connected, before its first position read"},
-  "refusalMountPositionStopUnconfirmed": "The mount's position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Run the mount's zero search from its hand controller or app, or confirm it is physically at Home.",
-  "@refusalMountPositionStopUnconfirmed": {"description": "Refusal (mount-position-unverified, reason stop_unconfirmed, #2066): GoTo, Park, Home and Polar Align are blocked because a polar alignment's stop of the mount was not confirmed, or the mount reconnected during it"},
+  "refusalMountPositionUnverified": "The mount's position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.",
+  "@refusalMountPositionUnverified": {"description": "Refusal (mount-position-unverified): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because the mount's reported position is not trusted after a power loss"},
+  "refusalMountPositionNotReadYet": "The mount's position is not confirmed yet: it was just connected, or a reading is being checked against the next one. Try again in a few seconds.",
+  "@refusalMountPositionNotReadYet": {"description": "Refusal (mount-position-unverified, not yet read): a move right after the mount connected, before its first position read, or while one reading waits for the next to agree (#2173)"},
+  "refusalMountPositionSensorSearch": "The mount's position is unverified: it may have lost power, or its position jumped. Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.",
+  "@refusalMountPositionSensorSearch": {"description": "Refusal (mount-position-unverified, home_is_sensor_search true, #2173): GoTo, Park and Polar Align are blocked after a power loss or a jump, on a mount whose driver says its Find Home is a real home-sensor search, so a completed Home clears it by itself with no eye check"},
+  "refusalMountPositionStopUnconfirmed": "The mount's position is unverified: Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran. Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.",
+  "@refusalMountPositionStopUnconfirmed": {"description": "Refusal (mount-position-unverified, reason stop_unconfirmed, #2066): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because a polar alignment's stop of the mount was not confirmed, or the mount reconnected during it"},
   "mountPositionUnverifiedTitle": "Mount position unverified",
   "@mountPositionUnverifiedTitle": {"description": "Mount window: heading of the warning shown when the rig does not trust the mount's reported position (it may have lost power)"},
-  "mountPositionUnverifiedBody": "The mount may have lost power: it reports Home wherever it points. GoTo, Park, Home and Polar Align are blocked. Stop, the direction pad and tracking still work.",
+  "mountPositionUnverifiedBody": "The mount may have lost power: it reports Home wherever it points. GoTo, Park and Polar Align are blocked. Home, Stop, the direction pad and tracking still work.",
   "@mountPositionUnverifiedBody": {"description": "Mount window: what the unverified-position warning means and what still works"},
-  "mountPositionUnverifiedRunZeroSearch": "Run the mount's zero search from its hand controller or app. When it reports Home, confirm it here.",
-  "@mountPositionUnverifiedRunZeroSearch": {"description": "Mount window: the unverified-position fix while the mount does not report Home (the confirm button shows once it does)"},
-  "mountPositionStopUnconfirmedBody": "Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran, so it may have moved on. GoTo, Park, Home and Polar Align are blocked. Stop, the direction pad and tracking still work.",
+  "mountPositionUnverifiedRunZeroSearch": "This mount cannot find Home from Ara: run its zero search from its hand controller or app. When it reports Home, confirm it here.",
+  "@mountPositionUnverifiedRunZeroSearch": {"description": "Mount window: the unverified-position fix on a mount that cannot find Home (CanFindHome false) while it does not report Home (the confirm button shows once it does)"},
+  "mountPositionUnverifiedPressHome": "Press Home (stop a running or paused plan first). After Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it.",
+  "@mountPositionUnverifiedPressHome": {"description": "Mount window: the unverified-position fix on a mount that can find Home, while it does not report Home, after a power loss or a position jump (#2173): Home is allowed, then the user confirms Home by eye"},
+  "mountPositionStopUnconfirmedPressHome": "Press Home (stop a running or paused plan first): the position is trusted again once the mount is seen to move and then reports Home.",
+  "@mountPositionStopUnconfirmedPressHome": {"description": "Mount window: the unverified-position fix on a mount that can find Home, while it does not report Home, after polar alignment's stop was not confirmed (reason stop_unconfirmed, #2173): a completed Home trusts the position by itself"},
+  "mountPositionSensorSearchPressHome": "Press Home (stop a running or paused plan first): this mount searches for its home sensor, so the position is trusted again once the mount is seen to move and then reports Home.",
+  "@mountPositionSensorSearchPressHome": {"description": "Mount window: the unverified-position fix on a mount that can find Home and whose driver says its Find Home is a real home-sensor search (#2173), while it does not report Home: a completed Home trusts the position by itself, for any reason"},
+  "mountPositionStopUnconfirmedBody": "Ara could not confirm that the mount stopped after polar alignment moved it, or the mount reconnected while polar alignment ran, so it may have moved on. GoTo, Park and Polar Align are blocked. Home, Stop, the direction pad and tracking still work.",
   "@mountPositionStopUnconfirmedBody": {"description": "Mount window: what the unverified-position warning means when polar alignment's stop was not confirmed (reason stop_unconfirmed, #2066), and what still works"},
   "mountConfirmAtHome": "The mount IS at Home",
   "@mountConfirmAtHome": {"description": "Mount window: button that confirms the mount is physically at Home, so its position is trusted again"},
@@ -8682,15 +8591,10 @@
   "@mountConfirmAtHomeYes": {"description": "Mount window: the confirm button of the Home question"},
   "mountCouldntConfirmHome": "Couldn't confirm Home",
   "@mountCouldntConfirmHome": {"description": "Mount window: notice when the rig refused the Home confirmation"},
-  "refusalPolarAlignMountParked": "The mount is parked. Unpark it and point it near the pole first.",
+  "refusalPolarAlignMountParked": "The mount is parked. Unpark it and send it Home first.",
   "@refusalPolarAlignMountParked": {"description": "Refusal (polar-align-mount-parked): polar alignment was started on a parked mount; it never unparks the mount itself"},
-  "refusalPolarAlignUnconfirmed": "Polar alignment moves the mount only after you confirm it. Start it again and confirm.",
-  "@refusalPolarAlignUnconfirmed": {"description": "Refusal (polar-align-unconfirmed): a start reached the rig without the confirm step, or the turn direction changed since the user confirmed it"},
-  "refusalPolarAlignSweepLimit": "The mount has turned {offset}° from where Polar Align started. Slew it back near the pole, counterweights down, and start again.",
-  "@refusalPolarAlignSweepLimit": {
-    "description": "Refusal (polar-align-sweep-limit, #2089): the RA axis has turned too far from where polar alignment started this session; offset is whole degrees",
-    "placeholders": {"offset": {"type": "String"}}
-  },
+  "refusalPolarAlignNotHome": "The mount is not at Home. Send it Home first, then start polar alignment.",
+  "@refusalPolarAlignNotHome": {"description": "Refusal (polar-align-not-home): polar alignment was started on a mount that can find Home by itself and does not report being at Home; every run starts from Home"},
   "refusalPolarAlignMovingMount": "Polar alignment is using the mount. Stop polar alignment first, or tap Stop Mount.",
   "@refusalPolarAlignMovingMount": {"description": "Refusal (polar-align-moving-mount, #2066): a GoTo, Center, Home or Park was refused because polar alignment holds the mount for its whole run (its turns, solves and adjust loop); a direction-pad move only while it turns the RA motor; Stop Mount ends polar alignment too"},
   "polarAlignStoppedFromOutside": "{by, select, user_request{The mount was stopped from outside polar alignment (Stop Mount). Polar alignment ended. Start again when ready.} emergency_stop{Emergency Stop stopped the mount. Polar alignment ended. Start again when ready.} watchdog{The meridian-flip watchdog stopped the mount. Polar alignment ended. Check the mount, then start again.} park{The mount was parked from outside polar alignment. Polar alignment ended. Unpark it and start again when ready.} findhome{The mount was sent Home from outside polar alignment. Polar alignment ended. Start again when ready.} pad_stop{The mount was stopped from the direction pad. Polar alignment ended. Start again when ready.} fault_reaction{The equipment-fault reaction stopped the mount (its park was refused because the mount's position is unverified). Polar alignment ended. Check the rig before you start again.} pose_unverified{The safety reaction stopped the mount (conditions turned unsafe, and the park was refused because the mount's position is unverified). Polar alignment ended. Check the rig before you start again.} other{The mount was stopped from outside polar alignment. Polar alignment ended. Start again when ready.}}",
@@ -8702,20 +8606,26 @@
   "@polarAlignStopNotConfirmed": {
     "description": "Polar Align card (both modes): added after the polarAlignStoppedFromOutside sentence when the run could not confirm its own stop afterwards (polar_align.error stop_unconfirmed, #2066); the mount may still be moving"
   },
-  "refusalPolarAlignOnAxis": "The scope points within 3° of the pole. Point it 2–5° from the pole, counterweights down, then start again.",
-  "@refusalPolarAlignOnAxis": {"description": "Refusal (polar-align-on-axis, #2082): polar alignment was started with the scope pointing within 3° of the celestial pole, where the camera looks along the RA axis; nothing tilts it off any more"},
-  "refusalPolarAlignPointingUnknown": "Polar Align got no fresh reading of where the mount points. Check the mount's connection, then start again.",
-  "@refusalPolarAlignPointingUnknown": {"description": "Refusal (polar-align-pointing-unknown, #2066): polar alignment plans only from a reading of the mount taken now; none came, it was the (0, 0) placeholder, or it was more than 2 s old"},
-  "refusalPolarAlignPoseAmbiguous": "The mount reports a Dec past the pole, so its pier side is not known. Point the tube 2–5° from the pole, counterweights down, with the hand controller (or send the mount Home), then start again.",
-  "@refusalPolarAlignPoseAmbiguous": {"description": "Refusal (polar-align-pose-ambiguous, #2066): the mount reads a declination beyond ±90° (its Dec axis over the pole, e.g. after a sync), so which side of the pier it is on is ambiguous; polar alignment moves nothing"},
+  "polarAlignErrorTrackingOff": "The mount is not tracking and did not start tracking when Ara asked. Turn tracking on from the mount controls, then start again.",
+  "@polarAlignErrorTrackingOff": {"description": "Polar Align card (both modes): why the run ended, polar_align.error tracking_off: the mount was not tracking and refused to start before a turn (#2067)"},
   "refusalPolarAlignMountBusy": "The mount is moving or the guider is guiding. Let the slew finish or stop guiding, then start polar alignment again.",
-  "@refusalPolarAlignMountBusy": {"description": "Refusal (polar-align-mount-busy, #2066): polar alignment was started while the mount slews (or does not say whether it does), or while the guider guides or calibrates; it would turn the mount beside another motion"},
+  "@refusalPolarAlignMountBusy": {"description": "Refusal (polar-align-mount-busy, #2066): polar alignment was started while something else moves the mount (a GoTo, Park or Home in progress), or while the guider guides or calibrates; it would turn the mount beside another motion"},
   "actionConfirmFlip": "confirm the meridian flip",
   "@actionConfirmFlip": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
   },
   "safetyFirstFlipConfirmedStatus": "Meridian flip confirmed: later flips run without the alert. Re-arm after re-balancing or a rig change.",
   "@safetyFirstFlipConfirmedStatus": {"description": "Settings → Unattended running → When to stop, first-flip row (#1589): the user confirmed a completed flip"},
+  "safetyClearanceLimitLabel": "Clearance limit",
+  "@safetyClearanceLimitLabel": {"description": "Settings > Unattended running > When to stop: the switch of the profile's clearance limit (#1589)"},
+  "safetyClearanceLimitHint": "Stops the mount before the camera or rotator can reach the pier or tripod. While on, Ara refuses a GoTo or a flip to a target at or above the highest safe altitude, and stops tracking and guiding and pauses the run when the mount tracks up to it. It never moves the mount.",
+  "@safetyClearanceLimitHint": {"description": "Settings: the hint under the clearance limit switch (#1589)"},
+  "safetyClearanceMaxAltitudeLabel": "Highest safe altitude (°)",
+  "@safetyClearanceMaxAltitudeLabel": {"description": "Settings: the clearance limit's altitude in degrees, above 0 and under 90 (#1589)"},
+  "safetyUseSideOfPierLabel": "Use telescope side of pier",
+  "@safetyUseSideOfPierLabel": {"description": "Settings > Unattended running > When to stop, On meridian flip: the switch that makes Ara trust the pier side the mount reports (NINA's Use Telescope Side Of Pier, #1589)"},
+  "safetyUseSideOfPierHint": "Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.",
+  "@safetyUseSideOfPierHint": {"description": "Settings: the hint under the Use telescope side of pier switch (#1589)"},
   "safetyFirstFlipUnconfirmedStatus": "Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.",
   "@safetyFirstFlipUnconfirmedStatus": {"description": "Settings → Unattended running → When to stop, first-flip row (#1589): no flip confirmed and none completed since the last re-arm"},
   "safetyFirstFlipCompletedPierChanged": "A flip completed at {when}: the mount reported its pier side changed. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.",
@@ -8723,9 +8633,9 @@
     "description": "Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported a new pier side. {when} is a local date and time like 2026-11-20 23:15",
     "placeholders": {"when": {"type": "String"}}
   },
-  "safetyFirstFlipCompletedCheckByEye": "A flip completed at {when}: the mount did not report a pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.",
+  "safetyFirstFlipCompletedCheckByEye": "A flip completed at {when}: Ara saw no pier side change, so check by eye. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.",
   "@safetyFirstFlipCompletedCheckByEye": {
-    "description": "Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported no pier side, or the same one. {when} is a local date and time like 2026-11-20 23:15",
+    "description": "Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported no pier side or the same one, or Use telescope side of pier is off so Ara did not look. {when} is a local date and time like 2026-11-20 23:15",
     "placeholders": {"when": {"type": "String"}}
   },
   "safetyFirstFlipConfirmButton": "Confirm",
@@ -8736,64 +8646,15 @@
   "@safetyFirstFlipRearmedSnack": {"description": "Settings → Unattended running → When to stop, first-flip row (#1589): snackbar after Re-arm succeeds; the confirmation and any completed-flip record are cleared"},
   "refusalFirstFlipNotCompleted": "No meridian flip has completed on this profile yet. Watch one flip from start to end, then confirm it.",
   "@refusalFirstFlipNotCompleted": {"description": "Refusal (first-flip-not-completed, #1589): the user pressed Confirm for the profile's meridian flip, but no flip has run to the end since the last re-arm or optics change"},
-  "refusalPolarAlignAlreadyRunning": "Polar alignment is already running, and it turns RA the other way than you picked (by hand or with the motor). Stop it first, then start again.",
-  "@refusalPolarAlignAlreadyRunning": {"description": "Refusal (polar-align-already-running, #2083): a Start reached the rig while a polar alignment run was active, with the other choice of turning RA by hand or with the mount's motor (for example from a second device)"},
-  "refusalPolarAlignClutchTurned": "RA was turned by hand with the clutch open, so the mount no longer knows where it points. Sync it (Center does) or reconnect it once it is homed, then start again, or use Turn RA by hand.",
-  "@refusalPolarAlignClutchTurned": {"description": "Refusal (polar-align-clutch-turned, #2083): a polar alignment start that turns RA with the motor, after a hand-turn run saw RA turned with the clutch open (the mount's reading is off by those turns); 'Turn RA by hand' is polarConfirmHandTurn"},
-  "polarConfirmTitle": "Before the mount moves",
-  "@polarConfirmTitle": {"description": "Polar align start confirm dialog (#2048): title. The routine starts from where the mount points and turns its RA axis"},
-  "polarConfirmPoint": "Point the tube 2–5° from the pole, with the counterweights down.",
-  "@polarConfirmPoint": {"description": "Polar align start confirm dialog: where the user must point the mount before it moves; no Home, no GoTo"},
-  "polarConfirmTurns": "RA will turn about {step}° twice toward the {direction} ({total}° in all).",
-  "@polarConfirmTurns": {
-    "description": "Polar align start confirm dialog: the RA turns of the first step; step and total are whole degrees, direction is polarDirectionEast or polarDirectionWest",
-    "placeholders": {"step": {"type": "String"}, "direction": {"type": "String"}, "total": {"type": "String"}}
-  },
-  "polarConfirmFromOrigin": "RA is {offset}° {direction} of where Polar Align started; these turns go back toward it.",
-  "@polarConfirmFromOrigin": {
-    "description": "Polar align start confirm dialog (#2089): how far the RA axis has turned from the session's first start, whole degrees; direction is polarDirectionEast or polarDirectionWest. The run turns back toward that start",
-    "placeholders": {"offset": {"type": "String"}, "direction": {"type": "String"}}
-  },
-  "polarConfirmNewOrigin": "This pose is Polar Align's new start: until the mount is moved some other way, RA stays within {limit}° of it.",
-  "@polarConfirmNewOrigin": {
-    "description": "Polar align start confirm dialog (#2089): the pose becomes the session's start (first start since the mount connected, or the mount was moved by other means); limit is whole degrees",
-    "placeholders": {"limit": {"type": "String"}}
-  },
-  "polarConfirmPower": "Keep a hand on the mount's power switch.",
-  "@polarConfirmPower": {"description": "Polar align start confirm dialog: safety line, the user cuts power if the mount heads for the pier"},
-  "polarConfirmGo": "Move the mount",
-  "@polarConfirmGo": {"description": "Polar align start confirm dialog: the button that starts the routine and lets the mount move"},
-  "polarConfirmCancel": "Cancel",
-  "@polarConfirmCancel": {"description": "Polar align start confirm dialog: the button that closes it; nothing moves"},
-  "polarDirectionEast": "east",
-  "@polarDirectionEast": {"description": "Polar align start confirm dialog: the RA turn direction, inside polarConfirmTurns (lower case)"},
-  "polarDirectionWest": "west",
-  "@polarDirectionWest": {"description": "Polar align start confirm dialog: the RA turn direction, inside polarConfirmTurns (lower case)"},
   "refusalMountClockNotVerified": "The mount's clock is not verified yet. Ara sets it from the synced rig clock: wait a moment and try again, or sync the time in Settings.",
   "@refusalMountClockNotVerified": {"description": "Refusal (mount-clock-not-verified): a GoTo, Sync, Center or polar alignment before the mount's clock was set from the synced rig clock and checked"},
-  "polarConfirmGuideField": "Pick a field fairly high toward the pole for your hemisphere, at least about 15° above the horizon when you can.",
-  "@polarConfirmGuideField": {"description": "Polar align start confirm dialog (#2083): NINA's guidance on where to point before the start"},
-  "polarConfirmGuideMeridian": "Choose a start whose turns do not cross the meridian, so the tube cannot swing into the pier.",
-  "@polarConfirmGuideMeridian": {"description": "Polar align start confirm dialog (#2083): NINA's guidance, keep the RA turns on one side of the meridian (pier collision)"},
-  "polarConfirmHandTurnHint": "Or turn RA yourself: with Turn RA by hand, Ara moves nothing. It asks for each turn and measures it: with the hand pad from the mount's reading, with the clutch open from the frames.",
-  "@polarConfirmHandTurnHint": {"description": "Polar align start confirm dialog (#2083): the hand-turn option (NINA's manual mode); 'Turn RA by hand' is polarConfirmHandTurn. With the hand pad the turn is measured from the mount's RA reading (and its angle shown); with the clutch open the reading stands, so it is judged from the frames and no angle is shown"},
-  "polarConfirmHandTurn": "Turn RA by hand",
-  "@polarConfirmHandTurn": {"description": "Polar align start confirm dialog (#2083): button that starts a run in which the user turns the RA axis by hand and the mount's motors never move"},
-  "polarHandTurnAsk": "Turn RA by hand about {step}° toward the {direction}, then let go.",
-  "@polarHandTurnAsk": {"description": "Polar align hand-turn run (#2083): what the user must do now; step is whole degrees, direction is polarDirectionEast or polarDirectionWest", "placeholders": {"step": {"type": "String"}, "direction": {"type": "String"}}},
-  "polarHandTurnTurned": "Turned {turned}° so far.",
-  "@polarHandTurnTurned": {"description": "Polar align hand-turn run (#2083): how far the mount's own RA reading shows the axis turned the asked way (hand pad), one decimal; not shown with the clutch open, where the mount's reading does not move", "placeholders": {"turned": {"type": "String"}}},
-  "polarHandTurnWrongWay": "That went the other way: turn toward the {direction}.",
-  "@polarHandTurnWrongWay": {"description": "Polar align hand-turn run (#2083): the user turned RA the wrong way; direction is polarDirectionEast or polarDirectionWest", "placeholders": {"direction": {"type": "String"}}},
-  "polarHandTurnRunNote": "You turn RA by hand: Ara does not move the mount.",
-  "@polarHandTurnRunNote": {"description": "Polar align hand-turn run (#2083): reminder while it measures that the mount's motors are never used"},
   "polarAzimuthArc": "true arc (cos alt)",
   "@polarAzimuthArc": {"description": "Polar align readout (#2083): the azimuth error's convention, an arc on the sky (NINA shows the unscaled angle, larger by 1/cos(latitude))"},
   "polarAzimuthNina": "NINA {value}",
   "@polarAzimuthNina": {"description": "Polar align readout (#2083): the same azimuth error as NINA would show it; value is a signed arcminute figure like +1.5′", "placeholders": {"value": {"type": "String"}}},
   "polarInitialErrorLarge": "The error at the start was over 2°: get closer, then run again. The readout is less reliable this far out.",
   "@polarInitialErrorLarge": {"description": "Polar align readout (#2083): NINA's large-error warning, the stage started more than 2° from the pole"},
-  "polarInitialErrorHuge": "The error at the start was over 10°: check the site location and the start field, and that the mount turned only in RA.",
+  "polarInitialErrorHuge": "The error at the start was over 10°: check the site location, and that the mount turned only in RA.",
   "@polarInitialErrorHuge": {"description": "Polar align readout (#2083): NINA's huge-error warning, the stage started more than 10° from the pole"},
   "bridgeSetupFoundTitle": "Found on this rig",
   "@bridgeSetupFoundTitle": {
@@ -9003,7 +8864,7 @@
   },
   "limitsAtMeridian": "At the meridian",
   "@limitsAtMeridian": {
-    "description": "Simple Mode Mount window, Limits (flip Auto): the row for when the flip runs, before or after the meridian"
+    "description": "Simple Mode Mount window, Limits (flip Auto): the row for how long after the meridian the flip runs; Stop before meridian is the row above it"
   },
   "limitsAtMeridianLater": "Later at the meridian",
   "@limitsAtMeridianLater": {
@@ -9013,32 +8874,22 @@
   "@limitsAtMeridianEarlier": {
     "description": "Screen-reader label of the - button of the At the meridian stepper (moves the flip earlier)"
   },
-  "limitsMinBefore": "{n} min before",
-  "@limitsMinBefore": {
-    "description": "At the meridian value: stop tracking n minutes before the meridian",
-    "placeholders": {"n": {"type": "int"}}
-  },
   "limitsOnMeridian": "On it",
   "@limitsOnMeridian": {
     "description": "At the meridian value: flip as the target crosses the meridian"
   },
   "limitsMinAfter": "{n} min after",
   "@limitsMinAfter": {
-    "description": "At the meridian value: keep tracking n minutes after the meridian, then flip",
-    "placeholders": {"n": {"type": "int"}}
-  },
-  "limitsCaptionBefore": "Stops tracking {n} min before the meridian, waits for it to pass, then flips. For a scope that can touch the tripod there.",
-  "@limitsCaptionBefore": {
-    "description": "Caption under At the meridian when it is before the meridian",
+    "description": "At the meridian value: flip n minutes after the meridian",
     "placeholders": {"n": {"type": "int"}}
   },
   "limitsCaptionOn": "Flips as soon as the target crosses the meridian.",
   "@limitsCaptionOn": {
     "description": "Caption under At the meridian when it is on the meridian"
   },
-  "limitsCaptionAfter": "Keeps tracking {n} min past the meridian, then flips.",
+  "limitsCaptionAfter": "The mount waits until {n} min after the meridian, then flips.",
   "@limitsCaptionAfter": {
-    "description": "Caption under At the meridian when it is after the meridian",
+    "description": "Caption under At the meridian: the mount stands still from Stop before meridian until then",
     "placeholders": {"n": {"type": "int"}}
   },
   "limitsStopBefore": "Stop before meridian",
@@ -9063,7 +8914,7 @@
     "description": "Caption under Stop before meridian when it is set",
     "placeholders": {"n": {"type": "int"}}
   },
-  "limitsStopCaptionOff": "The mount tracks through the meridian. Only its own firmware limit stops it.",
+  "limitsStopCaptionOff": "The mount tracks through the meridian. Only the clearance limit, when it is on, or its own firmware limit stops it.",
   "@limitsStopCaptionOff": {
     "description": "Caption under Stop before meridian when it is Off"
   },
@@ -9074,16 +8925,12 @@
   },
   "limitsPillBefore": "Stops tracking {n} min before the meridian, flips after it",
   "@limitsPillBefore": {
-    "description": "Pill after At the meridian was saved as before the meridian",
+    "description": "Pill after Stop before meridian was saved with the flip Auto",
     "placeholders": {"n": {"type": "int"}}
-  },
-  "limitsPillOn": "Flips at the meridian",
-  "@limitsPillOn": {
-    "description": "Pill after At the meridian was saved as on the meridian"
   },
   "limitsPillAfter": "Flips {n} min after the meridian",
   "@limitsPillAfter": {
-    "description": "Pill after At the meridian was saved as after the meridian",
+    "description": "Pill after At the meridian was saved",
     "placeholders": {"n": {"type": "int"}}
   },
   "limitsPillStop": "Stop before meridian {n} min",
@@ -9103,6 +8950,11 @@
   "@limitsArcLabel": {
     "description": "Screen-reader label of the Limits sky arc",
     "placeholders": {"deg": {"type": "int"}}
+  },
+  "limitsArcLabelTo": "Allowed sky from {deg}° to {high}°",
+  "@limitsArcLabelTo": {
+    "description": "Screen-reader label of the Limits sky arc while the clearance limit is on; {high} is that limit",
+    "placeholders": {"deg": {"type": "int"}, "high": {"type": "int"}}
   },
   "limitsArcTooLow": "too low",
   "@limitsArcTooLow": {
@@ -9233,6 +9085,13 @@
       "value": {"type": "String"}
     }
   },
+  "paResidualChipBacklash": "PA ≥ {value} · backlash",
+  "@paResidualChipBacklash": {
+    "description": "Guiding strip chip: the star did not answer the Dec guide pulses (Dec backlash), so the figure is not a polar-alignment measurement (#2072)",
+    "placeholders": {
+      "value": {"type": "String"}
+    }
+  },
   "paResidualChipNoisy": "PA ≥ {value} · noisy",
   "@paResidualChipNoisy": {
     "description": "Guiding strip chip: the residual is too uncertain for a firm figure",
@@ -9323,6 +9182,10 @@
       "guiding": {"type": "String"}
     }
   },
+  "paResidualDetailBacklash": "Dec backlash ate the guide pulses, so this window can't measure polar alignment.",
+  "@paResidualDetailBacklash": {
+    "description": "Guiding residual tooltip: the star did not answer the Dec guide pulses (#2072)"
+  },
   "paResidualDetailNoisy": "Guiding was too noisy for a firm figure.",
   "@paResidualDetailNoisy": {
     "description": "Guiding residual tooltip: the figure is too uncertain"
@@ -9346,11 +9209,7 @@
   "@polarReadoutMeasures": {
     "description": "Polar align full UI: what the live readout measures, and the azimuth convention (#2072)"
   },
-  "polarCheckMeasures": "Verify's figure: a fresh three-point measurement of the RA axis against the refracted pole. Azimuth is the true arc on the sky (cos alt applied).",
-  "@polarCheckMeasures": {
-    "description": "Polar align full UI checked card: what the check's figure measures, and the azimuth convention (#2072)"
-  },
-  "polarReadoutCautionAltitudeWeak": "The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust Verify, or start again with the scope nearer the pole.",
+  "polarReadoutCautionAltitudeWeak": "The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.",
   "@polarReadoutCautionAltitudeWeak": {
     "description": "Polar align (Simple Mode panel and full UI): the live readout is weak in altitude for this camera position (#2072)"
   },
@@ -9359,6 +9218,110 @@
     "description": "Warning on the About panel, the first-run screen and Simple Mode's version rows when the server and the app come from different X.Y release lines; {server} and {app} are versions like '1.2.0'",
     "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}
   },
+  "polarKnobEastDirection": "Turn direction",
+  "@polarKnobEastDirection": {"description": "Settings › Imaging › Polar align (#2081): the way the RA axis turns in a run (NINA's East direction)"},
+  "polarKnobEastDirectionAuto": "Automatic",
+  "@polarKnobEastDirectionAuto": {"description": "Polar align turn direction choice (#2081): no setting, the site's hemisphere picks"},
+  "polarKnobEastDirectionEast": "East",
+  "@polarKnobEastDirectionEast": {"description": "Polar align turn direction choice (#2081): the RA reading rises"},
+  "polarKnobEastDirectionWest": "West",
+  "@polarKnobEastDirectionWest": {"description": "Polar align turn direction choice (#2081): the RA reading falls"},
+  "polarKnobEastDirectionHint": "Automatic is east in the north and west in the south. Every run turns this way",
+  "@polarKnobEastDirectionHint": {"description": "Polar align turn direction (#2081): what Automatic means; every run turns the chosen way"},
+  "poseCheckButton": "Check position with a plate solve",
+  "@poseCheckButton": {"description": "Mount window (#2173): button on the unverified-position row that takes one short exposure, plate-solves it and compares it with the mount; it sends the mount no motion"},
+  "poseCheckRunning": "Checking the position with a plate solve…",
+  "@poseCheckRunning": {"description": "Mount window (#2173): shown while the plate-solve check runs"},
+  "poseCheckCameraMain": "main camera",
+  "@poseCheckCameraMain": {"description": "Mount window (#2173): the camera the plate-solve check used, inside a sentence"},
+  "poseCheckCameraGuide": "guide camera",
+  "@poseCheckCameraGuide": {"description": "Mount window (#2173): the camera the plate-solve check used (only when there is no main camera), inside a sentence"},
+  "poseCheckPosition": "RA {ra}, Dec {dec}",
+  "@poseCheckPosition": {"description": "Mount window (#2173): one position in the plate-solve result; {ra} and {dec} are formatted coordinates", "placeholders": {"ra": {"type": "String"}, "dec": {"type": "String"}}},
+  "poseCheckTrusted": "The sky agrees with the mount (checked with the {camera}): its position is trusted again.",
+  "@poseCheckTrusted": {"description": "Mount window (#2173): the plate solve matched the mount and its pier side; the unverified flag cleared", "placeholders": {"camera": {"type": "String"}}},
+  "poseCheckMismatch": "The mount reads {mount}, the sky says {sky} (Δ {delta}°). Checked with the {camera}.",
+  "@poseCheckMismatch": {"description": "Mount window (#2173): the plate solve found the sky elsewhere; {mount} and {sky} are positions, {delta} the angle between them in degrees", "placeholders": {"mount": {"type": "String"}, "sky": {"type": "String"}, "delta": {"type": "String"}, "camera": {"type": "String"}}},
+  "poseCheckSync": "Sync the mount to the sky",
+  "@poseCheckSync": {"description": "Mount window (#2173): the one-tap Sync offered after a plate-solve mismatch; the rig then checks again with a second solve"},
+  "poseCheckPierSideDisagrees": "The pier side does not match the sky (checked with the {camera}): the mount may be a meridian flip off. No Sync is offered; use Home.",
+  "@poseCheckPierSideDisagrees": {"description": "Mount window (#2173): the pier side the mount reports disagrees with the plate solve; no trust and no Sync", "placeholders": {"camera": {"type": "String"}}},
+  "poseCheckPierSideUnknown": "The pier side could not be checked (with the {camera}), so the position is not trusted. Use Home.",
+  "@poseCheckPierSideUnknown": {"description": "Mount window (#2173): the mount does not report its pier side (or the scope is too near the pole) and no earlier solve tells it", "placeholders": {"camera": {"type": "String"}}},
+  "poseCheckSolveFailed": "The frame from the {camera} did not solve: clouds, a closed cover or too few stars. The position stays unverified.",
+  "@poseCheckSolveFailed": {"description": "Mount window (#2173): the plate-solve check's frame did not solve", "placeholders": {"camera": {"type": "String"}}},
+  "poseCheckMountMoved": "The mount moved during the check, so nothing was decided. Check again.",
+  "@poseCheckMountMoved": {"description": "Mount window (#2173): the mount moved, was commanded or reconnected while the plate-solve check ran"},
+  "poseCheckSyncRefused": "The mount refused the Sync. The position stays unverified; use Home.",
+  "@poseCheckSyncRefused": {"description": "Mount window (#2173): the Sync after a plate-solve mismatch was refused"},
+  "poseCheckSyncNotTaken": "After the Sync the mount still disagrees with the sky. The position stays unverified; use Home.",
+  "@poseCheckSyncNotTaken": {"description": "Mount window (#2173): after the Sync the mount's reading or a second plate solve still disagrees"},
+  "poseCheckCouldnt": "Couldn't check the position",
+  "@poseCheckCouldnt": {"description": "Mount window (#2173): notice when the rig refused or failed the plate-solve check"},
+  "refusalPoseCheckNotNeeded": "The mount's position is trusted, or still being read: there is nothing to check.",
+  "@refusalPoseCheckNotNeeded": {"description": "Refusal (pose-check-not-needed, #2173): the plate-solve check while the mount's position is trusted or not read yet"},
+  "refusalPoseSyncNotOffered": "That Sync is no longer on offer. Check the position again, then tap Sync.",
+  "@refusalPoseSyncNotOffered": {"description": "Refusal (pose-sync-not-offered, #2173): the plate-solve Sync with no current mismatch offer"},
+  "refusalMountNotConnected": "No mount is connected.",
+  "@refusalMountNotConnected": {"description": "Refusal (mount-not-connected, #2173): the plate-solve check with no mount connected"},
+  "sequencerRunSaveRefused": "Your changes couldn't be saved, so the run didn't start: {reason}",
+  "@sequencerRunSaveRefused": {"description": "Sequencer Run (#2168): the daemon refused the save of unsaved edits made before Run; {reason} is its sentence", "placeholders": {"reason": {"type": "String"}}},
+  "sequencerRunSaveInvalid": "the sequence is invalid.",
+  "@sequencerRunSaveInvalid": {"description": "Sequencer Run (#2168): the reason when the daemon's refusal had no sentence"},
+  "sequencerRunSaveFailed": "Your changes couldn't be saved, so the run didn't start. Check the connection and try again.",
+  "@sequencerRunSaveFailed": {"description": "Sequencer Run (#2168): saving unsaved edits before Run failed to reach the rig"},
+  "polarHome": "Home",
+  "@polarHome": {"description": "Polar align: the one button while the mount is not at Home; sends the mount Home"},
+  "polarHomeHint": "Polar alignment starts with the mount at Home.",
+  "@polarHomeHint": {"description": "Polar align: the quiet line under the Home button"},
+  "polarStartHint": "The mount turns {step}° twice from Home and measures its axis.",
+  "@polarStartHint": {"description": "Polar align: the quiet line under Start, with the profile's turn in whole degrees", "placeholders": {"step": {"type": "String"}}},
+  "polarMountMoving": "The mount is moving. Wait for it to stop.",
+  "@polarMountMoving": {"description": "Polar align: why Start is off while the mount moves for something else"},
+  "polarUnpark": "Unpark",
+  "@polarUnpark": {"description": "Polar align: the one button while the mount is parked"},
+  "polarActionHome": "send the mount Home",
+  "@polarActionHome": {"description": "Completes \"Couldn't …\": the Polar align Home button failed"},
+  "polarActionStopMount": "stop the mount",
+  "@polarActionStopMount": {"description": "Completes \"Couldn't …\": Stop while the mount goes Home failed"},
+  "polarActionUnpark": "unpark the mount",
+  "@polarActionUnpark": {"description": "Completes \"Couldn't …\": the Polar align Unpark button failed"},
+  "polarActionReadMount": "read the mount",
+  "@polarActionReadMount": {"description": "Completes \"Couldn't …\": the mount's state could not be read for the Polar align screen"},
+  "polarMeasuring": "Measuring the mount's axis…",
+  "@polarMeasuring": {"description": "Polar align: the calm line during the three-point measurement when the rig has not said which point"},
+  "polarMeasuringPoint": "Measuring — point {point} of {total}",
+  "@polarMeasuringPoint": {"description": "Polar align: the calm line during the three-point measurement", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
+  "polarReturningHome": "Returning Home…",
+  "@polarReturningHome": {"description": "Polar align: the quiet line under the verdict while the mount goes back Home"},
+  "polarStoppedLine": "Polar alignment stopped.",
+  "@polarStoppedLine": {"description": "Polar align: the one sentence on the Ready screen after a Stop"},
+  "polarLastResult": "Last result: {verdict}, {error} from the pole.",
+  "@polarLastResult": {"description": "Polar align: the quiet line on the Ready screen after the user left a result with Done", "placeholders": {"verdict": {"type": "String"}, "error": {"type": "String"}}},
+  "polarVerdictTotal": "{error} from the pole",
+  "@polarVerdictTotal": {"description": "Polar align result: the measured total error, e.g. '0.5′ ± 0.6′ from the pole'", "placeholders": {"error": {"type": "String"}}},
+  "polarVerdictAxes": "Altitude {altitude} · Azimuth {azimuth}",
+  "@polarVerdictAxes": {"description": "Polar align result: the two axes' signed errors in arcminutes", "placeholders": {"altitude": {"type": "String"}, "azimuth": {"type": "String"}}},
+  "polarVerdictExcellentMeaning": "Polar alignment won't limit your exposures.",
+  "@polarVerdictExcellentMeaning": {"description": "Polar align result: what Excellent means"},
+  "polarVerdictVeryGoodMeaning": "Plenty for guided imaging.",
+  "@polarVerdictVeryGoodMeaning": {"description": "Polar align result: what Very good means"},
+  "polarVerdictGoodMeaning": "Fine with guiding. Keep unguided exposures short.",
+  "@polarVerdictGoodMeaning": {"description": "Polar align result: what Good means"},
+  "polarVerdictRoughMeaning": "Stars will drift in longer exposures. Adjust again to get closer.",
+  "@polarVerdictRoughMeaning": {"description": "Polar align result: what Rough means"},
+  "polarVerdictFarOffMeaning": "The mount is far from the pole. Adjust again.",
+  "@polarVerdictFarOffMeaning": {"description": "Polar align result: what Far off means"},
+  "polarAdjustAgain": "Adjust again",
+  "@polarAdjustAgain": {"description": "Polar align result: the secondary button; starts a new run from Home"},
+  "polarAlignErrorHomeFailed": "The mount did not go Home. Check the mount, send it Home, then start again.",
+  "@polarAlignErrorHomeFailed": {"description": "polar_align.error reason home_failed: the mount refused or did not finish going Home after Done"},
+  "liveFlipImagingStops": "Imaging stops for the flip in {time}",
+  "@liveFlipImagingStops": {"description": "Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian", "placeholders": {"time": {"type": "String"}}},
+  "liveFlipMountMoves": "Waiting for the meridian, mount moves in {time}",
+  "@liveFlipMountMoves": {"description": "Live tab flip timer: the mount stands still until the target is past the meridian, then moves", "placeholders": {"time": {"type": "String"}}},
+  "liveFlipInProgress": "Meridian flip in progress",
+  "@liveFlipInProgress": {"description": "Live tab flip timer: the flip has started and no wait is counting down"},
   "surveyPictureCredit": "DSS2 color survey (CDS hips2fits)",
   "@surveyPictureCredit": {
     "description": "Simple Mode Plan target card and Sky Map pick card: credit shown on a tap on the survey picture that stands in for missing Album Art (#1958)"

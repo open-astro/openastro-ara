@@ -149,6 +149,24 @@ namespace OpenAstroAra.Test {
             Assert.That(problem.ProblemDetails.Detail, Is.EqualTo("an exposure is already in progress"));
         }
 
+        /// <summary>#1589 field report — a gain the camera cannot take is the caller's mistake: a 400 with the
+        /// reason, like the manual filter wheel's slot check, not a 500.</summary>
+        [Test]
+        public async Task Take_one_with_a_gain_out_of_range_is_a_400_with_the_reason() {
+            var camera = new Mock<ICameraService>();
+            camera.Setup(c => c.StoreRefusal()).Returns((string?)null);
+            camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ArgumentOutOfRangeException("request", 9999, "Gain is outside the camera's supported range."));
+
+            var result = await EquipmentEndpoints.StartExposureAsync(new ExposureRequestDto(1.0, Gain: 9999), null,
+                camera.Object, CancellationToken.None);
+
+            var problem = result as ProblemHttpResult;
+            Assert.That(problem, Is.Not.Null, "a Problem response, not an unhandled exception (500)");
+            Assert.That(problem!.StatusCode, Is.EqualTo(StatusCodes.Status400BadRequest));
+            Assert.That(problem.ProblemDetails.Detail, Does.Contain("Gain is outside the camera's supported range."));
+        }
+
         [Test]
         public async Task Take_one_on_a_disposed_service_stays_a_server_error() {
             var camera = new Mock<ICameraService>();

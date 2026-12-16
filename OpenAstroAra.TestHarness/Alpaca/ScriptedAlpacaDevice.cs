@@ -35,6 +35,8 @@ namespace OpenAstroAra.TestHarness.Alpaca;
 /// reports a latched mount fault (#1193). Every PUT answers success unless a <c>putResponder</c>
 /// scripts that path (same contract: a JSON literal for <c>Value</c>, or the error forms above),
 /// which is how a test makes a command — not just a read — fail at the device.
+/// <see cref="StartWithPutBodies"/> hands the PUT script the form body too, for a stateful device
+/// whose reads follow what it was told (a mount that goes where its GoTo says).
 /// Swap the responder at runtime (<see cref="Respond"/>) to script a state change mid-test —
 /// e.g. a mount silently dropping <c>Tracking</c>. Type-mismatched reads (a bool where the
 /// client expects an int) throw client-side and fall back to that field's default, exactly like
@@ -71,16 +73,19 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
     private volatile Func<string, string?>? _responder;
     private volatile Func<string, string, string?>? _queryResponder;
     private readonly Func<string, string?>? _putResponder;
+    private readonly Func<string, string, string?>? _putBodyResponder;
 
     /// <summary>Every PUT the device received, as (lower-cased path, form body) — for tests that
     /// assert a write reached the device (the scripted GETs never reflect a write).</summary>
     public ConcurrentQueue<(string Path, string Body)> Puts { get; } = new();
 
-    private ScriptedAlpacaDevice(HttpListener listener, int port, Func<string, string?>? responder, Func<string, string?>? putResponder) {
+    private ScriptedAlpacaDevice(HttpListener listener, int port, Func<string, string?>? responder, Func<string, string?>? putResponder,
+            Func<string, string, string?>? putBodyResponder = null) {
         BaseUri = new Uri($"http://127.0.0.1:{port}/");
         _listener = listener;
         _responder = responder;
         _putResponder = putResponder;
+        _putBodyResponder = putBodyResponder;
         _loop = Task.Run(LoopAsync);
     }
 
@@ -89,6 +94,18 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
     public static ScriptedAlpacaDevice Start(Func<string, string?>? responder = null, Func<string, string?>? putResponder = null) {
         var (listener, port) = LoopbackListener.Bind();
         return new ScriptedAlpacaDevice(listener, port, responder, putResponder);
+    }
+
+    /// <summary>A device whose PUT script sees the form body: <paramref name="putResponder"/> gets the
+    /// lower-cased path and the body as sent (<c>Tracking=False&amp;ClientID=1…</c>), after the PUT is in
+    /// <see cref="Puts"/>, and answers like every other script (null = success). Requests are served one
+    /// at a time, so state it changes is seen by the next GET. A PUT whose body could not be read (the
+    /// client aborted mid-send) skips this script: the device's state is left as it was, yet the PUT is
+    /// still answered as a success.</summary>
+    public static ScriptedAlpacaDevice StartWithPutBodies(Func<string, string?>? responder, Func<string, string, string?> putResponder) {
+        ArgumentNullException.ThrowIfNull(putResponder);
+        var (listener, port) = LoopbackListener.Bind();
+        return new ScriptedAlpacaDevice(listener, port, responder, putResponder: null, putResponder);
     }
 
     /// <summary>Replace the responder (thread-safe) — subsequent GETs answer with the new script.</summary>
@@ -127,13 +144,18 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
                 if (scripted is not null) {
                     value = scripted;
                 }
+                string? putBody = null;
                 try {
                     using var reader = new StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding);
-                    Puts.Enqueue((putPath, await reader.ReadToEndAsync().ConfigureAwait(false)));
+                    putBody = await reader.ReadToEndAsync().ConfigureAwait(false);
+                    Puts.Enqueue((putPath, putBody));
                 } catch (Exception) {
                     // client aborted mid-PUT (HttpListenerException, an IOException from a half-read
                     // body, ObjectDisposedException) — irrelevant to the test; the loop must keep
                     // serving, or the device silently stops answering for the rest of the test.
+                }
+                if (putBody is not null && _putBodyResponder?.Invoke(putPath, putBody) is { } scriptedWithBody) {
+                    value = scriptedWithBody;
                 }
             }
             var body = value.StartsWith(ErrorNumberPrefix, StringComparison.Ordinal)

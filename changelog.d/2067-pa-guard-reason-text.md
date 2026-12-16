@@ -1,0 +1,2 @@
+### Fixed (polar alignment)
+- **Polar Align's safety stops say what happened in your language** (#2067, #2066): when a polar alignment ended because tracking would not start, the mount was parked, or Ara could not confirm the mount or the Polar Aligner stopped, the card showed only the daemon's English sentence. It now says what happened and what to do in English or Brazilian Portuguese, and keeps the "cut the power" warning when Ara could not confirm a stop. Other causes still show the daemon's own sentence.

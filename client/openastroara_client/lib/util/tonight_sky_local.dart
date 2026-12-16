@@ -111,10 +111,11 @@ const double _unknownFieldFactor = 0.5;
 /// highest-worth first, capped at [limit]; id breaks exact ties.
 List<TonightSkyObject> computeTonightSkyLocal({
   required SiteSettings site,
-  required OpticsSettings optics,
+  // ADR 0015: null when the section is not loaded (no FOV, no sub advice).
+  required OpticsSettings? optics,
   required DateTime atUtc,
   FilterSetSettings filterSet = const FilterSetSettings(filters: []),
-  CameraElectronics electronics = const CameraElectronics(),
+  CameraElectronics? electronics,
   List<PlanningDso>? catalog,
 
   /// §36 custom terrain skyline as (azimuthDeg, altitudeDeg) vertices —
@@ -204,6 +205,8 @@ List<TonightSkyObject> computeTonightSkyLocal({
   // electronics/aperture → no optimal-sub figure (deliberately NO Tier-0
   // fallback here, matching the tonight list's stricter contract).
   final exposureConfigured =
+      electronics != null &&
+      optics != null &&
       electronics.readNoiseE > 0 &&
       electronics.fullWellE > 0 &&
       optics.apertureMm > 0 &&
@@ -217,12 +220,15 @@ List<TonightSkyObject> computeTonightSkyLocal({
   final skyMag = sky.skyMag;
   // Per-approach memo: (rounded floor for display, unrounded recommendation,
   // the assembled input for the star-count tag).
+  final electronicsLoaded = electronics, opticsLoaded = optics;
   final adviceMemo =
       <TonightFilterAdvice, (double?, double, OptimalSubInput?)>{};
   (double?, double, OptimalSubInput?) adviceFor(TonightFilterAdvice approach) {
     return adviceMemo.putIfAbsent(approach, () {
       final filter = representativeFilter(filterSet, approach);
       if (!exposureConfigured || filter == null) return (null, 0, null);
+      // Both loaded: exposureConfigured checks them.
+      final electronics = electronicsLoaded!, optics = opticsLoaded!;
       final input = OptimalSubInput(
         readNoiseE: electronics.readNoiseE,
         fullWellE: electronics.fullWellE,
@@ -785,19 +791,21 @@ TonightFraming _classifyFraming(
 
 /// The single-frame FOV (width, height arcmin) of the configured optical
 /// train, or null when the train isn't configured enough to know. Public
-/// for the framing overlays drawn on target previews.
-(double, double)? opticsFovArcmin(OpticsSettings optics) {
+/// for the framing overlays drawn on target previews. Null too while the
+/// optics are not loaded ([optics] null).
+(double, double)? opticsFovArcmin(OpticsSettings? optics) {
   final (w, h) = _fovArcmin(optics);
   return w.isNaN || h.isNaN ? null : (w, h);
 }
 
 /// FOV (arcmin) of the optical train, enlarged by the mosaic tile count per
-/// axis; (NaN, NaN) when unconfigured.
+/// axis; (NaN, NaN) when unconfigured or not loaded.
 (double, double) _fovArcmin(
-  OpticsSettings optics, [
+  OpticsSettings? optics, [
   int mosaicTilesX = 1,
   int mosaicTilesY = 1,
 ]) {
+  if (optics == null) return (double.nan, double.nan);
   final effectiveFocalMm = optics.focalLengthMm * optics.reducerFactor;
   if (effectiveFocalMm <= 0 ||
       optics.pixelSizeUm <= 0 ||

@@ -86,22 +86,42 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             this.profileStore = profileStore;
     }
 
-    public async Task<PlateSolveResult> CenterOnTarget(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
+    public Task<PlateSolveResult> CenterOnTarget(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
             IProgress<ApplicationStatus>? progress, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(target);
+        return CenterStoppableAsync(target, options: null, solveProgress, progress, token);
+    }
 
-        using var stoppable = Stoppable(token);
-        token = stoppable.Token;
-        await _centeringGate.WaitAsync(token);
+    public Task<PlateSolveResult> CenterOnTarget(Coordinates target, CenterOptions options,
+            IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(options);
+        return CenterStoppableAsync(target, options, solveProgress, progress, token);
+    }
+
+    // #2142 — a stop ladder ends this Center too (the flip's recenter). However the centering ends once StopAsync was
+    // called, the caller is told it was stopped: the mount is the ladder's, also when the last solve had just succeeded.
+    private async Task<PlateSolveResult> CenterStoppableAsync(Coordinates target, CenterOptions? options,
+            IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+        var stop = Volatile.Read(ref _stop).Token;
+        using var stoppable = CancellationTokenSource.CreateLinkedTokenSource(token, stop);
+        bool StoppedFromOutside() => stop.IsCancellationRequested && !token.IsCancellationRequested;
         try {
-            return await CenterCoreAsync(target, solveProgress, progress, token);
-        } finally {
-            _centeringGate.Release();
+            await _centeringGate.WaitAsync(stoppable.Token);
+            PlateSolveResult result;
+            try {
+                result = await CenterCoreAsync(target, solveProgress, progress, stoppable.Token, options);
+            } finally {
+                _centeringGate.Release();
+            }
+            return StoppedFromOutside() ? throw new CenteringStoppedException() : result;
+        } catch (Exception ex) when (ex is not CenteringStoppedException && StoppedFromOutside()) {
+            throw new CenteringStoppedException("The centering was stopped from outside.", ex);
         }
     }
 
     private Task<PlateSolveResult> CenterCoreAsync(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
-            IProgress<ApplicationStatus>? progress, CancellationToken token) {
+            IProgress<ApplicationStatus>? progress, CancellationToken token, CenterOptions? options = null) {
         // ARA store → legacy settings first (same rule and reason as PlateSolveService).
         LegacyProfileBridge.SyncPlateSolve(profileService, profileStore);
         var profile = profileService.ActiveProfile
@@ -139,11 +159,20 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             DownSampleFactor = settings.DownSampleFactor,
             MaxObjects = settings.MaxObjects,
             Timeout = PlateSolveService.TimeoutFrom(settings),
+            // #1589 — the user's "Use blind solve as fallback" switch; the parameter's own default is on,
+            // so without this copy centering ran slow whole-sky solves even with the switch off.
+            BlindFailoverEnabled = settings.BlindFailoverEnabled,
             Binning = settings.Binning,
             Attempts = settings.NumberOfAttempts,
-            // NINA's PlateSolveSettings.ReattemptDelay is in MINUTES (options "Reattempt delay [min]", default 2).
+            // PlateSolveSettings.ReattemptDelay is in MINUTES (NINA's unit). Ara's default is 0 (retry at once);
+            // the store's retry_delay_sec sets it (#1589).
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),
         };
+
+        if (options?.Attempts is { } attempts) {
+            parameter.Attempts = attempts;
+        }
+        parameter.MaxSolveOffsetDeg = options?.MaxSolveOffsetDeg;
 
         return centeringSolver.Center(sequence, parameter, solveProgress, progress, ct: token);
     }

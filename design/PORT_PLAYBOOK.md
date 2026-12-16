@@ -4464,7 +4464,7 @@ Server shutdown sequence, numbered by device. It runs in this order, so a hung s
 Step 0, before the `safety.emergency_stop` event and every rung (#2066): the stop is latched in the mount's stop count (`AbortEpoch`), with no command to the mount. A rung can take up to 10 s (the dome, the run abort); meanwhile a polar alignment that read the count at its Start fails at its next check (`slew_aborted_externally`) and starts no turn and turns no tracking on, a routine's leased motor renewal is refused (the lease then runs out and stops the axis), and a queued GoTo, Park or Find Home is dropped.
 
 1. Camera: abort current exposure
-1a. Every routine in Rig Occupancy (#2142, #2143, record 0025) that runs, the mount's holders first: polar alignment, Center and End Night, then filter-offset calibration, autofocus, the Bahtinov readout, guide-camera focus, the rotation readout, Live View and a storage copy. Each is named when its stop does not return within the rung's bound, or throws (failed rungs `stop_polar_align`, `stop_centering`, `stop_end_night`, `stop_filter_offset_calibration`, `cancel_autofocus`, `stop_bahtinov`, `stop_guide_focus`, `stop_rotation_assist`, `stop_live_view`, `stop_storage_copy`). Center is cancelled, so its next attempt does not slew. Polar alignment is told the ladder takes the mount over (#2066): its first stop round goes out, but its exit confirms no stop of its own (up to 8 s, past the rung's 10 s with the unwind) and writes no tracking; step 3 and step 3a run again after a routine that holds the mount
+1a. Every routine in Rig Occupancy (#2142, #2143, record 0025) that runs, the mount's holders first: polar alignment, Center and End Night, then the plate-solve position check, filter-offset calibration, autofocus, the Bahtinov readout, guide-camera focus, the rotation readout, Live View and a storage copy. Each is named when its stop does not return within the rung's bound, or throws (failed rungs `stop_polar_align`, `stop_centering`, `stop_end_night`, `stop_position_check`, `stop_filter_offset_calibration`, `cancel_autofocus`, `stop_bahtinov`, `stop_guide_focus`, `stop_rotation_assist`, `stop_live_view`, `stop_storage_copy`). Center is cancelled, so its next attempt does not slew. Polar alignment is told the ladder takes the mount over (#2066): its first stop round goes out, but its exit confirms no stop of its own (up to 8 s, past the rung's 10 s with the unwind) and writes no tracking; step 3 and step 3a run again after a routine that holds the mount
 2. Guider (PHD2): stop guiding
 3. Mount: abort any slew or manual move, then switch tracking off, so it stops where it is. Never a park, a home or a slew: if the slew or park code is at fault, parking would repeat the fault. A parked mount gets neither call. Reported as `mount_stopped`; a fault in either call is the failed rung `stop_mount`, and tracking off is still attempted when the abort faults
 3a. Polar Aligner (#1971): stop both axes, when the rig has one. A Polar Align Routine that is moving it has its motor loop ended first, so no move follows the stop; the routine itself is stopped in step 1a. A fault is the failed rung `stop_polar_aligner`
@@ -5769,9 +5769,9 @@ Per-fault action is configurable in profile safety policies (§35 extension), wi
 | **EFW (filter wheel) jam / position not reached** | Commanded slot not reached within timeout | Retry → Notify | User must intervene physically |
 | Rotator (CAA) runaway / position drift | Reported angle differs from commanded > tolerance (default 0.5°) | Re-issue → Notify | Mechanical issues |
 | Guider (PHD2): loses calibration | PHD2 calibration-failed event | Recalibrate → Pause if persistent | Common after meridian flip |
-| Guider (PHD2): loses guide star | PHD2 star-lost event for > 30s | Pause (the frame in progress stops and is taken again) → wait for recovery (clouds passing) → after 3 min, probe the guide frame once a minute (`get_star_centroids`); stars back → stop guiding, re-center by plate solve, restart guiding, resume once guiding has settled (SettlePixels for SettleTime), as a relock does; a failed attempt retries after 5/10/15 min, never parks | Often transient. This is the safety-policy fault for a guided run; a dither that meets the lost star has its own handling in the dither row below. The long-outage half (2026-10-20): a star that returns outside the search box never relocks, so the relock-only resume left the run paused all night. The recovery defers to the safety engine, hands over on any user action, skips the slew below the horizon limit, and the resumed run's flip trigger evaluates on its next tick |
+| Guider (PHD2): loses guide star | PHD2 star-lost event for > 30s | Pause (the light in progress stops and is taken again; a dark or bias finishes) → wait for recovery (clouds passing) → after 3 min, probe the guide frame once a minute (`get_star_centroids`); stars back → stop guiding, re-center by plate solve, restart guiding, resume once guiding has settled (SettlePixels for SettleTime), as a relock does; a failed attempt retries after 5/10/15 min, never parks | Often transient. This is the safety-policy fault for a guided run; a dither that meets the lost star has its own handling in the dither row below. The long-outage half (2026-10-20): a star that returns outside the search box never relocks, so the relock-only resume left the run paused all night. The recovery defers to the safety engine, hands over on any user action, skips the slew below the horizon limit, and the resumed run's flip trigger evaluates on its next tick |
 | Guider (PHD2): Dec runs away (#1589) | 10 guide frames in a row with the Dec pulse at (within 5 % of) the largest the run has sent, the Dec distance never shrinking, and ending at least 3x and 1 px above where the streak began (`GuideAxisRunaway`, the polar alignment residual's rule), with PHD2 reporting the tripping frame's Dec pulse cut to its Max Dec Duration (`DecLimited`, so growing pulses in Dec backlash do not count); settle frames count; dithers, star loss or a new calibration restart the streak; while the guider is paused the watch skips its frames, and the resume clears the streak | Stop guiding → `on_guider_lost` → resume once guiding is started again and has settled | A wrong Dec direction after a meridian flip. One trip per guided run. Dec only: RA running away is the mount not tracking. Calibrating again is the user's step (#1716) |
-| Guider (PHD2): link down / guide camera dropped | The socket dropped or the ping streak failed (link down); the guider reports `EquipmentDisconnected` for the guide camera | `on_guider_lost` (default `pause_and_retry`) | Same shared path as every other device: the guider publishes `equipment.fault` (`device_type` `guider`, details `link_down` / `equipment_disconnected` / `star_lost` / `dec_runaway`) and the reaction service runs the plan below; the guider service keeps its own recoveries (§63.3 process restart, star-lost re-center) and reports the recovery to the hub, which resumes exactly the runs the reaction paused. The retired `guider.fault_action_taken` event is gone |
+| Guider (PHD2): link down / guide camera dropped | The socket dropped or the ping streak failed (link down); the guider reports `EquipmentDisconnected` for the guide camera | `on_guider_lost` (default `pause_and_retry`) | Same shared path as every other device: the guider publishes `equipment.fault` (`device_type` `guider`, details `link_down` / `equipment_disconnected` / `star_lost` / `dec_runaway`) and the reaction service runs the plan below; the guider service keeps its own recoveries (§63.3 process restart, star-lost re-center) and reports the recovery to the hub, which resumes exactly the runs the reaction paused. A link down or guide camera drop while guiding (#2169) also stops the light in progress (not saved, not counted), and once the guider is back guiding is started again and must settle before the runs resume and the light is taken again; a start that fails or never settles leaves the runs paused and is tried again after 30 s, 1 min, then every 2 min (one notice, waits out a safety hold) until it works, the user takes the runs or the guider over, or the daemon stops. A guide camera drop is over only when real frames come (a guide step, or a guide frame Ara takes to check, after 30 s, 1 min, then every 2 min, with or without a sequence running): the guider's `EquipmentReconnected` is only a hint to check now, and a guider reconnect does not end it, so the runs stay paused until the camera is back too. A guider loss during that restart is waited out like the first, and its recovery restarts guiding again. Darks, bias and flats always finish. The retired `guider.fault_action_taken` event is gone |
 | Guider (PHD2): dither timeout | Dither not settled within the settle timeout | Warning, then the next frame starts | A settle timeout is never a reason to pause: no second dither, no pause (2026-11-15, #1894); a lost star or runaway is the star-lost watch's. A dither refused with the star lost waits up to 20 s for it (2026-10-18); one refused because the guider is stopped restarts guiding once (re-centering by plate solve first when guiding has been off for 3 min or more, whatever stopped it: a star loss, a park, or a plan that left guiding off between targets, 2026-10-20) and dithers when that works, and parks the run only when the restart fails; Resume restarts guiding itself. A guider that is calibrating or deliberately paused is never restarted: the run parks with that reason |
 | Plate solve failure | After §28.2 retries (3 attempts) | Pause + notify | User can re-frame target or skip |
 | ASTAP / Astrometry.net executable crash | Process exit code != 0 | Retry once → Notify | Re-invoke; bad images usually cause this |
@@ -6251,17 +6251,13 @@ This gives ARA users iPolar-quality alignment WITHOUT requiring a dedicated PA c
 1. User taps "Polar Align" in WILMA
 2. Server prompts: "Roughly point your mount at the celestial pole"
    (Polaris in N hemisphere, Sigma Octantis area in S hemisphere)
-3. User confirms rough alignment. As built (#2048, NINA's start): the
-   app reads GET /polaralign/start-plan (the RA turn direction from the
-   mount's pointing, the step, the most the run turns) and shows "tube
-   near the pole, counterweights down; RA will turn ~10° twice toward
-   <direction>; keep a hand on power". POST /polaralign/start carries
-   confirmed + that direction, or the daemon refuses
-   (polar-align-unconfirmed). A parked mount is refused
-   (polar-align-mount-parked), never unparked. No stage sends the
-   mount Home or slews it: every stage starts where the mount points.
-   One measurement per Start (#2082): no stage leads into another,
-   and a tube within 3° of the pole is refused (polar-align-on-axis)
+3. As built (§45.18, §45.19): the user taps Home, then Start once the
+   mount reads AtHome (a mount that can find Home and is elsewhere is
+   refused, polar-align-not-home; one that cannot find Home starts
+   where it is). Start takes no confirmation; a parked mount is
+   refused (polar-align-mount-parked), never unparked. A start at the
+   pole is accepted. Done sends the mount Home, verifies, and sends it
+   Home again
 4. Server: runs autofocus on main camera (fast — uses bundled exposure
    defaults from profile)
 5. Server: captures 1 dark frame at the PA exposure/bin/temp (~3 sec)
@@ -6280,14 +6276,16 @@ This gives ARA users iPolar-quality alignment WITHOUT requiring a dedicated PA c
      - Live frame preview in corner (small)
 8. User adjusts mount alt/az knobs while watching bullseye live
 9. When error is within user's target tolerance (default 1 arcmin),
-   user taps [Done] — server logs the achieved error to session DB
-   and the polar-alignment workflow ends
+   user taps [Done] — server logs the achieved error to session DB,
+   stops the mount, sends it Home, verifies the alignment with a second
+   three-point measurement, sends the mount Home again and reports the
+   verdict (§45.19)
 10. If user aborts or backs out: server kills the loop, mount stops
-    where it is (no slewing back to "home" or anything). Every end of a
-    run (Stop, Done, failure, the check's verdict, shutdown) sends
-    AbortSlew when a motor move may run, then MoveAxis 0
-    on both axes, confirms the stop on fresh reads, and leaves tracking off
-    (`stop_tracking_when_done`, #2048)
+    where it is (a Find Home in flight is aborted). Every end of a
+    run (Stop, failure, the verdict, shutdown), and Done before the
+    mount goes Home, sends AbortSlew when a motor move or the run's
+    Find Home may run, then MoveAxis 0 on both axes, confirms the stop on
+    reads the mount took after it, and leaves tracking off
 ```
 
 ### 45.4 Binning per camera
@@ -6441,17 +6439,14 @@ Failure events:
 | Failure | Handling |
 |---|---|
 | Plate solve fails (clouds, no stars) | Loop pauses; WILMA shows "No solve — check sky and try again" with retry counter. After 5 consecutive failures, suggest user check focus / point closer to pole |
-| Mount can't turn in RA for a seed step (10° by default) | The motor move stops after 10 s without progress, or after three times its travel time, and the run fails with `slew_failed` (no partial-turn estimate) |
+| A turn goes wrong: the mount does not turn, turns too far, the other way or past the pole, or its readings stall (§45.18) | Nothing reads the mount during a turn: the plate solves judge it. A solved turn under 0.3 or over 3 times the told one, or two points closer than 20″, fails the fit (`axis_fit_failed`); a turn the other way still fits. A refused motor command is `slew_failed`. The turn guards that read the mount (`slew_stalled`, `slew_timeout`, `turn_mismatch`, `dec_moved`, `pier_changed`, `pier_flip`, `turn_wrong_way`, `pointing_unknown`) and the start refusals `polar-align-on-axis`, `polar-align-unconfirmed`, `polar-align-sweep-limit` and `polar-align-pointing-unknown` were removed 2026-11-24 |
+| The mount's Dec spread across the three points (#2081, NINA's TPPA) | Logged after every seed and check; over 2″ it is a warning, `dec_spread_arcsec` on the status and `polar_align.progress` (seed) or on the check result, shown by both UIs ("check the Dec clutch") |
 | Mount is parked at Start (#2048) | Refused before anything moves (`polar-align-mount-parked`: "Mount is parked — unpark it and point near the pole first"); the routine never unparks |
-| The scope points within 3° of the pole at Start (#2082) | Refused before anything moves (`polar-align-on-axis`: "point it 2–5° from the pole, counterweights down, then start again"); no Dec motor tilts it off any more. A mount moved there after the confirmed start fails the run as `on_axis` before any turn |
-| No fresh reading of the mount, or a reading past the pole (#2066, ARA-5) | Every pointing Polar Align plans or moves from is read through the `IMountMotionControl` seam (`ReadNowAsync`: RA, Dec, Slewing, pier side, the time the read began and the mount session), never the daemon's refresh cache. A start whose reading is missing, the (0, 0) placeholder or older than 2 s is refused before anything moves (`polar-align-pointing-unknown`); one whose Dec is past ±90° is refused as `polar-align-pose-ambiguous` (the #1536 fold is gone; it stays only in the turn arithmetic). In a run the same readings, or one from another mount session than the run's, fail it with `pointing_unknown` (`pose_ambiguous` past the pole) before the next motor command: the motor is stopped and the exit confirms it. The run-wide watch fails the run with `pointing_unknown` when the mount session changes (a reconnect), adjusting included. The stop's confirmation does not count a missing, placeholder or stale reading as still |
-| Start without the user's confirmation, or with a direction that changed since (#2048) | Refused before anything moves (`polar-align-unconfirmed`, with the direction the run would turn now) |
-| A start whose turns would take the RA axis more than 30° from the session's sweep origin (#2089) | Refused before anything moves (`polar-align-sweep-limit`, with `offset_deg` and `limit_deg`): "slew it back near the pole (counterweights down) and confirm again". The origin is the first confirmed start after the mount connects; later starts turn back toward it; it is reset on reconnect, daemon restart, or a mount moved by other means since Polar Align last turned it (the start plan then says `new_origin`, which the start must confirm) |
 | Mount reads tracking on in the live loop (#2072) | Tracking off (and not slewing) is confirmed, on a connected mount, before the first live frame and checked every frame; a mount that keeps or resumes tracking, or slews, ends the run `failed` with `tracking_not_off` (its sentence names which), before the readout can mistake the mount's turn for a knob move |
 | A stop Polar Align did not raise (#2066, #2067, #2107): Stop Mount, Emergency Stop, the meridian-flip watchdog, a park, a Find Home, a pad stop (a rate-0 `/moveaxis`) during a turn, or the fault or safety reaction stopping the mount when its park is refused (`fault_reaction`, `pose_unverified`) | The run reads the mount's stop count once, when Start is called, and checks it before every motor move, Polar Aligner move and tracking switch-on, after every seed frame and each live frame, between the stages and on every poll of a move. Any count it did not raise fails the run with `slew_aborted_externally`, worded by what stopped it (Stop Mount, Emergency Stop, the watchdog, a park, a Find Home, the direction pad, the fault reaction, the safety reaction); the event's `stopped_by` names it, and the app words it in its own language (en, pt-BR): no further turn, no tracking on. Only the counts tagged `polar_align` are Polar Align's own: a Stop Mount that lands while one of its AbortSlew sends is refused stays a stop from outside. A pad stop is counted (`pad_stop`) before the axis stops, so the routine's next lease renewal is refused and the motor is not started again. After Stop Mount, the watchdog or a pad stop the exit stops the mount and confirms it as on any end. After Emergency Stop, a park or a Find Home the mount is the sender's: the exit sends no stop of its own (it would abort the park) and writes no tracking |
 | A GoTo, Center, Home or Park while Polar Align runs; a pad move while it turns the mount (#2066, ARA-2) | Polar Align holds the mount's single motion owner (`IMountMotionControl.AcquireMotion`) for its whole run, its solves and the adjust loop included (Joey, 2026-11-20 on #2048), and gives it back once the run's exit has stopped the mount. Meanwhile the REST GoTo, sync, Park, Home and `/plate-solve/center` are refused (`polar-align-moving-mount`, 409), a sync too because it shifts the RA reading a turn steers by; every mediator GoTo (the sequencer's, Center's, the flip's) fails before anything reaches the mount, the mediator sync (Center's) is a clean "not synced", and a REST sync accepted before the run took the owner is dropped when it would go out. A pad move is refused only while a motor move runs or its stop is not confirmed yet. A pad stop (rate 0), Stop Mount, Emergency Stop, AbortSlew, tracking off and the safety, fault and shutdown parks are never refused. The safety park and the equipment-fault park stop Polar Align (handing them the mount, as Emergency Stop does) and the Polar Aligner first, each bounded at 10 s. Polar Align answers a takeover within 9 s: past that it fences the run, and no stop of that run (a stuck run's, an earlier Stop's still confirming) goes out after the park has started. An end that abandons a run stuck past its 15 s grace fences it the same way, so the run's exit sends nothing whenever it unwinds |
 | The mount slews, moves by other means, or the guider guides when Polar Align is to start or turn (#2066 ARA-2, #2065 ARA-7) | A start whose fresh reading says Slewing (or no Slewing answer), or whose guider guides or calibrates, is refused before anything moves (`polar-align-mount-busy`). Before each turn, two fresh readings 1 s apart must both say not slewing and agree within 0.05° in RA and Dec, and the guider must not guide or calibrate (Guiding, Calibrating, Paused, LostLock); otherwise the run fails with `mount_busy` before the motor starts, and its exit stops the mount |
-| Mount does not confirm it stopped (any end of a run the routine does not hand to Emergency Stop, a park or a Find Home, #2048, #2066) | The stop (AbortSlew, MoveAxis 0 on both axes) is sent three times, 2 s apart; a mount that is not connected gets it once it connects again (a round that cannot reach it is not a send and is retried on every poll), inside the same window; after 8 s without two still, not-slewing fresh reads 1.5 s apart, the daemon logs a Critical line and the run ends `failed` with `mount_did_not_stop` (or its own failure reason with the same sentence): "cut the mount's power". When Emergency Stop, the safety park or the fault park takes the mount over, or the run fails on a park, Find Home or Emergency Stop count, the exit sends no stop round and waits for no confirmation (the mount is the sender's), so that run never ends `mount_did_not_stop`. An unconfirmed stop, or a mount session that changed while the run was open (a reconnect, a power cycle), marks the mount's position unverified (`stop_unconfirmed`, #2066, #2065 ARA-10): GoTo, Park, Find Home and the next polar alignment are refused until the user confirms Home. A "not confirmed" the run's exit finds after the stop path read its finding is still reported, once |
+| Mount does not confirm it stopped (any end of a run the routine does not hand to Emergency Stop, a park or a Find Home, #2048, #2066) | The stop (AbortSlew, MoveAxis 0 on both axes) is sent three times, 2 s apart; a mount that is not connected gets it once it connects again (a round that cannot reach it is not a send and is retried on every poll), inside the same window; after 8 s without two still, not-slewing fresh reads 1.5 s apart, the daemon logs a Critical line and the run ends `failed` with `mount_did_not_stop` (or its own failure reason with the same sentence): "cut the mount's power". When Emergency Stop, the safety park or the fault park takes the mount over, or the run fails on a park, Find Home or Emergency Stop count, the exit sends no stop round and waits for no confirmation (the mount is the sender's), so that run never ends `mount_did_not_stop`. An unconfirmed stop, or a mount session that changed while the run was open (a reconnect, a power cycle), marks the mount's position unverified (`stop_unconfirmed`, #2066, #2065 ARA-10): GoTo, Park and the next polar alignment are refused. Since #2173 the user's Home (Find Home) runs while unverified on a mount whose `CanFindHome` is true (`POST /home` answers 202, not 409), and a Home that is seen to run and ends at Home on two still reads clears `stop_unconfirmed` by itself, with no confirm-home (ADR 0024 rule 4); a later power-loss or jump reading replaces it with a reason that still needs confirm-home after Home. A "not confirmed" the run's exit finds after the stop path read its finding is still reported, once |
 | Camera reports cooler instability mid-PA | Notify, recapture dark, continue |
 | User's site latitude too far from pole (extreme polar latitudes) | Workflow allows; bullseye math still works; just narrower workable window |
 | Southern hemisphere | Same workflow, just plate-solving against SCP region instead of NCP — no code difference; the math uses lat/long from profile |
@@ -6463,11 +6458,11 @@ Polar Alignment section of profile (default values shown):
 - Exposure time: 1 s (the 0.5 s first planned was too little signal for a guide scope at the pole)
 - Binning: auto (`0`, per §45.4; 1–4 overrides)
 - Target tolerance: 1 arcmin (controls when [Done] enables)
-- Seed turns: 10° each (`seed_rotation_deg`; the two RA-motor turns between the seed's three solves, as NINA's Three Point Polar Alignment — §45.16 Revisited again 2026-11-19; clamped to 5–30°)
-- Check turns: 10° each (`check_step_deg`, 5–30°; the three-point check's two RA turns, so a Check turns the mount 2 × the step)
+- Measurement turns: 10° each (`seed_rotation_deg`; the two RA-motor turns between a measurement's three solves, the align measurement's and the verify measurement's alike, as NINA's Three Point Polar Alignment — §45.16 Revisited again 2026-11-19; clamped to 5–30°)
+- ~~Check turns~~ (`check_step_deg`): removed 2026-11-24 (§45.19). A stored value is ignored.
 - Rough-stage main-camera exposure: 3 s (`coarse_exposure_seconds`, up to 60 s)
-- ~~Use Home~~ (`use_home`): retired by #2048. Polar Align never sends the mount Home; every run starts from where the user pointed it, after the confirm step. A stored `use_home` is ignored.
-- Stop tracking when done: on (`stop_tracking_when_done`, NINA's StopTrackingWhenDone, #2048; every end of a run turns tracking off; off gives back the tracking the run found after Done or the check's verdict, never after a Stop or a failure)
+- ~~Use Home~~ (`use_home`): retired by #2048. Every run starts from the mount's Home position (§45.18) and goes Home by itself after Done (§45.19). A stored `use_home` is ignored.
+- ~~Stop tracking when done~~ (`stop_tracking_when_done`): removed 2026-11-24 (§45.19). Every end of a run turns tracking off. A stored value is ignored.
 - Loop cadence (target): 1000 ms (a 500 ms loop never fit a capture + fetch + solve on the Pi 4, §45.7)
 - Save PA dark to library: off
 
@@ -6605,7 +6600,7 @@ measurements (coarse → fine → check), each with its own turns, a Next tap ap
 per Start. Now a Start runs one: `fine` by default (the guide camera), `coarse` only as "Rough first
 (main camera)" after the guide camera could not solve the pole field, or `check`. Next answers 409.
 The in-run turn-back (`PlanStageTurns`) is gone: every Start, a Check included, goes through the
-session's sweep plan (`PlanSweep`, #2089) and its confirm step, so the 30° limit holds across repeated
+session's sweep plan (`PlanSweep`, #2089) and its confirm step, so the sweep limit (max(30°, 2 × step + 2°)) holds across repeated
 Checks. Check on the adjust screen ends the live loop like Stop, then starts the confirmed check; the
 check compares with the last run's readout. The Dec tilt is gone too: a start within 3° of the pole is
 refused before anything moves, and the user points the tube 2–5° off it, as NINA's start does.
@@ -6617,6 +6612,118 @@ still, are averaged as unit vectors and their rms scatter is logged; a point ove
 then the result is flagged noisy (`measurement_noisy`, the check's `noisy`); a retake with no solve keeps the first
 set, flagged noisy. The scatter feeds #2072's σ. Each turn first checks the axis's offset from the sweep origin
 (the tracking turn while the frames were taken included): past the run's limit plus 2° fails it as `sweep_limit`.
+
+**Revisited 2026-11-21 (#2081): East/West and a saved motor direction.** The first turn's direction no
+longer comes from Ara's hour-angle model (`AwayFromMeridianSign`, from LST − RA: arbitrary with a wrong
+mount clock, #2071, or a false zero, #2070, and always east with no longitude). It is
+`polar_align.east_direction` (NINA's EastDirection; null = east in the north, west in the south),
+and it picks the way only when a run starts a new sweep origin: later runs of the session turn back
+toward the origin (#2089), so repeated Starts never walk the mount one way (Joey, 2026-11-21). The
+confirm step names the direction and the turns before anything moves; that is the "shown before
+motion" (no Start-card line). The mid-move reversal is gone: ASCOM leaves the sign of a positive
+MoveAxis rate to the driver (AlpacaBridge #2424), so the first run on a mount, and the first after its
+driver name or version changes, turns 0.5° through the guarded move (rates matched, stall, bound, Dec
+and pier checks, arrival), confirmed and inside the sweep limit, and saves the sign per profile and
+driver. A turn that then reads more than 0.5° the wrong way fails as `turn_wrong_way`. Merge gate: the
+rig check P0-6 (+rate primary MoveAxis direction from Home, AB #2424) posted on #2048.
+
+### 45.17 Motion safety: NINA parity plus the guards that landed (2026-11-21, #2048, ADR 0024)
+
+*(Superseded in part by §45.18, 2026-11-24: the rows marked "removed" below are gone from the code.)*
+
+ADR 0024 is the rule; this section is the map. Polar Align moves the mount the way NINA's Three Point
+Polar Alignment does (`isbeorn/nina.plugin.polaralignment` at `e5afbf54`, `PolarAlignment.cs`
+`MoveToNextPoint`, 985-1042): one East/West setting, `MoveAxis(Primary, ±rate)` at the fastest rate at
+or below the request, RA polled until the distance is turned, a failsafe of 2 × distance / rate, then
+`MoveAxis 0`, a wait while `Slewing`, the settle and tracking on; `MoveAxis 0` on any error. Ara keeps
+that and adds only the guards below, each merged on `stable/1.0`.
+
+| Guard | Where | Pull request |
+|---|---|---|
+| No Find Home, GoTo or unpark; a parked mount refused; a daemon-checked confirm step; the sweep bound from a session origin, max(30°, 2 × step + 2°) | `PolarAlignService.cs`, `PolarAlignService.SweepOrigin.cs` | #2089 | *(§45.18: the confirm step and the sweep bound are removed)*
+| Emergency Stop latches first; any stop Polar Align did not raise ends the run (`slew_aborted_externally`) | `EmergencyStopService.cs`, `PolarAlignService.MountStop.cs` | #2097 |
+| Stop-contract holes: a lost mount gets its stop on reconnect, a pad stop ends the run, a takeover fences a stuck run, a GoTo raced by a stop is aborted again | `PolarAlignService.MountStop.cs`, `TelescopeService.cs` | #2112 (plan PR 1) |
+| Named stop reasons; an unconfirmed stop leaves the position unverified (`stop_unconfirmed`) | `PolarAlignService.cs`, `TelescopeService.PoseTrust.cs` | #2118 (PR 2) |
+| One measurement per Start; Check is its own confirmed Start; no Dec tilt, a start within 3° of the pole refused; the camera and frames per point | `PolarAlignService.cs`, `PolarAlignService.Stages.cs` | #2116, #2124 (PR 3, 5) | *(§45.18: no confirmation, and a start at the pole is accepted)*
+| The settings section loads before it saves | client `polar_align_settings_state.dart` | #2114 (PR 4) |
+| Fresh, timestamped mount reads only (`pointing_unknown`, `pose_ambiguous`) | `PolarAlignService.FreshReads.cs`, `TelescopeService.FreshReads.cs` | #2119 (PR 6) | *(removed, §45.18)*
+| One motion owner for the whole run (`polar-align-moving-mount`, `mount_busy`); stops and safety parks always get through | `TelescopeService.MotionOwner.cs`, `PolarAlignService.MotionOwner.cs` | #2123 (PR 7) | *(§45.18: the readings before each turn and `mount_busy` are removed)*
+| Move guards: matched rates never rounded up, `slew_timeout`, `slew_stalled`, `dec_moved`, `pier_changed`, the arrival check, ARA-13's field-rotation check (`pier_flip`), the 2″ Dec-spread warning | `PolarAlignService.MoveGuards.cs`, `PolarAlignService.Stages.cs` | #2128 (PR 8) | *(removed, §45.18)*
+| East/West setting and a saved RA motor direction (`turn_wrong_way`, never reversed) | `PolarAlignService.SweepOrigin.cs`, `PolarAlignService.MotorDirection.cs` | #2157 (PR 9) | *(§45.18: the setting stays; the saved direction and its test are removed)*
+| The mount clock gate (`mount-clock-not-verified`) | `TelescopeService.MountClock.cs` | #2087, #2120 (PR 10) |
+| The pre-flight list; Start refuses on its first fail; the per-mount clearance confirm (`polar-align-clearance-not-confirmed`) | `PolarAlignPreflightEvaluator.cs`, `PolarAlignService.Preflight.cs` | #2129 (PR 11) | *(removed, §45.18)*
+| Site, alt-az and CanMoveAxis refusals (`polar-align-site-not-set`, `polar-align-alt-az-mount`, `polar-align-cannot-move-axis`) | `PolarAlignPreflightEvaluator.cs` | #2159 (PR 13) | *(removed, §45.18)*
+| The Polar Aligner's verified stop, follow check and caps | `PolarAligner.cs`, `PolarAlignerService.cs`, `PolarAlignService.Aligner.cs` | #2115 (PR 14) |
+| Each fit's 1σ; "aligned" and the Check's verdict rate error + 2σ | `PolarAlignService.Uncertainty.cs` | #2131 (PR 15) |
+
+**Dropped on 2026-11-21 as beyond NINA parity:** plan PR 12 (the counterweight limit and the start
+band, #2065) and the rest of the old PR 13 (the pose envelope, the motion budget, the fork-mount
+opt-in, the pier-side checks, the `motionsafety` marker). Their five placeholder pre-flight rows were
+removed by #2159.
+
+**No flag lifts a guard.** `force` on `POST /equipment/telescope/slew` lifts only `run_in_progress`;
+it does not lift `mount_held`, `polar-align-moving-mount`, `below-horizon-limit`, `above-clearance-limit`
+or `counterweight-limit` (the GoTo refusal of #2073, not the dropped #2065 limit; Move Admission, ADR 0026). A
+Polar Align start has no `force`. There is no manual (hand-turn) mode: #2174 (#2170) removed #2121's, and a
+mount that cannot move its RA axis is refused.
+
+**Deviations, on purpose.** From the #2048 ARA spec (Joey's re-spec, 2026-11-20): Stop answers after
+the stop is verified; AbortSlew goes before `MoveAxis 0`; `MoveAxis 0` is sent while adjusting too;
+Polar Align turns tracking on while it measures, as NINA; Guiding taking the camera hands tracking back; an unconfirmed stop
+is `failed` with `mount_did_not_stop`. From NINA: the 2× failsafe fails the run (NINA stops the turn
+and goes on); every reading comes from the driver, never the cache (#2070's false zero); the motor's
+sign is learned once per driver version (ASCOM leaves it to the driver, AlpacaBridge #2424).
+
+**Rig checks** (posted on #2048 before the issue closes): the stop traces P0-3/4/5 tune
+`PolarAlignService.MountStop.cs`'s timings; P0-6 (+rate direction) gated #2157 and passed on the rig 2026-11-21; staged runs at 5°, 10°
+and 30° steps.
+
+### 45.18 Timed RA turns from Home, judged by the plate solves (2026-11-24)
+
+On the rig (iOptron HAE29C over Wi-Fi, replies stalling 1–4 s) Polar Align failed 15 of 15 attempts, each
+ended by one of §45.17's verifications of the mount's readings. Joey's decision: base it on NINA's
+three-point alignment, always start from the mount's **Home** position (tube at the pole, counterweights
+down), where two 10° RA turns are safe on any equatorial mount, and let the plate solves be the truth
+about what the mount did. The machinery that made a start from an arbitrary pose safe is deleted.
+
+| What | Where |
+|---|---|
+| A start needs the mount at Home (`polar-align-not-home` when CanFindHome and not AtHome; a mount that cannot find Home is not asked), connected, not parked, a site latitude, the mount clock gate, a trusted position (the mount layer's refusal), a guider that neither guides nor calibrates, the motion owner, and the main camera's solver when the profile measures with it. No checklist, no plan, no confirmation; a start at the pole is accepted | `PolarAlignService.cs` (`ThrowIfStartRefusedAsync`, `ThrowIfNotAtHome`), `PolarAlignService.MotionOwner.cs` |
+| A turn is timed, not read: the fastest rate at or below 3°/s (never above), degrees / rate seconds on the monotonic clock, the lease renewed every second (until the lease granted covers the rest of the turn, §45.19), `MoveAxis 0`, a 2.5 s settle. No mount reading during or after it. A stop from outside ends the run and gets no renewal; every exit stops the motor; a refused motor command is `slew_failed` | `PolarAlignService.Turn.cs` |
+| The turns go the profile's `polar_align.east_direction`; the first frame is looked for at the pole, each later one at the solve before it | `PolarAlignService.Stages.cs` |
+| The fit is cross-checked against the told turns, sizes only (a driver that turns the other way still fits): `axis_fit_failed` when two points are closer than 20″ (the same field) or a solved turn is under 0.3 or over 3 times the told one (§45.19; first cut: more than 5° from it) | `PolarAlignService.Stages.cs` (`FitThreePointOrFail`) |
+| Two measurements, both on `polar_align.camera`: `align`, and after Done `verify` (§45.19; first cut: two stages started by name, `fine` and `check`); the `coarse` stage ("Rough first") is gone | `PolarAlignService.Stages.cs`, `Contracts/EquipmentDtos.cs` |
+| Unchanged: the capture and solve plumbing, frames per point, the fit's σ, the live adjust loop, the Polar Aligner, the session log, the lease | `PolarAlignService.cs`, `PolarAlignService.MountStop.cs`, `PolarAlignService.Aligner.cs` |
+
+Removed with it: the pre-flight list and the per-mount clearance, the start plan and its confirmation, the
+session sweep origin and its 30° limit, the RA motor-direction test and its saved sign, the turn guards
+(stall, time bound, Dec and pier-side watch, reading jump, runaway, arrival, clock-stop top-ups, the
+field-rotation check, the Dec-spread warning), the fresh-read rules for planning and turning, the two
+readings before each turn, the on-axis refusal and the 1° minimum cone, and `POST /polaralign/next`.
+The API side is the 2026-11-24 entry of `design/API_CONTRACT.md`.
+
+### 45.19 Done chains: Home, verify, Home (2026-11-24)
+
+Joey's flow: **Home → Start → three-point measure → live knob adjust → Done → the mount goes Home → verify
+(a second three-point measurement) → the mount goes Home → the user images.** One button starts it and one
+button (Done) finishes it. There is no Check to start by name and no stage on Start.
+
+| What | Where |
+|---|---|
+| Done (`POST /polaralign/complete`) answers at once and acts only while the run adjusts. The run task ends its loop, records the adjust readout (`last_result`, the `complete` row), stops the mount with the exit's own confirmed stop, ends the Polar Aligner's motors, and goes on by itself. At any other moment Done is an accept that does nothing | `PolarAlignService.Chain.cs` (`CompleteAsync`, `BeginVerifyAsync`), `PolarAlignService.cs` (`RunRoutineAsync`) |
+| States after Done: `homing` → `checking` → `homing` → `checked`; `stage` is `verify` from Done on. `polar_align.stage` announces each, with `check_result` once the verdict is known (the last `homing`); `polar_align.checked` only once the mount is back Home, stopped, tracking off | `PolarAlignService.Chain.cs` (`VerifyAfterDoneAsync`), `PolarAlignService.Stages.cs` (`PublishStageAsync`, `FinishCheckedAsync`) |
+| Home is the mount's own Find Home through `ITelescopeMediator.FindHome`, the seam the sequencer and End Night use. The run marks the motion (Stop sends AbortSlew; the REST endpoints refuse other moves), keeps its hold of the motion owner: its Find Home goes out as the holder's own move (`IMountMotionControl.ActAsHolder`), so every other GoTo, park or Find Home is still refused. The run's token (Stop) and a stop from outside end the wait. A Find Home that is refused or does not finish: `home_failed` | `PolarAlignService.Chain.cs` (`GoHomeAsync`), `PolarAlignService.MountStop.cs` |
+| The verify measurement is the align measurement again (turns of `seed_rotation_deg`, tracking on for its turns), with the verdict beside the adjust readout at Done of the same run. A mount that cannot find Home makes no Home trip: its verify measurement turns the opposite way, back to where the run started | `PolarAlignService.Stages.cs` (`RunVerifyStageAsync`, `CheckResultFor`) |
+| After Done's stop the run's reading of the mount's stop count is taken again, so its own AbortSlew does not make the telescope service refuse the verify turns; a stop from outside still ends the run | `PolarAlignService.MountStop.cs` (`RebaselineAbortWatch`, `AbortBaselineSince`) |
+| A solved turn is refused only under 0.3 or over 3 times the told turn: a motor stop that stalls 1 to 4 s over Wi-Fi overruns a 10° turn at 2°/s by 2° to 8°, and three distinct points still fit the axis | `PolarAlignService.Stages.cs` (`MinSolvedTurnRatio`, `MaxSolvedTurnRatio`) |
+| The stop's confirmation counts a reading the mount sampled (`ReadAtUtc`) after the last stop round went out, whatever its age; each read is bounded by `StopCommandTimeout` (3 s), and a slower reply is not confirmed and read again within the 8 s window; the (0, 0) placeholder and a missing reading never count | `PolarAlignService.MountStop.cs` (`UntrustedForStillness`) |
+| A reconnect during a run no longer ends it or flags the pose at once: the run keeps measuring (and goes Home after Done), and the pose is flagged unverified at the run's end | `PolarAlignService.MountStop.cs` |
+| A turn sends no lease renewal once the 3 s lease already granted outlasts the turn's end by 0.5 s, so the stop is never queued behind a renewal that stalls | `PolarAlignService.Turn.cs` (`TurnRaAsync`) |
+
+Removed with it: the `stage` of Start and its `check` value, the Check from the adjust loop and its hand-over,
+`check_step_deg`, `stop_tracking_when_done` and the hand-back of tracking after Done, and the readout kept
+across runs for the next check to compare with. The API side is the 2026-11-24 "Done chains" entry of
+`design/API_CONTRACT.md`.
 
 ---
 
@@ -8580,6 +8687,8 @@ This is a starting suggestion; user adjusts for their specific setup. Pier heigh
 
 As soon as the flip slew returns, before the re-center, re-focus or guider restart, ARA reads Alpaca's `SideOfPier` and compares it with the value read before the slew (#1589). A changed pier side verifies the flip. An unknown pier side (`pierUnknown`, before or after) verifies nothing: log a warning and continue. An unchanged known pier side means the mount likely did not flip: with the §58.9 layers on (`flip_safety_enabled`, the default) the flip fails there and goes to the Layer-4 safe rest, so nothing re-centers or guides an unflipped mount; with them off, ARA posts a Warning notification at once and continues, because some Alpaca drivers lie about pier side. No brand-quirk database (per §52 Alpaca-only commitment).
 
+With the profile's `meridian_use_side_of_pier` off (NINA's "Use Telescope Side Of Pier", #1589; on by default) the user has said this mount's pier side cannot be trusted: the trigger flips by time alone, the flip slew writes no pier-side hint, and this check compares nothing. The flip is not failed or warned about on the pier side, and the completed flip is recorded as not seen to change, for the user to check by eye. NINA has no after-flip pier-side check, so this is its behaviour. The other §58.9 layers are unchanged. What stops a second flip is then the trigger's own 11 h memory of its last flip at that position, as in NINA: a run the client builds for a target (the planner, a mosaic, Add to Sequence, the Simple Mode queue) has one flip trigger per target (on the target's imaging loop, or on the group that holds its filter loops), so that one memory covers every filter. The daemon's Resume Target body and the starter templates carry no flip trigger, as before: the user adds one.
+
 The hour-angle inference this section once named for a driver without `SideOfPier` was dropped on purpose (#1589), and the code has none: the target crosses the meridian whether or not the mount flipped, so a side inferred from hour angle would always look changed and verify nothing. A mount that reports no pier side is the unknown case above.
 
 ### 58.6 Profile schema
@@ -8626,7 +8735,7 @@ When a profile with no confirmed flip (`first_flip_confirmed: false`) fires its 
 >
 > This profile's meridian flips are not confirmed yet. A flip starts in 60 s. Stop the run if the scope could hit the mount. Confirm a completed flip in Settings → Unattended running → When to stop.
 
-The notification has no buttons. During the wait the run status counts down ("Meridian flip — not confirmed yet, starting in 0:59"). If the user doesn't stop the run in 60 s, the flip proceeds; a stop during the wait leaves the mount as it was. The wait is not a confirmation (#1589). When a flip runs to the end on an unconfirmed profile, ARA records it (`first_flip_completed_utc`, and `first_flip_pier_side_changed`: false when the mount reported no pier side, or the same pier side with flip safety off, so a driver that misreports pier side can still be confirmed after a check by eye) and posts a Warning asking the user to confirm it. The user confirms in Settings → Unattended running → When to stop (`POST /api/v1/profile/safety/first-flip/confirm`) if the scope cleared the mount and the tripod and frames and guiding came back; that sets `first_flip_confirmed: true` so later flips run silently. With no completed flip on record the confirm is refused (`first-flip-not-completed`). A flip that fails or is stopped records nothing (with flip safety on, an unchanged pier side fails the flip). ARA never confirms on its own. Re-arm (offered on a confirmed flip and on a completed flip not yet confirmed), a shared profile, an optics-train change and a new profile (a clone of the active profile from the wizard or a duplicate, or a create body) clear the confirmation and the record (the safety net assumes the rig hasn't changed since the user verified). A stored `true` with no completed flip on record (written by the earlier executor, which confirmed when its 60 s wait ended) loads as unconfirmed.
+The notification has no buttons. During the wait the run status counts down ("Meridian flip — not confirmed yet, starting in 0:59"). If the user doesn't stop the run in 60 s, the flip proceeds; a stop during the wait leaves the mount as it was. The wait is not a confirmation (#1589). When a flip runs to the end on an unconfirmed profile, ARA records it (`first_flip_completed_utc`, and `first_flip_pier_side_changed`: false when the mount reported no pier side, or the same pier side with flip safety off, or when "Use telescope side of pier" is off so nothing was compared (§58.5), so a driver that misreports pier side can still be confirmed after a check by eye) and posts a Warning asking the user to confirm it. The user confirms in Settings → Unattended running → When to stop (`POST /api/v1/profile/safety/first-flip/confirm`) if the scope cleared the mount and the tripod and frames and guiding came back; that sets `first_flip_confirmed: true` so later flips run silently. With no completed flip on record the confirm is refused (`first-flip-not-completed`). A flip that fails or is stopped records nothing (with flip safety on, an unchanged pier side fails the flip). ARA never confirms on its own. Re-arm (offered on a confirmed flip and on a completed flip not yet confirmed), a shared profile, an optics-train change and a new profile (a clone of the active profile from the wizard or a duplicate, or a create body) clear the confirmation and the record (the safety net assumes the rig hasn't changed since the user verified). A stored `true` with no completed flip on record (written by the earlier executor, which confirmed when its 60 s wait ended) loads as unconfirmed.
 
 Catches the one failure mode that actually breaks gear: user creates a new profile, gets the timing number wrong, OTA tries to flip into the tripod. The 60-second pause is cheap insurance.
 
@@ -8658,9 +8767,9 @@ Once the slew is in flight, a server-side watchdog samples mount state every 5 s
 
 After the slew completes, before *any* imaging resumes:
 
-- **Plate-solve mandatory** — up to 3 retries (per §58.4)
+- **Plate-solve mandatory** — up to 5 solve tries back to back (owner decision 2026-12-04, #1589; was 3 retries)
 - **If all retries fail: imaging does NOT resume.** Sequence paused, urgent notification fires. Better to lose the rest of the night than to image with a misaimed scope.
-- **Solved position must be within sanity bounds** of the intended target (default ± 2°). If solve succeeds but says "you're 30° off where you should be," fail rather than trust it.
+- **Solved position must be within sanity bounds** of the intended target (default ± 2°). If solve succeeds but says "you're 30° off where you should be," fail at once rather than trust it: no sync, no slew, no further tries.
 
 **Layer 4: Safe rest state on any failure**
 
@@ -8672,6 +8781,16 @@ When any of Layers 1-3 trigger a failure, the mount goes to a known-safe state i
 - Guider stopped (PHD2 corrections on a mis-aimed scope can drift further)
 - Sequence marked paused; in-flight target's frames preserved
 - Urgent notification fires — bundled looping alarm audio plays on any connected WILMA device, per §35.5
+
+**Clearance limit (#1589)**
+
+A per-profile `clearance_max_altitude_deg`, active only while `clearance_limit_enabled` is on (off by default, so an upgraded profile behaves as before; the safety section, D9). It answers the 2026-11-05 near miss on the CM4: tracking M33 near the zenith with the rotator at PA 72°, the camera came close to the mount 30 minutes before any flip was due, and the only altitude limit was the horizon floor. While it is on:
+
+- A REST GoTo (not a sync) to a target at or above it answers 409 `above-clearance-limit` (`altitude_deg`, `limit_deg`; `force` does not bypass it), and a sequence GoTo, a Center iteration or the flip goto fails the instruction before anything reaches the mount, with no op fault. It is one of Move Admission's position limits (ADR 0026).
+- The flip does not start when the target will be at or above it at the flip (Layer 1's endpoint prediction, run whether or not `flip_safety_enabled` is on): nothing is touched and the run halts as on a failed flight check.
+- `MountClearanceWatch` reads the mount's cached position every 5 s; a tracking, unparked, still mount at or above the limit has its tracking and guiding stopped, every active run paused (a plain daemon pause, so the §58.12 shutdown and its park do not start from it) and one Critical notification. It never slews, parks or unparks. Tracking turned back on above the limit is stopped again, with a new notification. The mount's RA follows the mount's own clock, so while the #2071 mount clock check has not verified that clock the watch takes the hour angle from the mount's own sidereal time, not the rig clock's; a mount that reports none is not judged (logged once) until its clock is verified.
+
+At the limit counts as reached. One value covers the profile: it does not follow the rotator angle or the imaging train, so the user sets it for the angle where the camera comes closest. A pad move (MoveAxis) and the path of a slew are not checked; only where a slew ends is. PUT `/profile/safety` refuses a value not above 0° and under 90° (400).
 
 ### 58.10 Severity escalation during unattended hours
 

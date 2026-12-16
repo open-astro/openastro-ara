@@ -55,13 +55,16 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                     StartBlock(context);
 
                     (next, canContinue) = GetNextItem(context, previous);
+                    // The finished item the triggers are told of before the next one. Null once they
+                    // are asked a second time after a pause that a trigger armed (see below).
+                    var finished = previous;
                     while (next != null && canContinue) {
                         token.ThrowIfCancellationRequested();
                         if (pauseGate != null) {
                             await pauseGate.WaitWhilePausedAsync(token);
                         }
                         var triggersInterrupt = pauseGate?.InterruptToken ?? CancellationToken.None;
-                        await RunTriggers(context, previous, next, progress, token);
+                        await RunTriggers(context, finished, next, progress, token);
                         if (triggersInterrupt.IsCancellationRequested && !token.IsCancellationRequested) {
                             // A pause stopped a trigger (an autofocus): suspend, then ask the
                             // triggers again before this item.
@@ -73,8 +76,27 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                             // again so the suspension lands BEFORE this item — the
                             // pre-trigger wait above has already been passed, and
                             // imaging must not continue on a rig in safe rest.
-                            // Free when the gate is unarmed.
+                            // Free when the gate is unarmed. The wait is never skipped: it
+                            // also carries the Stop check.
+                            var armedByATrigger = pauseGate.IsPauseRequested;
                             await pauseGate.WaitWhilePausedAsync(token);
+                            if (armedByATrigger) {
+                                // #1589 — after Resume the triggers are asked again before this
+                                // item: the flip that failed is tried again, or the run waits
+                                // again, before any frame. Of the plan's own steps only the flip
+                                // trigger leaves a pause armed here (Dither, Start Guiding,
+                                // Autofocus and a prompt wait inside themselves); a Pause pressed
+                                // while a trigger ran lands here too, and asking again is harmless.
+                                // Every trigger of the container is asked again, not only the flip:
+                                // each one's ShouldTrigger decides, so a trigger whose work is done
+                                // declines. A new trigger must stay safe to be asked twice in a row.
+                                // Every trigger has had its turn for the item that finished, so the
+                                // second ask names none: a trigger that counts finished frames (Dither,
+                                // Autofocus after exposures) would count that frame twice, and a Dither
+                                // that fired on the recount started guiding ahead of the flip trigger.
+                                finished = null;
+                                continue;
+                            }
                         }
                         // §38.9 live edit — the pause window: `next` was picked
                         // BEFORE the gate suspended, so a live remove during the
@@ -88,12 +110,15 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                         }
                         // A user's pause stops the instruction in progress, and it runs again on
                         // Resume (user, 2026-11-11); a frame (and a container, whose frames are
-                        // its own items) still finishes first (unless the pause is the star-lost one, which
-                        // stops the frame and has it taken again on Resume), and so does a flat set, which takes its
+                        // its own items) still finishes first (unless the pause is a guiding-lost one, which
+                        // stops a LIGHT and has it taken again on Resume; a dark or bias needs no guiding and
+                        // finishes, #2169; a person's Pause stops every exposure, dark and bias too, #2172), and so does a flat set, which takes its
                         // frames inside one instruction and would shoot the whole set again.
                         if (pauseGate != null && next is not ISequenceContainer
                                 && next is not SequenceItem.FlatDevice.FlatPanelFlats && next is not SequenceItem.FlatDevice.SkyFlats) {
-                            var interrupt = next is IExposureItem ? pauseGate.FrameInterruptToken : pauseGate.InterruptToken;
+                            var interrupt = next is IExposureItem exposure
+                                ? (UnguidedExposureWriter.IsLight(exposure) ? pauseGate.FrameInterruptToken : pauseGate.ExposureInterruptToken)
+                                : pauseGate.InterruptToken;
                             using var interruptible = CancellationTokenSource.CreateLinkedTokenSource(token, interrupt);
                             try {
                                 await next.Run(progress, interruptible.Token);
@@ -109,6 +134,7 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                             await next.Run(progress, token);
                         }
                         previous = next;
+                        finished = previous;
 
                         (next, canContinue) = GetNextItem(context, previous);
                         await RunTriggersAfter(context, previous, next, progress, token);

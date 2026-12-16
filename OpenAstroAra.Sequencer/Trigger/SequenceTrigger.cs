@@ -136,7 +136,7 @@ namespace OpenAstroAra.Sequencer.Trigger {
                 await this.Execute(context, progress, interruptible?.Token ?? token);
                 foreach (var instruction in TriggerRunner.GetItemsSnapshot()) {
                     if (instruction.Status == SequenceEntityStatus.FAILED) {
-                        throw new SequenceEntityFailedException($"{instruction} failed to exectue");
+                        throw new SequenceEntityFailedException($"{(string.IsNullOrWhiteSpace(instruction.Name) ? instruction.GetType().Name : instruction.Name)} failed");
                     }
                 }
                 Status = SequenceEntityStatus.FINISHED;

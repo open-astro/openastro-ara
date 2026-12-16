@@ -18,6 +18,7 @@ import '../../models/focuser_status.dart';
 import '../../models/switch_device.dart';
 import '../../models/weather_status.dart';
 import '../../widgets/equipment/cooling_fan_picker.dart';
+import '../../widgets/equipment/pose_solve_check.dart';
 import '../../widgets/settings/section_load_state.dart';
 import '../../widgets/simple/filter_wheel.dart';
 import '../../state/equipment/camera_state.dart';
@@ -44,6 +45,7 @@ import '../../state/settings/autofocus_settings_state.dart';
 import '../../state/imaging/exposure_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/imaging/main_camera_state.dart';
+import '../../state/equipment/mount_home_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/settings/safety_policies_state.dart';
@@ -768,8 +770,9 @@ class _OnOff extends StatelessWidget {
 /// label, id), keys '[keyPrefix]-id'): for a choice whose chips may not fit
 /// one line (the wheel's filters, the Keep focus sharp presets at large
 /// text). The picked chip takes no tap.
-class _ChipsRow<T> extends StatelessWidget {
-  const _ChipsRow({
+class SimpleChipsRow<T> extends StatelessWidget {
+  const SimpleChipsRow({
+    super.key,
     required this.label,
     required this.keyPrefix,
     required this.options,
@@ -982,60 +985,6 @@ final simpleMountMotionProvider =
       SimpleMountMotionNotifier.new,
     );
 
-/// Home asked in the Mount window (#1649), from the tap until the mount stops
-/// moving, as the Dome window's asks: the window and the status pill read
-/// Finding home…. Nothing moving within a few seconds (already home, or a
-/// fast mount between two reads) clears it.
-class SimpleMountHomeNotifier extends Notifier<bool> {
-  bool _moved = false;
-  Timer? _still;
-
-  @override
-  bool build() {
-    ref.onDispose(() => _still?.cancel());
-    ref.listen(mountProvider.select((s) => s.value), (_, m) {
-      if (!state) return;
-      if (m == null || !m.isConnected) return clear();
-      if (m.isBusy) {
-        _moved = true;
-        _still?.cancel();
-        _still = null;
-      } else if (_moved) {
-        clear();
-      }
-    });
-    return false;
-  }
-
-  /// Sends the mount home; true when it took the ask (it throws why not).
-  Future<bool> home() async {
-    state = true;
-    _moved = false;
-    _still?.cancel();
-    _still = Timer(const Duration(seconds: 3), () {
-      if (!_moved) clear();
-    });
-    try {
-      final ok = await ref.read(mountProvider.notifier).findHome();
-      if (!ok) clear();
-      return ok;
-    } catch (_) {
-      clear();
-      rethrow;
-    }
-  }
-
-  void clear() {
-    _still?.cancel();
-    _still = null;
-    state = false;
-  }
-}
-
-final simpleMountHomeProvider = NotifierProvider<SimpleMountHomeNotifier, bool>(
-  SimpleMountHomeNotifier.new,
-);
-
 /// The mount's window: tracking (On / Off) and its speed, Parked / Unparked
 /// / Home, the automatic meridian flip (the profile's, so plans flip by it
 /// too), and beside them the direction pad, its bottom level with the
@@ -1164,7 +1113,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
           );
         }
       }
-      final homing = ref.watch(simpleMountHomeProvider);
+      final homing = ref.watch(mountHomeProvider);
       final canHome = caps?.canFindHome ?? false;
       final position = m.parked ? 'parked' : 'unparked';
       children.add(
@@ -1271,6 +1220,26 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
             ),
           ),
         );
+        // #1589 — the rig's clearance limit, read-only here: it is measured
+        // per rig and set in the full app.
+        children.add(
+          simpleWindowRow(
+            context.l10n.deviceClearanceLimit,
+            id: 'Clearance limit',
+            Tooltip(
+              message: context.l10n.deviceClearanceLimitHint,
+              child: Text(
+                p.clearanceLimitEnabled
+                    ? context.l10n.deviceClearanceLimitAt(
+                        _clearanceDegText(p.clearanceMaxAltitudeDeg),
+                      )
+                    : context.l10n.deviceOff,
+                key: const Key('simple-mount-clearance'),
+                style: kSimpleText,
+              ),
+            ),
+          ),
+        );
       } else {
         children.add(
           SectionNotLoaded(
@@ -1340,11 +1309,12 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
             // The centre: Home, and Stop while the mount moves on its own
             // (a Home, a GoTo, a park); a pad move stops on letting go.
             moving:
-                ref.watch(simpleMountHomeProvider) ||
+                ref.watch(mountHomeProvider) ||
                 (m.isBusy && !ref.watch(simplePadMovingProvider)),
             canHome: caps?.canFindHome ?? false,
-            // #2070 — Home by the mount's model is refused while unverified.
-            onHome: m.parked || m.isBusy || m.positionUnverified
+            // #2173 — Home stays on while the position is unverified (NINA allows
+            // Find Home at any time): it is the way out of an unverified position.
+            onHome: m.parked || m.isBusy
                 ? null
                 : () => planRunning
                       ? setState(() => _asking = false)
@@ -1416,7 +1386,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   );
 
   void _home(BuildContext context) =>
-      _run(context, () => ref.read(simpleMountHomeProvider.notifier).home());
+      _run(context, () => ref.read(mountHomeProvider.notifier).home());
 
   /// Set once: the profile keeps it. Applied to the rig's copy (loaded once
   /// more first when it isn't in) and saved whole; not loaded, refused or
@@ -1468,7 +1438,16 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
           ),
           if (!m.atHome)
             Text(
-              l10n.mountPositionUnverifiedRunZeroSearch,
+              // #2173 — Home is the way out on a mount that can find Home (then
+              // an eye check, unless only the stop was unconfirmed or the driver
+              // says its Home is a sensor search).
+              (m.capabilities?.canFindHome ?? false)
+                  ? (m.positionUnverifiedByStop
+                        ? l10n.mountPositionStopUnconfirmedPressHome
+                        : (m.capabilities?.homeIsSensorSearch ?? false)
+                        ? l10n.mountPositionSensorSearchPressHome
+                        : l10n.mountPositionUnverifiedPressHome)
+                  : l10n.mountPositionUnverifiedRunZeroSearch,
               key: const Key('simple-mount-run-zero-search'),
               style: kSimpleCaption,
             )
@@ -1495,6 +1474,8 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                 child: Text(l10n.mountConfirmAtHome),
               ),
             ),
+          // #2173 — or a plate solve, which moves nothing.
+          const PoseSolveCheck(textStyle: kSimpleCaption),
         ],
       ),
     );
@@ -1586,6 +1567,16 @@ class _SimpleGainSliderState extends ConsumerState<SimpleGainSlider> {
       ],
     );
   }
+}
+
+/// "80" or "79.5": the clearance limit as the rig stops at it (#1589). Whole
+/// degrees only when the value is whole, and one decimal rounded down
+/// otherwise, so the readout never shows a limit higher than the real stop.
+String _clearanceDegText(double v) {
+  final tenths = (v * 10 + 1e-9).floorToDouble() / 10;
+  return tenths == tenths.roundToDouble()
+      ? tenths.toStringAsFixed(0)
+      : tenths.toStringAsFixed(1);
 }
 
 /// "12 000": a focuser position, grouped in thousands.
@@ -1828,7 +1819,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         style: kSimpleCaption,
       ),
       if (on) ...[
-        _ChipsRow<KeepFocusSharp>(
+        SimpleChipsRow<KeepFocusSharp>(
           label: l10n.deviceKeepFocusSharp,
           keyPrefix: 'simple-focuser-sharp',
           options: [
@@ -1856,7 +1847,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         ),
         // Without a wheel there is no filter to pick.
         if (slots.isNotEmpty) ...[
-          _ChipsRow<String>(
+          SimpleChipsRow<String>(
             label: l10n.deviceAfFilter,
             keyPrefix: 'simple-focuser-af-filter',
             options: [
@@ -2855,12 +2846,18 @@ class _SimpleGuideGainSliderState extends ConsumerState<SimpleGuideGainSlider> {
 
   @override
   Widget build(BuildContext context) {
-    // Not in from the rig yet: the class value shows; a change is refused.
+    // Not in from the rig yet: no value and no slider (ADR 0015: never a
+    // client default); the section loads itself.
     final gain =
         _drag ??
-        (ref.watch(phd2SettingsProvider).value ?? const Phd2Settings())
-            .guideCameraGain
-            .toDouble();
+        ref.watch(phd2SettingsProvider).value?.guideCameraGain.toDouble();
+    if (gain == null) {
+      return simpleWindowRow(
+        context.l10n.deviceGain,
+        id: 'Gain',
+        Text('—', style: kSimpleText),
+      );
+    }
     // Merged: Slider's own node carries the value as its label, so a plain
     // Semantics parent would leave VoiceOver's adjustable node unnamed.
     final slider = MergeSemantics(
@@ -4590,10 +4587,10 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
 
   Widget _tiles(BuildContext context, WeatherStatus s) {
     final l10n = context.l10n;
-    // Not in from the rig: the defaults, which mark nothing.
-    final p = ref.watch(safetyPoliciesProvider).value ?? const SafetyPolicies();
+    // Not in from the rig: no limits, which mark nothing.
+    final p = ref.watch(safetyPoliciesProvider).value;
     // Marked only when these limits act (the daemon's same checks, §35.1).
-    final mark = p.weatherTriggersEnabled;
+    final mark = p != null && p.weatherTriggersEnabled;
     final t = s.temperatureC, dew = s.dewPointC, hum = s.humidityPct;
     final speed = s.windSpeedMs, gust = s.windGustMs;
     final tiles = <_WeatherTile>[
@@ -4691,7 +4688,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
           ],
           // A gust past the limit marks the tile and its gust, not the lower
           // sustained speed the number shows.
-          past: over(shown) || gustOver
+          past: mark && (over(shown) || gustOver)
               ? l10n.deviceLimit('${p.maxWindKmh} km/h')
               : null,
           numberPast: over(shown),

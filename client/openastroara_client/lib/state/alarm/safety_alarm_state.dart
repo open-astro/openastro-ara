@@ -181,9 +181,22 @@ class SafetyAlarmState {
 /// 3 a.m. siren for a passing cloud you were watching anyway). `safety.safe`
 /// auto-silences; the modal's Silence button stops it manually. The master
 /// on/off is the existing Notifications "Sound alert" toggle.
+///
+/// 2026-12-03 — a run held because the mount stopped tracking
+/// (`sequence.paused` with reason_code `tracking_lost`) rings too, with the
+/// daemon's plain reason; that run's resume or end silences it, and so does
+/// a later `sequence.paused` for that run with no `tracking_lost` reason.
 class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   Timer? _delayTimer;
   SafetyAlarmPlayer? _player;
+  // The runs whose tracking-stop hold rang the alarm; only their resume or
+  // end silences it (never a weather alarm). A set: parallel runs can both be
+  // held (2026-12-04 review).
+  final Set<String> _trackingRunIds = {};
+  // A weather alarm or emergency stop stands until `safety.safe` (2026-12-04
+  // review): with a tracking stop at the same time, the alarm ends only when
+  // both are settled.
+  bool _weatherActive = false;
   bool _delayTouched = false;
   bool _toneTouched = false;
   Future<void>? _restoreDone;
@@ -199,6 +212,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
       if (event == null) return;
       switch (event.type) {
         case 'safety.unsafe':
+          _weatherActive = true; // a weather alarm: a resume must not end it
           final reasons = event.payload['reasons'];
           trigger(
             reasons is List && reasons.isNotEmpty
@@ -206,9 +220,39 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
                 : 'Conditions are UNSAFE',
           );
         case 'safety.emergency_stop':
+          _weatherActive = true;
           trigger(kEmergencyStopReason, urgent: true);
         case 'safety.safe':
+          // A tracking-stop alarm is not the weather's: only its run's
+          // resume or end (or Silence) stops it.
+          _weatherActive = false;
+          if (_trackingRunIds.isNotEmpty) return;
           silence();
+        case 'sequence.paused':
+          if (event.payload['reason_code'] != 'tracking_lost') {
+            // The held run paused again for another reason: the user's
+            // Resume settled the tracking stop (the daemon took its reason)
+            // and the run now waits on something else, such as a mount at
+            // rest after a flip. That pause says so on its own.
+            if (!_trackingRunIds.remove(event.payload['sequence_id'])) return;
+            if (_trackingRunIds.isEmpty && !_weatherActive) silence();
+            return;
+          }
+          final text = event.payload['reason_text'];
+          trigger(
+            text is String && text.isNotEmpty ? text : kTrackingLostReason,
+          );
+          // Recorded even under a weather alarm, so `safety.safe` leaves the
+          // ringing to this held run.
+          final heldRun = event.payload['sequence_id'];
+          if (heldRun is String) _trackingRunIds.add(heldRun);
+        case 'sequence.resumed' ||
+            'sequence.stopped' ||
+            'sequence.aborted' ||
+            'sequence.complete' ||
+            'sequence.failed':
+          if (!_trackingRunIds.remove(event.payload['sequence_id'])) return;
+          if (_trackingRunIds.isEmpty && !_weatherActive) silence();
       }
     });
     _restoreDone = _restore();
@@ -309,6 +353,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// Stops the countdown and/or the tone — the modal's Silence button and
   /// the daemon's `safety.safe` both land here.
   void silence() {
+    _trackingRunIds.clear();
+    // Silenced is answered: a held run's later resume must not keep ringing
+    // for a weather alarm the user already silenced (2026-12-04 review).
+    _weatherActive = false;
     _delayTimer?.cancel();
     _delayTimer = null;
     if (state.ringing) {
@@ -329,6 +377,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
 
 /// The alarm's reason for a `safety.emergency_stop` on its own.
 const kEmergencyStopReason = 'EMERGENCY STOP triggered';
+
+/// The alarm's reason for a tracking-stop hold whose `sequence.paused` frame
+/// carries no text.
+const kTrackingLostReason = 'The mount stopped tracking. The run is paused.';
 
 final safetyAlarmProvider =
     NotifierProvider<SafetyAlarmController, SafetyAlarmState>(

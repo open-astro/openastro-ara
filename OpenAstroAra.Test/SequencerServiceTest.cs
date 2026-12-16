@@ -63,14 +63,14 @@ namespace OpenAstroAra.Test {
                 UnattendedShutdownService? unattendedShutdown = null,
                 IProfileStore? profileStore = null, ICalibrationService? calibration = null,
                 INotificationService? notifications = null, string? templateOrigin = null, ICameraService? camera = null,
-                IPolarAlignService? polarAlign = null) {
+                IPolarAlignService? polarAlign = null, ITelescopeService? telescope = null) {
             factory ??= HeadlessSequencerFactory.WithDefaults();
             var deserializer = new SequenceBodyDeserializer(factory);
             var fake = new FakeSequenceService(id, body, templateOrigin);
             return new SequencerService(deserializer, ws: ws, sequencesResolver: () => fake, checkpoint: null,
                 frames: frames, unattendedShutdown: unattendedShutdown,
                 profileStore: profileStore, calibrationResolver: () => calibration, notifications: notifications,
-                cameraResolver: () => camera, polarAlignResolver: () => polarAlign);
+                cameraResolver: () => camera, polarAlignResolver: () => polarAlign, telescopeServiceResolver: () => telescope);
         }
 
         [Test]
@@ -1001,6 +1001,89 @@ namespace OpenAstroAra.Test {
             Assert.That(done.InstructionsCompleted, Is.EqualTo(1), "the frame finished and the next instruction never ran");
         }
 
+        /// <summary>The camera service aborts a cancelled exposure and saves nothing (CameraService.TryAbortQuietly).</summary>
+        private static void AbortableCapture(Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator> imaging,
+                TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData> frame) =>
+            imaging.Setup(m => m.CaptureImage(It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), It.IsAny<CancellationToken>(),
+                    It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>>(), It.IsAny<string>()))
+                .Returns((OpenAstroAra.Equipment.Model.CaptureSequence _, CancellationToken token, IProgress<OpenAstroAra.Core.Model.ApplicationStatus> _, string _) =>
+                    frame.Task.WaitAsync(token));
+
+        private static async Task<CancellationToken> CaptureTokenAsync(Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator> imaging, int calls = 1) {
+            for (var i = 0; i < 500 && imaging.Invocations.Count(v => v.Method.Name == "CaptureImage") < calls; i++) {
+                await Task.Delay(10);
+            }
+            Assert.That(imaging.Invocations.Count(v => v.Method.Name == "CaptureImage"), Is.GreaterThanOrEqualTo(calls), "the camera was asked for the frame");
+            return (CancellationToken)imaging.Invocations.Last(v => v.Method.Name == "CaptureImage").Arguments[1]!;
+        }
+
+        [Test]
+        public async Task A_user_pause_stops_the_frame_in_progress_and_resume_takes_it_again() {
+            // #2172 — Pause during a long light stops the camera at once; the frame is not counted, and Resume takes it again.
+            var (svc, id, imaging, frame) = ExposingRun(exposureSeconds: 299);
+            AbortableCapture(imaging, frame);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            var capture = await CaptureTokenAsync(imaging);
+
+            await svc.PauseAsync(id, null, CancellationToken.None);
+
+            Assert.That(capture.IsCancellationRequested, Is.True, "the exposure in progress is stopped, not left to run its 299 s");
+            Assert.That((svc.PauseInterruptsFrame(id), svc.PauseInterruptsEveryExposure(id)), Is.EqualTo((true, true)));
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            var paused = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(paused!.InstructionsCompleted, Is.Zero, "the stopped frame is not counted");
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: false, Refocus: false), null, CancellationToken.None);
+            await CaptureTokenAsync(imaging, calls: 2);
+            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            var done = await WaitForTerminalAsync(svc, id);
+            Assert.That(done!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(imaging.Invocations.Count(v => v.Method.Name == "CaptureImage"), Is.EqualTo(2), "taken again once");
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(2), "the frame counted once, then the note after it");
+        }
+
+        [Test]
+        public async Task Pause_after_frame_lets_the_frame_finish_then_pauses() {
+            // #2172 — "Pause after this frame": the exposure in progress is filed and counted, then the run holds.
+            var (svc, id, imaging, frame) = ExposingRun(exposureSeconds: 299);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            var capture = await CaptureTokenAsync(imaging);
+
+            await svc.PauseAsync(id, afterFrame: true, null, CancellationToken.None);
+            await Task.Delay(200);
+            var during = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That((during!.State, capture.IsCancellationRequested), Is.EqualTo((SequenceRunState.Running, false)), "the exposure in progress is not lost");
+
+            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            var paused = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(paused!.InstructionsCompleted, Is.EqualTo(1), "the frame was filed before the pause");
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_pause_now_overrides_a_pending_stop_after_frame_and_holds_the_run() {
+            // #2172 — Stop after frame is waiting on the exposure, then the person presses Pause: the frame stops
+            // and the run holds Paused instead of ending.
+            var (svc, id, imaging, frame) = ExposingRun(exposureSeconds: 299);
+            AbortableCapture(imaging, frame);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            await CaptureTokenAsync(imaging);
+
+            await svc.StopAfterFrameAsync(id, null, CancellationToken.None);
+            await svc.PauseAsync(id, null, CancellationToken.None);
+
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            var paused = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(paused!.StopAfterFrame, Is.False, "the stop after frame gave way to the pause");
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
         [Test]
         public async Task Stop_after_frame_with_no_exposure_in_progress_stops_now() {
             var id = Guid.NewGuid();
@@ -1268,6 +1351,259 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_guided_link_loss_pause_stops_the_frame_but_no_later_daemon_pause_adopts_it() {
+            // #2169 — the guider asks for the frame stop without the star-lost watch's adoptable custody.
+            var id = Guid.NewGuid();
+            var svc = BuildService(id, BuildBody(c => {
+                c.Items.Add(new WaitForTimeSpan { Time = 600 });
+            }), new RecordingWsBroadcaster());
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+
+            Assert.That(await svc.PauseActiveRunsAsync(adoptable: false, interruptFrames: true, CancellationToken.None), Is.EquivalentTo(new[] { id }));
+            Assert.That(svc.PauseInterruptsFrame(id), Is.True, "the guided link-loss pause stops the frame");
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            Assert.That(await svc.PauseActiveRunsAsync(CancellationToken.None), Is.Empty, "the pause is not adoptable");
+
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_guided_link_loss_pause_cancels_the_light_capture_in_progress() {
+            // #2169 review — through the service to a real TakeExposure: the light's capture is cancelled at once.
+            var (svc, id, imaging, _) = ExposingRun(exposureSeconds: 300);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            for (var i = 0; i < 500 && !imaging.Invocations.Any(v => v.Method.Name == "CaptureImage"); i++) {
+                await Task.Delay(10);
+            }
+            var capture = (CancellationToken)imaging.Invocations.Last(v => v.Method.Name == "CaptureImage").Arguments[1]!;
+            Assert.That(capture.IsCancellationRequested, Is.False, "precondition: the light is exposing");
+
+            await svc.PauseActiveRunsAsync(adoptable: false, interruptFrames: true, CancellationToken.None);
+
+            Assert.That(capture.IsCancellationRequested, Is.True, "the light's capture is cancelled, not left to finish unguided");
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        // ── 2026-12-03 rig: a mount that stopped tracking holds the run for the user ──
+
+        private const string TrackingText = "The mount stopped tracking. Check the mount, then press Resume.";
+
+        private static async Task<(SequencerService Svc, Guid Id, RecordingWsBroadcaster Ws)> LongWaitRunAsync(ITelescopeService? telescope = null,
+                bool lightAfter = false) {
+            var id = Guid.NewGuid();
+            var ws = new RecordingWsBroadcaster();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            var svc = BuildService(id, BuildBody(c => {
+                c.Items.Add(new WaitForTimeSpan { Time = 600 });
+                if (lightAfter) {
+                    c.Items.Add(factory.GetItem<OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure>()); // a LIGHT frame ahead
+                }
+            }, factory), ws, telescope: telescope, factory: factory);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            return (svc, id, ws);
+        }
+
+        private static async Task<(SequencerService Svc, Guid Id, RecordingWsBroadcaster Ws)> TrackingHeldRunAsync(ITelescopeService? telescope = null) {
+            var (svc, id, ws) = await LongWaitRunAsync(telescope);
+            var paused = await svc.PauseActiveRunsAsync(adoptable: false, interruptFrames: true, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            Assert.That(await svc.HoldRunsForUserAsync(paused, SequencerService.TrackingLostReasonCode, TrackingText, CancellationToken.None),
+                Is.EqualTo(1));
+            return (svc, id, ws);
+        }
+
+        [Test]
+        public async Task HoldRunsForUserAsync_holds_a_daemon_paused_run_awaiting_the_user_with_its_reason() {
+            var (svc, id, ws) = await TrackingHeldRunAsync();
+
+            var state = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "only the user's Resume may go on");
+            Assert.That(state.ReasonCode, Is.EqualTo("tracking_lost"));
+            Assert.That(state.ReasonText, Is.EqualTo(TrackingText));
+            for (var i = 0; i < 100 && !ws.Records.Any(r => r.Type == "sequence.paused" && ReasonCodeOf(r.Payload) == "tracking_lost"); i++) {
+                await Task.Delay(20);
+            }
+            Assert.That(ws.Records.Any(r => r.Type == "sequence.paused" && ReasonCodeOf(r.Payload) == "tracking_lost"), Is.True,
+                "the client's alarm rings on this frame");
+            Assert.That(await svc.ResumeRunsAsync(new[] { id }, CancellationToken.None), Is.Zero, "no daemon resume releases it");
+
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        private static string? ReasonCodeOf(JsonElement payload) =>
+            payload.TryGetProperty("reason_code", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : null;
+
+        [Test]
+        public async Task HoldRunsForUserAsync_leaves_a_run_the_user_paused_alone() {
+            var (svc, id, _) = await LongWaitRunAsync();
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            Assert.That(await svc.HoldRunsForUserAsync(new[] { id }, SequencerService.TrackingLostReasonCode, TrackingText, CancellationToken.None),
+                Is.Zero);
+
+            var state = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Paused), "the user owns this pause");
+            Assert.That(state.ReasonCode, Is.Null);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task Resume_after_a_tracking_hold_clears_the_reason_and_turns_tracking_on_first() {
+            var telescope = new Mock<ITelescopeService>();
+            SequencerService? svcRef = null;
+            var idRef = Guid.Empty;
+            SequenceRunState? stateAtTrackingOn = null;
+            telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Callback(() => stateAtTrackingOn = svcRef!.GetRunStateAsync(idRef, CancellationToken.None).Result!.State)
+                .Returns(Task.CompletedTask);
+            var (svc, id, _) = await TrackingHeldRunAsync(telescope.Object);
+            (svcRef, idRef) = (svc, id);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(stateAtTrackingOn, Is.EqualTo(SequenceRunState.PausedAwaitingUser), "tracking is on before the run goes on");
+            var state = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Running));
+            Assert.That(state.ReasonCode, Is.Null);
+            Assert.That(state.ReasonText, Is.Null);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task PauseRunsAsync_pauses_only_the_runs_it_is_given() {
+            // 2026-12-03 review — a tracking stop pauses only the runs that need tracking, never a darks run.
+            var (svc, id, _) = await LongWaitRunAsync();
+
+            Assert.That(await svc.PauseRunsAsync(new[] { Guid.NewGuid() }, interruptFrames: true, CancellationToken.None), Is.Empty);
+            await Task.Delay(100);
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Running),
+                "a run not named goes on");
+
+            Assert.That(await svc.PauseRunsAsync(new[] { id }, interruptFrames: true, CancellationToken.None), Is.EqualTo(new[] { id }));
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_user_resume_rearms_the_tracking_watch() {
+            var telescope = new Mock<ITelescopeService>();
+            var (svc, id, _) = await LongWaitRunAsync(telescope.Object, lightAfter: true);
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.RearmTrackingWatch(), Times.Once, "a mount still stopped after the Resume is caught again");
+            telescope.Verify(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never,
+                "an ordinary Resume leaves tracking alone");
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_tracking_watch_that_cannot_be_rearmed_never_keeps_the_run_paused() {
+            var telescope = new Mock<ITelescopeService>();
+            telescope.Setup(t => t.RearmTrackingWatch()).Throws(new InvalidOperationException("mount service fault"));
+            var (svc, id, _) = await LongWaitRunAsync(telescope.Object, lightAfter: true);
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_resume_of_a_run_that_needs_no_tracking_does_not_rearm_the_tracking_watch() {
+            // 2026-12-04 review — a darks run's tracking stop was only a notification; re-arming on each Resume
+            // would post it again after every pause.
+            var telescope = new Mock<ITelescopeService>();
+            var (svc, id, _) = await LongWaitRunAsync(telescope.Object);
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.RearmTrackingWatch(), Times.Never);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_tracking_hold_during_a_meridian_wait_keeps_its_reason_over_the_flip_reports_until_the_user_resumes() {
+            // 2026-12-03 + #1589 — the mount stops tracking at its own limit while the flip waits to pass the meridian.
+            // The hold lands at the next boundary, after the flip: the flip's wait and closing reports must not take
+            // the tracking_lost reason (and the client's safety alarm) away, and the user's Resume turns tracking on.
+            var coords = new OpenAstroAra.Astrometry.Coordinates(
+                OpenAstroAra.Astrometry.Angle.ByHours(5), OpenAstroAra.Astrometry.Angle.ByDegree(20),
+                OpenAstroAra.Astrometry.Epoch.J2000);
+            var mediator = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
+            mediator.Setup(t => t.GetCurrentPosition()).Returns(coords);
+            mediator.Setup(t => t.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo {
+                Connected = true, TrackingEnabled = true, TimeToMeridianFlip = 0, Coordinates = coords,
+            });
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource();
+            var executor = new Mock<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>();
+            executor
+                .Setup(x => x.MeridianFlip(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<TimeSpan>(),
+                    It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (OpenAstroAra.Astrometry.Coordinates _, TimeSpan _, IProgress<OpenAstroAra.Core.Model.ApplicationStatus> p, CancellationToken _) => {
+                    p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = MeridianFlipExecutor.WaitSource, Status = "Passing meridian — 00:10:00" });
+                    waiting.TrySetResult();
+                    await release.Task;
+                    p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = MeridianFlipExecutor.WaitSource, Status = "Passing meridian — 00:00:01" });
+                    p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
+                    return true;
+                });
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.MeridianFlipSettings.UseSideOfPier = false;
+            var factory = HeadlessSequencerFactory.WithDefaults(
+                telescopeMediator: mediator.Object, profileService: profile, meridianFlipExecutor: executor.Object);
+            var telescope = new Mock<ITelescopeService>();
+            var id = Guid.NewGuid();
+            var svc = BuildService(id, BuildBody(c => {
+                c.Triggers.Add(new OpenAstroAra.Sequencer.Trigger.MeridianFlip.MeridianFlipTrigger(
+                    profile, mediator.Object, executor.Object));
+                c.Items.Add(new Annotation { Name = "after the flip" });
+            }, factory), factory: factory, telescope: telescope.Object);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(await svc.HoldRunsForUserAsync(new[] { id }, SequencerService.TrackingLostReasonCode, TrackingText, CancellationToken.None),
+                Is.EqualTo(1), "precondition: the run is Running inside the flip");
+            release.SetResult();
+
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+            await Task.Delay(100); // progress reports are posted to the pool: let any late one land
+            var held = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(held!.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(held.ReasonCode, Is.EqualTo("tracking_lost"), "the flip's reports do not take the hold's reason");
+            Assert.That(held.ReasonText, Is.EqualTo(TrackingText));
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once, "the Resume turns tracking on");
+            telescope.Verify(t => t.RearmTrackingWatch(), Times.Once);
+            var done = await WaitForTerminalAsync(svc, id);
+            Assert.That(done!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(done.ReasonCode, Is.Null);
+        }
+
+        [Test]
         public async Task DaemonPausedRunsAsync_drops_a_run_the_user_re_paused_or_stopped() {
             var id = Guid.NewGuid();
             var svc = BuildService(id, BuildBody(c => {
@@ -1412,6 +1748,232 @@ namespace OpenAstroAra.Test {
             Assert.That(state!.State, Is.EqualTo(SequenceRunState.Completed));
             Assert.That(state.ReasonCode, Is.EqualTo("target_skipped"));
             Assert.That(state.ReasonText, Does.Contain("M31"));
+        }
+
+        // ── a failed step says why (2026-12-03: a refused go-to skipped the only target and the run read "Completed") ──
+
+        private const string UnverifiedRefusal = "Mount position unverified: the mount reported Home as soon as it connected, "
+            + "which a mount without absolute encoders also does after a power loss wherever it points. "
+            + "The way out is Home: press Home, and the position is trusted again once the mount is seen to move and then reports Home.";
+
+        [Test]
+        public async Task A_run_whose_go_to_is_refused_ends_with_the_refusal_as_its_reason() {
+            // The rig's run: the target's go-to is refused for an unverified mount position, the error behaviour
+            // skips the target, nothing is left, and the run ended "Completed" with no reason at all.
+            var id = Guid.NewGuid();
+            var mount = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true, AtPark = false });
+            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<OpenAstroAra.Equipment.Interfaces.Mediator.MoveAsker>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new SequenceEntityFailedException(UnverifiedRefusal));
+            var guider = Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>();
+            var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: mount.Object, guiderMediator: guider);
+            var svc = BuildService(id, BuildBody(c => {
+                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
+                target.Target.TargetName = "M51";
+                target.Items.Add(new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(mount.Object, guider) {
+                    Center = false,
+                    Attempts = 1,
+                    ErrorBehavior = OpenAstroAra.Sequencer.Utility.InstructionErrorBehavior.SkipInstructionSetOnError,
+                });
+                target.Items.Add(new Annotation { Name = "image" });
+                c.Items.Add(target);
+            }, factory), factory: factory);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Completed), "the engine still ends the run as NINA does");
+            Assert.That(state.ReasonCode, Is.EqualTo("instruction_failed"), "a run with a failed step does not read as a clean Completed");
+            Assert.That(state.ReasonText, Does.Contain("M51"), "the target the step failed in");
+            Assert.That(state.ReasonText, Does.Contain("press Home"), "the refusal's own words, with the way out");
+        }
+
+        [Test]
+        public async Task A_failed_instruction_posts_one_error_notification_with_its_reason() {
+            // The same step failing twice in a loop is one notification, not one per pass.
+            var id = Guid.NewGuid();
+            var notifications = new Mock<INotificationService>();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Items.Add(new AlwaysThrowingItem());
+            var svc = BuildService(id, BuildBody(c => {
+                var loop = new SequentialContainer { Name = "repeat" };
+                loop.Conditions.Add(new OpenAstroAra.Sequencer.Conditions.LoopCondition { Iterations = 2 });
+                loop.Items.Add(new AlwaysThrowingItem { Name = "Flaky hardware" });
+                c.Items.Add(loop);
+            }, factory), factory: factory, notifications: notifications.Object);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d =>
+                d.Severity == NotificationSeverity.Error
+                && d.Category == NotificationCategory.Sequence
+                && d.Title == "A plan step failed"
+                && d.Message.Contains("deliberate test failure")
+                && d.RelatedEntityType == "sequence"
+                && d.RelatedEntityId == id.ToString()), It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(state!.ReasonText, Does.EndWith("2 steps failed in all."), "the end state counts every failure");
+        }
+
+        [Test]
+        public void A_target_block_that_never_ran_is_named_in_the_skip_reason() {
+            // Simple Mode writes a target as a plain container carrying an AboveHorizonCondition, not a DSO container.
+            var root = new SequentialContainer { Name = "root" };
+            var block = SimpleTargetBlock("M51");
+            block.Items.Add(new Annotation { Name = "image" });
+            root.Items.Add(block);
+
+            var reason = SequencerService.SkippedTargetsReason(root);
+
+            Assert.That(reason?.Code, Is.EqualTo("target_skipped"));
+            Assert.That(reason?.Text, Does.Contain("M51"));
+        }
+
+        [Test]
+        public void A_failed_step_names_the_target_block_it_ran_in() {
+            var root = new SequentialContainer { Name = "root" };
+            var block = SimpleTargetBlock("M51");
+            var slew = new Annotation { Name = "Slew" };
+            block.Add(slew); // Add, not Items.Add: it sets the step's parent, as a loaded plan's are
+            root.Add(block);
+
+            var text = SequencerService.FailureText(slew, new SequenceEntityFailedException(UnverifiedRefusal));
+
+            Assert.That(text, Does.StartWith("A step failed in M51: Mount position unverified"));
+        }
+
+        [Test]
+        public void A_plan_with_a_disabled_go_to_does_not_move_the_mount() {
+            var root = new SequentialContainer { Name = "root" };
+            var slew = new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(
+                Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(), Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>()) {
+                Status = SequenceEntityStatus.DISABLED,
+            };
+            var block = new SequentialContainer { Name = "M51" };
+            block.Items.Add(slew);
+            block.Items.Add(new Annotation { Name = "image" });
+            root.Items.Add(block);
+
+            Assert.That(SequencerService.MovesMount(root), Is.False, "a disabled step never runs");
+        }
+
+        [Test]
+        public void A_meridian_flip_trigger_moves_the_mount() {
+            var root = new SequentialContainer { Name = "root" };
+            var block = new SequentialContainer { Name = "M51" };
+            block.Items.Add(new Annotation { Name = "image" });
+            block.Add(new OpenAstroAra.Sequencer.Trigger.MeridianFlip.MeridianFlipTrigger(new HeadlessProfileService(),
+                Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
+                Mock.Of<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()));
+            root.Items.Add(block);
+
+            Assert.That(SequencerService.MovesMount(root), Is.True, "a flip slews the mount");
+        }
+
+        [Test]
+        public async Task A_stored_plan_with_a_go_to_moves_the_mount() {
+            var id = Guid.NewGuid();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            var svc = BuildService(id, BuildBody(c => {
+                var block = new SequentialContainer { Name = "M51" };
+                block.Items.Add(factory.GetItem<OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec>());
+                c.Items.Add(block);
+            }, factory), factory: factory);
+
+            Assert.That(await svc.PlanMovesMountAsync(id, CancellationToken.None), Is.True);
+        }
+
+        [Test]
+        public async Task A_failed_trigger_is_the_run_s_reason_and_posts_a_notification() {
+            // An autofocus or re-centre trigger that fails mid-run raises its failure with the trigger as the entity,
+            // not a step of the plan: the run still has to say why, not end as a clean "Completed".
+            var id = Guid.NewGuid();
+            var notifications = new Mock<INotificationService>();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Triggers.Add(new ThrowingTrigger());
+            var svc = BuildService(id, BuildBody(c => {
+                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
+                target.Target.TargetName = "M51";
+                target.Add(new ThrowingTrigger());
+                target.Add(new Annotation { Name = "image" });
+                c.Items.Add(target);
+            }, factory), factory: factory, notifications: notifications.Object);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(state.ReasonCode, Is.EqualTo("instruction_failed"));
+            Assert.That(state.ReasonText, Is.EqualTo("A step failed in M51 (Throwing trigger): deliberate trigger failure"));
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d =>
+                d.Severity == NotificationSeverity.Error
+                && d.Title == "A plan step failed"
+                && d.Message.Contains("deliberate trigger failure")), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_trigger_whose_own_step_fails_names_that_step_in_the_run_s_reason() {
+            // An autofocus trigger runs its steps in its own runner and does not throw itself: the runner's
+            // FAILED step is what fails the trigger, and the user reads that step's name, not a type name.
+            var id = Guid.NewGuid();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Triggers.Add(new RunnerStepFailsTrigger());
+            factory.Items.Add(new FailingRunnerStep { Name = "Focus run" });
+            var svc = BuildService(id, BuildBody(c => {
+                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
+                target.Target.TargetName = "M51";
+                target.Add(new RunnerStepFailsTrigger());
+                target.Add(new Annotation { Name = "image" });
+                c.Items.Add(target);
+            }, factory), factory: factory);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.ReasonCode, Is.EqualTo("instruction_failed"));
+            Assert.That(state.ReasonText, Does.EndWith(": Focus run failed"));
+            Assert.That(state.ReasonText, Does.Not.Contain(nameof(FailingRunnerStep)));
+        }
+
+        [Test]
+        public async Task A_run_the_engine_fails_says_the_error_as_its_reason() {
+            var id = Guid.NewGuid();
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Items.Add(new ThrowsOnStartItem());
+            var svc = BuildService(id, BuildBody(c => c.Items.Add(new ThrowsOnStartItem { Name = "broken" }), factory),
+                factory: factory);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Failed));
+            Assert.That(state.ReasonCode, Is.EqualTo("run_failed"));
+            Assert.That(state.ReasonText, Does.Contain("deliberate start failure"));
+        }
+
+        [Test]
+        public async Task A_plan_that_does_not_load_fails_with_a_reason() {
+            var id = Guid.NewGuid();
+            var svc = BuildService(id, body: null);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var state = await WaitForTerminalAsync(svc, id);
+
+            Assert.That(state!.State, Is.EqualTo(SequenceRunState.Failed));
+            Assert.That(state.ReasonCode, Is.EqualTo("run_failed"));
+            Assert.That(state.ReasonText, Does.Contain("could not be loaded"));
+        }
+
+        /// <summary>A target block as Simple Mode writes it: a container named for the target, with an
+        /// AboveHorizonCondition holding its coordinates.</summary>
+        private static SequentialContainer SimpleTargetBlock(string name) {
+            var block = new SequentialContainer { Name = name };
+            var profile = new Mock<OpenAstroAra.Profile.Interfaces.IProfileService>();
+            profile.SetupGet(p => p.ActiveProfile.AstrometrySettings.Latitude).Returns(-33.856784);
+            profile.SetupGet(p => p.ActiveProfile.AstrometrySettings.Longitude).Returns(151.215297);
+            profile.SetupGet(p => p.ActiveProfile.AstrometrySettings.Elevation).Returns(42);
+            block.Conditions.Add(new OpenAstroAra.Sequencer.Conditions.AboveHorizonCondition(profile.Object));
+            return block;
         }
 
         [Test]
@@ -1562,6 +2124,20 @@ namespace OpenAstroAra.Test {
             var top = new SequentialContainer();
             top.Items.Add(block);
             Assert.That(SequencerService.FlipStatus(top, null, null, FlipStatusNow).State, Is.EqualTo(MeridianFlipStates.DueAt));
+
+            // A target with several filters: the trigger is on the group that holds the filter loops, one
+            // level further down, and is found before the group starts and while one of its loops runs.
+            var loop = new SequentialContainer();
+            var group = new SequentialContainer();
+            group.Triggers.Add(DueFlipTrigger(2));
+            group.Items.Add(loop);
+            var target = new SequentialContainer();
+            target.Items.Add(group);
+            var queue = new SequentialContainer();
+            queue.Items.Add(target);
+            Assert.That(SequencerService.FlipStatus(queue, null, null, FlipStatusNow).State, Is.EqualTo(MeridianFlipStates.DueAt));
+            target.Status = group.Status = loop.Status = SequenceEntityStatus.RUNNING;
+            Assert.That(SequencerService.FlipStatus(queue, null, null, FlipStatusNow).State, Is.EqualTo(MeridianFlipStates.DueAt));
         }
 
         [Test]
@@ -2378,6 +2954,57 @@ namespace OpenAstroAra.Test {
                 throw new InvalidOperationException("deliberate test failure");
 
             public override object Clone() => new AlwaysThrowingItem(this);
+        }
+
+        /// <summary>A trigger that fires before the first step and fails (an autofocus that could not focus).</summary>
+        private sealed class ThrowingTrigger : OpenAstroAra.Sequencer.Trigger.SequenceTrigger {
+            public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) =>
+                Status != SequenceEntityStatus.FAILED;
+
+            public override Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+                throw new InvalidOperationException("deliberate trigger failure");
+
+            public override object Clone() => new ThrowingTrigger();
+        }
+
+        /// <summary>A trigger shaped like the autofocus triggers: its work is a step in its own runner, and
+        /// that step fails without the trigger's Execute throwing.</summary>
+        private sealed class RunnerStepFailsTrigger : OpenAstroAra.Sequencer.Trigger.SequenceTrigger {
+            public RunnerStepFailsTrigger() {
+                TriggerRunner.Add(new FailingRunnerStep { Name = "Focus run" });
+            }
+
+            public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) =>
+                Status != SequenceEntityStatus.FAILED;
+
+            public override Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+                TriggerRunner.Run(progress, token);
+
+            public override object Clone() => new RunnerStepFailsTrigger();
+        }
+
+        private sealed class FailingRunnerStep : OpenAstroAra.Sequencer.SequenceItem.SequenceItem {
+            public FailingRunnerStep() { }
+
+            private FailingRunnerStep(FailingRunnerStep cloneMe) : base(cloneMe) { }
+
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) =>
+                throw new InvalidOperationException("deliberate step failure");
+
+            public override object Clone() => new FailingRunnerStep(this) { Name = Name };
+        }
+
+        /// <summary>A step whose start-of-run hook throws: the engine itself fails the run.</summary>
+        private sealed class ThrowsOnStartItem : OpenAstroAra.Sequencer.SequenceItem.SequenceItem {
+            public ThrowsOnStartItem() { }
+
+            private ThrowsOnStartItem(ThrowsOnStartItem cloneMe) : base(cloneMe) { }
+
+            public override void Initialize() => throw new InvalidOperationException("deliberate start failure");
+
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) => Task.CompletedTask;
+
+            public override object Clone() => new ThrowsOnStartItem(this);
         }
     }
 }

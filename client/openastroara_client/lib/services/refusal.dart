@@ -19,17 +19,15 @@ enum RefusalCause {
   mountPositionUnverified('mount-position-unverified'),
   counterweightLimit('counterweight-limit'),
   polarAlignMountParked('polar-align-mount-parked'),
-  polarAlignUnconfirmed('polar-align-unconfirmed'),
-  polarAlignSweepLimit('polar-align-sweep-limit'),
+  polarAlignNotHome('polar-align-not-home'),
   polarAlignMovingMount('polar-align-moving-mount'),
-  polarAlignOnAxis('polar-align-on-axis'),
-  polarAlignPointingUnknown('polar-align-pointing-unknown'),
-  polarAlignPoseAmbiguous('polar-align-pose-ambiguous'),
   polarAlignMountBusy('polar-align-mount-busy'),
   firstFlipNotCompleted('first-flip-not-completed'),
   mountClockNotVerified('mount-clock-not-verified'),
-  polarAlignAlreadyRunning('polar-align-already-running'),
-  polarAlignClutchTurned('polar-align-clutch-turned');
+  aboveClearanceLimit('above-clearance-limit'),
+  poseCheckNotNeeded('pose-check-not-needed'),
+  poseSyncNotOffered('pose-sync-not-offered'),
+  mountNotConnected('mount-not-connected');
 
   const RefusalCause(this.token);
 
@@ -63,7 +61,7 @@ class Refusal implements Exception {
   final String? detail;
 
   /// The problem's extensions other than `reason` (`missing`, `job_id`, `altitude_deg`, `limit_deg`,
-  /// `position_unverified_reason`, `hour_angle_hours`, `counterweight_angle_deg`, `direction`, `offset_deg`).
+  /// `position_unverified_reason`, `home_is_sensor_search`, `hour_angle_hours`, `counterweight_angle_deg`, `direction`, `offset_deg`).
   final Map<String, Object?> parameters;
   final int? status;
 

@@ -18,6 +18,7 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/util/slew_rates.dart';
+import '../../../support/settings_values.dart';
 
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(this._stored);
@@ -42,7 +43,7 @@ class _FakeProfileApi extends ProfileApi {
   _FakeProfileApi() : super(const AraServer(hostname: 'h', port: 5555));
   @override
   Future<({SiteSettings value, String? etag})> getSiteSection() async => (
-    value: const SiteSettings(latitudeDeg: 12.5989, longitudeDeg: -75.8408),
+    value: const TestSiteSettings(latitudeDeg: 12.5989, longitudeDeg: -75.8408),
     etag: '"v1"',
   );
 }
@@ -115,6 +116,7 @@ MountStatus _status({
   bool canSetTracking = true,
   bool canFindHome = false,
   bool canMoveAxis = false,
+  bool homeIsSensorSearch = false,
   List<double> axisRates = const [],
   List<SlewRateBand> axisRateBands = const [],
   bool tracking = false,
@@ -139,6 +141,7 @@ MountStatus _status({
     canSetTracking: canSetTracking,
     canFindHome: canFindHome,
     canMoveAxis: canMoveAxis,
+    homeIsSensorSearch: homeIsSensorSearch,
     axisRatesDegPerSec: axisRates,
     axisRateBands: axisRateBands,
     trackingRates: trackingRates,
@@ -222,7 +225,7 @@ void main() {
     await _pump(
       tester,
       _status(),
-      site: const SiteSettings(latitudeDeg: 12.5989, longitudeDeg: -75.8408),
+      site: const TestSiteSettings(latitudeDeg: 12.5989, longitudeDeg: -75.8408),
     );
     expect(find.text('Latitude'), findsOneWidget);
     expect(find.text('12.60° N'), findsOneWidget);
@@ -319,28 +322,45 @@ void main() {
     expect(home.onPressed, isNull); // must unpark before homing
   });
 
-  testWidgets('an unverified position turns Park and Home off and says to run the zero search (#2070)', (
+  // #2173 — Home is the way out of an unverified position on any mount that
+  // can find Home, so it stays on; Park stays off.
+  testWidgets('an unverified position turns Park off, keeps Home on and says to press Home (#2173)', (
     tester,
   ) async {
-    await _pump(tester, _status(canFindHome: true, positionUnverified: true));
+    final api = await _pump(tester, _status(canFindHome: true, positionUnverified: true));
     expect(find.byKey(const Key('mount_position_unverified')), findsOneWidget);
     expect(find.text('Mount position unverified'), findsOneWidget);
     final park = tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, 'Park'),
     );
     expect(park.onPressed, isNull, reason: 'the rig refuses a park from an unverified position');
-    final home = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, 'Home'),
-    );
-    expect(home.onPressed, isNull, reason: 'Home by the mount model is refused too');
     expect(
-      find.textContaining('Run the mount\'s zero search'),
+      find.textContaining('Press Home'),
       findsOneWidget,
     );
+    await tester.tap(find.byKey(const Key('mount_find_home')));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('command:home:enabled=null'));
     expect(
       find.byKey(const Key('mount_confirm_home')),
       findsNothing,
       reason: 'the mount does not report Home yet',
+    );
+  });
+
+  // #2173 — the Home search ended at Home and the rig trusts the position
+  // again: the warning goes and Park comes back on the next status.
+  testWidgets('the unverified warning clears once the rig trusts the position again (#2173)', (tester) async {
+    final api = await _pump(tester, _status(canFindHome: true, positionUnverified: true));
+    expect(find.byKey(const Key('mount_position_unverified')), findsOneWidget);
+    api.status = _status(canFindHome: true, atHome: true);
+    final container = ProviderScope.containerOf(tester.element(find.byType(EquipmentMountPanel)));
+    await container.read(mountProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mount_position_unverified')), findsNothing);
+    expect(
+      tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Park')).onPressed,
+      isNotNull,
     );
   });
 
@@ -351,6 +371,31 @@ void main() {
     final en = lookupAppLocalizations(const Locale('en'));
     expect(find.text(en.mountPositionStopUnconfirmedBody), findsOneWidget);
     expect(find.text(en.mountPositionUnverifiedBody), findsNothing);
+  });
+
+  // #2173 review — after a power loss the user confirms Home by eye after the
+  // Home; after an unconfirmed stop a Home that ends at Home is enough.
+  testWidgets('Advanced: Home is followed by an eye check after a power loss, not after an unconfirmed stop (#2173)', (tester) async {
+    final en = lookupAppLocalizations(const Locale('en'));
+    await _pump(tester, _status(canFindHome: true, positionUnverified: true));
+    expect(find.text(en.mountPositionUnverifiedPressHome), findsOneWidget);
+    expect(find.textContaining('confirm by eye'), findsOneWidget);
+    await _pump(tester, _status(canFindHome: true, positionUnverified: true, unverifiedReason: 'stop_unconfirmed'));
+    expect(find.text(en.mountPositionStopUnconfirmedPressHome), findsOneWidget);
+    expect(find.textContaining('confirm by eye'), findsNothing);
+  });
+
+  // #2173 — a mount whose driver says its Find Home is a real sensor search:
+  // a Home that ends at Home clears the warning by itself, after a power loss
+  // too, so no eye check is asked for.
+  testWidgets('Advanced: a sensor-search mount says Home clears the warning by itself (#2173)', (tester) async {
+    final en = lookupAppLocalizations(const Locale('en'));
+    await _pump(
+      tester,
+      _status(canFindHome: true, homeIsSensorSearch: true, positionUnverified: true),
+    );
+    expect(find.text(en.mountPositionSensorSearchPressHome), findsOneWidget);
+    expect(find.textContaining('confirm by eye'), findsNothing);
   });
 
   testWidgets('a trusted position keeps Park and Home on and shows no warning (#2070)', (

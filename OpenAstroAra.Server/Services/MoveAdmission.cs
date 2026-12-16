@@ -49,6 +49,8 @@ public enum MoveRule {
     Horizon = 128,
     /// <summary>A position limit: the target does not put the counterweight up (#2073).</summary>
     Counterweight = 256,
+    /// <summary>A position limit: the target is below the profile's clearance limit, when it is on (#1589).</summary>
+    Clearance = 512,
 }
 
 /// <summary>A person's move refused while something holds the mount (#2140: Rig Occupancy). The REST endpoints answer it
@@ -87,20 +89,23 @@ public static class MoveAdmission {
 
     /// <summary>
     /// The one table: the rules each asker's move is checked for (record 0026). #2140: the position limits (horizon,
-    /// counterweight) bind every asker's GoTo but the safety moves, which have no GoTo; a park and a home are the way out
-    /// of a bad pose, so no position limit binds them, only the motion owner, a person's "the mount is held", the position
-    /// (#2070) and, for a home, parked. An asker with no row for a kind cannot ask for it (a programming error, not a
-    /// refusal).
+    /// clearance, counterweight) bind every asker's GoTo but the safety moves, which have no GoTo; a park and a home are the
+    /// way out of a bad pose, so no position limit binds them, only the motion owner, a person's "the mount is held", the
+    /// position (#2070) and, for a home, parked. An asker with no row for a kind cannot ask for it (a programming error, not
+    /// a refusal). #2173: a person's Home meets the position rule only on a mount that cannot find Home (a home search is
+    /// how such a position is trusted again); the Telescope service reads that from the mount. Polar Align's own Home runs
+    /// as the motion owner, so the owner rule lets only its holder through.
     /// </summary>
     public static MoveRule RulesFor(MoveAsker asker, MoveKind kind) => (asker, kind) switch {
         (MoveAsker.Person, MoveKind.Slew) => MoveRule.Range | MoveRule.Clock | MoveRule.Pose | MoveRule.MotionOwner
-            | MoveRule.PolarAlignMoving | MoveRule.MountHeld | MoveRule.Horizon | MoveRule.Counterweight,
+            | MoveRule.PolarAlignMoving | MoveRule.MountHeld | MoveRule.Horizon | MoveRule.Clearance | MoveRule.Counterweight,
         (MoveAsker.Person, MoveKind.Park) => MoveRule.Pose | MoveRule.MotionOwner | MoveRule.PolarAlignMoving | MoveRule.MountHeld,
         (MoveAsker.Person, MoveKind.Home) => MoveRule.Pose | MoveRule.MotionOwner | MoveRule.PolarAlignMoving | MoveRule.MountHeld | MoveRule.Parked,
         (MoveAsker.Session or MoveAsker.Center or MoveAsker.MeridianFlip, MoveKind.Slew) =>
-            MoveRule.Range | MoveRule.Parked | MoveRule.Clock | MoveRule.Pose | MoveRule.MotionOwner | MoveRule.Horizon | MoveRule.Counterweight,
+            MoveRule.Range | MoveRule.Parked | MoveRule.Clock | MoveRule.Pose | MoveRule.MotionOwner | MoveRule.Horizon
+            | MoveRule.Clearance | MoveRule.Counterweight,
         (MoveAsker.Session or MoveAsker.Shutdown or MoveAsker.MeridianFlip, MoveKind.Park) => MoveRule.Pose | MoveRule.MotionOwner,
-        (MoveAsker.Session or MoveAsker.Shutdown or MoveAsker.MeridianFlip, MoveKind.Home) => MoveRule.Pose | MoveRule.MotionOwner | MoveRule.Parked,
+        (MoveAsker.Session or MoveAsker.Shutdown or MoveAsker.MeridianFlip or MoveAsker.PolarAlign, MoveKind.Home) => MoveRule.Pose | MoveRule.MotionOwner | MoveRule.Parked,
         (MoveAsker.SafetyPark, MoveKind.Park) => MoveRule.Pose,
         (MoveAsker.TargetRecenter or MoveAsker.ResumeRefinement, MoveKind.Slew) => MoveRule.Horizon,
         _ => throw new ArgumentOutOfRangeException(nameof(asker), $"{asker} has no Move Admission row for a {kind}."),
@@ -135,6 +140,7 @@ public static class MoveAdmission {
 
     /// <summary>#2140 — the position-limit Refusal for <paramref name="asker"/>'s GoTo to <paramref name="target"/>, or
     /// null: <c>below-horizon-limit</c> (#2044) when the target is under the profile's lowest altitude, then
+    /// <c>above-clearance-limit</c> (#1589) when it is at or above the profile's clearance limit (off by default), then
     /// <c>counterweight-limit</c> (#2073) for a target below the pole near the lower meridian on a German equatorial mount
     /// (or one whose type is unknown), each where the table binds the asker. <paramref name="atUtc"/> is when the move
     /// lands (the flip asks for the flip time); null is now.</summary>
@@ -145,6 +151,12 @@ public static class MoveAdmission {
             return new RefusalException(RefusalCatalog.BelowHorizonLimit,
                 string.Create(CultureInfo.InvariantCulture, $"The target is at {low.AltitudeDeg:F1}°, below the {low.LimitDeg:F1}° horizon limit."),
                 new Dictionary<string, object?> { ["altitude_deg"] = low.AltitudeDeg, ["limit_deg"] = low.LimitDeg });
+        }
+        if (Binds(asker, MoveKind.Slew, MoveRule.Clearance)
+                && ClearanceGuard.TargetAboveClearance(profiles, target, atUtc ?? DateTimeOffset.UtcNow, logger) is { } high) {
+            return new RefusalException(RefusalCatalog.AboveClearanceLimit,
+                ClearanceGuard.RefusalDetail(high.AltitudeDeg, high.LimitDeg),
+                new Dictionary<string, object?> { ["altitude_deg"] = high.AltitudeDeg, ["limit_deg"] = high.LimitDeg });
         }
         if (Binds(asker, MoveKind.Slew, MoveRule.Counterweight)
                 && CounterweightGuard.TargetPastCounterweightLimit(profiles, target, atUtc ?? DateTimeOffset.UtcNow, alignmentMode, logger) is { } cw) {

@@ -120,8 +120,14 @@ public sealed record SequenceRunStateDto(
     // autofocus); null otherwise. Cleared when the next instruction starts.
     double? CurrentInstructionProgress = null,
     // #1596 — why the run ended without imaging ("target_skipped") or is waiting on the meridian
-    // ("meridian"), or a flip the flight check refused ("meridian_refused", #1747); code is for clients to
-    // branch on, text is shown as-is. Both null otherwise.
+    // ("meridian"), or a flip the flight check refused ("meridian_refused", #1747), or it is held because
+    // the mount stopped tracking ("tracking_lost", 2026-12-03: the client's safety alarm rings on it; it wins
+    // over "meridian" and "meridian_refused" until the user's Resume); a Completed or Failed run
+    // with a step, trigger or condition that failed ("instruction_failed": "A step failed in <target>: <error>",
+    // plus "N steps failed in all." when more than one did; it wins over "target_skipped"), and a Failed run
+    // the engine ended or whose plan did not load ("run_failed": "The run stopped on an error: ..." or "The
+    // plan could not be loaded ..."). Code is for clients to branch on, text is shown as-is. Both null
+    // otherwise (a Stopped run never carries one).
     string? ReasonCode = null,
     string? ReasonText = null,
     // #1747 — whole seconds left on the meridian wait; set only with ReasonCode "meridian", null otherwise.
@@ -229,6 +235,11 @@ public sealed record SequenceShareDto(
 /// gracefully and the resume proceeds with an honest notification.</summary>
 public sealed record SequenceResumeRequestDto(bool? Recenter, bool? Refocus);
 
+/// <summary>POST /api/v1/sequences/{id}/pause optional body (#2172). <c>AfterFrame</c>: true = let the
+/// exposure in progress finish and be filed, then pause; null or false = pause now (the exposure in
+/// progress stops, is not saved or counted, and is taken again on Resume).</summary>
+public sealed record SequencePauseRequestDto(bool? AfterFrame);
+
 /// <summary>POST /api/v1/sequences/{id}/run/items body — §38.9 live mid-run edit:
 /// insert <c>Item</c> (a NINA-$type node, same schema as body nodes) into the
 /// container addressed by <c>ParentPath</c> (child-index path over the body's
@@ -249,6 +260,28 @@ public sealed record SequenceRunItemRemoveRequestDto(IReadOnlyList<int> Path);
 public sealed record SequenceRunItemMoveRequestDto(
     IReadOnlyList<int> Path,
     int NewIndex);
+
+/// <summary>POST /api/v1/sequences/{id}/run/fields body — #2168: change settings on the LIVE
+/// run (and the stored body) while it runs or is paused, NINA-style: every step that starts
+/// after the change uses the new value; the frame in hand and finished counts are kept.
+/// Applied all-or-nothing. <c>BaseModifiedUtc</c>: the stored sequence's <c>modified_utc</c> the
+/// client's paths were worked out against. When set and the plan has changed since (an item
+/// added, removed or moved by someone else), nothing is applied and the answer is 409
+/// <c>sequence-plan-changed</c>: positions in an old copy could point at a different item.</summary>
+public sealed record SequenceRunFieldsRequestDto(
+    IReadOnlyList<SequenceRunFieldChangeDto> Changes,
+    DateTimeOffset? BaseModifiedUtc = null);
+
+/// <summary>One field change. <c>Path</c> addresses a node like the other live edits (empty =
+/// the body's top container). <c>Target</c>: <c>item</c> (the node itself), <c>condition</c> or
+/// <c>trigger</c> (then <c>Index</c> picks it from the node's list). <c>Key</c> is the field's
+/// name in the stored body; <c>Value</c> its new JSON value.</summary>
+public sealed record SequenceRunFieldChangeDto(
+    IReadOnlyList<int> Path,
+    string Target,
+    int? Index,
+    string Key,
+    System.Text.Json.JsonElement Value);
 
 /// <summary>POST /api/v1/sequences/{id}/autoflats body — §48.1: the user's answer to
 /// the "capture calibration tonight?" prompt. Choice: <c>panel_at_end</c> |

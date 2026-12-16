@@ -17,6 +17,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -63,7 +64,7 @@ namespace OpenAstroAra.Test {
             Id: Guid.NewGuid(), Status: "done", StartedUtc: completed.AddMinutes(-6), CompletedUtc: completed,
             SampleSeconds: 300, TargetSeconds: 300, Frames: 118, DriftArcsecPerMin: -error / PaResidualEstimator.ArcminPerArcsecPerMin,
             PaErrorMinArcmin: error, UncertaintyArcmin: 0.2, Reliable: true, HourAngleHours: -1.25, DecDeg: 44.2,
-            AlignErrorArcmin: 0.68, AlignEndedUtc: completed.AddMinutes(-40), SessionId: session);
+            AlignErrorArcmin: 0.68, AlignEndedUtc: completed.AddMinutes(-40), SessionId: session, AlignSigmaArcmin: 0.31);
 
         [Test]
         public async Task A_logged_residual_reads_back_newest_first_and_by_session() {
@@ -72,7 +73,7 @@ namespace OpenAstroAra.Test {
             var t0 = new DateTimeOffset(2026, 10, 8, 21, 0, 0, TimeSpan.Zero);
             var first = Done(t0, session, error: 0.8);
             var second = Done(t0.AddHours(3), session: null, error: 1.4) with {
-                HourAngleHours = null, DecDeg = null, AlignErrorArcmin = null, AlignEndedUtc = null, Reliable = false,
+                HourAngleHours = null, DecDeg = null, AlignErrorArcmin = null, AlignEndedUtc = null, AlignSigmaArcmin = null, Reliable = false,
             };
             await log.InsertAsync(first, CancellationToken.None);
             await log.InsertAsync(second, CancellationToken.None);
@@ -82,11 +83,27 @@ namespace OpenAstroAra.Test {
             Assert.That(all[0].Id, Is.EqualTo(second.Id), "newest first");
             Assert.That(all[0].Reliable, Is.False);
             Assert.That(all[0].AlignErrorArcmin, Is.Null);
+            Assert.That(all[0].AlignSigmaArcmin, Is.Null);
             Assert.That(all[1], Is.EqualTo(first with { TargetSeconds = first.SampleSeconds }), "every field round-trips");
 
             var bySession = await log.ListAsync(session, limit: 20, CancellationToken.None);
             Assert.That(bySession, Has.Count.EqualTo(1));
             Assert.That(bySession[0].Id, Is.EqualTo(first.Id));
+        }
+
+        [Test]
+        public async Task A_logged_residual_keeps_dec_pulses_unanswered() {
+            // #2072 — a listed backlash row is worded as the live one was.
+            var log = new SqlitePaResidualLog(db);
+            var t0 = new DateTimeOffset(2026, 11, 22, 5, 1, 0, TimeSpan.Zero);
+            var backlash = Done(t0, null, error: 45.6) with { Reliable = false, DecPulsesUnanswered = true };
+            var plain = Done(t0.AddHours(1), null);
+            await log.InsertAsync(backlash, CancellationToken.None);
+            await log.InsertAsync(plain, CancellationToken.None);
+
+            var all = await log.ListAsync(sessionId: null, limit: 20, CancellationToken.None);
+            Assert.That(all.Single(r => r.Id == backlash.Id).DecPulsesUnanswered, Is.True);
+            Assert.That(all.Single(r => r.Id == plain.Id).DecPulsesUnanswered, Is.False);
         }
 
         [Test]
@@ -119,6 +136,17 @@ namespace OpenAstroAra.Test {
             var latest = await log.GetLatestMeasuredAsync(t0.AddHours(-1), CancellationToken.None);
 
             Assert.That(latest?.AlignerMoves, Is.EqualTo(7));
+        }
+
+        [Test]
+        public async Task The_polar_alignment_row_keeps_its_final_sigma_and_a_row_without_one_reads_none() {
+            var log = new SqlitePolarAlignmentLog(db);
+            var t0 = new DateTimeOffset(2026, 11, 20, 20, 0, 0, TimeSpan.Zero);
+            await log.InsertAsync(new PolarAlignmentRecord(t0, t0.AddMinutes(4), 0.2, 0.1, 0.1, 9, "complete", FinalSigmaArcmin: 1.1), CancellationToken.None);
+            Assert.That((await log.GetLatestMeasuredAsync(t0.AddHours(-1), CancellationToken.None))?.FinalSigmaArcmin, Is.EqualTo(1.1));
+
+            await log.InsertAsync(new PolarAlignmentRecord(t0.AddMinutes(5), t0.AddMinutes(9), 0.4, 0.3, 0.2, 3, "complete"), CancellationToken.None);
+            Assert.That((await log.GetLatestMeasuredAsync(t0.AddHours(-1), CancellationToken.None))?.FinalSigmaArcmin, Is.Null);
         }
 
         // The column was named corrector_moves for one day on master (2026-11-16).

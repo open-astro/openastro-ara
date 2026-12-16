@@ -121,6 +121,41 @@ void main() {
     expect(container.read(selectedTabIndexProvider), isNot(kRunTabIndex));
   });
 
+  const why = 'A step failed in M81: Mount position unverified. Press Home.';
+  final failed = SessionSummary(
+    sequenceId: 'seq-1',
+    runId: 'r3',
+    sequenceName: 'M81 night',
+    state: SequenceRunState.completed,
+    targetName: 'M81',
+    startedUtc: DateTime.utc(2026, 10, 12, 22),
+    endedUtc: DateTime.utc(2026, 10, 12, 22, 1),
+    reasonCode: 'instruction_failed',
+    reasonText: why,
+  );
+
+  testWidgets('the morning card for a night with a failed step says so and why, with the needs-you icon',
+      (tester) async {
+    await pump(tester, failed);
+    expect(find.text('Session ended with errors'), findsOneWidget);
+    expect(find.textContaining(why), findsOneWidget);
+    expect(find.byIcon(Icons.report_problem_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.nights_stay_outlined), findsNothing);
+  });
+
+  testWidgets('in Simple Mode a night with a failed step is an error pill with the reason, until OK',
+      (tester) async {
+    final (container, notifier) = await pump(tester, failed, quiet: true);
+    final m = container.read(simpleMessagesProvider).single;
+    expect(m.kind, SimpleMessageKind.error, reason: 'not a clean finish');
+    expect(m.sticky, isTrue, reason: 'it waits to be read, and leads Monitor until then');
+    expect(m.title, 'Session ended with errors');
+    expect(m.detail, contains(why));
+    m.actions.single.onPressed();
+    await tester.pump();
+    expect(notifier.acked, ['r3']);
+  });
+
   testWidgets("the Simple Mode pill's OK still acknowledges after its listener has gone (a switch to the full UI)",
       (tester) async {
     final (container, notifier) = await pump(tester, summary, quiet: true);
