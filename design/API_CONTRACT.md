@@ -2640,3 +2640,19 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Endpoints/SequenceEndpoints.cs` (`StartSequenceAsync`, `RunIsLiveAsync`), `Services/IMountMotionControl.cs` (`PositionUnverifiedRefusalAsync`), `Services/TelescopeService.PoseTrust.cs`, `Services/ISequenceServices.cs` (`PlanMovesMountAsync`), `Services/SequencerService.cs` (`MovesMount`, `FailedStepsReason`, `SetReason`), `Contracts/SequenceDtos.cs` (`SequenceRunStateDto.ReasonCode`); client `lib/state/simple_run_state.dart`, `lib/services/refusal.dart`.
 
 **Related:** #2070, #1596, #1747, #2173, #1374, ADR 0022; tests `SequenceStartMountGuardTest`, `SequencerServiceTest` (`A_run_whose_go_to_is_refused_ends_with_the_refusal_as_its_reason`, `A_failed_trigger_is_the_run_s_reason_and_posts_a_notification`, `A_run_the_engine_fails_says_the_error_as_its_reason`, `A_plan_that_does_not_load_fails_with_a_reason`), `TelescopePositionUnverifiedTest.Run_start_gets_the_go_to_refusal_that_names_Home`.
+
+---
+
+## 2026-12-15 — Polar Align waits to see the mount stand still after a turn (#2067)
+
+**Endpoint(s) or area:** when `polar_align.error` `slew_failed` and `mount_did_not_stop` are sent. No new routes, keys, reasons or events; `openapi.yaml` does not change. Supersedes, in the 2026-11-24 entry on the start from Home, "then a fixed 2.5 s settle. No mount reading is taken during or after a turn" for what comes after the turn.
+
+**Decision:** after a turn's MoveAxis 0 the daemon waits until two fresh readings 1.5 s apart say not slewing and the same place, inside the 2.5 s settle. Until then it sends the stop again every 2 s, and at once after a stop that got no answer within 3 s. A late or failed reading is read again. A mount still turning after three stops, or not seen still within 20 s, ends the run with no frame taken: `slew_failed` when the run's exit confirms its own stop, `mount_did_not_stop` with the cut-the-power sentence when it cannot. A stop that is still on its way when the next turn or Find Home is due is waited for first, up to 20 s, so it cannot stop that move.
+
+**Reasoning:** the motor's lease ends before the stop goes out, so a stop that was lost or hung had no backup, and a turn up to 3 times too long passes the fit. NINA waits while the mount reports Slewing. The place is compared as well because a driver need not report Slewing for a MoveAxis. Only the change between readings counts, not where the mount says it is, its Dec or its pier side: those checks failed 15 of 15 rig runs.
+
+**Compatibility:** an older client shows both reasons as before.
+
+**Spec ref:** `Services/PolarAlignService.Turn.cs` (`StopTurnAsync`), `Services/PolarAlignService.MountStop.cs` (`StillWatch`, `StopCommandAsync`, `LateStopsLandedAsync`), `Services/PolarAlignService.cs` (`FailRoutineAsync`).
+
+**Related:** #2067, #2192, ADR 0024 rule 5; tests `PolarAlignServiceTest` (`PolarAlignServiceTest.TurnStop.cs`).

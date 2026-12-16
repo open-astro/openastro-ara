@@ -235,9 +235,11 @@ framing/focus loop when you need to point or focus by eye.
   closer, then run again); over 10°, check the site location and that the mount turned only in RA.
 - **Polar Align does not steer by the mount's readings.** A turn is timed: the RA motor runs at the
   fastest speed the mount offers at or below 3°/s (never faster) for as long as the turn takes at
-  that speed, then stops, and the mount gets a moment to settle. Nothing reads the mount's position
-  during or after a turn, so a slow, stale or wrong reading cannot end a run. The plate solves say
-  what the mount did. When the three frames show the same field (the mount did not turn, or the
+  that speed, then stops. Before the next frame Ara watches the mount until it stands still, and
+  sends the stop again if it does not. Only movement counts there, not where the mount says it is,
+  and a slow or failed reading is asked for again, so a wrong or late reading does not end a run. A
+  mount that keeps turning, or that Ara cannot see stand still within 20 seconds, ends the run with no
+  frame taken. The plate solves say what the mount did. When the three frames show the same field (the mount did not turn, or the
   camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
   the turn the motor was told (a slipping clutch, a stalled motor), the run ends and says so; check
   the mount and start again. A turn that ran a few degrees long because the mount was slow to take
