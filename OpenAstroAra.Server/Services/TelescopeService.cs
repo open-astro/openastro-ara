@@ -206,7 +206,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     private void ForgetOwedStops() {
-        Lease.CancelAll();
+        Lease.BeginAll(); // the disconnect sends an AbortSlew
         lock (_abortReasonsGate) {
             _owedAbort = null;
         }
@@ -817,9 +817,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// (<paramref name="tracks"/>, for a GoTo and a park, #2073): some mounts refuse either without it (ITelescopeV4; an iOptron
     /// does not park from a stationary state), and a stop may turn it off. All that takes seconds on a slow link: a stop that
     /// came since the command was asked for, up to its own call, drops it: false, nothing was sent, and tracking is as the stop
-    /// left it. A command that failed, in any way, replaced nothing: the axes are as before it, and a stop one is owed goes
-    /// out. After one that got no answer that stop may end a move the mount did take; a mount that stands, after a move Ara
-    /// says failed, is better than a motor that nothing stops.</para>
+    /// left it. A motor whose stop the mount did not take yet, or whose start lands after the command, still gets a MoveAxis 0:
+    /// it ends that motor and not the command on most mounts, and one that the stop ends is better than a motor that nobody
+    /// stops.</para>
     /// <para>A stop that came while the command was on its way may have reached the mount first, which then moves after it: the
     /// mount is stopped again (<see cref="StopAgainIfOvertaken"/>). <paramref name="what"/> names the command in the log.</para></summary>
     private bool SendMotion(long token, string what, Action send, ITelescopeDevice? tracks = null) {
@@ -837,9 +837,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             WaitForReAbort();
         }
-        var axes = Lease.BeginAll(moves: true);
         if (AbortedSince(asked)) {
-            NotReplaced();
+            NoteMotionFailed(token);
             if (tracks is not null) {
                 TurnTrackingOffAgain(tracks, trackingTurnedOn);
             }
@@ -848,26 +847,15 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         try {
             send();
         } catch (Exception ex) {
-            NotReplaced();
+            NoteMotionFailed(token);
             if (AlpacaTelescopeDevice.IsNoAnswer(ex)) {
                 StopAgainIfOvertaken(what, asked); // the mount may have taken it
             }
             throw;
         }
-        foreach (var axis in axes) {
-            Lease.Stopped(axis);
-        }
         NoteMotionSent(token);
         StopAgainIfOvertaken(what, asked);
         return true;
-
-        void NotReplaced() {
-            foreach (var axis in axes) {
-                Lease.Refused(axis);
-            }
-            ArmLeaseTimer(true);
-            NoteMotionFailed(token);
-        }
     }
 
     /// <summary>#2066 (ADR rule 3) — a stop that landed while the command was on the wire (Emergency Stop's latch, Stop Mount,
@@ -1322,7 +1310,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static partial void LogMoveAxisSlow(ILogger logger, int axis, double rate, double driverSeconds, double readBackSeconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped, unless a newer move has it (#2067).")]
+        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped, unless a newer MoveAxis has it (#2067).")]
     private static partial void LogMoveAxisStartUnanswered(ILogger logger, Exception ex, int axis, double rate, double seconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
@@ -1381,7 +1369,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             BumpAbortEpoch(reason);
         }
         var owed = _owedAbort; // #2066 — once the mount took this AbortSlew, it settles one that was owed before it
-        var axes = Lease.BeginAll(moves: false);
+        var axes = Lease.BeginAll();
         // Some mounts stop tracking on an abort: the stop is the user's, not a tracking loss.
         NoteMountCommand(w => w.NoteStopCommanded());
         lock (_gate) {

@@ -176,7 +176,7 @@ namespace OpenAstroAra.Test {
         }
 
         // A press that a stop overtook has nothing else to stop it when it lands, least of all one with no lease (an older app):
-        // a newer press or GoTo stands in for it only when the mount takes that one.
+        // a newer press stands in for it only when the mount takes that one, a GoTo never.
         [Test]
         public async Task A_start_behind_a_stop_is_stopped_again_though_a_newer_move_was_refused(
                 [Values(null, 1000)] int? leaseMs, [Values("stop", "abort")] string stop, [Values] bool isGoto, [Values] bool landsFirst) {
@@ -208,7 +208,7 @@ namespace OpenAstroAra.Test {
             }
             if (landsFirst) {
                 await LandAsync();
-                Assert.That(device.MoveAxisStops, Is.EqualTo(stops), "the mount may take the newer move yet");
+                Assert.That(device.MoveAxisStops, Is.EqualTo(isGoto ? stops + 1 : stops), "the mount may take the newer press yet");
             }
             refuse.Set();
             await newer.WaitAsync(Limit);
@@ -226,11 +226,8 @@ namespace OpenAstroAra.Test {
             Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "taken: once is enough");
         }
 
-        [TestCase("start")]
-        [TestCase("goto")]
-        [TestCase("park")]
-        [TestCase("home")]
-        public async Task A_start_that_fails_with_no_answer_after_a_newer_move_stops_nothing(string later) {
+        [Test]
+        public async Task A_start_that_fails_with_no_answer_after_a_newer_start_stops_nothing() {
             using var device = new FakeTelescopeDevice();
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
@@ -239,7 +236,7 @@ namespace OpenAstroAra.Test {
             var start = svc.MoveAxisAsync(0, 1.0, 3000, svc.AbortEpoch, CancellationToken.None);
             await sent.WaitAsync(Limit);
 
-            await SendAsync(svc, device, later);
+            await SendAsync(svc, device, "start");
             var stops = device.MoveAxisStops;
             answer.Set();
             await Assert.ThatAsync(() => start, Throws.InstanceOf<TimeoutException>());
@@ -248,33 +245,59 @@ namespace OpenAstroAra.Test {
                 svc.CheckLeases();
             }
 
-            Assert.That(device.MoveAxisStops, Is.EqualTo(stops), "a MoveAxis 0 now would land on " + later);
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops), "a MoveAxis 0 now would land on the newer press");
         }
 
-        // The start is answered at last, after a stop that ended it and a park: stopping the axis again would stop the park.
+        // A pad press, or Polar Align's motor start, reaches the mount after a GoTo, a park or a Find Home was taken. On some
+        // mounts (iOptron) both go on side by side, and a MoveAxis 0 ends the motor only: the axis is stopped, at once.
         [Test]
-        public async Task A_start_that_is_answered_after_a_stop_and_a_newer_move_does_not_stop_that_move() {
+        public async Task A_start_that_ends_after_a_GoTo_a_park_or_a_Find_Home_is_stopped_at_once(
+                [Values("goto", "park", "home")] string move, [Values(null, "stop", "abort")] string? first,
+                [Values] bool answered, [Values(null, 3000)] int? leaseMs) {
             using var device = new FakeTelescopeDevice();
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
-            var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var answer = new ManualResetEventSlim();
-            device.OnMoveAxis = (_, rate) => {
-                if (rate != 0) {
-                    sent.TrySetResult();
-                    answer.Wait(Limit);
-                }
-            };
-            var start = svc.MoveAxisAsync(0, 1.0, 3000, svc.AbortEpoch, CancellationToken.None);
-            await sent.Task.WaitAsync(Limit);
+            var (sent, answer) = HangNextStart(device, answered);
+            using var __ = answer;
+            var start = svc.MoveAxisAsync(0, 1.0, leaseMs, CancellationToken.None);
+            await sent.WaitAsync(Limit);
+            if (first is not null) {
+                await SendAsync(svc, device, first);
+            }
+            await SendAsync(svc, device, move);
+            var stops = device.MoveAxisStops;
 
-            await SendAsync(svc, device, "park");
             answer.Set();
-            await Assert.ThatAsync(() => start, Throws.InvalidOperationException);
-            clock.Advance(TimeSpan.FromSeconds(10));
-            svc.CheckLeases();
+            if (answered) {
+                await start;
+            } else {
+                await Assert.ThatAsync(() => start, Throws.InstanceOf<TimeoutException>());
+            }
 
-            Assert.That(device.MoveAxisStops, Is.EqualTo(1), "only the one before the park");
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "the motor runs on under the " + move);
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "taken: once is enough");
+        }
+
+        // The safety park takes the mount from Polar Align while its motor start hangs on the link: Polar Align is told that the
+        // axis is stopped again, and it is.
+        [Test]
+        public async Task A_routines_start_that_is_answered_after_a_park_is_stopped_as_it_is_told() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device);
+            using var __ = svc;
+            var (sent, answer) = HangNextStart(device, answered: true);
+            using var ___ = answer;
+            var start = svc.MoveAxisAsync(0, 1.0, 3000, svc.AbortEpoch, CancellationToken.None);
+            await sent.WaitAsync(Limit);
+            await SendAsync(svc, device, "park");
+            var stops = device.MoveAxisStops;
+
+            answer.Set();
+
+            await Assert.ThatAsync(() => start, Throws.InvalidOperationException.With.Message.Contains("the axis is stopped again"));
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1));
         }
 
         // ── a stop the mount did not take ────────────────────────────────────────────────────
@@ -374,11 +397,33 @@ namespace OpenAstroAra.Test {
             Assert.That(device.MoveAxisStops, Is.EqualTo(1), "nothing turns there");
         }
 
-        [TestCase("start")]
+        // The stop that goes out before the move gets no answer either: the motor may run on under the move.
         [TestCase("goto")]
         [TestCase("park")]
         [TestCase("home")]
-        public async Task An_owed_stop_is_dropped_once_a_newer_command_went_out(string later) {
+        public async Task An_owed_stop_outlives_a_move_the_mount_took(string move) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
+            await SendAsync(svc, device, move);
+            Assert.That(device.MoveAxisStops, Is.EqualTo(1), "before the move");
+            device.OnMoveAxis = null;
+
+            await WaitForAsync(() => {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                svc.CheckLeases();
+                return device.MoveAxisStops > 1;
+            }, "the stop was forgotten");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(2), "taken: once is enough");
+        }
+
+        [Test]
+        public async Task An_owed_stop_is_dropped_once_a_newer_start_went_out() {
             using var device = new FakeTelescopeDevice();
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
@@ -388,12 +433,12 @@ namespace OpenAstroAra.Test {
             svc.CheckLeases();
             device.OnMoveAxis = null;
 
-            await SendAsync(svc, device, later);
+            await SendAsync(svc, device, "start");
             var stops = device.MoveAxisStops;
             clock.Advance(TimeSpan.FromSeconds(60));
             svc.CheckLeases();
 
-            Assert.That(device.MoveAxisStops, Is.EqualTo(stops), "a MoveAxis 0 now would stop the " + later);
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops), "a MoveAxis 0 now would stop the newer press");
         }
 
         // A GoTo does not end a motor's own move on every mount (an iOptron goes on with both), and the user may never have let

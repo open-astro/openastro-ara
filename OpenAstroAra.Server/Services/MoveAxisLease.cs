@@ -29,10 +29,11 @@ public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun
 /// reject a MoveAxis repeated every 300 ms ("Motion superseded before dispatch", EQMOD through
 /// AlpacaBridge, 2026-11-11).
 /// <para>#2067 — every command that goes out to an axis is numbered (<see cref="Begin"/>), so what came of it changes the
-/// deadline only while no newer command was sent: an old command that fails late never stops a newer move. A stop the
+/// deadline only while no newer command was sent: an old command that fails late never stops a newer one. A stop the
 /// mount did not take stays owed (<see cref="Owe"/>) on an axis Ara started, until a stop is taken or a newer command
-/// replaces it. One that gave way to a move the mount then refuses is owed again. A start may reach the mount long after the
-/// stops that were sent behind it: when it ends, the axis is stopped again (<see cref="Ended"/>).</para> Thread-safe.</summary>
+/// replaces it. One that gave way to a start the mount then refuses is owed again. A start may reach the mount long after the
+/// stops that were sent behind it: when it ends, the axis is stopped again (<see cref="Ended"/>). Only a newer start of the
+/// same axis holds these stops back: a GoTo, a park or a Find Home is no command of an axis.</para> Thread-safe.</summary>
 public sealed class MoveAxisLease {
 
     public const int MinMs = 250;
@@ -42,7 +43,7 @@ public sealed class MoveAxisLease {
         public long Number;   // the last command sent
         public bool MayRun;   // Ara started this axis, and no stop was taken since
         public bool StopSent; // the last command sent is a stop
-        public bool Landed;   // a start ended behind a newer move, and no stop was taken since
+        public bool Landed;   // a start ended behind a newer start, and no stop was taken since
         public (DateTimeOffset Deadline, double Rate)? Held;
     }
 
@@ -69,15 +70,15 @@ public sealed class MoveAxisLease {
         }
     }
 
-    /// <summary>A command for the whole mount goes out now (an AbortSlew; with <paramref name="moves"/> a GoTo, a park or a
-    /// Find Home): it ends the deadline of every axis.</summary>
-    public IReadOnlyList<AxisCommand> BeginAll(bool moves) {
+    /// <summary>An AbortSlew goes out now: a stop of every axis, which ends their deadlines.</summary>
+    public IReadOnlyList<AxisCommand> BeginAll() {
         lock (_gate) {
-            return [.. _axes.Select(a => NextLocked(a.Key, a.Value, moves))];
+            return [.. _axes.Select(a => NextLocked(a.Key, a.Value, moves: false))];
         }
     }
 
-    /// <summary>A GoTo, a park or a Find Home is about to go out: each axis whose motor may run is due its stop now.</summary>
+    /// <summary>A GoTo, a park or a Find Home is about to go out: each axis whose motor may run is due its stop now. The move
+    /// itself changes nothing here: it ends no motor.</summary>
     public void StopAll() {
         lock (_gate) {
             foreach (var axis in _axes.Values.Where(a => a.MayRun)) {
@@ -89,7 +90,7 @@ public sealed class MoveAxisLease {
     /// <summary>A start that the mount took, or may have taken, is over: the motor runs. Its deadline (with
     /// <paramref name="leaseMs"/>) runs from now, unless the axis is to be stopped: a stop was sent since, which the mount may
     /// have taken before the start, or <paramref name="stop"/>. True when that stop is due, at once. False, with nothing
-    /// changed, when the last command sent is a newer move.</summary>
+    /// changed, when the last command sent is a newer start.</summary>
     public bool Ended(AxisCommand command, double rate, int? leaseMs, DateTimeOffset now, bool stop) {
         lock (_gate) {
             var axis = StateLocked(command.Axis);
@@ -109,7 +110,7 @@ public sealed class MoveAxisLease {
         }
     }
 
-    /// <summary>The mount took a stop, or a command that replaces the motor move: nothing is owed on its axis.</summary>
+    /// <summary>The mount took a stop: nothing is owed on its axis.</summary>
     public void Stopped(AxisCommand command) {
         lock (_gate) {
             if (LatestLocked(command) is { } axis) {
@@ -125,7 +126,7 @@ public sealed class MoveAxisLease {
         }
     }
 
-    /// <summary>The mount refused a command that would have moved it: the axis goes on as before it. A stop that was on its
+    /// <summary>The mount refused a start: the axis goes on as before it. A stop that was on its
     /// way then, or had yet to go out, is due again: what came of it did not count any more. So is one that an older start
     /// landed behind.</summary>
     public void Refused(AxisCommand command) {
@@ -170,9 +171,6 @@ public sealed class MoveAxisLease {
             return true;
         }
     }
-
-    /// <summary>Forgets every axis: the mount is let go of, also by a start that is still on its way to it.</summary>
-    public void CancelAll() => BeginAll(moves: true);
 
     /// <summary>The axes whose deadline is at or before <paramref name="now"/>, each with the stop that goes out to it
     /// now; their deadlines end as they are returned.</summary>

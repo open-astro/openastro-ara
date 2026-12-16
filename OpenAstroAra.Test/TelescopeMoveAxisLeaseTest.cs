@@ -73,7 +73,7 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void Each_axis_has_its_own_deadline_and_cancel_clears_it() {
+        public void Each_axis_has_its_own_deadline_and_a_stop_clears_it() {
             var lease = new MoveAxisLease();
             lease.Renew(0, 1.0, 1000, T0);
             lease.Renew(1, 1.0, 1000, T0);
@@ -81,7 +81,7 @@ namespace OpenAstroAra.Test {
             Assert.That(lease.TakeExpired(T0.AddSeconds(2)).Select(c => c.Axis), Is.EqualTo(Primary));
             lease.Renew(0, 1.0, 1000, T0);
             lease.Renew(1, 1.0, 1000, T0);
-            lease.CancelAll();
+            lease.BeginAll();
             Assert.That(lease.TakeExpired(T0.AddSeconds(2)), Is.Empty);
         }
     }
