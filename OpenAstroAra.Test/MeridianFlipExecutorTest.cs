@@ -191,6 +191,8 @@ namespace OpenAstroAra.Test {
                 domeFollower.Object, profileStore.Object, notifications.Object, reconnector.Object,
                 camera.Object, focuser.Object) {
                 // Spec timings shrunk so the watchdog/reconnect tests run in milliseconds.
+                // Near the meridian, as at any flip: at other hours the weight limit refuses SafeTarget.
+                UtcNow = () => FlipInstant,
                 WatchdogSampleInterval = TimeSpan.FromMilliseconds(20),
                 WatchdogStallWindow = TimeSpan.FromMilliseconds(60),
                 WatchdogHardCap = TimeSpan.FromSeconds(30),
@@ -1890,6 +1892,7 @@ namespace OpenAstroAra.Test {
             var sut = new MeridianFlipExecutor(profileService.Object, telescope.Object, guider.Object,
                 centering.Object, dome.Object, domeFollower.Object, profileStore.Object,
                 notifications.Object, reconnector.Object, camera.Object, focuser.Object, autofocus.Object, History(null)) {
+                UtcNow = () => FlipInstant,
                 WatchdogSampleInterval = TimeSpan.FromMilliseconds(20), WatchdogStallWindow = TimeSpan.FromMilliseconds(60),
                 WatchdogHardCap = TimeSpan.FromSeconds(30), ReconnectPollInterval = TimeSpan.FromMilliseconds(10),
                 ReconnectWait = TimeSpan.FromMilliseconds(60), FirstFlipConfirmWait = TimeSpan.FromMilliseconds(30),
