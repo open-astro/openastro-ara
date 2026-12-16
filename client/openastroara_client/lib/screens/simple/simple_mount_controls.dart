@@ -14,11 +14,13 @@ import '../../services/center_api.dart';
 import '../../services/refusal.dart';
 import '../../services/autofocus_api.dart' show AutofocusJob;
 import '../../state/app_locale_state.dart';
+import '../../state/equipment/mount_hold_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/imaging/exposure_state.dart';
 import '../../state/plate_solve/plate_solve_api_state.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/simple_mode_state.dart' show simpleModeActiveProvider;
 import '../../state/simple_run_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -33,11 +35,6 @@ import 'simple_shell.dart' show SimpleSegments, simpleRailScale;
 /// Simple Mode's Mount window controls for moving the mount by hand (#1649)
 /// and checking where it points (#1650): the direction pad and the Pointing
 /// row. The window (simple_device_windows.dart) lays them out.
-
-/// How long a held direction's lease is, and how often it is renewed: the rig
-/// stops the axis by itself about a second after the renewals stop.
-const int kSimplePadLeaseMs = 1000;
-const Duration kSimplePadRenew = Duration(milliseconds: 300);
 
 /// One pad cell at 1x text, over Simple Mode's 44 pt touch minimum; it grows
 /// with the text as the window does ([simpleRailScale]).
@@ -77,26 +74,6 @@ List<(String, double)> simplePadSpeeds(List<SlewRateBand> bands) {
   return [for (var i = 0; i < picks.length; i++) (ids[i], picks[i])];
 }
 
-/// Why the pad's directions can't move the mount now, first match wins; null
-/// when they can. A GoTo under way leaves Stop working; while the pad itself
-/// moves the mount ([padMoving]) the mount's Slewing is the pad's own move
-/// (ASCOM sets it during MoveAxis), not a GoTo. Pure — unit-tested.
-String? simplePadBlocker(
-  AppLocalizations l10n,
-  MountStatus m, {
-  required bool planImaging,
-  required bool polarAligning,
-  required bool guiding,
-  bool padMoving = false,
-}) {
-  if (m.parked) return l10n.padUnparkToMove;
-  if (planImaging) return l10n.padPausePlan;
-  if (polarAligning) return l10n.padPolarRunning;
-  if (guiding) return l10n.padStopGuiding;
-  if (m.isBusy && !padMoving) return l10n.padSlewing;
-  return null;
-}
-
 /// An offset as read in the window: arcseconds under 1′, arcminutes to one
 /// place, degrees past a degree ("45″", "2.4′", "1.2°"). Pure — unit-tested.
 String simpleSeparation(double arcmin) {
@@ -131,47 +108,6 @@ double _arcmin(double ra1, double dec1, double ra2, double dec2) {
   return 2 * math.asin(math.sqrt(h).clamp(0.0, 1.0)) / r * 60;
 }
 
-/// The pad moves the mount: from a press until a few seconds after it is let
-/// go (the mount slows down after the stop). The window reads it so the
-/// mount's Slewing during a pad move doesn't block the pad (#1649).
-class SimplePadMovingNotifier extends Notifier<bool> {
-  Timer? _settle;
-
-  @override
-  bool build() {
-    ref.onDispose(() => _settle?.cancel());
-    return false;
-  }
-
-  void pressed() {
-    _settle?.cancel();
-    state = true;
-  }
-
-  void released() {
-    _settle?.cancel();
-    _settle = Timer(const Duration(seconds: 3), () => state = false);
-  }
-}
-
-final simplePadMovingProvider = NotifierProvider<SimplePadMovingNotifier, bool>(
-  SimplePadMovingNotifier.new,
-);
-
-/// The eight directions as (axis, sign) moves, the full UI pad's mapping:
-/// the primary axis (RA/azimuth) is W − / E +, the secondary (Dec/altitude)
-/// S − / N +.
-const _padMoves = <String, List<(int, int)>>{
-  'nw': [(1, 1), (0, -1)],
-  'n': [(1, 1)],
-  'ne': [(1, 1), (0, 1)],
-  'w': [(0, -1)],
-  'e': [(0, 1)],
-  'sw': [(1, -1), (0, -1)],
-  's': [(1, -1)],
-  'se': [(1, -1), (0, 1)],
-};
-
 /// The direction pad: eight directions around a centre Stop, and the speed
 /// segments above it (or the reason it is off in their place, so the pad's
 /// bottom edge stays put). Hold a direction to move, let go to stop; while
@@ -192,7 +128,7 @@ class SimpleMountPad extends ConsumerStatefulWidget {
   /// be moved by hand instead).
   final List<(String, double)> speeds;
 
-  /// From [simplePadBlocker]: null, or why the directions are off.
+  /// From [watchMountHoldBlocker]: null, or why the directions are off.
   final String? blocker;
 
   /// The mount moves on its own (a Home, a GoTo, a park): the centre is Stop,
@@ -211,25 +147,13 @@ class SimpleMountPad extends ConsumerStatefulWidget {
   ConsumerState<SimpleMountPad> createState() => _SimpleMountPadState();
 }
 
-class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
-    with WidgetsBindingObserver {
+class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
   late String _speed = _defaultSpeed();
-  String? _held;
-  Timer? _renew;
-
-  /// One refusal pill per press (a diagonal's two starts share it).
-  bool _refusalShown = false;
+  late final MountHold _hold;
 
   late final _focus = FocusNode(
     debugLabel: 'simple-mount-pad',
     onKeyEvent: _key,
-  );
-
-  /// Read on the first send: dispose may still need it to stop a held move,
-  /// and ref is gone by then.
-  late final MountNotifier _mount = ref.read(mountProvider.notifier);
-  late final SimplePadMovingNotifier _moving = ref.read(
-    simplePadMovingProvider.notifier,
   );
 
   String _defaultSpeed() {
@@ -244,7 +168,14 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    _hold = MountHold(
+      ref,
+      onChanged: () {
+        if (mounted) setState(() {});
+      },
+      onRefused: _refuse,
+      onStopFailed: _refuse,
+    );
   }
 
   @override
@@ -252,109 +183,29 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
     super.didUpdateWidget(old);
     if (!widget.speeds.any((s) => s.$1 == _speed)) _speed = _defaultSpeed();
     // Blocked while held (a plan started, the mount parked): stop at once.
-    if (widget.blocker != null && _held != null) _release();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && _held != null) _release();
+    if (widget.blocker != null) _hold.release();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _renew?.cancel();
-    if (_held case final dir?) {
-      for (final (axis, _) in _padMoves[dir]!) {
-        _mount.moveAxis(axis: axis, rate: 0).catchError((Object _) => false);
-      }
-      // Arms the settle timer only, so the flag can't stay on after the
-      // window goes (a later GoTo must still block the pad).
-      _moving.released();
-    }
+    _hold.dispose();
     _focus.dispose();
     super.dispose();
   }
 
   void _press(String dir) {
     if (widget.blocker != null) return;
-    if (_held != null) _release();
     ref.read(simplePointingProvider.notifier).moved();
-    _moving.pressed();
-    setState(() => _held = dir);
-    _refusalShown = false;
-    _start();
-    _renew = Timer.periodic(kSimplePadRenew, (_) => _start());
-  }
-
-  void _start() {
-    final dir = _held;
-    if (dir == null) return;
-    for (final (axis, sign) in _padMoves[dir]!) {
-      _send(axis, sign * _rate, lease: kSimplePadLeaseMs);
-    }
-    // The position follows the move: many mounts report a hand move as
-    // tracking, not slewing, so the busy poll never starts.
-    _mount.refresh().ignore();
-  }
-
-  void _release() {
-    final dir = _held;
-    _renew?.cancel();
-    _renew = null;
-    if (dir == null) return;
-    if (mounted) setState(() => _held = null);
-    for (final (axis, _) in _padMoves[dir]!) {
-      _send(axis, 0);
-    }
-    _mount.refresh().ignore();
-    _moving.released();
-  }
-
-  void _stopAll() {
-    _renew?.cancel();
-    _renew = null;
-    // A press this ends: its key or finger may lift later and find nothing
-    // held, so the flag settles here (a later GoTo must block the pad).
-    if (_held != null) _moving.released();
-    if (mounted) setState(() => _held = null);
-    try {
-      ref.read(mountProvider.notifier).abortSlew().catchError((Object e) {
-        if (mounted) _refuse(e);
-        return false;
-      });
-    } catch (_) {
-      // Torn down mid-call; the lease stops a leased move on the rig.
-    }
-  }
-
-  // Fire-and-forget: a release must never wait. A refused start is said once
-  // per press; stop legs stay silent (the lease and Stop back them up).
-  void _send(int axis, double rate, {int? lease}) {
-    try {
-      _mount.moveAxis(axis: axis, rate: rate, leaseMs: lease).catchError((
-        Object e,
-      ) {
-        if (rate != 0 && mounted) _refuse(e);
-        return false;
-      });
-    } catch (_) {
-      // ref.read during teardown; the lease is the backstop.
-    }
+    _hold.press(dir, _rate);
   }
 
   void _refuse(Object e) {
-    if (_refusalShown) return;
-    _refusalShown = true;
     final l10n = context.l10n;
     userNotifier(context, origin: SimpleStatusOrigin.mount)(
       l10n.deviceCouldntMoveMount,
       detail: failureReason(l10n, e),
       error: true,
     );
-    // A refused start stops renewing: the rig said no.
-    _renew?.cancel();
-    _renew = null;
   }
 
   /// The arrow keys or Escape were used since the last pointer down: the ring
@@ -375,7 +226,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
     };
     if (e.logicalKey == LogicalKeyboardKey.escape && e is KeyDownEvent) {
       _showKeyRing();
-      _stopAll();
+      _hold.stopAll();
       return KeyEventResult.handled;
     }
     // H is the centre's Home, so the keyboard reaches it too (WCAG 2.1.1).
@@ -391,8 +242,8 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
     _showKeyRing();
     if (e is KeyDownEvent) {
       _press(dir);
-    } else if (e is KeyUpEvent && _held == dir) {
-      _release();
+    } else if (e is KeyUpEvent && _hold.held == dir) {
+      _hold.release();
     }
     return KeyEventResult.handled;
   }
@@ -407,11 +258,11 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
       size: size,
       label: label,
       semantics: semantics,
-      held: _held == dir,
+      held: _hold.held == dir,
       small: dir.length == 2,
       onDown: off ? null : () => _press(dir),
       onUp: () {
-        if (_held == dir) _release();
+        if (_hold.held == dir) _hold.release();
       },
     );
     final n = l10n.padNorth,
@@ -455,7 +306,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
               dimension: size * kSimpleStopSquare / kSimplePadCell,
               child: const FittedBox(child: SimpleStopSquare()),
             ),
-            onDown: _stopAll,
+            onDown: _hold.stopAll,
             onUp: () {},
           ),
         cell('e', e, l10n.padMoveEast),
@@ -470,7 +321,10 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad>
     return Focus(
       focusNode: _focus,
       onFocusChange: (has) {
-        if (!has && _keyRing) setState(() => _keyRing = false);
+        if (has) return;
+        // The key held down is let go somewhere else: the pad never hears it.
+        _hold.release();
+        if (_keyRing) setState(() => _keyRing = false);
       },
       child: Listener(
         behavior: HitTestBehavior.translucent,
@@ -690,32 +544,42 @@ class SimplePointingNotifier extends Notifier<SimplePointing> {
     });
     // A check or centring that ends badly with no window open to show it says
     // so in a message pill, as any failed routine does (DESIGN.md pill rule).
+    // The full UI has no pills: its MountPointingListener says it.
     listenSelf((prev, next) {
-      if (_windows > 0 || prev == null || !prev.working) return;
-      final l10n = _l10n;
-      final title = prev.phase == SimplePointingPhase.centring
-          ? l10n.pointingCouldntCentre
-          : l10n.pointingCouldntSolve;
-      final messages = ref.read(simpleMessagesProvider.notifier);
-      if (next.phase == SimplePointingPhase.error) {
-        messages.show(
-          SimpleMessageKind.error,
-          title,
-          detail: next.error,
-          origin: SimpleStatusOrigin.mount,
-        );
-      } else if (next.phase == SimplePointingPhase.result &&
-          next.result?.success == false) {
-        // Amber: the rig works, the frame didn't solve.
-        messages.show(
-          SimpleMessageKind.refused,
-          title,
-          detail: next.result?.note,
-          origin: SimpleStatusOrigin.mount,
-        );
-      }
+      if (prev == null || !ref.read(simpleModeActiveProvider)) return;
+      final failed = failedUnseen(prev, next);
+      if (failed == null) return;
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(
+            // Amber: the rig works, the frame didn't solve.
+            next.phase == SimplePointingPhase.error
+                ? SimpleMessageKind.error
+                : SimpleMessageKind.refused,
+            failed.$1,
+            detail: failed.$2,
+            origin: SimpleStatusOrigin.mount,
+          );
     });
     return const SimplePointing();
+  }
+
+  /// What a check or centring that ended badly says, as (title, detail), when
+  /// no window is open to show it; null for any other change.
+  (String, String?)? failedUnseen(SimplePointing was, SimplePointing now) {
+    if (_windows > 0 || !was.working) return null;
+    final title = was.phase == SimplePointingPhase.centring
+        ? _l10n.pointingCouldntCentre
+        : _l10n.pointingCouldntSolve;
+    return switch (now.phase) {
+      // A job without a reason says the title; once is enough.
+      SimplePointingPhase.error => (title, now.error == title ? null : now.error),
+      SimplePointingPhase.result when now.result?.success == false => (
+        title,
+        now.result?.note,
+      ),
+      _ => null,
+    };
   }
 
   /// Mount windows open now: with none, a failure goes to a message pill.
@@ -727,7 +591,10 @@ class SimplePointingNotifier extends Notifier<SimplePointing> {
   /// under way carries on, and its pill with it).
   void closed() {
     if (_windows > 0) _windows--;
-    if (ref.mounted && !state.working) state = const SimplePointing();
+    // The other look's mount page may show the same answer over this window.
+    if (_windows == 0 && ref.mounted && !state.working) {
+      state = const SimplePointing();
+    }
   }
 
   /// The mount moved since the check: drop the answer, so Sync can never

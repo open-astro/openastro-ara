@@ -102,11 +102,11 @@ void main() {
     expect(kEmergencyStopHold, const Duration(seconds: 2));
   });
 
-  testWidgets('off a phone the alarm has no abort button or phone note', (
+  testWidgets('off a phone the alarm has Emergency Abort, without the phone note', (
     tester,
   ) async {
     await pump(tester, companion: false);
-    expect(find.byKey(const Key('simple-safety-abort')), findsNothing);
+    expect(find.byKey(const Key('simple-safety-abort')), findsOneWidget);
     expect(find.textContaining('vibrates'), findsNothing);
   });
 

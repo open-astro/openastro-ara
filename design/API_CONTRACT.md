@@ -26,6 +26,43 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-16 — Bias on file can be shot again: `include_covered_bias`
+
+**Endpoint(s) or area:** `POST /api/v1/calibration/sessions/{id}/matching-flats` (`MatchingFlatsRequestDto.include_covered_bias`, boolean, default false).
+
+**Decision:** with `include_bias`, true plans a bias set for every (gain, offset, binning) of the session's lights, those with bias on file too. False keeps the old answer: only the ones with none.
+
+**Reasoning:** Simple Mode can shoot bias again when some are on file (#1790). The full UI could not: the rig left every covered set out of the plan, so the box in its flats dialog was off. This is the same shape as `include_covered_filters`.
+
+**Compatibility:** additive. An older client sends nothing and gets what it got; an older rig ignores the field and leaves covered bias out of the plan.
+
+**Spec ref:** `OpenAstroAra.Server/Services/SqliteCalibrationService.cs` (`BiasToShootAsync`).
+
+**Related:** #1790; test `Bias_on_file_is_shot_again_only_when_asked`.
+
+---
+
+## 2026-12-16 — Skip a whole target: `POST /api/v1/sequences/{id}/skip-target`
+
+**Endpoint(s) or area:** new route `POST /api/v1/sequences/{id}/skip-target`; the `skip_target` guiding-lost action (`safety_policies`, §42.2). No DTO change.
+
+**Decision:**
+- `skip-target` ends the target the run is on, every loop of it, as a failed go-to of that target does, and the run goes on with the next entry. The Flats and Calibration blocks (ADR 0010 rule 4) can be skipped the same way. A skipped target takes no After target flats.
+- 202 with `OperationAcceptedDto`. 409 `no_target_in_hand` when the run is not active, or stands in its own start or end steps, or between two targets.
+- A paused run stays paused, before the next entry: skipping moves nothing. The client sends `resume` with `recenter: false` after it when the person asked to go on.
+- After a failed meridian flip, `resume` after `skip-target` gets the mount ready for the next target: a park the flip itself made is undone (unpark, tracking on) when the sky is not unsafe, and the next target's own go-to moves the mount. Any other park, or a mount that is not tracking, keeps the run `paused_awaiting_user` with the reason. With no target left the mount stays parked.
+- `skip-current` is unchanged: it ends the step in hand (a frame, a wait, an autofocus), so a loop then takes its next frame of the same target.
+- The `skip_target` guiding-lost action now ends the whole target. Before, it ended one frame and the run took the next one of the same target, unguided. Outside a target it ends the step in hand, as before.
+- The guiding-lost action leaves the Flats and Calibration blocks alone: they need no guiding. Only the person's own `skip-target` ends them.
+
+**Reasoning:** both looks offer "Skip this target", and the full UI sent `skip-current`, which cannot leave a target: the frame loop went on.
+
+**Spec ref:** `OpenAstroAra.Server/Endpoints/SequenceEndpoints.cs`, `OpenAstroAra.Server/Services/SequencerService.cs` (`SkipTargetAsync`, `SkipActiveRunsAsync`).
+
+**Related:** #1875 (`GET /sequences/{id}/plan`, which a client reads for the frames per target after a skip); tests `SkipTargetTest`.
+
+---
+
 ## 2026-12-13 — #1589 field report: Take One answers 400 for a setting the camera cannot use; a new device name under the same UniqueID is a gear change
 
 **Endpoint(s) or area:** `POST /api/v1/equipment/camera/exposure` gains a 400. The #1362 gear-change reconcile (the `equipment` inbox notice, `GET /api/v1/profile` `equipment_identity`). No new route, no wire shape change.
@@ -196,6 +233,7 @@ A start-time warning ("the mount's limit is before Ara's flip") is not possible 
 
 **Decision:**
 - `moveaxis` takes an optional `lease_ms`, clamped to 250–5000. A non-zero rate with a lease starts or renews a deadline for that axis. When the deadline passes with no renewal, the daemon sends MoveAxis with rate 0 for that axis and logs it. A rate-0 request, a request without `lease_ms`, AbortSlew, a park and a disconnect cancel the deadline. A request without `lease_ms` behaves as before. Validation and the 400/409 refusals are unchanged.
+- (2026-12-16) A leased move that repeats the same rate within a lease belongs to the press that began it. When the mount was stopped after that press began (Emergency Stop, Stop Mount, a park or Find Home, from any device), the repeat is a 409 and the motor does not start again. A rate-0 request, another rate, or a lease with no repeat ends the press.
 - `trackingrate` takes `{ "rate": "Sidereal" | "Lunar" | "Solar" | "King" }` in any case. Any other value is a 400 before the driver. Not connected, or a rate missing from the capability's `supported_sidereal_rates` (when that list is not empty), is a 409 with the daemon's sentence. It sets ASCOM `TrackingRate` only: tracking on/off is unchanged. `runtime.tracking_rate` reports the current rate by the same name, null when the mount can't say.
 - `verify-position` returns the solve's `position_angle_degrees` (null when the solve failed). On a good solve it syncs a connected, still rotator to that angle, as Center and Rotate does, and reports the angle in `rotator_synced_degrees` (null when no rotator was synced). The mount is still never synced or moved.
 
@@ -2680,3 +2718,35 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Endpoints/SequenceEndpoints.cs` (`StartSequenceAsync`, `RunIsLiveAsync`), `Services/IMountMotionControl.cs` (`PositionUnverifiedRefusalAsync`), `Services/TelescopeService.PoseTrust.cs`, `Services/ISequenceServices.cs` (`PlanMovesMountAsync`), `Services/SequencerService.cs` (`MovesMount`, `FailedStepsReason`, `SetReason`), `Contracts/SequenceDtos.cs` (`SequenceRunStateDto.ReasonCode`); client `lib/state/simple_run_state.dart`, `lib/services/refusal.dart`.
 
 **Related:** #2070, #1596, #1747, #2173, #1374, ADR 0022; tests `SequenceStartMountGuardTest`, `SequencerServiceTest` (`A_run_whose_go_to_is_refused_ends_with_the_refusal_as_its_reason`, `A_failed_trigger_is_the_run_s_reason_and_posts_a_notification`, `A_run_the_engine_fails_says_the_error_as_its_reason`, `A_plan_that_does_not_load_fails_with_a_reason`), `TelescopePositionUnverifiedTest.Run_start_gets_the_go_to_refusal_that_names_Home`.
+
+---
+
+## 2026-12-16 — A notification names its condition, and `notification.posted` tells open apps about a new one (#1846)
+
+**Endpoint(s) or area:** `GET /api/v1/notifications` (two existing fields get more values) and the WS event `notification.posted`. No new routes or keys; `openapi.yaml` does not change.
+
+**Decision:** a notification about a condition carries `related_entity_type` `condition` and the condition's id in `related_entity_id`: `mount.meridian_limit`, `mount.clearance_limit`, `fault.<device type>` (`fault.camera`, `fault.telescope`, `fault.guider`; a flat panel's cover and light are both `fault.covercalibrator`), `guider.link`, `guider.calibration.failed`, `filter_wheel.manual_swap`, `dew_formation`, `storage.disk_space`, `safety.unsafe` and `safety.emergency_stop`. Of two notifications with the same id the newer one says how the condition stands; an `info` one means it is over ("Camera recovered"). A device that is back while its run is still paused is a `warning`, not an `info`. A notification that a later one must not replace carries no condition: what a fault cost the night ("Sequence aborted, mount NOT parked", a skipped target, repeated failures) stands until the user closes it, also when the device comes back. `notification.posted` `{ id, severity }` goes out after the notification is stored; `severity` is the stored one, after the unattended-hours rise. It is best effort: a fault in it never loses the notification, and clients keep their poll.
+
+**Reasoning:** Simple Mode shows the rig's warnings as messages and already shows some conditions from live events. To show none twice it has to know what a notification is about, and its title is English text that may change. The event is there because the list was read once a minute, which is late for "unsafe" or "camera lost".
+
+**Compatibility:** older clients use only `related_entity_type` `sequence` and ignore the rest. "Guider reconnected automatically" is `info` now (was `critical`), like every other recovery, so it no longer goes to push channels. The guider's unattended-recovery notifications had `related_entity_type` `guider` with no id; they are now `condition` / `guider.link`. Against an older rig a client gets no ids and no event: it tells notifications apart by title and text and finds them at its poll.
+
+**Spec ref:** `OpenAstroAra.Server/Contracts/NotificationConditions.cs`, `Contracts/WsEvents/NotificationPayloads.cs`, `Services/SqliteNotificationService.cs` (`AnnounceQuietlyAsync`).
+
+**Related:** #1846, ADR 0021; tests `SqliteNotificationServiceCreateAsyncTest`, `FaultReactionServiceTest` (`Each_notice_of_a_fault_names_its_device`, `A_run_aborted_with_a_failed_park_still_stands_after_the_mount_is_readopted`, `A_device_that_is_back_without_its_run_says_the_run_is_still_paused`).
+
+---
+
+## 2026-12-16 — The meridian stop also posts a notification (#2044, #1846)
+
+**Endpoint(s) or area:** `GET /api/v1/notifications` gains a notification when `MeridianStopWatch` stops the mount. `telescope.limit_reached` does not change. No new routes, keys or events; `openapi.yaml` does not change.
+
+**Decision:** each stop posts one `critical` notification of category `safety` with `related_entity_id` `mount.meridian_limit`. Its title is "Meridian limit reached: tracking stopped", or "Meridian limit reached: the mount did NOT stop tracking" when the mount did not take the command. Its message is the event's `detail`, and after a real stop what to do next: slew to another target before tracking goes back on. It is posted after `telescope.limit_reached`, also when that event fails. The repeated stop commands to a mount that still tracks post nothing more.
+
+**Reasoning:** the event reaches only an app that is open on a live link, and the full look showed nothing for it: a user found tracking off with no reason anywhere. The clearance limit already posted a notification.
+
+**Compatibility:** an older client shows it in the bell's list like any other. Push channels (Pushover, Telegram) forward it.
+
+**Spec ref:** `OpenAstroAra.Server/Services/MeridianStopWatch.cs` (`NotifyQuietlyAsync`).
+
+**Related:** #2044, #1846; tests `MeridianStopWatchTest`.

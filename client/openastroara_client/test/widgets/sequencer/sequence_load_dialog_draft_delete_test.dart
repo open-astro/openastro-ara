@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/sequence/draft_sequence.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/draft_sequence_service.dart';
+import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -25,9 +26,33 @@ class _MemDrafts extends DraftSequenceService {
   }
 }
 
+/// A rig that takes a new sequence and keeps what it was sent.
+class _Rig implements SequenceClient {
+  Map<String, dynamic>? created;
+  @override
+  Future<String> create(
+    String name,
+    Map<String, dynamic> body, {
+    String? description,
+    String? idempotencyKey,
+  }) async {
+    created = body;
+    return 'on-rig';
+  }
+
+  @override
+  Future<SequencePage> list({int limit = 50, String? cursor}) async =>
+      const SequencePage(items: []);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 const _id = '${draftIdPrefix}abc';
 
-Future<(ProviderContainer, _MemDrafts)> _pump(WidgetTester tester) async {
+Future<(ProviderContainer, _MemDrafts)> _pump(
+  WidgetTester tester, [
+  SequenceClient? rig, // none: offline, drafts only
+]) async {
   final drafts = _MemDrafts()
     ..store[_id] = DraftSequence(
       id: _id,
@@ -37,7 +62,7 @@ Future<(ProviderContainer, _MemDrafts)> _pump(WidgetTester tester) async {
     );
   final container = ProviderContainer(
     overrides: [
-      sequenceApiProvider.overrideWithValue(null), // offline: drafts only
+      sequenceApiProvider.overrideWithValue(rig),
       draftSequenceServiceProvider.overrideWithValue(drafts),
     ],
   );
@@ -97,5 +122,22 @@ void main() {
     expect(drafts.deleted, isEmpty);
     expect(container.read(selectedSequenceIdProvider), _id);
     expect(container.read(sequenceEditorProvider)?.id, _id);
+  });
+
+  testWidgets('pushing the open draft sends its unsaved edits too', (
+    tester,
+  ) async {
+    final rig = _Rig();
+    final (container, _) = await _pump(tester, rig);
+    container
+        .read(sequenceEditorProvider.notifier)
+        .setNodeField(const [], 'Name', 'mine');
+    await tester.tap(find.byTooltip('Push to server'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(rig.created, {'Name': 'mine'});
+    expect(container.read(selectedSequenceIdProvider), 'on-rig');
+    expect(container.read(sequenceEditorProvider)!.isDirty, isFalse);
+    await tester.pumpAndSettle();
   });
 }

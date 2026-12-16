@@ -198,7 +198,9 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
                   value: _useTempComp,
                   onChanged: (v) => setState(() => _useTempComp = v ?? false),
                 ),
-                const Text('Use temperature compensation for this move'),
+                const Flexible(
+                  child: Text('Use temperature compensation for this move'),
+                ),
               ],
             ),
           ),

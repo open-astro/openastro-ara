@@ -1,6 +1,12 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/rotation_assist.dart';
 import 'package:openastroara/state/rotation/rotation_assist_state.dart';
+
+RotationHint _hint(RotationAssistStatus status) =>
+    rotationHint(status, l10nFor(const Locale('en')));
 
 RotationAssistSample _s(int seq, double delta) => RotationAssistSample(
   seq: seq,
@@ -87,12 +93,12 @@ void main() {
     );
     test('confirming / confirmed / not confirmed', () {
       expect(
-        rotationHint(
+        _hint(
           const RotationAssistStatus(state: RotationAssistStates.confirming),
         ).advice,
         RotateAdvice.confirming,
       );
-      final ok = rotationHint(
+      final ok = _hint(
         const RotationAssistStatus(
           state: RotationAssistStates.confirmed,
           latest: check,
@@ -102,7 +108,7 @@ void main() {
       );
       expect(ok.advice, RotateAdvice.confirmed);
       expect(ok.detail, contains('10.4°'));
-      final no = rotationHint(
+      final no = _hint(
         const RotationAssistStatus(
           state: RotationAssistStates.notConfirmed,
           latest: RotationAssistSample(
@@ -138,31 +144,31 @@ void main() {
 
   group('rotationHint — advice relative to the last turn', () {
     test('waits for the first solve', () {
-      expect(rotationHint(_status(const [])).advice, RotateAdvice.wait);
+      expect(_hint(_status(const [])).advice, RotateAdvice.wait);
     });
     test('on target once within tolerance', () {
       expect(
-        rotationHint(_status([_s(1, 0.6)], tolerance: 1)).advice,
+        _hint(_status([_s(1, 0.6)], tolerance: 1)).advice,
         RotateAdvice.onTarget,
       );
       expect(
-        rotationHint(_status([_s(1, 5)], within: true)).advice,
+        _hint(_status([_s(1, 5)], within: true)).advice,
         RotateAdvice.onTarget,
       );
     });
     test('a first reading asks for a move of about the delta', () {
-      final h = rotationHint(_status([_s(1, 20)]));
+      final h = _hint(_status([_s(1, 20)]));
       expect(h.advice, RotateAdvice.makeAMove);
       expect(h.detail, contains('20.0°'));
     });
     test('solver jitter is not a move', () {
       expect(
-        rotationHint(_status([_s(1, 20), _s(2, 20.2)])).advice,
+        _hint(_status([_s(1, 20), _s(2, 20.2)])).advice,
         RotateAdvice.makeAMove,
       );
     });
     test('a turn that shrank the delta: keep going, the rest of the way', () {
-      final h = rotationHint(_status([_s(1, 20), _s(2, 12)]));
+      final h = _hint(_status([_s(1, 20), _s(2, 12)]));
       expect(h.advice, RotateAdvice.keepGoing);
       expect(h.detail, contains('12.0°'));
     });
@@ -170,35 +176,35 @@ void main() {
       'a turn that grew the delta (or flipped its sign past 90): go back',
       () {
         expect(
-          rotationHint(_status([_s(1, 20), _s(2, 31)])).advice,
+          _hint(_status([_s(1, 20), _s(2, 31)])).advice,
           RotateAdvice.goBack,
         );
         expect(
-          rotationHint(_status([_s(1, 20), _s(2, -40)])).advice,
+          _hint(_status([_s(1, 20), _s(2, -40)])).advice,
           RotateAdvice.goBack,
         );
       },
     );
     test('the comparison skips jittery repeats back to the real last move', () {
       expect(
-        rotationHint(_status([_s(1, 20), _s(2, 12), _s(3, 12.1)])).advice,
+        _hint(_status([_s(1, 20), _s(2, 12), _s(3, 12.1)])).advice,
         RotateAdvice.keepGoing,
       );
     });
     test('overshooting past the target (sign flip, smaller delta) is still go back', () {
-      final h = rotationHint(_status([_s(1, 11), _s(2, -6)]));
+      final h = _hint(_status([_s(1, 11), _s(2, -6)]));
       expect(h.advice, RotateAdvice.goBack);
       expect(h.detail, contains('past it'));
       expect(h.detail, contains('6.0°'));
     });
     test('an errored readout says so', () {
       expect(
-        rotationHint(_status([_s(1, 20)], state: 'error')).advice,
+        _hint(_status([_s(1, 20)], state: 'error')).advice,
         RotateAdvice.noSolve,
       );
     });
     test('a camera that stopped is not blamed on the sky (#1436)', () {
-      final h = rotationHint(
+      final h = _hint(
         RotationAssistStatus.fromJson({
           'state': 'error',
           'camera_lost': true,

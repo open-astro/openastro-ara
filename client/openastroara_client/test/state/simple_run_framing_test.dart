@@ -269,6 +269,48 @@ void main() {
       },
     );
 
+    // Typed under the name of an object that is somewhere else, and taken up
+    // again from Recent: the map still holds the object's own framing.
+    const typedM31 = PlanetariumSelection(
+      name: 'M31',
+      kind: '',
+      raHours: 10.5,
+      decDeg: 20,
+      raJ2000Hours: 10.5,
+      decJ2000Deg: 20,
+      altDeg: 40,
+      maxAltDeg: 69,
+    );
+    test('a Target typed under a framed object\'s name goes where it was typed', () async {
+      frame(_m31Framed);
+      pick(typedM31);
+      expect(await run().create(), isTrue);
+      _expectPlain(_goTo(body(), 'M31'), typedM31);
+      expect(c.read(simpleRunProvider).targets.single.positionAngleDeg, isNull);
+    });
+
+    test('the framing knows which place it was made for, near or wide', () {
+      PlanFraming made(double ra, double dec, {double targetRa = 10.685, double targetDec = 41.269}) => PlanFraming(
+        on: true,
+        raDeg: ra,
+        decDeg: dec,
+        rotationDeg: 35,
+        name: 'M31',
+        targetRaDeg: targetRa,
+        targetDecDeg: targetDec,
+      );
+      // A wide lens, with the Target in a corner of the picture.
+      expect(simpleFramingFits(made(22, 46), _m31), isTrue);
+      // Typed two degrees from the object, the box still on the object.
+      expect(simpleFramingFits(made(10.7, 41.3, targetDec: 43.27), _m31), isFalse);
+      // Either side of 0h.
+      const edge = PlanetariumSelection(
+        name: 'M31', kind: '', raHours: 0, decDeg: 0,
+        raJ2000Hours: 23.999, decJ2000Deg: 0, maxAltDeg: 49,
+      );
+      expect(simpleFramingFits(made(0, 0, targetRa: 0.01, targetDec: 0), edge), isTrue);
+    });
+
     // Guard for invariant 8: the flats item stays, so the framing must not
     // replace it.
     test('After target flats keep their item in a framed block', () async {
@@ -331,6 +373,17 @@ void main() {
         isTrue,
       );
       _expectFramed(_goTo(body(), 'M31'));
+    });
+
+    test('an edit that clears the framing centers the Target at any angle, and it stays cleared', () async {
+      pick(_m31);
+      frame(_m31Framed);
+      await run().create();
+      const steps = [FilterPlanStep(filterName: '', exposureSeconds: 60, frameCount: 10)];
+      expect(await run().edit(0, steps, unframe: true), isTrue);
+      _expectPlain(_goTo(body(), 'M31'), _m31);
+      expect(await run().edit(0, steps), isTrue);
+      _expectPlain(_goTo(body(), 'M31'), _m31);
     });
 
     test('an edit refused for a section not loaded leaves its Target block '

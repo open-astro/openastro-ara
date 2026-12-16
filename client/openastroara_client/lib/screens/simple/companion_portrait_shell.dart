@@ -18,23 +18,13 @@ bool companionPortrait(BuildContext context, WidgetRef ref) =>
     ref.watch(companionModeProvider) &&
     MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width;
 
-/// The section words of the deck's top row, in order; Monitor is the sixth
-/// (board pick, 2026-11-12) and opens the read-only page.
-const _kDeckSections = [
-  SimpleModeScreen.preview,
-  SimpleModeScreen.focus,
-  SimpleModeScreen.polarAlign,
-  SimpleModeScreen.guide,
-  SimpleModeScreen.plan,
-];
-
 /// The rail's button width: room for pt-BR "Biblioteca" on one line and
 /// "Mapa do céu" on two. Info, a short word, takes 48.
 const double _kWide = 60;
 const double _kNarrow = 48;
 
-/// The bottom deck. Top row: the section names, swipeable, the current one
-/// lit. Second row: Sky Map, Info and Library; the shutter and the settings
+/// The bottom deck. Top row: every mode and page by name, swipeable, the
+/// current mode lit and in view. Second row: Sky Map, Info and Library; the shutter and the settings
 /// chip; the 60 px STOP. Past 1.1x text, or on a screen too narrow for the
 /// one row with 8 px between its targets (a 390 px phone), the second row
 /// splits in two, so no label is cut short and no target touches the next.
@@ -42,31 +32,36 @@ class CompanionDeck extends ConsumerWidget {
   const CompanionDeck({
     super.key,
     required this.mode,
+    this.preflight = false,
     required this.chipLabel,
     required this.settingsOpen,
     required this.sky,
     required this.info,
     required this.onSection,
-    required this.onMonitor,
-    required this.onBest,
+    required this.onPage,
     required this.onSky,
     required this.onInfo,
-    required this.onLibrary,
     required this.onSettings,
   });
 
+  /// The panel's insets: the Settings veil leaves out Stop, which sits in the
+  /// corner they make.
+  static const double padding = AraSpace.s8;
+  static const double sidePadding = 4;
+
   /// What shows (Preflight's step included).
   final SimpleModeScreen mode;
+
+  /// Preflight runs, so its word is lit, not its step's.
+  final bool preflight;
   final String chipLabel;
   final bool settingsOpen;
   final bool sky;
   final bool info;
   final ValueChanged<SimpleModeScreen> onSection;
-  final VoidCallback onMonitor;
-  final VoidCallback onBest;
+  final ValueChanged<SimplePage> onPage;
   final VoidCallback onSky;
   final VoidCallback onInfo;
-  final VoidCallback onLibrary;
   final VoidCallback onSettings;
 
   @override
@@ -74,10 +69,7 @@ class CompanionDeck extends ConsumerWidget {
     final l10n = context.l10n;
     final scale = simpleRailScale(context);
     final stopSize = kSimpleStopSize * scale;
-    // Calibration is the Guider's second half.
-    final lit = mode == SimpleModeScreen.calibration
-        ? SimpleModeScreen.guide
-        : mode;
+    final lit = preflight ? SimpleModeScreen.preflight : mode;
     final left = [
       _DeckButton(
         key: const Key('simple-sky'),
@@ -99,9 +91,9 @@ class CompanionDeck extends ConsumerWidget {
       _DeckButton(
         key: const Key('simple-library'),
         width: _kWide * scale,
-        icon: Icons.photo_library_outlined,
-        label: l10n.shellLibrary,
-        onTap: onLibrary,
+        icon: SimplePage.library.icon,
+        label: SimplePage.library.labelOf(l10n),
+        onTap: () => onPage(SimplePage.library),
       ),
     ];
     final middle = [
@@ -131,7 +123,10 @@ class CompanionDeck extends ConsumerWidget {
       ),
     );
     return SimplePanel(
-      padding: const EdgeInsets.symmetric(vertical: AraSpace.s8, horizontal: 4),
+      padding: const EdgeInsets.symmetric(
+        vertical: padding,
+        horizontal: sidePadding,
+      ),
       child: Column(
         key: const Key('companion-deck'),
         mainAxisSize: MainAxisSize.min,
@@ -143,25 +138,22 @@ class CompanionDeck extends ConsumerWidget {
             child: Row(
               spacing: 4,
               children: [
-                for (final m in _kDeckSections)
+                for (final m in SimpleModeScreen.values)
                   _Section(
                     key: Key('companion-section-${m.name}'),
                     label: m.railLabelOf(l10n),
                     selected: m == lit,
                     onTap: () => onSection(m),
                   ),
-                _Section(
-                  key: const Key('companion-section-monitor'),
-                  label: l10n.monitorTitle,
-                  selected: false,
-                  onTap: onMonitor,
-                ),
-                _Section(
-                  key: const Key('companion-section-best'),
-                  label: l10n.bestNav,
-                  selected: false,
-                  onTap: onBest,
-                ),
+                // Library has its button below.
+                for (final page in SimplePage.values)
+                  if (page != SimplePage.library)
+                    _Section(
+                      key: Key('companion-section-${page.name}'),
+                      label: page.labelOf(l10n),
+                      selected: false,
+                      onTap: () => onPage(page),
+                    ),
               ],
             ),
           ),
@@ -211,8 +203,9 @@ class CompanionDeck extends ConsumerWidget {
   }
 }
 
-/// One word of the section row: a 44 px-high chip, lit when current.
-class _Section extends StatelessWidget {
+/// One word of the section row: a 44 px-high chip, lit when current. It comes
+/// into view as it lights, as the row is wider than a phone.
+class _Section extends StatefulWidget {
   const _Section({
     super.key,
     required this.label,
@@ -225,14 +218,35 @@ class _Section extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_Section> createState() => _SectionState();
+}
+
+class _SectionState extends State<_Section> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.selected) _show();
+  }
+
+  @override
+  void didUpdateWidget(_Section old) {
+    super.didUpdateWidget(old);
+    if (widget.selected && !old.selected) _show();
+  }
+
+  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) Scrollable.ensureVisible(context, alignment: 0.5);
+  });
+
+  @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    selected: selected,
+    selected: widget.selected,
     child: Material(
-      color: selected ? AraColors.selectionBg : Colors.transparent,
+      color: widget.selected ? AraColors.selectionBg : Colors.transparent,
       borderRadius: BorderRadius.circular(AraRadius.container),
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(AraRadius.container),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
@@ -240,11 +254,11 @@ class _Section extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: AraSpace.s12),
             child: Center(
               child: Text(
-                label,
+                widget.label,
                 maxLines: 1,
                 style: kSimpleText.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: selected
+                  color: widget.selected
                       ? AraColors.selectionFg
                       : AraColors.textSecondary,
                 ),

@@ -77,6 +77,10 @@ Every PR must pass the same gates the maintainers' own PRs pass:
    strip it before committing).
 5. **Full code review** — every PR gets one, no mechanical-change exemptions. Address findings with
    new commits (never force-push over review history) and reply to each finding.
+6. **Both looks** — Ara is one app with two looks, Simple and Full. A feature you add or change works
+   in Simple, in Simple on a phone and in Full, in the same PR ([record 0027](docs/adr/0027-one-app-two-looks.md)).
+   Its way into each look is a line in `client/openastroara_client/lib/features/feature_list.dart`.
+   `flutter test test/both_looks` presses through them, and `scripts/check-feature-gaps.py` fails on a new gap.
 
 Two hard-won conventions worth knowing before a reviewer tells you:
 

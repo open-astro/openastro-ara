@@ -100,6 +100,9 @@ class StorageSettingsNotifier extends SectionNotifier<StorageSettings> {
       api.getStorageSection();
 
   @override
+  Object? wire(StorageSettings value) => ProfileApi.storageSettingsToJson(value);
+
+  @override
   Future<Tagged<StorageSettings>> send(
     ProfileApi api,
     StorageSettings value,

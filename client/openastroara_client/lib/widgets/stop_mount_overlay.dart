@@ -303,11 +303,11 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
             // Explicit flags so the safe default reads as chosen, not inherited.
             await resumeWithEdits(editor, api, id, recenter: true, refocus: false);
           case _StopModalAction.skipTarget:
-            // §57.4 "Skip this target": skip what the run is executing now,
-            // then let it continue with the rest of the plan. No re-center —
-            // the skipped target's pointing is irrelevant and the next target
-            // block slews itself.
-            await api.skipCurrent(id);
+            // §57.4 "Skip this target": end the whole target, then let the run
+            // go on with the rest of the plan. No re-center — the skipped
+            // target's pointing is irrelevant and the next target block slews
+            // itself.
+            await api.skipTarget(id);
             await resumeWithEdits(editor, api, id, recenter: false, refocus: false);
           case _StopModalAction.endSession:
             await api.stop(id);

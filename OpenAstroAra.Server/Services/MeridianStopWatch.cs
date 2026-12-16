@@ -65,13 +65,14 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     private const double SameTargetDeg = 1.0;
 
     private readonly IGuiderService? _guider;
+    private readonly INotificationService? _notifications;
     private bool _tripped;
     // Where the mount pointed when its tracking did not stop; null when nothing is owed.
     private Coordinates? _stopOwedAt;
 
     public MeridianStopWatch(IProfileStore profiles, ITelescopeMediator telescope, Func<ISequencerService?> sequencer,
             IWsBroadcaster? ws, ILogger<MeridianStopWatch> logger, TimeSpan? interval = null,
-            IGuiderService? guider = null) {
+            IGuiderService? guider = null, INotificationService? notifications = null) {
         _profiles = profiles;
         _telescope = telescope;
         _sequencer = sequencer;
@@ -79,6 +80,7 @@ public sealed partial class MeridianStopWatch : BackgroundService {
         _logger = logger;
         _interval = interval ?? DefaultInterval;
         _guider = guider;
+        _notifications = notifications;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -138,11 +140,47 @@ public sealed partial class MeridianStopWatch : BackgroundService {
         var paused = _sequencer() is { } sequencer ? (await sequencer.PauseActiveRunsAsync(ct).ConfigureAwait(false)).Count : 0;
         var detail = Detail(stopBefore.Value, stopped, paused);
         LogTripped(detail);
-        if (_ws is not null) {
-            var payload = new TelescopeLimitReachedPayload(StopBeforeMeridianLimit, stopBefore.Value, stopped, paused, detail);
-            await _ws.PublishAsync(WsEventCatalog.TelescopeLimitReached,
-                JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.TelescopeLimitReachedPayload),
-                ct).ConfigureAwait(false);
+        // The event goes out first: an app that shows it knows the notice that follows is about the same stop.
+        try {
+            if (_ws is not null) {
+                var payload = new TelescopeLimitReachedPayload(StopBeforeMeridianLimit, stopBefore.Value, stopped, paused, detail);
+                await _ws.PublishAsync(WsEventCatalog.TelescopeLimitReached,
+                    JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.TelescopeLimitReachedPayload),
+                    ct).ConfigureAwait(false);
+            }
+        } finally {
+            await NotifyQuietlyAsync(stopped, paused, detail).ConfigureAwait(false);
+        }
+    }
+
+    // The event reaches only an app that is open on a live link. The notice stays in the list, so an app opened in the
+    // morning, and Full's bell, say why the mount stopped, as they do for the clearance limit.
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort step: a notification store fault must not end the watch's tick; logged, never rethrown.")]
+    private async Task NotifyQuietlyAsync(bool trackingStopped, int runsPaused, string detail) {
+        if (_notifications is null) {
+            return;
+        }
+        try {
+            await _notifications.CreateAsync(new NotificationDto(
+                Id: Guid.NewGuid(),
+                PostedUtc: DateTimeOffset.UtcNow,
+                Severity: NotificationSeverity.Critical,
+                Category: NotificationCategory.Safety,
+                Title: trackingStopped
+                    ? "Meridian limit reached: tracking stopped"
+                    : "Meridian limit reached: the mount did NOT stop tracking",
+                Message: detail
+                    + (trackingStopped ? " Slew to another target before you turn tracking back on" : "")
+                    + (trackingStopped ? runsPaused > 0 ? " and resume the plan." : "." : ""),
+                Read: false,
+                Dismissed: false,
+                DismissedUtc: null,
+                Payload: null,
+                RelatedEntityType: NotificationConditions.RelatedEntityType,
+                RelatedEntityId: NotificationConditions.MeridianLimit), CancellationToken.None).ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogNotifyFailed(ex);
         }
     }
 
@@ -196,6 +234,9 @@ public sealed partial class MeridianStopWatch : BackgroundService {
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop (#2044): guiding could not be stopped")]
     private partial void LogStopGuidingFailed(Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop (#2044): the notification could not be posted")]
+    private partial void LogNotifyFailed(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop watch tick failed (#2044); retrying next tick")]
     private partial void LogTickFailed(Exception ex);

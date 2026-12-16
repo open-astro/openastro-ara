@@ -18,6 +18,7 @@ import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
 import 'package:openastroara/state/planning/planning_prefs_state.dart';
 import 'package:openastroara/state/sky_atlas/target_preview_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
+import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
@@ -119,6 +120,10 @@ class _RecordingClient implements SequenceClient {
   @override
   Future<String> resume(String id,
           {bool recenter = true, bool refocus = false}) => throw UnimplementedError();
+  @override
+  Future<String> skipTarget(String id) => throw UnimplementedError();
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async => null;
   @override
   Future<String> skipCurrent(String id) => throw UnimplementedError();
   @override
@@ -225,7 +230,7 @@ Widget _host(_RecordingClient client,
         {List<TonightSkyObject>? objects}) =>
     ProviderScope(
       overrides: [
-        tonightSkyProvider.overrideWith((ref) async => objects ?? [_m31]),
+        tonightsBestProvider.overrideWith((ref) async => objects ?? [_m31]),
         ...imagingSectionsFromRig(),
         sequenceApiProvider.overrideWith((ref) => client),
         // No network in widget tests: the Why? preview renders its placeholder.
@@ -241,7 +246,7 @@ void main() {
   testWidgets('#1622 the framing label shows off 1x1 only', (tester) async {
     final container = ProviderContainer(
       overrides: [
-        tonightSkyProvider.overrideWith((ref) async => [_m31]),
+        tonightsBestProvider.overrideWith((ref) async => [_m31]),
         ...imagingSectionsFromRig(),
         sequenceApiProvider.overrideWith((ref) => _RecordingClient()),
         targetPreviewProvider.overrideWith((ref, key) async => null),
@@ -268,7 +273,7 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-        tonightSkyProvider.overrideWith((ref) async => [_m31]),
+        tonightsBestProvider.overrideWith((ref) async => [_m31]),
         ...imagingSectionsFromRig(),
         sequenceApiProvider.overrideWith((ref) => _RecordingClient()),
         targetPreviewProvider.overrideWith((ref, key) async => null),
@@ -335,7 +340,7 @@ void main() {
       ),
     );
     final container = ProviderContainer(overrides: [
-      tonightSkyProvider.overrideWith((ref) async => [_m31]),
+      tonightsBestProvider.overrideWith((ref) async => [_m31]),
       ...imagingSectionsFromRig(),
       sequenceApiProvider.overrideWith((ref) => client),
     ]);
@@ -727,7 +732,7 @@ void main() {
       'planetarium command provider', (tester) async {
     // Own container so we can read the provider seam after the tap.
     final container = ProviderContainer(overrides: [
-      tonightSkyProvider.overrideWith((ref) async => [_m31]),
+      tonightsBestProvider.overrideWith((ref) async => [_m31]),
       ...imagingSectionsFromRig(),
       sequenceApiProvider.overrideWith((ref) => _RecordingClient()),
     ]);
@@ -853,24 +858,61 @@ void _upNowTests() {
     expect(find.text('Later Nebula'), findsOneWidget);
   });
 
+  testWidgets('Sort and filter: the panel sorts and filters as Simple Mode does',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_host(_RecordingClient(),
+        objects: [_m31, _nam, _ngc]));
+    await tester.pump();
+    List<double> tops() => [
+          for (final name in ['Andromeda Galaxy', 'Orion Nebula'])
+            tester.getTopLeft(find.textContaining(name)).dy,
+        ];
+    expect(find.text('3 of 3 Targets'), findsOneWidget);
+    expect(find.byKey(const Key('best-sort-altitude')), findsNothing,
+        reason: 'folded until asked for');
+    await tester.tap(find.byKey(const Key('best-controls-toggle')));
+    await tester.pumpAndSettle();
+    final before = tops();
+    expect(before.first, lessThan(before.last));
+
+    await tester.ensureVisible(find.byKey(const Key('best-type-nebula')));
+    await tester.tap(find.byKey(const Key('best-type-nebula')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Andromeda Galaxy'), findsNothing);
+    expect(find.textContaining('Orion Nebula'), findsOneWidget);
+    expect(find.text('2 of 3 Targets'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('best-type-nebula')));
+    await tester.ensureVisible(find.byKey(const Key('best-type-planetary')));
+    await tester.tap(find.byKey(const Key('best-type-planetary')));
+    await tester.pumpAndSettle();
+    expect(find.text('Your filters hide every Target.'), findsOneWidget);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Andromeda Galaxy'), findsOneWidget);
+  });
+
   testWidgets('"Up now" with nothing open explains when the next one opens',
       (tester) async {
     final container = ProviderContainer(overrides: [
-      tonightSkyProvider.overrideWith((ref) async => [_risingLater()]),
+      tonightsBestProvider.overrideWith((ref) async => [_risingLater()]),
       ...imagingSectionsFromRig(),
       sequenceApiProvider.overrideWith((ref) => _RecordingClient()),
       targetPreviewProvider.overrideWith((ref, key) async => null),
     ]);
     addTearDown(container.dispose);
-    container.read(tonightSkyUpNowProvider.notifier).set(true);
+    container.read(tonightsBestChoicesProvider.notifier).setShow(BestShow.upNow);
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: const MaterialApp(home: Scaffold(body: TonightSkyPanel())),
     ));
     await tester.pump();
-    expect(find.textContaining('Nothing on tonight\'s list is up right now'),
+    expect(find.textContaining('Nothing on the list is up right now'),
         findsOneWidget);
-    expect(find.textContaining('the next one opens at'), findsOneWidget);
+    expect(find.textContaining('The next one opens at'), findsOneWidget);
   });
 }
 
@@ -880,7 +922,7 @@ void _offlineAddTests() {
       (tester) async {
     final drafts = _MemDrafts();
     final container = ProviderContainer(overrides: [
-      tonightSkyProvider.overrideWith((ref) async => [_m31]),
+      tonightsBestProvider.overrideWith((ref) async => [_m31]),
       ...imagingSectionsFromRig(),
       sequenceApiProvider.overrideWith((ref) => null),
       draftSequenceServiceProvider.overrideWithValue(drafts),
@@ -963,7 +1005,7 @@ void _budgetTests() {
 
   Widget host(TonightSkyObject o, {List<StatsTarget>? stats}) => ProviderScope(
         overrides: [
-          tonightSkyProvider.overrideWith((ref) async => [o]),
+          tonightsBestProvider.overrideWith((ref) async => [o]),
           ...imagingSectionsFromRig(),
           sequenceApiProvider.overrideWith((ref) => _RecordingClient()),
           targetPreviewProvider.overrideWith((ref, key) async => null),
@@ -1052,7 +1094,7 @@ void _budgetTests() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final container = ProviderContainer(overrides: [
-      tonightSkyProvider.overrideWith((ref) async => [_m31]),
+      tonightsBestProvider.overrideWith((ref) async => [_m31]),
     ]);
     addTearDown(container.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -1072,7 +1114,7 @@ void _budgetTests() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final container = ProviderContainer(overrides: [
-      tonightSkyProvider.overrideWith((ref) async => [_m31]),
+      tonightsBestProvider.overrideWith((ref) async => [_m31]),
       opticsSettingsProvider.overrideWith(() => _SeededOptics(const TestOpticsSettings(
           focalLengthMm: 447, reducerFactor: 1.0, sensorWidthPx: 6248, sensorHeightPx: 4176, pixelSizeUm: 3.76, apertureMm: 91))),
       // Read noise / full well UNSET: the Tier-0 defaults must seed the rows.

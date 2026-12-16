@@ -94,6 +94,7 @@ Future<_FakeRotatorApi> _pump(WidgetTester tester, RotatorStatus? status,
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
       rotatorApiFactoryProvider.overrideWithValue((_) => api),
       sequenceRunStateProvider.overrideWith(() => _Run(planRunning)),
+      sequenceApiProvider.overrideWithValue(null),
     ],
     child: const MaterialApp(home: Scaffold(body: EquipmentRotatorPanel())),
   ));
@@ -246,6 +247,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 3500));
     await tester.pump();
     expect(find.text("Couldn't move the rotator"), findsOneWidget);
+  });
+
+  testWidgets('Stop right after Move halts it and is no failed move', (
+    tester,
+  ) async {
+    final api = await _pump(tester, _status());
+    await tester.enterText(find.byType(TextField), '270');
+    await tester.tap(find.widgetWithText(FilledButton, 'Move'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('rotator-stop')));
+    await tester.pump();
+    expect(sent(api, 'halt'), isTrue, reason: api.calls.toString());
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text("Couldn't move the rotator"), findsNothing);
   });
 
   testWidgets('no device connected shows the empty state + Connect…',

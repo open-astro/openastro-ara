@@ -88,6 +88,9 @@ class FilenamesSettingsNotifier extends SectionNotifier<FilenamesSettings> {
       api.getFilenamesSection();
 
   @override
+  Object? wire(FilenamesSettings value) => ProfileApi.filenamesSettingsToJson(value);
+
+  @override
   Future<Tagged<FilenamesSettings>> send(
     ProfileApi api,
     FilenamesSettings value,

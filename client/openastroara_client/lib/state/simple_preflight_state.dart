@@ -23,26 +23,46 @@ import 'setup/setup_readiness.dart';
 import 'simple_messages_state.dart';
 import 'simple_mode_state.dart';
 
+/// The one list of Simple Mode's modes, in the order of the night (#1911):
+/// the right rail, the mode grid, search and the phone's deck all follow it.
+/// Preflight comes last, as it is on its way out.
 enum SimpleModeScreen {
-  preflight,
   preview,
   focus,
   polarAlign,
   guide,
-  calibration,
   plan,
+  calibration,
+  preflight,
 }
 
-/// The right rail's tabs, top to bottom: the order of the night (#1911).
-/// Preflight is no tab; it keeps a temporary row under them until it goes.
-const railOrder = <SimpleModeScreen>[
-  SimpleModeScreen.preview,
-  SimpleModeScreen.focus,
-  SimpleModeScreen.polarAlign,
-  SimpleModeScreen.guide,
-  SimpleModeScreen.plan,
-  SimpleModeScreen.calibration,
-];
+/// The right rail's tabs, top to bottom. Preflight is no tab; it keeps a
+/// temporary row under them until it goes.
+final railOrder = List<SimpleModeScreen>.unmodifiable(
+  SimpleModeScreen.values.where((m) => m != SimpleModeScreen.preflight),
+);
+
+/// The one list of pages that open over Simple Mode: the left rail has them
+/// under Sky Map, the phone's deck after the modes (Library beside Info).
+enum SimplePage { library, stats, album, monitor, best }
+
+extension SimplePageLabels on SimplePage {
+  String labelOf(AppLocalizations l10n) => switch (this) {
+    SimplePage.library => l10n.shellLibrary,
+    SimplePage.stats => l10n.shellStats,
+    SimplePage.album => l10n.shellAlbum,
+    SimplePage.monitor => l10n.monitorTitle,
+    SimplePage.best => l10n.bestNav,
+  };
+
+  IconData get icon => switch (this) {
+    SimplePage.library => Icons.photo_library_outlined,
+    SimplePage.stats => Icons.bar_chart_outlined,
+    SimplePage.album => Icons.style_outlined,
+    SimplePage.monitor => Icons.monitor_heart_outlined,
+    SimplePage.best => Icons.star_outline,
+  };
+}
 
 extension SimpleModeScreenLabels on SimpleModeScreen {
   String labelOf(AppLocalizations l10n) => switch (this) {
@@ -73,12 +93,11 @@ extension SimpleModeScreenLabels on SimpleModeScreen {
   };
 }
 
-/// Simple Mode is showing: Companion Mode, or the feature AND the mode, read
-/// from the sources (a derived Provider with no reader is not recomputed).
+/// Simple Mode is showing: Companion Mode, or the person chose it, read from
+/// the sources (a derived Provider with no reader is not recomputed).
 bool _simpleModeActive(Ref ref) =>
     ref.read(companionModeProvider) ||
-    ((ref.read(simpleModeFeatureProvider).value ?? false) &&
-        (ref.read(simpleModeProvider).value ?? false));
+    (ref.read(simpleModeProvider).value ?? false);
 
 /// What Simple Mode shows. Two writers: the person's pick, and Preflight's
 /// steps. [SimpleModeScreen.preflight] is only ever picked: it starts
@@ -86,10 +105,10 @@ bool _simpleModeActive(Ref ref) =>
 class SimpleShowingNotifier extends Notifier<SimpleModeScreen> {
   @override
   SimpleModeScreen build() {
-    // Simple Mode opens on Preview, as when the shell held what shows; the
+    // Simple Mode opens on Preview until LastPlace picks where it was; the
     // pick also ends a Preflight left running (its strip was hidden before).
-    // The shell mounts on Companion Mode, or the feature AND the mode
-    // (simpleModeActiveProvider), so all three count; each source is listened
+    // The shell mounts on Companion Mode or the person's choice
+    // (simpleModeActiveProvider), so both count; each source is listened
     // to, as a derived Provider with no reader is not recomputed.
     var was = _simpleModeActive(ref);
     void opened(Object? prev, Object? next) {
@@ -99,7 +118,6 @@ class SimpleShowingNotifier extends Notifier<SimpleModeScreen> {
     }
 
     ref.listen(simpleModeProvider, opened);
-    ref.listen(simpleModeFeatureProvider, opened);
     ref.listen(companionModeProvider, opened);
     return SimpleModeScreen.preview;
   }
@@ -333,7 +351,6 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
     }
 
     ref.listen(simpleModeProvider, closed);
-    ref.listen(simpleModeFeatureProvider, closed);
     ref.listen(companionModeProvider, closed);
     return null;
   }

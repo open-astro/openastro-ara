@@ -45,6 +45,11 @@ class _Seq implements SequenceClient {
     return id;
   }
 
+  // Start reads the plan, to take out a wait that has passed.
+  @override
+  Future<SequenceDetail> getSequenceDetail(String id) async =>
+      SequenceDetail(id: id, name: id, body: const {'Items': <Object?>[]});
+
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async => null;
   @override

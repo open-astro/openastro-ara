@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../theme/ara_colors.dart';
+import '../../../widgets/settings/top_over_list.dart';
 import '../../../widgets/sky_atlas/data_manager_modal.dart';
 
 /// §36 System → Sky data panel (was "Sky Atlas → Data Manager" pre-Stellarium:
@@ -14,9 +15,8 @@ class SkyDataPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: TopOverList(
+        top: [
           Text(
             'Sky data — catalogs for planning + solving',
             style: Theme.of(context).textTheme.headlineSmall,
@@ -33,8 +33,8 @@ class SkyDataPanel extends StatelessWidget {
             ).textTheme.bodyMedium?.copyWith(color: AraColors.textSecondary),
           ),
           const SizedBox(height: 16),
-          const Expanded(child: DataManagerView()),
         ],
+        list: const DataManagerView(),
       ),
     );
   }

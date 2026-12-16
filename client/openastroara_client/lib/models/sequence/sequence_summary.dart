@@ -363,6 +363,15 @@ class SequenceRunStateInfo {
   /// #1557 — the run ends once the exposure in progress is filed.
   final bool stopAfterFrame;
 
+  /// #1875 — the plan entry that runs now (a target, or the Flats or
+  /// Calibration block); null between two, in the run's own start and end
+  /// steps, or from an older daemon.
+  final String? currentBlockName;
+
+  /// #1875 — the frames done over all the plan's rows: when it or
+  /// [currentBlockName] changes, the plan is worth reading again.
+  final int planFramesDone;
+
   const SequenceRunStateInfo({
     this.sequenceId = '',
     this.runId = '',
@@ -383,6 +392,8 @@ class SequenceRunStateInfo {
     this.meridianWaitSecondsLeft,
     this.meridianFlip,
     this.stopAfterFrame = false,
+    this.currentBlockName,
+    this.planFramesDone = 0,
   });
 
   factory SequenceRunStateInfo.fromJson(Map<String, dynamic> json) {
@@ -408,6 +419,8 @@ class SequenceRunStateInfo {
       meridianWaitSecondsLeft: _intOrNull(json['meridian_wait_seconds_left']),
       meridianFlip: MeridianFlipInfo.tryParse(json['meridian_flip']),
       stopAfterFrame: json['stop_after_frame'] == true,
+      currentBlockName: _str(json['current_block_name']),
+      planFramesDone: _int(json['plan_frames_done']),
     );
   }
 
@@ -472,6 +485,11 @@ class SequenceRunStateInfo {
       stopAfterFrame: payload.containsKey('stop_after_frame')
           ? payload['stop_after_frame'] == true
           : stopAfterFrame,
+      // Null between two entries; an older daemon omits the key.
+      currentBlockName: payload.containsKey('current_block_name')
+          ? _str(payload['current_block_name'])
+          : currentBlockName,
+      planFramesDone: _intOrNull(payload['plan_frames_done']) ?? planFramesDone,
     );
   }
 
@@ -496,7 +514,9 @@ class SequenceRunStateInfo {
       other.currentInstructionProgress == currentInstructionProgress &&
       other.reasonCode == reasonCode &&
       other.reasonText == reasonText &&
-      other.meridianWaitSecondsLeft == meridianWaitSecondsLeft;
+      other.meridianWaitSecondsLeft == meridianWaitSecondsLeft &&
+      other.currentBlockName == currentBlockName &&
+      other.planFramesDone == planFramesDone;
 
   @override
   int get hashCode => Object.hash(
@@ -516,7 +536,9 @@ class SequenceRunStateInfo {
       currentInstructionProgress,
       reasonCode,
       reasonText,
-      meridianWaitSecondsLeft);
+      meridianWaitSecondsLeft,
+      currentBlockName,
+      planFramesDone);
 }
 
 /// One row in the sequence list — daemon's `SequenceListItemDto`.

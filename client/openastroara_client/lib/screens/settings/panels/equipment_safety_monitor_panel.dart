@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../models/equipment_device_status.dart';
 import '../../../models/safety_monitor_status.dart';
 import '../../../state/equipment/safety_monitor_state.dart';
+import '../../../state/equipment/weather_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/safety_policies_state.dart';
 import '../../../theme/ara_colors.dart';
@@ -12,6 +14,7 @@ import '../../../widgets/equipment/equipment_time_format.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/section_load_state.dart';
 import '../../../widgets/settings/settings_row.dart';
+import '../../simple/simple_device_windows.dart' show simpleWeatherBreaches;
 
 /// §37.4 Safety Monitor panel. Shows the device's live `is_safe` reading +
 /// connection state with connect/disconnect (via the shared connection card); the
@@ -22,9 +25,25 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Read only: the rig's copy once it loads (ADR 0015); not loaded until.
-    final policies = ref.watch(safetyPoliciesProvider).value;
+    final section = ref.watch(safetyPoliciesProvider);
+    final policies = section.value;
     final status = ref.watch(safetyMonitorProvider);
     final notifier = ref.read(safetyMonitorProvider.notifier);
+    final l10n = context.l10n;
+    // Weather past its limits makes the rig unsafe too (the daemon's same
+    // checks, §35.1), with or without a monitor. Only the rig's own copy of
+    // the limits: an old one could say the wrong thing.
+    final weather = ref.watch(weatherProvider).value;
+    final breaches =
+        section.canSave &&
+            policies != null &&
+            policies.weatherTriggersEnabled &&
+            weather != null
+        ? simpleWeatherBreaches(l10n, weather, policies)
+        : const <String>[];
+    final monitor = status.value;
+    final monitorUnsafe =
+        monitor != null && monitor.isConnected && !monitor.safe;
 
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -40,8 +59,22 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
           onReconnect: notifier.reconnect,
           onForget: notifier.forget,
           onRetry: notifier.refresh,
-          connectedBody: (context, s) => _SafetyBody(status: s),
+          connectedBody: (context, s) =>
+              _SafetyBody(status: s, weatherUnsafe: breaches.isNotEmpty),
         ),
+        if (monitorUnsafe || breaches.isNotEmpty) ...[
+          SettingsSectionHeader(l10n.deviceWhy),
+          // An ASCOM safety monitor reports safe or unsafe, never why.
+          if (monitorUnsafe)
+            _Reason(
+              Icons.sensors,
+              l10n.deviceMonitorNoReason(
+                monitor.name.isEmpty ? l10n.shellSafetyMonitor : monitor.name,
+              ),
+            ),
+          for (final b in breaches)
+            _Reason(Icons.air, l10n.deviceReasonSentence(b)),
+        ],
         AutoConnectRow(EquipmentDeviceType.safetyMonitor),
         const SettingsSectionHeader('Behavior'),
         if (policies == null)
@@ -75,10 +108,28 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
 /// message for the connecting / error sub-states) + the last-transition time.
 class _SafetyBody extends StatelessWidget {
   final SafetyMonitorStatus status;
-  const _SafetyBody({required this.status});
+
+  /// The weather is past its limits: the rig is unsafe, whatever the monitor
+  /// reads.
+  final bool weatherUnsafe;
+  const _SafetyBody({required this.status, required this.weatherUnsafe});
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final at = status.lastTransitionAt;
+    final connected =
+        status.connectionState == EquipmentConnectionState.connected;
+    // The time is the monitor's; the rig keeps none for the weather.
+    final since = connected && status.safe && weatherUnsafe
+        ? l10n.deviceMonitorReadsSafe(
+            status.name.isEmpty ? l10n.shellSafetyMonitor : status.name,
+          )
+        : at == null
+        ? null
+        : connected && !status.safe
+        ? l10n.deviceUnsafeSince(formatUtcMinute(at))
+        : l10n.deviceSafetyLastChange(formatUtcMinute(at));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -86,7 +137,7 @@ class _SafetyBody extends StatelessWidget {
         // daemon default (transient), and `error` is a failed read, not a flag.
         switch (status.connectionState) {
           EquipmentConnectionState.connected => _SafeIndicator(
-            safe: status.safe,
+            safe: status.safe && !weatherUnsafe,
           ),
           EquipmentConnectionState.error => const Row(
             children: [
@@ -97,11 +148,11 @@ class _SafetyBody extends StatelessWidget {
           ),
           _ => const Text('Reading…'),
         },
-        if (status.lastTransitionAt != null)
+        if (since != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'Last change: ${formatUtcMinute(status.lastTransitionAt!)}',
+              since,
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
@@ -110,6 +161,26 @@ class _SafetyBody extends StatelessWidget {
       ],
     );
   }
+}
+
+/// One reason the rig is unsafe.
+class _Reason extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _Reason(this.icon, this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: AraColors.accentWarning),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
 }
 
 class _SafeIndicator extends StatelessWidget {

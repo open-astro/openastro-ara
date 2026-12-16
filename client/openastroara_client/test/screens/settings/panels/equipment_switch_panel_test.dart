@@ -10,6 +10,7 @@ import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/screens/settings/panels/equipment_switch_panel.dart';
+import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/equipment_discovery_api.dart';
 import 'package:openastroara/services/switch_api.dart';
@@ -141,6 +142,7 @@ Future<_FakeSwitchApi> _pump(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]),
         ),
         switchApiFactoryProvider.overrideWithValue((_) => api),
+        deviceDriverProvider.overrideWith((ref, type) async => null),
         // The card's Connect falls back to discovery on a 404; nothing is
         // discoverable here, so the 404 surfaces as the card's message.
         equipmentDiscoveryApiFactoryProvider.overrideWithValue(
@@ -175,6 +177,7 @@ void main() {
             ]),
           ),
           switchApiFactoryProvider.overrideWithValue((_) => api),
+          deviceDriverProvider.overrideWith((ref, type) async => null),
         ],
         child: const MaterialApp(home: Scaffold(body: EquipmentSwitchPanel())),
       ),
@@ -217,6 +220,7 @@ void main() {
             ]),
           ),
           switchApiFactoryProvider.overrideWithValue((_) => api),
+          deviceDriverProvider.overrideWith((ref, type) async => null),
         ],
         child: const MaterialApp(home: Scaffold(body: EquipmentSwitchPanel())),
       ),
@@ -254,6 +258,7 @@ void main() {
             ]),
           ),
           switchApiFactoryProvider.overrideWithValue((_) => api),
+          deviceDriverProvider.overrideWith((ref, type) async => null),
         ],
         child: const MaterialApp(home: Scaffold(body: EquipmentSwitchPanel())),
       ),

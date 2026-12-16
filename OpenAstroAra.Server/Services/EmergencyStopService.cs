@@ -390,8 +390,8 @@ public sealed partial class EmergencyStopService {
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
-                RelatedEntityType: null,
-                RelatedEntityId: null), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityType: NotificationConditions.RelatedEntityType,
+                RelatedEntityId: NotificationConditions.EmergencyStop), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("notify", ex);
         }

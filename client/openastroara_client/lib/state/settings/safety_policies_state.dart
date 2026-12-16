@@ -610,6 +610,9 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
       api.getSafetySection();
 
   @override
+  Object? wire(SafetyPolicies value) => ProfileApi.safetyPoliciesToJson(value);
+
+  @override
   Future<Tagged<SafetyPolicies>> send(
     ProfileApi api,
     SafetyPolicies value,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/app_locale_state.dart';
 import '../../state/simple_live_stack_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
@@ -122,8 +123,10 @@ class _StopAsk extends Notifier<int?> {
 }
 
 /// Queue's sheet, opened from the queue panel: to add a target (also over a
-/// run in progress), or on queued target [editing]'s rows.
-typedef SimpleQueueSheet = ({bool adding, int? editing});
+/// run in progress), or on the rows of the queued target named [editing]: its
+/// place moves when another device changes the list (one name is one block,
+/// record 0010).
+typedef SimpleQueueSheet = ({bool adding, String? editing});
 
 final simpleQueueSheetProvider =
     NotifierProvider<SimpleQueueSheetNotifier, SimpleQueueSheet>(
@@ -132,16 +135,33 @@ final simpleQueueSheetProvider =
 
 class SimpleQueueSheetNotifier extends Notifier<SimpleQueueSheet> {
   @override
-  SimpleQueueSheet build() => (adding: false, editing: null);
+  SimpleQueueSheet build() {
+    ref.listen(simpleRunProvider, (was, run) {
+      final name = state.editing;
+      if (name == null || run.targets.any((t) => t.name == name)) return;
+      close();
+      // An edit of ours that failed halfway says so itself.
+      if (was?.busy ?? false) return;
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(
+            SimpleMessageKind.warning,
+            l10nFor(ref.read(appLocaleProvider)).planEditedTargetGone(name),
+            origin: SimpleStatusOrigin.plan,
+          );
+    });
+    return (adding: false, editing: null);
+  }
 
   /// Add target, or edit row [edit]: its rows load into the sheet.
   void open({int? edit}) {
-    if (edit != null) {
-      ref
-          .read(simpleRunPlanProvider.notifier)
-          .load(ref.read(simpleRunProvider).targets[edit].steps);
+    final target = edit == null
+        ? null
+        : ref.read(simpleRunProvider).targets[edit];
+    if (target != null) {
+      ref.read(simpleRunPlanProvider.notifier).load(target.steps);
     }
-    state = (adding: true, editing: edit);
+    state = (adding: true, editing: target?.name);
   }
 
   /// Leaving an edit drops its rows: the sheet plans the next target afresh.

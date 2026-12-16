@@ -221,8 +221,8 @@ public sealed partial class MountClearanceWatch : IHostedService, IDisposable {
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
-                RelatedEntityType: null,
-                RelatedEntityId: null), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityType: NotificationConditions.RelatedEntityType,
+                RelatedEntityId: NotificationConditions.ClearanceLimit), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogStepFailed("notify", ex);
         }

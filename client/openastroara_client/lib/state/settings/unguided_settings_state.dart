@@ -146,6 +146,9 @@ class UnguidedSettingsNotifier extends SectionNotifier<UnguidedSettings> {
       api.getUnguidedSection();
 
   @override
+  Object? wire(UnguidedSettings value) => ProfileApi.unguidedSettingsToJson(value);
+
+  @override
   Future<Tagged<UnguidedSettings>> send(
     ProfileApi api,
     UnguidedSettings value,

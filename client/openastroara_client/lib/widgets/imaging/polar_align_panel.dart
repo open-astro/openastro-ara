@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/polar_align.dart';
 import '../../services/polar_align_api.dart' show PolarAlignClient;
+import '../../state/imaging/main_camera_state.dart';
 import '../../state/night_mode_state.dart';
 import '../../state/polar_align/polar_align_flow_state.dart';
 import '../../state/polar_align/polar_align_routine_state.dart';
@@ -94,6 +95,11 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   // The routine's command state, settings and frame are the shared module's
   // (polar_align_routine_state.dart); this panel renders them.
   bool get _busy => ref.watch(polarAlignActionProvider).busy;
+
+  /// Why a start waits: it turns the mount, never under a frame of the main
+  /// camera.
+  String? get _cameraBusy =>
+      ref.watch(rigCameraBusyProvider) ? context.l10n.shellMainCameraBusy : null;
   String? get _status => ref.watch(polarAlignActionProvider).error;
   // Null until the profile's copy is in from the rig (ADR 0015): the capture
   // settings say so, and no readout is judged against a made-up tolerance.
@@ -344,6 +350,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
           constraints: const BoxConstraints(maxWidth: 360),
           child: PolarReadyControl(
             primaryStyle: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            startBlocked: _cameraBusy,
           ),
         ),
       ),
@@ -430,10 +437,13 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              TextButton(
-                key: const Key('polar-align-adjust-again'),
-                onPressed: _busy ? null : _start,
-                child: Text(l10n.polarAdjustAgain),
+              Tooltip(
+                message: _cameraBusy ?? '',
+                child: TextButton(
+                  key: const Key('polar-align-adjust-again'),
+                  onPressed: _busy || _cameraBusy != null ? null : _start,
+                  child: Text(l10n.polarAdjustAgain),
+                ),
               ),
               FilledButton(
                 key: const Key('polar-align-result-done'),

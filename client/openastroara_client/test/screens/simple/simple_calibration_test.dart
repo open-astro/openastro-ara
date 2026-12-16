@@ -86,6 +86,7 @@ class _Calibration implements CalibrationClient {
     bool? parkMountAfter,
     bool includeCoveredFilters = false,
     bool includeBias = false,
+    bool includeCoveredBias = false,
     bool includeDarks = false,
     bool pauseForLensCap = false,
     bool includeFlats = true,

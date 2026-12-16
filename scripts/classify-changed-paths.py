@@ -143,6 +143,7 @@ SCRIPT_RULES = {
     "scripts/check-adr-scope.py": NONE,
     "scripts/check-adr-shape.py": NONE,
     "scripts/check-falsified-by.py": NONE,
+    "scripts/check-feature-gaps.py": NONE,
     "scripts/check-pr-template.py": NONE,
     "scripts/check-settings-registry.mjs": NONE,
     "scripts/check-help-registry.mjs": NONE,

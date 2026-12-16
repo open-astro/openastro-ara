@@ -31,6 +31,11 @@ List<RecentTarget> mergeRecentTargets(
   PlanningDso? Function(String name) resolve,
 ) {
   final byKey = <String, RecentTarget>{};
+  // Imaged since, a typed target is still where it was typed.
+  final own = {
+    for (final t in saved)
+      if (t.source == 'typed') designationKey(t.name): t,
+  };
   void add(String name, double ra, double dec, DateTime when) {
     final key = designationKey(name);
     final old = byKey[key];
@@ -54,6 +59,10 @@ List<RecentTarget> mergeRecentTargets(
     if (byKey.values.where((e) => e.when.isAfter(when)).length >=
         kRecentTargets) {
       break;
+    }
+    if (own[designationKey(t.targetName)] case final at?) {
+      add(t.targetName, at.raDeg, at.decDeg, when);
+      continue;
     }
     final d = resolve(t.targetName);
     if (d != null) add(t.targetName, d.raDeg, d.decDeg, when);

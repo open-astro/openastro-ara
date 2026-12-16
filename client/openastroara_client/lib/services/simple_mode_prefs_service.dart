@@ -13,7 +13,7 @@ class SimpleModePrefsService {
   /// temp dir; production uses path_provider).
   ///
   /// [fileName] picks the flag's file: `simple_mode.json` for the mode
-  /// itself, `simple_mode_feature.json` for the experimental feature toggle.
+  /// itself, `simple_mode_feature.json` for the Experimental setting it once needed.
   SimpleModePrefsService({
     Future<Directory> Function()? supportDir,
     this.fileName = 'simple_mode.json',

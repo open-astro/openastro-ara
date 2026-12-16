@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/cursor_page.dart';
 import 'package:openastroara/models/server.dart';
+import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/notifications_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
+import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/notifications/notifications_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(List<AraServer> stored) : _stored = [...stored];
@@ -39,6 +44,7 @@ class _FakeClient implements NotificationsClient {
   _FakeClient(this.items);
 
   List<AraNotification> items;
+  int reads = 0;
   final List<String> markedRead = <String>[];
   final List<String> dismissed = <String>[];
   bool failMutations = false;
@@ -51,6 +57,7 @@ class _FakeClient implements NotificationsClient {
     String? cursor,
     bool? unreadOnly,
   }) async {
+    reads++;
     if (!paginate) {
       return CursorPage(items: items, nextCursor: null, hasMore: false);
     }
@@ -82,11 +89,17 @@ class _FakeClient implements NotificationsClient {
   void close() {}
 }
 
-ProviderContainer _container(_FakeClient client) {
+ProviderContainer _container(
+  _FakeClient client, {
+  Stream<WsEvent>? events,
+  Stream<WsConnectionState>? link,
+}) {
   final container = ProviderContainer(overrides: [
     savedServerServiceProvider.overrideWithValue(
         _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
     notificationsApiFactoryProvider.overrideWithValue((_) => client),
+    if (events != null) wsEventsProvider.overrideWith((ref) => events),
+    if (link != null) wsConnectionStateProvider.overrideWith((ref) => link),
   ]);
   addTearDown(container.dispose);
   return container;
@@ -158,6 +171,49 @@ void main() {
     expect(client.markedRead, containsAll(<String>['a', 'b']));
     expect(client.markedRead, isNot(contains('c')));
     expect(container.read(unreadNotificationCountProvider), 0);
+  });
+
+  test('a burst of new notices is read once, at once', () async {
+    final events = StreamController<WsEvent>();
+    addTearDown(events.close);
+    final client = _FakeClient([_n('a')]);
+    final container = _container(client, events: events.stream);
+    await container.read(savedServersProvider.future);
+    container.listen(notificationInboxProvider, (_, _) {});
+    await container.read(notificationInboxProvider.future);
+    client.items = [_n('c'), _n('b'), _n('a')];
+    for (var i = 0; i < 2; i++) {
+      events.add(
+        WsEvent(
+          type: 'notification.posted',
+          ts: DateTime.utc(2026, 12, 16),
+          seq: i,
+          payload: const {'id': 'b', 'severity': 'warning'},
+        ),
+      );
+    }
+    await Future<void>.delayed(kNotificationPostedSettle * 2);
+    expect(container.read(notificationInboxProvider).value, hasLength(3));
+    expect(client.reads, 2, reason: 'the first read and one for the burst');
+  });
+
+  test('the list is read again when the link comes back', () async {
+    final link = StreamController<WsConnectionState>();
+    addTearDown(link.close);
+    final client = _FakeClient([_n('a')]);
+    final container = _container(client, link: link.stream);
+    await container.read(savedServersProvider.future);
+    container.listen(notificationInboxProvider, (_, _) {});
+    await container.read(notificationInboxProvider.future);
+    link.add(WsConnectionState.connected);
+    await pumpEventQueue();
+    expect(client.reads, 1, reason: 'this is the link of the first read');
+    client.items = [_n('b'), _n('a')];
+    link
+      ..add(WsConnectionState.reconnecting)
+      ..add(WsConnectionState.connected);
+    await pumpEventQueue();
+    expect(container.read(notificationInboxProvider).value, hasLength(2));
   });
 
   // The rig had 57 waiting the first time this ran. One page of 50 would have

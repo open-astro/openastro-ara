@@ -14,6 +14,7 @@ import '../../../state/ws/ws_providers.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
+import '../../../widgets/equipment/device_driver_rows.dart';
 import '../../../widgets/equipment/alpaca_chooser_dialog.dart';
 import '../../../widgets/equipment/switch_device_body.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
@@ -334,6 +335,11 @@ class _SwitchCard extends ConsumerWidget {
                     color: AraColors.textSecondary,
                   ),
                 ),
+              ),
+            if (device.isConnected)
+              DeviceDriverRows(
+                type: 'switch/${Uri.encodeComponent(device.deviceId)}',
+                device: device.deviceId,
               ),
           ],
         ),

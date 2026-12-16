@@ -473,6 +473,11 @@ String? _shortType(Object? type) {
   return cls.substring(cls.lastIndexOf('.') + 1);
 }
 
+/// Whether [node] is of [type], by class name: the templates and imported plans
+/// hold `NINA.…` nodes beside Ara's own.
+bool isType(Map<String, dynamic> node, String type) =>
+    _shortType(node[r'$type']) == _shortType(type);
+
 /// Where the node at [path] in [from] is in [to], found level by level by
 /// kind and name (#2168): positions shift when an item is added, removed or
 /// moved, so a stale position could point at a different item. Among siblings

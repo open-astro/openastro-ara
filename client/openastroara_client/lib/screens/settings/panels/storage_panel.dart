@@ -47,7 +47,14 @@ class _StoragePanelState extends ConsumerState<StoragePanel>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrate());
+    // Opening keeps edits not saved yet; [_hydrate] (Reload) drops them.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final api = _api();
+      if (api != null) {
+        ref.read(storageSettingsProvider.notifier).hydrateFromServer(api);
+      }
+    });
   }
 
   Future<void> _hydrate() async {
@@ -139,10 +146,9 @@ class _StoragePanelState extends ConsumerState<StoragePanel>
                   ref.read(storageSettingsProvider).value!.saveDirectory,
               parse: n.setSaveDirectory,
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 280, top: 4),
+            SettingsLabelledField(
+              field: Align(
+                alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
                   onPressed: () async {
                     final server = ref.read(activeServerProvider);
@@ -198,13 +204,15 @@ class _StoragePanelState extends ConsumerState<StoragePanel>
             },
           ),
         Padding(
-          padding: const EdgeInsets.only(left: 280, bottom: 4),
-          child: Text(
-            s.fileFormat == StorageFileFormat.xisf
-                ? 'PixInsight reads compressed XISF directly.'
-                : 'FITS is always written uncompressed. Pick XISF to compress frames.',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: AraColors.textSecondary),
+          padding: const EdgeInsets.only(bottom: 4),
+          child: SettingsLabelledField(
+            field: Text(
+              s.fileFormat == StorageFileFormat.xisf
+                  ? 'PixInsight reads compressed XISF directly.'
+                  : 'FITS is always written uncompressed. Pick XISF to compress frames.',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AraColors.textSecondary),
+            ),
           ),
         ),
         const SettingsRow(
@@ -450,7 +458,8 @@ class _DestinationCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          LayoutBuilder(builder: (context, box) {
+            final what = Row(
             children: [
               Icon(
                 current != null ? Icons.usb : Icons.sd_card,
@@ -485,20 +494,35 @@ class _DestinationCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              // "Look again at what's on this disk" — for the user who
-              // plugs in a drive that already holds a season of frames.
-              _RescanButton(),
-              const SizedBox(width: 8),
-              StorageCheckDiskButton(),
-              const SizedBox(width: 8),
-              StorageEjectButton(),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () => showStorageDriveDialog(context, ref),
-                child: const Text('Change…'),
-              ),
             ],
-          ),
+            );
+            final buttons = Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                // "Look again at what's on this disk" — for the user who
+                // plugs in a drive that already holds a season of frames.
+                _RescanButton(),
+                StorageCheckDiskButton(),
+                StorageEjectButton(),
+                FilledButton(
+                  onPressed: () => showStorageDriveDialog(context, ref),
+                  child: const Text('Change…'),
+                ),
+              ],
+            );
+            return box.maxWidth < MediaQuery.textScalerOf(context).scale(680)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [what, buttons],
+                  )
+                : Row(
+                    spacing: 8,
+                    children: [Expanded(child: what), buttons],
+                  );
+          }),
           if (usedFraction != null) ...[
             const SizedBox(height: 14),
             ClipRRect(
@@ -931,36 +955,37 @@ class _PreviewCacheRowState extends ConsumerState<_PreviewCacheRow> {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 280,
-            child: Row(
-              children: [
-                Text(
-                  'Thumbnails + previews',
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(color: AraColors.textSecondary),
-                ),
-                const HelpIcon(helpKey: 'session.storage.preview_cache'),
-              ],
+      child: SettingsLabelledField(
+        label: Row(
+          children: [
+            Flexible(
+              child: Text(
+                'Thumbnails + previews',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: AraColors.textSecondary),
+              ),
             ),
-          ),
-          Expanded(child: Text(sizeText)),
-          OutlinedButton.icon(
-            onPressed: _cleaning || info == null || info.files == 0
-                ? null
-                : _clean,
-            icon: _cleaning
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: AdaptiveProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.cleaning_services_outlined, size: 16),
-            label: Text(_cleaning ? 'Cleaning…' : 'Clean cache'),
-          ),
-        ],
+            const HelpIcon(helpKey: 'session.storage.preview_cache'),
+          ],
+        ),
+        field: Row(
+          children: [
+            Expanded(child: Text(sizeText)),
+            OutlinedButton.icon(
+              onPressed: _cleaning || info == null || info.files == 0
+                  ? null
+                  : _clean,
+              icon: _cleaning
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: AdaptiveProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.cleaning_services_outlined, size: 16),
+              label: Text(_cleaning ? 'Cleaning…' : 'Clean cache'),
+            ),
+          ],
+        ),
       ),
     );
   }

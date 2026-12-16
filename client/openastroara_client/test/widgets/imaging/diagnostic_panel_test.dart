@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/diagnostics/diagnostics_state.dart';
 import 'package:openastroara/widgets/imaging/diagnostic_panel.dart';
+import 'package:openastroara/widgets/imaging/fault_panel.dart';
 import 'package:openastroara/widgets/status_indicator.dart';
 
 /// Serves a fixed snapshot instead of folding the WS stream.
@@ -39,7 +42,7 @@ void main() {
       tester,
       DiagnosticsSnapshot(
         level: StatusLevel.error,
-        label: 'Diagnostics: 1 issue — critical',
+        openTypes: const {'guider'},
         events: [
           DiagnosticEvent(
             timestamp: DateTime(2026, 10, 4, 21),
@@ -70,12 +73,51 @@ void main() {
       tester,
       const DiagnosticsSnapshot(
         level: StatusLevel.connected,
-        label: 'Diagnostics: nominal',
       ),
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Diagnostics: nominal'), findsOneWidget);
     expect(find.text('No recent events'), findsNothing);
     expect(find.textContaining('event'), findsNothing);
+  });
+
+  testWidgets('both rows speak Portuguese', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          diagnosticsStateProvider.overrideWith(
+            () => _FixedDiagnostics(
+              DiagnosticsSnapshot(
+                level: StatusLevel.busy,
+                openTypes: const {'guider'},
+                events: [
+                  DiagnosticEvent(
+                    timestamp: DateTime(2026, 10, 4, 21),
+                    level: StatusLevel.busy,
+                    source: 'guider',
+                    message: 'Star lost',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          locale: Locale('pt', 'BR'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Column(children: [DiagnosticPanel(), FaultPanel()]),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.chevron_right).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Diagnóstico: 1 problema — aviso'), findsOneWidget);
+    expect(find.text('1 evento'), findsOneWidget);
+    expect(find.text('Falhas: nenhuma ativa'), findsOneWidget);
+    expect(find.text('Nenhum servidor conectado'), findsOneWidget);
+    expect(find.byTooltip('Atualizar o histórico de falhas'), findsOneWidget);
   });
 }

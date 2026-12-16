@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/profile_list.dart';
@@ -53,6 +55,23 @@ void main() {
       expect(s().value, isNull);
     });
 
+    test('a load a newer one overtook ends when that one has the copy', () async {
+      final first = n().load(api);
+      final gate = Completer<void>();
+      final newer = n().load(_SlowStorageApi(gate.future));
+      var ended = false;
+      final waited = first.then((ok) {
+        ended = true;
+        return ok;
+      });
+      await pumpEventQueue();
+      expect(ended, isFalse);
+      gate.complete();
+      expect(await waited, isTrue);
+      expect(await newer, isTrue);
+      expect(s().source, SectionSource.rig);
+    });
+
     test(
       'Save with the load failing twice refuses and writes nothing',
       () async {
@@ -101,6 +120,51 @@ void main() {
       n().setSaveDirectory('/mnt/other');
       await n().save(api);
       expect(api.ifMatches, ['"v1"', '"v2"']);
+    });
+
+    test("an edit is unsaved until it is saved, dropped or typed back", () async {
+      expect(n().hasUnsavedEdits, isFalse);
+      await n().load(api);
+      final was = s().value!.saveDirectory;
+      n().setSaveDirectory(was); // a field left without a change
+      expect(n().hasUnsavedEdits, isFalse);
+      n().setSaveDirectory('/mnt/usb');
+      expect(n().hasUnsavedEdits, isTrue);
+      n().dropEdits();
+      expect(s().value!.saveDirectory, was);
+      expect(n().hasUnsavedEdits, isFalse);
+      n().setSaveDirectory('/mnt/usb');
+      await n().save(api);
+      expect(n().hasUnsavedEdits, isFalse);
+    });
+
+    test("a row that saves at once sends none of a page's unsaved edits", () async {
+      final c = ProviderContainer(
+        overrides: [profileApiProvider.overrideWithValue(api)],
+      );
+      addTearDown(c.dispose);
+      final n = c.read(storageSettingsProvider.notifier);
+      await n.load(api);
+      final held = n.saved!;
+      n.setSaveDirectory('/mnt/unsaved');
+
+      await n.changeAndSave((s) => s.copyWith(minFreeDiskWarnGb: held.minFreeDiskWarnGb + 1));
+
+      expect(api.puts.single.saveDirectory, held.saveDirectory);
+      expect(api.puts.single.minFreeDiskWarnGb, held.minFreeDiskWarnGb + 1);
+      final shown = c.read(storageSettingsProvider).value!;
+      expect(shown.saveDirectory, '/mnt/unsaved', reason: 'still on its page');
+      expect(shown.minFreeDiskWarnGb, held.minFreeDiskWarnGb + 1);
+      expect(n.hasUnsavedEdits, isTrue);
+    });
+
+    test('dropping edits the rig refused sends the section back to be loaded', () async {
+      await n().load(api);
+      api.etag = '"newer"'; // another device saved
+      n().setSaveDirectory('/mnt/usb');
+      await expectLater(n().save(api), throwsA(isA<SectionConflictException>()));
+      n().dropEdits();
+      expect(s().source, SectionSource.notLoaded);
     });
 
     test(
@@ -186,4 +250,16 @@ void main() {
       expect(s().canSave, isTrue);
     });
   });
+}
+
+/// Answers once [ready].
+class _SlowStorageApi extends FakeStorageApi {
+  _SlowStorageApi(this.ready);
+  final Future<void> ready;
+
+  @override
+  Future<({StorageSettings value, String? etag})> getStorageSection() async {
+    await ready;
+    return super.getStorageSection();
+  }
 }

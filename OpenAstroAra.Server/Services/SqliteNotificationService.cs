@@ -16,6 +16,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
@@ -48,12 +49,16 @@ public sealed partial class SqliteNotificationService : INotificationService {
     // §54 — optional push forwarder; without it (tests, minimal composition) nothing pushes.
     private readonly PushChannelService? _push;
 
+    // Optional: without it (tests, minimal composition) an app finds a new notification at its next poll.
+    private readonly IWsBroadcaster? _ws;
+
     public SqliteNotificationService(IAraDatabase db, ILogger<SqliteNotificationService>? logger,
-            IProfileStore? profiles = null, PushChannelService? push = null) {
+            IProfileStore? profiles = null, PushChannelService? push = null, IWsBroadcaster? ws = null) {
         _db = db;
         _logger = logger ?? NullLogger<SqliteNotificationService>.Instance;
         _profiles = profiles;
         _push = push;
+        _ws = ws;
     }
 
     /// <summary>
@@ -217,7 +222,27 @@ public sealed partial class SqliteNotificationService : INotificationService {
         // what the user will see in the feed). Fire-and-forget: a provider outage never
         // delays the notification chokepoint.
         _push?.ForwardInBackground(notification);
+        await AnnounceQuietlyAsync(notification).ConfigureAwait(false);
     }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The event only saves an app its next poll; a broadcaster fault must not fail the notification, which is already stored. Log-and-recover boundary.")]
+    private async Task AnnounceQuietlyAsync(NotificationDto notification) {
+        if (_ws is null) {
+            return;
+        }
+        try {
+            var payload = new NotificationPostedPayload(notification.Id.ToString(), notification.Severity.ToString().ToLowerInvariant());
+            await _ws.PublishAsync(WsEventCatalog.NotificationPosted,
+                JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.NotificationPostedPayload),
+                CancellationToken.None).ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogAnnounceFailed(ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "notification.posted could not be sent; apps find the notification at their next poll")]
+    private partial void LogAnnounceFailed(Exception ex);
 
     /// <summary>§58.10 — bump an equipment-impacting notification one severity level while the
     /// site sits in astronomical darkness (the profile's unattended posture, default ON). Sits

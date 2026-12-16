@@ -30,10 +30,14 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       child: MaterialApp(
-        home: OptimalSubCalculatorDialog(
-          initial: _rig,
-          kByKind: k,
-          bandwidthByKind: bandwidth,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: OptimalSubCalculatorForm(
+              initial: _rig,
+              kByKind: k,
+              bandwidthByKind: bandwidth,
+            ),
+          ),
         ),
       ),
     ),
@@ -95,7 +99,6 @@ void main() {
     tester,
   ) async {
     await _pump(tester);
-    expect(find.text('Optimal Sub calculator'), findsOneWidget);
     // Integer rows keep their zeros: a focus-out commit must not read 50000 back as 5.
     expect(
       tester

@@ -519,7 +519,7 @@ void main() {
     (int, int, int) clock(Map<String, dynamic> w) => (w['Hours'] as int, w['Minutes'] as int, w['Seconds'] as int);
 
     test('with a cooler: wait until 15 min before, cool, wait until the start, then the rest', () {
-      final b = scheduleRunBody(body(cool: -10), DateTime(2026, 11, 2, 21, 47));
+      final b = scheduleRunBody(body(cool: -10), DateTime(2026, 11, 2, 21, 47), now: DateTime(2026, 11, 2, 18));
       final t = types(b);
       expect(t.take(3), [waitForTimeType, coolCameraType, waitForTimeType]);
       expect(t[3], unparkScopeType);
@@ -528,26 +528,63 @@ void main() {
     });
 
     test('without a cooler: one wait first', () {
-      final b = scheduleRunBody(body(), DateTime(2026, 11, 3, 0, 10));
+      final b = scheduleRunBody(body(), DateTime(2026, 11, 3, 0, 10), now: DateTime(2026, 11, 2, 18));
       expect(types(b).take(2), [waitForTimeType, unparkScopeType]);
       expect(clock(childrenOf(b)[0]), (0, 10, 0));
     });
 
     test('scheduling again replaces the waits; no start time removes them', () {
-      final once = scheduleRunBody(body(cool: -10), DateTime(2026, 11, 2, 21, 47));
-      final again = scheduleRunBody(once, DateTime(2026, 11, 2, 23, 0));
+      final once = scheduleRunBody(body(cool: -10), DateTime(2026, 11, 2, 21, 47), now: DateTime(2026, 11, 2, 18));
+      final again = scheduleRunBody(once, DateTime(2026, 11, 2, 23, 0), now: DateTime(2026, 11, 2, 18));
       expect(types(again).where((t) => t == waitForTimeType), hasLength(2));
       expect(clock(childrenOf(again)[2]), (23, 0, 0));
-      expect(types(scheduleRunBody(again, null)), types(body(cool: -10)));
+      expect(types(scheduleRunBody(again, null, now: DateTime(2026, 11, 2, 18))), types(body(cool: -10)));
     });
 
     test("the waits are in the daemon's wall clock, not the client's", () {
       // Dark at 23:45 UTC; the daemon runs at UTC-4, so it waits for 19:45 on its own clock.
-      final b = scheduleRunBody(body(cool: -10), DateTime.utc(2026, 11, 2, 23, 45), daemonUtcOffsetMinutes: -240);
+      final b = scheduleRunBody(body(cool: -10), DateTime.utc(2026, 11, 2, 23, 45), now: DateTime.utc(2026, 11, 2, 20), daemonUtcOffsetMinutes: -240);
       expect(clock(childrenOf(b)[0]), (19, 30, 0));
       expect(clock(childrenOf(b)[2]), (19, 45, 0));
-      final utc = scheduleRunBody(body(), DateTime.utc(2026, 11, 2, 23, 45).toLocal(), daemonUtcOffsetMinutes: 0);
+      final utc = scheduleRunBody(body(), DateTime.utc(2026, 11, 2, 23, 45).toLocal(), now: DateTime.utc(2026, 11, 2, 20), daemonUtcOffsetMinutes: 0);
       expect(clock(childrenOf(utc)[0]), (23, 45, 0));
+    });
+
+    test('a wait whose time is here or passed is left out: the daemon would hold the run until tomorrow', () {
+      final start = DateTime(2026, 11, 2, 21, 47);
+      final soon = scheduleRunBody(body(cool: -10), start, now: DateTime(2026, 11, 2, 21, 40));
+      expect(types(soon).take(3), [coolCameraType, waitForTimeType, unparkScopeType],
+          reason: 'cooling 15 min before is 8 min ago: cool now');
+      expect(clock(childrenOf(soon)[1]), (21, 47, 0));
+      final here = scheduleRunBody(body(cool: -10), start, now: DateTime(2026, 11, 2, 21, 46));
+      expect(types(here), types(body(cool: -10)), reason: 'the run could get there after 21:47');
+    });
+
+    test('only the waits ahead of the first block are the schedule; a wait for dusk and one later in the plan stay', () {
+      final dusk = instructionForType(waitForTimeType)!.build()
+        ..['SelectedProvider'] = timeProviderValue('Astronomical Dusk');
+      final later = instructionForType(waitForTimeType)!.build()..['Hours'] = 4;
+      final plan = withChildren(body(), [dusk, ...childrenOf(body()), later]);
+      final b = scheduleRunBody(plan, null, now: DateTime(2026, 11, 2, 18));
+      expect(childrenOf(b), childrenOf(plan));
+    });
+
+    test('nothing moves before the start time: a plan that opens with another step waits first', () {
+      final plan = withChildren(body(cool: -10), childrenOf(body(cool: -10))..insert(0, instructionForType(unparkScopeType)!.build()));
+      final b = scheduleRunBody(plan, DateTime(2026, 11, 2, 21, 47), now: DateTime(2026, 11, 2, 18));
+      expect(types(b).take(3), [waitForTimeType, unparkScopeType, coolCameraType]);
+      expect(types(b).where((t) => t == waitForTimeType), hasLength(1));
+    });
+
+    test('scheduledStartOf reads the start back on the rig clock; a time that passed is none', () {
+      final at = DateTime.utc(2026, 11, 2, 23, 45);
+      final b = scheduleRunBody(body(cool: -10), at, now: DateTime.utc(2026, 11, 2, 20), daemonUtcOffsetMinutes: -240);
+      DateTime? read(DateTime now) => scheduledStartOf(b, now: now, daemonUtcOffsetMinutes: -240);
+      expect(read(DateTime.utc(2026, 11, 2, 20))!.toUtc(), at);
+      expect(read(DateTime.utc(2026, 11, 2, 23, 50)), isNull);
+      expect(scheduledStartOf(body(cool: -10), now: at), isNull);
+      final local = scheduleRunBody(body(), DateTime(2026, 11, 3, 0, 10), now: DateTime(2026, 11, 2, 18));
+      expect(scheduledStartOf(local, now: DateTime(2026, 11, 2, 18)), DateTime(2026, 11, 3, 0, 10));
     });
   });
 
@@ -1424,7 +1461,7 @@ void main() {
 
     test('a scheduled start keeps the park and the dawn conditions', () {
       final b = session(dawn: 'Astronomical Dawn', park: true);
-      final s = scheduleRunBody(b, DateTime(2026, 11, 2, 21, 47));
+      final s = scheduleRunBody(b, DateTime(2026, 11, 2, 21, 47), now: DateTime(2026, 11, 2, 18));
       expect(type(childrenOf(s).first), waitForTimeType);
       expect(childrenOf(s).skip(1).toList(), childrenOf(b));
     });

@@ -125,7 +125,7 @@ public sealed partial class GuiderService {
                 // identically titled notification (Warning; #1234): the loss is being handled.
                 await NotifyQuietlyAsync(NotificationSeverity.Warning, "Guider connection lost",
                     $"Lost the link to the guider at {target.Host}:{target.Port}. It runs on another machine, so ARA cannot restart it; "
-                    + "retrying the connection within the guider retry window…").ConfigureAwait(false);
+                    + "retrying the connection within the guider retry window…", NotificationConditions.GuiderLink).ConfigureAwait(false);
                 await TryAutoReconnectAsync(target, localUnitRestarted: false, token).ConfigureAwait(false);
                 return;
             }
@@ -201,7 +201,8 @@ public sealed partial class GuiderService {
                     }
                     if (state == EquipmentConnectionState.Connected) {
                         LogReconnectSucceeded();
-                        await NotifyFaultQuietlyAsync("Guider reconnected automatically",
+                        // Info, as every other "recovered": it takes the loss back, nothing is left to act on.
+                        await NotifyQuietlyAsync(NotificationSeverity.Info, "Guider reconnected automatically",
                             (localUnitRestarted
                                 ? "The guider process was recovered and ARA reconnected to it. "
                                 : $"The guider at {host}:{port} is reachable again and ARA reconnected to it. ")
@@ -209,7 +210,7 @@ public sealed partial class GuiderService {
                             // An open star-lost episode outlives the reconnect: its runs wait for the star.
                             + (starStillLost
                                 ? "Runs the lost guide star paused resume once the star is back, or when you Resume them."
-                                : "Runs the guider loss paused resume on their own.")).ConfigureAwait(false);
+                                : "Runs the guider loss paused resume on their own."), NotificationConditions.GuiderLink).ConfigureAwait(false);
                         return;
                     }
                     if (state is EquipmentConnectionState.Error or EquipmentConnectionState.Disconnected) {

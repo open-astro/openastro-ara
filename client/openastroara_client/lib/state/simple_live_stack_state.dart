@@ -80,6 +80,7 @@ class SimpleLiveStackController extends Notifier<SimpleLiveStack> {
   bool _inFlight = false;
   int _gen = 0;
   bool _disposed = false;
+  bool _watched = false;
   bool _viewTouched = false;
 
   @override
@@ -88,8 +89,15 @@ class SimpleLiveStackController extends Notifier<SimpleLiveStack> {
     _disposed = false;
     // No watcher left: the timer goes at once, not when the provider is
     // disposed a frame later. A watcher coming back re-arms it.
-    ref.onCancel(_disarm);
-    ref.onResume(_arm);
+    _watched = true;
+    ref.onCancel(() {
+      _watched = false;
+      _disarm();
+    });
+    ref.onResume(() {
+      _watched = true;
+      Future.microtask(_arm); // [state] can't be read inside this callback
+    });
     ref.onDispose(() {
       _disposed = true;
       _disarm();
@@ -110,9 +118,11 @@ class SimpleLiveStackController extends Notifier<SimpleLiveStack> {
     );
   }
 
-  Future<void> setView(SimpleLiveStackView v) async {
+  /// [keep] false: for now only, the next start has the choice made before.
+  Future<void> setView(SimpleLiveStackView v, {bool keep = true}) async {
     _viewTouched = true;
     state = state.copyWith(view: v);
+    if (!keep) return;
     await ref
         .read(simpleLiveStackViewPrefsProvider)
         .save(v == SimpleLiveStackView.lastLight);
@@ -180,6 +190,7 @@ class SimpleLiveStackController extends Notifier<SimpleLiveStack> {
   /// Polls while on; a slow re-probe while the camera is absent or nothing has
   /// answered yet; no timer otherwise (one probe is enough).
   void _arm() {
+    if (_disposed || !_watched) return;
     final s = state;
     final st = s.status;
     final Duration? period = st == null || st.unsupported == 'no_camera'

@@ -162,9 +162,17 @@ class SimpleCalibrationTabNotifier extends Notifier<SimpleCalibrationTab> {
   void set(SimpleCalibrationTab t) => state = t;
 }
 
-/// The session Calibration works on: the newest plan's.
-CalibrationSession? simpleLatestCalibrationSession(WidgetRef ref) =>
-    ref.watch(simpleCalibrationSessionsProvider)?.firstOrNull;
+/// The session Calibration works on: the one picked in the Library, else the
+/// newest plan's.
+CalibrationSession? simpleLatestCalibrationSession(WidgetRef ref) {
+  final picked = ref.watch(simpleCalibrationPickProvider);
+  if (picked == null) {
+    return ref.watch(simpleCalibrationSessionsProvider)?.firstOrNull;
+  }
+  // Never another night's in its place: the flats would be wrong.
+  final session = ref.watch(simplePickedCalibrationSessionProvider).value;
+  return session?.id == picked ? session : null;
+}
 
 /// The calibration run Simple Mode started, while it runs: frames taken and
 /// planned.
@@ -647,7 +655,16 @@ class _FlatsTab extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s8,
       children: [
-        _section(l.calibrationFlatsForSession(session.targetName)),
+        _section(
+          ref.watch(simpleCalibrationPickProvider) == null
+              ? l.calibrationFlatsForSession(session.targetName)
+              : l.calibrationFlatsForNight(
+                  MaterialLocalizations.of(
+                    context,
+                  ).formatShortMonthDay(session.sessionStartUtc.toLocal()),
+                  session.targetName,
+                ),
+        ),
         _rows([
           for (final f in session.filtersUsed)
             _setRow(

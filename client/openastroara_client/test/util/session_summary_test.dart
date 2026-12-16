@@ -229,6 +229,28 @@ void main() {
       expect(s.incidents, hasLength(6));
       expect(s.incidents.first.title, 'w9');
     });
+
+    test('a critical incident is kept however many warnings came after it', () {
+      final run = SequenceRunStateInfo(
+        sequenceId: 'seq-1',
+        runId: 'r',
+        state: SequenceRunState.stopped,
+        startedUtc: start,
+        completedUtc: start.add(const Duration(hours: 3)),
+      );
+      final s = buildSessionSummary(
+        sequence: seq,
+        run: run,
+        notifications: [
+          _n('NOT parked', start, severity: NotificationSeverity.critical),
+          for (var i = 1; i < 10; i++)
+            _n('w$i', start.add(Duration(minutes: 10 * i))),
+        ],
+      )!;
+      expect(s.worstIncidents.first.title, 'NOT parked');
+      expect(s.incidents, hasLength(6));
+      expect(s.incidents.first.title, 'w9', reason: 'still newest first');
+    });
   });
 
   group('newestSummary + shouldShowSessionSummary', () {

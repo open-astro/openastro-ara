@@ -98,7 +98,11 @@ namespace OpenAstroAra.Test {
             var store = new Mock<IProfileStore>();
             store.Setup(p => p.GetSafetyPolicies()).Returns(Safety(limitOn));
             store.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("pole", 89.9, 0, 0, "UTC", false, 0, 4, 2.0, "astronomical"));
-            var svc = new TelescopeService(faults: hub, profileService: profileService.Object, profileStore: store.Object) { SlewSettleMaxPolls = 30 };
+            var svc = new TelescopeService(faults: hub, profileService: profileService.Object, profileStore: store.Object) {
+                SlewSettleMaxPolls = 30,
+                // RA 6 h near the meridian: at other hours the weight limit refuses the target first.
+                UtcNow = () => new DateTimeOffset(2026, 12, 16, 0, 20, 0, TimeSpan.Zero),
+            };
             var device = new DiscoveredDeviceDto(
                 UniqueId: "mount-under-test", Name: "Bench mount", Type: DeviceType.Telescope,
                 HostName: box.BaseUri.Host, IpAddress: box.BaseUri.Host, IpPort: box.BaseUri.Port,

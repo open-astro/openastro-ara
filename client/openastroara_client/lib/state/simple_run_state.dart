@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/sequence/imaging_run_body.dart';
 import '../models/sequence/nina_dom.dart' show childrenOf, withChildren;
+import '../models/sequence/queued_targets.dart';
 import '../models/sequence/sequence_summary.dart';
+import '../models/server.dart';
 import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
+import 'saved_server_state.dart';
 import 'sequencer/create_imaging_run.dart';
 import 'sequencer/rig_capabilities_state.dart';
 import 'sequencer/sequence_editor_state.dart' show resumeWithEdits, sequenceEditorProvider;
@@ -18,15 +22,31 @@ import 'time_sync_state.dart';
 import 'settings/imaging_defaults_state.dart';
 import 'settings/site_settings_state.dart';
 import '../services/dso_catalog_service.dart'
-    show bestCatalogDesignation, catalogTag;
+    show
+        CatalogNameIndex,
+        PlanningDso,
+        bestCatalogDesignation,
+        catalogTag,
+        designationKey,
+        findCatalogObject;
+import '../services/custom_targets_service.dart' show CustomTarget;
+import 'simple_recent_state.dart' show bundledNameIndexProvider;
+import 'sky_atlas/custom_targets_state.dart';
+import 'sky_atlas/dso_catalog_state.dart';
 import 'sky_atlas/plan_framing_state.dart';
 import 'sky_atlas/planetarium_selection_state.dart';
 import 'sky_atlas/tonight_sky_state.dart';
 import '../l10n/l10n.dart';
 import 'app_locale_state.dart';
+import '../util/dedupe_catalog.dart' show separationArcmin;
 import '../util/friendly_error.dart';
 import '../util/sky_tonight.dart'
-    show darkStart, dawnStopFor, scheduleAllowed;
+    show
+        altitudeDegAt,
+        darkStart,
+        dawnStopFor,
+        restOfNightSpan,
+        scheduleAllowed;
 import '../widgets/sequencer/target_plan_dialog.dart'
     show planFrameCount, planOptionsAvailable;
 import 'ws/ws_providers.dart';
@@ -124,12 +144,29 @@ String _cleanName(String d) {
   return n.trim();
 }
 
-/// Whether [f] frames [sel]: on, with a centre, and named by the Target's
-/// name or one of its designations (#1899). Pure — unit-tested.
+/// Whether [f] frames [sel]: on, with a centre, named by the Target's name or
+/// one of its designations (#1899), and made for the same place: a typed Target
+/// may carry the name of an object somewhere else. Pure — unit-tested.
 bool simpleFramingFits(PlanFraming f, PlanetariumSelection sel) =>
     f.hasTarget &&
     (_cleanName(f.name) == _cleanName(sel.name) ||
-        sel.designations.any((d) => _cleanName(f.name) == _cleanName(d)));
+        sel.designations.any((d) => _cleanName(f.name) == _cleanName(d))) &&
+    switch ((f.targetRaDeg, f.targetDecDeg)) {
+      // The catalogs place a large object a few arcminutes apart.
+      (final ra?, final dec?) =>
+        separationArcmin(ra, dec, sel.raJ2000Hours * 15, sel.decJ2000Deg) <= 30,
+      _ => _frameReaches(
+        f.raDeg!,
+        f.decDeg!,
+        sel.raJ2000Hours * 15,
+        sel.decJ2000Deg,
+      ),
+    };
+
+/// Whether a frame centred at ([raDeg], [decDeg]) can have been made for a
+/// target at ([ra], [dec]), when nothing says what it was made for.
+bool _frameReaches(double raDeg, double decDeg, double ra, double dec) =>
+    separationArcmin(raDeg, decDeg, ra, dec) <= 5 * 60;
 
 /// [t]'s time of day at its next occurrence after [now], on the wheel's
 /// 5-minute grid.
@@ -191,31 +228,39 @@ class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
     // A re-read of the settings assigns new objects (they have no ==), so
     // only a real change of filters or default sub starts the rows afresh,
     // and never under a queued target's own rows.
-    ref.listen(
-      filterSetProvider.select(
-        (s) => [
-          for (final f in s.value?.filters ?? const <PlanningFilter>[])
-            '${f.name}/${f.kind}',
-        ].join('|'),
-      ),
-      (_, _) => _reseed(),
-    );
-    ref.listen(
-      imagingDefaultsProvider.select((d) => d.value?.defaultExposure),
-      (_, _) => _reseed(),
-    );
+    _seededFrom = _seed;
+    void reread() {
+      final now = _seed;
+      if (now == _seededFrom) return;
+      _seededFrom = now;
+      _reseed();
+    }
+
+    ref.listen(filterSetProvider, (_, _) => reread());
+    ref.listen(imagingDefaultsProvider, (_, _) => reread());
     ref.listen(filterWheelProvider.select((w) => w.value != null), (_, _) => _reseed());
     _darkHours = ref.read(simpleDarkHoursProvider);
     return _defaults();
   }
 
+  // What the rows are made from: the rig's copies, not an unsaved edit.
+  late (String, Duration?) _seededFrom;
+  (String, Duration?) get _seed => (
+    [for (final f in _filters) '${f.name}/${f.kind}'].join('|'),
+    _imaging?.defaultExposure,
+  );
+  List<PlanningFilter> get _filters =>
+      ref.read(filterSetProvider.notifier).saved?.filters ?? const [];
+  ImagingDefaults? get _imaging =>
+      ref.read(imagingDefaultsProvider.notifier).saved;
+
   // No rows while the imaging defaults are not loaded (ADR 0015: no client
   // default sub); the rig's copy seeds them when it lands.
   List<FilterPlanStep> _defaults() {
-    final defaults = ref.read(imagingDefaultsProvider).value;
+    final defaults = _imaging;
     if (defaults == null) return const [];
     return simpleRunDefaultPlan(
-      ref.read(filterSetProvider).value?.filters ?? const [],
+      _filters,
       defaults.defaultExposure.inMilliseconds / 1000,
       remainingDarkHours: _darkHours,
       // A wheel the daemon retains, connected or not (readRigCapabilities' rule).
@@ -307,6 +352,18 @@ final simpleRunGainProvider = NotifierProvider<SimpleRunGainNotifier, int?>(
   SimpleRunGainNotifier.new,
 );
 
+/// Plan's sheet editing a framed target in the queue: Save drops its framing
+/// (centered on the target again, at any camera angle).
+class SimpleRunUnframe extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool v) => state = v;
+}
+
+final simpleRunUnframeProvider = NotifierProvider<SimpleRunUnframe, bool>(
+  SimpleRunUnframe.new,
+);
+
 /// When a target's flats are shot (#1757, round 2): not at all, right after
 /// its last frame (at its rotator angle), or with the queue's end-of-night
 /// flats.
@@ -324,6 +381,22 @@ class SimpleRunFlatsNotifier extends Notifier<SimpleTargetFlats> {
   void set(SimpleTargetFlats v) => state = v;
 }
 
+/// The Plan sheet's Guiding choice for the target it queues. On for each new
+/// target: one left off must not take the guiding from the next.
+final simpleRunGuideProvider = NotifierProvider<SimpleRunGuideNotifier, bool>(
+  SimpleRunGuideNotifier.new,
+);
+
+class SimpleRunGuideNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.watch(planetariumSelectionProvider.select((s) => s?.name));
+    return true;
+  }
+
+  void set(bool v) => state = v;
+}
+
 /// One target in Simple Mode's queue: its name, the plan square's tag, its
 /// rows (to split the progress per filter), its position (to queue it again)
 /// and, queued below the horizon, when it rises.
@@ -338,12 +411,19 @@ class SimpleTarget {
     this.gain,
     this.calibration = false,
     this.flats = SimpleTargetFlats.none,
+    this.guide = true,
     this.positionAngleDeg,
     this.framingRaDeg,
     this.framingDecDeg,
+    this.placeKnown = true,
   });
 
   final String name;
+
+  /// False for a framed target read off the rig, which holds the framing's
+  /// centre only, until its own place is found by name: [raDeg], [decDeg] are
+  /// that centre then, and there is nothing to go back to without it.
+  final bool placeKnown;
 
   /// #1899 — the planetarium framing this Target was queued with: the dialed
   /// angle (east of north) and the framing centre (J2000 degrees). All null:
@@ -355,6 +435,9 @@ class SimpleTarget {
 
   /// When this target's flats are shot (#1757).
   final SimpleTargetFlats flats;
+
+  /// False: imaged without guiding.
+  final bool guide;
 
   /// #1757 — one of the Queue's blocks after the targets (ADR 0010 rule 4):
   /// the end-of-night flats ([kEndFlatsBlockName]) or the Calibration block
@@ -385,15 +468,126 @@ class SimpleTarget {
   // itself needs ALP-4857.
   final DateTime? rise;
 
+  SimpleTarget withTag(String? tag) => _with(tag: tag);
+
+  /// With its own place, which the rig's framed block does not hold.
+  SimpleTarget withPlace(double raDeg, double decDeg) =>
+      _with(raDeg: raDeg, decDeg: decDeg, placeKnown: true);
+
+  SimpleTarget _with({
+    String? tag,
+    double? raDeg,
+    double? decDeg,
+    bool? placeKnown,
+  }) => SimpleTarget(
+    name: name,
+    tag: tag ?? this.tag,
+    steps: steps,
+    raDeg: raDeg ?? this.raDeg,
+    decDeg: decDeg ?? this.decDeg,
+    placeKnown: placeKnown ?? this.placeKnown,
+    rise: rise,
+    gain: gain,
+    calibration: calibration,
+    flats: flats,
+    guide: guide,
+    positionAngleDeg: positionAngleDeg,
+    framingRaDeg: framingRaDeg,
+    framingDecDeg: framingDecDeg,
+  );
+
   /// Still below the horizon at [now].
   bool waiting(DateTime now) => rise != null && now.isBefore(rise!);
 }
 
+/// #1875 — the rig's own count of the frames done per row of each target of
+/// Simple Mode's running queue, by the target's name: read again when a frame
+/// lands or the next target starts. Null for a queue of one, which needs none,
+/// and from an older daemon.
+final simplePlanFramesProvider =
+    FutureProvider.autoDispose<Map<String, List<int>>?>((ref) async {
+      final id = ref.watch(
+        simpleRunProvider.select(
+          (r) => r.targets.length > 1 ? r.sequenceId : null,
+        ),
+      );
+      (String?, String?, String?, int) place(
+        AsyncValue<SequenceRunStateInfo?> v,
+      ) => (
+        v.value?.sequenceId,
+        v.value?.runId,
+        v.value?.currentBlockName,
+        v.value?.planFramesDone ?? 0,
+      );
+      final picked = ref.watch(sequenceRunStateProvider.select(place));
+      // In the full UI the queue runs on while another sequence is open.
+      final elsewhere =
+          id != null &&
+          picked.$1 != id &&
+          ref.watch(rigRunsProvider.select((r) => r[id]?.isActive ?? false));
+      final at = elsewhere
+          ? ref.watch(rigRunProvider(id).select(place))
+          : picked;
+      if (id == null || at.$1 != id || at.$4 == 0 && at.$3 == null) return null;
+      try {
+        return await ref.watch(sequenceApiProvider)?.getPlanFrames(id);
+      } catch (_) {
+        // The count in plan order stands in, until the next frame asks again.
+        return null;
+      }
+    });
+
+/// Frames done per row of each target, and the target the run is on.
+typedef SimpleProgress = ({List<List<int>> rows, int current});
+
+/// How far the queue is. [captured] frames in plan order, which is right until
+/// a target ends short of its frames (skipped, set, or dawn); then [done], the
+/// rig's count by target, and [block], the one that runs now, say where the
+/// next one starts. Pure — unit-tested.
+SimpleProgress simpleProgress(
+  List<SimpleTarget> targets,
+  int captured, {
+  String? block,
+  Map<String, List<int>>? done,
+}) {
+  final inOrder = (
+    rows: simpleTargetProgress(targets, captured),
+    current: simpleCurrentTarget(targets, captured),
+  );
+  if (done == null || targets.length < 2) return inOrder;
+  List<int>? of(SimpleTarget t) => switch (done[t.name]) {
+    final d? when d.length == t.steps.length => d,
+    _ => null,
+  };
+  var at = targets.indexWhere((t) => t.name == block);
+  final running = at >= 0;
+  // Between two targets, or after the last: the last one with a frame.
+  if (!running) {
+    at = math.max(
+      0,
+      targets.lastIndexWhere((t) => of(t)?.any((n) => n > 0) ?? false),
+    );
+  }
+  var left = captured;
+  final behind = <List<int>>[];
+  for (final t in targets.take(at)) {
+    final rows = of(t);
+    if (rows == null) return inOrder;
+    final got = rows.fold(0, (a, b) => a + b);
+    // A target cut short took no After target flats.
+    left -= got + (got < simplePlanTotal(t.steps) ? 0 : t.flatFrames);
+    behind.add(rows);
+  }
+  final rest = targets.sublist(at);
+  left = math.max(0, left);
+  return (
+    rows: [...behind, ...simpleTargetProgress(rest, left)],
+    current: at + (running ? 0 : simpleCurrentTarget(rest, left)),
+  );
+}
+
 /// Frames done per row of each target, the targets and their rows running in
 /// order. Pure — unit-tested.
-// shortcut: counts the run's filed frames against the plan in order, so a
-// skipped or failed frame shifts the split; read per-loop counts from the
-// run tree if that matters.
 List<List<int>> simpleTargetProgress(List<SimpleTarget> targets, int captured) {
   var left = captured;
   final out = <List<int>>[];
@@ -466,6 +660,10 @@ class SimpleRun {
   /// the start time when it starts ([SimpleRunNotifier.start]), kept by the
   /// targets added to it.
   final String? dawnStop;
+
+  /// The target of this name, one at most (record 0010), or null.
+  SimpleTarget? targetNamed(String? name) =>
+      targets.where((t) => t.name == name).firstOrNull;
 
   /// Every target's rows, in order.
   List<FilterPlanStep> get steps => [for (final t in targets) ...t.steps];
@@ -544,13 +742,81 @@ SimpleRunPhase simpleRunPhase(SimpleRun run, SequenceRunStateInfo? info) {
   return ended ? SimpleRunPhase.done : SimpleRunPhase.ready;
 }
 
+/// The description Simple Mode's queue has on the rig: how it is found again
+/// (record 0010), on this device or another. Not shown anywhere.
+const kSimpleQueueDescription = 'simple-mode-queue';
+
+/// Whether a queue last changed at [changedUtc] is still tonight's: the dawn
+/// after it has not come, or, with no site to work that out, a day has not
+/// passed. Pure — unit-tested.
+bool simpleQueueIsTonights(
+  DateTime? changedUtc,
+  SiteSettings? site,
+  DateTime nowUtc,
+) {
+  if (changedUtc == null) return true;
+  final over =
+      restOfNightSpan(site, changedUtc)?.to ??
+      changedUtc.add(const Duration(days: 1));
+  return nowUtc.isBefore(over);
+}
+
+/// When a position below the horizon at [nowUtc] next rises at [site], to
+/// five minutes; null when it is up, never rises, or the site is unset.
+DateTime? simpleNextRise(
+  double raDeg,
+  double decDeg,
+  SiteSettings? site,
+  DateTime nowUtc,
+) {
+  if (site == null || (site.latitudeDeg == 0 && site.longitudeDeg == 0)) {
+    return null;
+  }
+  bool up(DateTime t) =>
+      altitudeDegAt(
+        raDeg,
+        decDeg,
+        latitudeDeg: site.latitudeDeg,
+        longitudeDeg: site.longitudeDeg,
+        utc: t,
+      ) >
+      0;
+  if (up(nowUtc)) return null;
+  for (var m = 5; m <= 24 * 60; m += 5) {
+    final t = nowUtc.add(Duration(minutes: m));
+    if (up(t)) return t;
+  }
+  return null;
+}
+
 class SimpleRunNotifier extends Notifier<SimpleRun> {
+  /// The rig the list below is of.
+  AraServer? _rig;
+
   @override
   SimpleRun build() {
+    // Another rig has another night, whichever look is open; Simple Mode reads
+    // its list.
+    final rig = ref.watch(activeServerProvider);
+    final moved = rig != null && _rig != null && rig != _rig;
+    _rig = rig ?? _rig;
     // The pause lands once the run has stopped (or, after the frame, filed) the frame in hand.
     ref.listen(sequenceRunStateProvider, (prev, next) {
       if (state.pausing && simpleRunPaused(next.value?.state)) {
         state = state.copyWith(pausing: false, pausingAfterFrame: false);
+      }
+      // The queue was started on another device: it ends as a night done here
+      // too, not as a plan still to start.
+      final now = next.value;
+      if (!state.started &&
+          !state.busy &&
+          now != null &&
+          now.sequenceId.isNotEmpty &&
+          now.sequenceId == state.sequenceId &&
+          (now.state?.isActive ?? false)) {
+        state = state.copyWith(started: true);
+        // Its start time and dawn stop were chosen there, or in the full UI.
+        unawaited(readFromRig());
       }
       // 2026-12-03 — a refused go-to skipped the only target and the run read
       // "Completed" with nothing saying why. A run that ends with a failed step
@@ -573,7 +839,228 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             );
       }
     });
-    return const SimpleRun();
+    return moved ? const SimpleRun() : stateOrNull ?? const SimpleRun();
+  }
+
+  /// The list of the night as the rig holds it (record 0010), started or not:
+  /// after a restart, on a second device, and when another device changed it.
+  /// The rig's run wins, then the queue shown here, then tonight's newest. An
+  /// ended one does not come back; nothing changes when the rig cannot be read
+  /// or this device changed the queue meanwhile.
+  Future<void> readFromRig() async {
+    if (state.busy) return;
+    // Held open for the reads, as [createImagingRun] does.
+    final held = ref.container.listen(sequenceApiProvider, (_, _) {});
+    try {
+      final api = held.read();
+      if (api == null) return;
+      final before = state;
+      final now = ref.read(clockProvider)().toUtc();
+      final site = ref.read(siteSettingsProvider).value;
+      final items = (await api.list()).items;
+      bool active(SequenceListItem i) => i.currentRunState?.isActive ?? false;
+      const ended = {
+        SequenceRunState.completed,
+        SequenceRunState.stopped,
+        SequenceRunState.failed,
+      };
+      final queues = [
+        for (final i in items)
+          if (i.description == kSimpleQueueDescription &&
+              (active(i) ||
+                  !ended.contains(i.currentRunState) &&
+                      simpleQueueIsTonights(i.modifiedUtc, site, now)))
+            i,
+      ]..sort(
+        (a, b) => (b.modifiedUtc ?? DateTime(0)).compareTo(
+          a.modifiedUtc ?? DateTime(0),
+        ),
+      );
+      final pick =
+          queues.where(active).firstOrNull ??
+          queues.where((i) => i.id == before.sequenceId).firstOrNull ??
+          queues.firstOrNull;
+      if (pick == null) {
+        await _dropIfGone(api, before, items);
+        return;
+      }
+      final body = (await api.getSequenceDetail(pick.id)).body;
+      final runs = active(pick);
+      final info = runs ? await api.getRunState(pick.id) : null;
+      // A list that is not running can still hold the wait of a start the rig
+      // forgot (a restart). Read from now on: one that has passed is none.
+      final waitsFrom = runs ? info?.startedUtc : now;
+      final waits = !identical(scheduleRunBody(body, null, now: now), body);
+      final clock = waitsFrom == null || !waits
+          ? null
+          : await ref.read(timeSyncApiProvider)?.getState();
+      // This device changed the queue while the rig answered: that is newer.
+      if (!ref.mounted || !identical(state, before)) return;
+      final same = pick.id == before.sequenceId;
+      final known = {
+        if (same)
+          for (final t in before.targets) t.name: t,
+      };
+      final targets = [
+        for (final b in queuedBlocksOf(body))
+          _targetOf(b, known[b.name], body, site, now),
+      ];
+      if (targets.isEmpty) return;
+      state = SimpleRun(
+        sequenceId: pick.id,
+        targets: targets,
+        started: runs || (same && before.started),
+        pausing: same && before.pausing,
+        pausingAfterFrame: same && before.pausingAfterFrame,
+        error: same ? before.error : null,
+        noStorage: same && before.noStorage,
+        startAt: waitsFrom == null
+            ? (same ? before.startAt : null)
+            : scheduledStartOf(
+                    body,
+                    now: waitsFrom.toLocal(),
+                    within: Duration(hours: runs ? 24 : 12),
+                    daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
+                  ) ??
+                  // Chosen here, by day: further ahead than the hour alone says.
+                  (same && waits && (before.startAt?.isAfter(now) ?? false)
+                      ? before.startAt
+                      : null),
+        dawnStop: dawnStopOf(body),
+      );
+      // Opened, so the run is followed and Full shows the same plan; not over
+      // a sequence the user picked, nor while the rig runs something else.
+      if (ref.read(selectedSequenceIdProvider) == null &&
+          (runs || !items.any(active))) {
+        ref.read(selectedSequenceIdProvider.notifier).select(pick.id);
+      }
+      unawaited(_tagTargets());
+      unawaited(_placeTargets());
+    } catch (e) {
+      debugPrint('[simple] could not read the queue from the rig: $e');
+    } finally {
+      held.close();
+    }
+  }
+
+  /// The queue shown here was deleted on another device.
+  Future<void> _dropIfGone(
+    SequenceClient api,
+    SimpleRun before,
+    List<SequenceListItem> items,
+  ) async {
+    final id = before.sequenceId;
+    if (id == null || items.any((i) => i.id == id)) return;
+    try {
+      await api.getSequenceDetail(id);
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) rethrow;
+      if (ref.mounted && identical(state, before)) state = const SimpleRun();
+    }
+  }
+
+  /// A block read off the rig as a target. [known], the same target as this
+  /// device has it, keeps what the rig does not hold (the name on its square).
+  SimpleTarget _targetOf(
+    QueuedBlock b,
+    SimpleTarget? known,
+    Map<String, dynamic> body,
+    SiteSettings? site,
+    DateTime now,
+  ) {
+    if (b.name == kCalibrationBlockName) {
+      return _calibrationTarget(
+        calibrationBlockTime(childrenOf(body)[indexOfTargetBlock(body, b.name)]),
+      );
+    }
+    final framed = b.positionAngleDeg != null;
+    final own = framed && (known?.placeKnown ?? false) ? known : null;
+    return SimpleTarget(
+      name: b.name,
+      tag: known?.tag ?? (b.calibration ? null : simpleTargetTag(b.name, const [])),
+      steps: b.steps,
+      raDeg: own?.raDeg ?? b.raDeg,
+      decDeg: own?.decDeg ?? b.decDeg,
+      placeKnown: !framed || own != null,
+      rise: b.calibration
+          ? null
+          : known?.rise ?? simpleNextRise(b.raDeg, b.decDeg, site, now),
+      gain: b.gain,
+      calibration: b.calibration,
+      guide: b.calibration || b.guide,
+      flats: b.flatsAtNightEnd
+          ? SimpleTargetFlats.endOfNight
+          : b.flatsAfter
+          ? SimpleTargetFlats.afterTarget
+          : SimpleTargetFlats.none,
+      positionAngleDeg: b.positionAngleDeg,
+      framingRaDeg: framed ? b.raDeg : null,
+      framingDecDeg: framed ? b.decDeg : null,
+    );
+  }
+
+  /// The squares' short names ("M42") for targets read off the rig, once the
+  /// catalog is in.
+  Future<void> _tagTargets() async {
+    bool bare(SimpleTarget t) => t.tag == null && !t.calibration;
+    if (!state.targets.any(bare)) return;
+    final List<PlanningDso> catalog;
+    try {
+      catalog = await ref.read(dsoCatalogProvider.future);
+    } catch (_) {
+      return; // the squares show the whole names
+    }
+    if (!ref.mounted || !state.targets.any(bare)) return;
+    String? tagOf(SimpleTarget t) {
+      final o = findCatalogObject(catalog, t.name);
+      return o == null ? null : simpleTargetTag(t.name, [o.id, ...o.aliases]);
+    }
+
+    state = state.copyWith(
+      targets: [
+        for (final t in state.targets) bare(t) ? t.withTag(tagOf(t)) : t,
+      ],
+      error: state.error,
+      noStorage: state.noStorage,
+    );
+  }
+
+  /// Where the framed targets read off the rig are themselves, by name: as
+  /// searched or typed, else the catalog's. A place the framing cannot have
+  /// been made for is another object of that name, and stays out.
+  Future<void> _placeTargets() async {
+    if (state.targets.every((t) => t.placeKnown)) return;
+    final List<CustomTarget> saved;
+    final CatalogNameIndex catalog;
+    try {
+      saved = await ref.read(customTargetsProvider.future);
+      if (!ref.mounted) return;
+      await ref.read(bundledCatalogProvider.future);
+      if (!ref.mounted) return;
+      catalog = ref.read(bundledNameIndexProvider);
+    } catch (_) {
+      return; // they keep their framing
+    }
+    SimpleTarget placed(SimpleTarget t) {
+      if (t.placeKnown) return t;
+      final key = designationKey(t.name);
+      for (final (ra, dec) in [
+        for (final s in saved)
+          if (designationKey(s.name) == key) (s.raDeg, s.decDeg),
+        if (catalog.lookup(t.name) case final row?) (row.raDeg, row.decDeg),
+      ]) {
+        if (_frameReaches(t.raDeg, t.decDeg, ra, dec)) {
+          return t.withPlace(ra, dec);
+        }
+      }
+      return t;
+    }
+
+    state = state.copyWith(
+      targets: [for (final t in state.targets) placed(t)],
+      error: state.error,
+      noStorage: state.noStorage,
+    );
   }
 
   /// Add to queue: the picked target joins the end of the queue (the one
@@ -586,6 +1073,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final steps = ref.read(simpleRunPlanProvider);
     final gain = ref.read(simpleRunGainProvider);
     final flats = ref.read(simpleRunFlatsProvider);
+    final guide = ref.read(simpleRunGuideProvider);
     final framing = ref.read(planFramingProvider);
     if (sel == null || state.busy) return false;
     // No rows: the imaging defaults are not loaded, so there is no sub to
@@ -647,6 +1135,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         parkAtEnd: true,
         pauseForFilterSwap: false,
         flatsAfterTarget: flats == SimpleTargetFlats.afterTarget,
+        flatsAtNightEnd: flats == SimpleTargetFlats.endOfNight,
+        guiding: guide,
+        description: kSimpleQueueDescription,
       );
       if (r == null || r.draft) {
         _fail(l10nFor(ref.read(appLocaleProvider)).planRigUnreachable);
@@ -675,6 +1166,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         rise: sel.belowHorizon ? sel.rise : null,
         gain: gain,
         flats: flats,
+        guide: guide,
         positionAngleDeg: framed?.rotationDeg,
         framingRaDeg: framed?.raDeg,
         framingDecDeg: framed?.decDeg,
@@ -733,11 +1225,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// Edit target [i]'s rows (one not started yet): its block is replaced on
   /// the rig (removed, added again with [steps], moved back into place), live
-  /// while imaging. True once saved.
+  /// while imaging. It keeps its framing unless [unframe], and keeps it then
+  /// too while its own place is not known. True once saved.
   Future<bool> edit(
     int i,
     List<FilterPlanStep> steps, {
     int? gain,
+    bool unframe = false,
   }) async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
@@ -749,6 +1243,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return false;
     }
     final t = state.targets[i];
+    final plain = unframe && t.placeKnown;
+    final angle = plain ? null : t.positionAngleDeg;
+    final frameRa = plain ? null : t.framingRaDeg;
+    final frameDec = plain ? null : t.framingDecDeg;
     final next = i + 1 < state.targets.length
         ? state.targets[i + 1].name
         : null;
@@ -763,9 +1261,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         null,
         pauseForFilterSwap: false,
         container: ref.container,
-        raDeg: t.framingRaDeg ?? t.raDeg,
-        decDeg: t.framingDecDeg ?? t.decDeg,
-        positionAngleDeg: t.positionAngleDeg,
+        raDeg: frameRa ?? t.raDeg,
+        decDeg: frameDec ?? t.decDeg,
+        positionAngleDeg: angle,
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
@@ -778,6 +1276,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         recalibrateGuider: true,
         // parkAtEnd only shapes a new queue root; an append (this) never uses it.
         flatsAfterTarget: t.flats == SimpleTargetFlats.afterTarget,
+        flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
+        guiding: t.guide,
       );
       if (r == null || r.draft || r.sequenceId != id) {
         throw StateError("the rig didn't take the edited plan");
@@ -792,9 +1292,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         rise: t.rise,
         gain: gain,
         flats: t.flats,
-        positionAngleDeg: t.positionAngleDeg,
-        framingRaDeg: t.framingRaDeg,
-        framingDecDeg: t.framingDecDeg,
+        guide: t.guide,
+        positionAngleDeg: angle,
+        framingRaDeg: frameRa,
+        framingDecDeg: frameDec,
+        placeKnown: t.placeKnown,
       );
       state = state.copyWith(
         targets: [...state.targets]..[i] = edited,
@@ -870,6 +1372,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         stopAtDawn: state.dawnStop,
         recalibrateGuider: true,
         flatsAfterTarget: t.flats == SimpleTargetFlats.afterTarget,
+        flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
+        guiding: t.guide,
       );
       if (r == null || r.draft || r.sequenceId != id) {
         throw StateError("the rig didn't take it back");
@@ -1003,6 +1507,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         final id = await api.create(
           kCalibrationBlockName,
           calibrationQueueBody(block),
+          description: kSimpleQueueDescription,
         );
         ref.read(selectedSequenceIdProvider.notifier).select(id);
         final time = calibrationBlockTime(block);
@@ -1097,9 +1602,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     if (api == null || id == null || i >= state.targets.length) return;
     final name = state.targets[i].name;
     try {
-      await _removeBlock(api, id, name);
       final gone = state.targets[i];
-      state = state.copyWith(targets: [...state.targets]..removeAt(i));
+      await _removeBlock(api, id, name);
+      // By name: the list may have been read again meanwhile.
+      state = state.copyWith(
+        targets: [
+          for (final t in state.targets)
+            if (t.name != name) t,
+        ],
+      );
       // The last End of night target takes the Flats block with it.
       if (gone.flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
       if (state.targets.isEmpty && !state.started) {
@@ -1182,27 +1693,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           );
       return false;
     }
-    final api = ref.read(sequenceApiProvider);
-    final id = state.sequenceId;
-    final active =
-        ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
-    if (startAt != null && api != null && id != null && !active) {
-      try {
-        final body = (await api.getSequenceDetail(id)).body;
-        final clock = await ref.read(timeSyncApiProvider)?.getState();
-        await api.updateSequence(
-          id,
-          body: scheduleRunBody(
-            body,
-            startAt,
-            daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
-          ),
-        );
-      } catch (e) {
-        _fail(_why(e, (l) => l.planActionSchedule));
-        return false;
-      }
-    }
     state = state.copyWith(startAt: startAt, startNow: startAt == null);
     return _start();
   }
@@ -1212,7 +1702,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<bool> start() => _askClock(_start);
 
   Future<bool> _start() async {
-    if (!await _settleDawn()) return false;
+    if (!await _settlePlan()) return false;
     return _op(
       (api, id) => api.start(id),
       (l) => l.planActionStart,
@@ -1220,31 +1710,58 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     );
   }
 
+  /// Writes what the start decides into the queue on the rig. True when it can
+  /// start.
+  ///
+  /// The wait for [SimpleRun.startAt]: without one, a wait of an earlier start
+  /// goes out, or the rig would hold the run until that hour comes again, the
+  /// next evening.
+  ///
   /// #1560 — every target stops at dawn only when the queue starts in the
   /// dark: the daemon would read a dawn stop started in daylight as already
-  /// past and skip every target. Rewrites the queue on the rig when the start
-  /// differs from the guess it was made with. True when it can start.
-  Future<bool> _settleDawn() async {
+  /// past and skip every target. The queue was made with a guess.
+  Future<bool> _settlePlan() async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
     final active =
         ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
     if (api == null || id == null || active || state.busy) return true;
+    final now = ref.read(clockProvider)();
+    // One that has passed starts now.
+    final startAt = state.startAt?.isAfter(now) ?? false ? state.startAt : null;
     final dawn = dawnStopFor(
       ref.read(siteSettingsProvider).value,
-      (state.startAt ?? ref.read(clockProvider)()).toUtc(),
+      (startAt ?? now).toUtc(),
     );
-    if (dawn == state.dawnStop) return true;
     try {
       final body = (await api.getSequenceDetail(id)).body;
-      await api.updateSequence(id, body: withDawnStop(body, dawn));
-      state = state.copyWith(dawnStop: dawn, settleDawn: true);
+      final clock = startAt == null
+          ? null
+          : await ref.read(timeSyncApiProvider)?.getState();
+      var settled = scheduleRunBody(
+        body,
+        startAt,
+        now: now,
+        daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
+      );
+      final newDawn = dawn != state.dawnStop;
+      if (newDawn) settled = withDawnStop(settled, dawn);
+      if (!identical(settled, body)) {
+        await api.updateSequence(id, body: settled);
+      }
+      if (newDawn) state = state.copyWith(dawnStop: dawn, settleDawn: true);
       return true;
     } catch (e) {
-      _fail(_why(e, (l) => l.planActionStart));
+      _fail(
+        _why(
+          e,
+          (l) => startAt == null ? l.planActionStart : l.planActionSchedule,
+        ),
+      );
       return false;
     }
   }
+
   /// The shutter's Pause: the frame in hand stops now and is taken again on
   /// Resume (#2172).
   Future<void> pause() => _op(
@@ -1271,6 +1788,26 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     ),
     (l) => l.planActionResume,
   );
+  /// Ends the target in hand and goes on with the next entry, which slews
+  /// there itself. A paused run (a mount stop) goes on too: skipping is the
+  /// answer it waits for.
+  Future<bool> skipTarget() {
+    final paused = simpleRunPaused(
+      ref.read(sequenceRunStateProvider).value?.state,
+    );
+    return _op((api, id) async {
+      final op = await api.skipTarget(id);
+      if (!paused) return op;
+      return resumeWithEdits(
+        ref.read(sequenceEditorProvider.notifier),
+        api,
+        id,
+        recenter: false,
+        refocus: false,
+      );
+    }, (l) => l.planActionSkipTarget);
+  }
+
   Future<void> stop() => _op((api, id) => api.stop(id), (l) => l.planActionStop);
 
   /// Night done's New plan: back to the sheet.

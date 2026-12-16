@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/guider_live.dart';
 import '../../state/guider/guider_live_state.dart';
+import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../theme/ara_colors.dart';
 import '../focus/bahtinov_focus_card.dart' show BahtinovFrameView;
@@ -55,6 +56,12 @@ class GuideCameraPanel extends ConsumerWidget {
     final live = state.live;
     final text = Theme.of(context).textTheme;
     final multiStar = live.multiStarEnabled;
+    // Calibration turns the mount: no start under a main-camera frame.
+    final canGuide =
+        live.connected &&
+        !state.busy &&
+        (!live.isGuidingPhase || live.appState == 'LostLock');
+    final guideWaits = canGuide && ref.watch(rigCameraTakingFramesProvider);
     // The guider takes the flag only with its equipment disconnected, which
     // would end a guide session: no toggle while one runs, nor while a
     // sequence does (the guider sits stopped between targets).
@@ -180,9 +187,7 @@ class GuideCameraPanel extends ConsumerWidget {
               const SizedBox(width: 8),
               FilledButton.tonalIcon(
                 key: const Key('guide-camera-guide'),
-                onPressed: !live.connected ||
-                        state.busy ||
-                        (live.isGuidingPhase && live.appState != 'LostLock')
+                onPressed: !canGuide || guideWaits
                     ? null
                     : () => unawaited(notifier.guide()),
                 icon: const Icon(Icons.play_arrow, size: 16),
@@ -211,6 +216,7 @@ class GuideCameraPanel extends ConsumerWidget {
               Flexible(
                 child: Text(
                   (state.error == null ? null : failureReason(context.l10n, state.error!)) ??
+                      (guideWaits ? context.l10n.shellMainCameraBusy : null) ??
                       (live.connected
                           ? (live.hasFrame
                                 ? 'Tap a star to guide on it.'

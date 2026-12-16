@@ -32,6 +32,21 @@ final mainCameraBusyProvider = Provider.autoDispose<bool>(
       ref.watch(sequenceRunStateProvider.select((s) => s.value?.state?.isAnyPaused ?? false)),
 );
 
+/// [mainCameraTakingFramesProvider], and true for a plan at work that is not
+/// the open sequence: in the full UI another one may be open.
+final rigCameraTakingFramesProvider = Provider.autoDispose<bool>(
+  (ref) =>
+      ref.watch(mainCameraTakingFramesProvider) ||
+      ref.watch(planImagingProvider) == true,
+);
+
+/// [mainCameraBusyProvider], and true for a plan that is not the open sequence.
+final rigCameraBusyProvider = Provider.autoDispose<bool>(
+  (ref) =>
+      ref.watch(mainCameraBusyProvider) ||
+      ref.watch(planOnRigProvider) == true,
+);
+
 /// Something this app shows explains the main camera's exposure, so it needs
 /// no camera pill of its own (#1755): its own shot, Live View, a plan taking
 /// frames, autofocus, the Bahtinov readout or the Polar Align Routine. The

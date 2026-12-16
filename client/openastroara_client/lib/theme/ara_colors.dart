@@ -50,6 +50,10 @@ class AraColors {
   /// reads as an alarm from across the room ([textPrimary] on it passes 7:1).
   static const alarmScrim = Color(0xE03C0808);
 
+  /// The full UI's safety alarm lies over every page without a dialog's own
+  /// barrier: this is Material's black at 54 %, as behind its other dialogs.
+  static const dialogScrim = Color(0x8A000000);
+
   /// Every Emergency Stop's fill: Fault Red darkened so its white label reads
   /// at 5:1 (Fault Red gives 4.2:1), in both densities since #1569.
   static const emergencyStop = Color(0xFFD32F2F);

@@ -288,6 +288,10 @@ public static class WsEventCatalog {
     // #1951 — a queued restart-on-idle was cancelled: server.restart_cancelled { reason, cancelled_utc }.
     public static readonly WsEvent ServerRestartCancelled = new("server.restart_cancelled");
 
+    // A notification was added to the list (GET /api/v1/notifications), so a connected app reads the list now instead of
+    // at its next poll. Payload NotificationPostedPayload; the words stay in the list.
+    public static readonly WsEvent NotificationPosted = new("notification.posted");
+
     // §29 — a block device appeared or vanished, or the store mount came/went;
     // clients re-fetch device+space state (empty payload by design).
     public static readonly WsEvent StorageDevicesChanged = new("storage.devices_changed");
@@ -326,6 +330,7 @@ public static class WsEventCatalog {
         [CameraExposureFailed.Token] = typeof(ExposureFailedPayload),
         [EndNightProgress.Token] = typeof(EndNightProgressPayload),
         [TelescopeLimitReached.Token] = typeof(TelescopeLimitReachedPayload),
+        [NotificationPosted.Token] = typeof(NotificationPostedPayload),
     };
 
     /// <summary>
@@ -421,6 +426,7 @@ public static class WsEventCatalog {
         ServerRestartImminent,
         ServerRestartPending,
         ServerRestartCancelled,
+        NotificationPosted,
         StorageDevicesChanged,
         DataManagerDownloadProgress,
         DataManagerDownloadComplete,

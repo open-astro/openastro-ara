@@ -849,7 +849,6 @@ void main() {
       ]);
       addTearDown(c.dispose);
       await c.read(simpleModeProvider.future);
-      await c.read(simpleModeFeatureProvider.future);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(home: Scaffold(body: Center(child: SimplePolarShutter()))),
@@ -876,7 +875,6 @@ void main() {
         ]);
         addTearDown(c.dispose);
         await c.read(simpleModeProvider.future);
-        await c.read(simpleModeFeatureProvider.future);
         await tester.pumpWidget(UncontrolledProviderScope(
           container: c,
           child: const MaterialApp(home: Scaffold(body: Center(child: SimplePolarShutter()))),

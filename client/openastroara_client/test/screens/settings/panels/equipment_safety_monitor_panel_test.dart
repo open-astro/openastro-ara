@@ -7,6 +7,7 @@ import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/safety_monitor_status.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/settings/panels/equipment_safety_monitor_panel.dart';
+import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/equipment/safety_monitor_state.dart';
@@ -86,6 +87,7 @@ Future<_FakeSafetyApi> _pump(
       savedServerServiceProvider.overrideWithValue(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
       safetyMonitorApiFactoryProvider.overrideWithValue((_) => api),
+      deviceDriverProvider.overrideWith((ref, type) async => null),
       if (safety != null) ...[
         // The rig's safety policies, loaded as in the app (ADR 0015).
         profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
@@ -159,6 +161,7 @@ void main() {
         savedServerServiceProvider.overrideWithValue(
             _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
         safetyMonitorApiFactoryProvider.overrideWithValue((_) => api),
+        deviceDriverProvider.overrideWith((ref, type) async => null),
       ],
       child:
           const MaterialApp(home: Scaffold(body: EquipmentSafetyMonitorPanel())),
@@ -189,6 +192,7 @@ void main() {
         savedServerServiceProvider.overrideWithValue(
             _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
         safetyMonitorApiFactoryProvider.overrideWithValue((_) => api),
+        deviceDriverProvider.overrideWith((ref, type) async => null),
       ],
       child:
           const MaterialApp(home: Scaffold(body: EquipmentSafetyMonitorPanel())),
@@ -218,6 +222,7 @@ void main() {
         savedServerServiceProvider.overrideWithValue(
             _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
         safetyMonitorApiFactoryProvider.overrideWithValue((_) => api),
+        deviceDriverProvider.overrideWith((ref, type) async => null),
       ],
       child:
           const MaterialApp(home: Scaffold(body: EquipmentSafetyMonitorPanel())),

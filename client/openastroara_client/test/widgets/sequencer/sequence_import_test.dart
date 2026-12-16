@@ -96,6 +96,10 @@ class _ImportClient implements SequenceClient {
     bool refocus = false,
   }) async => 'op';
   @override
+  Future<String> skipTarget(String id) => throw UnimplementedError();
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async => null;
+  @override
   Future<String> skipCurrent(String id) async => 'op';
   @override
   Future<String> abort(String id) async => 'op';

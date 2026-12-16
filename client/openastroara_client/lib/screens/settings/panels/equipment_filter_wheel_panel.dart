@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/equipment_device_status.dart';
 import '../../../models/filter_offset_calibration.dart';
 import '../../../models/filter_wheel_status.dart';
+import '../../../state/equipment/filter_wheel_command_state.dart';
 import '../../../state/equipment/filter_wheel_state.dart';
 import '../../../state/focus/filter_offset_calibration_state.dart';
 import '../../../state/profile_management_state.dart';
@@ -16,6 +17,7 @@ import '../../../state/settings/filter_wheel_policy_state.dart';
 import '../../../state/settings/loaded_section.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../theme/ara_metrics.dart';
+import '../../../widgets/equipment/ask_before_gear_moves.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/equipment/manual_filter_wheel_body.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
@@ -176,110 +178,48 @@ class _FilterWheelBody extends ConsumerStatefulWidget {
 }
 
 class _FilterWheelBodyState extends ConsumerState<_FilterWheelBody> {
-  /// The slot this panel commanded, while awaiting the landing — instant
-  /// feedback without waiting for the 15 s live poll.
-  int? _pendingTarget;
-  bool _sawMove = false;
-  Timer? _reconcileTimer;
-  int _reconcileTicks = 0;
-  Timer? _stallTimer;
-
-  @override
-  void dispose() {
-    _reconcileTimer?.cancel();
-    _stallTimer?.cancel();
-    super.dispose();
+  /// The change, its timers and the question while a plan runs are the shared
+  /// command's (record 0013); this list draws them for the changes it asked
+  /// for.
+  void _onCommand(DeviceCommand<int>? prev, DeviceCommand<int> next) {
+    if (next.by != this) return;
+    if (next.phase == DeviceCommandPhase.asking &&
+        prev?.phase != DeviceCommandPhase.asking) {
+      unawaited(_ask());
+    }
+    if (next.outcomes == prev?.outcomes) return;
+    final l10n = context.l10n;
+    final said = switch (next.refusal) {
+      DeviceCommandRefusal.busy => l10n.filterDropdownBusy,
+      DeviceCommandRefusal.failed =>
+        "Couldn't change filter: ${failureReason(l10n, next.error!)}",
+      DeviceCommandRefusal.didntMove => l10n.filterDropdownDidntMove,
+      null => null,
+    };
+    if (said == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(said),
+        backgroundColor: next.refusal == DeviceCommandRefusal.busy
+            ? null
+            : AraColors.accentError,
+      ),
+    );
   }
 
-  void _clearPending() {
-    _reconcileTimer?.cancel();
-    _stallTimer?.cancel();
-    _pendingTarget = null;
-    _sawMove = false;
-  }
-
-  /// Fast re-reads (1.5 s cadence, bounded) while a landing is pending, so
-  /// the check/spinner moves within a couple of seconds instead of at the
-  /// next 15 s live poll.
-  void _startReconcile() {
-    _reconcileTimer?.cancel();
-    _reconcileTicks = 0;
-    _reconcileTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
-      if (!mounted || _pendingTarget == null) {
-        _reconcileTimer?.cancel();
-        return;
-      }
-      if (_reconcileTicks >= 40 || !ref.read(filterWheelProvider).maybeWhen(
-          data: (w) => w != null && w.isConnected, orElse: () => false)) {
-        _reconcileTimer?.cancel();
-        return;
-      }
-      _reconcileTicks++;
-      ref.read(filterWheelProvider.notifier).refresh();
-    });
-  }
-
-  /// Backstop: a command that never starts the wheel errors at 10 s; a
-  /// started-but-unreported landing gets a hard cap before the spinner
-  /// clears. Re-checks [_sawMove] at the 10 s mark — a slow driver may not
-  /// have reported `moving` yet (the 1.5 s reconcile + the daemon's own poll
-  /// cadence gate that transition), so only a genuinely-never-started move
-  /// errors; a started one re-arms the long cap.
-  void _startStall() {
-    _stallTimer?.cancel();
-    // All paths clear via setState so the row spinner + disabled list actually
-    // rebuild — clearing the fields alone would leave the busy UI frozen until
-    // some unrelated provider update happens.
-    _stallTimer = Timer(const Duration(seconds: 10), () {
-      if (!mounted || _pendingTarget == null) return;
-      if (_sawMove) {
-        _stallTimer = Timer(const Duration(seconds: 45), _clearPendingUi);
-      } else {
-        // Maybe it started but we haven't SEEN it yet — one more fast look
-        // before declaring the command dead.
-        ref.read(filterWheelProvider.notifier).refresh().then((_) {
-          if (!mounted || _pendingTarget == null) return;
-          if (_sawMove) {
-            _stallTimer = Timer(const Duration(seconds: 45), _clearPendingUi);
-          } else {
-            _clearPendingUi();
-          }
-        });
-      }
-    });
-  }
-
-  /// [_clearPending] + a rebuild — see [_startStall].
-  void _clearPendingUi() {
+  Future<void> _ask() async {
+    final go = await askToMoveGear(context, GearMove.changeFilter);
     if (!mounted) return;
-    setState(_clearPending);
+    final now = ref.read(filterWheelCommandProvider);
+    if (now.phase != DeviceCommandPhase.asking || now.by != this) return;
+    final command = ref.read(filterWheelCommandProvider.notifier);
+    go ? command.confirm() : command.cancel();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Reconcile the commanded landing, and pick up moves from other sources.
-    ref.listen(filterWheelProvider, (prev, next) {
-      final w = next.maybeWhen(data: (s) => s, orElse: () => null);
-      final pending = _pendingTarget;
-      if (w != null && w.isMoving) {
-        _sawMove = true;
-      } else if (pending != null && w != null && !w.isMoving) {
-        // Parked: landed on the target, or settled elsewhere after moving.
-        if (w.currentSlot == pending || _sawMove) {
-          if (mounted) {
-            setState(_clearPending);
-          } else {
-            _clearPending();
-          }
-        }
-      } else if (w == null || !w.isConnected) {
-        if (mounted) {
-          setState(_clearPending);
-        } else {
-          _clearPending();
-        }
-      }
-    });
+    ref.listen(filterWheelCommandProvider, _onCommand);
+    final command = ref.watch(filterWheelCommandProvider);
 
     final status = widget.status;
     if (status.isConnecting) return const Text('Reading…');
@@ -296,7 +236,9 @@ class _FilterWheelBodyState extends ConsumerState<_FilterWheelBody> {
       );
     }
     final current = status.current;
-    final pending = _pendingTarget;
+    final pending = command.phase == DeviceCommandPhase.moving
+        ? command.target
+        : null;
     final busy = status.isMoving || pending != null;
     final currentText = pending != null
         ? 'Changing…'
@@ -336,43 +278,12 @@ class _FilterWheelBodyState extends ConsumerState<_FilterWheelBody> {
               busy: busy,
               pending: slot.position == pending,
               showOffset: status.slots.any((s) => s.focusOffset != 0),
-              onSelect: () => _select(context, slot),
+              onSelect: () => ref
+                  .read(filterWheelCommandProvider.notifier)
+                  .request(slot.position, by: this),
             ),
       ],
     );
-  }
-
-  Future<void> _select(BuildContext context, FilterSlot slot) async {
-    final messenger = ScaffoldMessenger.of(context);
-    // INSTANT busy feedback — the pending row spins and the rest disable
-    // immediately, not when the first poll reports the wheel turning.
-    setState(() {
-      _pendingTarget = slot.position;
-      _sawMove = false;
-    });
-    _startReconcile();
-    _startStall();
-    final l10n = context.l10n;
-    try {
-      final performed = await ref
-          .read(filterWheelProvider.notifier)
-          .changeFilter(slot.position);
-      if (!performed) {
-        if (mounted) setState(_clearPending);
-        messenger.showSnackBar(
-          const SnackBar(content: Text('Another action is still in progress.')),
-        );
-        return;
-      }
-    } catch (e) {
-      if (mounted) setState(_clearPending);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text("Couldn't change filter: ${failureReason(l10n, e)}"),
-          backgroundColor: AraColors.accentError,
-        ),
-      );
-    }
   }
 }
 

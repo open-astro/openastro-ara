@@ -158,6 +158,9 @@ class OpticsSettingsNotifier extends SelfLoadingSection<OpticsSettings> {
       api.getOpticsSection();
 
   @override
+  Object? wire(OpticsSettings value) => ProfileApi.opticsToJson(value);
+
+  @override
   Future<Tagged<OpticsSettings>> send(
     ProfileApi api,
     OpticsSettings value,

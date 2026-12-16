@@ -75,6 +75,9 @@ class CustomHorizonNotifier extends SectionNotifier<List<CustomHorizonPoint>> {
   }
 
   @override
+  Object? wire(List<CustomHorizonPoint> value) => ProfileApi.customHorizonToJson(value);
+
+  @override
   Future<Tagged<List<CustomHorizonPoint>>> send(
     ProfileApi api,
     List<CustomHorizonPoint> value,

@@ -9,6 +9,8 @@ import 'package:openastroara/state/stats/stats_targets_state.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
 import 'package:openastroara/services/custom_targets_service.dart';
 import 'package:openastroara/services/dso_catalog_service.dart';
+import 'package:openastroara/screens/simple/simple_plan_panel.dart'
+    show simpleRecentPick;
 import 'package:openastroara/state/simple_recent_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart'
@@ -101,6 +103,52 @@ void main() {
     sub.close();
     expect(r.map((t) => t.name), ['Rosette']);
     expect(r.single.raDeg, 98.0);
+  });
+
+  test('a target typed as coordinates and imaged since stays where it was typed', () {
+    final r = mergeRecentTargets(
+      [
+        StatsTarget(
+          targetName: 'M 31',
+          lastImagedUtc: DateTime.utc(2026, 1, 20),
+        ),
+      ],
+      [
+        CustomTarget(
+          name: 'M31',
+          raDeg: 12.5,
+          decDeg: 40,
+          typedAsJNow: false,
+          savedUtc: DateTime.utc(2026, 1, 5),
+        ),
+      ],
+      resolve,
+    );
+    expect((r.single.raDeg, r.single.decDeg), (12.5, 40.0));
+  });
+
+  test('a Recent target is picked at its saved position, with the names of the object there', () {
+    const m31 = PlanningDso(
+      id: 'NGC0224',
+      name: 'Andromeda Galaxy',
+      type: 'G',
+      magnitude: 3.4,
+      raDeg: 359.99,
+      decDeg: 41.3,
+      aliases: ['M 31'],
+    );
+    RecentTarget at(double ra, double dec) =>
+        (name: 'M 31', raDeg: ra, decDeg: dec, when: DateTime.utc(2026));
+    // The object's own position, and the same a moment past 0 h.
+    expect(simpleRecentPick(at(359.99, 41.3), m31), (m31, false));
+    expect(simpleRecentPick(at(0.005, 41.3), m31), (m31, false));
+    // Typed half a degree off to frame it: that place, still called M 31.
+    final (near, own) = simpleRecentPick(at(359.99, 41.8), m31);
+    expect((near.name, near.decDeg, own), ('Andromeda Galaxy', 41.8, true));
+    // Somewhere else altogether: only the typed name.
+    final (far, _) = simpleRecentPick(at(200, -10), m31);
+    expect((far.name, far.type, far.raDeg), ('M 31', '', 200));
+    expect(simpleRecentPick(at(200, -10), null).$2, isFalse);
   });
 
   test('a stats row five newer entries already beat is never resolved', () {

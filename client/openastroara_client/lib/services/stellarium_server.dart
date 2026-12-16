@@ -858,6 +858,9 @@ class StellariumServer {
         } catch (_) {/* already finished */}
         return null;
       }
+      if (upstream.headers.contentType == null && !_isHipsManifest(body)) {
+        throw HttpException('upstream answered 200 without a media type or a manifest for $relative', uri: uri);
+      }
       _dssLastSuccess = DateTime.now();
       bytes = body;
     } on Object catch (e) {
@@ -893,18 +896,23 @@ class StellariumServer {
   /// True when [type] is what the survey serves for this resource: the
   /// `properties` manifest is text (`text/plain` at CDS), every other HiPS
   /// resource is an image. Anything else — HTML, JSON, nothing — is not the
-  /// survey talking and must never be persisted as a tile.
+  /// survey talking and must never be persisted as a tile. CDS stopped sending a
+  /// type with the manifest (2026-12), and without the manifest the engine draws
+  /// no photo at all, so an untyped one passes here and [_isHipsManifest] reads it.
   @visibleForTesting
   static bool isDssMediaType(String relative, ContentType? type) =>
       _isDssMediaType(relative, type);
 
   static bool _isDssMediaType(String relative, ContentType? type) {
-    if (type == null) return false;
     if (relative == 'properties' || relative.endsWith('/properties')) {
-      return type.primaryType == 'text' && type.subType != 'html';
+      return type == null || (type.primaryType == 'text' && type.subType != 'html');
     }
-    return type.primaryType == 'image';
+    return type?.primaryType == 'image';
   }
+
+  /// Every HiPS manifest has `hips_* = value` lines; a login page has none.
+  static bool _isHipsManifest(Uint8List body) =>
+      RegExp(r'^hips_\w+\s*=', multiLine: true).hasMatch(utf8.decode(body, allowMalformed: true));
 
   /// Read the whole upstream body, or null once it exceeds [maxDssResourceBytes].
   static Future<Uint8List?> _readCapped(HttpClientResponse upstream) async {

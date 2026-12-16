@@ -176,6 +176,8 @@ namespace OpenAstroAra.Test {
             lock (posted) {
                 Assert.That(posted.Find(n => n.Title == "Guider reconnected automatically")?.Message, Does.EndWith("Runs the guider loss paused resume on their own."),
                     "no guide star is lost: the runs the link loss paused resume with the link");
+                Assert.That(posted.Find(n => n.Title == "Guider reconnected automatically")?.Severity, Is.EqualTo(NotificationSeverity.Info),
+                    "nothing is left to act on");
             }
         }
 

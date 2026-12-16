@@ -143,6 +143,9 @@ class PlateSolveSettingsNotifier extends SectionNotifier<PlateSolveSettings> {
       api.getPlateSolveSection();
 
   @override
+  Object? wire(PlateSolveSettings value) => ProfileApi.plateSolveSettingsToJson(value);
+
+  @override
   Future<Tagged<PlateSolveSettings>> send(
     ProfileApi api,
     PlateSolveSettings value,

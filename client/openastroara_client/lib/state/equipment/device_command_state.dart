@@ -67,9 +67,6 @@ class DeviceCommand<T> {
 /// hold no timer, pending target or asking state of their own. [T] is what is
 /// asked for, [S] the device's status.
 abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
-  /// How long a tap waits for an unread run state before it asks anyway.
-  static const runStateWait = Duration(seconds: 3);
-
   /// A live poll is slow; a move re-reads the device this often (up to
   /// [_reconcileTicks] times) so a landing shows within seconds.
   static const _reconcileEvery = Duration(milliseconds: 1500);
@@ -129,7 +126,7 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
     }
     ref.listen(device, (_, next) => _follow(next.value));
     // Kept live while a presentation shows, so a tap knows whether a plan runs.
-    ref.listen(sequenceRunStateProvider, (_, _) {});
+    ref.listen(planOnRigProvider, (_, _) {});
     return DeviceCommand<T>();
   }
 
@@ -137,20 +134,13 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// and [confirm] sends it.
   void request(T target, {Object? by}) {
     if (state.phase == DeviceCommandPhase.moving) return;
-    final run = ref.read(sequenceRunStateProvider);
-    if (run.hasValue) {
-      return _decide(target, by, run.value?.state?.isActive ?? false);
-    }
-    // Not read yet: wait for it rather than send without asking. A read that
-    // fails, or takes longer than [runStateWait], asks: the safe side.
+    final running = ref.read(planOnRigProvider);
+    if (running != null) return _decide(target, by, running);
+    // Not read yet: wait for it rather than send without asking.
     unawaited(
-      ref
-          .read(sequenceRunStateProvider.future)
-          .timeout(runStateWait)
-          .then((info) => info?.state?.isActive ?? false, onError: (_) => true)
-          .then((running) {
-            if (ref.mounted) _decide(target, by, running);
-          }),
+      planRunsOnRig(ref.container).then((running) {
+        if (ref.mounted) _decide(target, by, running);
+      }),
     );
   }
 
@@ -179,6 +169,11 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
     if (state.phase == DeviceCommandPhase.asking) {
       state = state.copyWith(phase: DeviceCommandPhase.idle);
     }
+  }
+
+  /// The user stopped the device: a move in flight ends with nothing to say.
+  void stopped() {
+    if (state.phase == DeviceCommandPhase.moving) _end(null);
   }
 
   Future<void> _send(T target, {Object? by}) async {

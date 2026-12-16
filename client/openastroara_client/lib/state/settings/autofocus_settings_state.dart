@@ -198,6 +198,9 @@ class AutofocusSettingsNotifier extends SelfLoadingSection<AutofocusSettings> {
       api.getAutofocusSection();
 
   @override
+  Object? wire(AutofocusSettings value) => ProfileApi.autofocusSettingsToJson(value);
+
+  @override
   Future<Tagged<AutofocusSettings>> send(
     ProfileApi api,
     AutofocusSettings value,

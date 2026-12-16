@@ -236,6 +236,7 @@ Future<void> _pumpSky(
       ..._data(svc),
       companionPlatformProvider.overrideWithValue(TargetPlatform.linux),
       simpleModePrefsProvider.overrideWithValue(_Prefs()),
+      simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs()),
       discoveredServersProvider.overrideWith(
         (ref) => const Stream<AraServer>.empty(),
       ),

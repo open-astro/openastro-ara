@@ -23,7 +23,9 @@ class _FixedBackup extends BackupStreamController {
 }
 
 const _launchers = [
+  'Monitor',
   'Image Library',
+  'Sky Album',
   'Calibration',
   'Stats',
   'Launchpad',
@@ -153,7 +155,7 @@ void main() {
   testWidgets('the shell tabs and status bar are in Brazilian Portuguese', (
     tester,
   ) async {
-    await _pumpAt(tester, 1470, locale: const Locale('pt', 'BR'));
+    await _pumpAt(tester, 1700, locale: const Locale('pt', 'BR'));
     for (final label in [
       'Biblioteca de imagens',
       'Calibração',
@@ -166,11 +168,13 @@ void main() {
   });
 
   testWidgets(
-    'status bar at 1470 pt keeps the five labelled launchers and the two icon buttons',
+    'status bar at 1470 pt keeps the seven labelled launchers and the two icon buttons',
     (tester) async {
       await _pumpAt(tester, 1470);
       for (final label in [
+        'Monitor',
         'Image Library',
+        'Sky Album',
         'Calibration',
         'Stats',
         'Launchpad',

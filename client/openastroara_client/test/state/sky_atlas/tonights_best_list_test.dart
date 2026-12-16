@@ -111,6 +111,31 @@ void main() {
     );
   });
 
+  test('Most hours sorts by the hours left and near-equal ones keep the ranking order', () {
+    TonightSkyObject h(String id, double hours) => TonightSkyObject(
+      id: id,
+      name: id,
+      type: 'G',
+      magnitude: 9,
+      raDeg: 10,
+      decDeg: 20,
+      altitudeDeg: 40,
+      maxAltitudeDeg: 60,
+      hoursLeft: hours,
+    );
+    expect(
+      _ids(
+        _rows([
+          h('A', 2),
+          h('B', 5),
+          h('C', 5.05),
+          h('D', 7),
+        ], const BestChoices(sort: BestSort.hoursLeft)),
+      ),
+      ['D', 'B', 'C', 'A'],
+    );
+  });
+
   test('Altitude now sorts highest first and ties keep the ranking order', () {
     expect(_ids(_rows(ranked, const BestChoices(sort: BestSort.altitudeNow))), [
       'C',
@@ -132,6 +157,27 @@ void main() {
     expect(bestTypeOf('PN'), BestType.planetary);
     expect(bestTypeOf('*'), BestType.other);
     expect(bestTypeOf('???'), BestType.other);
+  });
+
+  test('onlyNotUpYet names the next opening only when Up now alone hides the rows', () {
+    final now = DateTime.utc(2026, 11, 17, 22);
+    TonightSkyObject later(String id, int hours, {String type = 'G'}) => _o(
+      id,
+      type: type,
+      start: now.add(Duration(hours: hours)),
+      end: now.add(const Duration(hours: 9)),
+    );
+    final ranked = [later('B', 3), later('A', 2, type: 'HII')];
+    ({DateTime? opensUtc})? ask(BestChoices c) =>
+        onlyNotUpYet(ranked, c, nowUtc: now);
+    const upNow = BestChoices(show: BestShow.upNow);
+    expect(ask(upNow)?.opensUtc, now.add(const Duration(hours: 2)));
+    expect(
+      ask(upNow.copyWith(types: {BestType.galaxy}))?.opensUtc,
+      now.add(const Duration(hours: 3)),
+    );
+    expect(ask(upNow.copyWith(types: {BestType.planetary})), isNull);
+    expect(ask(const BestChoices(show: BestShow.allNight)), isNull);
   });
 
   test('several chips keep their union; no chip (All) keeps every row', () {
@@ -430,7 +476,7 @@ void main() {
         expect(got.types, {
           BestType.galaxy,
         }, reason: 'one bad entry keeps the good one');
-        expect(got.show, BestShow.allNight);
+        expect(got.show, isNull, reason: 'the sky decides again');
         expect(got.minPeakAltDeg, 0);
         expect(got.fitsField, isFalse);
         // One bad field never discards the others.
@@ -447,7 +493,7 @@ void main() {
         File('${dir.path}/tonights_best.json').writeAsStringSync('{nope');
         final f = make();
         await f.read(tonightsBestChoicesProvider.notifier).ready;
-        expect(f.read(tonightsBestChoicesProvider).show, BestShow.allNight);
+        expect(f.read(tonightsBestChoicesProvider).show, isNull);
       },
     );
 
@@ -504,6 +550,52 @@ void main() {
       expect(got.fitsField, isFalse);
       expect(got.windowFromMin, isNull);
       expect(got.windowToMin, isNull);
+    });
+
+    test('Clear filters leaves Show as it was unless it was the filter', () async {
+      Future<BestShow?> cleared(BestShow? picked) async {
+        final c = make();
+        final n = c.read(tonightsBestChoicesProvider.notifier);
+        await n.ready;
+        if (picked != null) n.setShow(picked);
+        n
+          ..setMinPeakAlt(60)
+          ..clearFilters();
+        await n.saved;
+        final again = make();
+        await again.read(tonightsBestChoicesProvider.notifier).ready;
+        final kept = again.read(tonightsBestChoicesProvider).show;
+        expect(c.read(tonightsBestChoicesProvider).show, kept);
+        return kept;
+      }
+
+      expect(await cleared(null), isNull, reason: 'the sky still decides');
+      expect(await cleared(BestShow.upNow), isNull);
+      expect(await cleared(BestShow.allNight), BestShow.allNight, reason: 'picked, and hides nothing');
+    });
+
+    test("an older version's file counts as a choice of Show only for Up now", () async {
+      // It wrote 'allNight' with every other choice, picked or not.
+      for (final (was, now) in [
+        ('allNight', null),
+        ('upNow', BestShow.upNow),
+      ]) {
+        File('${dir.path}/tonights_best.json')
+            .writeAsStringSync(jsonEncode({'sort': 'transit', 'show': was}));
+        final c = make();
+        await c.read(tonightsBestChoicesProvider.notifier).ready;
+        expect(c.read(tonightsBestChoicesProvider).show, now, reason: was);
+        expect(c.read(tonightsBestChoicesProvider).sort, BestSort.transit);
+      }
+      // Picked in this version, the whole night is kept.
+      final c = make();
+      final n = c.read(tonightsBestChoicesProvider.notifier);
+      await n.ready;
+      n.setShow(BestShow.allNight);
+      await n.saved;
+      final again = make();
+      await again.read(tonightsBestChoicesProvider.notifier).ready;
+      expect(again.read(tonightsBestChoicesProvider).show, BestShow.allNight);
     });
 
     test('Score with no filter starts with the four tiles of tonightsBest, not of tonightSkyProvider', () async {

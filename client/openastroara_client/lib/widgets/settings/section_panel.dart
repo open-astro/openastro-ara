@@ -26,16 +26,23 @@ mixin SectionPanel<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => loadSections());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => loadSections(keepEdits: true),
+    );
   }
 
   /// Load every section again from the rig, dropping their unsaved edits (the
-  /// Retry and Reload action). [sectionGate] shows a failure kept in a section.
-  Future<void> loadSections() async {
+  /// Retry and Reload action). [keepEdits] is the panel opening: a section with
+  /// edits not saved yet stays as the person left it. [sectionGate] shows a
+  /// failure kept in a section.
+  Future<void> loadSections({bool keepEdits = false}) async {
     final api = ref.read(profileApiProvider);
     if (api == null || !mounted) return;
     await Future.wait([
-      for (final s in sections) ref.read(s.notifier).load(api),
+      for (final s in sections)
+        keepEdits
+            ? ref.read(s.notifier).hydrateFromServer(api)
+            : ref.read(s.notifier).load(api),
     ]);
   }
 

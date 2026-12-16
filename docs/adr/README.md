@@ -104,3 +104,4 @@ referred to by its slug until it is written, and numbered then.
 - [Polar Align moves the mount the way NINA does, with a short list of added guards](0024-polar-align-moves-the-mount-like-nina.md)
 - [Rig Occupancy is one register in the daemon](0025-rig-occupancy-is-one-register.md)
 - [Move Admission is one module in the Telescope service](0026-move-admission-is-one-module.md)
+- [Ara is one app with two looks, and a feature works in both](0027-one-app-two-looks.md)

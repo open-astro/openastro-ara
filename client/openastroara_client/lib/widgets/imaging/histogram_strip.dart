@@ -7,13 +7,14 @@ import '../../state/imaging/last_frame_state.dart';
 import '../../state/saved_server_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
+import 'histogram_curve.dart';
 
 /// §12c.2 — the RAW 16-bit histogram + NINA-style Statistics for the
 /// displayed frame, fetched from the server (computed from the FITS pixels,
 /// cached beside the preview variants). The screen stretch makes every frame
 /// look exposed; these numbers are where exposure judgment actually lives.
-/// Bar heights are sqrt-scaled — an astro histogram is a sky-background
-/// spike plus a long faint tail, invisible on a linear axis.
+/// The curve is sqrt-scaled — an astro histogram is a sky-background spike
+/// plus a long faint tail, invisible on a linear axis.
 final frameHistogramProvider =
     FutureProvider.autoDispose.family<FrameHistogram, String>((ref, id) async {
   final server = ref.read(activeServerProvider);
@@ -120,6 +121,12 @@ class _StatisticsPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        HistogramCurve(
+          h.bins,
+          key: const Key('live-histogram'),
+          height: 48,
+        ),
+        const SizedBox(height: 8),
         pair(stat('Width', '${h.width}'), stat('Height', '${h.height}')),
         pair(stat('Mean', fmt(h.meanAdu)), stat('SD', fmt(h.stdDev))),
         pair(stat('Median', fmt(h.median)), stat('MAD', fmt(h.mad))),

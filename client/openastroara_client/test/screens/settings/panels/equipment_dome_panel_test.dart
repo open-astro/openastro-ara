@@ -16,6 +16,7 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/equipment/dome_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/widgets/settings/section_load_state.dart';
 
 import '../../../support/fake_section_rig.dart';
@@ -139,6 +140,7 @@ Future<_FakeDomeApi> _pump(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]),
         ),
         domeApiFactoryProvider.overrideWithValue((_) => api),
+        sequenceApiProvider.overrideWithValue(null), // no plan on the rig
         if (profile != null) profileApiProvider.overrideWithValue(profile),
       ],
       child: MaterialApp(

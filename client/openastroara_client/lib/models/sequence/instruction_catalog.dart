@@ -466,6 +466,8 @@ const String ditherType =
     'OpenAstroAra.Sequencer.SequenceItem.Guider.Dither, OpenAstroAra.Sequencer';
 const String centerAndRotateType =
     'OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate, OpenAstroAra.Sequencer';
+const String stopGuidingType =
+    'OpenAstroAra.Sequencer.SequenceItem.Guider.StopGuiding, OpenAstroAra.Sequencer';
 const String startGuidingType =
     'OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding, OpenAstroAra.Sequencer';
 const String openFlatPanelCoverType =
@@ -497,6 +499,17 @@ Map<String, dynamic> buildFilterInfo(String name, {int position = -1}) =>
       '_name': name,
       '_position': position,
     };
+
+/// The name inside a `SwitchFilter.Filter` payload: the daemon writes `_name`
+/// (as [buildFilterInfo] does), some NINA exports a public `Name`. Null: none.
+String? filterInfoName(Object? filter) {
+  final name = filter is Map ? filter['_name'] ?? filter['Name'] : null;
+  return name is String && name.trim().isNotEmpty ? name.trim() : null;
+}
+
+/// A note in the sequence; it does nothing when it runs.
+const String annotationType =
+    'OpenAstroAra.Sequencer.SequenceItem.Utility.Annotation, OpenAstroAra.Sequencer';
 
 const List<InstructionDef> instructionCatalog = [
   // ── Camera ────────────────────────────────────────────────────────────────
@@ -908,8 +921,7 @@ const List<InstructionDef> instructionCatalog = [
     ],
   ),
   InstructionDef(
-    type:
-        'OpenAstroAra.Sequencer.SequenceItem.Guider.StopGuiding, OpenAstroAra.Sequencer',
+    type: stopGuidingType,
     label: 'Stop Guiding',
     category: InstructionCategory.guider,
     icon: Icons.stop_circle_outlined,
@@ -1049,8 +1061,7 @@ const List<InstructionDef> instructionCatalog = [
     ],
   ),
   InstructionDef(
-    type:
-        'OpenAstroAra.Sequencer.SequenceItem.Utility.Annotation, OpenAstroAra.Sequencer',
+    type: annotationType,
     label: 'Annotation',
     category: InstructionCategory.utility,
     icon: Icons.sticky_note_2_outlined,

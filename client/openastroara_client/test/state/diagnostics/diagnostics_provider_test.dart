@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
@@ -51,6 +52,8 @@ String _frame(String type, Map<String, dynamic> payload, int seq) =>
 // That's valid because the fake socket delivers frames via a StreamController —
 // microtask-only async, no Timer. If the delivery path ever adds a Timer, switch
 // to `pumpEventQueue(times: ...)` or a timed pump.
+final _en = AppLocalizationsEn();
+
 void main() {
   group('diagnosticsStateProvider', () {
     test('no saved server → not connected', () async {
@@ -66,7 +69,7 @@ void main() {
 
       final snap = container.read(diagnosticsStateProvider);
       expect(snap.level, StatusLevel.disconnected);
-      expect(snap.label, 'Diagnostics: not connected');
+      expect(snap.labelOf(_en), 'Diagnostics: not connected');
     });
 
     test('routes a live diagnostics.issue_detected frame into the snapshot', () async {
@@ -84,7 +87,7 @@ void main() {
       await pumpEventQueue();
 
       // Connected with no events yet → nominal.
-      expect(container.read(diagnosticsStateProvider).label, 'Diagnostics: nominal');
+      expect(container.read(diagnosticsStateProvider).labelOf(_en), 'Diagnostics: nominal');
 
       conn.legs.first.incoming.add(_frame('diagnostics.issue_detected',
           {'event_type': 'disk.low', 'severity': 'yellow', 'description': 'Low disk space'}, 1));
@@ -92,7 +95,7 @@ void main() {
 
       final snap = container.read(diagnosticsStateProvider);
       expect(snap.level, StatusLevel.busy);
-      expect(snap.label, 'Diagnostics: 1 issue — warning');
+      expect(snap.labelOf(_en), 'Diagnostics: 1 issue — warning');
       expect(snap.events.single.source, 'disk.low');
     });
 
@@ -114,7 +117,7 @@ void main() {
       await pumpEventQueue();
 
       final snap = container.read(diagnosticsStateProvider);
-      expect(snap.label, 'Diagnostics: nominal');
+      expect(snap.labelOf(_en), 'Diagnostics: nominal');
       expect(snap.events, isEmpty);
     });
 
@@ -144,7 +147,7 @@ void main() {
       await pumpEventQueue();
 
       final snap = container.read(diagnosticsStateProvider);
-      expect(snap.label, 'Diagnostics: nominal', reason: 'fresh accumulator on server switch');
+      expect(snap.labelOf(_en), 'Diagnostics: nominal', reason: 'fresh accumulator on server switch');
       expect(snap.events, isEmpty);
     });
   });

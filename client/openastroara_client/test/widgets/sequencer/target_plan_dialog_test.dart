@@ -194,6 +194,18 @@ void main() {
       }
     });
 
+    testWidgets('the guide switch off gives a plan without guiding', (tester) async {
+      final choice = await open(tester, filters: shoSet, interact: (t) async {
+        final guide = find.text('Guide with OpenAstro Guider');
+        await t.ensureVisible(guide);
+        await t.pumpAndSettle();
+        await t.tap(guide);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Create run'));
+      });
+      expect(choice!.guide, isFalse);
+    });
+
     testWidgets('#1140 P2 a fitted sky-model k for Hα lengthens the Hα step\'s exposure only', (tester) async {
       // A configured rig; the plan clamps the Glover floor to [30 s, 10 min] and
       // under the saturation ceiling, so pick the sky (Bortle) where the Hα floor

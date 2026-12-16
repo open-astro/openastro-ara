@@ -74,6 +74,22 @@ class PlanetariumSelectionNotifier extends Notifier<PlanetariumSelection?> {
   @override
   PlanetariumSelection? build() => null;
   void set(PlanetariumSelection? s) => state = s;
+
+  /// What the page says is selected. A place it has no object for is the one
+  /// it was sent to: the pick made here stays, which knows its type and names.
+  void fromPage(Object? json) {
+    final said = PlanetariumSelection.tryFromJson(json);
+    final here = state;
+    if (said != null &&
+        here != null &&
+        json is Map &&
+        json['place'] == true &&
+        (said.raJ2000Hours - here.raJ2000Hours).abs() < 1e-4 &&
+        (said.decJ2000Deg - here.decJ2000Deg).abs() < 1e-3) {
+      return;
+    }
+    state = said;
+  }
 }
 
 final planetariumSelectionProvider =
@@ -98,6 +114,19 @@ class PlanetariumSearchNotifier extends Notifier<String?> {
 final planetariumSearchProvider =
     NotifierProvider<PlanetariumSearchNotifier, String?>(
       PlanetariumSearchNotifier.new,
+    );
+
+/// Coordinates typed in Simple Mode's search: Plan's sheet opens its
+/// coordinates form on them, and clears this.
+class SimpleTypedCoordinates extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void set(String? text) => state = text;
+}
+
+final simpleTypedCoordinatesProvider =
+    NotifierProvider<SimpleTypedCoordinates, String?>(
+      SimpleTypedCoordinates.new,
     );
 
 /// The planetarium page has drawn its first sky since it loaded: Simple Mode

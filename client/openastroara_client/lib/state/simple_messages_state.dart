@@ -75,6 +75,7 @@ class SimpleMessage {
     this.actions = const [],
     this.origin,
     this.sticky = false,
+    this.fromRig = false,
   });
 
   final int id;
@@ -91,6 +92,10 @@ class SimpleMessage {
   /// An error that waits to be read (an Emergency Stop's failed rung):
   /// it never fades, only × closes it.
   final bool sticky;
+
+  /// One of the rig's notices, which can stay up all night: Monitor's top line
+  /// puts what is wrong now before it.
+  final bool fromRig;
 }
 
 /// True while Simple Mode's shell is the screen on top, showing its own
@@ -132,6 +137,7 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
     List<SimpleMessageAction> actions = const [],
     SimpleStatusOrigin? origin,
     bool sticky = false,
+    bool fromRig = false,
   }) {
     final id = _next++;
     state = [
@@ -143,6 +149,7 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
         actions: actions,
         origin: origin,
         sticky: sticky,
+        fromRig: fromRig,
       ),
       ...state,
     ];
@@ -207,8 +214,6 @@ UserNotify userNotifier(BuildContext context, {SimpleStatusOrigin? origin}) {
     bool refused = false,
     bool sticky = false,
   }) {
-    // Active, not just chosen: with the Experimental switch off the full UI
-    // shows, and a pill there would reach nobody.
     if (container.read(simpleModeActiveProvider)) {
       container
           .read(simpleMessagesProvider.notifier)

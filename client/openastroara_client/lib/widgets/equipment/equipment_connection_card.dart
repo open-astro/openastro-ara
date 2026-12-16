@@ -8,6 +8,7 @@ import '../../state/settings/equipment_connection_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
 import 'alpaca_chooser_dialog.dart';
+import 'device_driver_rows.dart';
 import 'equipment_state_chip.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
@@ -218,6 +219,10 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
           )
         else
           connectedBody(context, value),
+        // Last, as in Simple Mode's windows: for a support question.
+        if (value.isConnected)
+          if (_driverType case final type?)
+            DeviceDriverRows(type: type, device: value.name),
         if (!live)
           Align(
             alignment: Alignment.centerRight,
@@ -230,6 +235,21 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
       ],
     );
   }
+
+  /// The device's type as the rig names it for its driver's versions.
+  String? get _driverType => switch (deviceType) {
+    EquipmentDeviceType.camera => 'camera',
+    EquipmentDeviceType.mount => 'telescope',
+    EquipmentDeviceType.focuser => 'focuser',
+    EquipmentDeviceType.filterWheel => 'filterwheel',
+    EquipmentDeviceType.rotator => 'rotator',
+    EquipmentDeviceType.flatPanel => 'flatdevice',
+    EquipmentDeviceType.dome => 'dome',
+    EquipmentDeviceType.weather => 'observingconditions',
+    EquipmentDeviceType.safetyMonitor => 'safetymonitor',
+    // Their pages show their own.
+    EquipmentDeviceType.guider || EquipmentDeviceType.switchDevice => null,
+  };
 
   /// Remove a known-but-not-connected device: the daemon drops it from the live
   /// service and forgets its auto-connect entry. Confirmed first, like the

@@ -738,11 +738,11 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
 
     // Moved from the retired FaultReaction partial: the guider's own notifications.
     private Task NotifyFaultQuietlyAsync(string title, string message) =>
-        NotifyQuietlyAsync(NotificationSeverity.Critical, title, message);
+        NotifyQuietlyAsync(NotificationSeverity.Critical, title, message, NotificationConditions.GuiderLink);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the recovery itself (the §58.7 precedent). Log-and-recover boundary.")]
-    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message) {
+    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null) {
         if (_notifications is null) {
             return;
         }
@@ -758,8 +758,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
-                RelatedEntityType: null,
-                RelatedEntityId: null), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityType: condition is null ? null : NotificationConditions.RelatedEntityType,
+                RelatedEntityId: condition), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogFaultNotifyFailed(ex);
         }

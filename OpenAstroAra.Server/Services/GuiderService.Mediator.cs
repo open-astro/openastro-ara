@@ -171,7 +171,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     private async Task RecordCalibrationOutcomeQuietlyAsync(bool failed) {
         if (failed) {
             await NotifyQuietlyAsync(NotificationSeverity.Warning, "Guider calibration failed",
-                "The guider could not calibrate, so it is guiding on its earlier calibration.").ConfigureAwait(false);
+                "The guider could not calibrate, so it is guiding on its earlier calibration.", CalibrationFailedEvent).ConfigureAwait(false);
         }
         if (_diagnostics is null) {
             return;

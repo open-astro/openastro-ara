@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/profile_api.dart';
 import '../../services/tonight_sky_api.dart';
-import '../../util/sky_tonight.dart';
 import '../../util/tonight_sky_local.dart';
 import '../planning/planning_prefs_state.dart';
 import '../planning/sky_model_calibration_state.dart';
@@ -68,8 +67,8 @@ final tonightSkyAtProvider = FutureProvider.autoDispose
       (ref, atUtc) => _rankAt(ref, atUtc),
     );
 
-/// Plan's Tonight's Best: ranked for the rest of tonight (hours above 30°
-/// from now to dawn, framing as the tie-break) and re-ranked on every
+/// Tonight's Best, the one list both looks show: scored for the rest of
+/// tonight (the hours above 30° from now to dawn) and again on every
 /// [skyClockProvider] tick (5 min) while something shows it.
 final tonightsBestProvider = FutureProvider.autoDispose<List<TonightSkyObject>>(
   (ref) {
@@ -178,43 +177,6 @@ final selectedTonightObjectProvider =
       SelectedTonightObjectNotifier.new,
     );
 
-/// Tonight's Sky "Up now" filter: when on, the panel lists only objects
-/// whose dark window is open at this moment. The list is TONIGHT's sky by
-/// design (a plan made in the afternoon needs the targets that rise later),
-/// but at 22:40 with the scope out a user wants what they can point at right
-/// now — so until the user touches the chip it follows the sky: ON once the
-/// sun is below the site's twilight line (`twilightDefinition`, where the
-/// list's dark windows open), OFF before it. A tap pins the choice for the
-/// session.
-class TonightSkyUpNowNotifier extends Notifier<bool> {
-  bool _pinned = false;
-
-  @override
-  bool build() {
-    // Re-evaluate on the site AND on the clock: a session opened at dusk
-    // must flip on once it is actually dark (review #1105 — the first build
-    // used to be the only one).
-    ref.watch(skyClockProvider);
-    final site = ref.watch(siteSettingsProvider).value;
-    if (_pinned) return state;
-    // A site not loaded is never "dark" (as an unset one, [isDarkNow]).
-    if (site == null) return false;
-    // The site's own twilight line: the list's dark windows open there, so a
-    // nautical -12 turned it on with nothing yet open (NM, 18:17 MST).
-    return isDarkNow(site, nowUtc: ref.read(clockProvider)());
-  }
-
-  void toggle() {
-    _pinned = true;
-    state = !state;
-  }
-
-  void set(bool on) {
-    _pinned = true;
-    state = on;
-  }
-}
-
 /// The wall clock, as a provider so tests can pin it.
 final clockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 
@@ -223,8 +185,4 @@ final clockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 /// stream they drive.
 final skyClockProvider = StreamProvider<int>(
   (_) => Stream<int>.periodic(const Duration(minutes: 5), (i) => i),
-);
-
-final tonightSkyUpNowProvider = NotifierProvider<TonightSkyUpNowNotifier, bool>(
-  TonightSkyUpNowNotifier.new,
 );

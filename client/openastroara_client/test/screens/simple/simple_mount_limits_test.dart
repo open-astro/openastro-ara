@@ -109,7 +109,7 @@ void main() {
   testWidgets('a measured horizon makes Lowest altitude read-only and says where to change it', (tester) async {
     await _pump(tester, measured: true);
     expect(find.text('Your measured horizon'), findsOneWidget);
-    expect(find.text('Change it in Advanced Mode › Settings › Site.'), findsOneWidget);
+    expect(find.text('Change it in All settings › Where you observe.'), findsOneWidget);
     expect(find.byKey(const Key('simple-mount-lowest-up')), findsNothing);
     expect(find.byKey(const Key('simple-mount-lowest-down')), findsNothing);
   });

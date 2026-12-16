@@ -408,7 +408,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // reasons must still reach the operator — never a bare "unsafe".
             message += " Weather thresholds also breached: " + string.Join("; ", breaches) + ".";
         }
-        await NotifyQuietlyAsync(severity, title, message).ConfigureAwait(false);
+        await NotifyQuietlyAsync(severity, title, message, NotificationConditions.Unsafe).ConfigureAwait(false);
     }
 
     private static bool ParseActionIsFallback(string? token) =>
@@ -547,13 +547,13 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 await NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — sequence resumed",
                     "Conditions stayed safe through the configured delay, so the mount was unparked and the paused sequence resumed. "
                     + pointing
-                    + (unparked ? string.Empty : " NOTE: the mount did not confirm it unparked in time — check it before trusting new frames.")).ConfigureAwait(false);
+                    + (unparked ? string.Empty : " NOTE: the mount did not confirm it unparked in time — check it before trusting new frames."), NotificationConditions.Unsafe).ConfigureAwait(false);
             } else {
                 // The run ended in the tiny window between the liveness filter and
                 // the release — the mount is unparked but nothing resumed; say so
                 // honestly instead of claiming a resume.
                 await NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — nothing left to resume",
-                    "Conditions cleared and the mount was unparked, but the paused sequence had already ended, so nothing was resumed.").ConfigureAwait(false);
+                    "Conditions cleared and the mount was unparked, but the paused sequence had already ended, so nothing was resumed.", NotificationConditions.Unsafe).ConfigureAwait(false);
             }
         } catch (Exception ex) {
             LogResumeFailed(ex);
@@ -693,6 +693,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         var (motionStopped, stopped) = await ReactionMountStops.StopMotionAndTrackingAsync(_telescope, MountStopReasons.PoseUnverified, LogRungFailed)
             .ConfigureAwait(false);
         LogParkRefusedUnverified(stopped);
+        // No condition: "Unsafe — sequence paused, mount parking" may come after it and must not take its place.
         await NotifyQuietlyAsync(NotificationSeverity.Critical, "Unsafe — mount NOT parked (position unverified)",
             "Conditions are UNSAFE, but the mount was not parked: its position is unverified (it may have lost power), so a park could drive it to the wrong place. "
             + (motionStopped ? "Its motion was stopped. " : "Stopping its motion FAILED. ")
@@ -812,7 +813,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the safety reaction itself (the §58.7 precedent). Log-and-recover boundary.")]
-    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message) {
+    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null) {
         if (_notifications is null) {
             return;
         }
@@ -828,8 +829,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
-                RelatedEntityType: null,
-                RelatedEntityId: null), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityType: condition is null ? null : NotificationConditions.RelatedEntityType,
+                RelatedEntityId: condition), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("notify", ex);
         }

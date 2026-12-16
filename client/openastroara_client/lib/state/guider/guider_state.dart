@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -271,6 +273,20 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
 final guiderStatusProvider =
     AsyncNotifierProvider<GuiderStatusNotifier, GuiderStatus?>(
         GuiderStatusNotifier.new);
+
+/// While watched, the guider is read again every 2 s while it does anything and
+/// every 10 s while it is idle: some changes push nothing (a stop that lands
+/// seconds after the ask, rig 2026-11-04; a plan's Start guiding on the rig,
+/// rig 2026-11-13). With no guider at all (no status) it asks nothing.
+final guiderPollProvider = Provider.autoDispose<void>((ref) {
+  final busy = ref.watch(guiderStatusProvider.select((s) => s.value?.isBusy));
+  if (busy == null) return;
+  final timer = Timer.periodic(
+    Duration(seconds: busy ? 2 : 10),
+    (_) => ref.read(guiderStatusProvider.notifier).refresh(),
+  );
+  ref.onDispose(timer.cancel);
+});
 
 /// #1756 — the last Guider start's failure that came after the start returned
 /// (the Guider had reached calibrating): null until one comes. Each failure is

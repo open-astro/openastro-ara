@@ -7,6 +7,7 @@ import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 import '../help_icon.dart';
 import '../adaptive_controls.dart';
+import '../settings/settings_row.dart';
 
 /// Files and bytes in this computer's DSS2 tile cache.
 typedef SkyPhotoCacheInfo = ({int files, int bytes});
@@ -99,39 +100,37 @@ class _SkyPhotoCacheRowState extends ConsumerState<SkyPhotoCacheRow> {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 280,
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    SkyPhotoCacheRow.label,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(color: AraColors.textSecondary),
-                  ),
-                ),
-                const HelpIcon(helpKey: 'session.storage.sky_photo_cache'),
-              ],
+      child: SettingsLabelledField(
+        label: Row(
+          children: [
+            Flexible(
+              child: Text(
+                SkyPhotoCacheRow.label,
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: AraColors.textSecondary),
+              ),
             ),
-          ),
-          Expanded(child: Text(sizeText)),
-          OutlinedButton.icon(
-            onPressed: _cleaning || info == null || info.files == 0
-                ? null
-                : _clean,
-            icon: _cleaning
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: AdaptiveProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.cleaning_services_outlined, size: 16),
-            label: Text(_cleaning ? 'Cleaning…' : 'Clean cache'),
-          ),
-        ],
+            const HelpIcon(helpKey: 'session.storage.sky_photo_cache'),
+          ],
+        ),
+        field: Row(
+          children: [
+            Expanded(child: Text(sizeText)),
+            OutlinedButton.icon(
+              onPressed: _cleaning || info == null || info.files == 0
+                  ? null
+                  : _clean,
+              icon: _cleaning
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: AdaptiveProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.cleaning_services_outlined, size: 16),
+              label: Text(_cleaning ? 'Cleaning…' : 'Clean cache'),
+            ),
+          ],
+        ),
       ),
     );
   }

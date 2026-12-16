@@ -13,7 +13,6 @@
 #endregion "copyright"
 
 using Newtonsoft.Json;
-using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Validations;
@@ -55,16 +54,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             //todo missing progress
-            return guiderMediator.StopGuiding(token);
+            return guiderMediator.GetInfo().Connected ? guiderMediator.StopGuiding(token) : Task.CompletedTask;
         }
 
+        /// <summary>Always fine: with no guider connected there is nothing to stop. A target imaged without
+        /// guiding opens with this step, on plans made before the guider is connected too.</summary>
         public bool Validate() {
-            var i = new List<string>();
-            if (!guiderMediator.GetInfo().Connected) {
-                i.Add(Loc.Instance["LblGuiderNotConnected"]);
-            }
-            Issues = i;
-            return i.Count == 0;
+            Issues = new List<string>();
+            return true;
         }
 
         public override void AfterParentChanged() {

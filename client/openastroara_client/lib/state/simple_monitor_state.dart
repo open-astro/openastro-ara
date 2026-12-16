@@ -22,13 +22,14 @@ import 'guider/guider_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'settings/safety_policies_state.dart';
 import 'settings/site_settings_state.dart';
+import 'simple_calibration_state.dart' show simpleCalibrationProvider;
 import 'simple_messages_state.dart';
 import 'simple_run_state.dart';
 import 'sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import 'stats/guiding_rms_state.dart';
 import 'ws/ws_providers.dart';
 
-// Monitor (#1724): Simple Mode's full-screen, read-only view of the Session.
+// Monitor (#1724): the full-screen, read-only view of the Session, in both looks.
 // Every rule of the screen lives here; the screen renders [MonitorSnapshot]
 // and holds no logic, timers or fetches of its own (ADR 0013).
 
@@ -488,8 +489,31 @@ class MonitorLinkDown extends Notifier<DateTime?> {
 
 final monitorLinkDownProvider = NotifierProvider<MonitorLinkDown, DateTime?>(MonitorLinkDown.new);
 
-/// The gear seen connected since Simple Mode opened: only these count as
-/// dropped when they disconnect. The shell keeps it alive.
+/// The run Monitor shows: the picked sequence's, else the one at work on the
+/// rig. In the full UI a run goes on while another sequence is open. Simple
+/// Mode's own calibration run is no night and stays out.
+final monitorRunProvider = Provider.autoDispose<SequenceRunStateInfo?>((ref) {
+  final picked = ref.watch(sequenceRunStateProvider).value;
+  if (picked?.state?.isActive ?? false) return picked;
+  final calibration = ref.watch(simpleCalibrationProvider)?.sequenceId;
+  final other = ref.watch(
+    rigRunsProvider.select(
+      (runs) => runs.entries
+          .where(
+            (r) =>
+                r.value.isActive &&
+                r.key != picked?.sequenceId &&
+                r.key != calibration,
+          )
+          .firstOrNull
+          ?.key,
+    ),
+  );
+  return other == null ? picked : ref.watch(rigRunProvider(other)).value ?? picked;
+});
+
+/// The gear seen connected since the app opened: only these count as
+/// dropped when they disconnect. [MonitorTrendsListener] keeps it alive.
 class MonitorSeenConnected extends Notifier<Set<MonitorDevice>> {
   @override
   Set<MonitorDevice> build() {
@@ -516,7 +540,7 @@ class MonitorCoolerOff extends Notifier<DateTime?> {
   @override
   DateTime? build() {
     final cam = ref.watch(cameraStatusProvider).value;
-    final active = ref.watch(sequenceRunStateProvider.select((s) => s.value?.state?.isActive ?? false));
+    final active = ref.watch(monitorRunProvider.select((s) => s?.state?.isActive ?? false));
     final ccd = cam?.ccdTemperature, target = cam?.coolerSetpointC;
     final off = active &&
         cam != null &&
@@ -530,16 +554,21 @@ class MonitorCoolerOff extends Notifier<DateTime?> {
 
 final monitorCoolerOffProvider = NotifierProvider<MonitorCoolerOff, DateTime?>(MonitorCoolerOff.new);
 
-/// The current run's saved frames and their quality, from when Simple Mode
+/// The current run's saved frames and their quality, from when the app
 /// opens (so a Monitor opened mid-run takes its session start from there):
 /// one per `frame.complete`, filled in again on its `frame.analyzed`. A new
-/// run starts over. The shell keeps it alive while Simple Mode shows.
+/// run starts over. [MonitorTrendsListener] keeps it alive in both looks.
 class MonitorTrends extends Notifier<List<MonitorFrame>> {
   String? _runId;
 
   @override
   List<MonitorFrame> build() {
-    ref.listen(sequenceRunStateProvider.select((s) => s.value?.runId), (_, run) {
+    // Only a run at work: the picked sequence's last one may show again when
+    // another run ends.
+    ref.listen(
+        monitorRunProvider.select(
+          (s) => (s?.state?.isActive ?? false) ? s!.runId : null,
+        ), (_, run) {
       if (run != null && run.isNotEmpty && run != _runId) {
         _runId = run;
         state = const [];
@@ -550,7 +579,7 @@ class MonitorTrends extends Notifier<List<MonitorFrame>> {
       if (e == null || (e.type != 'frame.complete' && e.type != 'frame.analyzed')) return;
       final id = e.payload['frame_id'];
       // Only a run's frames: a shot or Live View is not the night's trend.
-      final active = ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
+      final active = ref.read(monitorRunProvider)?.state?.isActive ?? false;
       if (id is String && id.isNotEmpty && active) unawaited(_read(id));
     });
     return const [];
@@ -567,7 +596,15 @@ class MonitorTrends extends Notifier<List<MonitorFrame>> {
       }
       final stars = h.stars, clipped = h.clippedStars;
       // The guiding series gains this frame's point (reused client, ADR 0013).
-      if (ref.mounted) unawaited(ref.read(guidingRmsProvider.notifier).refresh());
+      // A read that fails keeps the series it has.
+      if (ref.mounted) {
+        unawaited(
+          ref
+              .read(guidingRmsProvider.notifier)
+              .refresh()
+              .catchError((Object _) {}),
+        );
+      }
       add(MonitorFrame(
         id: id,
         hfr: h.hfr,
@@ -649,7 +686,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
   }
 
   MonitorSnapshot _live(DateTime now, DateTime? down) {
-    final info = ref.watch(sequenceRunStateProvider).value;
+    ref.watch(guiderPollProvider);
+    final info = ref.watch(monitorRunProvider);
     final run = ref.watch(simpleRunProvider);
     final cam = ref.watch(cameraStatusProvider).value;
     final mount = ref.watch(mountProvider).value;
@@ -674,12 +712,18 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final waitLeft = active ? info?.meridianWaitLeft : null;
     // The daemon says `flipping` for the whole flip trigger, the pass-meridian wait included; while that wait runs the mount stands still.
     final flipping = active && info?.meridianFlip?.state == 'flipping' && waitLeft == null;
-    final startAt = !active && run.startAt != null && run.startAt!.isAfter(now) ? run.startAt : null;
+    final startAt = run.started && !active && run.startAt != null && run.startAt!.isAfter(now) ? run.startAt : null;
     final ours = run.sequenceId != null && info?.sequenceId == run.sequenceId;
-    final targets = ours || !run.started ? run.targets : const <SimpleTarget>[];
+    final targets = ours || (!run.started && !active) ? run.targets : const <SimpleTarget>[];
     final captured = info?.framesCaptured ?? 0;
-    final progress = simpleTargetProgress(targets, captured);
-    final cur = targets.isEmpty ? -1 : simpleCurrentTarget(targets, captured);
+    final at = simpleProgress(
+      targets,
+      captured,
+      block: ours ? info?.currentBlockName : null,
+      done: ours ? ref.watch(simplePlanFramesProvider).value : null,
+    );
+    final progress = at.rows;
+    final cur = targets.isEmpty ? -1 : at.current;
     final target = cur < 0 ? null : targets[cur];
     final done = cur < 0 ? const <int>[] : progress[cur];
     final step = target == null ? -1 : _currentStep(target, done);
@@ -737,8 +781,11 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     // hide them (re-audit 3, 4).
     final failed = messages.where(monitorFailedSticky).firstOrNull;
     final error = messages
-        .where((m) => !monitorFailedSticky(m) && (m.sticky || m.kind == SimpleMessageKind.error))
+        .where((m) => !m.fromRig && !monitorFailedSticky(m) && (m.sticky || m.kind == SimpleMessageKind.error))
         .firstOrNull;
+    // The rig's notices stay until they are read, so anything wrong now, and a
+    // plan that waits for the person, goes first.
+    final notice = messages.where((m) => m.fromRig).firstOrNull;
     final starLost = guider != null && guider.isConnected && guider.runtimeState == GuiderRuntimeState.starLost;
 
     // Low disk: the Queue's frames left need more than the drive has free,
@@ -780,6 +827,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.paused, MonitorStatus.changing, text: info?.reasonText)
         : awaitingUser
         ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning, text: info?.reasonText)
+        : notice != null
+        ? monitorMessageVerdict(notice)
         : startAt != null
         ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
         // 2026-12-03 — the run ended with a failed step or on an error: its
@@ -1062,7 +1111,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
 final monitorProvider = NotifierProvider.autoDispose<MonitorState, MonitorSnapshot>(MonitorState.new);
 
 /// A sticky failure: a stop that failed a rung or never reached the rig.
-bool monitorFailedSticky(SimpleMessage m) => m.sticky && m.kind == SimpleMessageKind.error;
+bool monitorFailedSticky(SimpleMessage m) => m.sticky && m.kind == SimpleMessageKind.error && !m.fromRig;
 
 /// A message on the top line: red for an error, amber otherwise.
 MonitorVerdict monitorMessageVerdict(SimpleMessage m) => MonitorVerdict(MonitorVerdictKind.message,

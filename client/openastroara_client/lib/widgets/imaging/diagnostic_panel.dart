@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../state/diagnostics/diagnostics_state.dart';
 import '../../theme/ara_colors.dart';
 import '../status_indicator.dart';
@@ -49,7 +50,7 @@ class _DiagnosticPanelState extends ConsumerState<DiagnosticPanel> {
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: StatusIndicator(level: diag.level, label: diag.label),
+                      child: StatusIndicator(level: diag.level, label: diag.labelOf(context.l10n)),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -58,7 +59,7 @@ class _DiagnosticPanelState extends ConsumerState<DiagnosticPanel> {
                   // 320 px rail.
                   if (diag.events.isNotEmpty)
                     Text(
-                      '${diag.events.length} event${diag.events.length == 1 ? '' : 's'}',
+                      context.l10n.diagnosticsEvents(diag.events.length),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(

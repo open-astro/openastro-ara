@@ -27,6 +27,7 @@ class _FaultPanelState extends ConsumerState<FaultPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final standing = ref.watch(activeFaultsProvider);
     final n = standing.byDeviceType.length;
     final level = n == 0
@@ -35,8 +36,10 @@ class _FaultPanelState extends ConsumerState<FaultPanel> {
             .map((f) => f.level)
             .reduce((a, b) => statusLevelRank(a) >= statusLevelRank(b) ? a : b);
     final label = n == 0
-        ? 'Faults: none standing'
-        : 'Faults: $n standing — ${level == StatusLevel.error ? 'critical' : 'advisory'}';
+        ? l10n.faultsNoneStanding
+        : level == StatusLevel.error
+        ? l10n.faultsCritical(n)
+        : l10n.faultsAdvisory(n);
     return Container(
       decoration: const BoxDecoration(
         color: AraColors.bgPanel,
@@ -66,7 +69,7 @@ class _FaultPanelState extends ConsumerState<FaultPanel> {
                     IconButton(
                       icon: const Icon(Icons.refresh, size: 16),
                       color: AraColors.textSecondary,
-                      tooltip: 'Refresh fault history',
+                      tooltip: l10n.faultsRefresh,
                       onPressed: () =>
                           ref.read(faultFeedProvider.notifier).refresh(),
                     ),
@@ -111,7 +114,9 @@ class _FaultHistoryList extends ConsumerWidget {
           return Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
-                rows == null ? 'No server connected' : 'No faults recorded',
+                rows == null
+                    ? context.l10n.faultsNoServer
+                    : context.l10n.faultsNoneRecorded,
                 style: Theme.of(context)
                     .textTheme
                     .bodySmall
@@ -127,7 +132,7 @@ class _FaultHistoryList extends ConsumerWidget {
             if (i == groups.length) {
               return ListTile(
                 dense: true,
-                title: Text('Load more…',
+                title: Text(context.l10n.faultsLoadMore,
                     textAlign: TextAlign.center,
                     style: Theme.of(context)
                         .textTheme
@@ -274,9 +279,9 @@ class FaultHistoryTile extends StatelessWidget {
     // A row resolved because the user disconnected the device mid-recovery
     // (#1307) is not "recovered": say what happened.
     final outcome = switch (o) {
-      FaultOutcome.unresolved => row.actionTaken ?? 'unresolved',
-      FaultOutcome.recovered => 'recovered',
-      FaultOutcome.released => 'released — disconnected by hand',
+      FaultOutcome.unresolved => row.actionTaken ?? context.l10n.faultUnresolved,
+      FaultOutcome.recovered => context.l10n.faultGroupRecovered,
+      FaultOutcome.released => context.l10n.faultGroupReleased,
     };
     return ListTile(
       dense: true,

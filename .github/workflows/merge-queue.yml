@@ -14,7 +14,7 @@ name: Merge queue
 # that head is "✅ Approved". A `review` that passes on a fork PR only because the
 # job was skipped there cannot get a PR with defects through the queue.
 #
-# The three jobs after `review` carry the names of the jobs in pr-body.yml. That
+# The jobs after `review` carry the names of the jobs in pr-body.yml. That
 # workflow reads the pull request body, which a merge group does not have, so
 # each name reports success here. Making those checks required in branch
 # protection then cannot time out the queue.
@@ -63,3 +63,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo "Checked on the pull request body; a merge group has none."
+
+  both-looks:
+    name: both-looks (no new gap)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Checked on the pull request, against its base branch."

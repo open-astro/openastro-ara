@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/sequence/sequence_node.dart';
@@ -8,6 +9,7 @@ import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/models/sequence/sequence_share_export.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/services/ws_event_stream.dart' show WsConnectionState;
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
@@ -84,6 +86,10 @@ class _FakeSeqClient implements SequenceClient {
   Future<String> resume(String id,
           {bool recenter = true, bool refocus = false}) async => 'op';
   @override
+  Future<String> skipTarget(String id) => throw UnimplementedError();
+  @override
+  Future<Map<String, List<int>>?> getPlanFrames(String id) async => null;
+  @override
   Future<String> skipCurrent(String id) async => 'op';
   @override
   Future<String> abort(String id) async => 'op';
@@ -101,6 +107,11 @@ class _FakeSeqClient implements SequenceClient {
       'new-seq';
   @override
   void close() {}
+}
+
+class _NothingPicked extends SequenceRunStateNotifier {
+  @override
+  Future<SequenceRunStateInfo?> build() async => null;
 }
 
 SequenceListItem _item(String id) => SequenceListItem(id: id, name: id);
@@ -459,6 +470,195 @@ void main() {
       final info = container.read(sequenceRunStateProvider).value;
       expect(info?.state, SequenceRunState.running);
       expect(info?.instructionsCompleted, 21);
+    });
+  });
+
+  test('a run the user has not picked counts as a plan at work, until it pauses',
+      () async {
+    final fake = _FakeSeqClient();
+    final events = StreamController<WsEvent>.broadcast();
+    addTearDown(events.close);
+    final container = ProviderContainer(overrides: [
+      sequenceApiProvider.overrideWithValue(fake),
+      wsEventsProvider.overrideWith((ref) => events.stream),
+      sequenceRunStateProvider.overrideWith(_NothingPicked.new),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(planImagingProvider, (_, _) {});
+    expect(container.read(planImagingProvider), isNull, reason: 'the rig has not said');
+
+    fake.calls.single.complete(const SequencePage(items: [
+      SequenceListItem(id: 'a', name: 'a', currentRunState: SequenceRunState.running),
+      SequenceListItem(id: 'b', name: 'b', currentRunState: SequenceRunState.completed),
+    ]));
+    await pumpEventQueue();
+    expect(container.read(planImagingProvider), isTrue, reason: 'it ran before this page opened');
+
+    Future<void> say(String id, String state) async {
+      events.add(WsEvent(
+        type: 'sequence.progress',
+        ts: DateTime.utc(2026),
+        seq: 1,
+        payload: {'sequence_id': id, 'state': state},
+      ));
+      await pumpEventQueue();
+    }
+
+    await say('a', 'paused');
+    expect(container.read(planImagingProvider), isFalse);
+    await say('b', 'running');
+    expect(container.read(planImagingProvider), isTrue);
+  });
+
+  group('what runs on the rig, after the link was down', () {
+    const runs = SequencePage(items: [
+      SequenceListItem(id: 'a', name: 'a', currentRunState: SequenceRunState.running),
+    ]);
+    const gone = SequencePage(items: [
+      SequenceListItem(id: 'a', name: 'a', currentRunState: SequenceRunState.completed),
+    ]);
+    for (final (what, before, after) in [
+      ('a run that started meanwhile is known', gone, runs),
+      ('a run that ended meanwhile is gone', runs, gone),
+    ]) {
+      test(what, () async {
+        final fake = _FakeSeqClient();
+        final link = StreamController<WsConnectionState>();
+        addTearDown(link.close);
+        final container = ProviderContainer(overrides: [
+          sequenceApiProvider.overrideWithValue(fake),
+          wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+          wsConnectionStateProvider.overrideWith((ref) => link.stream),
+          sequenceRunStateProvider.overrideWith(_NothingPicked.new),
+        ]);
+        addTearDown(container.dispose);
+        container.listen(planImagingProvider, (_, _) {});
+        container.listen(planOnRigProvider, (_, _) {});
+        link.add(WsConnectionState.connected);
+        await pumpEventQueue();
+        fake.calls.last.complete(before);
+        await pumpEventQueue();
+        expect(container.read(planImagingProvider), before == runs);
+
+        link.add(WsConnectionState.reconnecting);
+        await pumpEventQueue();
+        expect(container.read(planImagingProvider), isNull, reason: 'no event can come');
+        expect(container.read(planOnRigProvider), isNull);
+
+        final asked = fake.calls.length;
+        link.add(WsConnectionState.connected);
+        await pumpEventQueue();
+        expect(fake.calls, hasLength(asked + 1));
+        expect(container.read(planImagingProvider), isNull);
+        fake.calls.last.complete(after);
+        await pumpEventQueue();
+        expect(container.read(planImagingProvider), after == runs);
+        expect(container.read(planOnRigProvider), after == runs);
+      });
+    }
+
+    test('the open sequence is read again too', () async {
+      final fake = _FakeSeqClient();
+      final link = StreamController<WsConnectionState>();
+      addTearDown(link.close);
+      final container = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(fake),
+        wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+        wsConnectionStateProvider.overrideWith((ref) => link.stream),
+      ]);
+      addTearDown(container.dispose);
+      container.read(selectedSequenceIdProvider.notifier).select('a');
+      fake.runState = const SequenceRunStateInfo(sequenceId: 'a', state: SequenceRunState.completed);
+      container.listen(sequenceRunStateProvider, (_, _) {});
+      link.add(WsConnectionState.connected);
+      await pumpEventQueue();
+      link.add(WsConnectionState.reconnecting);
+      fake.runState = const SequenceRunStateInfo(sequenceId: 'a', state: SequenceRunState.running);
+      link.add(WsConnectionState.connected);
+      await pumpEventQueue();
+      expect(container.read(sequenceRunStateProvider).value?.state, SequenceRunState.running);
+    });
+  });
+
+  test('a rig that cannot list its runs is asked again until it does', () {
+    fakeAsync((async) {
+      final fake = _FakeSeqClient();
+      final container = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(fake),
+        wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+        wsConnectionStateProvider.overrideWith((ref) => const Stream.empty()),
+        sequenceRunStateProvider.overrideWith(_NothingPicked.new),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(planImagingProvider, (_, _) {});
+      async.flushMicrotasks();
+      expect(container.read(planImagingProvider), isNull, reason: 'not said yet');
+      fake.calls.single.completeError(StateError('no answer'));
+      async.flushMicrotasks();
+      expect(container.read(planImagingProvider), isNull, reason: 'it could not say');
+      async.elapse(kRigRunsRetry);
+      expect(fake.calls, hasLength(2));
+      fake.calls.last.complete(const SequencePage(items: []));
+      async.flushMicrotasks();
+      expect(container.read(planImagingProvider), isFalse);
+      async.elapse(kRigRunsRetry * 3);
+      expect(fake.calls, hasLength(2), reason: 'answered: no more asking');
+    });
+  });
+
+  group('a plan on the rig', () {
+    Future<(ProviderContainer, _FakeSeqClient)> rig() async {
+      final fake = _FakeSeqClient();
+      final container = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(fake),
+        wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+        sequenceRunStateProvider.overrideWith(_NothingPicked.new),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(planOnRigProvider, (_, _) {});
+      await pumpEventQueue();
+      return (container, fake);
+    }
+
+    test('is not known until the rig has listed its runs, then a paused one the user has not picked counts', () async {
+      final (container, fake) = await rig();
+      expect(container.read(planOnRigProvider), isNull);
+      fake.calls.single.complete(const SequencePage(items: [
+        SequenceListItem(id: 'a', name: 'a', currentRunState: SequenceRunState.paused),
+      ]));
+      await pumpEventQueue();
+      expect(container.read(planOnRigProvider), isTrue);
+    });
+
+    test('is no when the rig lists none, and yes when it cannot be asked', () async {
+      final (idle, idleRig) = await rig();
+      idleRig.calls.single.complete(const SequencePage(items: [
+        SequenceListItem(id: 'a', name: 'a', currentRunState: SequenceRunState.completed),
+      ]));
+      await pumpEventQueue();
+      expect(idle.read(planOnRigProvider), isFalse);
+
+      final (down, downRig) = await rig();
+      downRig.calls.single.completeError(StateError('no answer'));
+      await pumpEventQueue();
+      expect(down.read(planOnRigProvider), isTrue, reason: 'the safe side: ask');
+    });
+
+    test('a rig that does not answer in time counts as running a plan', () {
+      fakeAsync((async) {
+        final container = ProviderContainer(overrides: [
+          sequenceApiProvider.overrideWithValue(_FakeSeqClient()),
+          wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+          sequenceRunStateProvider.overrideWith(_NothingPicked.new),
+        ]);
+        addTearDown(container.dispose);
+        bool? answer;
+        planRunsOnRig(container).then((a) => answer = a);
+        async.elapse(const Duration(seconds: 2));
+        expect(answer, isNull);
+        async.elapse(const Duration(seconds: 2));
+        expect(answer, isTrue);
+      });
     });
   });
 }

@@ -26,6 +26,7 @@ import 'instruction_catalog.dart'
         checkNoReservedFieldKeys,
         deepCloneJson,
         defaultCoordinates;
+import 'nina_dom.dart' show isType;
 
 /// The assembly-qualified `$type` of the altitude conditions' nested `Data`
 /// object (`LoopForAltitudeBase.Data`). Grounded against
@@ -124,9 +125,10 @@ Map<String, dynamic>? timeProviderValue(String label) {
 /// The [timeProviders] label for a stored `SelectedProvider` value (null or a
 /// `{$type}` map) — 'Custom time' for null/unrecognised.
 String timeProviderLabel(Object? value) {
-  final type = value is Map ? value[r'$type'] : null;
-  for (final entry in timeProviders.entries) {
-    if (entry.value == type) return entry.key;
+  if (value is! Map) return 'Custom time';
+  final provider = {r'$type': value[r'$type']};
+  for (final MapEntry(:key, value: type) in timeProviders.entries) {
+    if (type != null && isType(provider, type)) return key;
   }
   return 'Custom time';
 }

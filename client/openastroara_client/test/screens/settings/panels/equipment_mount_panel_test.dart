@@ -9,10 +9,16 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/settings/panels/equipment_mount_panel.dart';
+import 'package:openastroara/models/guider_status.dart';
+import 'package:openastroara/models/polar_align.dart';
+import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/polar_align/polar_align_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
@@ -57,6 +63,12 @@ class _FakeMountApi implements EquipmentDeviceClient<MountStatus> {
   MountStatus? status;
   final List<String> calls = [];
 
+  /// Each command with its body.
+  final List<(String, Map<String, dynamic>?)> bodies = [];
+
+  /// Thrown by an abort when set.
+  Object? abortError;
+
   /// Thrown by a moveaxis START (rate != 0) when set — the daemon's refusal.
   final Object? moveAxisError;
 
@@ -76,6 +88,8 @@ class _FakeMountApi implements EquipmentDeviceClient<MountStatus> {
   bool refuseSlewDuringRun = false;
   @override
   Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
+    bodies.add((subpath, body));
+    if (subpath == 'abort' && abortError != null) throw abortError!;
     // moveaxis carries axis/rate; everything else carries (or omits) `enabled`.
     calls.add(
       body != null && body.containsKey('rate')
@@ -108,6 +122,31 @@ class _FakeMountApi implements EquipmentDeviceClient<MountStatus> {
   }
   @override
   void close() {}
+}
+
+class _Run extends SequenceRunStateNotifier {
+  @override
+  Future<SequenceRunStateInfo?> build() async => null;
+  void image() => state = const AsyncData(
+    SequenceRunStateInfo(sequenceId: 's', state: SequenceRunState.running),
+  );
+}
+
+class _Polar extends PolarAlignLiveNotifier {
+  @override
+  PolarAlignLive build() => const PolarAlignLive();
+  void align() => state = const PolarAlignLive(phase: PolarAlignStates.adjusting);
+}
+
+class _Guider extends GuiderStatusNotifier {
+  @override
+  Future<GuiderStatus?> build() async => null;
+  void guide() => state = AsyncData(
+    GuiderStatus.fromJson(const {
+      'state': 'connected',
+      'runtime': {'state': 'guiding'},
+    }),
+  );
 }
 
 MountStatus _status({
@@ -179,6 +218,7 @@ Future<_FakeMountApi> _pump(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]),
         ),
         mountApiFactoryProvider.overrideWithValue((_) => api),
+        sequenceApiProvider.overrideWithValue(null), // no plan on the rig
         if (site != null)
           siteSettingsProvider.overrideWith(() => _FixedSite(site)),
       ],
@@ -260,6 +300,7 @@ void main() {
             ]),
           ),
           mountApiFactoryProvider.overrideWithValue((_) => api),
+          sequenceApiProvider.overrideWithValue(null), // no plan on the rig
           profileApiProvider.overrideWithValue(_FakeProfileApi()),
         ],
         child: const MaterialApp(home: Scaffold(body: EquipmentMountPanel())),
@@ -599,61 +640,154 @@ void main() {
     expect(find.textContaining("Couldn't slew"), findsNothing);
   });
 
-  testWidgets('a held direction button stops the axis if the mount goes busy', (
-    tester,
-  ) async {
-    await _wideSurface(tester);
-    final api = _FakeMountApi(
-      _status(canMoveAxis: true, axisRates: const [4.0]),
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          serverLinkUpProvider.overrideWith((ref) => true),
-          savedServerServiceProvider.overrideWithValue(
-            _FakeSavedServerService(const [
-              AraServer(hostname: 'h', port: 5555),
-            ]),
-          ),
-          mountApiFactoryProvider.overrideWithValue((_) => api),
-        ],
-        child: const MaterialApp(home: Scaffold(body: EquipmentMountPanel())),
+  group('the arrows', () {
+    // "axis rate lease" of each MoveAxis, and "abort".
+    List<String> sent(_FakeMountApi api) => [
+      for (final c in api.bodies)
+        if (c.$1 == 'moveaxis')
+          '${c.$2!['axis']} ${c.$2!['rate']} ${c.$2!['lease_ms']}'
+        else if (c.$1 == 'abort')
+          'abort',
+    ];
+
+    Future<(_FakeMountApi, _Run, _Polar, _Guider)> pumpPad(
+      WidgetTester tester, {
+      bool parked = false,
+    }) async {
+      await _wideSurface(tester);
+      final api = _FakeMountApi(
+        _status(canMoveAxis: true, axisRates: const [4.0], parked: parked),
+      );
+      final run = _Run(), polar = _Polar(), guider = _Guider();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            serverLinkUpProvider.overrideWith((ref) => true),
+            savedServerServiceProvider.overrideWithValue(
+              _FakeSavedServerService(const [
+                AraServer(hostname: 'h', port: 5555),
+              ]),
+            ),
+            mountApiFactoryProvider.overrideWithValue((_) => api),
+           sequenceApiProvider.overrideWithValue(null), // no plan on the rig
+            sequenceRunStateProvider.overrideWith(() => run),
+            polarAlignLiveProvider.overrideWith(() => polar),
+            guiderStatusProvider.overrideWith(() => guider),
+          ],
+          child: const MaterialApp(home: Scaffold(body: EquipmentMountPanel())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, '100% · 4°/s'));
+      await tester.pump();
+      api.bodies.clear();
+      return (api, run, polar, guider);
+    }
+
+    Future<TestGesture> press(WidgetTester tester, IconData arrow) =>
+        tester.startGesture(tester.getCenter(find.byIcon(arrow)));
+
+    testWidgets('a held arrow is renewed on a short lease and ends on release', (
+      tester,
+    ) async {
+      final (api, _, _, _) = await pumpPad(tester);
+      final hold = await press(tester, Icons.north);
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(sent(api), List.filled(4, '1 4.0 1000'));
+      await hold.up();
+      await tester.pump(const Duration(seconds: 4));
+      expect(sent(api).skip(4), ['1 0.0 null'], reason: 'nothing renews it');
+    });
+
+    testWidgets('a held arrow keeps moving while the mount calls it a slew', (
+      tester,
+    ) async {
+      final (api, _, _, _) = await pumpPad(tester);
+      final hold = await press(tester, Icons.north);
+      api.status = _status(
+        canMoveAxis: true,
+        axisRates: const [4.0],
+        runtimeState: 'slewing',
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(sent(api), isNot(contains('1 0.0 null')));
+      await hold.up();
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('leaving the app or the panel ends a held move', (
+      tester,
+    ) async {
+      final (api, _, _, _) = await pumpPad(tester);
+      final hold = await press(tester, Icons.west);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(sent(api).last, '0 0.0 null');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await hold.up();
+      await tester.pump(const Duration(seconds: 4));
+
+      api.bodies.clear();
+      await press(tester, Icons.east);
+      await tester.pumpWidget(const SizedBox());
+      expect(sent(api), ['0 4.0 1000', '0 0.0 null']);
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    for (final (what, why, start) in [
+      (
+        'a plan',
+        'Pause the plan to move the mount',
+        (_Run r, _Polar p, _Guider g) => r.image(),
       ),
-    );
-    await tester.pumpAndSettle();
-    // The single-rate fixture (4.0 °/s) yields percentage presets with a mid
-    // default — pick 100% so the held move runs at the mount's max (4.0 °/s).
-    await tester.tap(find.widgetWithText(ChoiceChip, '100% · 4°/s'));
-    await tester.pump();
-    // Press and hold the North button → starts a move at the picked rate.
-    final hold = await tester.startGesture(
-      tester.getCenter(find.byIcon(Icons.north)),
-    );
-    await tester.pump();
-    expect(
-      api.calls.any(
-        (c) => c.startsWith('command:moveaxis') && c.endsWith('rate=4.0'),
+      (
+        'polar alignment',
+        'Polar alignment is running',
+        (_Run r, _Polar p, _Guider g) => p.align(),
       ),
-      isTrue,
-    );
-    // Mount goes busy from another source (a slew) while still held → pad disables,
-    // and the held button must dispatch a stop (rate 0) on the enabled→false transition.
-    api.status = _status(
-      canMoveAxis: true,
-      axisRates: const [4.0],
-      runtimeState: 'slewing',
-    );
-    await tester.pump(
-      const Duration(seconds: 16),
-    ); // live poll picks up the new status
-    await tester.pump();
-    expect(
-      api.calls.any(
-        (c) => c.startsWith('command:moveaxis') && c.endsWith('rate=0.0'),
+      (
+        'guiding',
+        'Stop guiding to move the mount',
+        (_Run r, _Polar p, _Guider g) => g.guide(),
       ),
-      isTrue,
-    );
-    await hold.up();
+    ]) {
+      testWidgets('$what locks them and ends a held move, and Stop still stops', (
+        tester,
+      ) async {
+        final (api, run, polar, guider) = await pumpPad(tester);
+        final hold = await press(tester, Icons.north);
+        await tester.pump();
+        start(run, polar, guider);
+        await tester.pump();
+        await tester.pump();
+        expect(sent(api).last, '1 0.0 null');
+        expect(find.text(why), findsOneWidget);
+        await hold.up();
+        await tester.pump(const Duration(seconds: 4));
+
+        api.bodies.clear();
+        final again = await press(tester, Icons.north);
+        await tester.pump(const Duration(seconds: 1));
+        await again.up();
+        expect(sent(api), isEmpty, reason: 'locked');
+        await tester.tap(find.byIcon(Icons.stop));
+        await tester.pump();
+        expect(sent(api), ['abort'], reason: 'a stop is never locked');
+      });
+    }
+
+    testWidgets('a Stop that does not reach the mount says so', (tester) async {
+      final (api, _, _, _) = await pumpPad(tester);
+      api.abortError = StateError('no link');
+      await tester.tap(find.byIcon(Icons.stop));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.text('MOUNT STOP FAILED — verify it manually'),
+        findsOneWidget,
+      );
+    });
   });
 
   DioException refusal(String detail) => DioException(
@@ -683,6 +817,7 @@ void main() {
             ]),
           ),
           mountApiFactoryProvider.overrideWithValue((_) => api),
+          sequenceApiProvider.overrideWithValue(null), // no plan on the rig
         ],
         child: const MaterialApp(home: Scaffold(body: EquipmentMountPanel())),
       ),
@@ -732,6 +867,7 @@ void main() {
             ]),
           ),
           mountApiFactoryProvider.overrideWithValue((_) => api),
+          sequenceApiProvider.overrideWithValue(null), // no plan on the rig
         ],
         child: const MaterialApp(home: Scaffold(body: EquipmentMountPanel())),
       ),

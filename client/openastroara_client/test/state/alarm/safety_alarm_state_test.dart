@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/settings/notifications_settings_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
@@ -456,6 +457,19 @@ void main() {
     emit('sequence.resumed', {'sequence_id': 'run-2'});
     await settle();
     expect(container.read(safetyAlarmProvider).ringing, isFalse);
+  });
+
+  test('an Emergency Stop pressed on this device raises no alarm, the weather still does', () async {
+    container.read(localEmergencyStopProvider.notifier).pressed();
+    emit('safety.emergency_stop');
+    await settle();
+    expect(container.read(safetyAlarmShowingProvider), isFalse);
+    expect(player.played, isEmpty);
+
+    emit('safety.unsafe', {'reasons': ['rain']});
+    await settle();
+    expect(player.played, hasLength(1));
+    expect(container.read(safetyAlarmProvider).reason, 'rain');
   });
 
   test('a flapping monitor does not stack alarms', () async {

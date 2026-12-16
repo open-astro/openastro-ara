@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/server.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/notifications_api.dart';
+import '../../services/ws_event_stream.dart';
 import '../saved_server_state.dart';
+import '../ws/ws_providers.dart';
 
 /// §46 notification inbox. The server has posted these all along — a guider
 /// that gave up, a fault reaction, a sequence that stopped — and until now the
@@ -24,10 +27,15 @@ final notificationsApiProvider = Provider<NotificationsClient?>((ref) {
   return api;
 });
 
-/// How often the badge re-checks. The server pushes no notification event, so
-/// this is the only thing keeping the bell honest; a minute is often enough
-/// for something that already happened and slow enough to be invisible.
+/// How often the badge re-checks. A rig that is up to date says so itself
+/// (`notification.posted`); the poll finds what an older rig, or a link that
+/// was down, never said. A minute is often enough for that and slow enough to
+/// be invisible.
 const Duration kNotificationPollInterval = Duration(minutes: 1);
+
+/// The wait between the rig's word and the read, so a burst (a reconnect
+/// replays the night's events) is one read, not one for each.
+const Duration kNotificationPostedSettle = Duration(milliseconds: 250);
 
 /// One page is 50; the rig had 57 waiting the first time this ran, so a
 /// single page would have shown 50 of them and undercounted the badge. Follow
@@ -45,7 +53,26 @@ class NotificationInboxNotifier extends AsyncNotifier<List<AraNotification>?> {
     final api = ref.watch(notificationsApiProvider);
     if (api == null) return null;
     final timer = Timer.periodic(kNotificationPollInterval, (_) => refresh());
-    ref.onDispose(timer.cancel);
+    Timer? settle;
+    ref.onDispose(() {
+      timer.cancel();
+      settle?.cancel();
+    });
+    ref.listen(wsEventsProvider, (_, next) {
+      if (next.value?.type != WsEventTypes.notificationPosted) return;
+      settle ??= Timer(kNotificationPostedSettle, () {
+        settle = null;
+        refresh();
+      });
+    });
+    // What was posted while the link was down.
+    ref.listen(wsConnectionStateProvider, (prev, next) {
+      if (next.value == WsConnectionState.connected &&
+          prev?.value != null &&
+          prev?.value != WsConnectionState.connected) {
+        refresh();
+      }
+    });
     final gen = ++_gen;
     final (all, truncated) = await _fetchAll(api);
     if (gen != _gen) return state.value;

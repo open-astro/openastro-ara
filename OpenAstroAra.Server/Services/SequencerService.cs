@@ -506,6 +506,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             _ = RequestCancelAsync(sequenceId, SequenceRunState.Stopped);
             return;
         }
+        if (run.ResumeRefinementInFlight) {
+            // A target skipped while Resume brings the mount back walks the engine on to the next entry. The
+            // gate there is shut by Resume's own task, which opens it (or pauses the run) when it ends.
+            return;
+        }
         var kind = run.Gate.PendingKind;
         var target = kind >= OpenAstroAra.Sequencer.Utility.PauseKind.Prompt
             ? SequenceRunState.PausedAwaitingUser
@@ -551,6 +556,52 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.skip", idempotencyKey));
     }
+
+    public async Task<OperationAcceptedDto?> SkipTargetAsync(Guid id, string? idempotencyKey, CancellationToken ct) {
+        _unattendedShutdown?.NotifyUserActivity("sequencer.skip_target");
+        return _runs.TryGetValue(id, out var run) && await SkipRunningTargetAsync(run).ConfigureAwait(false)
+            ? PlaceholderEquipmentHelpers.Accepted("sequencer.skip_target", idempotencyKey)
+            : null;
+    }
+
+    /// <summary>How long a skip waits for the target to wind down (a frame being aborted, a slew stopping)
+    /// before it answers; the target is ended either way.</summary>
+    private static readonly TimeSpan SkipTargetWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>Ends the target in hand as its own failed go-to does (NINA's "skip instruction set"): every
+    /// loop of it, also while the run is paused. The run then stands before the next entry, where a pause
+    /// still holds it. False when no target is in hand.</summary>
+    private static async Task<bool> SkipRunningTargetAsync(RunState run) {
+        if (run.Root is not ISequenceContainer root || RunningTarget(root) is not { } target) {
+            return false;
+        }
+        // Read while the target still runs: the failed flip's trigger ends with it, the mount at rest does not. With the
+        // gate open the run goes on, and a flag its trigger has not cleared yet says nothing about the mount.
+        run.SkippedFlip = run.Gate.IsPauseRequested && FindOwedFlip(root) is { } flip ? new SkippedFlip(flip, flip.ParkedByFailedFlip) : null;
+        try {
+            await target.Interrupt().WaitAsync(SkipTargetWait).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) {
+            // Already cancelled: it ends when its step lets go.
+        }
+        return true;
+    }
+
+    /// <summary>The target that runs now (a deep-sky container or Simple Mode's block), or the Flats or
+    /// Calibration block after the targets (ADR 0010 rule 4); null between two, and in the run's own start
+    /// and end steps.</summary>
+    private static ISequenceContainer? RunningTarget(ISequenceContainer container) {
+        foreach (var child in container.GetItemsSnapshot().OfType<ISequenceContainer>()) {
+            if (child.Status != SequenceEntityStatus.RUNNING) {
+                continue;
+            }
+            return child is IDeepSkyObjectContainer || SimpleModeCoordinates(child) is not null
+                || IsFlatsOrCalibration(child) ? child : RunningTarget(child);
+        }
+        return null;
+    }
+
+    /// <summary>The blocks after the targets (ADR 0010 rule 4), found by their name: they need no guiding.</summary>
+    private static bool IsFlatsOrCalibration(ISequenceContainer block) => block.Name is "Flats" or "Calibration";
 
     public async Task<OperationAcceptedDto> AbortAsync(Guid id, string? idempotencyKey, CancellationToken ct) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.abort");
@@ -826,10 +877,12 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             container is OpenAstroAra.Sequencer.Conditions.IConditionable conditionable && conditionable.GetConditionsSnapshot().Count > 0;
     }
 
-    public Task<int> SkipActiveRunsAsync(CancellationToken ct) {
-        // §42.2 skip_target — daemon-automated (no NotifyUserActivity). Mirrors
-        // SkipAsync's semantics per run: cancel the currently-running items so
-        // the engine advances; a no-op for suspended/terminal runs.
+    public async Task<int> SkipActiveRunsAsync(CancellationToken ct) {
+        // §42.2 skip_target — daemon-automated (no NotifyUserActivity). The whole
+        // target ends, as SkipTargetAsync; outside a target the step in hand
+        // does. A no-op for suspended/terminal runs, and for the Flats and
+        // Calibration blocks: a guide star lost behind a closed panel must not
+        // cost the frames that need no guiding.
         var skipped = 0;
         foreach (var id in _runs.Keys) {
             ct.ThrowIfCancellationRequested();
@@ -839,10 +892,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (run.State != SequenceRunState.Running) {
                 continue;
             }
-            run.Root?.SkipCurrentRunningItems();
+            if (run.Root is ISequenceContainer root && RunningTarget(root) is { } inHand && IsFlatsOrCalibration(inHand)) {
+                continue;
+            }
+            if (!await SkipRunningTargetAsync(run).ConfigureAwait(false)) {
+                run.Root?.SkipCurrentRunningItems();
+            }
             skipped++;
         }
-        return Task.FromResult(skipped);
+        return skipped;
     }
 
     public Task<OpenAstroAra.Astrometry.Coordinates?> GetActiveTargetCoordinatesAsync(Guid id, CancellationToken ct) {
@@ -2022,6 +2080,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             get { lock (_gate) { return _pausedTarget; } }
             set { lock (_gate) { _pausedTarget = value; } }
         }
+
+        /// <summary>The flip owed by a target the user skipped (<see cref="SkippedFlip"/>); null once the mount
+        /// is in use again.</summary>
+        public SkippedFlip? SkippedFlip {
+            get { lock (_gate) { return _skippedFlip; } }
+            set { lock (_gate) { _skippedFlip = value; } }
+        }
+        private SkippedFlip? _skippedFlip;
 
         // §38.10 — single-flight claim for the resume refinement (re-center /
         // refocus): the claimant owns the eventual Gate.Resume(); a second

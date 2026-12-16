@@ -12,6 +12,7 @@ import '../../state/sequencer/create_imaging_run.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/sky_atlas/sky_atlas_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart';
+import '../../state/sky_atlas/tonights_best_list_state.dart';
 import '../../state/stats/stats_targets_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../state/settings/settings_nav.dart' show kRunTabIndex;
@@ -22,9 +23,11 @@ import '../../util/integration_budget.dart';
 import '../../util/coord_format.dart';
 import '../../util/reduce_motion.dart';
 import 'optimal_sub_calculator_dialog.dart';
+import 'best_controls.dart';
 import 'planning_visuals.dart';
 import 'session_plan_dialog.dart';
 import 'target_preview.dart';
+import 'target_why.dart';
 import '../adaptive_controls.dart';
 
 /// §36/§25.5 Tonight's Sky — a ranked side list of the best targets for the
@@ -41,13 +44,7 @@ import '../adaptive_controls.dart';
 /// `/aracmd` handler (the §36 native webview has no Dart→page JS bridge, and
 /// `skyTargetProvider` isn't read by the planetarium). The panel docks beside
 /// the planetarium in `tonightsSky` mode.
-/// §36.8 slice-4 — where "now" falls against an object's dark window, driving
-/// the timing line's at-a-glance treatment: **open** (shoot it now — green),
-/// **upcoming** (neutral, the default look), **passed** (dimmed — tonight's
-/// chance is gone), **none** (no window on the wire). Pure and
-/// instant-parameterised so it unit-tests without a clock seam. Boundary
-/// instants count as open (isBefore/isAfter are strict) — an exposure started
-/// in the window's last minute is still in the window.
+
 /// S8 — the commit-moment confirmation: (target name, appended?) shown as a
 /// card at the panel's foot for ~6 s after a successful add (the panel no
 /// longer yanks the user to the Run tab — planning several targets in a row
@@ -80,22 +77,7 @@ final planConfirmationProvider =
       PlanConfirmationNotifier.new,
     );
 
-/// Local HH:MM of the earliest still-to-come window start, or null.
-String? _nextOpening(List<TonightSkyObject> all, DateTime nowUtc) {
-  DateTime? next;
-  for (final o in all) {
-    final s = o.windowStartUtc;
-    if (s != null && s.isAfter(nowUtc) && (next == null || s.isBefore(next))) {
-      next = s;
-    }
-  }
-  if (next == null) return null;
-  final t = next.toLocal();
-  return '${t.hour.toString().padLeft(2, '0')}:'
-      '${t.minute.toString().padLeft(2, '0')}';
-}
-
-class TonightSkyPanel extends ConsumerWidget {
+class TonightSkyPanel extends ConsumerStatefulWidget {
   const TonightSkyPanel({super.key});
 
   // Wider than the old 300 px: the equipment-aware row carries a score badge, a
@@ -106,9 +88,21 @@ class TonightSkyPanel extends ConsumerWidget {
   static const double width = 360;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(tonightSkyProvider);
-    // Read once, before the async.when: if tonightSkyProvider settles (empty)
+  ConsumerState<TonightSkyPanel> createState() => _TonightSkyPanelState();
+}
+
+class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
+  /// Sort and filters, folded until asked for: the rows need the room.
+  bool _controls = false;
+
+  @override
+  Widget build(BuildContext context) {
+    // The one list of both looks: Simple Mode's page shows the same Targets in
+    // the same order.
+    final async = ref.watch(tonightsBestListProvider);
+    final choices = ref.watch(tonightsBestShownChoicesProvider);
+    void refresh() => ref.invalidate(tonightsBestProvider);
+    // Read once, before the async.when: if the list settles (empty)
     // while savedServersProvider is still loading, reading it inside the data
     // callback would briefly mis-report "no server". Watching it here makes the
     // empty-state advice deterministic.
@@ -116,14 +110,14 @@ class TonightSkyPanel extends ConsumerWidget {
         .watch(savedServersProvider)
         .maybeWhen(data: (list) => list.isNotEmpty, orElse: () => false);
     final theme = Theme.of(context);
-    final upNow = ref.watch(tonightSkyUpNowProvider);
+    final upNow = choices.show == BestShow.upNow;
     final prefs = ref.watch(planningPrefsProvider);
     // Material (not a bare Container colour) so the rows' ink splashes have a
     // Material ancestor to paint on — a ColoredBox between them would hide them.
     return Material(
       color: AraColors.bgPanel,
       child: SizedBox(
-        width: width,
+        width: TonightSkyPanel.width,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -146,25 +140,69 @@ class TonightSkyPanel extends ConsumerWidget {
                       label: const Text('Up now'),
                       selected: upNow,
                       visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          ref.read(tonightSkyUpNowProvider.notifier).toggle(),
+                      onSelected: (on) => ref
+                          .read(tonightsBestChoicesProvider.notifier)
+                          .setShow(on ? BestShow.upNow : BestShow.allNight),
                     ),
                   ),
                   // #1140 / NEXTGEN §5 — the standalone Optimal Sub calculator,
                   // seeded from the profile.
                   IconButton(
-                    tooltip: 'Optimal Sub calculator',
+                    tooltip: context.l10n.subCalculatorTitle,
                     icon: const Icon(Icons.calculate_outlined, size: 18),
                     onPressed: () => showOptimalSubCalculator(context, ref),
                   ),
                   IconButton(
                     tooltip: 'Refresh',
                     icon: const Icon(Icons.refresh, size: 18),
-                    onPressed: () => ref.invalidate(tonightSkyProvider),
+                    onPressed: refresh,
                   ),
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 16, 4),
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    key: const Key('best-controls-toggle'),
+                    icon: Icon(
+                      _controls ? Icons.expand_less : Icons.tune,
+                      size: 16,
+                    ),
+                    label: Text(context.l10n.bestSortAndFilter),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      // Lit while something narrows the list, so a short list
+                      // is never a puzzle.
+                      foregroundColor: choices.filtered || _controls
+                          ? AraColors.linkText
+                          : AraColors.textSecondary,
+                    ),
+                    onPressed: () => setState(() => _controls = !_controls),
+                  ),
+                  Expanded(
+                    child: Text(
+                      bestCount(context, ref) ?? '',
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AraColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_controls)
+              // Half the panel at most: the rows stay in sight and follow
+              // every pick.
+              Flexible(
+                child: SingleChildScrollView(
+                  key: const Key('best-controls'),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: const BestControls(showCount: false),
+                ),
+              ),
             // #1622 — say which framing the ranking is for; nothing at 1 x 1.
             if (prefs.mosaicTilesX != 1 || prefs.mosaicTilesY != 1)
               Padding(
@@ -187,27 +225,38 @@ class TonightSkyPanel extends ConsumerWidget {
                 loading: () => const _SkeletonList(),
                 error: (e, _) => _Message(
                   message: 'Could not load Tonight\'s Sky.',
-                  onRetry: () => ref.invalidate(tonightSkyProvider),
+                  onAction: refresh,
                 ),
-                data: (all) {
-                  final nowUtc = DateTime.now().toUtc();
-                  final objects = upNow
-                      ? [
-                          for (final o in all)
-                            if (windowStateFor(o, nowUtc) ==
-                                TonightWindowState.open)
-                              o,
-                        ]
-                      : all;
-                  if (objects.isEmpty && all.isNotEmpty) {
+                data: (rows) {
+                  final all = ref.watch(tonightsBestProvider).value ?? const [];
+                  if (rows.isEmpty && all.isNotEmpty) {
+                    final l10n = context.l10n;
+                    final choose = ref.read(
+                      tonightsBestChoicesProvider.notifier,
+                    );
+                    final later = onlyNotUpYet(
+                      all,
+                      choices,
+                      nowUtc: ref.read(clockProvider)().toUtc(),
+                    );
+                    if (later == null) {
+                      return _Message(
+                        message: l10n.bestNoMatchBody,
+                        action: l10n.bestClearFilters,
+                        onAction: choose.clearFilters,
+                      );
+                    }
                     return _Message(
-                      message: 'Nothing on tonight\'s list is up right now — '
-                          'the next one opens at '
-                          '${_nextOpening(all, nowUtc) ?? 'a later hour'}. '
-                          'Turn off "Up now" to see the whole night.',
+                      message: [
+                        '${l10n.bestNotUpTitle}.',
+                        if (later.opensUtc case final at?)
+                          l10n.bestNotUpBody(_ObjectRowState._hhmm(at)),
+                      ].join(' '),
+                      action: l10n.bestShowAllNight,
+                      onAction: () => choose.setShow(BestShow.allNight),
                     );
                   }
-                  if (objects.isEmpty) {
+                  if (rows.isEmpty) {
                     // Distinguish "no server" (offline ranking found no usable
                     // cached site) from "connected, but nothing's up / no site
                     // set" — the advice differs. Offline WITH a cached site
@@ -225,7 +274,7 @@ class TonightSkyPanel extends ConsumerWidget {
                   }
                   return ListView.separated(
                     padding: const EdgeInsets.only(bottom: 12),
-                    itemCount: objects.length,
+                    itemCount: rows.length,
                     separatorBuilder: (_, _) => const Divider(
                       height: 1,
                       thickness: 1,
@@ -234,8 +283,8 @@ class TonightSkyPanel extends ConsumerWidget {
                     // Key by object id so the row's expand/collapse state follows the
                     // object, not the list slot, when the ranking reorders on refresh.
                     itemBuilder: (_, i) => _ObjectRow(
-                      key: ValueKey(objects[i].id),
-                      object: objects[i],
+                      key: ValueKey(rows[i].object.id),
+                      object: rows[i].object,
                       index: i,
                     ),
                   );
@@ -375,10 +424,9 @@ class _ObjectRowState extends ConsumerState<_ObjectRow> {
     // Best-window highlight (slice 4): advise-don't-dictate — the row is never
     // hidden or re-ranked, the timing line just reads green "now · …" while the
     // window is open and dims once it has fully passed.
-    final windowState = windowStateFor(_object, DateTime.now().toUtc());
+    final windowState = windowStateFor(_object, ref.read(clockProvider)().toUtc());
     final framingLabel = _framingLabel(_object.framing);
-    final reasons = _object.scoreReasons;
-    final hasReasons = reasons != null && reasons.isNotEmpty;
+    final hasReasons = TargetWhy.has(_object);
     // Watch (not read) so the autoDispose sequence API stays alive while the
     // panel is shown — a bare read would let it dispose (closing its Dio) before
     // an in-flight create() resolves. Offline the add is NOT gated: with no
@@ -651,89 +699,19 @@ class _ObjectRowState extends ConsumerState<_ObjectRow> {
                 child: !(hasReasons && _showReasons)
                     ? const SizedBox(width: double.infinity)
                     : Padding(
-                        // Top 8 / bottom 10 (was 0/6): the first bullet ("fills the
-                        // frame") sat flush against the section's top edge and the
-                        // SharpCap attribution's descenders clipped at the card edge
-                        // (live-walkthrough screenshots, rounds 2-3).
                         padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 8,
                           children: [
                             // What it looks like — fetched on expand only, so
                             // the list itself never spends network on rows
                             // nobody opened. Tap to enlarge.
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: TargetPreview(object: _object),
+                            TargetPreview(object: _object),
+                            TargetWhy(
+                              object: _object,
+                              style: theme.textTheme.bodySmall,
                             ),
-                            for (final r in reasons)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(
-                                  '• $r',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: AraColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            // NEXTGEN §1 — the filter-advice explanation + the per-filter
-                            // Optimal Sub, tucked into the Why? breakdown so the row stays
-                            // one-glance. The attribution is a design-doc requirement of
-                            // the permission to use the criterion.
-                            if (_object.adviceReason != null)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 4,
-                                  bottom: 2,
-                                ),
-                                child: Text(
-                                  _object.adviceReason!,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: AraColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            // §Integration Budget P3 — how many hours this target
-                            // needs from THIS sky, in honest depth tiers.
-                            if (_object.integrationBudget != null)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(
-                                  'Hours needed: ${_object.integrationBudget!}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: AraColors.accentInfo,
-                                  ),
-                                ),
-                              ),
-                            // §Integration Budget P4 — hours already banked on this
-                            // target (the library's per-target integration total).
-                            if (bankedHours case final banked?)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(
-                                  'You have ${banked.toStringAsFixed(1)} h captured '
-                                  'on this target so far.',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: AraColors.accentConnected,
-                                  ),
-                                ),
-                              ),
-                            if (_object.optimalSubS != null) ...[
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(
-                                  'Optimal sub ≈ ${_formatSub(_object.optimalSubS!)}',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ),
-                              Text(
-                                'Sub-exposure criterion popularised by Dr. Robin Glover (SharpCap)',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: AraColors.textSecondary,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -932,13 +910,6 @@ class _ObjectRowState extends ConsumerState<_ObjectRow> {
   /// don't clutter the row with a non-signal). Shares one source of truth with
   /// the chip's colour via [_FramingChip.styleFor].
   static String? _framingLabel(TonightFraming f) => _FramingChip.styleFor(f).$1;
-
-  /// Format the Optimal-Sub seconds figure the way imagers say it: whole
-  /// seconds below 2 minutes ("90 s"), minutes above ("10 min") — narrowband
-  /// floors under a dark sky routinely run to many minutes.
-  static String _formatSub(double seconds) => seconds < 120
-      ? '${seconds.round()} s'
-      : '${(seconds / 60).toStringAsFixed(seconds >= 600 ? 0 : 1)} min';
 }
 
 /// S7 — the one chip shell all three advisory chips share: leading icon +
@@ -1157,8 +1128,9 @@ class _SkeletonList extends StatelessWidget {
 
 class _Message extends StatelessWidget {
   final String message;
-  final VoidCallback? onRetry;
-  const _Message({required this.message, this.onRetry});
+  final String action;
+  final VoidCallback? onAction;
+  const _Message({required this.message, this.action = 'Retry', this.onAction});
 
   @override
   Widget build(BuildContext context) {
@@ -1173,9 +1145,9 @@ class _Message extends StatelessWidget {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (onRetry != null) ...[
+            if (onAction != null) ...[
               const SizedBox(height: 12),
-              TextButton(onPressed: onRetry, child: const Text('Retry')),
+              TextButton(onPressed: onAction, child: Text(action)),
             ],
           ],
         ),

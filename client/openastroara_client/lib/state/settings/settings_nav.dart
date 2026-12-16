@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_shell_state.dart';
@@ -247,8 +249,8 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
         groupId: 'system',
       ),
       SettingsPanelInfo(
-        id: 'app.experimental',
-        label: 'Experimental',
+        id: 'app.language',
+        label: 'Language / Idioma', // l10n-ok
         groupId: 'system',
       ),
       SettingsPanelInfo(id: 'app.changelog', label: 'About', groupId: 'system'),
@@ -273,8 +275,33 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
 class SelectedSettingsPanelNotifier extends Notifier<String> {
   @override
   String build() => 'img.defaults';
-  void select(String panelId) => state = panelId;
+  void select(String panelId) {
+    ref.read(settingsPlaceProvider.notifier)._picked();
+    state = panelId;
+  }
 }
+
+/// What Settings shows where the list and a page don't fit side by side (a
+/// phone, a narrow window): the list, a page picked from it (Back returns to
+/// the list), or a page that something else opened (Back leaves Settings).
+/// Where both fit, both show and this changes nothing.
+enum SettingsPlace { list, pageFromList, page }
+
+class SettingsPlaceNotifier extends Notifier<SettingsPlace> {
+  @override
+  SettingsPlace build() => SettingsPlace.page;
+
+  void show(SettingsPlace place) => state = place;
+
+  void _picked() {
+    if (state == SettingsPlace.list) state = SettingsPlace.pageFromList;
+  }
+}
+
+final settingsPlaceProvider =
+    NotifierProvider<SettingsPlaceNotifier, SettingsPlace>(
+      SettingsPlaceNotifier.new,
+    );
 
 final selectedSettingsPanelProvider =
     NotifierProvider<SelectedSettingsPanelNotifier, String>(
@@ -282,15 +309,19 @@ final selectedSettingsPanelProvider =
     );
 
 class HighlightedSettingNotifier extends Notifier<String?> {
+  Timer? _clear;
+
   @override
-  String? build() => null;
+  String? build() {
+    ref.onDispose(() => _clear?.cancel());
+    return null;
+  }
 
   void highlight(String settingId) {
     state = settingId;
     // Auto-clear after 2 seconds per §61.2.
-    Future.delayed(const Duration(seconds: 2), () {
-      if (state == settingId) state = null;
-    });
+    _clear?.cancel();
+    _clear = Timer(const Duration(seconds: 2), () => state = null);
   }
 }
 
@@ -303,6 +334,36 @@ final highlightedSettingProvider =
 /// top-bar device chips (and search) open directly.
 final List<SettingsGroup> settingsSidebarGroups =
     settingsTree.where((g) => g.id != 'equipment').toList(growable: false);
+
+/// The list behind Simple Mode's All settings. What guards a night nobody
+/// watches comes first, with Notifications beside it. Equipment is in it, as a
+/// device's dot opens Simple Mode's own window there.
+final List<SettingsGroup> simpleSettingsGroups = () {
+  SettingsGroup group(String id) => settingsTree.firstWhere((g) => g.id == id);
+  final night = group('session').panels;
+  final alerts = night.firstWhere((p) => p.id == 'session.notifications');
+  return List<SettingsGroup>.unmodifiable([
+    for (final g in [
+      group('safety'),
+      for (final g in settingsTree)
+        if (g.id != 'safety' && g.id != 'equipment' && g.id != 'support') g,
+      group('equipment'),
+      group('support'),
+    ])
+      SettingsGroup(
+        id: g.id,
+        label: g.label,
+        panels: switch (g.id) {
+          'safety' => [g.panels.first, alerts, ...g.panels.skip(1)],
+          'session' => [
+            for (final p in g.panels)
+              if (p != alerts) p,
+          ],
+          _ => g.panels,
+        },
+      ),
+  ]);
+}();
 
 SettingsPanelInfo? findPanelInfo(String id) {
   for (final g in settingsTree) {

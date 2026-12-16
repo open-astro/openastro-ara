@@ -85,4 +85,11 @@ void main() {
     };
     expect(british, isEmpty);
   });
+
+  test('the question before a device is removed names the button that adds one', () {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l = lookupAppLocalizations(locale);
+      expect(l.gearRemoveAsk('EAF'), contains(l.shellAddDevice));
+    }
+  });
 }

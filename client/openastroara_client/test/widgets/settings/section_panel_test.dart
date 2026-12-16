@@ -158,6 +158,32 @@ void main() {
     expect(rig.puts, hasLength(1));
   });
 
+  testWidgets("opening a panel again keeps edits not saved yet, and takes the "
+      "rig's copy when there are none", (tester) async {
+    final rig = _rig();
+    final container = await _pump(tester, rig);
+    Future<String> reopened() async {
+      Widget app(Widget panel) => UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: Scaffold(body: panel)),
+      );
+      await tester.pumpWidget(app(const SizedBox()));
+      await tester.pumpWidget(app(const SessionNotificationsPanel()));
+      await tester.pumpAndSettle();
+      return container.read(notificationsSettingsProvider).value!.pushoverToken;
+    }
+
+    rig.daemonWrote(_section, {
+      ...rigDefaults[_section]!,
+      'pushover_token': 'newer',
+    });
+    expect(await reopened(), 'newer');
+    container
+        .read(notificationsSettingsProvider.notifier)
+        .setPushoverToken('mine');
+    expect(await reopened(), 'mine');
+  });
+
   testWidgets('diagnostics modes read as one radio group, each name once and '
       'the loaded one checked', (tester) async {
     await _pump(

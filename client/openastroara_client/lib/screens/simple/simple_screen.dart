@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,14 +81,6 @@ abstract class SimpleScreen {
   ];
 }
 
-/// The screen-filling frame a Screen shows from its own camera.
-Widget simpleScreenFrame(Uint8List bytes) => Image.memory(
-  bytes,
-  key: const Key('simple-focus-frame'),
-  fit: BoxFit.contain,
-  gaplessPlayback: true,
-);
-
 /// What a Screen's parts call back into the shell for.
 class SimpleScreenHost {
   const SimpleScreenHost({
@@ -106,9 +97,9 @@ class SimpleScreenHost {
   final VoidCallback onAddTarget;
   final ValueChanged<int> onEditTarget;
 
-  /// Queue: the row the sheet edits; the sheet's sky buttons; the sheet done
-  /// (a plan created).
-  final int? editing;
+  /// Queue: the name of the target the sheet edits; the sheet's sky buttons;
+  /// the sheet done (a plan created).
+  final String? editing;
   final VoidCallback? onShowSky;
   final VoidCallback? onPickInSky;
   final VoidCallback? onSheetDone;

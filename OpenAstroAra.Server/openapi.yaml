@@ -3235,6 +3235,35 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  '/api/v1/sequences/{id}/skip-target':
+    post:
+      tags:
+        - Sequences
+      operationId: SkipTarget
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   '/api/v1/sequences/{id}/run/items':
     post:
       tags:
@@ -13668,6 +13697,9 @@ components:
           type: boolean
           default: true
         reshoot_assumed_coverage:
+          type: boolean
+          default: false
+        include_covered_bias:
           type: boolean
           default: false
     MeridianFlipStatusDto:

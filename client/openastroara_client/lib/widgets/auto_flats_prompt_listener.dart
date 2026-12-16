@@ -36,10 +36,7 @@ class _AutoFlatsPromptListenerState
 
   @override
   Widget build(BuildContext context) {
-    final simple =
-        ref.watch(companionModeProvider) ||
-        ((ref.watch(simpleModeProvider).value ?? false) &&
-            (ref.watch(simpleModeFeatureProvider).value ?? false));
+    final simple = ref.watch(simpleModeActiveProvider);
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
       if (event == null || event.type != 'sequence.auto_flats_prompt') return;

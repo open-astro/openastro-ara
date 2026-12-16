@@ -5,11 +5,13 @@ import '../widgets/companion_resume_refresh_listener.dart';
 import '../widgets/companion_time_offer_listener.dart';
 import '../widgets/connection_policy_listener.dart';
 import '../widgets/cooling_fan_prompt_listener.dart';
+import '../widgets/equipment/mount_pointing_check.dart';
 import '../widgets/manual_filter_swap_listener.dart';
+import '../widgets/monitor_trends_listener.dart';
 import '../widgets/pending_profile_replay_listener.dart';
 import '../widgets/preference_sync_listener.dart';
 import '../widgets/preflight_checklist_listener.dart';
-import '../widgets/safety_alarm_listener.dart';
+import '../widgets/rig_prompts_listener.dart';
 import '../widgets/session_ended_summary_listener.dart';
 import '../widgets/stop_mount_overlay.dart';
 import '../widgets/time_sync_on_connect.dart';
@@ -53,20 +55,23 @@ class ShellListeners extends StatelessWidget {
                 child: CompanionTimeOfferListener(
                   child: CompanionResumeRefreshListener(
                     child: AutoFlatsPromptListener(
-                      // §35.5 — the audible safety alarm's modal (safety.unsafe /
-                      // safety.emergency_stop) must fire no matter which tab is
-                      // showing.
-                      // Simple Mode draws its own, full screen (SimpleSafetyAlarm).
-                      child: SafetyAlarmListener(
+                      // §57 — the Stop Mount panic overlay surfaces over every
+                      // tab while the daemon reports an autonomous slew.
+                      child: StopMountListener(
                         quiet: quiet,
-                        // §57 — the Stop Mount panic overlay surfaces over every
-                        // tab while the daemon reports an autonomous slew.
-                        child: StopMountListener(
+                        child: CoolingFanPromptListener(
                           quiet: quiet,
-                          child: CoolingFanPromptListener(
-                            quiet: quiet,
-                            // #1644 — keeps multi-device preference sync alive.
-                            child: PreferenceSyncListener(child: child),
+                          // #1644 — keeps multi-device preference sync alive.
+                          child: PreferenceSyncListener(
+                            // #1846 — the rig's live warnings over every tab;
+                            // Simple Mode has them as pills.
+                            child: MonitorTrendsListener(
+                              child: quiet
+                                  ? child
+                                  : RigPromptsListener(
+                                      child: MountPointingListener(child: child),
+                                    ),
+                            ),
                           ),
                         ),
                       ),

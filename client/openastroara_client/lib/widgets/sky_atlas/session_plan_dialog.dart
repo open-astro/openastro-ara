@@ -112,8 +112,8 @@ class _SessionPlanDialogState extends ConsumerState<SessionPlanDialog> {
     // A section not loaded charges nothing for what it would set, and the
     // plan says so: never an assumed cadence standing in for the rig's
     // (ADR 0015).
-    final phd2 = ref.read(phd2SettingsProvider).value;
-    final af = ref.read(autofocusSettingsProvider).value;
+    final phd2 = ref.read(phd2SettingsProvider.notifier).saved;
+    final af = ref.read(autofocusSettingsProvider.notifier).saved;
     final overheads = SessionOverheads(
       ditherEnabled: phd2?.ditherEnabled ?? false,
       ditherEveryNFrames: phd2?.ditherEveryNFrames ?? 0,

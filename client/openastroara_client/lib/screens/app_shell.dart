@@ -8,11 +8,12 @@ import '../l10n/l10n.dart';
 import '../state/app_shell_state.dart';
 import '../state/night_mode_state.dart';
 import '../state/settings/settings_nav.dart';
+import '../state/simple_preflight_state.dart' show SimplePage, SimplePageLabels;
 import '../theme/ara_colors.dart';
 import '../widgets/notifications/notification_center.dart';
 import '../widgets/backup_stream_chip.dart';
 import '../widgets/command_palette.dart';
-import '../widgets/emergency_stop_button.dart';
+import '../widgets/page_with_stop.dart';
 import 'shell_listeners.dart';
 import '../widgets/equipment/equipment_status_chip.dart';
 
@@ -23,10 +24,10 @@ import '../widgets/equipment_chip.dart'
     show EquipmentChipCompact, kEquipmentChipCompactWidth, kEquipmentChipWidth;
 import '../widgets/help_dialog.dart';
 import '../widgets/settings_gear_button.dart';
-import '../widgets/simple_mode_switch_button.dart';
+import '../widgets/switch_look.dart';
 import '../widgets/launchpad_button.dart';
-import '../widgets/ws_connection_indicator.dart';
 import 'calibration/calibration_screen.dart';
+import 'full_ui_pages.dart';
 import 'library/image_library_screen.dart';
 import 'stats/stats_dashboard_screen.dart';
 import 'tabs/imaging_tab.dart';
@@ -147,95 +148,36 @@ class _AppShellState extends ConsumerState<AppShell> {
       _tabs[kLiveTabIndex].name == 'Live',
       'kLiveTabIndex must point at the Live tab — update it if _tabs is reordered.',
     );
-    return Scaffold(
+    return ShellListeners(
       // §27 — daemon-initiated connection-policy modals (takeover request /
       // session transferred) listen here, at the always-alive shell level.
       // §48 — the "capture calibration tonight?" prompt nests inside for the
       // same reason: it must fire no matter which tab is showing.
       // The always-alive listeners (policy modals, alarms, Stop Mount, ...)
       // are shared with SimpleShell so both shells react the same way.
-      body: ShellListeners(
-        child: _EdgeToEdge(
-          child: CallbackShortcuts(
-            // §61 ⌘K on macOS, Ctrl+K elsewhere — both bound so the palette
-            // is reachable regardless of host platform.
-            bindings: <ShortcutActivator, VoidCallback>{
-              const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
-                  showCommandPalette(context),
-              const SingleActivator(
-                LogicalKeyboardKey.keyK,
-                control: true,
-              ): () =>
-                  showCommandPalette(context),
-              // ⌘, / Ctrl+, — the platform-standard Settings shortcut.
-              const SingleActivator(LogicalKeyboardKey.comma, meta: true):
-                  _openSettings,
-              const SingleActivator(LogicalKeyboardKey.comma, control: true):
-                  _openSettings,
-            },
-            child: Focus(
-              focusNode: _focus,
-              child: Column(
+      child: _EdgeToEdge(
+        child: CallbackShortcuts(
+          // §61 ⌘K on macOS, Ctrl+K elsewhere — both bound so the palette
+          // is reachable regardless of host platform.
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+                showCommandPalette(context),
+            const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+                showCommandPalette(context),
+            // ⌘, / Ctrl+, — the platform-standard Settings shortcut.
+            const SingleActivator(LogicalKeyboardKey.comma, meta: true):
+                _openSettings,
+            const SingleActivator(LogicalKeyboardKey.comma, control: true):
+                _openSettings,
+          },
+          child: Focus(
+            focusNode: _focus,
+            // The status bar is under the Scaffold, not in it, so a
+            // snackbar never comes up over Emergency Stop.
+            child: PageOverBar(
+              bar: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _TopEquipmentBar(showChips: !narrow),
-                  Expanded(
-                    child: Row(
-                      // Stretch so the device column fills the height
-                      // and starts at the top, like the rail.
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // A phone-width window swaps the bars: the
-                        // devices stand in a column here and the tabs
-                        // move to a bottom bar (below).
-                        if (narrow)
-                          const _DeviceColumn()
-                        else
-                          NavigationRail(
-                            // Settings opens from the top-bar gear, so the
-                            // rail lists the workflow tabs only.
-                            selectedIndex: railIndexFor(selectedTab),
-                            onDestinationSelected: (i) => ref
-                                .read(selectedTabIndexProvider.notifier)
-                                .select(i),
-                            labelType: NavigationRailLabelType.all,
-                            destinations: [
-                              for (final t in _tabs.take(kOptionsTabIndex))
-                                NavigationRailDestination(
-                                  icon: Icon(t.icon),
-                                  label: Text(t.label(context.l10n)),
-                                ),
-                            ],
-                          ),
-                        // Ara's own border tone, not the theme default —
-                        // which renders as a bright line against the
-                        // near-black nav rail.
-                        const VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          color: AraColors.border,
-                        ),
-                        // IndexedStack (not `_tabs[selectedTab].body`) so a tab,
-                        // once built, is KEPT ALIVE and merely hidden when another is
-                        // selected. Critical for the Planning/Sky Atlas tab: its native
-                        // webview must persist — tearing it down on a tab-switch and
-                        // re-creating it reloads the planetarium and loses atlas state.
-                        //
-                        // Lazy build: an unvisited tab renders an empty placeholder
-                        // instead of its real body, so we DON'T run every tab's
-                        // initState at startup (no eager API/poll calls before the
-                        // user even opens that tab). A tab builds the first time it's
-                        // selected (it's in visitedTabsProvider) and stays alive thereafter —
-                        // so the atlas still persists across switches once opened.
-                        Expanded(
-                          child: buildTabStack(
-                            selected: selectedTab,
-                            visited: liveTabs,
-                            bodies: [for (final t in _tabs) t.body],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   const _BottomStatusBar(),
                   if (narrow)
                     NavigationBar(
@@ -256,6 +198,71 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ],
                     ),
                 ],
+              ),
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    _TopEquipmentBar(showChips: !narrow),
+                    Expanded(
+                      child: Row(
+                        // Stretch so the device column fills the height
+                        // and starts at the top, like the rail.
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // A phone-width window swaps the bars: the
+                          // devices stand in a column here and the tabs
+                          // move to a bottom bar (below).
+                          if (narrow)
+                            const _DeviceColumn()
+                          else
+                            NavigationRail(
+                              // Settings opens from the top-bar gear, so the
+                              // rail lists the workflow tabs only.
+                              selectedIndex: railIndexFor(selectedTab),
+                              onDestinationSelected: (i) => ref
+                                  .read(selectedTabIndexProvider.notifier)
+                                  .select(i),
+                              labelType: NavigationRailLabelType.all,
+                              destinations: [
+                                for (final t in _tabs.take(kOptionsTabIndex))
+                                  NavigationRailDestination(
+                                    icon: Icon(t.icon),
+                                    label: Text(t.label(context.l10n)),
+                                  ),
+                              ],
+                            ),
+                          // Ara's own border tone, not the theme default —
+                          // which renders as a bright line against the
+                          // near-black nav rail.
+                          const VerticalDivider(
+                            width: 1,
+                            thickness: 1,
+                            color: AraColors.border,
+                          ),
+                          // IndexedStack (not `_tabs[selectedTab].body`) so a tab,
+                          // once built, is KEPT ALIVE and merely hidden when another is
+                          // selected. Critical for the Planning/Sky Atlas tab: its native
+                          // webview must persist — tearing it down on a tab-switch and
+                          // re-creating it reloads the planetarium and loses atlas state.
+                          //
+                          // Lazy build: an unvisited tab renders an empty placeholder
+                          // instead of its real body, so we DON'T run every tab's
+                          // initState at startup (no eager API/poll calls before the
+                          // user even opens that tab). A tab builds the first time it's
+                          // selected (it's in visitedTabsProvider) and stays alive thereafter —
+                          // so the atlas still persists across switches once opened.
+                          Expanded(
+                            child: buildTabStack(
+                              selected: selectedTab,
+                              visited: liveTabs,
+                              bodies: [for (final t in _tabs) t.body],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -376,8 +383,10 @@ class _TopEquipmentBar extends StatelessWidget {
               },
             ),
           ),
-          // ALP-4810 — into Simple Mode, behind Settings → System → Experimental.
-          const SimpleModeSwitchButton(),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 2),
+            child: SwitchLookButton(),
+          ),
           // Settings last, at the right edge.
           const Padding(
             padding: EdgeInsets.only(right: 6),
@@ -476,20 +485,26 @@ void _push(
   Widget screen, {
   bool fullscreenDialog = false,
 }) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
+  AraPageRoute<void>(
     builder: (_) => screen,
     fullscreenDialog: fullscreenDialog,
   ),
 );
 
 final _launchers = <_Launcher>[
-  // Image Library (§40), Calibration (§39.10), Stats dashboard (§50),
-  // back to the launchpad (§30), profile wizard (§37).
+  // Monitor (#1724), Image Library (§40), Sky Album, Calibration (§39.10),
+  // Stats dashboard (§50), back to the launchpad (§30), profile wizard (§37).
+  _Launcher(
+    (l) => l.monitorTitle,
+    Icons.monitor_heart_outlined,
+    (c, _) => openFullMonitor(c),
+  ),
   _Launcher(
     (l) => l.appShellLauncherLibrary,
     Icons.photo_library_outlined,
     (c, _) => _push(c, const ImageLibraryScreen()),
   ),
+  _Launcher((l) => l.albumTitle, SimplePage.album.icon, (c, _) => openFullSkyAlbum(c)),
   _Launcher(
     (l) => l.appShellLauncherCalibration,
     Icons.flare_outlined,
@@ -528,41 +543,27 @@ class _BottomStatusBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Container(
-      // 40px gives `TextButton.icon` enough breathing room at default
-      // and 110% text-scale; 32 was clipping the launchers.
-      height: 40,
-      decoration: const BoxDecoration(
-        color: AraColors.bgPanel,
-        border: Border(top: BorderSide(color: AraColors.border)),
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 8),
-          const WsConnectionIndicator(),
-          // §35.3 — the big red button lives on the always-visible status
-          // bar: reachable in one tap from any tab, exactly when panicking.
-          const EmergencyStopButton(),
-          // §44 — the backup stream's live pulse (hidden while disabled).
-          const BackupStreamChip(),
-          // The launcher group takes the width left over and picks its form
-          // from it: labels, then icons, then icons plus a More menu.
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) => Align(
-                alignment: Alignment.centerRight,
-                // Below the narrowest form (More + bell + help) the group
-                // scrolls, pinned right so help and the bell stay visible.
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  reverse: true,
-                  child: _launcherGroup(context, ref, box.maxWidth),
-                ),
+    return StopStatusBar(
+      trailing: [
+        // §44 — the backup stream's live pulse (hidden while disabled).
+        const BackupStreamChip(),
+        // The launcher group takes the width left over and picks its form
+        // from it: labels, then icons, then icons plus a More menu.
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) => Align(
+              alignment: Alignment.centerRight,
+              // Below the narrowest form (More + bell + help) the group
+              // scrolls, pinned right so help and the bell stay visible.
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                child: _launcherGroup(context, ref, box.maxWidth),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

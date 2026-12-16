@@ -28,6 +28,19 @@ final mountApiProvider = Provider<EquipmentDeviceClient<MountStatus>?>((ref) {
   return api;
 });
 
+/// How often this device sent the mount a Stop. A held arrow listens: its next
+/// renewal would start the motor again.
+class MountStopsSentNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void sent() => state++;
+}
+
+final mountStopsSentProvider = NotifierProvider<MountStopsSentNotifier, int>(
+  MountStopsSentNotifier.new,
+);
+
 /// Live mount status for the active server (or `null` when none is connected),
 /// plus tracking / park / abort controls. Connect/disconnect + the
 /// liveness/busy poll come from the generic core.
@@ -134,8 +147,8 @@ class MountNotifier extends EquipmentDeviceNotifier<MountStatus> {
   /// the backstop. Returns true if dispatched (false only when no active server).
   ///
   /// #1649 — with [leaseMs] the rig stops the axis by itself unless the move is
-  /// sent again within it (Simple Mode's pad renews while held); without, the
-  /// move runs until a stop (the full UI's pad).
+  /// sent again within it; without, the move runs until a stop. The pads of
+  /// both looks go through `MountHold`, which renews while an arrow is held.
   Future<bool> moveAxis({
     required int axis,
     required double rate,
@@ -160,6 +173,7 @@ class MountNotifier extends EquipmentDeviceNotifier<MountStatus> {
   Future<bool> abortSlew() async {
     final api = readClient();
     if (api == null) return false;
+    ref.read(mountStopsSentProvider.notifier).sent();
     await api.command('abort');
     return true;
   }

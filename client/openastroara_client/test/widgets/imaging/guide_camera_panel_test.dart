@@ -18,6 +18,7 @@ import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+import 'package:openastroara/state/imaging/main_camera_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/widgets/imaging/guide_calibration_panel.dart';
 import 'package:openastroara/models/guiding_assistant.dart';
@@ -150,6 +151,7 @@ Future<void> _pumpPanel(
     ProviderScope(
       overrides: [
         sequenceRunStateProvider.overrideWith(_IdleRun.new),
+        rigCameraTakingFramesProvider.overrideWithValue(false),
         activeServerProvider.overrideWithValue(
           const AraServer(hostname: 'localhost', port: 5555),
         ),
@@ -249,6 +251,7 @@ void main() {
         ProviderScope(
           overrides: [
             sequenceRunStateProvider.overrideWith(_IdleRun.new),
+            rigCameraTakingFramesProvider.overrideWithValue(false),
             activeServerProvider.overrideWithValue(
               const AraServer(hostname: 'localhost', port: 5555),
             ),
@@ -319,6 +322,7 @@ void main() {
       ProviderScope(
         overrides: [
           sequenceRunStateProvider.overrideWith(_IdleRun.new),
+          rigCameraTakingFramesProvider.overrideWithValue(false),
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
@@ -358,6 +362,7 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
+          rigCameraTakingFramesProvider.overrideWithValue(false),
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
@@ -391,6 +396,7 @@ void main() {
       ProviderScope(
         overrides: [
           sequenceRunStateProvider.overrideWith(_IdleRun.new),
+          rigCameraTakingFramesProvider.overrideWithValue(false),
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
@@ -519,6 +525,7 @@ void main() {
         ProviderScope(
           overrides: [
             sequenceRunStateProvider.overrideWith(_IdleRun.new),
+            rigCameraTakingFramesProvider.overrideWithValue(false),
             activeServerProvider.overrideWithValue(
               const AraServer(hostname: 'localhost', port: 5555),
             ),
@@ -635,6 +642,7 @@ void main() {
       ProviderScope(
         overrides: [
           sequenceRunStateProvider.overrideWith(_IdleRun.new),
+          rigCameraTakingFramesProvider.overrideWithValue(false),
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
@@ -665,6 +673,7 @@ void main() {
       ProviderScope(
         overrides: [
           sequenceRunStateProvider.overrideWith(_IdleRun.new),
+          rigCameraTakingFramesProvider.overrideWithValue(false),
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),

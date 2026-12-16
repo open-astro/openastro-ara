@@ -21,7 +21,9 @@ Add to `GLOSSARY.md` in the first implementation slice:
 
 In v1: Messier (110), Caldwell (109) RCW (181, [#1629](https://github.com/open-astro/openastro-ara/issues/1629)), NGC (7,996), IC (5,341) and Sharpless (312, [#1887](https://github.com/open-astro/openastro-ara/issues/1887)) Books; frames matched to catalog objects by field-of-view containment on the mount pointing saved per frame; tiers; a Simple Mode entry point; the Tonight's Sky tie-in; the catalog data fix that completes both Books; premade Art per Card with a collection cache on the client ([#1535](https://github.com/open-astro/openastro-ara/issues/1535)).
 
-Out of scope, by decision of the map: a full UI entry point, difficulty or global rarity, sky-survey thumbnails, plate-solve refinement of the frame centre, custom books, AstroBin, sharing, cryptographically signed provenance, rig pointing measurement, re-keying the Stats Targets section.
+After v1: the full UI opens it too, from its bottom bar (one app, two looks, record 0027). A Card's action there asks for the plan, as every target in the full UI does.
+
+Out of scope, by decision of the map: difficulty or global rarity, sky-survey thumbnails, plate-solve refinement of the frame centre, custom books, AstroBin, sharing, cryptographically signed provenance, rig pointing measurement, re-keying the Stats Targets section.
 
 ## Matching rule ([#1497](https://github.com/open-astro/openastro-ara/issues/1497), [#1499](https://github.com/open-astro/openastro-ara/issues/1499))
 

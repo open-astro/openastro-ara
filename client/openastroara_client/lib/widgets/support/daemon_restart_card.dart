@@ -82,16 +82,34 @@ class _DaemonRestartCardState extends ConsumerState<DaemonRestartCard> {
     final connected = ref.watch(activeServerProvider) != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Row(
+      // The buttons go under the words where they don't fit beside them.
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          const Icon(Icons.restart_alt, size: 18, color: AraColors.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Server maintenance',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              const Icon(
+                Icons.restart_alt,
+                size: 18,
+                color: AraColors.textSecondary,
+              ),
+              Flexible(
+                child: Text(
+                  'Server maintenance',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+            ],
           ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
           OutlinedButton(
             onPressed: !connected || _busy
                 ? null
@@ -99,10 +117,11 @@ class _DaemonRestartCardState extends ConsumerState<DaemonRestartCard> {
                     'Queued — the server restarts once it is idle.'),
             child: const Text('Restart when idle'),
           ),
-          const SizedBox(width: 8),
           OutlinedButton(
             onPressed: !connected || _busy ? null : _restartNow,
             child: const Text('Restart now…'),
+          ),
+            ],
           ),
         ],
       ),

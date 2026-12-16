@@ -18,6 +18,7 @@ function page(chart) {
     {
       CHART: chart, API: 'http://daemon', D2R: Math.PI / 180,
       frameOn: true, frameRotDeg: 55, frameRaDeg: 10.685, frameDecDeg: 41.269, frameTargetName: 'M 31',
+      frameTargetRaDeg: null, frameTargetDecDeg: null,
       frameCols: 1, frameRows: 1, frameOverlap: 10, frameCatPaDeg: 35,
       optics: { ok: false }, _frameGeo: {}, _savedTimeSpeed: null, _framingPosted: '', _framingTimer: null,
       document: { getElementById: () => el() },
@@ -46,6 +47,17 @@ test('Simple Mode: a new Target posts Framing off', () => {
   assert.equal(posts[0].type, 'framing');
   assert.equal(posts[0].on, false);
   assert.equal(posts[0].name, 'M 42');
+});
+
+test('The framing says which place it was made for, however far the box is moved', () => {
+  const { p, posts, flush } = page(true);
+  p.setFrameTarget(157.5, 20, 'M 31');
+  p.frameRaDeg = 158.2;
+  p.postFraming();
+  flush();
+  assert.equal(posts.at(-1).raDeg, 158.2);
+  assert.equal(posts.at(-1).targetRaDeg, 157.5);
+  assert.equal(posts.at(-1).targetDecDeg, 20);
 });
 
 test('Simple Mode: the card has no Add to queue and posts no addToSequence', () => {
