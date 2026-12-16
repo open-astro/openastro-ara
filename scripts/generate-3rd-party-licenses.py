@@ -275,8 +275,8 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright 2016, the Dart project authors",
     },
     "webview_all": {
-        # 1.5.2 verified 2026-11-30: LICENSE byte-identical to 1.5.0, 1.4.7 and 1.4.4 (MIT, Abandoft).
-        "version": "1.5.2",
+        # 1.5.5 verified 2026-12-15: LICENSE byte-identical to 1.5.2, 1.5.0, 1.4.7 and 1.4.4 (MIT, Abandoft).
+        "version": "1.5.5",
         "license": "MIT",
         "copyright": "Copyright 2021-2026 Abandoft",
     },
