@@ -522,6 +522,15 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// motor's lease ends all the same, as in TelescopeService.</summary>
         public int AxisStopsFail { get; set; }
 
+        /// <summary>#2067 — called with the number of each RA-axis stop (MoveAxis 0, from 1) once the mount has it; the stop's
+        /// answer comes when the returned task ends, with its fault when it has one (an answer that is slow or never comes).</summary>
+        public Func<int, Task>? RaStopAnswer { get; set; }
+
+        private int _raStops;
+
+        /// <summary>#2067 — every stop and abort is carried out at once and answered this much later, in real time: a slow link.</summary>
+        public TimeSpan SlowStopAnswers { get; set; }
+
         /// <summary>While set, the next MoveAxis that starts an axis (one only, then cleared) reaches the mount at once, and
         /// its answer is held back until the source completes: the motor runs and the caller does not know. As in
         /// TelescopeService the lease is the caller's only after the answer, so nothing stops the axis meanwhile.
@@ -597,6 +606,12 @@ namespace OpenAstroAra.Test.PolarAlign {
                 return;
             }
             MoveAxisCore(axis, rate, leaseMs, unlessAbortedSince);
+            if (rate == 0 && axis == 0 && Interlocked.Increment(ref _raStops) is var number && RaStopAnswer is { } answer) {
+                await answer(number).ConfigureAwait(false);
+            }
+            if (rate == 0 && SlowStopAnswers > TimeSpan.Zero) {
+                await Task.Delay(SlowStopAnswers, CancellationToken.None).ConfigureAwait(false);
+            }
         }
 
         /// <summary>A stop for a turning axis is about to reach the mount: the link trouble a test set for it starts.</summary>
@@ -633,7 +648,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                 return Task.FromException(new InvalidOperationException("telescope is not connected"));
             }
             Abort(reason);
-            return Task.CompletedTask;
+            return SlowStopAnswers > TimeSpan.Zero ? Task.Delay(SlowStopAnswers, CancellationToken.None) : Task.CompletedTask;
         }
 
         /// <summary>As TelescopeService (#2066): a stop counted in <see cref="AbortEpoch"/> with no command to the mount.</summary>

@@ -238,7 +238,7 @@ framing/focus loop when you need to point or focus by eye.
   that speed, then stops. Before the next frame Ara watches the mount until it stands still, and
   sends the stop again if it does not. Only movement counts there, not where the mount says it is,
   and a slow or failed reading is asked for again, so a wrong or late reading does not end a run. A
-  mount that keeps turning, or that Ara cannot see stand still within 20 seconds, ends the run with no
+  mount that keeps turning, or that Ara cannot see stand still within 20 seconds of the stop, ends the run with no
   frame taken. The plate solves say what the mount did. When the three frames show the same field (the mount did not turn, or the
   camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
   the turn the motor was told (a slipping clutch, a stalled motor), the run ends and says so; check

@@ -257,7 +257,7 @@ namespace OpenAstroAra.Server.Services {
             // #2067 — a motor command of the run that got no answer in time may still reach the mount, and would stop the park
             // (or restart the motor): waited for in what is left of the bound.
             var left = TakeoverStopBound - Stopwatch.GetElapsedTime(began);
-            if (!await LateCommandsLandAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, TimeProvider.System, CancellationToken.None).ConfigureAwait(false)) {
+            if (!await LateCommandsEndAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, TimeProvider.System, CancellationToken.None).ConfigureAwait(false)) {
                 LogLateCommandsAtTakeover(by, LateCommandNames());
             }
             return accepted;
@@ -284,13 +284,17 @@ namespace OpenAstroAra.Server.Services {
 
         // Instance (not const) so tests shrink them. The defaults follow the abort contract of #2048: a stop is never
         // confirmed within 2 s of the last command (AlpacaBridge iOptron caches status and position for 1 s), needs two
-        // fresh reads 1.5 s apart, is sent three times at most, 2 s apart, and is given up after 8 s.
-        /// <summary>The longest one stop command or read may take; a hung PUT must not hold back the next command.</summary>
+        // fresh reads 1.5 s apart, is sent three times at most, 2 s apart, and is given up after 8 s (20 s when the mount was
+        // seen still: StopVerifyWindow).
+        /// <summary>The longest one stop command may take; a hung PUT must not hold back the next command.</summary>
         internal TimeSpan StopCommandTimeout { get; set; } = TimeSpan.FromSeconds(3);
         internal TimeSpan StopVerifyPoll { get; set; } = TimeSpan.FromMilliseconds(250);
         internal TimeSpan StopVerifyStillFor { get; set; } = TimeSpan.FromSeconds(1.5);
         internal TimeSpan StopVerifyNotBefore { get; set; } = TimeSpan.FromSeconds(2);
         internal TimeSpan StopResendAfter { get; set; } = TimeSpan.FromSeconds(2);
+        /// <summary>How long the run's exit tries to confirm its stop, from the end of its first round of stop commands.
+        /// <see cref="TurnStopWindow"/> instead while the last good reading showed no motion: on a slow link a reading that
+        /// fails must not end in "cut the power" beside a mount that stands.</summary>
         internal TimeSpan StopVerifyWindow { get; set; } = TimeSpan.FromSeconds(8);
         /// <summary>Daemon shutdown waits this long for a running routine to stop the mount and unwind.</summary>
         internal TimeSpan ShutdownGrace { get; set; } = TimeSpan.FromSeconds(15);
@@ -299,15 +303,16 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>
         /// The longest Stop takes on the daemon before it answers, from the bounds above: the stuck run. The first
         /// round of stop commands (AbortSlew and MoveAxis 0 on both axes, each up to <see cref="StopCommandTimeout"/>), then
-        /// the <see cref="RunUnwindGrace"/> for a run that never unwinds, then the stop the end confirms itself: its whole
-        /// <see cref="StopVerifyWindow"/>, plus the poll, the two reads and the resent round that its last pass may start.
+        /// the <see cref="RunUnwindGrace"/> for a run that never unwinds, then the stop the end confirms itself: one more
+        /// round, the whole <see cref="TurnStopWindow"/> a mount seen still gets, plus the poll, the reading and the resent
+        /// round that its last pass may start.
         /// The client's end timeout (<c>PolarAlignApi.endTimeout</c> in polar_align_api.dart) must outlast it with margin
         /// for tracking off, the session row and the camera release; PolarAlignServiceTest checks that it does.
         /// </summary>
         internal TimeSpan EndWorstCase {
             get {
                 var round = StopCommandTimeout * 3;
-                var confirmedStop = StopVerifyWindow + StopVerifyPoll + (StopCommandTimeout * 2) + round;
+                var confirmedStop = round + TurnStopWindow + StopVerifyPoll + TurnReadTimeout + round;
                 return round + RunUnwindGrace + confirmedStop;
             }
         }
@@ -454,11 +459,13 @@ namespace OpenAstroAra.Server.Services {
         /// running (or the mount reads as slewing), MoveAxis 0 on the primary and the secondary axis, then fresh reads
         /// until two of them, at least <see cref="StopVerifyStillFor"/> apart and <see cref="StopVerifyNotBefore"/> after the
         /// last command, both say not slewing and differ by under <see cref="StopStillDeg"/> in RA and in Dec. The stop is
-        /// sent again every <see cref="StopResendAfter"/>, <see cref="StopSends"/> times in all. A failed, missing or
+        /// sent again every <see cref="StopResendAfter"/>, <see cref="StopSends"/> times in all, but not while the mount took
+        /// the last round and the readings show no motion. A failed, missing or
         /// slewing read, or one the mount sampled before the last stop went out, never counts as stopped; a read that is
         /// slow to arrive does (<see cref="UntrustedForStillness"/>). #2066 — a mount that is not connected gets its stop once the client
         /// reconnects: a round that cannot reach it is not a send, and it is tried again on every poll inside the window.
-        /// False, logged as Critical, when the stop is not confirmed within <see cref="StopVerifyWindow"/>. Null when the
+        /// False, logged as Critical, when the stop is not confirmed within <see cref="StopVerifyWindow"/> (<see cref="TurnStopWindow"/>
+        /// when the mount was seen still). Null when the
         /// run's stops were fenced (<paramref name="fence"/>): the mount is a takeover's, or the user's after an end
         /// abandoned the run, and nothing more is sent.
         /// </summary>
@@ -507,6 +514,10 @@ namespace OpenAstroAra.Server.Services {
             /// <summary>The last reading found the mount somewhere else than the one before it.</summary>
             public bool Turning { get; private set; }
 
+            /// <summary>The last good reading showed no motion. One that failed since takes nothing back; an old sample the
+            /// driver goes on serving does.</summary>
+            public bool Quiet { get; private set; }
+
             /// <summary>The last reading was one, and not a sample the driver had served before.</summary>
             public bool NewSample { get; private set; }
 
@@ -532,6 +543,7 @@ namespace OpenAstroAra.Server.Services {
                         var holds = readAt - last.ReadAt < SampleHolds;
                         Standing &= holds;
                         Turning &= holds;
+                        Quiet &= holds;
                         return null;
                     }
                 } else if (r.SampledAt is not null) {
@@ -542,6 +554,7 @@ namespace OpenAstroAra.Server.Services {
                 Turning = _place is { } a
                     && (Math.Abs(Wrap180(r.RaDeg - a.Reading.RaDeg)) >= StopStillDeg + (SiderealDegPerSec * (readAt - a.ReadAt).TotalSeconds)
                         || Math.Abs(r.DecDeg - a.Reading.DecDeg) >= StopStillDeg);
+                Quiet = !Turning && !r.Slewing;
                 if (_place is not { } place || Turning) {
                     _place = (r, readAt);
                     _still = r.Slewing ? null : _place;
@@ -577,12 +590,16 @@ namespace OpenAstroAra.Server.Services {
             var waitingLogged = false;
             var stood = false; // confirmed, but a command that got no answer in time is still on its way
             var still = new StillWatch();
-            while (Stopwatch.GetElapsedTime(began) < StopVerifyWindow) {
+            var firstRoundTook = TimeSpan.Zero; // does not count in the window: on a slow link it would use it up
+            var roundBefore = 0L; // the number of the last command before the last round
+            while (Stopwatch.GetElapsedTime(began) < firstRoundTook + (still.Quiet ? TurnStopWindow : StopVerifyWindow)) {
                 if (StopsFenced(fence)) {
                     LogMountStopFenced(why);
                     return null;
                 }
                 if (sends == 0) {
+                    roundBefore = LastCommand();
+                    var roundBegan = Stopwatch.GetTimestamp();
                     if (!await SendMountStopAsync(why, forceAbort: false, fence).ConfigureAwait(false)) {
                         if (!waitingLogged && !StopsFenced(fence)) {
                             waitingLogged = true;
@@ -592,14 +609,19 @@ namespace OpenAstroAra.Server.Services {
                         continue;
                     }
                     sends = 1;
+                    firstRoundTook = Stopwatch.GetElapsedTime(roundBegan);
                     lastSent = Stopwatch.GetTimestamp();
                     lastSentUtc = Clock.GetUtcNow();
                     continue; // the window is checked again before the first read: a late reconnect adds no pass of its own
                 }
                 await Task.Delay(StopVerifyPoll, CancellationToken.None).ConfigureAwait(false);
-                var reading = await ReadStillnessAsync(lastSentUtc, StopCommandTimeout).ConfigureAwait(false);
+                if (StopsFenced(fence)) {
+                    continue; // fenced meanwhile: no reading either
+                }
+                var askedAt = Stopwatch.GetElapsedTime(began);
+                var reading = await ReadStillnessAsync(lastSentUtc, TurnReadTimeout).ConfigureAwait(false);
                 var at = Stopwatch.GetElapsedTime(began);
-                if (still.Note(reading, at, at) is { } stillFor
+                if (still.Note(reading, askedAt, at) is { } stillFor
                         && stillFor >= StopVerifyStillFor && Stopwatch.GetElapsedTime(lastSent) >= StopVerifyNotBefore) {
                     if (LateCommandNames().Length == 0) {
                         EndMotion();
@@ -614,9 +636,12 @@ namespace OpenAstroAra.Server.Services {
                 if (stood) {
                     continue;
                 }
-                if (sends < StopSends && Stopwatch.GetElapsedTime(lastSent) >= StopResendAfter) {
+                // A round the mount took is not sent again while the readings find no motion: on a slow link it would only
+                // hold them up.
+                if (sends < StopSends && Stopwatch.GetElapsedTime(lastSent) >= StopResendAfter && !(still.Quiet && TookAllSince(roundBefore))) {
                     // A mount that still reads as slewing, or gives no reading, gets the AbortSlew too. A round that could
                     // not reach the mount (it dropped off since) is not counted and goes out again on the next poll.
+                    roundBefore = LastCommand();
                     if (await SendMountStopAsync(why, forceAbort: reading is not { Slewing: false }, fence).ConfigureAwait(false)) {
                         sends++;
                         LogMountStopResent(why, sends);
@@ -637,7 +662,7 @@ namespace OpenAstroAra.Server.Services {
             if (sends == 0) {
                 LogMountStopNotConnected(why, StopVerifyWindow.TotalSeconds);
             } else {
-                LogMountStopNotConfirmed(why, sends, StopVerifyWindow.TotalSeconds);
+                LogMountStopNotConfirmed(why, sends, Stopwatch.GetElapsedTime(began).TotalSeconds);
             }
             return false;
         }
@@ -676,9 +701,8 @@ namespace OpenAstroAra.Server.Services {
         /// the mount.</summary>
         private enum StopSent { NotSent, Answered, NoAnswer }
 
-        /// <summary>One stop command, given <see cref="StopCommandTimeout"/>, with the time it took in the log. One that
-        /// gets no answer by then is left on its way and noted (<see cref="NoteLateCommand"/>); the caller sends the
-        /// next one.</summary>
+        /// <summary>One stop command, given <see cref="StopCommandTimeout"/> (in real time), with the time it took in the log. One
+        /// that gets no answer by then is left on its way (<see cref="TrackCommand"/>); the caller sends the next one.</summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Each stop command is best-effort: its fault is logged and the next command still goes out; the confirmation decides.")]
         private async Task<StopSent> StopCommandAsync(string command, Func<Task> send, long fence) {
@@ -687,15 +711,13 @@ namespace OpenAstroAra.Server.Services {
                 return StopSent.NotSent;
             }
             var began = Stopwatch.GetTimestamp();
-            Task? sent = null;
+            var sent = TrackCommand(command, send, isStop: true, StopCommandTimeout);
             try {
-                sent = send();
                 await sent.WaitAsync(StopCommandTimeout).ConfigureAwait(false);
                 var seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
                 LogMountCommandTook(command, seconds);
-            } catch (TimeoutException) when (sent is { IsCompleted: false }) {
+            } catch (TimeoutException) when (!sent.IsCompleted) {
                 LogMountStopCommandTimedOut(command, StopCommandTimeout.TotalSeconds);
-                NoteLateCommand(command, sent, began);
                 return StopSent.NoAnswer;
             } catch (Exception ex) {
                 var seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
@@ -705,35 +727,78 @@ namespace OpenAstroAra.Server.Services {
             return StopSent.Answered;
         }
 
-        // The motor and stop commands that got no answer in time and are still on their way: each may yet reach the mount, and
-        // would stop (or start) what it moves then. Guarded by _gate.
-        private readonly List<(string Command, Task Landed)> _lateCommands = [];
+        // Every motor and stop command of the routine, numbered as it goes out. One on its way may yet reach the mount, and
+        // would stop (or start) what it moves then; so may one that ended with no answer (the client's own time limit, a lost
+        // connection), until the mount has answered a stop sent after it. Guarded by _gate.
+        private readonly List<(string Command, Task Ended)> _onTheWay = [];
+        private long _lastCommand;
+        private long _lastFailed; // the newest one that failed in any way
+        private long _lastUnanswered; // the newest one that ended with no answer
+        private long _lastTakenStop; // the newest stop the mount took
 
-        private void NoteLateCommand(string command, Task sent, long began) {
-            var landed = sent.ContinueWith(t => {
-                _ = t.Exception; // its fault is the late command's own: the stop that backed it up decides
-                var seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
-                LogLateCommandLanded(command, seconds);
+        /// <summary>Sends a motor or stop command and keeps what becomes of it, however late. Past <paramref name="limit"/> its
+        /// end goes to the log.</summary>
+        private Task TrackCommand(string command, Func<Task> send, bool isStop, TimeSpan limit) {
+            long number;
+            lock (_gate) {
+                number = ++_lastCommand;
+            }
+            var began = Stopwatch.GetTimestamp();
+            var sent = SendAsync();
+            var ended = sent.ContinueWith(t => {
+                var fault = t.Exception?.InnerException;
+                lock (_gate) {
+                    if (!t.IsCompletedSuccessfully) {
+                        _lastFailed = Math.Max(_lastFailed, number);
+                        if (AlpacaTelescopeDevice.IsNoAnswer(fault)) {
+                            _lastUnanswered = Math.Max(_lastUnanswered, number);
+                        }
+                    } else if (isStop) {
+                        _lastTakenStop = Math.Max(_lastTakenStop, number);
+                    }
+                }
+                var took = Stopwatch.GetElapsedTime(began);
+                if (took > limit) {
+                    LogLateCommandEnded(fault, command, fault is null ? "was answered" : "failed", took.TotalSeconds);
+                }
             }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             lock (_gate) {
-                _lateCommands.RemoveAll(static c => c.Landed.IsCompleted);
-                _lateCommands.Add((command, landed));
+                _onTheWay.RemoveAll(static c => c.Ended.IsCompleted);
+                if (!ended.IsCompleted) {
+                    _onTheWay.Add((command, ended));
+                }
+            }
+            return sent;
+
+            async Task SendAsync() => await send().ConfigureAwait(false);
+        }
+
+        private long LastCommand() {
+            lock (_gate) {
+                return _lastCommand;
+            }
+        }
+
+        /// <summary>The mount took every command sent after number <paramref name="before"/>.</summary>
+        private bool TookAllSince(long before) {
+            lock (_gate) {
+                return _lastFailed <= before && _onTheWay.TrueForAll(static c => c.Ended.IsCompleted);
             }
         }
 
         /// <summary>The commands still on their way, for the log; empty when there are none.</summary>
         private string LateCommandNames() {
             lock (_gate) {
-                return string.Join(", ", _lateCommands.Where(static c => !c.Landed.IsCompleted).Select(static c => c.Command).Distinct());
+                return string.Join(", ", _onTheWay.Where(static c => !c.Ended.IsCompleted).Select(static c => c.Command).Distinct());
             }
         }
 
-        /// <summary>Waits until no command that got no answer in time is on its way any more. False when one still is after
+        /// <summary>Waits until no command is on its way any more. False when one still is after
         /// <paramref name="within"/>.</summary>
-        private async Task<bool> LateCommandsLandAsync(TimeSpan within, TimeProvider clock, CancellationToken ct) {
+        private async Task<bool> LateCommandsEndAsync(TimeSpan within, TimeProvider clock, CancellationToken ct) {
             Task late;
             lock (_gate) {
-                late = Task.WhenAll(_lateCommands.Select(static c => c.Landed));
+                late = Task.WhenAll(_onTheWay.Select(static c => c.Ended));
             }
             try {
                 await late.WaitAsync(within, clock, ct).ConfigureAwait(false);
@@ -743,19 +808,40 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
-        /// <summary>Before the run moves the mount: waits until no command that got no answer in time is on its way any
-        /// more, so an old stop cannot land on the new move. False when one still is after
-        /// <see cref="TurnStopWindow"/>: the mount does not answer, and the run must not move it.</summary>
-        private async Task<bool> MayMoveAfterLateCommandsAsync(CancellationToken ct) {
-            if (LateCommandNames() is not { Length: > 0 } late) {
-                return true;
+        /// <summary>Before the run moves the mount: an old stop must not land on the new move. Waits until no command is on its
+        /// way any more; then, when one ended with no answer, sends a stop (again, until one is answered), because only a newer
+        /// stop the mount took says that the link carried out, or dropped, what came before it. False when that takes longer
+        /// than <see cref="TurnStopWindow"/>: the mount does not answer, and the run must not move it.</summary>
+        private async Task<bool> MayMoveAfterLateCommandsAsync(int gen, CancellationToken ct) {
+            var began = Clock.GetTimestamp();
+            var logged = false;
+            while (true) {
+                var late = LateCommandNames();
+                if (late.Length == 0 && !StopIsUnanswered()) {
+                    return true;
+                }
+                if (!logged) {
+                    logged = true;
+                    LogMoveWaitsForLateCommand(late.Length > 0 ? late : "a command that got no answer");
+                }
+                var left = TurnStopWindow - Clock.GetElapsedTime(began);
+                if (left <= TimeSpan.Zero || !await LateCommandsEndAsync(left, Clock, ct).ConfigureAwait(false)) {
+                    LogLateCommandNeverAnswered(TurnStopWindow.TotalSeconds);
+                    return false;
+                }
+                ThrowIfRunEnded(gen);
+                if (StopIsUnanswered()) {
+                    await SendTurnStopAsync(gen).ConfigureAwait(false);
+                    await Task.Delay(WholeMilliseconds(StopVerifyPoll), Clock, ct).ConfigureAwait(false);
+                    ThrowIfRunEnded(gen);
+                }
             }
-            LogMoveWaitsForLateCommand(late);
-            if (await LateCommandsLandAsync(TurnStopWindow, Clock, ct).ConfigureAwait(false)) {
-                return true;
+
+            bool StopIsUnanswered() {
+                lock (_gate) {
+                    return _lastUnanswered > _lastTakenStop;
+                }
             }
-            LogLateCommandNeverLanded(LateCommandNames(), TurnStopWindow.TotalSeconds);
-            return false;
         }
 
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -803,7 +889,7 @@ namespace OpenAstroAra.Server.Services {
         /// (<paramref name="stopSentUtc"/>). Its age plays no part: a reading asked for after the stop counts
         /// however old it is by the time it is judged (a driver that answered it from an older sample is seen by the sample's
         /// own time, <see cref="StillWatch"/>). Each read is still bounded (<see cref="ReadStillnessAsync"/>:
-        /// <see cref="StopCommandTimeout"/> in the run's exit, <see cref="TurnReadTimeout"/> after a turn): a reply that takes
+        /// <see cref="TurnReadTimeout"/>): a reply that takes
         /// longer is "not confirmed", and the loop reads again within its window.</summary>
         internal static bool UntrustedForStillness([NotNullWhen(false)] MountReading? r, DateTimeOffset stopSentUtc) =>
             r is null || (r.RaHours == 0.0 && r.DecDegrees == 0.0) || r.ReadAtUtc < stopSentUtc;
@@ -904,14 +990,14 @@ namespace OpenAstroAra.Server.Services {
         [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align: {Command} took {Seconds:F2} s")]
         private partial void LogMountCommandTook(string command, double seconds);
 
-        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: {Command}, which did not answer in time, came back after {Seconds:F2} s")]
-        private partial void LogLateCommandLanded(string command, double seconds);
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: {Command}, which got no answer in time, {Ended} after {Seconds:F2} s")]
+        private partial void LogLateCommandEnded(Exception? exception, string command, string ended, double seconds);
 
-        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: {Commands} is still on its way to the mount — the next move waits for it, so it cannot land on that move")]
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: {Commands} may still reach the mount — the next move waits until the mount has answered a newer stop")]
         private partial void LogMoveWaitsForLateCommand(string commands);
 
-        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: {Commands} is still on its way to the mount after {Seconds:F0} s — the mount is not moved")]
-        private partial void LogLateCommandNeverLanded(string commands, double seconds);
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the mount did not answer a stop within {Seconds:F0} s — it is not moved")]
+        private partial void LogLateCommandNeverAnswered(double seconds);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: {Commands} is still on its way to the mount as {By} takes it over — it may land on what {By} does next")]
         private partial void LogLateCommandsAtTakeover(string by, string commands);

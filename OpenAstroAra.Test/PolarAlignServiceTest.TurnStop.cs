@@ -18,6 +18,7 @@ using OpenAstroAra.Server.Services;
 using OpenAstroAra.Test.PolarAlign;
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -152,7 +153,8 @@ namespace OpenAstroAra.Test {
             Assert.That(frames.Frames.Select(f => f.Moving), Has.All.False, "a frame was taken while the mount turned. " + mount.Describe());
             var turns = RaTurns(mount);
             Assert.That(turns, Has.Length.EqualTo(2), "the second turn did not start on top of the running motor. " + mount.Describe());
-            Assert.That(Math.Abs(turns[0].TrueDeltaHaDeg), Is.InRange(15.0, 18.0), "the second stop went out 2 s later, in the middle of the stall");
+            Assert.That(Math.Abs(turns[0].TrueDeltaHaDeg), refused ? Is.InRange(15.0, 18.0) : Is.InRange(21.0, 26.0),
+                refused ? "the second stop went out 2 s later, in the middle of the stall" : "the second stop went out once the readings after the stall showed the mount turning");
         }
 
         [Test]
@@ -361,6 +363,7 @@ namespace OpenAstroAra.Test {
             using var _ = svc;
             svc.StopCommandTimeout = TimeSpan.FromMilliseconds(100);
             svc.StopVerifyWindow = TimeSpan.FromMilliseconds(500);
+            svc.TurnStopWindow = TimeSpan.FromSeconds(4); // the exit waits for the stop too, in real time
             if (atDone) {
                 // The second turn's stop hangs: the next move is Done's Find Home.
                 frames.OnFrame = n => mount.HangNextStop = n == 2 ? stuck : mount.HangNextStop;
@@ -455,16 +458,19 @@ namespace OpenAstroAra.Test {
             var mount = PolledGemAt(-4.0);
             mount.MoveAxisStopIgnored = 1;
             var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hung = 0;
             mount.OnFreshRead = _ => {
-                if (RaStops(mount).Length == 1) {
-                    mount.OnFreshRead = null;
+                if (RaStops(mount).Length == 1 && Interlocked.Exchange(ref hung, 1) == 0) {
                     mount.HangNextStop = stuck;
+                }
+                if (mount.StopHung.Task.IsCompleted) {
+                    ((ManualMountClock)mount.Clock).AutoAdvance = false; // the turn waits for its next reading
                 }
             };
             var ws = new WsRecorder();
             var (svc, frames) = NewTurnStopService(mount, ws);
             using var _ = svc;
-            svc.StopCommandTimeout = TimeSpan.FromSeconds(30); // the run is stuck in that send
+            svc.StopCommandTimeout = TimeSpan.FromSeconds(30); // the stop stays on its way
             svc.RunUnwindGrace = TimeSpan.FromSeconds(2.5);
             svc.TakeoverStopBound = TimeSpan.FromMilliseconds(500);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -607,11 +613,195 @@ namespace OpenAstroAra.Test {
             Assert.That(RaTurns(mount), Has.Length.EqualTo(2));
         }
 
+        /// <summary>The daemon's turn-stop and exit timings, ten times as fast, for a run in real time on a link where every answer
+        /// of the mount takes 3.5 s: longer than the 3 s a stop command gets.</summary>
+        private static void UseASlowLink(FakeGemMount mount, PolarAlignService svc) {
+            UseTheContractsStopTimings(svc);
+            svc.StopCommandTimeout /= 10;
+            svc.StopVerifyPoll /= 10;
+            svc.StopVerifyStillFor /= 10;
+            svc.StopVerifyNotBefore /= 10;
+            svc.StopResendAfter /= 10;
+            svc.StopVerifyWindow /= 10;
+            svc.TurnReadTimeout /= 10;
+            svc.TurnStopWindow /= 10;
+            svc.AxisSettle = TimeSpan.FromMilliseconds(250);
+            mount.SlowReads = TimeSpan.FromMilliseconds(350);
+            mount.SlowStopAnswers = TimeSpan.FromMilliseconds(350);
+        }
+
+        // In real time. Every stop and every reading is answered 3.5 s late (of the daemon's timings, here ten times as fast),
+        // and one or two readings after the turn fail: the mount stands, so the run goes on.
+        [TestCase(1)]
+        [TestCase(2)]
+        public async Task A_run_where_every_answer_takes_3_5_s_and_a_reading_fails_still_measures(int failures) {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+            UseASlowLink(mount, svc);
+            var reads = 0;
+            mount.OnFreshRead = _ => {
+                if (!mount.IsMoving && RaTurns(mount).Length == 1 && Interlocked.Increment(ref reads) == 2) {
+                    mount.FreshReadsFail = failures;
+                }
+            };
+
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
+            Assert.That(reads, Is.GreaterThanOrEqualTo(3), "a reading failed and others were asked for");
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(2));
+            mount.SlowReads = TimeSpan.Zero;
+            mount.SlowStopAnswers = TimeSpan.Zero;
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // The same link as the user presses Stop in a turn: the mount did stop, so nobody is told to cut its power.
+        [TestCase(1)]
+        [TestCase(2)]
+        public async Task A_Stop_where_every_answer_takes_3_5_s_and_a_reading_fails_is_confirmed(int failures) {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws, NewStore(), benchMotors: false);
+            UseASlowLink(mount, svc);
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await mount.FirstMove.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
+            var reads = 0;
+            mount.OnFreshRead = _ => mount.FreshReadsFail = Interlocked.Increment(ref reads) is var n && n >= 2 && n < 2 + failures ? 1 : 0;
+
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero, "the stop was confirmed");
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
+            Assert.That(mount.IsMoving, Is.False);
+        }
+
+        // The first stop is answered 13 s late, and the readings fail for 10 s more: 23 s after the turn, 10 s after the stop.
+        [Test]
+        public async Task The_time_the_first_stop_took_does_not_count_in_the_wait_for_a_still_mount() {
+            var mount = PolledGemAt(-4.0);
+            var clock = (ManualMountClock)mount.Clock;
+            mount.RaStopAnswer = number => {
+                if (number == 1) {
+                    clock.Advance(TimeSpan.FromSeconds(13));
+                }
+                return Task.CompletedTask;
+            };
+            mount.OnFreshRead = _ => {
+                var first = RaTurns(mount).FirstOrDefault(t => t.EndedAt is not null);
+                mount.FreshReadsFail = first is not null && mount.Now - first.EndedAt!.Value < TimeSpan.FromSeconds(23) ? 1 : 0;
+            };
+            var ws = new WsRecorder();
+            var (svc, _) = NewTurnStopService(mount, ws);
+            using var __ = svc;
+
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            mount.OnFreshRead = null;
+            mount.FreshReadsFail = 0;
+            await StopQuicklyAsync(svc).ConfigureAwait(false);
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
+        }
+
+        [Test]
+        public async Task A_reading_is_asked_for_while_a_turns_second_stop_is_on_its_way() {
+            var mount = PolledGemAt(-4.0);
+            var answers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondStop = 0L;
+            var waited = TimeSpan.MaxValue;
+            mount.RaStopAnswer = number => {
+                if (number == 2) {
+                    Interlocked.Exchange(ref secondStop, Stopwatch.GetTimestamp());
+                }
+                return number <= 2 ? answers.Task : Task.CompletedTask;
+            };
+            mount.OnFreshRead = _ => {
+                if (Interlocked.Read(ref secondStop) is var sent and not 0 && !answers.Task.IsCompleted) {
+                    waited = Stopwatch.GetElapsedTime(sent);
+                    answers.TrySetResult();
+                }
+            };
+            var ws = new WsRecorder();
+            var (svc, _) = NewTurnStopService(mount, ws);
+            using var __ = svc;
+            svc.StopCommandTimeout = TimeSpan.FromSeconds(2); // real time: what each of the two stops takes
+
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            mount.OnFreshRead = null;
+            await StopQuicklyAsync(svc).ConfigureAwait(false);
+
+            Assert.That(waited, Is.LessThan(TimeSpan.FromSeconds(1.5)), "the reading waited for the stop's time limit");
+        }
+
+        // ── a stop that was taken is not sent again for nothing ──────────────────────────────
+
+        [Test]
+        public async Task A_stop_the_mount_took_is_sent_again_only_when_a_reading_shows_it_turning() {
+            // The readings fail for 8 s after the first turn: there is nothing to say that the mount turns.
+            var mount = PolledGemAt(-4.0);
+            mount.OnFreshRead = _ => {
+                var first = RaTurns(mount).FirstOrDefault(t => t.EndedAt is not null);
+                mount.FreshReadsFail = first is not null && mount.Now - first.EndedAt!.Value < TimeSpan.FromSeconds(8) ? 1 : 0;
+            };
+            var ws = new WsRecorder();
+            var (svc, frames) = NewTurnStopService(mount, ws);
+            using var _ = svc;
+
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            var stops = RaStops(mount).Length;
+            mount.OnFreshRead = null;
+            mount.FreshReadsFail = 0;
+            await StopQuicklyAsync(svc).ConfigureAwait(false);
+
+            Assert.That((frames.Frames.First(f => f.Turns == 1).At - RaTurns(mount)[0].EndedAt!.Value).TotalSeconds, Is.GreaterThan(8.0));
+            Assert.That(stops, Is.EqualTo(2), "one stop a turn");
+        }
+
+        // The first stop was taken and answered late; the second, sent meanwhile, never got an answer: the link gave up on it,
+        // and the mount's side may still carry it out. A newer stop has to be answered before the mount is moved again.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_stop_the_link_gave_up_on_is_followed_by_one_that_is_answered_before_the_next_turn(bool answers) {
+            var mount = PolledGemAt(-4.0);
+            var late = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            mount.RaStopAnswer = number => {
+                if (number == 1) {
+                    return late.Task;
+                }
+                if (number == 2) {
+                    late.TrySetResult();
+                    return Task.FromException(new TimeoutException("no answer"));
+                }
+                return answers || number > 100 ? Task.CompletedTask : Task.FromException(new TimeoutException("no answer"));
+            };
+            var ws = new WsRecorder();
+            var (svc, frames) = NewTurnStopService(mount, ws);
+            using var _ = svc;
+            svc.StopCommandTimeout = TimeSpan.FromMilliseconds(100);
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var state = (await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false)).State;
+            mount.RaStopAnswer = null;
+
+            Assert.That(state, Is.EqualTo(answers ? "adjusting" : "failed"));
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(answers ? 2 : 1), mount.Describe());
+            if (answers) {
+                var second = RaTurns(mount)[1];
+                var before = RaStops(mount).Where(s => s.At <= second.StartedAt).ToArray();
+                Assert.That(before, Has.Length.EqualTo(3), "a third stop, answered, before the second turn");
+                Assert.That(before[2].At, Is.GreaterThanOrEqualTo(frames.Frames.First(f => f.Turns == 1).At), "once the next move is due");
+            } else {
+                var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+                Assert.That(error.GetProperty("message").GetString(), Does.StartWith(PolarAlignService.MountNotAnsweringMessage));
+            }
+            await StopQuicklyAsync(svc).ConfigureAwait(false);
+        }
+
         [Test]
         public async Task A_turns_stop_is_sent_again_while_a_reading_hangs() {
-            // The stop is lost and the first reading after it hangs: the next stop does not wait for that reading.
+            // The mount refuses the stop and the first reading after it hangs: the next stop does not wait for that reading.
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
-            mount.MoveAxisStopIgnored = 1;
+            mount.AxisStopsFail = 1;
             var hang = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             mount.HangReads = hang;
             var ws = new WsRecorder();
@@ -695,8 +885,7 @@ namespace OpenAstroAra.Test {
             Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo(PolarAlignService.MountDidNotStop));
             Assert.That(frames.Frames, Has.Count.EqualTo(1), "no frame after the turn");
             var turn = RaTurns(mount).Single();
-            var stops = mount.Stops.Where(s => s.Kind == StopKind.AxisStop && s.Axis == 0).TakeWhile(s => s.At < turn.EndedAt + svc.TurnStopWindow).ToArray();
-            Assert.That(stops, Has.Length.InRange(8, 11), "sent again about every 2 s for the 20 s window. " + mount.Describe());
+            Assert.That(RaStops(mount).Count(s => s.At < turn.EndedAt + svc.TurnStopWindow), Is.EqualTo(1), "the mount took it, and nothing says that it turns. " + mount.Describe());
             Assert.That(mount.Now - turn.EndedAt!.Value, Is.InRange(svc.TurnStopWindow, svc.TurnStopWindow + TimeSpan.FromSeconds(1)));
         }
 

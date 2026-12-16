@@ -95,12 +95,13 @@ class PolarAlignApi implements PolarAlignClient {
   /// confirmed the mount stopped. Its slowest end (`EndWorstCase` in
   /// PolarAlignService.MountStop.cs) is a stuck run: one round of stop
   /// commands (3 × 3 s), the 15 s unwind grace, then the stop it confirms
-  /// itself (8 s window, plus the poll, two 3 s reads and one more 9 s round):
-  /// 47.25 s. The margin covers tracking off, the session row and the camera
-  /// release, so the app never reports a failed Stop while the daemon is still
-  /// stopping the mount. PolarAlignServiceTest reads this value and checks it
-  /// against the daemon's bound.
-  static const endTimeout = Duration(seconds: 60);
+  /// itself (a 9 s round, the 20 s a mount seen still gets on a slow link, the
+  /// poll, a 6 s read and one more round): 68.25 s. The margin covers tracking
+  /// off, the session row and the camera release, so the app never reports a
+  /// failed Stop while the daemon is still stopping the mount.
+  /// PolarAlignServiceTest reads this value and checks it against the daemon's
+  /// bound.
+  static const endTimeout = Duration(seconds: 80);
 
   /// Single-frame mode: take the next adjust frame. 202-Accepted; a 409
   /// outside the adjust phase.

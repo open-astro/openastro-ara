@@ -237,7 +237,8 @@ namespace OpenAstroAra.Test {
         // refuse its first motor command).
         [Test]
         public async Task A_Start_while_the_last_runs_exit_resends_its_stop_still_turns_the_mount() {
-            var mount = new FakeStopMount(tracking: true) { RefusesMotor = true };
+            // No reading confirms the old run's stop until it was resent.
+            var mount = new FakeStopMount(tracking: true) { RefusesMotor = true, ReadSampledBefore = TimeSpan.FromHours(1) };
             var ws = new WsRecorder();
             mount.EventCount = () => ws.Events.Count;
             using var svc = NewService(NewFake(), new HookedSolver(), mount.Mock, ws, store: NewStore());
@@ -253,7 +254,13 @@ namespace OpenAstroAra.Test {
             mount.RefusesMotor = false;
 
             var at = mount.Count;
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var start = svc.StartAsync(null, CancellationToken.None);
+            while (mount.Since(at).Count(c => c == "abort polar_align") < 2) {
+                Assert.That(watch.Elapsed, Is.LessThan(SignalTimeout), "the old exit never resent its stop");
+                await Task.Delay(5).ConfigureAwait(false);
+            }
+            mount.ReadSampledBefore = TimeSpan.Zero;
+            await start.ConfigureAwait(false);
             var mark = Mark(svc); // the Start waited for the old run, whose error event is out by now
             var status = await PollStateAsync(svc, mark, "adjusting", "failed").ConfigureAwait(false);
 
