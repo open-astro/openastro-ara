@@ -936,30 +936,26 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         void Walk(ISequenceContainer container) {
             foreach (var item in container.GetItemsSnapshot()) {
                 if (item is not ISequenceContainer child) continue;
-                if (SimpleModeCoordinates(child) is not null) {
+                var around = running;
+                if (OpenAstroAra.Sequencer.Utility.ItemUtility.CarriesTarget(child)) {
                     if (child.Status is not (SequenceEntityStatus.FINISHED or SequenceEntityStatus.SKIPPED or SequenceEntityStatus.FAILED or SequenceEntityStatus.DISABLED)) {
                         first ??= child;
                     }
                     if (child.Status == SequenceEntityStatus.RUNNING) {
                         running = child;
-                        return;
                     }
                 }
+                // A panel that runs inside a target block is the target, not the block around it.
                 Walk(child);
-                if (running is not null) return;
+                if (!ReferenceEquals(running, around) || (running is not null && child.Status == SequenceEntityStatus.RUNNING)) return;
             }
         }
     }
 
     /// <summary>The coordinates of a target found by <see cref="FindActiveTarget"/>.</summary>
     internal static OpenAstroAra.Astrometry.Coordinates? TargetCoordinates(ISequenceContainer target) =>
-        target is IDeepSkyObjectContainer dso ? dso.Target?.InputCoordinates?.Coordinates : SimpleModeCoordinates(target);
-
-    /// <summary>Simple Mode's generated block holds the target's coordinates on its own go-to and
-    /// AboveHorizonCondition (imaging_run_body.dart); null for any other container. The meridian flip
-    /// reads the same place (<see cref="OpenAstroAra.Sequencer.Utility.ItemUtility.RetrieveTargetCoordinates"/>).</summary>
-    private static OpenAstroAra.Astrometry.Coordinates? SimpleModeCoordinates(ISequenceContainer block) =>
-        OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(block);
+        target is IDeepSkyObjectContainer dso ? dso.Target?.InputCoordinates?.Coordinates
+            : OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target);
 
     /// <summary>Prefer the RUNNING target container (the one a pause interrupted) over the
     /// plan's first, so a multi-target plan re-centers the right target. Reads the live plan

@@ -15,6 +15,7 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -185,6 +186,187 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             await Flip(flip, block);
 
             FlippedTo(MountReads);
+        }
+
+        private SequentialContainer Imaging(out MeridianFlipTrigger flip) {
+            var imaging = new SequentialContainer { Name = "Imaging" };
+            imaging.Add(new WaitForTimeSpan());
+            flip = NewTrigger();
+            imaging.Add(flip);
+            return imaging;
+        }
+
+        private SlewScopeToAltAz ToThePanel() => new(profile.Object, telescope.Object, Mock.Of<IGuiderMediator>());
+
+        [Test]
+        public async Task An_edited_go_to_wins_over_the_horizon_condition_that_kept_the_old_target() {
+            // The app writes the target twice, and nothing keeps the two in step when one is edited.
+            var block = new SequentialContainer { Name = "target" };
+            block.Add(GoTo(Second));
+            var imaging = Imaging(out var flip);
+            block.Add(imaging);
+            block.Add(Horizon(First));
+            Run(block);
+
+            await Flip(flip, imaging);
+
+            FlippedTo(Second);
+        }
+
+        [Test]
+        public async Task A_go_to_nobody_filled_in_leaves_the_horizon_condition_its_say() {
+            var block = new SequentialContainer { Name = "framed" };
+            block.Add(new CenterAndRotate());
+            var imaging = Imaging(out var flip);
+            block.Add(imaging);
+            block.Add(Horizon(First));
+            Run(block);
+
+            await Flip(flip, imaging);
+
+            FlippedTo(First);
+        }
+
+        [Test]
+        public async Task A_panel_flips_to_its_own_go_to_not_to_the_target_of_the_block_around_it() {
+            var outer = new SequentialContainer { Name = "mosaic" };
+            var panel = new SequentialContainer { Name = "panel 2" };
+            panel.Add(GoTo(Second));
+            var imaging = Imaging(out var flip);
+            panel.Add(imaging);
+            outer.Add(panel);
+            outer.Add(Horizon(First));
+            Run(outer);
+
+            await Flip(flip, imaging);
+
+            FlippedTo(Second);
+        }
+
+        [Test]
+        public async Task The_go_to_in_a_block_that_prepares_the_target_is_found() {
+            var root = new SequenceRootContainer();
+            root.Add(GoTo(First));
+            root.Add(Imaging(out _));
+            var prepare = new SequentialContainer { Name = "Prepare B" };
+            prepare.Add(GoTo(Second));
+            root.Add(prepare);
+            var running = Imaging(out var flip);
+            root.Add(running);
+
+            await Flip(flip, running);
+
+            FlippedTo(Second);
+        }
+
+        [TestCase("alt/az")]
+        [TestCase("park")]
+        [TestCase("home")]
+        public async Task After_a_move_to_no_target_the_flip_goes_to_where_the_mount_points(string move) {
+            // [go-to, Imaging, Slew to Alt/Az, Flats]: the target imaged earlier is past the meridian, so the flip went there.
+            var root = new SequenceRootContainer();
+            root.Add(GoTo(Second));
+            root.Add(Imaging(out _));
+            root.Add(move switch {
+                "alt/az" => ToThePanel(),
+                "park" => new ParkScope(telescope.Object, Mock.Of<IGuiderMediator>()),
+                _ => new FindHome(telescope.Object, Mock.Of<IGuiderMediator>()),
+            });
+            var flats = Imaging(out var flip);
+            root.Add(flats);
+
+            await Flip(flip, flats);
+
+            FlippedTo(MountReads);
+        }
+
+        [Test]
+        public async Task A_block_that_was_skipped_never_moved_the_mount() {
+            var root = new SequenceRootContainer();
+            root.Add(GoTo(First));
+            var skipped = new SequentialContainer { Name = "Prepare B" };
+            skipped.Add(GoTo(Second));
+            skipped.Status = SequenceEntityStatus.SKIPPED;
+            root.Add(skipped);
+            var running = Imaging(out var flip);
+            root.Add(running);
+
+            await Flip(flip, running);
+
+            FlippedTo(First);
+        }
+
+        [Test]
+        public async Task Before_the_go_to_of_the_next_target_the_flip_goes_to_the_last_one() {
+            // The trigger sits on the second block and is asked before its first step, which is no go-to.
+            var root = new SequenceRootContainer();
+            root.Add(GoTo(First));
+            root.Add(Imaging(out _));
+            var next = new SequentialContainer { Name = "second" };
+            next.Add(new WaitForTimeSpan());
+            next.Add(GoTo(Second));
+            next.Add(Horizon(Second));
+            var flip = NewTrigger();
+            next.Add(flip);
+            root.Add(next);
+
+            await Flip(flip, next);
+
+            FlippedTo(First);
+        }
+
+        [Test]
+        public async Task In_the_next_round_of_a_loop_the_mount_is_still_on_the_last_go_to() {
+            var loop = new SequentialContainer { Name = "two targets, over and over" };
+            loop.Add(new LoopCondition { Iterations = 2 });
+            loop.Add(GoTo(First));
+            loop.Add(GoTo(Second));
+            var flip = NewTrigger();
+            loop.Add(flip);
+            Run(loop);
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo { Connected = true, TrackingEnabled = true, TimeToMeridianFlip = 6, Coordinates = MountReads });
+            foreach (var step in loop.GetItemsSnapshot()) {
+                await step.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
+                step.ResetProgress();
+            }
+            loop.Iterations = 1;
+
+            await Flip(flip, loop);
+
+            FlippedTo(Second);
+        }
+
+        /// <summary>The second of two targets with the flip trigger on its block, run by the engine while the mount is still at
+        /// the first target, 2 minutes before its meridian.</summary>
+        private async Task<int> RunSecondTargetAsync(bool goToIsNext) {
+            var at = First;
+            var slews = 0;
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, Coordinates = at, TimeToMeridianFlip = slews == 0 ? 1.9 / 60 : 1.2,
+            });
+            telescope.Setup(t => t.GetCurrentPosition()).Returns(() => at);
+            telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback<Coordinates, CancellationToken>((to, _) => { at = to; slews++; }).ReturnsAsync(true);
+            profile.SetupGet(p => p.ActiveProfile.MeridianFlipSettings).Returns(Mock.Of<IMeridianFlipSettings>(s =>
+                s.AutoFlip == true && s.MinutesAfterMeridian == 5 && s.MaxMinutesAfterMeridian == 5));
+            var block = new SequentialContainer { Name = "second" };
+            if (!goToIsNext) {
+                block.Add(new WaitForTimeSpan { Time = 0 });
+            }
+            block.Add(GoTo(Second));
+            block.Add(new WaitForTimeSpan { Time = 0 });
+            block.Add(NewTrigger());
+            Run(block);
+
+            await block.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
+            return slews;
+        }
+
+        [Test]
+        public async Task With_another_step_before_the_go_to_the_flip_does_not_wait() {
+            // That step can be an hour long, and the mount tracks on.
+            Assert.That(await RunSecondTargetAsync(goToIsNext: false), Is.EqualTo(1));
+            FlippedTo(First);
         }
     }
 }

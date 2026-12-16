@@ -603,10 +603,11 @@ Ara assumes you're asleep while it works:
   together. So can a run that starts just after the target crossed the meridian. The mount stays
   on the side it is on, but the whole routine runs (settle, re-center, guiding); if the re-center
   fails, the run pauses like any failed flip.
-- **Where a flip goes:** to the target of the plan's running block, not to where the mount happens to
-  read. If the mount points more than 1° away from that target, Ara first checks that the target itself
+- **Where a flip goes:** to the target the plan last went to (its Slew to RA/Dec or Center step), not to
+  where the mount happens to read. If the mount points more than 1° away from that target, Ara first checks that the target itself
   is far enough past the meridian. If it is not, nothing moves: Ara alerts you and pauses the run. Resume
-  then takes the mount back to the target first. A plan with no target flips to where the mount points.
+  then takes the mount back to the target first. A plan with no target,
+  or one that has moved on to a flat panel or the zenith, flips to where the mount points.
 - A flip that comes due at a filter change runs before the change: it re-centers through the
   filter that just finished.
 - **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert and
