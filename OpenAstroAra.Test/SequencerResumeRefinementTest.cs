@@ -111,7 +111,7 @@ namespace OpenAstroAra.Test {
                 Guid id, Func<CancellationToken, Task<PlateSolveResult>>? centerBehaviour = null,
                 IProfileStore? profileStore = null, Func<HeadlessSequencerFactory, JsonElement>? bodyBuilder = null,
                 Microsoft.Extensions.Logging.ILogger<SequencerService>? logger = null, bool wireServices = true,
-                UnattendedShutdownService? shutdown = null) {
+                Func<bool>? guiderIsStarting = null, UnattendedShutdownService? shutdown = null, INotificationService? notifications = null) {
             var af = new FakeAutofocus();
             var factory = HeadlessSequencerFactory.WithDefaults(autofocusExecutor: af);
             factory.Items.Add(new AsksDuringTheSolveItem());
@@ -132,7 +132,8 @@ namespace OpenAstroAra.Test {
                 profileStore: profileStore, logger: logger,
                 centeringResolver: wireServices ? () => centering.Object : null,
                 autofocusResolver: wireServices ? () => af : null,
-                unattendedShutdown: shutdown);
+                unattendedShutdown: shutdown, notifications: notifications,
+                guiderResolver: () => Mock.Of<IGuiderMediator>(g => g.IsStartingGuiding == (guiderIsStarting != null && guiderIsStarting())));
             return (svc, centering, af);
         }
 
@@ -456,6 +457,94 @@ namespace OpenAstroAra.Test {
 
             Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
             Assert.That(af.Runs, Is.EqualTo(4), "the refocus the user asked for, and no second one");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Resume_during_a_calibration_from_the_panel_moves_nothing_until_it_has_ended(bool recenter) {
+            // 2026-12-15 — Start Guiding paused the run, the user started guiding on the panel and it calibrated (332 s).
+            var id = Guid.NewGuid();
+            var calibrating = true;
+            var (svc, centering, _) = BuildService(id, bodyBuilder: SimpleModeBody, guiderIsStarting: () => Volatile.Read(ref calibrating));
+            await PauseAtBoundaryAsync(svc, id);
+            var paused = await svc.GetRunStateAsync(id, CancellationToken.None);
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: recenter, Refocus: false), null, CancellationToken.None);
+            await Task.Delay(1500);
+
+            var waiting = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(waiting!.State, Is.EqualTo(SequenceRunState.Running));
+            Assert.That(waiting.CurrentInstructionDescription, Is.EqualTo(SequencerService.WaitsForGuiderDescription));
+            Assert.That(waiting.InstructionsCompleted, Is.EqualTo(paused!.InstructionsCompleted), "no step ran");
+            centering.VerifyNoOtherCalls();
+
+            Volatile.Write(ref calibrating, false);
+            Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()), recenter ? Times.Once() : Times.Never());
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_Stop_or_a_Pause_ends_a_Resume_that_waits_for_the_guider(bool stop) {
+            var id = Guid.NewGuid();
+            var calibrating = true;
+            var (svc, centering, _) = BuildService(id, guiderIsStarting: () => Volatile.Read(ref calibrating));
+            await PauseAtBoundaryAsync(svc, id);
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            if (stop) {
+                await svc.StopAsync(id, null, CancellationToken.None);
+                Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Stopped));
+            } else {
+                await svc.PauseAsync(id, null, CancellationToken.None);
+                await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+                Volatile.Write(ref calibrating, false);
+                await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: false, Refocus: false), null, CancellationToken.None);
+                Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+            }
+            centering.VerifyNoOtherCalls();
+        }
+
+        [TestCase(true, TestName = "Guiding_started_on_the_panel_says_the_run_is_still_paused_and_restarts_the_unattended_clock")]
+        [TestCase(false, TestName = "A_panel_start_that_failed_restarts_the_unattended_clock_and_says_nothing_works")]
+        public async Task A_panel_start_of_guiding_leaves_the_run_paused(bool guiding) {
+            var id = Guid.NewGuid();
+            var told = new System.Collections.Concurrent.ConcurrentQueue<NotificationDto>();
+            var notifications = new Mock<INotificationService>();
+            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Callback<NotificationDto, CancellationToken>((n, _) => told.Enqueue(n)).Returns(Task.FromResult<NotificationDto>(null!));
+            using var shutdown = new UnattendedShutdownService();
+            var (svc, _, af) = BuildService(id, bodyBuilder: FocusNextBody, shutdown: shutdown, notifications: notifications.Object);
+            af.Converge = false;
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
+            shutdown.NotifyUserActivity("equipment.post"); // the tap on Guide, as the endpoint filter reports it
+            Assert.That(shutdown.IsCountingDown, Is.False, "precondition");
+
+            await svc.PanelGuidingStartEndedAsync(guiding, CancellationToken.None);
+
+            Assert.That(shutdown.IsCountingDown, Is.True, "nobody has resumed the run yet");
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(told.Where(n => n.Message == "Guiding works. The run is still paused: press Resume.").Count(), Is.EqualTo(guiding ? 1 : 0));
+            await svc.AbortAsync(id, null, CancellationToken.None);
+        }
+
+        [Test]
+        public async Task A_panel_start_of_guiding_with_no_paused_run_says_nothing_and_a_users_own_pause_gets_no_clock() {
+            var id = Guid.NewGuid();
+            var notifications = new Mock<INotificationService>();
+            using var shutdown = new UnattendedShutdownService();
+            var (svc, _, _) = BuildService(id, shutdown: shutdown, notifications: notifications.Object);
+
+            await svc.PanelGuidingStartEndedAsync(true, CancellationToken.None);
+            notifications.VerifyNoOtherCalls();
+
+            await PauseAtBoundaryAsync(svc, id);
+            await svc.PanelGuidingStartEndedAsync(true, CancellationToken.None);
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == SequencerService.StillPausedTitle), It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(shutdown.IsCountingDown, Is.False, "the user paused this run; no failure holds it");
+            await svc.AbortAsync(id, null, CancellationToken.None);
         }
 
         [Test]

@@ -120,7 +120,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             Func<SafetyReactionService?>? safetyReactionResolver = null,
             // 2026-12-03 — the mount service: a user's Resume re-arms its tracking watch, and turns tracking
             // back on after a tracking_lost hold.
-            Func<ITelescopeService?>? telescopeServiceResolver = null) {
+            Func<ITelescopeService?>? telescopeServiceResolver = null,
+            // #1589 — a Resume waits for a start of guiding (a calibration) that still runs.
+            Func<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator?>? guiderResolver = null) {
         _deserializer = deserializer;
         _ws = ws;
         _sequencesResolver = sequencesResolver;
@@ -140,6 +142,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         _safetyMonitorResolver = safetyMonitorResolver;
         _safetyReactionResolver = safetyReactionResolver;
         _telescopeServiceResolver = telescopeServiceResolver;
+        _guiderResolver = guiderResolver;
     }
 
     // 2026-12-03 — the mount service: a user's Resume re-arms its tracking watch, and turns tracking back on
@@ -443,7 +446,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // the same explicit user command (that IS the user coming back).
             if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.Running)
                 || run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
-                run.SetDescription(ResumedDescription);
+                run.SetDescription(GuiderIsStarting(id) ? WaitsForGuiderDescription : ResumedDescription);
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
                 WriteCheckpointIfOwner(run, id);
                 // §38.10 — while the rig sat paused on the SAME target, pointing
@@ -451,7 +454,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // optionally refocus — BEFORE the gate releases, while the engine
                 // is still suspended and the rig idle. The background task owns
                 // the gate release; every path ends in Gate.Resume().
-                if (TryBeginResumeRefinement(id, run, request)) {
+                if (TryBeginResumeRefinement(id, run, request) || TryHoldResumeForGuider(id, run)) {
                     return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
                 }
             }
@@ -2129,6 +2132,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 Gate.RequestPause(frames);
             }
         }
+
+        public bool PauseAskedDuringRefinement { get { lock (_refinementEnd) { return _pauseDuringRefinement; } } }
 
         public void ForgetPauseDuringRefinement() {
             lock (_refinementEnd) {

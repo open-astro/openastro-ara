@@ -409,13 +409,35 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         // Guide pressed by hand gets the same preparation as a run's Start Guiding: the custody module
         // takes the guide camera from any setup holder and clears a stale lease, so the guider does not
         // refuse with "polar-alignment session in progress" (review of #1365).
-        _ = RunAndReportAsync(accepted, async () => {
+        // #1589 — and it follows the run's rule for a new calibration: the run goes on with this one after Resume.
+        Interlocked.Increment(ref _panelStarts);
+        _ = EndPanelStartAsync(RunAndReportAsync(accepted, () => {
             ThrowIfOutOfStep("Start guiding");
-            await Custody.TakeForGuidingAsync(this, CancellationToken.None).ConfigureAwait(false);
-            return await guider.StartGuiding(forceCalibration: false, _noProgress, CancellationToken.None).ConfigureAwait(false);
-        }, ditherGuider: null, startGuider: guider);
+            return StartGuidingOnThisPierSide(forceCalibration: false, _noProgress, CancellationToken.None);
+        }, ditherGuider: null, startGuider: guider));
         return Task.FromResult(accepted);
     }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Fire-and-forget boundary: a fault in telling the run how the start ended must not become an unobserved task exception. Log-and-recover.")]
+    private async Task EndPanelStartAsync(Task<bool> start) {
+        var guiding = false;
+        try {
+            guiding = await start.ConfigureAwait(false);
+        } finally {
+            Interlocked.Decrement(ref _panelStarts);
+        }
+        try {
+            if (_sequencerResolver?.Invoke() is { } sequencer) {
+                await sequencer.PanelGuidingStartEndedAsync(guiding, CancellationToken.None).ConfigureAwait(false);
+            }
+        } catch (Exception ex) {
+            LogRunNotTold(ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not tell the paused run that guiding was started from the panel")]
+    private partial void LogRunNotTold(Exception ex);
 
     public Task<OperationAcceptedDto> StopGuidingAsync(string? idempotencyKey, CancellationToken ct) {
         var guider = RequireConnectedGuider();
@@ -460,7 +482,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Fire-and-forget boundary: the op's fault becomes the terminal event's error instead of an unobserved task exception.")]
-    private async Task RunAndReportAsync(OperationAcceptedDto accepted, Func<Task<bool>> op, PHD2Guider? ditherGuider, PHD2Guider? startGuider = null) {
+    private async Task<bool> RunAndReportAsync(OperationAcceptedDto accepted, Func<Task<bool>> op, PHD2Guider? ditherGuider, PHD2Guider? startGuider = null) {
         bool ok;
         string? error = null;
         try {
@@ -483,6 +505,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         if (ditherGuider is not null) {
             await PublishDitherCompleteAsync(accepted.OperationId, ok, error).ConfigureAwait(false);
         }
+        return ok;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

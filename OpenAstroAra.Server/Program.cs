@@ -1168,7 +1168,9 @@ public partial class Program {
                 () => sp.GetService<SafetyReactionService>(),
                 // 2026-12-03 — a user's Resume re-arms the mount's tracking watch, and turns tracking
                 // back on after a hold for a tracking stop.
-                () => sp.GetService<ITelescopeService>()));
+                () => sp.GetService<ITelescopeService>(),
+                // #1589 — a Resume waits for a calibration started from the guider panel.
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
         // The same singleton as a hosted service so its IHostedService.StopAsync
         // cancels any in-flight sequence runs on daemon shutdown.

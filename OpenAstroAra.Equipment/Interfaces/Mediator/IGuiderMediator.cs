@@ -64,6 +64,10 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// failed, or Ara stopped it. The callers that ask a second time before they pause the run then pause at once.</summary>
         bool LastStartEndedForGood => false;
 
+        /// <summary>#1589: a start of guiding is running, whoever asked for it: picking the star, calibrating or settling.
+        /// The mount must not be moved meanwhile. It ends by itself; a calibration that stops moving on is given up.</summary>
+        bool IsStartingGuiding => false;
+
         /// <summary>#1716: guide on a new calibration. If that fails, put back the guider's saved
         /// calibration, guide on it and warn. False only when neither gives guiding.</summary>
         Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token);

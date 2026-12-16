@@ -95,6 +95,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             }
         }
 
+        /// <summary>A start of guiding runs, or the guider calibrates (a calibration found running after a reconnect).</summary>
+        public bool IsStartingGuiding => _startGate.CurrentCount == 0 || State == PhdAppState.CALIBRATING;
+
         private void NoteStartAlive() => Interlocked.Exchange(ref _startAliveAt, Environment.TickCount64);
 
         /// <summary>The calibration moved on. <paramref name="step"/>: a finished step, whose length the stall limit follows.</summary>

@@ -206,6 +206,9 @@ namespace OpenAstroAra.Test {
             /// <summary>A guider in a guiding session (the user started it while the run waited).</summary>
             public bool GuiderIsGuiding { get; set; }
 
+            /// <summary>A start of guiding from the panel is still running (it calibrates).</summary>
+            public bool GuiderIsStarting { get; set; }
+
             /// <summary>Null = the guider stops at once. Otherwise how long its stop takes.</summary>
             public Func<CancellationToken, Task>? GuiderStop { get; set; }
 
@@ -402,7 +405,8 @@ namespace OpenAstroAra.Test {
                     sequencesResolver: () => sequences.Object, checkpoint: null, unattendedShutdown: Shutdown, profileStore: Store,
                     notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
                     telescopeResolver: () => telescope.Object, safetyMonitorResolver: () => safety.Object,
-                    safetyReactionResolver: () => Safety, telescopeServiceResolver: () => TrackingService.Object) {
+                    safetyReactionResolver: () => Safety, telescopeServiceResolver: () => TrackingService.Object,
+                    guiderResolver: () => Mock.Of<IGuiderMediator>(g => g.IsStartingGuiding == GuiderIsStarting)) {
                     UtcNow = () => Crossing + TimeSpan.FromMinutes(30), // long past any pause around the meridian
                 };
             }
@@ -691,6 +695,23 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Sent, Is.EqualTo(new[] { "guider stop", "unpark", GoToTheTarget, "centre", "guider start" }),
                 "no go-to under a guider that is guiding; guiding is asked for again once the mount is back and the pointing confirmed");
             Assert.That(bench.Routine.Flips, Is.EqualTo(1), "no flip was due");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Resume_does_not_go_back_to_the_target_while_the_guider_calibrates(bool guidingLost) {
+            using var bench = new Bench { GuidingLost = guidingLost };
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            if (guidingLost) {
+                bench.Mount = TrackingElsewhere(); // unparked by hand
+            }
+            bench.GuiderIsStarting = true; // the user pressed Guide on the panel
+
+            AssertHeld(bench, paused, await bench.ResumeAndSettleAsync(), SequencerService.GuiderStartingLine);
+
+            bench.GuiderIsStarting = false;
+            Assert.That((await bench.ResumeAndSettleAsync()).State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Does.Contain(GoToTheTarget));
         }
 
         [Test]

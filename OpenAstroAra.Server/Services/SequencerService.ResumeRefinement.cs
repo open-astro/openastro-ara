@@ -131,6 +131,9 @@ public sealed partial class SequencerService {
             } catch (ObjectDisposedException) {
                 return; // run reached terminal + disposed — nothing to refine
             }
+            if (!await WaitForGuiderStartAsync(id, run, runToken).ConfigureAwait(false)) {
+                return;
+            }
             await EmitResumeRecenteringAsync(id, run, recenter, refocus);
 
             // §38.10a altitude guard + bounded re-center, through the ONE shared TargetRecenter

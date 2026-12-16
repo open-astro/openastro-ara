@@ -97,6 +97,10 @@ public sealed partial class GuiderService : IGuiderMediator {
         return await guider.StartGuiding(forceCalibration, progress ?? _noProgress, token).ConfigureAwait(false);
     }
 
+    private int _panelStarts; // starts asked for on the panel and not ended yet
+
+    public bool IsStartingGuiding => Volatile.Read(ref _panelStarts) > 0 || MediatorGuider()?.IsStartingGuiding == true;
+
     internal Func<DateTimeOffset> CalibrationNightClock { get; set; } = () => DateTimeOffset.UtcNow;
 
     private const string CalibrationFailedEvent = "guider.calibration.failed";

@@ -190,6 +190,11 @@ public interface ISequencerService {
     /// waiting: the Session's reading in <see cref="RigOccupancy"/>.</summary>
     bool HasUnfinishedRun { get; }
 
+    /// <summary>#1589 — a start of guiding from the guider panel has ended. A paused run stays paused: the user is told so
+    /// when the start worked, and a run held by a failure gets its unattended-shutdown clock back, which the tap on the
+    /// panel had cancelled.</summary>
+    Task PanelGuidingStartEndedAsync(bool guiding, CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>
     /// §35 — resume the given runs (the safety engine's auto-resume when conditions turn safe again). Same
     /// CAS + gate-release semantics as <see cref="ResumeAsync"/> but daemon-automated (no §58.12 user-activity

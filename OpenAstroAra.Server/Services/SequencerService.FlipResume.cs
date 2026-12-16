@@ -152,6 +152,10 @@ public sealed partial class SequencerService {
                 $"The target is crossing the meridian, where your profile pauses the mount, so {stays}. Press Resume in {minutes} min"));
             return true;
         }
+        if (GuiderIsStarting(id)) {
+            HoldFlipPause(id, run, GuiderStartingLine);
+            return true;
+        }
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
@@ -290,6 +294,10 @@ public sealed partial class SequencerService {
         if (MinutesLeftInMeridianPause(flip, coords) is { } minutes) {
             HoldFlipPause(id, run, FormattableString.Invariant(
                 $"The target is crossing the meridian, where your profile pauses the mount, so Ara does not move the mount. Press Resume in {minutes} min"));
+            return true;
+        }
+        if (GuiderIsStarting(id)) {
+            HoldFlipPause(id, run, GuiderStartingLine);
             return true;
         }
         if (!run.TryClaimResumeRefinement()) {

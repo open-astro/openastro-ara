@@ -635,6 +635,10 @@ Ara assumes you're asleep while it works:
   mount on its own. Slew to a lower target before you turn tracking back on. The limit is off on
   a new profile and on an upgraded one, it is one value per profile (it does not follow the
   rotator angle). Simple Mode's Mount window shows it, with a **Change** button that opens this page.
+- **Starting guiding yourself while a run is paused:** **Guide** on the guider panel starts guiding,
+  calibrating again only where a plan would, but the run stays paused. Ara says so when guiding
+  works; press **Resume** to go on. If you press Resume while the guider still calibrates, Ara waits
+  for it and moves nothing meanwhile. If nobody resumes the run, the unattended shutdown still comes.
 - **Guiding after a flip:** the first flip on a mount makes a full guider calibration (a few
   minutes). Ara compares it with the one from before the flip and saves whether this mount needs
   Dec reversed, as the guider's **Meridian flip reverses Dec**. Later flips reuse the calibration.

@@ -30,6 +30,24 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: guiding started from the panel while a run waits
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` and `POST /api/v1/sequences/{id}/resume`. No new routes, keys, codes or events; `openapi.yaml` does not change.
+
+**Decision:** the run stays paused; only Resume moves it on. A panel start follows the plan's rule for a new calibration (cleared or failed, another target, the other side of the pier, "Force calibration each session") instead of always reusing the one in the guider. When it ends well and a run is `paused` or `paused_awaiting_user`, one Info notification says "Guiding works. The run is still paused: press Resume." Whatever way it ends, a run held by a failure gets its unattended-shutdown clock back with the full wait, since the POST itself counted as user activity and cancelled it; a user's own pause and a plan's prompt have no clock and get none.
+
+A Resume that arrives while a start of guiding still runs (star, calibration, settle) is accepted and the run reads `running` with "Resumed — waiting for the guider to finish starting". The gate stays shut, and nothing is sent to the mount, until that start has ended, well or not; the guider client gives up a calibration that makes no progress. A Pause or Stop ends the wait at once. After a failed flip, or a flip whose guiding did not come back, the Resume is refused instead: the run stays `paused_awaiting_user` with "The guider is still starting or calibrating, so Ara does not move the mount. Press Resume when it guides", because the sky, horizon and meridian checks made for its go-to would be minutes old.
+
+**Reasoning:** on the rig the run paused at Start Guiding, guiding was started from the panel and calibrated for 332 s, and nothing said that the run still waited. A Resume in those minutes would have slewed in the middle of the calibration.
+
+**Compatibility:** older clients show the description and the notification as they are.
+
+**Spec ref:** `OpenAstroAra.Server/Services/SequencerService.PanelGuiding.cs`, `GuiderService.StartGuidingAsync`, `IGuiderMediator.IsStartingGuiding`.
+
+**Related:** §38.10, §58.12, #1589; tests `GuiderPanelStartTest`, `SequencerResumeRefinementTest`, `SequencerFlipResumeTest`.
+
+---
+
 ## 2026-12-15 — #1589 rig night: the refocus on Resume stands in for the plan's next autofocus
 
 **Endpoint(s) or area:** `POST /api/v1/sequences/{id}/resume` with `refocus: true`, and what the run does next. No wire shape change; `openapi.yaml` does not change.

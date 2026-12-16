@@ -15,6 +15,9 @@
 - **A slew that cannot bring guiding back pauses the run** (#1589) instead of going on unguided.
 - **"Meridian flip reverses Dec" is learned from real calibrations only** (#1589): the guider turns an old calibration round by itself after a flip, and Ara could take that guess for a measured one and save the wrong answer. Ara now learns only from calibrations it saw being made, one on each side of the pier. Otherwise it saves nothing and calibrates again at the next flip.
 
+- **Starting guiding from the panel while a run waits is safe, and the run says it still waits** (#1589): when a run is paused and you start guiding yourself, Ara now tells you "Guiding works. The run is still paused: press Resume." Resume no longer moves the mount in the middle of the calibration: it waits until the guider has finished starting (after a failed flip it stays paused and asks you to press Resume again then). Guide on the panel also makes a new calibration for a new target or the other side of the pier, as a plan does.
+- **The unattended shutdown clock starts again after you start guiding from the panel** (#1589): the tap used to cancel it for good, so a run that still waited could stay powered and cold all night.
+
 ### Fixed (autofocus)
 - **"Recenter and refocus" on Resume no longer focuses twice** (#1589): when the plan's own Run Autofocus came right after the paused step, Ara ran a second full autofocus minutes after the first. That one step is now skipped, once, when the autofocus on Resume worked less than 15 minutes ago and neither the focuser nor the filter changed since. The autofocus after a filter change always runs.
 
