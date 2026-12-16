@@ -393,9 +393,9 @@ function araFirstSky(s, now) {
 }
 
 // Sky photos (DSS2) take at most [max] of the six connections the browser
-// opens to this server: one is the command poll, which is held open. At a dark site a tile that is not on disk can hang for
-// seconds, and six of them held up the command poll (a search, a goto) and the
-// star tiles with it. The engine loads every tile through XMLHttpRequest.
+// opens to this server: one is the command poll, which is held open. At a dark
+// site a tile that is not on disk can hang for seconds, and six of them held up
+// the command poll (a search, a goto) and the star tiles with it. The engine loads every tile through XMLHttpRequest.
 // Only the photo route has '/dss-' in its path (DSS_BASE below), so nothing else
 // waits; [s] counts those others in `loading`.
 function araPhotoLanes(proto, max, s) {
@@ -883,22 +883,27 @@ function syncSelection() {
 // - the framing box is put away. Simple Mode's Add to queue takes the box that
 //   is on, and it has no control for a mosaic, so a box left on by the full UI
 //   would turn or shift a Target nobody framed. Framing opens a new one.
-// - Simple Mode's pick stays marked in the full UI, but a pick made in the full
-//   UI is put down again: Simple Mode's pick is what its Plan shutter starts.
-var simpleKey = null;                       // what Simple Mode had picked when it was left
+// - Simple Mode's pick is what its Plan shutter starts, so it stays its own: it
+//   is still the one to frame on the way back, and a pick made in the full UI
+//   meanwhile is put down.
+var simplePick = { key: null, place: null, raDeg: null, decDeg: null, name: '' };
 function setLook(bare) {
   if (bare === CHART) return;
   if (frameOn) toggleFrame(false);
   frameRotDeg = 0; frameCols = frameRows = 1;
   syncSelection();
-  if (!bare) simpleKey = curKey;
-  else if (curKey !== simpleKey) {
-    curKey = null;
-    stel.core.selection = 0;
-    renderInfo(null);                       // still the full UI here: nothing is posted
-    frameRaDeg = frameDecDeg = null; frameTargetName = '';
+  if (!bare) {
+    simplePick = { key: curKey, place: placePick, raDeg: frameRaDeg, decDeg: frameDecDeg, name: frameTargetName };
+    placePick = null;
+  } else {
+    if (curKey !== simplePick.key) {
+      curKey = null;
+      stel.core.selection = 0;
+      renderInfo(null);                     // still the full UI here: nothing is posted
+    }
+    placePick = simplePick.place;
+    frameRaDeg = simplePick.raDeg; frameDecDeg = simplePick.decDeg; frameTargetName = simplePick.name;
   }
-  placePick = null;
   CHART = bare;
   document.documentElement.classList.toggle('bare', bare);
   renderFramePanel();
