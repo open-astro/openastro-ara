@@ -1208,7 +1208,7 @@ namespace OpenAstroAra.Test {
             Assert.That(announced.Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(announced.Message, Does.Contain(alert).And.Not.Contain("starts in"));
             Assert.That(progress.Reports, Has.Count.EqualTo(2));
-            Assert.That((progress.Reports[1].Source, progress.Reports[1].Status), Is.EqualTo(("MeridianFlip", string.Empty)), "a Pause or a Stop during the notice ends the wait on the run status");
+            Assert.That((progress.Reports[1].Source, progress.Reports[1].Status), Is.EqualTo(("MeridianFlip", string.Empty)), "a Stop or an Abort during the notice ends the wait on the run status");
             var first = progress.Reports[0];
             Assert.That(first, Is.TypeOf<MeridianFlipExecutor.WaitStatus>(), "the run status counts down from here");
             Assert.That((first.Source, ((MeridianFlipExecutor.WaitStatus)first).SecondsLeft), Is.EqualTo((MeridianFlipExecutor.WaitSource, secondsLeft)));

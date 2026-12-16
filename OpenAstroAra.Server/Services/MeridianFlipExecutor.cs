@@ -1318,7 +1318,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             try {
                 await Task.Delay(step, token);
             } catch (OperationCanceledException) {
-                progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty }); // a Pause or a Stop: no flip is coming now
+                progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty }); // a Stop or an Abort: no flip is coming now (a Pause does not get here)
                 throw;
             }
             remaining -= step;
