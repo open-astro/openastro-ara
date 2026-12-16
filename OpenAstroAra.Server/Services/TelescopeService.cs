@@ -460,7 +460,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                         var poseMove = BeginPoseMove(); // #2173 — the park's own motion, while its call runs and after
                         var parkSent = false;
                         try {
-                            parkSent = SendMotionTracking(motion, c, "park", c.Park);
+                            parkSent = SendMotion(motion, "park", c.Park, tracks: c);
                             if (!parkSent) {
                                 LogParkDroppedAfterAbort(StoppedSinceWords(abortEpoch)); // #2107 — named: a second park in flight too
                             }
@@ -812,23 +812,40 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// A raced GoTo's second abort already on its way goes first: the command waits for it (bounded), so the abort cannot
     /// reach the mount after the command and stop it. From here on the command is on the wire: a raced GoTo that returns now
     /// keeps its abort back for it.
-    /// <para>#2067 — it replaces every motor move: from here on no lease runs out, and no start that fails late leaves one, so
-    /// no MoveAxis 0 lands on it. A lease's stop already on its way goes first, as a second abort does. A stop that came since
-    /// the command was asked for, also while it waited here, drops it: false, and nothing was sent. A command that failed, in
-    /// any way, replaced nothing: the axes are as before it, and a stop one is owed goes out. After one that got no answer
-    /// that stop may end a move the mount did take; a mount that stands, after a move Ara says failed, is better than a
-    /// motor that nothing stops.</para>
+    /// <para>#2067 — a motor that runs, or may run, is stopped first: a GoTo does not end a motor's own move on every mount, and
+    /// a driver may drop a move for a stop that comes after it. The command waits for these stops too, then turns tracking on
+    /// (<paramref name="tracks"/>, for a GoTo and a park, #2073): some mounts refuse either without it (ITelescopeV4; an iOptron
+    /// does not park from a stationary state), and a stop may turn it off. All that takes seconds on a slow link: a stop that
+    /// came since the command was asked for, up to its own call, drops it: false, nothing was sent, and tracking is as the stop
+    /// left it. A command that failed, in any way, replaced nothing: the axes are as before it, and a stop one is owed goes
+    /// out. After one that got no answer that stop may end a move the mount did take; a mount that stands, after a move Ara
+    /// says failed, is better than a motor that nothing stops.</para>
     /// <para>A stop that came while the command was on its way may have reached the mount first, which then moves after it: the
     /// mount is stopped again (<see cref="StopAgainIfOvertaken"/>). <paramref name="what"/> names the command in the log.</para></summary>
-    private bool SendMotion(long token, string what, Action send) {
-        var axes = Lease.BeginAll(moves: true);
-        var (stops, asked) = NoteMotionOnTheWire(token);
-        try {
-            WaitForReAbort(stops);
-            if (AbortedSince(asked)) {
-                NotReplaced();
+    private bool SendMotion(long token, string what, Action send, ITelescopeDevice? tracks = null) {
+        var asked = NoteMotionOnTheWire(token);
+        if (!AbortedSince(asked)) {
+            Lease.StopAll();
+            SendDueStops();
+        }
+        WaitForReAbort();
+        var trackingTurnedOn = false;
+        if (tracks is not null) {
+            if (!TryEnableTrackingUnlessAborted(tracks, asked, out trackingTurnedOn)) {
+                NoteMotionFailed(token);
                 return false;
             }
+            WaitForReAbort();
+        }
+        var axes = Lease.BeginAll(moves: true);
+        if (AbortedSince(asked)) {
+            NotReplaced();
+            if (tracks is not null) {
+                TurnTrackingOffAgain(tracks, trackingTurnedOn);
+            }
+            return false;
+        }
+        try {
             send();
         } catch (Exception ex) {
             NotReplaced();
@@ -851,24 +868,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             ArmLeaseTimer(true);
             NoteMotionFailed(token);
         }
-    }
-
-    /// <summary>#2073, #2067 — sends a GoTo or a park with tracking on: some mounts refuse either without it (ITelescopeV4; an
-    /// iOptron does not park from a stationary state). Those calls take seconds on a slow link: a stop since the command was
-    /// asked for drops it, before them, during them, and up to its own call. False then: nothing was sent, and tracking is as
-    /// the stop left it. An abort already on its way goes first: it may turn tracking off.</summary>
-    private bool SendMotionTracking(long token, ITelescopeDevice client, string what, Action send) {
-        var (stops, asked) = NoteMotionOnTheWire(token);
-        WaitForReAbort(stops);
-        if (!TryEnableTrackingUnlessAborted(client, asked, out var trackingTurnedOn)) {
-            NoteMotionFailed(token);
-            return false;
-        }
-        if (SendMotion(token, what, send)) {
-            return true;
-        }
-        TurnTrackingOffAgain(client, trackingTurnedOn);
-        return false;
     }
 
     /// <summary>#2066 (ADR rule 3) — a stop that landed while the command was on the wire (Emergency Stop's latch, Stop Mount,
@@ -902,17 +901,21 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     /// <summary>#2066 — the command's checks are done and its calls start now: a raced GoTo that returns from here on keeps
-    /// its second abort back for it. Returns the stops already on their way, which the command waits for first, and the
-    /// abort count it was asked for at.</summary>
-    private (Task Stops, long Asked) NoteMotionOnTheWire(long token) {
+    /// its second abort back for it. Returns the abort count it was asked for at.</summary>
+    private long NoteMotionOnTheWire(long token) {
         lock (_abortReasonsGate) {
             var note = _pendingMotions[token];
             note.OnTheWire = true;
-            return (_reAbortSent, note.From);
+            return note.From;
         }
     }
 
-    private void WaitForReAbort(Task reAbort) {
+    /// <summary>Waits for the stops that are on their way to the mount.</summary>
+    private void WaitForReAbort() {
+        Task reAbort;
+        lock (_abortReasonsGate) {
+            reAbort = _reAbortSent;
+        }
         if (reAbort.IsCompleted) {
             return;
         }
@@ -1129,13 +1132,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     /// <summary>#2067 — a routine's motor start waits, as a GoTo does, for a lease's stop that is on its way to the mount.</summary>
-    private Task WaitForLeaseStopAsync() {
-        Task sent;
-        lock (_abortReasonsGate) {
-            sent = _reAbortSent;
-        }
-        return sent.IsCompleted ? Task.CompletedTask : Task.Run(() => WaitForReAbort(sent), CancellationToken.None);
-    }
+    private Task WaitForLeaseStopAsync() => Task.Run(WaitForReAbort, CancellationToken.None);
 
     /// <summary>#2107 — who stopped the mount since <paramref name="since"/>, for a refused renewal's sentence: the stop
     /// from outside the routine when there is one (Polar Align reads its own stop last), else whatever counted.</summary>
@@ -1150,6 +1147,15 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     internal void CheckLeases() {
         if (TakeDueStops() is { } due) {
             SendStops(due.Client, due.Axes, due.Abort, due.Sent);
+        }
+    }
+
+    /// <summary>As <see cref="CheckLeases"/>, without waiting for the stops: they are on their way when this returns, so a move
+    /// sent after it waits for them.</summary>
+    private void SendDueStops() {
+        ArmLeaseTimer(true);
+        if (TakeDueStops() is { } due) {
+            _ = Task.Run(() => SendStops(due.Client, due.Axes, due.Abort, due.Sent), CancellationToken.None);
         }
     }
 
@@ -1497,8 +1503,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // a refused write is logged at Debug and the slew attempt stays authoritative.
                 // Async goto: returns immediately, Slewing goes true; the refresh cache surfaces
                 // State="slewing" until the mount settles.
-                if (!SendMotionTracking(motion!.Value, client, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"slew to RA {raHours}h Dec {decDeg}°"),
-                        () => client.SlewToCoordinatesAsync(raHours, decDeg))) {
+                if (!SendMotion(motion!.Value, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"slew to RA {raHours}h Dec {decDeg}°"),
+                        () => client.SlewToCoordinatesAsync(raHours, decDeg), tracks: client)) {
                     LogSlewDroppedAfterAbort(raHours, decDeg);
                     ClearPendingSlewTarget();
                     ClearPoseGotoTarget(); // #2173 review — never sent

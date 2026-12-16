@@ -77,6 +77,15 @@ public sealed class MoveAxisLease {
         }
     }
 
+    /// <summary>A GoTo, a park or a Find Home is about to go out: each axis whose motor may run is due its stop now.</summary>
+    public void StopAll() {
+        lock (_gate) {
+            foreach (var axis in _axes.Values.Where(a => a.MayRun)) {
+                axis.Held = (DateTimeOffset.MinValue, double.NaN);
+            }
+        }
+    }
+
     /// <summary>A start that the mount took, or may have taken, is over: the motor runs. Its deadline (with
     /// <paramref name="leaseMs"/>) runs from now, unless the axis is to be stopped: a stop was sent since, which the mount may
     /// have taken before the start, or <paramref name="stop"/>. True when that stop is due, at once. False, with nothing

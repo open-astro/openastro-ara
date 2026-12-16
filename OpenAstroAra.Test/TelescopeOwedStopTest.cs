@@ -274,7 +274,7 @@ namespace OpenAstroAra.Test {
             clock.Advance(TimeSpan.FromSeconds(10));
             svc.CheckLeases();
 
-            Assert.That(device.MoveAxisStops, Is.Zero);
+            Assert.That(device.MoveAxisStops, Is.EqualTo(1), "only the one before the park");
         }
 
         // ── a stop the mount did not take ────────────────────────────────────────────────────
@@ -396,6 +396,32 @@ namespace OpenAstroAra.Test {
             Assert.That(device.MoveAxisStops, Is.EqualTo(stops), "a MoveAxis 0 now would stop the " + later);
         }
 
+        // A GoTo does not end a motor's own move on every mount (an iOptron goes on with both), and the user may never have let
+        // go of the pad, or its stop was lost: the motor is stopped first. First, as some drivers drop a move for a later stop.
+        [Test]
+        public async Task A_motor_that_may_run_is_stopped_before_a_move_goes_out(
+                [Values("goto", "park", "home")] string move, [Values(null, 1000)] int? leaseMs, [Values] bool stopLost) {
+            using var device = new FakeTelescopeDevice { TrackingOn = false };
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await svc.MoveAxisAsync(0, 1.0, leaseMs, CancellationToken.None);
+            if (stopLost) {
+                device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
+                await Assert.ThatAsync(() => SendAsync(svc, device, "stop"), Throws.InstanceOf<TimeoutException>());
+            }
+            var order = new ConcurrentQueue<string>();
+            device.OnMoveAxis = (axis, rate) => order.Enqueue($"axis {axis} at {rate}");
+            device.OnTrackingWrite = on => order.Enqueue("tracking " + on);
+            (device.OnPark, device.OnFindHome, device.OnSlew) = (() => order.Enqueue(move), () => order.Enqueue(move), (_, _) => order.Enqueue(move));
+
+            await SendAsync(svc, device, move);
+            await WaitForAsync(() => order.Contains(move), "no move");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(order, Is.EqualTo(move == "home" ? new[] { "axis 0 at 0", move } : ["axis 0 at 0", "tracking True", move]));
+        }
+
         // The mount refused the move, so the motor still runs: the refusal does not replace the stop.
         [TestCase("goto")]
         [TestCase("start")]
@@ -408,7 +434,7 @@ namespace OpenAstroAra.Test {
             clock.Advance(TimeSpan.FromSeconds(1.1));
             svc.CheckLeases();
             static void Refuse() => throw new ASCOM.DriverException("Mount communications compromised");
-            device.OnMoveAxis = (_, rate) => { if (rate != 0) { Refuse(); } };
+            device.OnMoveAxis = (_, _) => Refuse(); // also the stop that goes out before a GoTo
             device.OnSlew = (_, _) => Refuse();
 
             if (refused == "goto") {
@@ -416,6 +442,7 @@ namespace OpenAstroAra.Test {
             } else {
                 await Assert.ThatAsync(() => SendAsync(svc, device, refused), Throws.InstanceOf<ASCOM.DriverException>());
             }
+            device.OnMoveAxis = null;
             var stops = device.MoveAxisStops;
             await WaitForAsync(() => {
                 clock.Advance(TimeSpan.FromSeconds(2));
@@ -968,12 +995,12 @@ namespace OpenAstroAra.Test {
             device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
             clock.Advance(TimeSpan.FromSeconds(1.1));
             svc.CheckLeases();
-            device.OnMoveAxis = null;
             Exception failure = fault == "no answer" ? new TimeoutException(fault)
                 : new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused);
             (device.ParkThrows, device.FindHomeThrows, device.OnSlew) = (failure, failure, (_, _) => throw failure);
 
-            await SendAsync(svc, device, move);
+            await SendAsync(svc, device, move); // the stop that goes out before it is not taken either
+            device.OnMoveAxis = null;
             var stops = device.MoveAxisStops;
             await WaitForAsync(() => {
                 clock.Advance(TimeSpan.FromSeconds(2));

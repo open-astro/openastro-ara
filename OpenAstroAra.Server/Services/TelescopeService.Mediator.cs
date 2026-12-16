@@ -521,10 +521,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         lock (_abortReasonsGate) {
             _owedAbort = new OwedAbort(BumpAbortEpoch(MountStopReasons.Watchdog), MountStopReasons.Watchdog, what: null);
         }
-        ArmLeaseTimer(true);
-        if (TakeDueStops() is { } due) {
-            _ = Task.Run(() => SendStops(due.Client, due.Axes, due.Abort, due.Sent), CancellationToken.None);
-        }
+        SendDueStops();
     }
 
     public async Task WaitForSlew(CancellationToken token) {
@@ -638,9 +635,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             var opTask = Task.Run(() => {
                 if (motion is not long token) {
                     action(client);
-                } else if (!(op == "telescope.findhome"
-                        ? SendMotion(token, op, () => action(client))
-                        : SendMotionTracking(token, client, op, () => action(client)))) {
+                } else if (!SendMotion(token, op, () => action(client), tracks: op == "telescope.findhome" ? null : client)) {
                     // No op fault: a fault parks the mount, and the mount was just told to stop.
                     throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");
                 }
