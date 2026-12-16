@@ -253,9 +253,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 await BringGuidingBack(context, progress, token);
                 return;
             }
-            var contextCoordinates = ItemUtility.RetrieveContextCoordinates(context);
-            var target = contextCoordinates?.Coordinates;
-            if (contextCoordinates == null) {
+            // The block this flip runs in names the target, also in the plans Ara's client builds (no deep-sky container).
+            var target = ItemUtility.RetrieveTargetCoordinates(context);
+            if (target == null) {
                 target = telescopeMediator.GetCurrentPosition();
                 Logger.Warning("No target information available for flip. Taking current telescope coordinates instead for the flip.");
             }

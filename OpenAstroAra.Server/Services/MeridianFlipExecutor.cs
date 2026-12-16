@@ -216,9 +216,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         string? failReason = null;
         try {
             safety = profileStore?.GetSafetyPolicies();
+            failReason = TargetPlaceCheck(targetCoordinates, timeToFlip, settings);
             // #1589 — the clearance limit gates the flip whether or not the §58.9 layers are on: it is the
             // user's statement of where the camera reaches the mount, not an unattended-only extra.
-            failReason = ClearanceFlightCheck(targetCoordinates, timeToFlip, safety);
+            failReason ??= ClearanceFlightCheck(targetCoordinates, timeToFlip, safety);
             if (failReason is null && safety is { FlipSafetyEnabled: true }) {
                 failReason = await PreFlipFlightCheck(targetCoordinates, timeToFlip, settings, safety, token);
             }
@@ -1052,6 +1053,34 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
         Logger.Info($"Meridian Flip - Pre-flip flight check passed (predicted target altitude {predictedAlt:0.#}°).");
         return null;
+    }
+
+    /// <summary>How far from the target the mount may point and still count as on it: well clear of a night's drift, dithers
+    /// and a pointing error, and the same degree Resume uses (SequencerService.PointsAway).</summary>
+    private const double OnTargetDeg = 1;
+
+    /// <summary>#1589 — the flip is timed by where the mount points, but it goes to the run's target. When the two are far
+    /// apart (the mount was moved, or never reached the target) the target's own place decides: it must be past the
+    /// meridian by the profile's minutes at the flip, as the mount is. A go-to to a target that has not crossed lands
+    /// on the old side of the pier. Null = the flip may go there.</summary>
+    private string? TargetPlaceCheck(Coordinates target, TimeSpan timeToFlip, IMeridianFlipSettings settings) {
+        var mount = telescopeMediator.GetInfo();
+        if (mount.Coordinates is not { } at) {
+            return null; // the trigger asks for no flip on a mount whose position is unknown
+        }
+        var apart = (at - target).Distance.Degree;
+        if (apart <= OnTargetDeg) {
+            return null;
+        }
+        var pastMeridian = TelescopeService.HourAngleHours(target, mount.SiderealTime + timeToFlip.TotalHours);
+        Logger.Warning(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"Meridian Flip - The mount points {apart:0.#}° away from the run's target; the target's hour angle at the flip is {pastMeridian:0.##} h."));
+        if (pastMeridian * 60 >= settings.MinutesAfterMeridian) {
+            return null;
+        }
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"the mount points {apart:0.#}° away from the run's target, and that target is not far enough past the meridian to flip to. "
+            + $"Check where the mount points, then press Resume: Ara goes back to the target first.");
     }
 
     /// <summary>#1589 — the clearance gate: with the profile's clearance limit on, the flip does not start when

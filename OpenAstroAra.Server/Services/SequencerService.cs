@@ -947,19 +947,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     internal static OpenAstroAra.Astrometry.Coordinates? TargetCoordinates(ISequenceContainer target) =>
         target is IDeepSkyObjectContainer dso ? dso.Target?.InputCoordinates?.Coordinates : SimpleModeCoordinates(target);
 
-    /// <summary>Simple Mode's generated block holds the target's coordinates on its own
-    /// SlewScopeToRaDec and AboveHorizonCondition (imaging_run_body.dart); null for any other container.</summary>
-    private static OpenAstroAra.Astrometry.Coordinates? SimpleModeCoordinates(ISequenceContainer block) {
-        foreach (var item in block.GetItemsSnapshot()) {
-            if (item is OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec slew) return slew.Coordinates?.Coordinates;
-        }
-        if (block is OpenAstroAra.Sequencer.Container.SequenceContainer sc) {
-            foreach (var cond in sc.GetConditionsSnapshot()) {
-                if (cond is OpenAstroAra.Sequencer.Conditions.AboveHorizonCondition h) return h.Data?.Coordinates?.Coordinates;
-            }
-        }
-        return null;
-    }
+    /// <summary>Simple Mode's generated block holds the target's coordinates on its own go-to and
+    /// AboveHorizonCondition (imaging_run_body.dart); null for any other container. The meridian flip
+    /// reads the same place (<see cref="OpenAstroAra.Sequencer.Utility.ItemUtility.RetrieveTargetCoordinates"/>).</summary>
+    private static OpenAstroAra.Astrometry.Coordinates? SimpleModeCoordinates(ISequenceContainer block) =>
+        OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(block);
 
     /// <summary>Prefer the RUNNING target container (the one a pause interrupted) over the
     /// plan's first, so a multi-target plan re-centers the right target. Reads the live plan

@@ -20,6 +20,8 @@ using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Trigger;
 using System;
@@ -54,6 +56,70 @@ namespace OpenAstroAra.Sequencer.Utility {
             } else {
                 return null;
             }
+        }
+
+        /// <summary>#1589 — the target that instructions in <paramref name="block"/> work on, also in the plans Ara's client
+        /// builds (a plain block with a go-to and an <see cref="AboveHorizonCondition"/>, no deep-sky container).
+        /// Only <paramref name="block"/> and the containers around it are read, never a block beside them: another block's
+        /// go-to (the next target, the flats) would send the mount to the wrong place. A deep-sky container or a block with
+        /// the horizon condition wins; else the go-to that ran last in the nearest block that has one. Null = no target.</summary>
+        public static Coordinates? RetrieveTargetCoordinates(ISequenceContainer? block) {
+            for (var c = block; c != null; c = c.Parent) {
+                if (c is IDeepSkyObjectContainer { Target: { InputCoordinates: { } input, DeepSkyObject: not null } }) {
+                    return input.Coordinates;
+                }
+                if (HorizonTarget(c) is { } target) {
+                    return target;
+                }
+            }
+            ISequenceContainer? inner = null;
+            for (var c = block; c != null; inner = c, c = c.Parent) {
+                if (LastGoTo(c, inner) is { } target) {
+                    return target;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>The target a plain block carries itself: its horizon condition's, else its own go-to's. Null for a
+        /// container that has neither.</summary>
+        public static Coordinates? BlockTargetCoordinates(ISequenceContainer block) => HorizonTarget(block) ?? LastGoTo(block, null);
+
+        private static Coordinates? HorizonTarget(ISequenceContainer block) {
+            if (block is IConditionable conditionable) {
+                foreach (var condition in conditionable.GetConditionsSnapshot()) {
+                    // 0h/0° is a condition nobody filled in.
+                    if (condition is AboveHorizonCondition { Data.Coordinates.Coordinates: { } target } && (target.RA != 0 || target.Dec != 0)) {
+                        return target;
+                    }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>The last go-to before <paramref name="inner"/>, the part of the block that runs now. With no inner part:
+        /// the last one that has finished, else the first.</summary>
+        private static Coordinates? LastGoTo(ISequenceContainer block, ISequenceContainer? inner) {
+            Coordinates? first = null;
+            Coordinates? last = null;
+            foreach (var item in block.GetItemsSnapshot()) {
+                if (inner != null && ReferenceEquals(item, inner)) {
+                    return last;
+                }
+                var target = item switch {
+                    SlewScopeToRaDec goTo => goTo.Coordinates?.Coordinates,
+                    CenterAndRotate framed => framed.Coordinates?.Coordinates,
+                    _ => null,
+                };
+                if (target == null || item.Status == SequenceEntityStatus.DISABLED) {
+                    continue;
+                }
+                first ??= target;
+                if (inner != null || item.Status == SequenceEntityStatus.FINISHED) {
+                    last = target;
+                }
+            }
+            return last ?? first;
         }
 
         /// <summary>

@@ -287,6 +287,65 @@ namespace OpenAstroAra.Test {
             Assert.That(refused.Source, Is.EqualTo(MeridianFlipExecutor.RefusedSource), "stays on the run status until the resumed flip reports again");
         }
 
+        /// <summary>A mount 5 minutes past the meridian, at RA 5 h, and the profile that flips it there.</summary>
+        private void SetupMountAtTheFlip(double siderealHours = 5.0 + 5 / 60d) {
+            SetupProfile(recenter: false);
+            profileService.SetupGet(p => p.ActiveProfile.MeridianFlipSettings.MinutesAfterMeridian).Returns(5);
+            telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = PierSide.pierUnknown, SiderealTime = siderealHours,
+                Coordinates = new Coordinates(Angle.ByHours(5), Angle.ByDegree(60), Epoch.JNOW),
+            });
+        }
+
+        [TestCase(true, 6.5, 5.0833)]
+        [TestCase(false, 6.5, 5.0833)]
+        [TestCase(false, 5.1, 5.0833)]          // 1.5 degrees of sky away at Dec 60: at the meridian, not past it
+        [TestCase(true, 3.0, double.NaN)]       // nothing to check it against
+        public async Task A_target_far_from_the_mount_that_is_not_past_the_meridian_is_refused_with_an_alert(bool flipSafety, double targetRaHours, double siderealHours) {
+            SetupMountAtTheFlip(siderealHours);
+            SetupSafety(Safety(enabled: flipSafety));
+            var progress = new RecordingProgress();
+            var target = new Coordinates(Angle.ByHours(targetRaHours), Angle.ByDegree(62), Epoch.JNOW);
+
+            var ok = await CreateSafetySUT().MeridianFlip(target, TimeSpan.Zero, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "the run pauses");
+            Assert.That(callLog, Is.Empty, "neither the mount nor the guider was asked anything");
+            var alert = published.Single();
+            Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(alert.Message, Does.Contain("away from the run's target").And.Contain("press Resume"));
+            Assert.That(progress.Reports.Single(r => r.Source == MeridianFlipExecutor.RefusedSource).Status, Does.StartWith("Flip refused: the mount points "));
+        }
+
+        [TestCase(2.0, 62)]       // far, and long past the meridian: the flip brings the mount back to it
+        [TestCase(5.01, 60.1)]    // where the mount points, give or take the drift of a night
+        public async Task A_target_past_the_meridian_or_close_to_the_mount_is_flipped_to(double targetRaHours, double targetDecDeg) {
+            SetupMountAtTheFlip();
+            SetupSafety(Safety(enabled: false));
+            var target = new Coordinates(Angle.ByHours(targetRaHours), Angle.ByDegree(targetDecDeg), Epoch.JNOW);
+
+            var ok = await CreateSafetySUT().MeridianFlip(target, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            telescope.Verify(t => t.MeridianFlip(target, It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(published, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_far_target_that_passes_the_meridian_during_the_wait_is_flipped_to() {
+            SetupMountAtTheFlip();
+            SetupSafety(Safety(enabled: false));
+            // 4 s short of 5 minutes past the meridian now, and past them once the 6 s are waited out.
+            var target = new Coordinates(Angle.ByHours(5 + 64 / 3600d), Angle.ByDegree(80), Epoch.JNOW);
+            Assert.That(await CreateSafetySUT().MeridianFlip(target, TimeSpan.Zero, Progress, CancellationToken.None), Is.False, "precondition: not yet past it now");
+
+            using var cts = new CancellationTokenSource();
+            var progress = new RecordingProgress { Then = r => { if (r is MeridianFlipExecutor.WaitStatus) { cts.Cancel(); } } };
+
+            await Assert.ThatAsync(() => CreateSafetySUT().MeridianFlip(target, TimeSpan.FromSeconds(66), progress, cts.Token),
+                Throws.InstanceOf<OperationCanceledException>(), "the flip started its wait");
+        }
+
         [Test]
         public async Task MeridianFlip_runs_the_full_recovery_sequence_in_order_when_a_guider_is_connected() {
             SetupProfile(recenter: true);

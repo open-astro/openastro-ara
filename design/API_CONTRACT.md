@@ -30,6 +30,22 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: a flip goes to the run's own target
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames: one more sentence under `reason_code` `meridian_refused`. No new routes, keys, codes or events; `openapi.yaml` does not change.
+
+**Decision:** the flip's target is read from the block the flip trigger runs in and the containers around it, never from a block beside them: a deep-sky container or a block with an `AboveHorizonCondition` first, else the last go-to (Slew to RA/Dec, Center and Rotate) before the running part. Only a plan with none of these flips to the mount's reported position. When the mount points more than 1° from that target, the target's own hour angle at the flip must be past the profile's minutes after the meridian; otherwise the flip is refused before anything is sent to the mount or the guider: a critical alert, `meridian_refused` with "Flip refused: the mount points N° away from the run's target, …", and the run pauses awaiting the user. This holds with flip safety off too. Resume takes the mount back to the target first, as after any failed flip.
+
+**Reasoning:** on the rig both flips logged "No target information available for flip" although the plan had a target, and flipped to the mount's own reading, 1.4 arcmin off; the check after the flip then measured against that wrong point. The time of a flip comes from where the mount points, so a target far from there has to be checked by itself.
+
+**Compatibility:** none needed; clients show `reason_text` as it is.
+
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/ItemUtility.cs` (`RetrieveTargetCoordinates`), `Trigger/MeridianFlip/MeridianFlipTrigger.cs`, `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`TargetPlaceCheck`).
+
+**Related:** #1589, #1890; tests `MeridianFlipTriggerTargetTest`, `MeridianFlipExecutorTest`.
+
+---
+
 ## 2026-12-15 — #1589 rig night: the Dec direction is learned from measured calibrations only
 
 **Endpoint(s) or area:** `cal_flip_requires_dec_flip` of the guider's advanced settings, as a meridian flip writes it. No wire shape change.
