@@ -519,9 +519,14 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // abort gets the same lifecycle events as the panic button — tagged reason=watchdog,
         // so a watchdog-killed flip slew no longer reads as a normal slew_complete (the
         // #836 r4 follow-up from PORT_TODO).
-        _ = Task.Run(
-            () => AbortSlewCoreAsync(client, reason: MountStopReasons.Watchdog, rethrow: false),
-            CancellationToken.None);
+        // #2067 — counted and on its way before this returns: the park that follows it is the newer command, so this stop
+        // neither drops it nor reaches the mount after it (SendMotion).
+        TaskCompletionSource sent;
+        lock (_abortReasonsGate) {
+            BumpAbortEpoch(MountStopReasons.Watchdog);
+            sent = ReAbortOnItsWayLocked();
+        }
+        _ = Task.Run(() => SendReAbortAsync(client, MountStopReasons.Watchdog, sent), CancellationToken.None);
     }
 
     public async Task WaitForSlew(CancellationToken token) {
@@ -634,7 +639,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             // a hung HTTP call can't pin the sequence thread. The abandoned op is observed.
             var opTask = Task.Run(() => {
                 if (motion is long token) {
-                    SendMotion(token, client, () => action(client));
+                    if (!SendMotion(token, client, () => action(client))) {
+                        // No op fault: a fault parks the mount, and the mount was just told to stop.
+                        throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");
+                    }
                 } else {
                     action(client);
                 }

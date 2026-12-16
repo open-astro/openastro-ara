@@ -433,7 +433,7 @@ namespace OpenAstroAra.Test {
             var mount = NewMount().Object;
             using var svc = new PolarAlignService(NewFake(), NullLogger<PolarAlignService>.Instance, new ScriptedSolver(),
                 mount, MediatorMotionControl.For(mount), NewStore(), new WsRecorder(), log: null, new FakeFrameFetcher());
-            Assert.That(svc.EndWorstCase, Is.EqualTo(TimeSpan.FromSeconds(68.25)), "the default bounds");
+            Assert.That(svc.EndWorstCase, Is.EqualTo(TimeSpan.FromSeconds(70)), "the default bounds");
 
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "OpenAstroAra.sln"))) {

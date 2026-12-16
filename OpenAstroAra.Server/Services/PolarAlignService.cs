@@ -138,7 +138,7 @@ namespace OpenAstroAra.Server.Services {
         private int _generation;
 
         /// <summary>True while the routine runs, and while a run's exit still stops the mount (#2048): a failed run is
-        /// <c>failed</c> at once but sends its stop commands and its tracking write for up to 8 s more. A sequence start
+        /// <c>failed</c> at once but sends its stop commands and its tracking write for up to 20 s more. A sequence start
         /// or Emergency Stop then ends it and waits for that exit, so a resent AbortSlew or the tracking-off write never
         /// lands on the slew or the tracking that comes after it.</summary>
         public bool IsActive {
@@ -399,7 +399,7 @@ namespace OpenAstroAra.Server.Services {
                     _liveRun = null; // that run ended by itself (failed or checked): its exit stopped the mount
                 }
                 if (priorRun is not null) {
-                    await AwaitRunUnwindAsync(priorRun).ConfigureAwait(false);
+                    await AwaitRunUnwindAsync(priorRun, priorEnd).ConfigureAwait(false);
                 }
                 priorEnd?.ReleaseHold(); // a run that never unwound gives the mount's motion owner back here
                 priorCts?.Dispose();
@@ -573,15 +573,15 @@ namespace OpenAstroAra.Server.Services {
                 if (cts is not null) {
                     await cts.CancelAsync().ConfigureAwait(false);
                 }
-                var unwound = run is null || await AwaitRunUnwindAsync(run).ConfigureAwait(false);
+                var unwound = run is null || await AwaitRunUnwindAsync(run, end).ConfigureAwait(false);
                 cts?.Dispose();
                 if (!unwound && end is { MountStopped: null } && endRequest != TakenOver) {
-                    // The run is stuck in a call that ignores cancellation and never reached its exit: confirm the stop here,
-                    // and set tracking now as the exit would (it may never unwind; a mount left tracking runs on toward the
-                    // pier). #2066 — Guiding's hand-back is done here too: this end fences the run
+                    // The run is stuck in a call that ignores cancellation and never reached its exit: confirm the stop here (or
+                    // take the exit's answer, when it did so and got stuck after it), and set tracking now as the exit would (it
+                    // may never unwind; a mount left tracking runs on toward the pier). #2066 — Guiding's hand-back is done here too: this end fences the run
                     // below, so its exit writes nothing when it unwinds. A takeover that gave up waiting fenced the run's
                     // stops meanwhile (null): the mount is its own, nothing is written.
-                    var stopped = await StopMountMotionAsync(outcome, end.Fence).ConfigureAwait(false);
+                    var stopped = await end.ConfirmStopAsync(() => StopMountMotionAsync(outcome, end.Fence)).ConfigureAwait(false);
                     if (stopped is not null) {
                         NotePoseUnverifiedAfterRun(end, stopped);
                     }
@@ -809,7 +809,7 @@ namespace OpenAstroAra.Server.Services {
                 if (takenOver || end.Requested == TakenOver || StopsFenced(end.Fence)) {
                     // #2066 — Emergency Stop, the safety park, a park or a Find Home owns the mount now: it stops and checks
                     // the mount itself (Emergency Stop's second pass), or moves it on purpose. A stop round from here would
-                    // abort the park, and the confirmation (up to 8 s) would hold Emergency Stop's rung past its bound. A
+                    // abort the park, and the confirmation (up to 20 s) would hold Emergency Stop's rung past its bound. A
                     // fenced run (a takeover gave up waiting for it, or an end abandoned it) is in the same place.
                     LogExitLeftToTakeover(why);
                     return null;
@@ -818,7 +818,14 @@ namespace OpenAstroAra.Server.Services {
                     _exitsInFlight++;
                 }
                 try {
-                    exitStopped = await StopMountMotionAsync(why, end.Fence).ConfigureAwait(false);
+                    // Done's check is a step of the run: once a Stop comes it makes way for the one that ends the run.
+                    exitStopped = exitGoesOn
+                        ? await StopMountMotionAsync(why, end.Fence, handedOn: () => !IsCurrent(gen)).ConfigureAwait(false)
+                        : await end.ConfirmStopAsync(() => StopMountMotionAsync(why, end.Fence)).ConfigureAwait(false);
+                    if (exitStopped is null && exitGoesOn && !StopsFenced(end.Fence)) {
+                        (exited, exitGoesOn) = (false, false);
+                        return null;
+                    }
                     if (exitStopped is null) {
                         // Fenced while it stopped the mount: the mount is a takeover's now, no tracking write.
                         LogExitLeftToTakeover(why);
@@ -1608,13 +1615,21 @@ namespace OpenAstroAra.Server.Services {
 
         // Stop cancelled the loop; the unwind is bounded by the loop's own timeouts, but Stop must
         // not hang forever behind a wedged capture — after a grace period the task is abandoned
-        // (its finally still runs whenever the underlying call returns).
+        // (its finally still runs whenever the underlying call returns). #2067 — the time the run's exit takes to confirm
+        // the mount's stop does not count.
         /// <returns>False when the run did not unwind within the grace and was abandoned.</returns>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Stop must always complete; the run task's own boundary already logged any failure.")]
-        private async Task<bool> AwaitRunUnwindAsync(Task run) {
+        private async Task<bool> AwaitRunUnwindAsync(Task run, RunEnd? end) {
             try {
-                await run.WaitAsync(RunUnwindGrace, RunUnwindClock).ConfigureAwait(false);
+                var began = RunUnwindClock.GetTimestamp();
+                await Task.WhenAny(run, end?.StopCheckBegan ?? run).WaitAsync(RunUnwindGrace, RunUnwindClock).ConfigureAwait(false);
+                var left = RunUnwindGrace - RunUnwindClock.GetElapsedTime(began);
+                if (!run.IsCompleted) {
+                    // The run's exit is confirming its stop, inside its own time limits: that is no run that hangs.
+                    await end!.ConfirmStopAsync(static () => Task.FromResult<bool?>(null)).ConfigureAwait(false);
+                }
+                await run.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, RunUnwindClock).ConfigureAwait(false);
             } catch (TimeoutException) {
                 LogRunUnwindTimedOut();
                 return false;

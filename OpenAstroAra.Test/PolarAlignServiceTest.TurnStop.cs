@@ -511,6 +511,49 @@ namespace OpenAstroAra.Test {
             Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
         }
 
+        // The mount stands, but no stop of the RA axis is ever answered: no reason to have its power cut. The log names the stop.
+        [Test]
+        public async Task A_mount_that_stands_while_a_stop_gets_no_answer_is_told_as_stopped_at_the_end_of_the_window() {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            UseTheDaemonsLimits(svc, faster: 10);
+            var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            mount.RaStopAnswer = _ => never.Task;
+            var from = mount.Now;
+
+            var watch = Stopwatch.StartNew();
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var took = watch.Elapsed;
+            never.TrySetResult();
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
+            Assert.That(took, Is.GreaterThan(svc.StopVerifyWindow), "that stop could land on the next move");
+            Assert.That(mount.Stops.Count(s => s is { Kind: StopKind.AxisStop, Axis: 1 } && s.At >= from), Is.LessThanOrEqualTo(3),
+                "no more stops once the mount was seen still");
+        }
+
+        // A driver that refuses every stop: a mount that has stood at one place for 6 s is told as stopped, and not before.
+        [Test]
+        public async Task A_mount_that_refuses_every_stop_is_told_as_stopped_only_once_it_stood_for_6_s() {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            UseTheDaemonsLimits(svc, faster: 10);
+            mount.RefusesAxisStops = true;
+
+            var watch = Stopwatch.StartNew();
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var took = watch.Elapsed;
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
+            Assert.That(took, Is.GreaterThan(svc.TurnSamePlaceFor));
+        }
+
         // ── a motor start with no answer ─────────────────────────────────────────────────────
 
         // The mount takes the start and its answer never comes: the motor runs, and the telescope service holds no lease for
@@ -613,21 +656,15 @@ namespace OpenAstroAra.Test {
             Assert.That(RaTurns(mount), Has.Length.EqualTo(2));
         }
 
-        /// <summary>The daemon's turn-stop and exit timings, ten times as fast, for a run in real time on a link where every answer
-        /// of the mount takes <paramref name="seconds"/> (of the daemon's).</summary>
-        private static void UseASlowLink(FakeGemMount mount, PolarAlignService svc, double seconds) {
-            UseTheContractsStopTimings(svc);
-            svc.StopCommandTimeout /= 10;
-            svc.StopVerifyPoll /= 10;
-            svc.StopVerifyStillFor /= 10;
-            svc.StopVerifyNotBefore /= 10;
-            svc.StopResendAfter /= 10;
-            svc.StopVerifyWindow /= 10;
-            svc.TurnReadTimeout /= 10;
-            svc.TurnStopWindow /= 10;
-            svc.AxisSettle = TimeSpan.FromMilliseconds(250);
+        /// <summary>Every limit of the daemon ten times as fast, for a run in real time on a link where every answer of the mount
+        /// takes <paramref name="seconds"/>, with a driver that answers from the mount (<paramref name="polls"/> 0) or from the
+        /// state it polled up to <paramref name="polls"/> seconds ago, with its time stamp (seconds of the daemon's).</summary>
+        private static void UseASlowLink(FakeGemMount mount, PolarAlignService svc, double seconds, double polls) {
+            UseTheDaemonsLimits(svc, faster: 10);
             mount.SlowReads = TimeSpan.FromSeconds(seconds / 10);
             mount.SlowStopAnswers = TimeSpan.FromSeconds(seconds / 10);
+            mount.StampsReadings = polls > 0;
+            mount.DriverCache = TimeSpan.FromSeconds(polls / 10);
         }
 
         /// <summary>Of the fresh readings for which <paramref name="counts"/> holds, the one numbered <paramref name="first"/>
@@ -644,17 +681,21 @@ namespace OpenAstroAra.Test {
 
         // In real time. Every stop and every reading is answered late (seconds of the daemon's timings, here ten times as fast),
         // and one or two readings after the turn fail: the mount stands, so the run goes on.
-        [TestCase(3.5, 1, 1)]
-        [TestCase(3.5, 2, 1)]
-        [TestCase(3.5, 2, 2)]
-        [TestCase(5.0, 1, 1)]
-        [TestCase(5.0, 2, 1)]
-        [TestCase(5.0, 3, 1)]
-        public async Task A_run_where_every_answer_is_seconds_late_and_a_reading_fails_still_measures(double seconds, int first, int failures) {
+        [TestCase(3.5, 0, 1, 1)]
+        [TestCase(3.5, 0, 2, 1)]
+        [TestCase(3.5, 0, 2, 2)]
+        [TestCase(5.0, 0, 1, 1)]
+        [TestCase(5.0, 0, 2, 1)]
+        [TestCase(5.0, 0, 3, 1)]
+        [TestCase(3.5, 1, 2, 1)]
+        [TestCase(3.5, 4, 2, 1)]
+        [TestCase(5.0, 1, 2, 1)]
+        [TestCase(5.0, 4, 2, 1)]
+        public async Task A_run_where_every_answer_is_seconds_late_and_a_reading_fails_still_measures(double seconds, double polls, int first, int failures) {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws);
-            UseASlowLink(mount, svc, seconds);
+            UseASlowLink(mount, svc, seconds, polls);
             var reads = FailReadings(mount, first, failures, () => !mount.IsMoving && RaTurns(mount).Length == 1);
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
@@ -669,16 +710,25 @@ namespace OpenAstroAra.Test {
 
         // The same link as the user presses Stop, in a turn or while adjusting: the mount did stop, so nobody is told to cut its
         // power.
-        [TestCase(true, 2.0, 1, 1)]
-        [TestCase(true, 2.5, 1, 2)]
-        [TestCase(true, 3.5, 1, 1)]
-        [TestCase(true, 3.5, 2, 1)]
-        [TestCase(true, 3.5, 2, 2)]
-        [TestCase(true, 5.5, 1, 1)]
-        [TestCase(false, 2.0, 1, 1)]
-        [TestCase(false, 3.5, 1, 1)]
-        [TestCase(false, 5.5, 1, 1)]
-        public async Task A_Stop_where_every_answer_is_seconds_late_and_a_reading_fails_is_confirmed(bool inATurn, double seconds, int first, int failures) {
+        [TestCase(true, 2.0, 0, 1, 1)]
+        [TestCase(true, 2.5, 0, 1, 2)]
+        [TestCase(true, 3.5, 0, 1, 1)]
+        [TestCase(true, 3.5, 0, 2, 1)]
+        [TestCase(true, 3.5, 0, 2, 2)]
+        [TestCase(true, 5.0, 0, 1, 1)]
+        [TestCase(true, 2.0, 1, 1, 1)]
+        [TestCase(true, 3.5, 4, 1, 1)]
+        [TestCase(true, 5.0, 1, 1, 1)]
+        [TestCase(false, 2.0, 0, 1, 1)]
+        [TestCase(false, 3.5, 0, 1, 1)]
+        [TestCase(false, 5.0, 0, 1, 1)]
+        [TestCase(false, 2.0, 1, 1, 1)]
+        [TestCase(false, 2.0, 4, 1, 1)]
+        [TestCase(false, 3.5, 1, 1, 1)]
+        [TestCase(false, 3.5, 4, 1, 1)]
+        [TestCase(false, 5.0, 1, 1, 1)]
+        [TestCase(false, 5.0, 4, 1, 1)]
+        public async Task A_Stop_where_every_answer_is_seconds_late_and_a_reading_fails_is_confirmed(bool inATurn, double seconds, double polls, int first, int failures) {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws, inATurn ? NewStore() : null, benchMotors: !inATurn);
@@ -688,7 +738,7 @@ namespace OpenAstroAra.Test {
             } else {
                 await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
             }
-            UseASlowLink(mount, svc, seconds);
+            UseASlowLink(mount, svc, seconds, polls);
             FailReadings(mount, first, failures, () => true);
 
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -696,6 +746,96 @@ namespace OpenAstroAra.Test {
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero, "the stop was confirmed");
             Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
             Assert.That(mount.IsMoving, Is.False);
+        }
+
+        // The check of the run's exit takes longer than the grace Stop gives the run to unwind. Stop waits for it, and starts none
+        // of its own: the stops of one would hold the other up, and nobody could tell which of two answers is right.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Stop_waits_for_the_check_of_the_runs_exit_and_starts_no_second_one(bool stops) {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            UseASlowLink(mount, svc, 3.5, 0);
+            svc.RunUnwindGrace = TimeSpan.FromMilliseconds(200);
+            if (!stops) {
+                mount.FreshReadsFail = int.MaxValue; // nobody can see whether the mount stands
+            }
+            var from = mount.Now;
+            var trackingWrites = mount.TrackingWriteCount;
+
+            var watch = Stopwatch.StartNew();
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var took = watch.Elapsed;
+            await Task.Delay(300).ConfigureAwait(false);
+
+            Assert.That(mount.Stops.Count(s => s is { Kind: StopKind.AxisStop, Axis: 1 } && s.At >= from), Is.EqualTo(2), "Stop's own round, and the exit's");
+            Assert.That(mount.TrackingWriteCount - trackingWrites, Is.EqualTo(1), "the exit's own: the run was not given up on");
+            Assert.That(took, Is.GreaterThan(svc.RunUnwindGrace * 2));
+            Assert.That(took, Is.LessThan(svc.EndWorstCase));
+            var errors = ws.Events.Where(e => e.Type == WsEventCatalog.PolarAlignError).Select(e => e.Payload.GetProperty("reason").GetString());
+            Assert.That(errors, stops ? Is.Empty : Is.EqualTo(new[] { PolarAlignService.MountDidNotStop }), "the exit's answer, told once");
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(stops ? 1 : 0));
+        }
+
+        // The check at Done is a step of the run: it makes way for a Stop, whose check ends the run, well inside the grace.
+        [Test]
+        public async Task A_Stop_while_Done_checks_its_stop_ends_that_check_and_is_confirmed_by_the_next() {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(60);
+            svc.RunUnwindGrace = TimeSpan.FromSeconds(60);
+            mount.FreshReadsFail = int.MaxValue;
+            var from = mount.Now;
+            int Rounds() => mount.Stops.Count(s => s is { Kind: StopKind.AxisStop, Axis: 1 } && s.At >= from);
+            async Task RoundsReachAsync(int rounds, string because) {
+                var watch = Stopwatch.StartNew();
+                while (Rounds() < rounds) {
+                    Assert.That(watch.Elapsed, Is.LessThan(SignalTimeout), because);
+                    await Task.Delay(10).ConfigureAwait(false);
+                }
+            }
+            await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await RoundsReachAsync(1, "Done stops the mount");
+
+            var stop = svc.StopAsync(null, CancellationToken.None);
+            await RoundsReachAsync(3, "Stop's own round, then the one of the check that ends the run");
+            mount.FreshReadsFail = 0;
+            await stop.WaitAsync(SignalTimeout).ConfigureAwait(false);
+
+            Assert.That(Rounds(), Is.EqualTo(3));
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
+        }
+
+        // A mount that runs on while its driver says it does not slew: told well before the window ends, after three rounds.
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(4)]
+        public async Task A_mount_that_turns_on_after_a_Stop_is_reported_whatever_its_driver_says(double polls) {
+            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws, NewStore(), benchMotors: false);
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await mount.FirstMove.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
+            UseASlowLink(mount, svc, 0.1, polls);
+            mount.SlewingFalseAfter = TimeSpan.Zero;
+            mount.AbortIgnored = int.MaxValue;
+            mount.MoveAxisStopIgnored = int.MaxValue;
+
+            var watch = Stopwatch.StartNew();
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var took = watch.Elapsed;
+
+            Assert.That(ws.Events.Where(e => e.Type == WsEventCatalog.PolarAlignError).Select(e => e.Payload.GetProperty("reason").GetString()),
+                Is.EqualTo(new[] { PolarAlignService.MountDidNotStop }));
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.Zero);
+            if (polls <= 1) {
+                Assert.That(took, Is.LessThan(svc.StopVerifyWindow), "three rounds and two readings tell");
+            }
         }
 
         // The first stop is answered 13 s late, and the readings fail for 10 s more: 23 s after the turn, 10 s after the stop.
@@ -728,7 +868,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_reading_is_asked_for_while_a_turns_second_stop_is_on_its_way() {
             var mount = PolledGemAt(-4.0);
-            var answers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var answers = new TaskCompletionSource(); // both answers are in before the reading is: continuations run at once
             var secondStop = 0L;
             var waited = TimeSpan.MaxValue;
             mount.RaStopAnswer = number => {
@@ -785,7 +925,7 @@ namespace OpenAstroAra.Test {
         [TestCase(false)]
         public async Task A_stop_the_link_gave_up_on_is_followed_by_one_that_is_answered_before_the_next_turn(bool answers) {
             var mount = PolledGemAt(-4.0);
-            var late = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var late = new TaskCompletionSource(); // its answer is in before the second stop's fault: continuations run at once
             mount.RaStopAnswer = number => {
                 if (number == 1) {
                     return late.Task;
@@ -794,7 +934,7 @@ namespace OpenAstroAra.Test {
                     late.TrySetResult();
                     return Task.FromException(new TimeoutException("no answer"));
                 }
-                return answers || number > 100 ? Task.CompletedTask : Task.FromException(new TimeoutException("no answer"));
+                return answers || number > 200 ? Task.CompletedTask : Task.FromException(new TimeoutException("no answer"));
             };
             var ws = new WsRecorder();
             var (svc, frames) = NewTurnStopService(mount, ws);

@@ -368,6 +368,7 @@ namespace OpenAstroAra.Test {
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
                 StopResendAfter = TimeSpan.FromMilliseconds(20),
+                StopReachWindow = TimeSpan.FromMilliseconds(500),
                 StopVerifyWindow = TimeSpan.FromMilliseconds(500),
                 ShutdownGrace = TimeSpan.FromSeconds(2),
                 Clock = clock,

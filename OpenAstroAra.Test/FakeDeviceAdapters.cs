@@ -462,7 +462,15 @@ namespace OpenAstroAra.Test {
             Interlocked.Increment(ref _aborts);
             OnAbort?.Invoke();
         }
-        public void Park() { _atPark = true; Interlocked.Increment(ref _parks); }
+        public void Park() {
+            Interlocked.Increment(ref _parks);
+            if (ParkThrows is { } thrown) {
+                throw thrown;
+            }
+            _atPark = true;
+        }
+        /// <summary>#2067 — Park throws this (counted first).</summary>
+        public volatile Exception? ParkThrows;
         public void Unpark() { }
         public void FindHome() {
             Interlocked.Increment(ref _homes);

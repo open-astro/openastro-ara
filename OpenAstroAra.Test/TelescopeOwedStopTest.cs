@@ -13,6 +13,8 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Test.PolarAlign;
@@ -519,6 +521,92 @@ namespace OpenAstroAra.Test {
 
             Assert.That(stopped, Has.Member(axis), "nothing else stops that motor");
             Assert.That(stopped, Is.Unique, "each is taken once");
+        }
+
+        // The user sends a move while an owed stop hangs on the link, and presses Stop Mount while that move waits behind it.
+        [TestCase("park")]
+        [TestCase("home")]
+        [TestCase("goto")]
+        [TestCase("plan's goto")]
+        public async Task A_Stop_Mount_pressed_while_a_move_waits_for_a_lease_stop_drops_the_move(string move) {
+            using var device = new FakeTelescopeDevice { TrackingOn = false };
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (checking, answer, _) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock);
+            using var __ = answer;
+
+            Task? plan = null;
+            switch (move) {
+                case "park": await svc.ParkAsync(new ParkRequestDto(), null, CancellationToken.None); break;
+                case "home": await svc.FindHomeAsync(null, CancellationToken.None); break;
+                case "goto": await svc.SlewAsync(new SlewRequestDto(6.0, 40.0), null, CancellationToken.None); break;
+                default: plan = svc.SlewToCoordinatesAsync(new Coordinates(Angle.ByHours(6.0), Angle.ByDegree(40.0), Epoch.JNOW), CancellationToken.None); break;
+            }
+            await Task.Delay(400); // the move's own checks; it waits for the stop by then
+            Assert.That(device.Parks + device.Homes + device.Slews, Is.Zero, "the stop on its way goes first");
+            await svc.AbortSlewAsync(CancellationToken.None);
+            answer.Set();
+            await checking.WaitAsync(Limit);
+            if (plan is not null) {
+                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<SequenceEntityFailedException>(), "the plan's step fails: the mount was stopped");
+            }
+            await Task.Delay(300);
+
+            Assert.That(device.Parks + device.Homes + device.Slews, Is.Zero, "the mount was stopped after the move was sent");
+            Assert.That(device.Aborts, Is.EqualTo(1));
+            Assert.That(move == "plan's goto" || !device.TrackingOn, Is.True, "tracking is as the stop left it");
+        }
+
+        // The flip watchdog stops a stalled slew without waiting, and its park follows at once: that stop is older than the park.
+        // It neither drops the park nor lands on it.
+        [Test]
+        public async Task The_watchdogs_stop_goes_out_before_the_park_that_follows_it_and_does_not_drop_it() {
+            using var device = new FakeTelescopeDevice { ReportsArrival = true };
+            var (svc, _) = await ConnectedAsync(device);
+            using var __ = svc;
+            using var answer = new ManualResetEventSlim();
+            device.OnAbort = () => answer.Wait(Limit);
+
+            svc.StopSlew();
+            var counted = svc.AbortEpoch;
+            var park = svc.ParkTelescope(new Progress<ApplicationStatus>(), CancellationToken.None);
+            await Task.Delay(300);
+            var early = device.Parks;
+            answer.Set();
+
+            Assert.That(await park.WaitAsync(Limit), Is.True);
+            Assert.That(counted, Is.EqualTo(1), "counted before StopSlew returns");
+            Assert.That(early, Is.Zero, "the stop on its way goes first");
+            Assert.That((device.Aborts, device.Parks), Is.EqualTo((1, 1)));
+        }
+
+        // The move never reached the mount, or nobody can say whether it did: the motor may still run, and its stop is still owed.
+        [Test]
+        public async Task An_owed_stop_outlives_a_move_that_failed(
+                [Values("park", "home", "goto")] string move, [Values("refused connection", "no answer")] string fault) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await svc.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+            device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
+            clock.Advance(TimeSpan.FromSeconds(1.1));
+            svc.CheckLeases();
+            device.OnMoveAxis = null;
+            Exception failure = fault == "no answer" ? new TimeoutException(fault)
+                : new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused);
+            (device.ParkThrows, device.FindHomeThrows, device.OnSlew) = (failure, failure, (_, _) => throw failure);
+
+            await SendAsync(svc, device, move);
+            var stops = device.MoveAxisStops;
+            await WaitForAsync(() => {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                svc.CheckLeases();
+                return device.MoveAxisStops > stops;
+            }, "the stop was forgotten");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "sent once, and taken");
         }
 
         // A driver with no DeviceState is asked for each property by itself. On a slow link four answers one after the other

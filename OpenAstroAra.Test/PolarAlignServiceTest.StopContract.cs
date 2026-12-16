@@ -22,6 +22,7 @@ using OpenAstroAra.Test.PolarAlign;
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -36,20 +37,35 @@ namespace OpenAstroAra.Test {
     /// </summary>
     public partial class PolarAlignServiceTest {
 
-        /// <summary>The daemon's stop timings (#2048's abort contract: 2 s before any confirmation, two reads 1.5 s apart,
-        /// resent every 2 s, an 8 s window, 3 s per command), read from a service built with its defaults, in place of the
-        /// bench's compressed ones.</summary>
-        private static void UseTheContractsStopTimings(PolarAlignService svc) {
+        /// <summary>A service built with the daemon's defaults, to read its limits from.</summary>
+        private static PolarAlignService NewDaemonService() {
             var mount = NewMount().Object;
-            using var daemon = new PolarAlignService(NewFake(), NullLogger<PolarAlignService>.Instance, new ScriptedSolver(),
-                mount, MediatorMotionControl.For(mount), NewStore(), new WsRecorder(), log: null,
-                new FakeFrameFetcher());
+            return new PolarAlignService(NewFake(), NullLogger<PolarAlignService>.Instance, new ScriptedSolver(),
+                mount, MediatorMotionControl.For(mount), NewStore(), new WsRecorder(), log: null, new FakeFrameFetcher());
+        }
+
+        /// <summary>The daemon's stop timings (#2048's abort contract: 2 s before any confirmation, two reads 1.5 s apart,
+        /// resent every 2 s, 3 s per command; 8 s to reach the mount, then a 20 s window), read from a service built with its
+        /// defaults, in place of the bench's compressed ones.</summary>
+        private static void UseTheContractsStopTimings(PolarAlignService svc) {
+            using var daemon = NewDaemonService();
             svc.StopCommandTimeout = daemon.StopCommandTimeout;
             svc.StopVerifyPoll = daemon.StopVerifyPoll;
             svc.StopVerifyStillFor = daemon.StopVerifyStillFor;
             svc.StopVerifyNotBefore = daemon.StopVerifyNotBefore;
             svc.StopResendAfter = daemon.StopResendAfter;
+            svc.StopReachWindow = daemon.StopReachWindow;
             svc.StopVerifyWindow = daemon.StopVerifyWindow;
+        }
+
+        /// <summary>Every time limit of the daemon, all <paramref name="faster"/> times as fast: none is left at a length that
+        /// hides what the others do together.</summary>
+        private static void UseTheDaemonsLimits(PolarAlignService svc, double faster) {
+            using var daemon = NewDaemonService();
+            foreach (var limit in typeof(PolarAlignService).GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+                         .Where(p => p.PropertyType == typeof(TimeSpan) && p.CanWrite)) {
+                limit.SetValue(svc, (TimeSpan)limit.GetValue(daemon)! / faster);
+            }
         }
 
         /// <summary>A run on the fake GEM in its first turn, at the daemon's motor speeds (the 30° step: about 12 s).</summary>
@@ -97,7 +113,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             using var svc = await InFirstGemTurnAsync(mount, ws, s => {
                 UseTheContractsStopTimings(s);
-                s.StopVerifyWindow = TimeSpan.FromSeconds(3); // shorter than the daemon's 8 s, for the test's time
+                s.StopReachWindow = TimeSpan.FromSeconds(3); // shorter than the daemon's 8 s, for the test's time
             }).ConfigureAwait(false);
 
             await mount.Disconnect().ConfigureAwait(false);
@@ -107,7 +123,7 @@ namespace OpenAstroAra.Test {
 
             var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
             Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo(PolarAlignService.MountDidNotStop));
-            Assert.That(elapsed, Is.GreaterThanOrEqualTo(svc.StopVerifyWindow - TimeSpan.FromMilliseconds(250)),
+            Assert.That(elapsed, Is.GreaterThanOrEqualTo(svc.StopReachWindow - TimeSpan.FromMilliseconds(250)),
                 "the stop waited its whole window for the mount to come back before it gave up");
             Assert.That(AbortsSince(mount, TimeSpan.Zero), Is.Empty, "nothing reached a mount that never came back");
             Assert.That(mount.IsMoving, Is.True, "the RA motor runs on: the reported 'not confirmed' is the truth");

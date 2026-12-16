@@ -43,24 +43,25 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>The motor runs on a lease the telescope service keeps: when a run hangs or dies and renews it no more, the
         /// service stops the axis. It covers a running motor only. The service ends the lease before it sends a stop, so a
         /// stop that hangs or is lost is backed up by the next stop (<see cref="StopTurnAsync"/>), not by the lease.</summary>
-        private static readonly TimeSpan AxisMoveLease = TimeSpan.FromSeconds(3);
+        internal TimeSpan AxisMoveLease { get; set; } = TimeSpan.FromSeconds(3);
 
         /// <summary>How often a turn renews the motor's lease.</summary>
         internal TimeSpan AxisLeaseRenew { get; set; } = TimeSpan.FromSeconds(1);
 
         /// <summary>A renewal is left out once the lease already granted outlasts the turn's end by this much: the stop is
         /// then never queued behind a renewal that stalls, and the lease does not lapse as the stop goes out.</summary>
-        private static readonly TimeSpan AxisLeaseMargin = TimeSpan.FromMilliseconds(500);
+        internal TimeSpan AxisLeaseMargin { get; set; } = TimeSpan.FromMilliseconds(500);
 
         /// <summary>The least time between a turn's last stop and the next frame: the mount's settle. The check that it
         /// stands still (<see cref="StopTurnAsync"/>) runs inside it.</summary>
         internal TimeSpan AxisSettle { get; set; } = TimeSpan.FromSeconds(2.5);
 
         /// <summary>How long a turn waits, from the answer to its first stop (or that stop's time limit), to see the mount stand
-        /// still before it ends the run. Generous: the mount's replies stall 1 to 4 s over Wi-Fi. Two good readings are enough
-        /// (<see cref="WaitBeforeNextRead"/>), and where each takes 5 s a failed one fits in as well. A mount seen turning on
-        /// ends the run sooner (<see cref="StopSends"/> stops). The run's exit gives a mount it has seen still as long.</summary>
-        internal TimeSpan TurnStopWindow { get; set; } = TimeSpan.FromSeconds(20);
+        /// still before it ends the run. Generous: the mount's replies stall 1 to 4 s over Wi-Fi. Two good readings are enough;
+        /// where each takes 5 s, and the driver answers from a state it polls every 4 s (the first may be from before the stop, the
+        /// next the same again), a failed one fits in as well. A mount seen turning on ends the run sooner
+        /// (<see cref="StopSends"/> stops). The run's exit has its own window (<see cref="StopVerifyWindow"/>).</summary>
+        internal TimeSpan TurnStopWindow { get; set; } = TimeSpan.FromSeconds(25);
 
         /// <summary>How long one reading after a turn may take before another is asked for: longer than the stalls seen, so
         /// a late reading still counts. Neither a stop nor a reading waits for the other.</summary>
@@ -189,135 +190,41 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>
         /// The end of a turn, as NINA ends its own (<c>MoveAxis 0</c>, then wait while the mount reports Slewing): stop the
-        /// RA motor and wait until the mount stands still, then for the rest of <see cref="AxisSettle"/>. Still means two
-        /// fresh readings at least <see cref="StopVerifyStillFor"/> apart that both say not slewing, at the same place, the
-        /// second one <see cref="StopVerifyNotBefore"/> or more after a stop the mount took (a refused or unanswered one confirms
-        /// nothing). Two answers from one sample of the mount are one reading (<see cref="StillWatch"/>). The place is compared
-        /// because Slewing alone does not tell: a driver need not report it for a MoveAxis, and AlpacaBridge takes it back as
-        /// soon as the stop went out. A driver that goes on reporting it at one place for <see cref="TurnSamePlaceFor"/> is not
-        /// believed (some do while the mount tracks). Where
-        /// the mount says it is plays no part. The stops and the readings go out side by side: on a link where each answer
-        /// takes seconds, neither holds up the other. The stop is sent again until the mount took one: at once after one that
-        /// got no answer within <see cref="StopCommandTimeout"/>, <see cref="StopResendAfter"/> after one it refused. From then
-        /// on it is sent again only when a reading finds the mount turning, at most every <see cref="StopResendAfter"/>. A late
-        /// or failed reading is read again and fails nothing. The run ends when the mount
-        /// still turns after <see cref="StopSends"/> stops, or is not seen still within <see cref="TurnStopWindow"/>; its exit
-        /// then sends AbortSlew and confirms the stop.
+        /// RA motor and wait until the mount stands still (<see cref="WatchUntilStillAsync"/>), then for the rest of
+        /// <see cref="AxisSettle"/>. The run ends when the mount still turns after <see cref="StopSends"/> stops, or is not seen
+        /// still within <see cref="TurnStopWindow"/>; its exit then sends AbortSlew and confirms the stop.
         /// </summary>
         private async Task StopTurnAsync(int gen, CancellationToken ct) {
             var began = Clock.GetTimestamp();
-            var still = new StillWatch();
-            var sends = 0;
-            TimeSpan firstSent = default, lastSent = default, lastRoundSent = default, nextSend = default;
-            var taken = 0L; // when the mount first took a stop (its time stamp on Clock), also one that answered late
-            var readSinceLastRound = 0; // the good readings asked for after StopSends stops had gone out: turning on takes two
-            Task<StopSent>? stop = null; // the stop on its way
-            Task<StillReading?>? reading = null; // the reading on its way
-            TimeSpan askedAt = default, nextRead = default;
-            TimeSpan Elapsed() => Clock.GetElapsedTime(began);
-            TimeSpan? TakenAt() => Interlocked.Read(ref taken) is var at and not 0 ? Clock.GetElapsedTime(began, at) : null;
-            bool StopIsWanted() => stop is null && (TakenAt() is null || still.Turning);
-            void StopTaken() => Interlocked.CompareExchange(ref taken, Math.Max(1, Clock.GetTimestamp()), 0);
-            void StopEnded(StopSent sent) {
-                stop = null;
-                if (sent == StopSent.NotSent) {
-                    nextSend = Elapsed() + StopVerifyPoll; // the mount is not connected: again as soon as it is back
-                    return;
-                }
-                lastSent = Elapsed();
-                nextSend = sent == StopSent.NoAnswer && TakenAt() is null ? lastSent : lastSent + StopResendAfter;
-                if (++sends == 1) {
-                    firstSent = lastSent;
-                } else {
-                    LogTurnStopResent(sends, (lastSent - firstSent).TotalSeconds);
-                }
-                if (sends == StopSends) {
-                    lastRoundSent = lastSent;
-                }
+            var (seen, sends, lastSent) = await WatchUntilStillAsync(atExit: false, Clock, TurnStopWindow, TurnStopWindow,
+                (taken, _) => SendTurnStopAsync(gen, taken), LogTurnStopResent,
+                givenUp: () => {
+                    ThrowIfRunEnded(gen); // a takeover or a Stop ended the run meanwhile: nothing more from here
+                    return false;
+                }, ct).ConfigureAwait(false);
+            ThrowIfRunEnded(gen);
+            var seconds = Clock.GetElapsedTime(began).TotalSeconds;
+            if (seen is not (StopSeen.Still or StopSeen.StillThoughSlewing)) {
+                LogTurnNotStopped(sends, seconds);
+                throw new RoutineFailedException("slew_failed",
+                    seen == StopSeen.Moving ? TurnKeptTurningMessage : TurnNotSeenStillMessage, mountNotStopped: true);
             }
-            while (true) {
-                if (stop is { IsCompleted: true }) {
-                    StopEnded(await stop.ConfigureAwait(false));
-                    ThrowIfRunEnded(gen); // a takeover or a Stop may have ended the run meanwhile: nothing more from here
-                }
-                var deadline = firstSent + TurnStopWindow;
-                if (Elapsed() >= deadline) {
-                    LogTurnNotStopped(sends, Elapsed().TotalSeconds);
-                    throw new RoutineFailedException("slew_failed", TurnNotSeenStillMessage, mountNotStopped: true);
-                }
-                if (StopIsWanted() && Elapsed() >= nextSend) {
-                    if (still.Turning && readSinceLastRound >= 2) {
-                        LogTurnNotStopped(sends, Elapsed().TotalSeconds);
-                        throw new RoutineFailedException("slew_failed", TurnKeptTurningMessage, mountNotStopped: true);
-                    }
-                    stop = SendTurnStopAsync(gen, StopTaken);
-                    if (stop.IsCompleted) {
-                        continue;
-                    }
-                }
-                if (sends > 0 && reading is null && Elapsed() >= nextRead) {
-                    // Asked for after a stop went out. What it says may still be older: StillWatch tells by the sample's time.
-                    askedAt = Elapsed();
-                    reading = ReadStillnessAsync(DateTimeOffset.MinValue, TurnReadTimeout);
-                }
-                if (reading is { IsCompleted: true }) {
-                    var readAt = Elapsed();
-                    var stillFor = still.Note(await reading.ConfigureAwait(false), askedAt, readAt);
-                    reading = null;
-                    nextRead = readAt + WaitBeforeNextRead(still, readAt - askedAt);
-                    if (still.NewSample && sends >= StopSends && askedAt >= lastRoundSent) {
-                        readSinceLastRound++;
-                    }
-                    if (TakenAt() is { } takenAt) {
-                        if (stillFor >= StopVerifyStillFor && readAt - takenAt >= StopVerifyNotBefore) {
-                            LogTurnStood((readAt - firstSent).TotalSeconds, sends);
-                            break;
-                        }
-                        if (still.SamePlaceFor >= TurnSamePlaceFor && readAt - takenAt >= TurnSamePlaceFor) {
-                            LogTurnStoodSlewing((readAt - firstSent).TotalSeconds, sends);
-                            break;
-                        }
-                    }
-                    await Task.Delay(WholeMilliseconds(StopVerifyPoll), Clock, ct).ConfigureAwait(false);
-                } else if (stop is not null) {
-                    // Each of the two ends within its own time limit.
-                    var other = reading ?? (sends > 0 ? Task.Delay(WholeMilliseconds(nextRead - Elapsed()), Clock, ct) : stop);
-                    await Task.WhenAny(stop, other).WaitAsync(ct).ConfigureAwait(false);
-                } else {
-                    var next = reading is null ? Elapsed() + StopVerifyPoll : StopIsWanted() && nextSend < deadline ? nextSend : deadline;
-                    Task wake = Task.Delay(WholeMilliseconds(next - Elapsed()), Clock, ct);
-                    await Task.WhenAny(reading ?? wake, wake).ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
-                }
-                ThrowIfRunEnded(gen);
+            if (seen == StopSeen.StillThoughSlewing) {
+                LogTurnStoodSlewing(seconds, sends);
+            } else {
+                LogTurnStood(seconds, sends);
             }
-            if (stop is not null) {
-                StopEnded(await stop.ConfigureAwait(false)); // it ends within its time limit; the next move waits for a late one
-            }
-            var settle = lastSent + AxisSettle - Elapsed();
+            var settle = AxisSettle - Clock.GetElapsedTime(lastSent);
             if (settle > TimeSpan.Zero) {
                 await Task.Delay(WholeMilliseconds(settle), Clock, ct).ConfigureAwait(false);
             }
             ThrowIfRunEnded(gen);
         }
 
-        /// <summary>How long the next reading is held back after one that took <paramref name="took"/>: not at all (it is asked for
-        /// at the next poll), but on a slow link, after the first reading that finds the mount quiet, for the still time and
-        /// two polls more (the answers do not all take as long). The next reading then confirms the stop; one asked for at
-        /// once could not, and would take seconds to say so.</summary>
-        private TimeSpan WaitBeforeNextRead(StillWatch still, TimeSpan took) =>
-            took > StopVerifyStillFor && still is { NewSample: true, Quiet: true, Standing: false }
-                ? StopVerifyStillFor + (2 * StopVerifyPoll)
-                : TimeSpan.Zero;
-
         /// <summary>One MoveAxis 0 on the RA axis, with its time limit (<see cref="StopCommandAsync"/>): never throws, and is
-        /// not sent once the run's stops are fenced (a late one would land on the park or the move that came after).
-        /// <paramref name="taken"/> is called when the mount took it, however late.</summary>
-        private Task<StopSent> SendTurnStopAsync(int gen, Action? taken = null) =>
-            StopCommandAsync("MoveAxis primary 0", async () => {
-                await RunAxisAsync(TelescopeAxes.Primary, 0).ConfigureAwait(false);
-                taken?.Invoke();
-            }, RunFence(gen));
+        /// not sent once the run's stops are fenced (a late one would land on the park or the move that came after).</summary>
+        private Task<StopSent> SendTurnStopAsync(int gen, StopsTaken? taken = null) =>
+            StopCommandAsync("MoveAxis primary 0", () => RunAxisAsync(TelescopeAxes.Primary, 0), RunFence(gen), taken);
 
         internal const string TurnKeptTurningMessage =
             "the mount kept turning after Ara told it to stop, so polar alignment ended. Check the mount, send it Home, then start again";

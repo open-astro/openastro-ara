@@ -526,6 +526,9 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// answer comes when the returned task ends, with its fault when it has one (an answer that is slow or never comes).</summary>
         public Func<int, Task>? RaStopAnswer { get; set; }
 
+        /// <summary>#2067 — the driver refuses every MoveAxis 0, on both axes; none reaches the mount.</summary>
+        public bool RefusesAxisStops { get; set; }
+
         private int _raStops;
 
         /// <summary>#2067 — every stop and abort is carried out at once and answered this much later, in real time: a slow link.</summary>
@@ -580,6 +583,9 @@ namespace OpenAstroAra.Test.PolarAlign {
         public async Task MoveAxisAsync(int axis, double rate, int? leaseMs, long? unlessAbortedSince, CancellationToken ct) {
             // As TelescopeService: the token is not honoured, a stop always reaches the mount (when it is connected).
             _ = ct;
+            if (rate == 0 && RefusesAxisStops) {
+                throw new InvalidOperationException("the driver refuses MoveAxis 0");
+            }
             if (rate == 0 && HangNextStop is { } stuck && MotorRate(axis) != 0) {
                 HangNextStop = null;
                 EndLease(axis);
@@ -702,10 +708,13 @@ namespace OpenAstroAra.Test.PolarAlign {
         }
 
         public async Task<MountReading?> ReadNowAsync(CancellationToken ct) {
+            var askedAt = _clock.GetTimestamp();
             await SlowReadAsync("now").ConfigureAwait(false);
             lock (_lock) {
                 IntegrateLocked();
-                return ReadLocked();
+                var reading = ReadLocked();
+                // As the telescope service: a stamp made somewhere during the answer is only good to the time that took.
+                return reading is { SampledAtUtc: not null } ? reading with { SampledWithin = _clock.GetElapsedTime(askedAt) } : reading;
             }
         }
 
