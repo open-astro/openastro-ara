@@ -87,6 +87,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     // A start has one too, with the library's 100 s: a driver carries it out however long its link takes (AlpacaBridge: 12 s
     // and more), and only its answer says that the motor runs from now on.
     private readonly AlpacaTelescope starts;
+    private volatile bool _disconnected; // by Ara
 
     private AlpacaTelescopeDevice(AlpacaTelescope client, AlpacaTelescope motion, AlpacaTelescope starts) {
         this.client = client;
@@ -143,7 +144,10 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     }
     public bool Connected => client.Connected;
     public void Stop() => AbortSlew();
-    public void Disconnect() => client.Connected = false;
+    public void Disconnect() {
+        _disconnected = true;
+        client.Connected = false;
+    }
     /// <summary>#2067 — the motor commands' clients are left to the garbage collector: disposing them cuts a start short that is
     /// on its way to the mount, and then nobody knows when the motor runs, nor has a client to stop it with.</summary>
     public void Dispose() => client.Dispose();
@@ -187,7 +191,19 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public IAxisRates AxisRates(TelescopeAxis axis) => client.AxisRates(axis);
     public string Action(string name, string parameters) => client.Action(name, parameters);
     public PointingState DestinationSideOfPier(double raHours, double decDegrees) => client.DestinationSideOfPier(raHours, decDegrees);
-    public void MoveAxis(TelescopeAxis axis, double rate) => SendMotion(() => (rate == 0 ? motion : starts).MoveAxis(axis, rate));
+    public void MoveAxis(TelescopeAxis axis, double rate) {
+        try {
+            SendMotion(() => (rate == 0 ? motion : starts).MoveAxis(axis, rate));
+        } catch (ASCOM.NotConnectedException) when (rate == 0 && _disconnected) {
+            // #2067 — AlpacaBridge 5.0.2 carries out a start that was on its way when Ara disconnected, and then refuses its stop.
+            AlpacaConnect.Connect(starts);
+            try {
+                SendMotion(() => motion.MoveAxis(axis, 0));
+            } finally {
+                starts.Connected = false;
+            }
+        }
+    }
     public void AbortSlew() => SendMotion(motion.AbortSlew);
     public TelescopeState? ReadState() => client.TelescopeState;
     public void Park() => client.Park();

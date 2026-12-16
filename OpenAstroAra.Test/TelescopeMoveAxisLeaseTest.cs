@@ -372,6 +372,37 @@ namespace OpenAstroAra.Test {
             Assert.DoesNotThrow(() => mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0));
         }
 
+        // #2067 — AlpacaBridge 5.0.2 carries out a start that was on its way after Connected = false, and then refuses the stop as
+        // not connected. Only a mount Ara itself disconnected is connected again for it, and left as the user wanted it.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_stop_the_driver_refuses_after_the_disconnect_goes_out_on_a_short_connection(bool disconnectedByAra) {
+            var connected = true;
+            await using var box = ScriptedAlpacaDevice.StartWithPutBodies(Mount(), (path, body) => {
+                if (path.EndsWith("/connected", StringComparison.Ordinal)) {
+                    connected = body.Contains("Connected=True", StringComparison.OrdinalIgnoreCase);
+                    return null;
+                }
+                return connected ? null : ScriptedAlpacaDevice.Error(0x407, "not connected");
+            });
+            var mount = AlpacaTelescopeDevice.Create(Device(box));
+            if (disconnectedByAra) {
+                mount.Disconnect();
+            }
+            mount.Dispose();
+            connected = false;
+            void Stop() => mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0);
+            string Sent() => string.Join(" ", box.Puts.Select(p => p.Path.Split('/')[^1] + (p.Body.Contains("Connected=True", StringComparison.OrdinalIgnoreCase) ? ":on" : "")));
+
+            if (disconnectedByAra) {
+                Assert.DoesNotThrow(Stop);
+                Assert.That(Sent(), Is.EqualTo("connected moveaxis connected:on moveaxis connected"));
+            } else {
+                Assert.Throws<ASCOM.NotConnectedException>(Stop);
+                Assert.That(Sent(), Is.EqualTo("moveaxis"));
+            }
+        }
+
         // #2067 — nothing was sent on a connection the box refused (a driver that restarts), so that command is tried once more;
         // one that may have reached the mount never is.
         [TestCase(true, 1, 2)]

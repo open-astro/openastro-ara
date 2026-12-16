@@ -1156,7 +1156,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private (ITelescopeDevice Client, IReadOnlyList<AxisCommand> Axes, OwedAbort? Abort, TaskCompletionSource Sent)? TakeDueStops(ITelescopeDevice? startedOn = null) {
         ITelescopeDevice? client;
         lock (_gate) {
-            client = _lifecycle.Live ?? (startedOn is null || _lifecycle.IsCurrent(startedOn) ? null : startedOn);
+            client = _lifecycle.Live ?? (startedOn is null || _lifecycle.IsCurrent(startedOn)
+                || _lifecycle.State == EquipmentConnectionState.Connecting ? null : startedOn); // a new connection sends it itself
         }
         if (client is not null) { // a mount that is gone (a §42.3 trip) keeps its leases: the stop goes out once it is back
             lock (_abortReasonsGate) {
