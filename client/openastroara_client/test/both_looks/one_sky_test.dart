@@ -447,6 +447,7 @@ void main() {
     final c = await _start(tester, Look.simple);
     _web.fail(WebViewProcessRecovery.recreate);
     await settle(tester);
+    expect(_web.closed, isEmpty, reason: 'loading anything there would start a process again');
     expect(c.read(planetariumReadyProvider), isFalse);
     expect(_web.shown, 0);
     expect(_web.loaded, hasLength(1), reason: 'not behind the picture');
@@ -467,9 +468,15 @@ void main() {
     for (var i = 2; i <= 4; i++) {
       await _says(tester, 'lost');
       expect(_web.loaded, hasLength(i));
+      expect(_web.closed, [for (var n = 1; n < i; n++) n], reason: 'one sky engine, not two');
+      // The old page's web process ends after it: no word about the new one.
+      _web.fail(WebViewProcessRecovery.recreate, view: i - 1);
+      await settle(tester);
+      expect(_web.loaded, hasLength(i));
     }
     await _says(tester, 'lost');
     expect(_web.loaded, hasLength(4));
+    expect(_web.closed, [1, 2, 3, 4]);
     expect(find.text('Planetarium unavailable'), findsOneWidget);
     expect(_web.shown, 0);
     await closeLook(tester, c);

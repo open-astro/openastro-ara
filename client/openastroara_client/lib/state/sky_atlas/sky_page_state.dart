@@ -217,9 +217,15 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     _ => false,
   };
 
-  void _died(String why) {
+  void _died(String why, {bool withItsProcess = false}) {
     if (_dead || !ref.mounted) return;
     debugPrint('SkyPage: $why');
+    // Letting go of a web view does not end its page before the garbage is
+    // collected, and two sky engines are too much for a phone. (On Linux the
+    // next page loads over this one.)
+    if (!withItsProcess) {
+      state.value?.view?.loadRequest(Uri.parse('about:blank')).ignore();
+    }
     _dead = true;
     _silent = 0;
     _server?.newPage(); // the dead one takes no more commands
@@ -350,8 +356,13 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     // is left of it can't be used again on every platform, so a new view is.
     await set(
       () => view.setOnProcessFailed((failure) {
-        if (failure.recovery != WebViewProcessRecovery.none) {
-          _died('the web process ended (${failure.kind.name})');
+        // Not of a view whose page was closed: another one has its place.
+        if (failure.recovery != WebViewProcessRecovery.none &&
+            view == state.value?.view) {
+          _died(
+            'the web process ended (${failure.kind.name})',
+            withItsProcess: true,
+          );
         }
       }),
     );

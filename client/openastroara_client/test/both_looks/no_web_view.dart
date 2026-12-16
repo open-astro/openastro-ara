@@ -8,7 +8,8 @@ import 'package:webview_platform_interface/webview_platform_interface.dart';
 /// test (the sky itself is a web page; its own buttons are read from the page).
 ///
 /// It counts what the app asks of it: [views] made, pages [loaded], and how many
-/// views are in the tree now ([shown]). [fail] ends the last view's process.
+/// views are in the tree now ([shown]). [fail] ends a view's process, the last one's
+/// when no [view] is named.
 class NoWebView extends WebViewPlatform {
   int views = 0;
   int shown = 0;
@@ -16,17 +17,22 @@ class NoWebView extends WebViewPlatform {
   /// Times a native view was put in the tree: a move within it is none.
   int embedded = 0;
   final loaded = <Uri>[];
-  final scripts = <String>[];
-  _Controller? _last;
 
-  void fail(WebViewProcessRecovery recovery) => _last!.fail(recovery);
+  /// The views whose page was closed (an empty one was loaded over it), by their
+  /// place in the order they were made, from 1.
+  final closed = <int>[];
+  final scripts = <String>[];
+  final _made = <_Controller>[];
+
+  void fail(WebViewProcessRecovery recovery, {int? view}) =>
+      _made[(view ?? views) - 1].fail(recovery);
 
   @override
   PlatformWebViewController createPlatformWebViewController(
     PlatformWebViewControllerCreationParams params,
   ) {
-    views++;
-    return _last = _Controller(params, this);
+    _made.add(_Controller(params, this, ++views));
+    return _made.last;
   }
 
   @override
@@ -36,8 +42,9 @@ class NoWebView extends WebViewPlatform {
 }
 
 class _Controller extends PlatformWebViewController {
-  _Controller(super.params, this.host) : super.implementation();
+  _Controller(super.params, this.host, this.number) : super.implementation();
   final NoWebView host;
+  final int number;
 
   void fail(WebViewProcessRecovery recovery) => unawaited(
     notifyProcessFailed(
@@ -60,7 +67,9 @@ class _Controller extends PlatformWebViewController {
   ) async => updateProcessFailureCallback(callback);
   @override
   Future<void> loadRequest(LoadRequestParams params) async =>
-      host.loaded.add(params.uri);
+      '${params.uri}' == 'about:blank'
+      ? host.closed.add(number)
+      : host.loaded.add(params.uri);
   @override
   Future<void> runJavaScript(String javaScript) async =>
       host.scripts.add(javaScript);

@@ -8,22 +8,22 @@ const { loadPageFunctions } = require('./load_page.js');
 const tick = () => new Promise((r) => setImmediate(r));
 
 function poller(answers) {
-  const asked = [], ran = [], timers = [];
+  const asked = [], ran = [], timers = [], dropped = [];
   let now = 0;
   const p = loadPageFunctions(['pollCmd', 'wireCmds'], {
     encodeURIComponent, Date: { now: () => now },
-    qp: (k) => (k === 'page' ? '7' : ''), araHeaders: () => ({}),
+    ARA_PAGE: '7', araHeaders: () => ({}),
     fetch: (url) => {
       asked.push(url);
       const a = answers.shift();
       if (!a) return new Promise(() => {});       // held open
       now += a.after || 0;
-      return a.fail ? Promise.reject(new Error('down')) : Promise.resolve({ json: () => Promise.resolve(a.cmd || {}) });
+      return a.fail ? Promise.reject(new Error('down')) : Promise.resolve({ status: a.status || 200, json: () => Promise.resolve(a.cmd || {}) });
     },
-    runCmd: (c) => ran.push(c.type),
+    runCmd: (c) => ran.push(c.type), dropMove: (why) => dropped.push(why),
     setTimeout: (cb, ms) => timers.push([cb, ms]),
   });
-  return { p, asked, ran, timers };
+  return { p, asked, ran, timers, dropped };
 }
 
 test('commands that wait are run one after the other, with no pause between', async () => {
@@ -54,6 +54,14 @@ test('a server that fails or does not hold the poll is asked three times a secon
     timers[0][0]();
     assert.equal(asked.length, 2);
   }
+});
+
+test('told that another page has its place, it asks no more and moves nothing', async () => {
+  const { p, asked, ran, timers, dropped } = poller([{ status: 410, cmd: { type: 'goto' } }]);
+  p.wireCmds();
+  await tick(); await tick();
+  assert.deepEqual([asked.length, timers.length, ran.length], [1, 0, 0]);
+  assert.equal(dropped.length, 1);
 });
 
 test('put away, a word about the look, the rig or being shown draws nothing; a goto does', () => {

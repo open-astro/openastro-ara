@@ -150,6 +150,13 @@ class StellariumServer {
 
   static const String _tokenHeader = 'x-ara-token';
 
+  /// The number of the page that asks ([newPage]).
+  static const String _pageHeader = 'x-ara-page';
+
+  /// Whether [page] is one that was replaced. Nothing here is meant for it, and
+  /// what it says is about a sky nobody sees.
+  bool _isOldPage(String? page) => page != null && page != '$_page';
+
   /// A 256-bit URL-safe random token, minted once per server run.
   static String _mintToken() {
     final rng = Random.secure();
@@ -186,8 +193,9 @@ class StellariumServer {
   int get polls => _polls;
   int _polls = 0;
 
-  /// A page is about to load: its number, for `?page=` in its polls. The one
-  /// before it gets no more commands, not even those it waits for.
+  /// A page is about to load: its number, for `?page=` in its polls and the
+  /// [_pageHeader] of its events. The one before it gets no more commands, not
+  /// even those it waits for, and is not listened to any more.
   int newPage() {
     _page++;
     _waiting?.complete();
@@ -561,8 +569,7 @@ class StellariumServer {
           return;
         }
         final query = request.uri.queryParameters;
-        if (query['page'] case final page? when page != '$_page') {
-          // A page that was replaced: nothing here is meant for it.
+        if (_isOldPage(query['page'])) {
           response.statusCode = HttpStatus.gone;
           await response.close();
           return;
@@ -597,6 +604,11 @@ class StellariumServer {
         if (request.method != 'POST') {
           response.statusCode = HttpStatus.methodNotAllowed;
           response.headers.set(HttpHeaders.allowHeader, 'POST');
+          await response.close();
+          return;
+        }
+        if (_isOldPage(request.headers.value(_pageHeader))) {
+          response.statusCode = HttpStatus.gone;
           await response.close();
           return;
         }

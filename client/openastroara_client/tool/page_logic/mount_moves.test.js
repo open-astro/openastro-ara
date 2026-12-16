@@ -204,6 +204,23 @@ test('a page that lost its graphics drops the move before it says so', async () 
   assert.deepEqual(p.posts.slice(-2).map((m) => m.type), ['moveDropped', 'lost']);
 });
 
+test('everything the page says carries its number', async () => {
+  const p = await open();
+  await p.cmd(look(true, 1));
+  await p.pick('M 42');
+  await p.click('f-bare');
+  await p.pass(300);
+  await p.cmd(look(false, 2));
+  await p.click('i-goto');
+  await p.cmd(look(true, 3));
+  await p.cmd(look(false, 4));
+  p.w.postDisplayPrefs();
+  p.w.openRotateCamera();
+  p.w.addFrameToSequence();
+  for (const type of ['up', 'selection', 'framing', 'displayPref']) assert.ok(p.said(type).length, type);
+  assert.deepEqual([...new Set(p.posts.map((m) => m.header))], ['1']);
+});
+
 test('Create Run says which look and which rig it was pressed for', async () => {
   const p = await open();
   await p.cmd(look(true, 1));

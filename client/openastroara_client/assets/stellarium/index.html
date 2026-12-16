@@ -467,6 +467,9 @@ var API = apiBase(qp('api', ''));
 // channels, so a DNS-rebinding or other same-machine page that can reach the
 // loopback port but can't read our URL can't forge a mount-slewing event.
 var ARA_TOKEN = qp('token', '');
+// Which page of the app's this is: when another one has its place, this one is
+// told nothing more and not believed.
+var ARA_PAGE = qp('page', '');
 // The DSS2 tile route carries the token in its PATH: the engine's HiPS loader
 // cannot set a header, so the per-run prefix is what keeps a rebinding page
 // from driving or reading the tile cache (#1143). No trailing slash — see the
@@ -475,7 +478,7 @@ var DSS_BASE = './dss-' + ARA_TOKEN;
 // Headers for the loopback control channels: always carry the token; callers
 // merge in Content-Type when POSTing a body.
 function araHeaders(extra) {
-  var h = { 'X-Ara-Token': ARA_TOKEN };
+  var h = { 'X-Ara-Token': ARA_TOKEN, 'X-Ara-Page': ARA_PAGE };
   if (extra) { for (var k in extra) h[k] = extra[k]; }
   return h;
 }
@@ -2219,11 +2222,13 @@ window.onerror = function (msg, src, line) { debugEvent({ error: String(msg), li
 // Ask the loopback server for a Flutter-originated command (search, goto, zoom,
 // the look, the rig) and run it. The server holds the question open until it has
 // one, so it arrives at once, also in a hidden page with its timers slowed.
-// Resolves to whether there was one.
+// Resolves to whether there was one, or to null when another page has the place of
+// this one: it is over, and asks no more.
 function pollCmd() {
-  return fetch('/aracmd?wait=1&page=' + encodeURIComponent(qp('page', '')), { cache: 'no-store', headers: araHeaders() })
-    .then(function (r) { return r.json(); })
+  return fetch('/aracmd?wait=1&page=' + encodeURIComponent(ARA_PAGE), { cache: 'no-store', headers: araHeaders() })
+    .then(function (r) { return r.status === 410 ? null : r.json(); })
     .then(function (c) {
+      if (c === null) { dropMove(); return null; }
       if (!c || !c.type) return false;
       runCmd(c);
       return true;
@@ -2357,7 +2362,7 @@ function wireCmds() {
   (function next() {
     var asked = Date.now();
     function later() { setTimeout(next, 350); }
-    pollCmd().then(function (had) { if (had || Date.now() - asked > 1000) next(); else later(); }, later);
+    pollCmd().then(function (had) { if (had === null) return; if (had || Date.now() - asked > 1000) next(); else later(); }, later);
   })();
 }
 

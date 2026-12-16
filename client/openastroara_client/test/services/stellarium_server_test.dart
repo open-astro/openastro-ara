@@ -130,6 +130,35 @@ void main() {
       expect(await poll('?page=$page'), (200, '{"type":"goto"}'));
     });
 
+    test('what a page that was replaced says is not believed', () async {
+      final said = <Object?>[];
+      final events = server.events.listen((e) => said.add(e['type']));
+      Future<int> say(String type, int? page) async {
+        final client = HttpClient();
+        try {
+          final req = await client.postUrl(
+            Uri.parse('${server.baseUrl}/araevent'),
+          );
+          req.headers.set('x-ara-token', server.token);
+          if (page != null) req.headers.set('x-ara-page', '$page');
+          req.write('{"type":"$type"}');
+          final res = await req.close();
+          await res.drain<void>();
+          return res.statusCode;
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      final old = server.newPage();
+      expect(await say('up', old), HttpStatus.ok);
+      final page = server.newPage();
+      expect(await say('ready', old), HttpStatus.gone);
+      expect(await say('selection', page), HttpStatus.ok);
+      expect(said, ['up', 'selection']);
+      await events.cancel();
+    });
+
     test('the last word on one thing replaces an unread one, the rest keep their order', () async {
       server.pushCommand('look 1', key: 'look');
       server.pushCommand('goto a');
