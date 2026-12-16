@@ -1,0 +1,3 @@
+### Fixed (Sky Map)
+- **The sky no longer loads again when you switch between Simple Mode and the full UI**: both looks now share one sky, so a switch shows it at once, where you left it, with the same zoom and layers. It also starts to load while the app opens, from the site and optics this device last knew, instead of waiting for the rig. An open framing box is put away when you switch. On Linux the first look at the sky after the app starts still fills in.
+- **A sky that the phone or tablet closed in the background comes back**: the app notices it, and loads the sky again when you next open it.
