@@ -142,6 +142,10 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
   /// The failure that [read] wrote down, over with its next answer.
   Object? _readError;
 
+  /// Set while a start or a cancel has had no answer: whether a status shows
+  /// that the rig took it all the same. Then it did not fail.
+  bool Function(EndNightStatus)? _unheard;
+
   /// The run whose end was read and closed: it is not news again.
   String? _closed;
 
@@ -233,7 +237,8 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
             ShutdownStage.overdue:
           break;
         case _:
-          state = state.copyWith(error: _readError = e);
+          // Why the start or the cancel failed says more.
+          state = state.copyWith(error: state.error ?? (_readError = e));
       }
       // Somebody waits for the answer.
       if ((state.open || state.rigLeaves) && ref.read(serverLinkUpProvider)) {
@@ -253,13 +258,17 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
         return can ?? false
             ? await api.start(mount: mount, restart: restart)
             : now;
-      });
+      }, took: (s) => s.isRunning);
 
   /// Takes effect at the rig's next step. Nothing calls the computer back once
   /// it goes down.
-  Future<void> cancel() => _send((api) => api.cancel());
+  Future<void> cancel() =>
+      _send((api) => api.cancel(), took: (s) => s.cancelRequested);
 
-  Future<void> _send(Future<EndNightStatus> Function(EndNightApi) call) async {
+  Future<void> _send(
+    Future<EndNightStatus> Function(EndNightApi) call, {
+    required bool Function(EndNightStatus) took,
+  }) async {
     final api = ref.read(endNightApiProvider);
     if (api == null || state.sending) return;
     state = state.copyWith(sending: true);
@@ -276,9 +285,14 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
       }
     } catch (e) {
       if (!ref.mounted || ref.read(endNightApiProvider) != api) return;
-      state = state.copyWith(sending: false, error: e);
-      // Someone else started it: show that one.
-      if (e is Refusal && e.cause == RefusalCause.endNightInProgress) {
+      _unheard = e is Refusal ? null : took;
+      final known = state.status;
+      // Its events may have been faster than the end of the wait.
+      final taken = known != null && (_unheard?.call(known) ?? false);
+      state = state.copyWith(sending: false, error: taken ? null : e);
+      // Someone else started it: show that one. And a rig that gave no answer
+      // may have taken it: only its status tells.
+      if (e is! Refusal || e.cause == RefusalCause.endNightInProgress) {
         unawaited(read());
       }
     }
@@ -300,7 +314,9 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
   void _take(EndNightStatus status) {
     final was = state;
     final sameRun = status.runId == was.status?.runId;
-    state = was.copyWith(status: status, error: was.error);
+    final taken = _unheard?.call(status) ?? false;
+    if (taken) _unheard = null;
+    state = was.copyWith(status: status, error: taken ? null : was.error);
     if (status.runId != null && status.runId == _closed) return;
     // The rig's own service answers on until the host ends it.
     if (status.hostGoesDown) {

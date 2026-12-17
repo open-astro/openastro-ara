@@ -64,8 +64,22 @@ class _Rig implements EndNightApi {
   Map<String, dynamic> now = _status('idle', run: null, cancellable: false);
   Object? fails;
   Completer<void>? holds;
+
+  /// The answer to a start or a cancel is lost, and the app gives up on it
+  /// after this long. With [unheard] the rig did not even get it.
+  Duration? lost;
+  var unheard = false;
   final sent = <String>[];
   var _run = 0;
+
+  Future<EndNightStatus> _answerWrite() {
+    final lost = this.lost;
+    if (lost == null) return _answer();
+    return Future.delayed(
+      lost,
+      () => throw DioException(requestOptions: RequestOptions()),
+    );
+  }
 
   Future<EndNightStatus> _answer() async {
     final said = EndNightStatus.fromJson(now);
@@ -82,17 +96,17 @@ class _Rig implements EndNightApi {
     required bool restart,
   }) {
     sent.add('start ${mount.name}${restart ? ' restart' : ''}');
-    if (fails == null) {
+    if (fails == null && !unheard) {
       now = _status('running', run: 'r${++_run}', step: 'abort_run', restart: restart);
     }
-    return _answer();
+    return _answerWrite();
   }
 
   @override
   Future<EndNightStatus> cancel() {
     sent.add('cancel');
     now = {...now, 'cancel_requested': true};
-    return _answer();
+    return _answerWrite();
   }
 
   @override
@@ -182,26 +196,24 @@ class _Night {
   }
 }
 
-void _night(String name, void Function(_Night) body) => test(
-  name,
-  () => fakeAsync((async) {
-    final night = _Night(async);
-    body(night);
-    night.end();
-  }),
-);
+void Function() _night(void Function(_Night) body) =>
+    () => fakeAsync((async) {
+      final night = _Night(async);
+      body(night);
+      night.end();
+    });
 
 void main() {
-  _night('opening the window sends nothing', (n) {
+  test('opening the window sends nothing', _night((n) {
     n.shutdown.show();
     n.settle();
     expect(n.state.open, isTrue);
     expect(n.state.stage, ShutdownStage.ask);
     expect(n.state.status!.hostActions, {'shut_down', 'restart'});
     expect(n.rig.sent, isEmpty);
-  });
+  }));
 
-  _night('a start names the mount choice, and the steps follow the events', (n) {
+  test('a start names the mount choice, and the steps follow the events', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
@@ -211,9 +223,9 @@ void main() {
     n.hear('running', step: 'stop_tracking', stepState: 'running');
     expect(n.state.status!.stateOf('abort_run'), EndNightStepState.done);
     expect(n.state.status!.stateOf('stop_tracking'), EndNightStepState.running);
-  });
+  }));
 
-  _night('closing the window does not stop it, and it opens again when the computer goes down', (n) {
+  test('closing the window does not stop it, and it opens again when the computer goes down', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
@@ -224,16 +236,16 @@ void main() {
     n.hear('running', step: 'host_poweroff', stepState: 'running', cancellable: false);
     expect(n.state.open, isTrue);
     expect(n.state.stage, ShutdownStage.goingDown);
-  });
+  }));
 
-  _night('one that another device started is followed, without a window', (n) {
+  test('one that another device started is followed, without a window', _night((n) {
     n.rig.now = _status('running', step: 'warm_cooler');
     n.hear('running', step: 'warm_cooler', stepState: 'running');
     expect(n.state.stage, ShutdownStage.steps);
     expect(n.state.open, isFalse);
-  });
+  }));
 
-  _night('a link that comes back shows where the rig is by then', (n) {
+  test('a link that comes back shows where the rig is by then', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
@@ -243,9 +255,9 @@ void main() {
     n.rig.now = _status('running', step: 'warm_cooler');
     n.link(true);
     expect(n.state.status!.stateOf('warm_cooler'), EndNightStepState.running);
-  });
+  }));
 
-  _night('a link lost in the middle of the steps never ends in "safe"', (n) {
+  test('a link lost in the middle of the steps never ends in "safe"', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
@@ -254,9 +266,9 @@ void main() {
     expect(n.state.stage, ShutdownStage.steps);
     n.async.elapse(const Duration(minutes: 2));
     expect(n.state.rigLeaves, isFalse, reason: 'a lost link counts as one again');
-  });
+  }));
 
-  _night('the power may go only after the rig was off the network for long enough', (n) {
+  test('the power may go only after the rig was off the network for long enough', _night((n) {
     n.goDown();
     n.async.elapse(const Duration(seconds: 5));
     expect(n.state.stage, ShutdownStage.goingDown);
@@ -267,9 +279,9 @@ void main() {
     n.async.elapse(const Duration(seconds: 2));
     expect(n.state.stage, ShutdownStage.safe);
     expect(n.state.open, isTrue);
-  });
+  }));
 
-  _night('a rig that still answers after two minutes did not shut down', (n) {
+  test('a rig that still answers after two minutes did not shut down', _night((n) {
     n.goDown();
     n.rig.now = _status('complete', step: 'host_poweroff', stepState: 'done', cancellable: false);
     n.hear('complete', cancellable: false);
@@ -281,9 +293,9 @@ void main() {
     n.shutdown.show();
     n.settle();
     expect(n.state.stage, ShutdownStage.ask);
-  });
+  }));
 
-  _night('a dead event link is no rig that still answers: it is asked, and then waited for', (n) {
+  test('a dead event link is no rig that still answers: it is asked, and then waited for', _night((n) {
     n.goDown();
     n.rig.fails = DioException(requestOptions: RequestOptions());
     n.async.elapse(kShutdownStillUp + const Duration(seconds: 1));
@@ -295,9 +307,9 @@ void main() {
     expect(n.state.stage, ShutdownStage.safe);
     n.link(false);
     expect(n.state.stage, ShutdownStage.safe);
-  });
+  }));
 
-  _night('a rig that missed one answer and then answers did not shut down', (n) {
+  test('a rig that missed one answer and then answers did not shut down', _night((n) {
     n.goDown();
     n.rig.fails = DioException(requestOptions: RequestOptions());
     n.async.elapse(kShutdownStillUp + const Duration(seconds: 1));
@@ -305,9 +317,9 @@ void main() {
     n.rig.fails = null;
     n.async.elapse(const Duration(seconds: 4));
     expect(n.state.stage, ShutdownStage.notDown);
-  });
+  }));
 
-  _night('an error the rig answers with is an answer: it is not gone', (n) {
+  test('an error the rig answers with is an answer: it is not gone', _night((n) {
     n.goDown();
     final asked = RequestOptions();
     n.rig.fails = DioException(
@@ -316,9 +328,9 @@ void main() {
     );
     n.async.elapse(kShutdownStillUp + kShutdownHaltWait * 2);
     expect(n.state.stage, ShutdownStage.goingDown);
-  });
+  }));
 
-  _night('a restart over a dead event link is back once the rig answers', (n) {
+  test('a restart over a dead event link is back once the rig answers', _night((n) {
     n.goDown(restart: true);
     n.rig.fails = DioException(requestOptions: RequestOptions());
     n.async.elapse(kShutdownStillUp + const Duration(seconds: 30));
@@ -328,17 +340,17 @@ void main() {
       ..now = _status('idle', run: null, cancellable: false);
     n.async.elapse(const Duration(seconds: 4));
     expect(n.state.stage, ShutdownStage.back);
-  });
+  }));
 
-  _night('back in front, the app asks the rig at once', (n) {
+  test('back in front, the app asks the rig at once', _night((n) {
     n.goDown();
     n.rig.fails = DioException(requestOptions: RequestOptions());
     n.shutdown.resumed();
     n.settle();
     expect(n.state.stage, ShutdownStage.gone);
-  });
+  }));
 
-  _night('a read that failed is no news once the next one is answered', (n) {
+  test('a read that failed is no news once the next one is answered', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
@@ -350,9 +362,9 @@ void main() {
     n.async.elapse(const Duration(seconds: 4));
     expect(n.state.stage, ShutdownStage.steps);
     expect(n.state.error, isNull);
-  });
+  }));
 
-  _night('another rig at the address since the last answer is never told to start', (n) {
+  test('another rig at the address since the last answer is never told to start', _night((n) {
     n.shutdown.show();
     n.settle();
     n.link(false);
@@ -366,9 +378,9 @@ void main() {
     n.settle();
     expect(n.rig.sent, isEmpty);
     expect(n.state.status!.hostActions, isNull, reason: 'the window now says why');
-  });
+  }));
 
-  _night('nothing is started on an old answer while the rig gives no new one', (n) {
+  test('nothing is started on an old answer while the rig gives no new one', _night((n) {
     n.shutdown.show();
     n.settle();
     n.link(false);
@@ -378,17 +390,17 @@ void main() {
     n.settle();
     expect(n.rig.sent, isEmpty);
     expect(n.state.error, isNotNull);
-  });
+  }));
 
-  _night('a rig that did not go down is never "safe", also when its link is lost later', (n) {
+  test('a rig that did not go down is never "safe", also when its link is lost later', _night((n) {
     n.goDown();
     n.async.elapse(kShutdownStillUp + const Duration(seconds: 1));
     n.link(false);
     n.async.elapse(const Duration(minutes: 10));
     expect(n.state.stage, ShutdownStage.notDown);
-  });
+  }));
 
-  _night('a link that another device took over is no rig that went away', (n) {
+  test('a link that another device took over is no rig that went away', _night((n) {
     n.goDown();
     n.takenOver = true;
     n.container.invalidate(wsConnectionStateProvider);
@@ -396,9 +408,9 @@ void main() {
     n.link(false);
     n.async.elapse(const Duration(minutes: 10));
     expect(n.state.stage, ShutdownStage.steps);
-  });
+  }));
 
-  _night('a lost link of a moment does not start the two minutes anew', (n) {
+  test('a lost link of a moment does not start the two minutes anew', _night((n) {
     n.goDown();
     n.link(false);
     n.async.elapse(const Duration(seconds: 20));
@@ -407,9 +419,9 @@ void main() {
     expect(n.state.open, isTrue);
     n.async.elapse(kShutdownStillUp - const Duration(seconds: 19));
     expect(n.state.stage, ShutdownStage.notDown);
-  });
+  }));
 
-  _night('a rig that comes back before or after "safe" did not shut down', (n) {
+  test('a rig that comes back before or after "safe" did not shut down', _night((n) {
     n.goDown();
     n.link(false);
     n.async.elapse(const Duration(seconds: 40));
@@ -426,9 +438,9 @@ void main() {
     n.rig.now = _status('idle', run: null, cancellable: false);
     n.link(true);
     expect(n.state.stage, ShutdownStage.notDown);
-  });
+  }));
 
-  _night('closed after "safe", the next night begins as always', (n) {
+  test('closed after "safe", the next night begins as always', _night((n) {
     n.goDown();
     n.link(false);
     n.async.elapse(kShutdownHaltWait * 2);
@@ -438,9 +450,9 @@ void main() {
     n.link(true);
     expect(n.state.stage, ShutdownStage.ask);
     expect(n.state.open, isFalse);
-  });
+  }));
 
-  _night('a restart ends with the rig back, and never with "safe"', (n) {
+  test('a restart ends with the rig back, and never with "safe"', _night((n) {
     n.goDown(restart: true);
     expect(n.rig.sent, ['start leave restart']);
     n.link(false);
@@ -450,9 +462,9 @@ void main() {
     n.link(true);
     expect(n.state.stage, ShutdownStage.back);
     expect(n.state.rigLeaves, isFalse);
-  });
+  }));
 
-  _night('a restart that takes too long says so, and still hears the rig', (n) {
+  test('a restart that takes too long says so, and still hears the rig', _night((n) {
     n.goDown(restart: true);
     n.link(false);
     n.async.elapse(kShutdownRestartWait + const Duration(seconds: 1));
@@ -460,9 +472,9 @@ void main() {
     n.rig.now = _status('idle', run: null, cancellable: false);
     n.link(true);
     expect(n.state.stage, ShutdownStage.back);
-  });
+  }));
 
-  _night('a rig that is back but does not answer its first question is asked again', (n) {
+  test('a rig that is back but does not answer its first question is asked again', _night((n) {
     n.goDown(restart: true);
     n.link(false);
     n.rig.now = _status('idle', run: null, cancellable: false);
@@ -472,9 +484,9 @@ void main() {
     n.rig.fails = null;
     n.async.elapse(const Duration(seconds: 4));
     expect(n.state.stage, ShutdownStage.back);
-  });
+  }));
 
-  _night('a shutdown the rig ended by itself is told, also with the window closed', (n) {
+  test('a shutdown the rig ended by itself is told, also with the window closed', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.home, restart: false));
     n.settle();
@@ -483,18 +495,18 @@ void main() {
     n.hear('stopped', cancellable: false);
     expect(n.state.stage, ShutdownStage.stopped);
     expect(n.state.open, isTrue);
-  });
+  }));
 
-  _night('a computer that refuses the last step stays on, and is not "going down"', (n) {
+  test('a computer that refuses the last step stays on, and is not "going down"', _night((n) {
     n.goDown();
     n.hear('running', step: 'host_poweroff', stepState: 'failed', cancellable: false);
     n.hear('stopped', cancellable: false);
     expect(n.state.stage, ShutdownStage.stopped);
     n.async.elapse(const Duration(minutes: 5));
     expect(n.state.stage, ShutdownStage.stopped);
-  });
+  }));
 
-  _night('a cancel is said to whoever looks, and needs no window otherwise', (n) {
+  test('a cancel is said to whoever looks, and needs no window otherwise', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
@@ -509,17 +521,17 @@ void main() {
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
     expect(n.state.stage, ShutdownStage.steps, reason: 'a new start is a new one');
-  });
+  }));
 
-  _night('a cancel with the window closed leaves no window behind', (n) {
+  test('a cancel with the window closed leaves no window behind', _night((n) {
     n.rig.now = _status('running', step: 'warm_cooler');
     n.hear('running', step: 'warm_cooler', stepState: 'running');
     n.hear('cancelled', cancellable: false);
     expect(n.state.stage, ShutdownStage.ask);
     expect(n.state.open, isFalse);
-  });
+  }));
 
-  _night('a start that the rig refuses says why, and shows the one that runs', (n) {
+  test('a start that the rig refuses says why, and shows the one that runs', _night((n) {
     n.shutdown.show();
     n.settle();
     n.rig.fails = DioException(requestOptions: RequestOptions());
@@ -542,9 +554,76 @@ void main() {
     Future(() => n.rig.fails = null);
     n.async.elapse(const Duration(seconds: 4));
     expect(n.state.stage, ShutdownStage.steps);
-  });
+  }));
 
-  _night('an event during a read is not undone by the older answer', (n) {
+  test('a start that the rig took is no failure, although its answer was lost', _night((n) {
+    n.shutdown.show();
+    n.settle();
+    n.rig.lost = Duration.zero;
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    expect(n.state.stage, ShutdownStage.steps, reason: 'the rig is asked at once');
+    expect(n.state.error, isNull);
+  }));
+
+  test('a start that the rig took is no failure, also when its events come long before the app gives up', _night((n) {
+    n.shutdown.show();
+    n.settle();
+    n.rig.lost = const Duration(seconds: 10);
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    n.hear('running', step: 'abort_run', stepState: 'running');
+    expect(n.state.stage, ShutdownStage.steps);
+    n.rig.fails = DioException(requestOptions: RequestOptions());
+    final seen = <Object?>[];
+    n.container.listen(shutdownProvider, (_, s) => seen.add(s.error));
+    n.async.elapse(const Duration(milliseconds: 9995));
+    expect(n.state.sending, isFalse);
+    expect(seen.first, isNull, reason: 'the events said it already');
+  }));
+
+  test('a start that never reached the rig says so until the person goes on', _night((n) {
+    n.shutdown.show();
+    n.settle();
+    n.rig
+      ..lost = Duration.zero
+      ..unheard = true;
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.async.elapse(const Duration(seconds: 10));
+    expect(n.state.stage, ShutdownStage.ask);
+    expect(n.state.error, isA<DioException>());
+  }));
+
+  test('a cancel that the rig took is no failure, although its answer was lost', _night((n) {
+    for (final lost in const [Duration.zero, Duration(seconds: 10)]) {
+      n.rig.lost = null;
+      n.shutdown.show();
+      unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+      n.settle();
+      n.rig.lost = lost;
+      unawaited(n.shutdown.cancel());
+      n.settle();
+      // What the rig sends when somebody asks for a cancel.
+      n.hear('running', run: n.state.status!.runId!);
+      expect(n.state.status!.cancelRequested, isTrue);
+      n.async.elapse(lost);
+      expect(n.state.sending, isFalse);
+      expect(n.state.error, isNull);
+      n.hear('cancelled', run: n.state.status!.runId!, cancellable: false);
+      n.shutdown.hide();
+    }
+  }));
+
+  test('two presses send one start', _night((n) {
+    n.shutdown.show();
+    n.settle();
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    expect(n.rig.sent, ['start leave']);
+  }));
+
+  test('an event during a read is not undone by the older answer', _night((n) {
     n.shutdown.show();
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
@@ -557,9 +636,9 @@ void main() {
     n.rig.holds = null;
     n.settle();
     expect(n.state.status!.stateOf('warm_cooler'), EndNightStepState.running);
-  });
+  }));
 
-  _night('the full UI does not go back to the profile screen while the rig leaves', (n) {
+  test('Standard does not go back to the profile screen while the rig leaves', _night((n) {
     n.container.read(profileGatePassedProvider.notifier).pass();
     n.container.listen(rigUnreachableReturnProvider, (_, _) {});
     n.goDown();
@@ -571,7 +650,7 @@ void main() {
     n.settle();
     n.async.elapse(rigUnreachableGrace + const Duration(seconds: 1));
     expect(n.container.read(profileGatePassedProvider), isFalse);
-  });
+  }));
 
   group('the rig\'s answer', () {
     test('an older daemon has no host_actions', () {
