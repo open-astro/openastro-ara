@@ -2363,5 +2363,16 @@
   "equipmentWaitingDetail": "Ainda não respondeu. O Ara continua tentando e conecta sozinho.",
   "equipmentWaitingChip": "Aguardando",
   "equipmentStopWaiting": "Parar de aguardar",
-  "shutdownMountWaiting": "O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes."
+  "shutdownMountWaiting": "O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.",
+  "solveFrameButton": "Resolver quadro",
+  "solveFrameAgain": "Resolver de novo",
+  "solveFrameSolving": "Resolvendo…",
+  "solveFrameSolved": "Resolvido",
+  "solveFrameSolvedIn": "Resolvido em {seconds} s",
+  "solveFrameAngle": "Ângulo",
+  "solveFrameScale": "Escala",
+  "solveFrameFromTarget": "{separation} de {target}, o alvo do plano.",
+  "solveFrameNoSolution": "Sem solução: poucas estrelas ou a parte errada do céu. Tente uma exposição mais longa.",
+  "solveFrameNoFrame": "Faça um quadro primeiro e depois resolva.",
+  "solveFrameLastFrame": "ÚLTIMO QUADRO"
 }

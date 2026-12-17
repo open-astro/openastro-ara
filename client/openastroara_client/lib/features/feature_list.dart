@@ -730,9 +730,13 @@ const features = <Feature>[
   ),
   Feature(
     'Plate-solve the last frame',
-    simple: Gap('It takes a fresh photo, and shows no solve figures.'),
+    simple: Way([
+      '#simple-settings',
+      '#simple-info-on',
+    ], shows: '#simple-solve-frame'),
+    phone: Way(['#simple-info'], shows: '#simple-solve-frame'),
     full: Way(['Live'], shows: 'Solve frame'),
-    covers: ['SolvePanel'],
+    covers: ['SolvePanel', 'SimpleSolvePanel'],
   ),
   Feature(
     'Lowest altitude',

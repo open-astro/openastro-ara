@@ -1710,6 +1710,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   // Keyed: each slides only from its own place.
                                   key: const ValueKey('info'),
                                   left: kSimpleInset,
+                                  // Upright, the card takes the row.
+                                  right: deck ? kSimpleInset : null,
                                   bottom: aboveRow,
                                   duration: motion,
                                   curve: Curves.easeOut,

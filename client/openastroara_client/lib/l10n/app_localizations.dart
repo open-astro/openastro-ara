@@ -14297,6 +14297,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
   String get shutdownMountWaiting;
+
+  /// Simple Mode, beside the last frame's numbers (Info): plate-solves the frame on screen
+  ///
+  /// In en, this message translates to:
+  /// **'Solve frame'**
+  String get solveFrameButton;
+
+  /// Simple Mode Solve frame button once a solve came back
+  ///
+  /// In en, this message translates to:
+  /// **'Solve again'**
+  String get solveFrameAgain;
+
+  /// Simple Mode Solve frame: while the rig solves the frame
+  ///
+  /// In en, this message translates to:
+  /// **'Solving…'**
+  String get solveFrameSolving;
+
+  /// Simple Mode Solve frame: the solve worked (no time known)
+  ///
+  /// In en, this message translates to:
+  /// **'Solved'**
+  String get solveFrameSolved;
+
+  /// Simple Mode Solve frame: the solve worked, and how long it took. seconds has one decimal
+  ///
+  /// In en, this message translates to:
+  /// **'Solved in {seconds} s'**
+  String solveFrameSolvedIn(String seconds);
+
+  /// Simple Mode Solve frame: the camera's angle on the sky
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get solveFrameAngle;
+
+  /// Simple Mode Solve frame: arc-seconds per pixel
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get solveFrameScale;
+
+  /// Simple Mode Solve frame: how far the solved centre is from the plan's target ("2.1′ from M 42, the plan's target.")
+  ///
+  /// In en, this message translates to:
+  /// **'{separation} from {target}, the plan\'s target.'**
+  String solveFrameFromTarget(String separation, String target);
+
+  /// Simple Mode Solve frame: the solver ran but found no solution
+  ///
+  /// In en, this message translates to:
+  /// **'No solution: too few stars or the wrong part of the sky. Try a longer exposure.'**
+  String get solveFrameNoSolution;
+
+  /// Simple Mode Solve frame pressed with no frame (or no rig) to solve
+  ///
+  /// In en, this message translates to:
+  /// **'Take a frame first, then solve it.'**
+  String get solveFrameNoFrame;
+
+  /// Simple Mode on a phone: heading of the card with the last frame's numbers and Solve frame
+  ///
+  /// In en, this message translates to:
+  /// **'LAST FRAME'**
+  String get solveFrameLastFrame;
 }
 
 class _AppLocalizationsDelegate

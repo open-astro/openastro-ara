@@ -8711,4 +8711,42 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get shutdownMountWaiting =>
       'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+
+  @override
+  String get solveFrameButton => 'Solve frame';
+
+  @override
+  String get solveFrameAgain => 'Solve again';
+
+  @override
+  String get solveFrameSolving => 'Solving…';
+
+  @override
+  String get solveFrameSolved => 'Solved';
+
+  @override
+  String solveFrameSolvedIn(String seconds) {
+    return 'Solved in $seconds s';
+  }
+
+  @override
+  String get solveFrameAngle => 'Angle';
+
+  @override
+  String get solveFrameScale => 'Scale';
+
+  @override
+  String solveFrameFromTarget(String separation, String target) {
+    return '$separation from $target, the plan\'s target.';
+  }
+
+  @override
+  String get solveFrameNoSolution =>
+      'No solution: too few stars or the wrong part of the sky. Try a longer exposure.';
+
+  @override
+  String get solveFrameNoFrame => 'Take a frame first, then solve it.';
+
+  @override
+  String get solveFrameLastFrame => 'LAST FRAME';
 }

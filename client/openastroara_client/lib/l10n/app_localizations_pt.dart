@@ -8711,6 +8711,44 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get shutdownMountWaiting =>
       'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+
+  @override
+  String get solveFrameButton => 'Solve frame';
+
+  @override
+  String get solveFrameAgain => 'Solve again';
+
+  @override
+  String get solveFrameSolving => 'Solving…';
+
+  @override
+  String get solveFrameSolved => 'Solved';
+
+  @override
+  String solveFrameSolvedIn(String seconds) {
+    return 'Solved in $seconds s';
+  }
+
+  @override
+  String get solveFrameAngle => 'Angle';
+
+  @override
+  String get solveFrameScale => 'Scale';
+
+  @override
+  String solveFrameFromTarget(String separation, String target) {
+    return '$separation from $target, the plan\'s target.';
+  }
+
+  @override
+  String get solveFrameNoSolution =>
+      'No solution: too few stars or the wrong part of the sky. Try a longer exposure.';
+
+  @override
+  String get solveFrameNoFrame => 'Take a frame first, then solve it.';
+
+  @override
+  String get solveFrameLastFrame => 'LAST FRAME';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17502,4 +17540,42 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get shutdownMountWaiting =>
       'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
+
+  @override
+  String get solveFrameButton => 'Resolver quadro';
+
+  @override
+  String get solveFrameAgain => 'Resolver de novo';
+
+  @override
+  String get solveFrameSolving => 'Resolvendo…';
+
+  @override
+  String get solveFrameSolved => 'Resolvido';
+
+  @override
+  String solveFrameSolvedIn(String seconds) {
+    return 'Resolvido em $seconds s';
+  }
+
+  @override
+  String get solveFrameAngle => 'Ângulo';
+
+  @override
+  String get solveFrameScale => 'Escala';
+
+  @override
+  String solveFrameFromTarget(String separation, String target) {
+    return '$separation de $target, o alvo do plano.';
+  }
+
+  @override
+  String get solveFrameNoSolution =>
+      'Sem solução: poucas estrelas ou a parte errada do céu. Tente uma exposição mais longa.';
+
+  @override
+  String get solveFrameNoFrame => 'Faça um quadro primeiro e depois resolva.';
+
+  @override
+  String get solveFrameLastFrame => 'ÚLTIMO QUADRO';
 }
