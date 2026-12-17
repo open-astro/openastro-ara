@@ -308,12 +308,12 @@ public sealed partial class EndNightService : IDisposable {
                 ? Of(await _ladder.DisconnectCameraAsync().ConfigureAwait(false))
                 : (EndNightStepStates.Skipped, "Camera left connected: the cooler was not warmed.")).ConfigureAwait(false);
             if (GoesOn()) await StepAsync(EndNightStepIds.Notify, () => NotifyAsync(ask, summary.ToString(), failures)).ConfigureAwait(false);
-            if (GoesOn()) await StepAsync(ask.RestartHost ? EndNightStepIds.HostRestart : EndNightStepIds.HostPoweroff, async () => {
-                var step = await PowerAsync(ask, rest, hung, cancel).ConfigureAwait(false);
-                // A refusal of the host itself: the summary is posted already and says the host goes down.
-                if (ask.Mount is not null && step.State == EndNightStepStates.Failed) stopped = step.Detail + " The other steps ran.";
-                return step;
-            }).ConfigureAwait(false);
+            if (GoesOn()) {
+                var last = ask.RestartHost ? EndNightStepIds.HostRestart : EndNightStepIds.HostPoweroff;
+                await StepAsync(last, () => PowerAsync(ask, rest, hung, cancel)).ConfigureAwait(false);
+                // Also when it broke: the summary is posted already and says the host goes down.
+                if (ask.Mount is not null && GetStatus().Steps.Single(s => s.Id == last) is { State: EndNightStepStates.Failed } step) stopped = step.Detail + " The other steps ran.";
+            }
             if (ask.Mount is not null && EndedBy() is not null) {
                 cancelled = false;
                 stopped = "The rig's own reaction to bad weather or a fault ended it. The steps after it did not run: a cooled camera is still cold. Check the rig, then try again.";

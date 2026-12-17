@@ -24,7 +24,8 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>How a ladder step ended. <see cref="Cancelled"/> is only a warm-up the caller abandoned; <see cref="CutShort"/>
-/// one the camera refused to go on with: the cooler is off, so the camera may go, but it may still be cold.</summary>
+/// one that Ara can do no more about (the camera refused to go on with it, and its cooler is off, or Ara lost contact with the
+/// camera): the camera may go, but it may still be cold.</summary>
 public enum LadderOutcome { Done, Skipped, Failed, Cancelled, CutShort }
 
 /// <summary>One step's outcome and its sentence for the summary notification (ends with a space).</summary>
@@ -379,7 +380,7 @@ public sealed partial class ShutdownLadder {
     /// (long) ramp leaves the cooler ON at its current set-point and answers
     /// <see cref="LadderOutcome.Cancelled"/>; an exception answers <see cref="LadderOutcome.Failed"/>.
     /// In both cases the caller leaves the camera connected. A refused ramp step switches the cooler off early and
-    /// answers <see cref="LadderOutcome.CutShort"/>.
+    /// answers <see cref="LadderOutcome.CutShort"/>, and so does a camera that Ara lost contact with.
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown.")]
@@ -412,6 +413,9 @@ public sealed partial class ShutdownLadder {
         Justification = "A ramp step that throws (interlock refusal, driver rejection) is logged and cuts the ramp short so the final cooler-off still runs; the profile read is best-effort.")]
     private async Task<LadderStep> WarmAsync(ICameraService camera, CancellationToken abandon) {
         var dto = await camera.GetAsync(CancellationToken.None).ConfigureAwait(false);
+        if (dto is { State: EquipmentConnectionState.Error or EquipmentConnectionState.Connecting }) {
+            return new(LadderOutcome.CutShort, "Ara has no contact with the camera: it was not warmed up and may still be cold. ");
+        }
         var runtime = dto?.Runtime;
         if (runtime is not { CoolerOn: true }) return new(LadderOutcome.Skipped, string.Empty); // nothing to warm
         if (runtime.CcdTemperature is not double startTemp || startTemp >= WarmTargetC) {

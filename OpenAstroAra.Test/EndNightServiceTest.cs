@@ -773,6 +773,55 @@ namespace OpenAstroAra.Test {
             Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Warning));
         }
 
+        // It may be cold still, and nothing warms it now: "not needed" would be wrong.
+        [TestCase(EquipmentConnectionState.Error)]
+        [TestCase(EquipmentConnectionState.Connecting)]
+        public async Task A_camera_Ara_lost_contact_with_is_told_as_not_warmed_up_and_the_host_goes_down(EquipmentConnectionState state) {
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new CameraDto("cam-1", "Test Cam", state, null, new CameraStateDto("idle", null, null, false, null)));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Failed));
+                Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Warning));
+                Assert.That(posted.Single().Message, Does.Contain("may still be cold"));
+                Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+            });
+        }
+
+        // The summary said already that the computer shuts down now.
+        [Test]
+        public async Task A_last_step_that_breaks_is_told_as_a_computer_that_stays_on() {
+            hostBusy = () => Calls().Contains("notify") ? throw new InvalidOperationException("the look at the host broke") : false;
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls(), Does.Not.Contain("poweroff"));
+                Assert.That(StepState(status, EndNightStepIds.HostPoweroff), Is.EqualTo(EndNightStepStates.Failed));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+                Assert.That(posted.Last().Severity, Is.EqualTo(NotificationSeverity.Critical));
+                Assert.That(posted.Last().Title, Is.EqualTo("The rig's computer stays on"));
+            });
+        }
+
+        [Test]
+        public async Task A_cancel_during_the_last_look_at_the_rig_still_keeps_the_host_on() {
+            var sut = CreateSUT();
+            var asked = false;
+            sequencer.Setup(s => s.UnfinishedRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (Calls().Contains("notify")) asked = sut.Cancel().CancelRequested;
+                return [];
+            });
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.Multiple(() => {
+                Assert.That(asked, Is.True, "the last step had begun, and the host was not asked yet");
+                Assert.That(Calls(), Does.Not.Contain("poweroff"));
+                Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Cancelled));
+            });
+        }
+
         [Test]
         public void The_status_names_what_this_host_can_do() {
             restart.IsInstalled = false;
