@@ -168,7 +168,8 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
 
   /// A device the daemon knows — connected, connecting, disconnected after a
   /// session, or in error. The header action follows the state: Disconnect (or
-  /// Cancel) while live; Connect + Remove otherwise. A not-live card also keeps
+  /// Cancel) while live; Connect + Remove otherwise (Connect + Stop waiting while
+  /// the rig waits for it: a try may be under way, so Remove is not offered). A not-live card also keeps
   /// the chooser ("Connect…") so a different device can be picked instead.
   Widget _device(BuildContext context, T value) {
     final title = _titleFor(value);
@@ -197,7 +198,13 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
                   icon: const Icon(Icons.link, size: 18),
                   onPressed: () => _reconnect(context),
                 ),
-              if (onForget != null)
+              if (value.isWaiting)
+                IconButton(
+                  tooltip: context.l10n.equipmentStopWaiting,
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => _disconnect(context),
+                )
+              else if (onForget != null)
                 IconButton(
                   tooltip: 'Remove this $deviceTypeLabel',
                   icon: const Icon(Icons.delete_outline, size: 18),
@@ -217,6 +224,8 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
                 .bodySmall
                 ?.copyWith(color: AraColors.textSecondary),
           )
+        else if (value.isWaiting)
+          EquipmentWaitingNote(deviceType)
         else
           connectedBody(context, value),
         // Last, as in Simple Mode's windows: for a support question.

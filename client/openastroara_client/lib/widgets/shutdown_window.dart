@@ -1,0 +1,779 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/l10n.dart';
+import '../models/end_night.dart';
+import '../models/equipment_device_status.dart';
+import '../screens/simple/simple_shell.dart' show SimplePanel, simpleTheme;
+import '../state/alarm/safety_alarm_state.dart';
+import '../state/equipment/camera_state.dart';
+import '../state/equipment/mount_state.dart';
+import '../state/sequencer/sequence_list_state.dart';
+import '../state/shutdown_state.dart';
+import '../state/simple_mode_state.dart';
+import '../state/ws/ws_providers.dart';
+import '../theme/ara_colors.dart';
+import '../theme/ara_metrics.dart';
+import '../util/friendly_error.dart';
+import 'emergency_stop_button.dart';
+import 'inline_choices.dart';
+import 'keyboard_keeper.dart';
+
+/// After it opens, when the steps take the place of the question, and when a
+/// choice in it changes its size, a press this soon was meant for what stood
+/// there before. Without this a double press could choose a move of the mount.
+const _kDoublePress = Duration(milliseconds: 500);
+
+/// The window behind [ShutdownButton], the same in both looks but for the
+/// surface it is drawn on. It lies above the Navigator, under the safety alarm:
+/// no page covers it, and it outlives the shell, the look and the rig link.
+class ShutdownWindow extends ConsumerStatefulWidget {
+  const ShutdownWindow({super.key});
+
+  @override
+  ConsumerState<ShutdownWindow> createState() => _ShutdownWindowState();
+}
+
+class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
+  // No button has the focus: an Enter meant for the page must start nothing.
+  final _scope = FocusScopeNode(debugLabel: 'Shut down');
+  late final KeyboardKeeper _keyboard;
+  final _scroll = ScrollController();
+
+  // Asked anew every time: the mount moves only when it was chosen for now.
+  var _mount = ShutdownMount.leave;
+  var _restart = false;
+
+  /// Runs for [_kDoublePress].
+  Timer? _changed;
+
+  ShutdownNotifier get _shutdown => ref.read(shutdownProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    _keyboard = KeyboardKeeper(
+      _scope,
+      up: () =>
+          ref.read(shutdownProvider).open &&
+          !ref.read(safetyAlarmShowingProvider),
+    );
+  }
+
+  void _justChanged() {
+    _changed?.cancel();
+    _changed = Timer(_kDoublePress, () {});
+  }
+
+  /// [choose] something in the question. It can move under the finger.
+  void _chosen(VoidCallback choose) {
+    _justChanged();
+    setState(choose);
+  }
+
+  /// [does] it, unless this is the second half of a double press.
+  VoidCallback _meant(VoidCallback does) => () {
+    if (!(_changed?.isActive ?? false)) does();
+  };
+
+  @override
+  void dispose() {
+    _changed?.cancel();
+    _keyboard.dispose();
+    _scroll.dispose();
+    _scope.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(shutdownProvider.select((s) => s.open), (_, open) {
+      if (!open) return;
+      _justChanged();
+      setState(() {
+        _mount = ShutdownMount.leave;
+        _restart = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scope.requestFocus();
+      });
+    });
+    ref.listen(shutdownProvider.select((s) => s.stage), (_, stage) {
+      if (stage == ShutdownStage.steps) _justChanged();
+    });
+    // What an Emergency Stop did has to be read, and it shows under the window.
+    ref.listen(emergencyStopInFlightProvider, (_, onItsWay) {
+      if (!onItsWay && ref.read(shutdownProvider).open) _shutdown.hide();
+    });
+    final now = ref.watch(shutdownProvider);
+    if (!now.open) return const SizedBox.shrink();
+    final simple = ref.watch(simpleModeActiveProvider);
+    final theme = Theme.of(context);
+    return Positioned.fill(
+      child: Theme(
+        data: simple ? simpleTheme(theme) : theme,
+        child: NoArrowKeys(
+          child: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): _shutdown.hide,
+            },
+            child: FocusScope(
+              node: _scope,
+              child: BlockSemantics(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: GestureDetector(
+                        key: const Key('shutdown-beside'),
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: _meant(_shutdown.hide),
+                        child: const ColoredBox(color: AraColors.dialogScrim),
+                      ),
+                    ),
+                    SafeArea(
+                      minimum: const EdgeInsets.all(AraSpace.s16),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth:
+                                480 *
+                                math.max(
+                                  1,
+                                  MediaQuery.textScalerOf(context).scale(1),
+                                ),
+                          ),
+                          child: _surface(simple, _content(context, now)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _surface(bool simple, Widget child) {
+    // Taps on it stay on it.
+    final body = GestureDetector(
+      key: const Key('shutdown-window'),
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: () {},
+      child: Padding(
+        padding: const EdgeInsets.all(AraSpace.s16),
+        child: child,
+      ),
+    );
+    return simple
+        ? BackdropGroup(
+            child: SimplePanel(
+              child: Material(type: MaterialType.transparency, child: body),
+            ),
+          )
+        : Material(
+            color: AraColors.bgPanel,
+            shape: RoundedRectangleBorder(
+              side: const BorderSide(color: AraColors.border),
+              borderRadius: BorderRadius.circular(AraRadius.pill),
+            ),
+            child: body,
+          );
+  }
+
+  Widget _content(BuildContext context, ShutdownState now) {
+    final (title, body, actions) = _say(context.l10n, now);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s12,
+      children: [
+        Semantics(
+          header: true,
+          liveRegion: true,
+          child: Text(
+            title,
+            key: const Key('shutdown-title'),
+            style: kSimpleHeading,
+          ),
+        ),
+        Flexible(
+          child: ScrollConfiguration(
+            // A desktop brings a bar of its own.
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: Scrollbar(
+              controller: _scroll,
+              // Where the list is cut off, the mount choices may be below.
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                padding: const EdgeInsetsDirectional.only(end: AraSpace.s12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: AraSpace.s12,
+                  children: [
+                    ...body,
+                    if (now.error case final why?)
+                      _Note(
+                        context.l10n.shutdownFailed(
+                          failureReason(context.l10n, why),
+                        ),
+                        icon: Icons.error_outline,
+                        color: AraColors.errorText,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        // The tall Stop, as on the alarm: the window covers the one of the look.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AraSpace.s16,
+          runSpacing: AraSpace.s12,
+          children: [
+            const EmergencyStopButton(simple: true),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AraSpace.s8,
+              runSpacing: AraSpace.s8,
+              children: actions,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  (String, List<Widget>, List<Widget>) _say(
+    AppLocalizations l,
+    ShutdownState now,
+  ) {
+    final close = TextButton(
+      key: const Key('shutdown-close'),
+      onPressed: _meant(_shutdown.hide),
+      child: Text(l.shutdownClose),
+    );
+    final going = now.restart ? l.shutdownRestarting : l.shutdownGoing;
+    final steps = _Steps(now);
+    Widget note(String text, {bool warn = false}) => warn
+        ? _Note(text, icon: Icons.warning_amber, color: AraColors.accentBusy)
+        : Text(text, style: kSimpleText);
+    // The list of steps is gone by then, and the notice is on the rig.
+    final cold =
+        now.status?.stateOf(EndNightSteps.warmCooler) ==
+        EndNightStepState.failed;
+    return switch (now.stage) {
+      ShutdownStage.ask => _ask(l, now, close),
+      ShutdownStage.steps => (
+        going,
+        [
+          steps,
+          if (!ref.watch(serverLinkUpProvider))
+            note(l.shutdownLinkLost, warn: true)
+          else if (now.status?.cancelRequested ?? false)
+            note(l.shutdownCancelling)
+          else
+            note(l.shutdownMayClose),
+        ],
+        [
+          if (ref.watch(serverLinkUpProvider) &&
+              (now.status?.cancellable ?? false) &&
+              !(now.status?.cancelRequested ?? false))
+            OutlinedButton(
+              key: const Key('shutdown-cancel'),
+              // The theme's blue is too dark for words on Standard's panel.
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AraColors.linkText,
+              ),
+              onPressed: now.sending ? null : _meant(_shutdown.cancel),
+              child: Text(
+                now.restart ? l.shutdownCancelRestart : l.shutdownCancel,
+              ),
+            ),
+          close,
+        ],
+      ),
+      ShutdownStage.cancelled => (
+        l.shutdownCancelledTitle,
+        [note(l.shutdownCancelled), steps],
+        [close],
+      ),
+      ShutdownStage.stopped => (
+        l.shutdownStoppedTitle,
+        [..._whyStopped(l, now.status, note), steps],
+        [close],
+      ),
+      ShutdownStage.goingDown => (
+        going,
+        [
+          steps,
+          if (now.restart)
+            note(l.shutdownRestartGoing)
+          else ...[
+            note(l.shutdownGoingDown),
+            note(l.shutdownDoNotCut, warn: true),
+          ],
+        ],
+        [close],
+      ),
+      ShutdownStage.gone => (
+        going,
+        now.restart
+            ? [note(l.shutdownRestartGoing)]
+            : [
+                note(l.shutdownGone),
+                note(l.shutdownDoNotCut, warn: true),
+                if (cold) note(l.shutdownMaybeCold, warn: true),
+              ],
+        [close],
+      ),
+      ShutdownStage.safe => (
+        l.shutdownSafeTitle,
+        [
+          _Note(
+            l.shutdownSafe,
+            icon: Icons.check_circle_outline,
+            color: AraColors.accentConnected,
+          ),
+          if (cold) note(l.shutdownMaybeCold, warn: true),
+        ],
+        [close],
+      ),
+      ShutdownStage.back => (
+        l.shutdownBackTitle,
+        [
+          _Note(
+            l.shutdownBack,
+            icon: Icons.check_circle_outline,
+            color: AraColors.accentConnected,
+          ),
+        ],
+        [close],
+      ),
+      ShutdownStage.overdue => (
+        l.shutdownOverdueTitle,
+        [note(l.shutdownOverdue, warn: true)],
+        [close],
+      ),
+      ShutdownStage.notDown => (
+        now.restart && !now.cameBack
+            ? l.shutdownNotRestartedTitle
+            : l.shutdownNotDownTitle,
+        [
+          note(now.cameBack ? l.shutdownCameBack : l.shutdownStillUp, warn: true),
+        ],
+        [close],
+      ),
+    };
+  }
+
+  List<Widget> _whyStopped(
+    AppLocalizations l,
+    EndNightStatus? status,
+    Widget Function(String, {bool warn}) note,
+  ) {
+    bool failed(String id) => status?.stateOf(id) == EndNightStepState.failed;
+    final mount = [
+      if (failed(EndNightSteps.findHome)) l.shutdownNoHome,
+      if (failed(EndNightSteps.parkMount)) l.shutdownNoPark,
+      if (failed(EndNightSteps.stopTracking)) l.shutdownTracks,
+    ];
+    if (mount.isEmpty) return [note(l.shutdownHostRefused, warn: true)];
+    return [
+      note([...mount, l.shutdownCheckMount].join(' '), warn: true),
+      if (ref.watch(cameraStatusProvider).value?.coolerOn ?? false)
+        note(l.shutdownStillCold, warn: true),
+    ];
+  }
+
+  (String, List<Widget>, List<Widget>) _ask(
+    AppLocalizations l,
+    ShutdownState now,
+    Widget close,
+  ) {
+    final can = now.status?.hostActions;
+    final restart =
+        can != null && can.contains('restart') && (_restart || can.length == 1);
+    final title = restart ? l.shutdownRestartTitle : l.shutdownTitle;
+    (String, List<Widget>, List<Widget>) only(String text) => (
+      title,
+      [Text(text, key: const Key('shutdown-no-start'), style: kSimpleText)],
+      [close],
+    );
+    if (!ref.watch(serverLinkUpProvider)) return only(l.shutdownTipNoRig);
+    if (now.status == null) {
+      return now.error == null ? only(l.shutdownAsking) : (title, [], [close]);
+    }
+    // ADR 0017 and the mount rule: an older daemon would move the mount unasked.
+    if (can == null) return only(l.shutdownOldRig);
+    if (can.isEmpty) return only(l.shutdownNoHelper);
+
+    final mount = ref.watch(mountProvider).value;
+    final connected = mount?.isConnected ?? false;
+    // The rig would stop the plan, and then stay on for want of an answer.
+    if (mount != null &&
+        !connected &&
+        mount.connectionState != EquipmentConnectionState.disconnected) {
+      return only(
+        mount.isWaiting ? l.shutdownMountWaiting : l.shutdownMountLost,
+      );
+    }
+    final parked = connected && mount!.parked;
+    final camera = ref.watch(cameraStatusProvider).value;
+    final choices = connected && !parked;
+    final move = choices ? _mount : ShutdownMount.leave;
+    bool able(ShutdownMount m) => switch (m) {
+      ShutdownMount.leave => true,
+      ShutdownMount.home => mount?.capabilities?.canFindHome ?? false,
+      ShutdownMount.park => mount?.capabilities?.canPark ?? false,
+    };
+    return (
+      title,
+      [
+        ?_planWarning(l),
+        Text(l.shutdownWhatHappens, style: kSimpleText),
+        _Happens([
+          l.shutdownWillStop,
+          !connected
+              ? l.shutdownNoMount
+              : parked
+              ? l.shutdownStaysParked
+              : switch (move) {
+                  ShutdownMount.leave => l.shutdownWillStay,
+                  ShutdownMount.home => l.shutdownWillHome,
+                  ShutdownMount.park => l.shutdownWillPark,
+                },
+          if (camera != null && camera.isConnected) ...[
+            if (camera.coolerOn) l.shutdownWillWarm,
+          ] else if (camera != null && !camera.isDisconnected)
+            l.shutdownCameraLost,
+          restart ? l.shutdownWillRestart : l.shutdownWillGoOff,
+        ]),
+        if (choices) ...[
+          Semantics(
+            header: true,
+            child: Text(
+              l.shutdownMount,
+              style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          InlineChoices<ShutdownMount>(
+            id: 'shutdown-mount',
+            value: move,
+            style: kSimpleText,
+            options: [
+              (ShutdownMount.leave, l.shutdownMountLeave),
+              (ShutdownMount.home, l.shutdownMountHome),
+              (ShutdownMount.park, l.shutdownMountPark),
+            ],
+            enabled: able,
+            detail: (m) => !able(m)
+                ? l.shutdownMountCannot
+                : m == move && m != ShutdownMount.leave
+                ? l.shutdownMountMoves
+                : null,
+            onChanged: now.sending
+                ? null
+                : (m) => _meant(() => _chosen(() => _mount = m))(),
+          ),
+        ],
+        if (can.length > 1)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('shutdown-other'),
+              onPressed: now.sending
+                  ? null
+                  : _meant(() => _chosen(() => _restart = !_restart)),
+              icon: Icon(
+                restart ? Icons.power_settings_new : Icons.restart_alt,
+                size: 18,
+              ),
+              label: Text(
+                restart ? l.shutdownInstead : l.shutdownRestartInstead,
+              ),
+            ),
+          ),
+      ],
+      [
+        close,
+        FilledButton.icon(
+          key: const Key('shutdown-go'),
+          onPressed: now.sending
+              ? null
+              : _meant(() => _shutdown.start(mount: move, restart: restart)),
+          icon: Icon(
+            restart ? Icons.restart_alt : Icons.power_settings_new,
+            size: 18,
+          ),
+          label: Text(restart ? l.shutdownGoRestart : l.shutdownGo),
+        ),
+      ],
+    );
+  }
+
+  /// The plan that this ends: of this app or another, picked or not.
+  Widget? _planWarning(AppLocalizations l) {
+    final runs = ref.watch(planOnRigProvider);
+    if (runs == false) return null;
+    final picked = ref.watch(sequenceRunStateProvider).value;
+    final id = picked?.state?.isActive ?? false
+        ? picked!.sequenceId
+        : ref
+              .watch(rigRunsProvider)
+              .entries
+              .where((r) => r.value.isActive)
+              .firstOrNull
+              ?.key;
+    final name = ref
+        .watch(sequenceListProvider)
+        .value
+        ?.where((s) => s.id == id)
+        .firstOrNull
+        ?.name;
+    return _Note(
+      id == null
+          ? l.shutdownPlanUnknown
+          : name == null || name.isEmpty
+          ? l.shutdownPlanRuns
+          : l.shutdownNamedPlanRuns(name),
+      icon: Icons.warning_amber,
+      color: AraColors.accentBusy,
+    );
+  }
+}
+
+/// What the device tells the app and the window has to know. Android's Back
+/// closes the open window, before a page under it hears of it: the app's
+/// listeners are asked in the order they came, so this one stands above
+/// [MaterialApp]. And back in front, the app looks where the rig is by now.
+class ShutdownSystemEvents extends ConsumerStatefulWidget {
+  const ShutdownSystemEvents({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<ShutdownSystemEvents> createState() =>
+      _ShutdownSystemEventsState();
+}
+
+class _ShutdownSystemEventsState extends ConsumerState<ShutdownSystemEvents>
+    with WidgetsBindingObserver {
+  var _pagesTakeBack = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!ref.read(shutdownProvider).open ||
+        ref.read(safetyAlarmShowingProvider)) {
+      return false;
+    }
+    ref.read(shutdownProvider.notifier).hide();
+    return true;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(shutdownProvider.notifier).resumed();
+    }
+  }
+
+  /// Without this Android leaves the app and does not ask, as [WidgetsApp]
+  /// has it; like there, not before the app is ready.
+  void _tellSystem() {
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life == null || life == AppLifecycleState.detached) return;
+    SystemNavigator.setFrameworkHandlesBack(
+      _pagesTakeBack || ref.read(shutdownProvider).open,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(shutdownProvider.select((s) => s.open), (_, _) => _tellSystem());
+    return NotificationListener<NavigationNotification>(
+      onNotification: (n) {
+        _pagesTakeBack = n.canHandlePop;
+        _tellSystem();
+        return true;
+      },
+      child: widget.child,
+    );
+  }
+}
+
+/// A sentence that has to be seen: its icon and colour say what kind it is.
+class _Note extends StatelessWidget {
+  const _Note(this.text, {required this.icon, required this.color});
+
+  final String text;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: AraSpace.s8,
+    children: [
+      Icon(icon, size: 20, color: color),
+      Expanded(
+        child: Text(
+          text,
+          style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+        ),
+      ),
+    ],
+  );
+}
+
+/// What will happen, numbered: the order matters.
+class _Happens extends StatelessWidget {
+  const _Happens(this.lines);
+
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: AraSpace.s4,
+    children: [
+      for (final (i, line) in lines.indexed)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: AraSpace.s8,
+          children: [
+            Text('${i + 1}.', style: kSimpleText),
+            Expanded(child: Text(line, style: kSimpleText)),
+          ],
+        ),
+    ],
+  );
+}
+
+/// The rig's steps, each with a word for where it stands: never by colour or
+/// shape alone.
+class _Steps extends StatelessWidget {
+  const _Steps(this.now);
+
+  final ShutdownState now;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final steps = now.status?.steps ?? const [];
+    final ended =
+        now.stage == ShutdownStage.cancelled ||
+        now.stage == ShutdownStage.stopped;
+    // After an early end the rig skips what it did not come to.
+    final last = ended
+        ? steps.lastIndexWhere(
+            (s) =>
+                s.state == EndNightStepState.done ||
+                s.state == EndNightStepState.failed,
+          )
+        : steps.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s4,
+      children: [
+        for (final (i, s) in steps.indexed) _row(l, s, notRun: i > last),
+      ],
+    );
+  }
+
+  Widget _row(AppLocalizations l, EndNightStep step, {required bool notRun}) {
+    final (icon, color, word) = switch (step.state) {
+      EndNightStepState.skipped when notRun => (
+        Icons.remove,
+        AraColors.textTertiary,
+        l.shutdownStepNotRun,
+      ),
+      EndNightStepState.skipped => (
+        Icons.remove,
+        AraColors.textTertiary,
+        l.shutdownStepSkipped,
+      ),
+      EndNightStepState.pending => (
+        Icons.more_horiz,
+        AraColors.textTertiary,
+        l.shutdownStepWaits,
+      ),
+      EndNightStepState.running => (
+        Icons.arrow_forward,
+        AraColors.linkText,
+        l.shutdownStepNow,
+      ),
+      EndNightStepState.done => (
+        Icons.check,
+        AraColors.accentConnected,
+        l.shutdownStepDone,
+      ),
+      EndNightStepState.failed => (
+        Icons.error_outline,
+        AraColors.errorText,
+        l.shutdownStepFailed,
+      ),
+    };
+    final running = step.state == EndNightStepState.running;
+    return MergeSemantics(
+      child: Row(
+        key: Key('shutdown-step-${step.id}'),
+        spacing: AraSpace.s8,
+        children: [
+          Icon(icon, size: 18, color: color),
+          Expanded(
+            child: Text(
+              shutdownStepLabel(l, step.id),
+              style: kSimpleText.copyWith(
+                fontWeight: running ? FontWeight.w600 : null,
+              ),
+            ),
+          ),
+          Text(word, style: kSimpleText.copyWith(color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A step in words; a step this app does not know shows its token.
+String shutdownStepLabel(AppLocalizations l, String id) => switch (id) {
+  EndNightSteps.abortRun => l.shutdownStepPlan,
+  EndNightSteps.stopGuiding => l.shutdownStepGuiding,
+  EndNightSteps.findHome => l.shutdownStepHome,
+  EndNightSteps.parkMount => l.shutdownStepPark,
+  EndNightSteps.stopTracking => l.shutdownStepTracking,
+  EndNightSteps.disconnectDevices => l.shutdownStepDevices,
+  EndNightSteps.warmCooler => l.shutdownStepWarm,
+  EndNightSteps.disconnectCamera => l.shutdownStepCamera,
+  EndNightSteps.notify => l.shutdownStepNotify,
+  EndNightSteps.hostPoweroff => l.shutdownStepOff,
+  EndNightSteps.hostRestart => l.shutdownStepRestart,
+  _ => id,
+};

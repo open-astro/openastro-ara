@@ -9,12 +9,16 @@ import '../theme/ara_colors.dart';
 /// the night's workflow only (Planning → Checklist → Sequence → Live); the gear is lit
 /// while Settings is showing.
 class SettingsGearButton extends ConsumerWidget {
-  const SettingsGearButton({super.key});
+  const SettingsGearButton({super.key, this.style});
+
+  /// Its neighbours' style.
+  final ButtonStyle? style;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final open = ref.watch(selectedTabIndexProvider) == kOptionsTabIndex;
     return IconButton(
+      style: style,
       icon: Icon(open ? Icons.settings : Icons.settings_outlined,
           size: 22, color: open ? AraColors.accentInfo : null),
       tooltip: 'Settings',

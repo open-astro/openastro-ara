@@ -54,6 +54,11 @@ public sealed partial class EmergencyStopService {
     // pass (each rung is idempotent, but a second abort volley just adds
     // noise while the first is mid-flight). 0 = idle, 1 = a stop is running.
     private int _running;
+    private long _stops;
+
+    /// <summary>Counts the stops, each before its first rung: a routine whose last step must not run after a stop compares
+    /// it there (the host poweroff, #1901), for this ladder ends the routines only after the device rungs.</summary>
+    public long StopCount => Interlocked.Read(ref _stops);
 
     // A HUNG driver (as opposed to one that throws) must degrade to Failed
     // instead of stalling the ladder behind it and wedging the single-flight
@@ -122,6 +127,7 @@ public sealed partial class EmergencyStopService {
     }
 
     private async Task<EmergencyStopResultDto> ExecuteCoreAsync() {
+        Interlocked.Increment(ref _stops);
         LogTriggered();
         // #2066 — step 0, before the event and every rung: latch the stop. A rung below can take up to 10 s (the dome, the
         // run abort); a polar alignment between two turns would otherwise start its next turn, or turn tracking on, meanwhile.

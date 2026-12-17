@@ -45,12 +45,12 @@ namespace OpenAstroAra.Test {
         private static readonly Guid ProfileB = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
 
         // A coordinator whose first backoff blocks on `gate`; the unit then reads Active → Recovered.
-        private static GuiderRecoveryCoordinator GatedRecovery(Task gate, Mock<IGuiderProcessSupervisor> supervisor) {
+        private static GuiderRecoveryCoordinator GatedRecovery(Task gate, Mock<IGuiderProcessSupervisor> supervisor, HostGoingDown? goingDown = null) {
             supervisor.Setup(s => s.QueryStatusAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GuiderProcessStatus.Active);
             return new GuiderRecoveryCoordinator(supervisor.Object, Mock.Of<INotificationService>(),
                 Mock.Of<IDiagnosticsService>(), NullLogger<GuiderRecoveryCoordinator>.Instance,
-                new[] { TimeSpan.Zero }, (_, ct) => gate.WaitAsync(ct), TimeSpan.FromSeconds(1));
+                new[] { TimeSpan.Zero }, (_, ct) => gate.WaitAsync(ct), TimeSpan.FromSeconds(1), goingDown);
         }
 
         private static GuiderService NewService(HeadlessProfileService profile, GuiderRecoveryCoordinator recovery,
@@ -174,6 +174,178 @@ namespace OpenAstroAra.Test {
             // No repository (benches/tests): only the target is compared.
             var noProfile = new GuiderService.RecoveryTarget("127.0.0.1", 4400, null);
             Assert.That(GuiderService.RecoveryAbandonReason(noProfile, "127.0.0.1", 4400, null), Is.Null);
+        }
+
+        // ── #1901 the connect on boot waits for a guider that is not up yet ──
+
+        [Test]
+        public async Task A_guider_that_is_not_up_at_boot_is_waited_for() {
+            await using var fake = StartFake();
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ClosedLoopbackPort();
+            using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false); // no unit here to start and wait for
+            var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
+
+            Assert.That(svc.TryBootConnect(record), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.True);
+
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = fake.Port;
+            Assert.That(svc.TryBootConnect(record), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "the next try connects");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.False);
+            Assert.That(svc.BootWaitState, Is.Null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_wait_for_the_guider_ends_when_the_person_decides(bool connects) {
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ClosedLoopbackPort();
+            using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
+            svc.TryBootConnect(record);
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+
+            if (connects) {
+                await svc.ConnectAsync(new GuiderConnectRequestDto(), null, CancellationToken.None);
+            } else {
+                await svc.DisconnectAsync(null, CancellationToken.None);
+            }
+
+            Assert.That(svc.BootWaitState, Is.Null);
+            Assert.That(svc.TryBootConnect(record), Is.False);
+        }
+
+        private static readonly DiscoveredDeviceDto BootRecord = new("", "", DeviceType.Guider, "", "", 0, 0, false);
+
+        // A guider service whose tries stand still between "nothing listens there" and the dial, until the test lets one go on.
+        private static (GuiderService Service, int Port, SemaphoreSlim TryGoesOn, Func<int> Tries) HeldTries() {
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            var port = ClosedLoopbackPort();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = port;
+            var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            var goesOn = new SemaphoreSlim(0);
+            var tries = 0;
+            svc.IsLocalGuiderHostDecision = async (_, _) => {
+                Interlocked.Increment(ref tries);
+                await goesOn.WaitAsync(CancellationToken.None);
+                return false;
+            };
+            return (svc, port, goesOn, () => Volatile.Read(ref tries));
+        }
+
+        [Test]
+        public async Task A_connect_pressed_during_a_try_for_the_guider_goes_out_when_that_try_fails() {
+            var (svc, _, goesOn, tries) = HeldTries();
+            using var disposed = svc;
+            svc.TryBootConnect(BootRecord);
+            Assert.That(await WaitUntilAsync(() => tries() == 1), Is.True);
+
+            await svc.ConnectAsync(new GuiderConnectRequestDto(), null, CancellationToken.None);
+            goesOn.Release(); // nothing listens yet: that try fails
+            Assert.That(await WaitUntilAsync(() => tries() == 2), Is.True, "the person's connect goes out");
+            Assert.That(await StateAsync(svc), Is.EqualTo(EquipmentConnectionState.Connecting));
+
+            goesOn.Release();
+            Assert.That(await WaitUntilAsync(() => StateAsync(svc).Result == EquipmentConnectionState.Error), Is.True, "it failed, and says so");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.False);
+            Assert.That(tries(), Is.EqualTo(2), "nobody tries again");
+        }
+
+        [Test]
+        public async Task The_toggle_ends_a_try_for_the_guider_that_is_under_way_and_the_app_sees_no_failure() {
+            var (svc, port, goesOn, tries) = HeldTries();
+            using var disposed = svc;
+            svc.TryBootConnect(BootRecord);
+            goesOn.Release();
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+            svc.TryBootConnect(BootRecord);
+            Assert.That(await WaitUntilAsync(() => tries() == 2), Is.True);
+            var seen = (await svc.GetAsync(CancellationToken.None))!;
+            Assert.That((seen.State, seen.WaitingForDevice), Is.EqualTo((EquipmentConnectionState.Error, true)), "a try looks like the pause before it");
+
+            svc.StopBootWait();
+            await using var fake = FakeGuider.Start(port);
+            goesOn.Release();
+            Assert.That(await svc.GetAsync(CancellationToken.None), Is.Null, "let go, not failed");
+            await Task.Delay(300);
+            Assert.That(svc.GetInfo().Connected, Is.False);
+            Assert.That(fake.ConnectionCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task A_boot_try_that_found_no_guider_listening_dials_none() {
+            // A dial there logs its whole stack trace, at every try.
+            var (svc, port, goesOn, tries) = HeldTries();
+            using var disposed = svc;
+            svc.TryBootConnect(BootRecord);
+            Assert.That(await WaitUntilAsync(() => tries() == 1), Is.True);
+            await using var fake = FakeGuider.Start(port); // up after the look: a dial now would reach it
+            goesOn.Release();
+
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True);
+            Assert.That(fake.ConnectionCount, Is.Zero, "the next try looks again");
+        }
+
+        private static async Task StandsStillAsync(HostGoingDown host) =>
+            Assert.That(await WaitUntilAsync(() => host.Waiting > 0), Is.True, "the recovery went on while the host goes down");
+
+        [Test]
+        public async Task A_remote_guider_lost_while_the_host_goes_down_is_reported_only_if_the_host_stays_up() {
+            await using var fake = StartFake();
+            using var host = new HostGoingDown();
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var notifications = new Mock<INotificationService>();
+            using var svc = NewService(new HeadlessProfileService(), GatedRecovery(Task.CompletedTask, supervisor, host), supervisor, () => ProfileA, notifications.Object);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None);
+            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected && fake.ConnectionCount >= 1), Is.True);
+
+            host.Commit();
+            fake.DropConnections();
+            await StandsStillAsync(host);
+            notifications.Verify(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(fake.ConnectionCount, Is.Zero, "no reconnect");
+
+            host.CallOff();
+            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True);
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Guider connection lost"), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_guider_that_did_not_come_back_is_not_reported_while_the_host_goes_down() {
+            var fake = StartFake();
+            using var host = new HostGoingDown();
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var notifications = new Mock<INotificationService>();
+            var gaveUp = 0;
+            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Callback<NotificationDto, CancellationToken>((n, _) => {
+                    if (n.Title == "Guider connection lost") {
+                        host.Commit(); // the retries are under way when the shutdown starts
+                    } else if (n.Title == "Guider not reconnected") {
+                        Interlocked.Increment(ref gaveUp);
+                    }
+                }).Returns(Task.CompletedTask);
+            using var svc = NewService(new HeadlessProfileService(), GatedRecovery(Task.CompletedTask, supervisor, host), supervisor, () => ProfileA, notifications.Object);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            svc.ReconnectGraceFromSeconds = _ => TimeSpan.FromMilliseconds(300);
+            await ConnectThenLoseForGoodAsync(svc, fake);
+
+            await StandsStillAsync(host);
+            Assert.That(Volatile.Read(ref gaveUp), Is.Zero);
+
+            host.CallOff();
+            Assert.That(await WaitUntilAsync(() => Volatile.Read(ref gaveUp) == 1), Is.True, "the host stays up: the guider is really gone");
         }
 
         // ── (2) local-unit control only for a local guider host ──

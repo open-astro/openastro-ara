@@ -56,6 +56,8 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
     /// <summary>How often the pattern is re-read. Weather stations update every few seconds and
     /// the HFR trend moves per frame; a minute is plenty for an advisory.</summary>
     internal TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>How long a stop waits for a check that does not heed its token.</summary>
+    internal TimeSpan StopWait { get; set; } = TimeSpan.FromSeconds(3);
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
 
     public DewFormationAdvisor(
@@ -91,13 +93,20 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
     public async Task StopAsync(CancellationToken cancellationToken) {
         _timer?.Change(Timeout.Infinite, Timeout.Infinite);
         // Let a tick in flight finish before Dispose frees the gate it will release. The tick is told
-        // to stop first, and the host's own shutdown budget bounds the wait: on 2026-10-18 a check
-        // still held the gate when the 30 s limit ran out, the cancellation escaped as an unhandled
-        // TaskCanceledException and the old daemon process died with SIGABRT instead of exiting.
+        // to stop first, and StopWait or the host's own shutdown budget bounds the wait: on 2026-10-18 the
+        // cancellation escaped as an unhandled TaskCanceledException and the old daemon process died with
+        // SIGABRT instead of exiting. A free gate is taken first: this service stops near the end, and with the
+        // budget already spent by another one a wait on its token fails although no check runs.
         await _ticks.CancelAsync().ConfigureAwait(false);
-        try {
-            await _tick.WaitAsync(cancellationToken).ConfigureAwait(false);
-        } catch (OperationCanceledException) {
+        var ended = await _tick.WaitAsync(0, CancellationToken.None).ConfigureAwait(false);
+        if (!ended) {
+            try {
+                ended = await _tick.WaitAsync(StopWait, cancellationToken).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+                // the host's budget ran out first
+            }
+        }
+        if (!ended) {
             LogStopGaveUp();
             return;
         }
@@ -212,7 +221,7 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisor tick failed.")]
     private partial void LogTickFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisor: a check was still running when the host's shutdown budget ran out; stopping without it")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisor: a check did not end in time for the daemon's stop; stopping without it")]
     private partial void LogStopGaveUp();
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisory notification could not be posted; the dew_formation diagnostic is open.")]
     private partial void LogNotifyFailed(Exception ex);

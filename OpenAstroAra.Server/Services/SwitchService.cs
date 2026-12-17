@@ -48,7 +48,7 @@ namespace OpenAstroAra.Server.Services;
 /// switch as its "primary" — see <c>SwitchService.Mediator.cs</c>. Per-device sequencer targeting is a
 /// follow-up.
 /// </summary>
-public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator, IRecoverableDevice, IDriverActionsCarriers, IDisposable {
+public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator, IRecoverableDevice, IBootConnectSource, IDriverActionsCarriers, IDisposable {
 
     /// <summary>Unreadable-ports observations a switch gets for free, once per connection,
     /// before they start counting against it (§42.3). Covers USB re-enumeration and drivers
@@ -248,7 +248,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         IReadOnlyList<SwitchPortDto> ports = conn.State == EquipmentConnectionState.Connected
             ? ProjectPorts(conn.CachedSnapshots)
             : Array.Empty<SwitchPortDto>();
-        return new SwitchDto(conn.Device.UniqueId, conn.DeviceNumber, conn.Device.Name, conn.State, ports);
+        return new SwitchDto(conn.Device.UniqueId, conn.DeviceNumber, conn.Device.Name, conn.State, ports, WaitingForDevice: conn.Lifecycle.IsWaitingForDevice);
     }
 
     public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -278,6 +278,13 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
                 return false;
             }
             return EnsureConnectionLocked(device).Lifecycle.TryRecover(device);
+        }
+    }
+
+    // A switch the service knows already, also under a renamed id, is somebody's choice: its own lifecycle refuses.
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) {
+        lock (_gate) {
+            return _disposed ? null : (FindConnectionLocked(device) ?? EnsureConnectionLocked(device)).Lifecycle;
         }
     }
 

@@ -54,6 +54,26 @@ public interface IRecoverableDevice {
     bool IsCleanlyConnected { get; }
 }
 
+/// <summary>#1901 — the connect on boot of one device, which waits for a device that does not answer yet. The wait is
+/// over once the device connected, or as soon as somebody else decides about it: a connect, a disconnect or another
+/// device. <see cref="EquipmentAutoConnectService"/> paces the tries; a lost device is the §42.3 ladder's, never this.</summary>
+public interface IBootConnect {
+    /// <summary>One try, dispatched like <c>ConnectAsync</c>. False, with nothing sent, when somebody decided about
+    /// the device before the first try or since the last one.</summary>
+    bool TryBootConnect(DiscoveredDeviceDto device);
+
+    /// <summary>The connection state while the wait lasts; null once it is over.</summary>
+    EquipmentConnectionState? BootWaitState { get; }
+
+    /// <summary>Ends the wait like a disconnect: a try under way connects nothing any more. Does nothing once the wait is over.</summary>
+    void StopBootWait();
+}
+
+/// <summary>The <see cref="IBootConnect"/> that serves a device; null when its connect has nothing to wait for (the manual wheel).</summary>
+public interface IBootConnectSource {
+    IBootConnect? BootConnectFor(DiscoveredDeviceDto device);
+}
+
 /// <summary>What a device class hands its <see cref="DeviceLifecycle{TDevice}"/> per refresh tick
 /// (ADR 0011). <paramref name="EssentialReadError"/> is the essential read's failure (null when it
 /// worked or the driver does not implement it); <paramref name="CommitLocked"/> stores the read
@@ -73,7 +93,7 @@ internal readonly record struct DeviceRead(string? EssentialReadError, Action Co
 /// connection state in one critical section. Monitor is reentrant, so the properties below may be
 /// read inside it.
 /// </summary>
-internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : class, IDeviceAdapter {
+internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where TDevice : class, IDeviceAdapter {
 
     internal static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromSeconds(2);
 
@@ -97,7 +117,12 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
     private TDevice? _client;
     private DiscoveredDeviceDto? _device;
     private EquipmentConnectionState _state = EquipmentConnectionState.Disconnected;
+    private EquipmentConnectionState _toldState = EquipmentConnectionState.Disconnected; // what State last answered to clients
     private DesiredConnection? _desired;
+    private bool _bootWait;       // #1901 — the boot connect owns the device until it connects or somebody decides
+    private bool _bootTryFailed;  // ... and a try has failed since
+    private long _bootTry;        // the generation of the last boot try
+    private DiscoveredDeviceDto? _connectAfterTry; // somebody pressed Connect during that try: sent if it fails
     private DateTimeOffset _lastTransition = DateTimeOffset.UtcNow;
     private bool _cleanReadSinceConnect;
     private int _refreshing;
@@ -158,7 +183,12 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
     // #1127 — the record the card names; the reconnector falls back to it.
     public DiscoveredDeviceDto? RetainedDevice { get { lock (Gate) { return _disposed ? null : _device; } } }
 
-    public EquipmentConnectionState State { get { lock (Gate) { return _state; } } }
+    /// <summary>The connection state, as clients hear it. #1901 — a wait after a boot is one Error from its first failed try
+    /// to its end: an app that does not know the wait would show its "did not connect" again at every try.</summary>
+    public EquipmentConnectionState State { get { lock (Gate) { return IsWaitingForDevice ? EquipmentConnectionState.Error : _state; } } }
+
+    /// <summary>#1901 — the device did not answer the connect on boot and Ara keeps trying.</summary>
+    public bool IsWaitingForDevice { get { lock (Gate) { return _bootWait && _bootTryFailed; } } }
 
     /// <summary>When the connection state last changed (the SafetyMonitor DTO reports it).</summary>
     public DateTimeOffset LastTransition { get { lock (Gate) { return _lastTransition; } } }
@@ -210,6 +240,7 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
         lock (Gate) {
             ObjectDisposedException.ThrowIf(_disposed, _owner);
             _desired = DesiredConnection.ConnectedByUser;
+            _bootWait = false;
             Dispatch(device, recovering: false);
         }
         return Task.FromResult(Accepted($"{_noun}.connect", idempotencyKey));
@@ -222,8 +253,39 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
             if (_disposed || _desired == DesiredConnection.DisconnectedByUser) {
                 return false;
             }
+            _bootWait &= _device?.UniqueId == device.UniqueId;
+            _bootTryFailed = false; // the caller waits for this connect, so its state shows
             Dispatch(device, recovering: true);
             return true;
+        }
+    }
+
+    public bool TryBootConnect(DiscoveredDeviceDto device) {
+        ArgumentNullException.ThrowIfNull(device);
+        lock (Gate) {
+            if (_disposed || (_bootWait ? _device?.UniqueId != device.UniqueId : _desired is not null)) {
+                return false;
+            }
+            if (!_bootWait) {
+                _bootWait = true;
+                _bootTryFailed = false;
+            }
+            _desired = DesiredConnection.ConnectedByUser;
+            if (_state is not (EquipmentConnectionState.Connecting or EquipmentConnectionState.Connected)) {
+                Dispatch(device, recovering: false);
+                _bootTry = _connectGeneration;
+            }
+            return true;
+        }
+    }
+
+    public EquipmentConnectionState? BootWaitState { get { lock (Gate) { return _bootWait && !_disposed ? _state : null; } } }
+
+    public void StopBootWait() {
+        lock (Gate) {
+            if (_bootWait && !_disposed) {
+                _ = DisconnectAsync(null);
+            }
         }
     }
 
@@ -234,6 +296,12 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
         var unreadSession = recovering && _state == EquipmentConnectionState.Connected && !_cleanReadSinceConnect;
         if ((_state == EquipmentConnectionState.Connecting || _state == EquipmentConnectionState.Connected)
             && _device?.UniqueId == device.UniqueId && !unreadSession) {
+            if (_state == EquipmentConnectionState.Connecting && _connectGeneration == _bootTry) {
+                // #1901 — a boot try's search may have begun before the device was there (a mount that joins the Wi-Fi
+                // late), and its failure is no answer to this connect: a new one follows it. Never two side by side.
+                _connectAfterTry = device;
+            }
+            TellState();
             return;
         }
         // #1246 — the old session's Connected=false must reach the device BEFORE the new session's
@@ -246,7 +314,13 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
         if (_state == EquipmentConnectionState.Error) {
             SetState(EquipmentConnectionState.Disconnected);
         }
+        StartConnect(device, previous);
+    }
+
+    // Caller holds Gate.
+    private void StartConnect(DiscoveredDeviceDto device, TDevice? previous) {
         _device = device;
+        _connectAfterTry = null;
         var generation = ++_connectGeneration;
         SetState(EquipmentConnectionState.Connecting);
         _ = Task.Run(() => ConnectInBackground(device, generation, previous), CancellationToken.None);
@@ -257,12 +331,15 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
         lock (Gate) {
             ObjectDisposedException.ThrowIf(_disposed, _owner);
             _connectGeneration++;
+            _bootWait = false;
             client = _client;
             _client = null;
             _health.Reset(); // a standing degraded episode ends with the session (resolved, not left to seed)
+            _faults?.LossIsOver(_type, _device?.UniqueId);
             _resetSessionLocked();
+            // #1901 — also with no device yet: a boot connect that still looks its device up finds that somebody decided.
+            _desired = DesiredConnection.DisconnectedByUser;
             if (_device is not null) {
-                _desired = DesiredConnection.DisconnectedByUser;
                 SetState(EquipmentConnectionState.Disconnected);
             }
         }
@@ -301,7 +378,7 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
     }
 
     private void ThrowIfLiveLocked() {
-        if (_state == EquipmentConnectionState.Connecting || _state == EquipmentConnectionState.Connected) {
+        if (State is EquipmentConnectionState.Connecting or EquipmentConnectionState.Connected) {
             throw new InvalidOperationException($"the {_noun} is connected — disconnect it before removing it");
         }
     }
@@ -406,7 +483,9 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
                     _resetSessionLocked(); // don't serve a prior device's runtime
                     commitPrepared?.Invoke();
                     _desired = DesiredConnection.ConnectedByUser;
+                    _bootWait = false;
                     SetState(EquipmentConnectionState.Connected);
+                    _faults?.LossIsOver(_type, device.UniqueId);
                     adopted = true;
                 }
             }
@@ -435,12 +514,23 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
                 if (client is not null) {
                     SafeDisconnectDispose(client);
                 }
+                var matters = false; // a connect that somebody waits for: the whole failure is logged
                 lock (Gate) {
                     if (!_disposed && _connectGeneration == generation) {
-                        SetState(EquipmentConnectionState.Error);
+                        if (_connectAfterTry is { } asked) {
+                            StartConnect(asked, previous: null);
+                        } else {
+                            matters = !IsWaitingForDevice;
+                            _bootTryFailed |= _bootWait;
+                            SetState(EquipmentConnectionState.Error);
+                        }
                     }
                 }
-                DeviceLifecycleLog.ConnectFailed(_logger, ex, _type, device.Name);
+                if (!matters) {
+                    DeviceLifecycleLog.TryFailed(_logger, _type, device.Name, ex.Message);
+                } else {
+                    DeviceLifecycleLog.ConnectFailed(_logger, ex, _type, device.Name);
+                }
             }
         }
     }
@@ -513,12 +603,19 @@ internal sealed class DeviceLifecycle<TDevice> : IDisposable where TDevice : cla
         return true;
     }
 
-    // Caller holds Gate; the publisher's synchronous part only serializes a small payload and hands off.
+    // Caller holds Gate.
     private void SetState(EquipmentConnectionState state) {
-        if (_state == state) {
+        _state = state;
+        TellState();
+    }
+
+    // Caller holds Gate; the publisher's synchronous part only serializes a small payload and hands off.
+    private void TellState() {
+        var state = State;
+        if (_toldState == state) {
             return;
         }
-        _state = state;
+        _toldState = state;
         _lastTransition = DateTimeOffset.UtcNow;
         _events?.StateChanged(_type, _device?.UniqueId, _device?.Name, state);
     }
@@ -554,6 +651,9 @@ internal static partial class DeviceLifecycleLog {
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{DeviceType} connect failed for {Name}")]
     public static partial void ConnectFailed(ILogger logger, Exception ex, DeviceType deviceType, string name);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{DeviceType} '{Name}' did not answer this try: {Reason}")]
+    public static partial void TryFailed(ILogger logger, DeviceType deviceType, string name, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{DeviceType} '{Device}' stopped answering — marked Error (§42.3)")]
     public static partial void ConnectionLost(ILogger logger, DeviceType deviceType, string device);

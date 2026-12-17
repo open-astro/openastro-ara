@@ -2750,3 +2750,49 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Services/MeridianStopWatch.cs` (`NotifyQuietlyAsync`).
 
 **Related:** #2044, #1846; tests `MeridianStopWatchTest`.
+
+---
+
+## 2026-12-16 — End Night takes the person's choice for the mount, and can restart the host: `mount`, `restart_host`, `host_actions`, the `stopped` state (#1901)
+
+**Endpoint(s) or area:** `POST /api/v1/end-night` gains the optional body fields `mount` (`leave`, `home` or `park`) and `restart_host` (default false), and a 400 for an unknown `mount`. `GET /api/v1/end-night/status` (and the answer to start and cancel) gains `mount`, `restart_host` and `host_actions`. New state `stopped`, new steps `stop_tracking` and `host_restart`, new refusals `host-action-unavailable` and `host-busy` (409). `end_night.progress` keeps its payload. The app's Shut down button (both looks) is slice 3.
+
+**Decision:** a bare `POST` does what it did: Home, park, then the host poweroff. With `mount` the mount makes no other move than the chosen one, and never one nobody chose. The steps are then `abort_run` (also ends every other routine on the rig), `stop_guiding`, `find_home` (only with `home`) or `park_mount` (only with `park`), `stop_tracking`, `disconnect_devices`, `warm_cooler`, `disconnect_camera`, `notify` and the host step. `stop_tracking` sends no move: it aborts a slew under way, switches tracking off and is `done` only when the mount itself then reads as not tracking, from after the write's grace window (a driver can echo the value it was just given). A parked mount that does not track counts. With no mount chosen, or one the person disconnected, the step is `skipped` and the action goes on; a mount Ara lost contact with (`error`, `connecting`) fails it. When the chosen move fails, the mount cannot make it, or tracking is not confirmed off within 60 s, the action ends there with state `stopped`: the later steps do not run, so the camera keeps its cooling, the host stays on, and a `critical` notification says why. Just before the host step the daemon looks at the mount again and stops tracking again if something turned it on; when that fails, when someone started a plan meanwhile, when systemd refuses the host step, or when the safety or a fault park ends the action, the state is `stopped` too. With `restart_host` the last step is `host_restart` in place of `host_poweroff`, and `shut_down_host` is not read. `host_actions` lists what this host can do at the end, `shut_down` and `restart`: each only where the package's helper unit for it is installed. A start that asks for one that is missing (with `mount`, or with `restart_host`) is refused with `host-action-unavailable` before anything runs. The same starts are refused with `host-busy` while a pushed update installs or the drive helper runs (a format, a check, a mount); either one found at the last step, after the warm-up, ends the action as `stopped`. A mount lost after its tracking was confirmed off does not keep the host on. A warm-up that failed, or that a refused ramp step cut short, makes `warm_cooler` `failed`, also for a bare `POST`, and so does a camera in state `error` or `connecting`, which may still be cold, and the action goes on. An Emergency Stop ends the action before its next step from the moment it is pressed, not only once its ladder reaches End Night.
+
+**Reasoning:** the maintainer's rule is that the mount never moves unless the person chose it for that time, and End Night always sent it Home and parked it. Going on past a mount that is not at rest would warm the camera for 20 minutes and then leave the host on anyway; ending at once lets the person act. The restart is a second fixed root-owned unit, `openastroara-reboot.service`, in the shape of the poweroff one (ADR 0017).
+
+**Compatibility:** an older daemon ignores `mount` and would move the mount, so a client starts with `mount` only when the status has `host_actions`, and offers only what it lists. An older client never sends the new fields; it sees a state, two step ids or a refusal it does not know only when a newer client started the action.
+
+**Spec ref:** `OpenAstroAra.Server/Services/EndNightService.cs`, `Services/ShutdownLadder.cs` (`StopTrackingAsync`, `SendHomeAsync`, `ParkMountAsync`, `MountStillAtRest`), `Services/HostPoweroffStarter.cs`, `Contracts/EndNightDtos.cs`, `packaging/debian/etc/systemd/system/openastroara-reboot.service`, `packaging/debian/usr/share/polkit-1/rules.d/50-openastroara-reboot.rules`.
+
+**Related:** #1901, ADR 0009, ADR 0014, ADR 0017, ADR 0022, ADR 0025; tests `EndNightServiceTest`, `HostPoweroffStarterTest`, `scripts/tests/test_polkit_rules.py`.
+
+---
+
+## 2026-12-17 — After a boot the daemon waits for a device that does not answer yet: `waiting_for_device` (#1901)
+
+**Endpoint(s) or area:** every equipment status answer gains the optional boolean `waiting_for_device` (default false), beside `state`: `GET /api/v1/equipment/{camera|telescope|focuser|filterwheel|rotator|dome|observingconditions|safetymonitor|flatdevice|guider}` and each entry of `GET /api/v1/equipment/switch`.
+
+**Decision:** the connect on boot (a remembered device whose connect-on-boot toggle is on) no longer gives up after one try. `waiting_for_device` is true from the moment the first try failed until the wait is over. `state` stays `error` all that time, also during a try, so a client shows the wait from this field and not from `state`. The daemon tries one time at a time for each device, with a pause of 10 s between two tries for the first 5 minutes, then 1 minute, and 5 minutes after half an hour. The wait is over, and the field false, when the device connected; when anyone connects, reconnects or disconnects it or connects another device of its type; when its connect-on-boot toggle goes off; and when its remembered record is removed (seen at once during a try, else before the next one). The last two end like a disconnect: `state` is `disconnected`, and a try under way connects nothing any more. The existing connect and reconnect routes work during the wait and take the device over: `state` is `connecting` and then the ordinary result, and Ara does not go on by itself after a connect that failed. A connect that comes while a try runs is sent when that try fails, so there are never two searches side by side. A switch box remembered at two addresses is looked for at each in turn. No try goes out while End Night runs or while the computer goes down. A try only connects: it never moves, unparks or homes the mount and never turns tracking on. A device lost after it was connected is not waited for here: that stays with the fault reaction (`equipment.fault`). The WebSocket events keep their shape: `equipment.state_changed` fires for each change of `state`, so for the first failure and for the end of the wait, and not for the tries between.
+
+**Reasoning:** a mount that joins the rig's own Wi-Fi comes up to two minutes after a restart of the computer. The bridge's search had ended by then, and the mount stayed away until someone pressed Connect. The pauses grow because a search costs: one for a Bluetooth device that is off takes the radio for 30 s.
+
+**Compatibility:** an older client ignores the field and shows one failed connect, as before, until the device connects; its Connect works as always; a newer client with an older daemon reads no field, which is false. The equipment answers are not in `openapi.yaml` (it lists the routes without response shapes), so that file does not change.
+
+**Spec ref:** `OpenAstroAra.Server/Services/EquipmentAutoConnectService.cs`, `Services/DeviceLifecycle.cs` (`IBootConnect`), `Services/GuiderService.BootConnect.cs`, `Contracts/EquipmentDtos.cs`.
+
+**Related:** #1901, ADR 0011, ADR 0025; tests `EquipmentBootWaitTest`, `CleanReadGateTest`, `GuiderHostGatingTest`.
+
+---
+
+## 2026-12-17 — A device that stops answering because the computer goes down is no fault, and the daemon stops at once (#1901)
+
+**Endpoint(s) or area:** the WebSocket events `equipment.fault` and `equipment.fault_action_taken`, the notifications and the fault log during a power off, a restart or a stop of the daemon; `GET /api/v1/ws` when the daemon stops. No new field.
+
+**Decision:** from the moment End Night asks for the power off or the restart, and from the moment the daemon itself is told to stop, a lost device raises no `equipment.fault`, no notification and no fault-log row, and nothing reacts to it: no guider restart, no reconnect ladder, no abort and no park. A ladder that was already under way stands still. When the power step fails, or when the daemon still runs one minute after it, this is over: the faults held back go out then, and a ladder goes on. A loss is not sent when the device is connected again by then, or when the person disconnected it or connected another. The daemon closes every WebSocket about one second after it is told to stop; before, one open client held the stop for 30 s.
+
+**Compatibility:** a client sees the link drop some 30 s sooner after `host_poweroff` or `host_restart` went to `running`. It has to take that as the computer going down, as before.
+
+**Spec ref:** `OpenAstroAra.Server/Services/HostGoingDown.cs`, `Services/EquipmentFaultHub.cs`, `Services/FaultReactionService.cs`, `Services/GuiderRecoveryCoordinator.cs`, `Endpoints/WebSocketEndpoints.cs`.
+
+**Related:** #1901, ADR 0017, ADR 0020; tests `HostGoingDownTest`, `FaultReactionServiceTest`, `EndNightServiceTest`, `ApiHardeningHostTest`.

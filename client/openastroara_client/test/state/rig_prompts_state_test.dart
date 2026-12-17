@@ -61,7 +61,13 @@ class _Mount extends MountNotifier {
   @override
   Future<MountStatus?> build() async => null;
   void report(EquipmentConnectionState s) => state = AsyncData(
-    MountStatus.fromJson({'device_id': 'd', 'name': 'AM5', 'state': s.name}),
+    MountStatus.fromJson({
+      'device_id': 'd',
+      'name': 'AM5',
+      // The rig waits for it: an error that the rig deals with itself.
+      'state': s == EquipmentConnectionState.waiting ? 'error' : s.name,
+      'waiting_for_device': s == EquipmentConnectionState.waiting,
+    }),
   );
   @override
   Future<bool> reconnect() async {
@@ -241,6 +247,30 @@ void main() {
     mount.report(EquipmentConnectionState.connected);
     await pumpEventQueue();
     expect(prompts(), isEmpty);
+  });
+
+  test('a device the rig waits for after its boot is no prompt, until a person tried it and failed', () async {
+    await start();
+    mount.report(EquipmentConnectionState.error);
+    await pumpEventQueue();
+    expect(kinds(), [RigPromptKind.deviceFailed]);
+    mount.report(EquipmentConnectionState.waiting);
+    await pumpEventQueue();
+    expect(prompts(), isEmpty, reason: 'the rig does what the prompt asks for');
+    mount.report(EquipmentConnectionState.disconnected); // its toggle went off
+    await pumpEventQueue();
+    expect(prompts(), isEmpty, reason: 'who ended the wait knows');
+    // A wait ends in error only by a connect that failed. The app may miss that it ran.
+    for (final tried in [EquipmentConnectionState.connecting, EquipmentConnectionState.waiting]) {
+      mount.report(EquipmentConnectionState.waiting);
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+      mount.report(tried);
+      await pumpEventQueue();
+      mount.report(EquipmentConnectionState.error);
+      await pumpEventQueue();
+      expect(kinds(), [RigPromptKind.deviceFailed], reason: tried.name);
+    }
   });
 
   test('an edit whose target left the list is told until the next edit opens', () async {

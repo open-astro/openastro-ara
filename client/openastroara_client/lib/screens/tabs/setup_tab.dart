@@ -9,6 +9,8 @@ import '../../state/equipment/mount_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/preflight/preflight_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../state/setup/setup_readiness.dart';
@@ -271,12 +273,14 @@ class _ConnectPane extends ConsumerWidget {
         children: [
           _DeviceRow(
             label: 'Mount',
+            device: EquipmentDeviceType.mount,
             state: mount?.connectionState,
             detail: mount?.name,
             onConfigure: () => openSettingsPanel(ref, 'eq.mount'),
           ),
           _DeviceRow(
             label: 'Camera',
+            device: EquipmentDeviceType.camera,
             state: camera?.connectionState,
             detail: camera?.name,
             onConfigure: () => openSettingsPanel(ref, 'eq.camera'),
@@ -361,11 +365,13 @@ class _GuiderSectionState extends ConsumerState<_GuiderSection> {
 
 class _DeviceRow extends StatelessWidget {
   final String label;
+  final EquipmentDeviceType device;
   final EquipmentConnectionState? state;
   final String? detail;
   final VoidCallback onConfigure;
   const _DeviceRow({
     required this.label,
+    required this.device,
     required this.state,
     required this.detail,
     required this.onConfigure,
@@ -381,6 +387,10 @@ class _DeviceRow extends StatelessWidget {
       EquipmentConnectionState.connecting => (
         AraColors.accentInfo,
         'Connecting…',
+      ),
+      EquipmentConnectionState.waiting => (
+        AraColors.accentInfo,
+        context.l10n.equipmentWaiting(device.name),
       ),
       EquipmentConnectionState.error => (AraColors.accentError, 'Error'),
       _ => (AraColors.textDisabled, 'Not connected'),

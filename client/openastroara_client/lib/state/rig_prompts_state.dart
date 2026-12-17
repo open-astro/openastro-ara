@@ -228,9 +228,12 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     ref.listen(provider, (previous, next) {
       final was = previous?.value?.connectionState;
       final now = next.value?.connectionState;
+      // #1901 — a device the rig waits for has not failed. A wait ends in error
+      // only when somebody's own connect failed.
       if (now == EquipmentConnectionState.error && was != now) {
         _raise(RigPrompt(RigPromptKind.deviceFailed, device: device));
-      } else if (now == EquipmentConnectionState.connected) {
+      } else if (now == EquipmentConnectionState.connected ||
+          now == EquipmentConnectionState.waiting) {
         _withdraw((p) => p.device == device);
       }
     });

@@ -31,6 +31,9 @@ namespace OpenAstroAra.Server.Services {
     public sealed record StorageConfigureResult(bool Success, string Code, string? Detail, string? MountPoint);
 
     public interface IStorageDeviceService {
+        /// <summary>The root helper works on a drive now (a format, a check, a mount): the host must not go down.</summary>
+        bool IsHelperRunning { get; }
+
         /// <summary>§29.1.1 — connected block devices that could hold ARA data,
         /// with the running system's own disk flagged (<c>SystemDiskLevel</c>).</summary>
         Task<IReadOnlyList<StorageDeviceDto>> ListAsync(CancellationToken ct);
@@ -581,9 +584,9 @@ namespace OpenAstroAra.Server.Services {
         /// and systemctl's own stderr is the best diagnostic. Dev rig with no
         /// packaged unit: <c>sudo -n</c> directly, as before.
         /// </summary>
-        private async Task<(int ExitCode, string Output)> RunHelperAsync(string[] helperArgs, CancellationToken ct) {
+        internal async Task<(int ExitCode, string Output)> RunHelperAsync(string[] helperArgs, CancellationToken ct) {
             if (!File.Exists(HelperUnitTemplate)) {
-                return await run("sudo", ["-n", HelperPath, .. helperArgs], ct).ConfigureAwait(false);
+                return await RunToItsEndAsync("sudo", ["-n", HelperPath, .. helperArgs], ct).ConfigureAwait(false);
             }
             // The packaged unit is present, so this IS a packaged install and sudo
             // is dead under NoNewPrivileges: a missing exchange directory (cleared
@@ -603,7 +606,7 @@ namespace OpenAstroAra.Server.Services {
                 // One argument per line; the wrapper rebuilds argv from it. An
                 // empty confirm label must survive as an empty line.
                 await File.WriteAllTextAsync(requestPath, string.Join('\n', helperArgs) + "\n", ct).ConfigureAwait(false);
-                var (exitCode, output) = await run("systemctl", [Systemctl.NoAskPassword, "start", $"openastroara-storage@{id}.service"], ct).ConfigureAwait(false);
+                var (exitCode, output) = await RunToItsEndAsync("systemctl", [Systemctl.NoAskPassword, "start", $"openastroara-storage@{id}.service"], ct).ConfigureAwait(false);
                 if (!File.Exists(resultPath)) {
                     return (exitCode == 0 ? -1 : exitCode,
                         string.IsNullOrWhiteSpace(output) ? "storage helper unit produced no result" : output);
@@ -617,6 +620,24 @@ namespace OpenAstroAra.Server.Services {
             } finally {
                 TryDelete(requestPath);
                 TryDelete(resultPath);
+            }
+        }
+
+        private int helpersRunning;
+
+        public bool IsHelperRunning => Volatile.Read(ref helpersRunning) > 0;
+
+        /// <summary>A cancelled request stops waiting, but the root helper goes on: it counts as running until it ends.</summary>
+        private Task<(int ExitCode, string Output)> RunToItsEndAsync(string file, string[] args, CancellationToken ct) {
+            return CountedAsync().WaitAsync(ct);
+
+            async Task<(int, string)> CountedAsync() {
+                Interlocked.Increment(ref helpersRunning);
+                try {
+                    return await run(file, args, CancellationToken.None).ConfigureAwait(false);
+                } finally {
+                    Interlocked.Decrement(ref helpersRunning);
+                }
             }
         }
 

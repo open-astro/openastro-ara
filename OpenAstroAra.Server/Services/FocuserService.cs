@@ -33,7 +33,7 @@ namespace OpenAstroAra.Server.Services;
 /// REST-only for now — the <c>IFocuserMediator</c> unification (MoveFocuser/autofocus
 /// instructions) is the follow-up.
 /// </summary>
-public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private static readonly FocuserStateDto IdleRuntime = new("idle", null, null, false);
 
@@ -93,6 +93,8 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     public Task<FocuserDto?> GetAsync(CancellationToken ct) {
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
@@ -104,7 +106,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             var connected = state == EquipmentConnectionState.Connected;
             var runtime = connected ? _runtime : IdleRuntime;
             var caps = connected ? _capabilities : null;
-            return Task.FromResult<FocuserDto?>(new FocuserDto(device.UniqueId, device.Name, state, caps, runtime));
+            return Task.FromResult<FocuserDto?>(new FocuserDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
 

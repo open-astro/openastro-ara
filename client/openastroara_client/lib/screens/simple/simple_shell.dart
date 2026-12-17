@@ -53,6 +53,7 @@ import '../../state/imaging/live_view_frame_state.dart';
 import '../../state/imaging/live_view_state.dart';
 import '../../state/night_mode_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
+import '../../state/shutdown_state.dart';
 import '../../state/simple_calibration_state.dart'
     show simpleCalibrationPickProvider;
 import '../../state/simple_recent_state.dart' show bundledNameIndexProvider;
@@ -124,6 +125,7 @@ import '../../widgets/sky_atlas/sky_slot.dart';
 import '../../widgets/sky_atlas/stellarium_view.dart';
 import '../../widgets/sky_atlas/target_preview.dart'
     show SurveyThumb, surveyPicture;
+import '../../widgets/shutdown_button.dart';
 import '../../widgets/switch_look.dart';
 import '../../widgets/version_mismatch_warning.dart';
 import '../library/image_library_screen.dart';
@@ -1188,6 +1190,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       _skyCurtain = false;
     }
     final linkUp = ref.watch(serverLinkUpProvider);
+    // Shut down or restarted by a person: nothing to connect to now, and the
+    // shutdown window says how far it is.
+    final noRig = !linkUp && !ref.watch(rigLeavesProvider);
     // #1559 — the next drop starts with the bar again.
     ref.listen(serverLinkUpProvider, (_, up) {
       if (up) _rigCardOpen = false;
@@ -1233,7 +1238,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // any text size.
     final deck = companionPortrait(context, ref);
     final railTabs = simpleRailTabs(context, ref);
-    final barHeight = kSimpleBarHeight + (deck ? _companionStripRow(context, ref) : 0);
+    final barHeight =
+        kSimpleBarHeight + _stripSecondRow(context, ref, phone: deck);
     final railTop = kSimpleInset * 2 + barHeight;
     final railWidth = kSimpleRailWidth * simpleRailScale(context);
     // Stop grows with the rails, so its label fits at the user's text size.
@@ -1634,7 +1640,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                           ),
                         // #1559 — no rig link: the card offers one, over the wallpaper.
                         if (!linkUp) ...[
-                          if (!cardNarrow) rigCard,
+                          if (noRig && !cardNarrow) rigCard,
                         ] else if (!hasFrame &&
                             // Not across the stars of an opened Sky Map.
                             !_sky &&
@@ -2139,7 +2145,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                           ),
                         ),
                         // #1559 — a narrow window's bar, or the card it opens over the rails.
-                        if (!linkUp && cardNarrow) cardOpen ? rigCard : rigBar,
+                        if (noRig && cardNarrow) cardOpen ? rigCard : rigBar,
                         // Above the rail only when it would cover them, and
                         // never above an open window or popover.
                         pillsOverRail ? messagePills : emptyPillSlot,
@@ -2502,22 +2508,50 @@ TextStyle get _kStripNote => kSimpleText.copyWith(fontWeight: FontWeight.w600);
 /// The note's vertical padding and horizontal padding as a button.
 const _kNotePadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
 
-/// #1777 — the height the strip adds on an upright phone: none with devices
-/// (the icons swipe in the one row), else the note at the user's text size, as
-/// many lines as it takes at the width the strip leaves it (never shrunk).
-double _companionStripRow(BuildContext context, WidgetRef ref) {
-  if (_anyDeviceShown(ref)) return 0;
-  final l10n = context.l10n;
+/// The note's words: no gear, no rig, or a rig that a person shut down.
+String _stripNote(AppLocalizations l10n, WidgetRef ref) {
+  if (ref.watch(serverLinkUpProvider)) return l10n.shellNoDevices;
+  if (!ref.watch(rigLeavesProvider)) return l10n.shellRigNotConnected;
+  return ref.watch(shutdownProvider.select((s) => s.restart))
+      ? l10n.shutdownRestarting
+      : l10n.shutdownGoing;
+}
+
+/// What the strip's row has for the Ara mark, the device icons and the buttons.
+double _stripWidth(BuildContext context) =>
+    MediaQuery.sizeOf(context).width - kSimpleInset * 2 - 12;
+
+/// The buttons at the strip's right end, 44 px each where it is narrow. A phone
+/// has no Switch look.
+int _stripButtons(WidgetRef ref) => ref.watch(companionModeProvider) ? 5 : 6;
+
+/// Whether the mark stands beside the buttons; else it leads the second row.
+bool _markFitsStrip(BuildContext context, WidgetRef ref) =>
+    _stripWidth(context) >= 44 * (1 + _stripButtons(ref));
+
+/// Whether the device icons swipe in the strip's one row: beside the mark and
+/// the buttons there is room for most of one. A window narrower than that (under
+/// 344 px on a phone, 388 px elsewhere) gives them a row of their own.
+bool _iconsFitStrip(BuildContext context, WidgetRef ref) =>
+    _stripWidth(context) >= 44 * (1 + _stripButtons(ref)) + 36;
+
+/// The height a second row adds to the strip: none while the device icons swipe
+/// in the first ([_iconsFitStrip]). On an upright phone (#1777) the note that
+/// stands in for them always has that row, at the user's text size, as many
+/// lines as it takes at the width the strip leaves it (never shrunk).
+double _stripSecondRow(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool phone,
+}) {
+  final anyDevice = _anyDeviceShown(ref);
+  if (_iconsFitStrip(context, ref) && (anyDevice || !phone)) return 0;
+  if (anyDevice) return 44;
   final painter = TextPainter(
-    text: TextSpan(
-      text: ref.watch(serverLinkUpProvider)
-          ? l10n.shellNoDevices
-          : l10n.shellRigNotConnected,
-      style: _kStripNote,
-    ),
+    text: TextSpan(text: _stripNote(context.l10n, ref), style: _kStripNote),
     textDirection: Directionality.of(context),
     textScaler: MediaQuery.textScalerOf(context),
-  )..layout(maxWidth: _noteWidth(context));
+  )..layout(maxWidth: _noteWidth(context, ref));
   final height = painter.height + _kNotePadding.vertical;
   painter.dispose();
   return math.max(44, height);
@@ -2525,11 +2559,11 @@ double _companionStripRow(BuildContext context, WidgetRef ref) {
 
 /// What the strip's second row leaves the note's words: the screen less the
 /// insets (16 each side), the strip's 8 and 4 px, and the button's padding.
-double _noteWidth(BuildContext context) =>
-    MediaQuery.sizeOf(context).width -
-    kSimpleInset * 2 -
-    12 -
-    _kNotePadding.horizontal;
+double _noteWidth(BuildContext context, WidgetRef ref) =>
+    _stripWidth(context) -
+    _kNotePadding.horizontal -
+    (_markFitsStrip(context, ref) ? 0 : 44);
+
 
 class _StatusStrip extends ConsumerWidget {
   const _StatusStrip({
@@ -2543,7 +2577,7 @@ class _StatusStrip extends ConsumerWidget {
   });
 
   /// #1777 — an upright phone: the device icons are 44 px targets, and the
-  /// "no devices" note takes a second row of its own.
+  /// "no devices" note takes a second row of its own ([_stripSecondRow]).
   final bool stacked;
 
   /// Opens Settings › Devices (the no-devices note).
@@ -2567,8 +2601,12 @@ class _StatusStrip extends ConsumerWidget {
       AsyncData(:final value) => value,
       _ => false,
     };
-    final linkUp = ref.watch(serverLinkUpProvider);
+    final leaving = ref.watch(rigLeavesProvider);
+    // A rig that a person shut down is no fault: its note is not amber.
+    final linkUp = ref.watch(serverLinkUpProvider) || leaving;
     final anyDevice = _anyDeviceShown(ref);
+    final twoRows =
+        !_iconsFitStrip(context, ref) || (stacked && !anyDevice);
     // Only gear that's connected; a fault still shows. With none of it
     // showing, a note says so and opens Devices.
     final devices = anyDevice
@@ -2585,10 +2623,12 @@ class _StatusStrip extends ConsumerWidget {
           )
         : TextButton(
             key: const Key('simple-no-devices'),
-            onPressed: onDevices,
+            onPressed: leaving
+                ? () => ref.read(shutdownProvider.notifier).show()
+                : onDevices,
             // No rig is amber (needs a look), not the link blue, which reads
             // as connecting.
-            style: stacked
+            style: twoRows
                 ? TextButton.styleFrom(
                     foregroundColor: linkUp ? null : AraColors.accentWarning,
                     textStyle: _kStripNote,
@@ -2600,16 +2640,12 @@ class _StatusStrip extends ConsumerWidget {
                 : TextButton.styleFrom(
                     foregroundColor: AraColors.accentWarning,
                   ),
-            child: Text(
-              linkUp
-                  ? context.l10n.shellNoDevices
-                  : context.l10n.shellRigNotConnected,
-            ),
+            child: Text(_stripNote(context.l10n, ref)),
           );
-    // Upright, 44 px each (the touch minimum), so the device icons keep room;
-    // a window this narrow also gives up the hairline, or the five don't fit.
-    final narrow = MediaQuery.sizeOf(context).width < 360;
-    final tight = stacked || narrow
+    // Where the strip is narrow, 44 px each (the touch minimum) and no
+    // hairline, so the device icons keep room.
+    final narrow = stacked || MediaQuery.sizeOf(context).width < 440;
+    final tight = narrow
         ? IconButton.styleFrom(
             padding: EdgeInsets.zero,
             minimumSize: const Size.square(44),
@@ -2622,6 +2658,7 @@ class _StatusStrip extends ConsumerWidget {
       IconButton(
         key: const Key('simple-ara-mark'),
         icon: const AraMark(size: 30),
+        style: tight,
         tooltip: kAppName,
         onPressed: onAra,
       ),
@@ -2663,25 +2700,42 @@ class _StatusStrip extends ConsumerWidget {
             : context.l10n.shellNightMode,
         onPressed: () => ref.read(nightModeProvider.notifier).set(!night),
       ),
-      SwitchLookButton(onPressed: onFullUi),
+      SwitchLookButton(style: tight, onPressed: onFullUi),
       IconButton(
         icon: const Icon(Icons.settings_outlined, size: 22),
         style: tight,
         tooltip: context.l10n.shellSettings,
         onPressed: onSettings,
       ),
+      ShutdownButton(style: tight),
     ];
     return SimplePanel(
       padding: const EdgeInsets.only(left: 8, right: 4),
-      child: stacked && !anyDevice
+      child: twoRows
           ? Column(
               children: [
                 SizedBox(
                   height: kSimpleBarHeight,
-                  child: Row(children: [...mark, const Spacer(), ...buttons]),
+                  child: Row(
+                    children: [
+                      if (_markFitsStrip(context, ref)) ...mark,
+                      const Spacer(),
+                      ...buttons,
+                    ],
+                  ),
                 ),
                 Expanded(
-                  child: Align(alignment: Alignment.centerLeft, child: devices),
+                  child: Row(
+                    children: [
+                      if (!_markFitsStrip(context, ref)) ...mark,
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: devices,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             )
@@ -4457,6 +4511,9 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
     final word = switch (status.connectionState) {
       EquipmentConnectionState.connected => l10n.shellConnected,
       EquipmentConnectionState.connecting => l10n.shellConnecting,
+      EquipmentConnectionState.waiting => l10n.equipmentWaiting(
+        deviceType.name,
+      ),
       EquipmentConnectionState.error => l10n.shellFailed,
       _ => l10n.shellNotConnected,
     };
@@ -4493,7 +4550,8 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
         id: id,
         type: deviceType,
         name: status.name.isEmpty ? type : status.name,
-        onRemove: status.isConnected || status.isConnecting
+        onStopWaiting: status.isWaiting ? notifier.disconnect : null,
+        onRemove: status.isConnected || status.isConnecting || status.isWaiting
             ? null
             : notifier.forget,
       ),
@@ -4545,6 +4603,13 @@ class _SwitchGearRows extends ConsumerWidget {
         l10n.deviceCancel,
         () => notifier.disconnect(d.deviceId),
       ),
+      SwitchConnectionState.waiting => (
+        StatusLevel.waiting,
+        l10n.equipmentWaiting(EquipmentDeviceType.switchDevice.name),
+        'connect',
+        l10n.shellConnect,
+        connect,
+      ),
       SwitchConnectionState.error => (
         StatusLevel.error,
         l10n.shellFailed,
@@ -4579,9 +4644,13 @@ class _SwitchGearRows extends ConsumerWidget {
         id: 'switch-${d.deviceId}',
         type: EquipmentDeviceType.switchDevice,
         name: d.name.isEmpty ? l10n.shellSwitches : d.name,
+        onStopWaiting: d.isWaiting
+            ? () => notifier.disconnect(d.deviceId)
+            : null,
         onRemove:
             d.connectionState == SwitchConnectionState.connected ||
-                d.connectionState == SwitchConnectionState.connecting
+                d.connectionState == SwitchConnectionState.connecting ||
+                d.isWaiting
             ? null
             : () => notifier.remove(d.deviceId),
       ),
@@ -4627,6 +4696,12 @@ class _GuiderGearRow extends ConsumerWidget {
         l10n.deviceCancel,
         notifier.disconnect,
       ),
+      GuiderConnectionState.waiting => (
+        l10n.equipmentWaiting(EquipmentDeviceType.guider.name),
+        'connect',
+        l10n.shellConnect,
+        notifier.connect,
+      ),
       GuiderConnectionState.error => (
         l10n.shellFailed,
         'reconnect',
@@ -4651,25 +4726,41 @@ class _GuiderGearRow extends ConsumerWidget {
       label: label,
       action: action,
       onChoose: onChoose,
-      more: const _GearMore(type: EquipmentDeviceType.guider, id: 'guider'),
+      more: _GearMore(
+        type: EquipmentDeviceType.guider,
+        id: 'guider',
+        name: l10n.shellSectionGuider,
+        onStopWaiting:
+            status?.connectionState == GuiderConnectionState.waiting
+            ? () async {
+                await notifier.disconnect();
+                return true;
+              }
+            : null,
+      ),
       onOpen: status == null ? null : onOpen,
     );
   }
 }
 
-/// What a device row's ⋯ folds out: whether the rig connects it when it starts
-/// and, while it is not connected, Remove (a dead or replaced device).
+/// What a device row's ⋯ folds out: Stop waiting while the rig waits for it,
+/// whether the rig connects it when it starts and, while it is not connected,
+/// Remove (a dead or replaced device).
 class _GearMore extends ConsumerWidget {
   const _GearMore({
     required this.id,
     required this.type,
     this.name = '',
+    this.onStopWaiting,
     this.onRemove,
   });
 
   final String id;
   final EquipmentDeviceType type;
   final String name;
+
+  /// Null: the rig does not wait for it.
+  final Future<bool> Function()? onStopWaiting;
 
   /// Null: nothing to remove now.
   final Future<bool> Function()? onRemove;
@@ -4702,6 +4793,16 @@ class _GearMore extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s8,
       children: [
+        if (onStopWaiting case final stop?)
+          TextButton(
+            key: Key('simple-gear-$id-stop-waiting'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              alignment: Alignment.centerLeft,
+            ),
+            onPressed: () => _try(context, l10n.equipmentStopWaiting, stop),
+            child: Text(l10n.equipmentStopWaiting),
+          ),
         Text(l10n.gearConnectAtStart, style: kSimpleText),
         // Not loaded: no choice shown as made, and why (ADR 0015).
         if (section.value == null)

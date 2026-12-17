@@ -30,7 +30,7 @@ namespace OpenAstroAra.Server.Services;
 /// Halt-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). REST-only — the <c>IRotatorMediator</c>
 /// unification is the follow-up.
 /// </summary>
-public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private static readonly RotatorStateDto IdleRuntime = new("idle", null, null, false);
 
@@ -71,6 +71,8 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     public Task<RotatorDto?> GetAsync(CancellationToken ct) {
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
@@ -85,7 +87,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
             var runtime = state == EquipmentConnectionState.Connected ? _runtime : IdleRuntime;
             var caps = state == EquipmentConnectionState.Connected ? _capabilities : null;
             return Task.FromResult<RotatorDto?>(
-                new RotatorDto(device.UniqueId, device.Name, state, caps, runtime));
+                new RotatorDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
 

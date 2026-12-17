@@ -66,7 +66,7 @@ class StatusDot extends StatelessWidget {
 
   StatusDot.of(StatusLevel level, {super.key, this.size = 10, this.outline})
     : color = level.color,
-      ring = level == StatusLevel.changing;
+      ring = level == StatusLevel.changing || level == StatusLevel.waiting;
 
   final Color color;
   final bool ring;
@@ -100,6 +100,9 @@ enum StatusLevel {
   /// Changing: on its way between two states (connecting, starting,
   /// calibrating, settling, cooling, parking). Blue (DESIGN.md status rule).
   changing(AraColors.accentInfo),
+  /// The rig waits for a device that does not answer yet (#1901): a [changing]
+  /// whose chip says so.
+  waiting(AraColors.accentInfo),
   /// A warning: needs a look, nothing has failed. Amber; an in-between state
   /// is [changing], never this (DESIGN.md status rule, 2026-11-04).
   busy(AraColors.accentBusy),

@@ -44,11 +44,26 @@ namespace OpenAstroAra.Test {
 
         /// <summary>Records the poweroff request in the shared call log; <see cref="Gate"/> holds it open.</summary>
         private sealed class FakePoweroffStarter(List<string> calls) : IHostPoweroffStarter {
+            public bool IsInstalled { get; set; } = true;
             public TaskCompletionSource<bool>? Gate { get; set; }
             public HostPoweroffResult Result { get; set; } = new(true, string.Empty);
+            public Action? OnStart { get; set; }
             public Task<HostPoweroffResult> StartAsync(CancellationToken ct) {
                 lock (calls) calls.Add("poweroff");
+                OnStart?.Invoke();
                 return Gate is null ? Task.FromResult(Result) : Gate.Task.ContinueWith(_ => Result, TaskScheduler.Default);
+            }
+        }
+
+        /// <summary>Records the restart request in the shared call log.</summary>
+        private sealed class FakeRestartStarter(List<string> calls) : IHostRestartStarter {
+            public bool IsInstalled { get; set; } = true;
+            public HostPoweroffResult Result { get; set; } = new(true, string.Empty);
+            public Action? OnStart { get; set; }
+            public Task<HostPoweroffResult> StartAsync(CancellationToken ct) {
+                lock (calls) calls.Add("restart");
+                OnStart?.Invoke();
+                return Task.FromResult(Result);
             }
         }
 
@@ -71,6 +86,14 @@ namespace OpenAstroAra.Test {
         private Mock<INotificationService> notifications = null!;
         private Mock<IWsBroadcaster> ws = null!;
         private FakePoweroffStarter poweroff = null!;
+        private FakeRestartStarter restart = null!;
+        // What the mount itself answers: see ITelescopeService.TrackingOffTicks and TrackingConfirmedTicks.
+        private Func<int> offTicks = null!;
+        private Func<int> onTicks = null!;
+        private long emergencyStops;
+        private HostGoingDown goingDown = null!;
+        // An update or a drive helper at work on the host.
+        private Func<bool> hostBusy = null!;
         private List<NotificationDto> posted = null!;
         private List<JsonElement> progress = null!;
         private List<EndNightService> created = null!;
@@ -106,7 +129,11 @@ namespace OpenAstroAra.Test {
                 .Callback(() => Log("stop-guiding")).ReturnsAsync(true);
 
             telescope = new Mock<ITelescopeMediator>();
-            telescope.Setup(t => t.GetInfo()).Returns(Mount());
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount();
+                mount.TrackingEnabled = !Calls().Contains("tracking-off");
+                return mount;
+            });
             telescope.Setup(t => t.FindHome(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Log("find-home")).ReturnsAsync(true);
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
@@ -152,11 +179,23 @@ namespace OpenAstroAra.Test {
                 }).Returns(Task.CompletedTask);
 
             poweroff = new FakePoweroffStarter(calls);
+            restart = new FakeRestartStarter(calls);
+            offTicks = () => Calls().Contains("tracking-off") ? 1 : 0;
+            onTicks = () => 0;
+            emergencyStops = 0;
+            hostBusy = () => false;
+            goingDown = new HostGoingDown();
+            var service = telescope.As<ITelescopeService>();
+            service.Setup(t => t.TrackingOffTicks).Returns(() => offTicks());
+            service.Setup(t => t.TrackingConfirmedTicks).Returns(() => onTicks());
+            service.Setup(t => t.AbortSlewAsync(MountStopReasons.Shutdown, It.IsAny<CancellationToken>()))
+                .Callback(() => Log("abort-slew")).Returns(Task.CompletedTask);
         }
 
         [TearDown]
         public void TearDown() {
             foreach (var sut in created) sut.Dispose();
+            goingDown.Dispose();
         }
 
         private EndNightService CreateSUT(double warmTimeScale = 6000, RigOccupancy? occupancy = null) {
@@ -167,8 +206,11 @@ namespace OpenAstroAra.Test {
                 WarmHardCap = TimeSpan.FromSeconds(5),
                 ParkTimeout = TimeSpan.FromSeconds(2),
                 FindHomeTimeout = TimeSpan.FromSeconds(2),
+                TrackingOffTimeout = TimeSpan.FromMilliseconds(400),
+                TrackingOffPoll = TimeSpan.FromMilliseconds(5),
             };
-            var sut = new EndNightService(ladder, poweroff, () => sequencer.Object, notifications.Object, ws.Object) {
+            var sut = new EndNightService(ladder, poweroff, () => sequencer.Object, notifications.Object, ws.Object,
+                restart: restart, emergencyStops: () => Interlocked.Read(ref emergencyStops), hostBusy: () => hostBusy(), goingDown: goingDown) {
                 AbortWait = TimeSpan.FromSeconds(2),
                 AbortPoll = TimeSpan.FromMilliseconds(10),
             };
@@ -451,6 +493,37 @@ namespace OpenAstroAra.Test {
             Assert.That(step.Detail, Does.Contain("polkit said no"));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_device_lost_once_the_host_is_asked_to_go_down_is_expected(bool restartHost) {
+            bool? before = null, during = null;
+            telescope.Setup(t => t.SetTrackingEnabled(false)).Callback(() => { Log("tracking-off"); before = goingDown.IsGoingDown; }).Returns(true);
+            poweroff.OnStart = restart.OnStart = () => during = goingDown.IsGoingDown;
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave, restartHost);
+            await FinishedAsync(sut);
+
+            Assert.That(before, Is.False, "until then a lost device is a fault, with a warm-up of many minutes to go");
+            Assert.That(during, Is.True);
+            Assert.That(goingDown.IsGoingDown, Is.True, "systemd stops the bridge and the guider next");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_power_step_that_fails_brings_normal_fault_handling_back(bool throws) {
+            poweroff.Result = new HostPoweroffResult(false, "polkit said no");
+            poweroff.OnStart = () => { if (throws) throw new InvalidOperationException("no systemctl"); };
+            var calledOff = 0;
+            goingDown.CalledOff += (_, _) => calledOff++;
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true);
+            await FinishedAsync(sut);
+
+            Assert.That(StepState(sut.GetStatus(), EndNightStepIds.HostPoweroff), Is.EqualTo(EndNightStepStates.Failed));
+            Assert.That(goingDown.IsGoingDown, Is.False, "the daemon lives on");
+            Assert.That(calledOff, Is.EqualTo(1), "what was lost meanwhile is looked at now");
+        }
+
         [Test]
         public async Task Progress_goes_out_as_end_night_progress_events_from_start_to_finish() {
             var sut = CreateSUT();
@@ -466,6 +539,449 @@ namespace OpenAstroAra.Test {
             Assert.That(park, Is.EqualTo(new[] { EndNightStepStates.Running, EndNightStepStates.Done }));
             Assert.That(events.Last().GetProperty("state").GetString(), Is.EqualTo(EndNightStates.Complete));
             Assert.That(events.Last().GetProperty("cancellable").GetBoolean(), Is.False);
+        }
+
+        // ─── the app's Shut down and Restart: the mount does only what the person chose (#1901) ───
+
+        private static readonly string[] MountCalls = ["find-home", "park"];
+
+        private async Task<EndNightStatusDto> RunAsync(string mount, bool restartHost = false) {
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true, mount, restartHost);
+            await FinishedAsync(sut);
+            return sut.GetStatus();
+        }
+
+        [Test]
+        public async Task Leave_moves_the_mount_not_at_all_and_tracking_is_off_before_the_warm_up_and_the_power_off() {
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls().Intersect(MountCalls), Is.Empty);
+                Assert.That(Calls().IndexOf("tracking-off"), Is.InRange(0, Calls().IndexOf("cooler-off")));
+                Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+                Assert.That(status.Mount, Is.EqualTo("leave"));
+                Assert.That(status.Steps.Select(s => s.Id), Is.EqualTo(EndNightStepIds.For("leave", restartHost: false)));
+                Assert.That(status.Steps.Select(s => s.State), Is.All.EqualTo(EndNightStepStates.Done));
+            });
+        }
+
+        [TestCase("home", "find-home", "park")]
+        [TestCase("park", "park", "find-home")]
+        public async Task A_chosen_move_is_the_only_one_and_tracking_goes_off_after_it(string choice, string move, string other) {
+            var status = await RunAsync(choice);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls().Count(c => c == move), Is.EqualTo(1));
+                Assert.That(Calls(), Does.Not.Contain(other));
+                Assert.That(Calls().IndexOf("tracking-off"), Is.GreaterThan(Calls().IndexOf(move)));
+                Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+            });
+        }
+
+        [Test]
+        public async Task A_parked_mount_is_left_parked_also_when_Home_was_chosen() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount(atPark: true);
+                mount.TrackingEnabled = false;
+                return mount;
+            });
+            var status = await RunAsync(EndNightMountChoices.Home);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls().Intersect(MountCalls), Is.Empty);
+                Assert.That(Calls(), Does.Not.Contain("tracking-off"), "a parked mount may refuse the write");
+                Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+            });
+        }
+
+        [TestCase("home")]
+        [TestCase("park")]
+        public async Task A_chosen_move_that_fails_stops_the_shutdown_with_tracking_off_and_the_host_on(string choice) {
+            telescope.Setup(t => t.FindHome(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("the mount refused"));
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+            var status = await RunAsync(choice);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls(), Does.Contain("tracking-off"));
+                Assert.That(Calls(), Does.Not.Contain("cooler-off").And.Not.Contain("poweroff").And.Not.Contain("disconnect-focuser"));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+                Assert.That(StepState(status, EndNightStepIds.HostPoweroff), Is.EqualTo(EndNightStepStates.Skipped));
+                Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Critical), "the person may have walked away");
+                Assert.That(posted.Single().Title, Is.EqualTo("The rig's computer stays on"));
+            });
+        }
+
+        [TestCase("home")]
+        [TestCase("park")]
+        public async Task A_move_the_mount_cannot_make_fails_and_is_never_swapped_for_another(string choice) {
+            telescope.Setup(t => t.GetInfo()).Returns(Mount(canPark: false, canFindHome: false));
+            var status = await RunAsync(choice);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls().Intersect(MountCalls), Is.Empty);
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+                Assert.That(Calls(), Does.Not.Contain("poweroff"));
+            });
+        }
+
+        [Test]
+        public async Task Tracking_that_is_not_confirmed_off_stops_the_shutdown_although_the_write_was_accepted() {
+            offTicks = () => 0; // the driver took the write; no read of "not tracking" ever follows
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls(), Does.Contain("tracking-off").And.Not.Contain("cooler-off").And.Not.Contain("poweroff"));
+                Assert.That(StepState(status, EndNightStepIds.StopTracking), Is.EqualTo(EndNightStepStates.Failed));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+                Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Critical));
+            });
+        }
+
+        [Test]
+        public async Task A_mount_that_reads_tracking_again_is_told_again() {
+            int Writes() => Calls().Count(c => c == "tracking-off");
+            onTicks = () => Writes() == 1 ? 1 : 0;
+            offTicks = () => Writes() >= 2 ? 1 : 0;
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Writes(), Is.EqualTo(2));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        [Test]
+        public async Task A_slew_under_way_is_aborted_when_the_mount_is_left_where_it_is() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount();
+                mount.Slewing = !Calls().Contains("abort-slew");
+                mount.TrackingEnabled = !Calls().Contains("tracking-off");
+                return mount;
+            });
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls().IndexOf("abort-slew"), Is.InRange(0, Calls().IndexOf("tracking-off")));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        [TestCase(EquipmentConnectionState.Disconnected, EndNightStates.Complete)]
+        [TestCase(EquipmentConnectionState.Error, EndNightStates.Stopped)]
+        [TestCase(EquipmentConnectionState.Connecting, EndNightStates.Stopped)]
+        public async Task With_no_mount_connected_the_host_goes_down_only_when_the_mount_was_not_lost(EquipmentConnectionState state, string ends) {
+            telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo { Connected = false });
+            telescope.As<ITelescopeService>().Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TelescopeDto("m", "Mount", state, null, null!));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(status.State, Is.EqualTo(ends));
+            Assert.That(Calls().Contains("poweroff"), Is.EqualTo(ends == EndNightStates.Complete));
+        }
+
+        [Test]
+        public async Task A_mount_that_tracks_again_after_the_warm_up_is_stopped_again_before_the_power_goes() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount();
+                // Off once, back on during the warm-up (a plan that did not end), off again at the second write.
+                mount.TrackingEnabled = Calls().Count(c => c == "tracking-off") != 2;
+                return mount;
+            });
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls().LastIndexOf("tracking-off"), Is.GreaterThan(Calls().IndexOf("notify")));
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        // Another app can start a move in the minutes of the warm-up: tracking may read off while the mount slews.
+        [Test]
+        public async Task A_mount_that_moves_again_after_the_warm_up_is_stopped_before_the_power_goes() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount();
+                mount.TrackingEnabled = !Calls().Contains("tracking-off");
+                mount.Slewing = Calls().Contains("notify") && !Calls().Contains("abort-slew");
+                return mount;
+            });
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls().IndexOf("abort-slew"), Is.GreaterThan(Calls().IndexOf("notify")));
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        // With a mount, the mount's own step ends them; with none, nothing else does.
+        [Test]
+        public async Task A_focus_loop_ends_before_the_devices_go_also_with_no_mount_connected() {
+            telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo { Connected = false });
+            var focusLoop = new Mock<IGuideFocusService>();
+            focusLoop.Setup(f => f.IsActive).Returns(() => !Calls().Contains("stop-focus-loop"));
+            focusLoop.Setup(f => f.StopAsync()).Callback(() => Log("stop-focus-loop")).Returns(Task.CompletedTask);
+            var sut = CreateSUT(occupancy: new RigOccupancy().RegisterGuideFocus(() => focusLoop.Object));
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.That(Calls().IndexOf("stop-focus-loop"), Is.InRange(0, Calls().IndexOf("disconnect-filter-wheel")));
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+        }
+
+        [Test]
+        public async Task A_plan_started_during_the_warm_up_keeps_the_host_on() {
+            sequencer.Setup(s => s.UnfinishedRunIdsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Calls().Contains("cooler-off") ? [Guid.NewGuid()] : []);
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls(), Does.Not.Contain("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+        }
+
+        [Test]
+        public async Task A_run_that_never_ends_does_not_keep_the_host_on() {
+            var stuck = Guid.NewGuid();
+            sequencer.Setup(s => s.UnfinishedRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([stuck]);
+            var sut = CreateSUT();
+            sut.AbortWait = TimeSpan.FromMilliseconds(50);
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+        }
+
+        [Test]
+        public async Task Restart_takes_the_same_steps_and_restarts_in_place_of_shutting_down() {
+            var status = await RunAsync(EndNightMountChoices.Leave, restartHost: true);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls(), Does.Contain("cooler-off").And.Contain("tracking-off").And.Not.Contain("poweroff"));
+                Assert.That(Calls().Last(), Is.EqualTo("restart"));
+                Assert.That(status.RestartHost, Is.True);
+                Assert.That(status.ShutDownHost, Is.False);
+                Assert.That(status.Steps[^1], Is.EqualTo(new EndNightStepDto(EndNightStepIds.HostRestart, EndNightStepStates.Done, "The Pi is restarting.")));
+            });
+        }
+
+        [Test]
+        public async Task A_host_that_refuses_to_go_down_says_so_again_after_the_summary() {
+            poweroff.Result = new HostPoweroffResult(false, "polkit said no");
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+            Assert.That(posted.Last().Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(posted.Last().Message, Does.Contain("polkit said no"));
+        }
+
+        [Test]
+        public void A_start_the_host_has_no_helper_for_is_refused_before_anything_runs() {
+            poweroff.IsInstalled = false;
+            restart.IsInstalled = false;
+            var sut = CreateSUT();
+
+            Assert.Multiple(() => {
+                Assert.That(sut.GetStatus().HostActions, Is.Empty);
+                Assert.That(Assert.Throws<RefusalException>(() => sut.Start(true, EndNightMountChoices.Leave))!.Cause,
+                    Is.EqualTo(RefusalCatalog.HostActionUnavailable));
+                Assert.That(Assert.Throws<RefusalException>(() => sut.Start(true, null, restartHost: true))!.Cause,
+                    Is.EqualTo(RefusalCatalog.HostActionUnavailable));
+                Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Idle));
+                Assert.That(Calls(), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task A_start_during_an_update_or_a_drive_format_is_refused_before_anything_runs() {
+            hostBusy = () => true;
+            var sut = CreateSUT();
+            foreach (var restartHost in new[] { false, true }) {
+                Assert.That(Assert.Throws<RefusalException>(() => sut.Start(true, EndNightMountChoices.Leave, restartHost))!.Cause,
+                    Is.EqualTo(RefusalCatalog.HostBusy));
+            }
+            Assert.That(Calls(), Is.Empty);
+
+            sut.Start(shutDownHost: true);
+            await FinishedAsync(sut);
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"), "a bare start does what it always did");
+        }
+
+        [Test]
+        public async Task An_update_or_a_format_started_during_the_warm_up_keeps_the_host_on() {
+            hostBusy = () => Calls().Contains("cooler-off");
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls(), Does.Not.Contain("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+            Assert.That(posted.Last().Severity, Is.EqualTo(NotificationSeverity.Critical));
+        }
+
+        // Its tracking was confirmed off before, and a person may cut its power while the camera warms.
+        [Test]
+        public async Task A_mount_lost_after_its_tracking_was_confirmed_off_does_not_keep_the_host_on() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount();
+                mount.TrackingEnabled = !Calls().Contains("tracking-off");
+                mount.Connected = !Calls().Contains("cooler-off");
+                return mount;
+            });
+            telescope.As<ITelescopeService>().Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TelescopeDto("m", "Mount", EquipmentConnectionState.Error, null, null!));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        [Test]
+        public async Task A_warm_up_cut_short_reads_as_failed_and_the_camera_with_its_cooler_off_is_disconnected() {
+            camera.Setup(c => c.SetCoolerAsync(true, It.IsAny<double?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("the cooling fan could not be started"));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Failed));
+            Assert.That(Calls(), Does.Contain("cooler-off").And.Contain("disconnect-camera"));
+            Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Warning));
+        }
+
+        // It may be cold still, and nothing warms it now: "not needed" would be wrong.
+        [TestCase(EquipmentConnectionState.Error)]
+        [TestCase(EquipmentConnectionState.Connecting)]
+        public async Task A_camera_Ara_lost_contact_with_is_told_as_not_warmed_up_and_the_host_goes_down(EquipmentConnectionState state) {
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new CameraDto("cam-1", "Test Cam", state, null, new CameraStateDto("idle", null, null, false, null)));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Failed));
+                Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Warning));
+                Assert.That(posted.Single().Message, Does.Contain("may still be cold"));
+                Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+            });
+        }
+
+        // The summary said already that the computer shuts down now.
+        [Test]
+        public async Task A_last_step_that_breaks_is_told_as_a_computer_that_stays_on() {
+            hostBusy = () => Calls().Contains("notify") ? throw new InvalidOperationException("the look at the host broke") : false;
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(Calls(), Does.Not.Contain("poweroff"));
+                Assert.That(StepState(status, EndNightStepIds.HostPoweroff), Is.EqualTo(EndNightStepStates.Failed));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+                Assert.That(posted.Last().Severity, Is.EqualTo(NotificationSeverity.Critical));
+                Assert.That(posted.Last().Title, Is.EqualTo("The rig's computer stays on"));
+            });
+        }
+
+        [Test]
+        public async Task A_cancel_during_the_last_look_at_the_rig_still_keeps_the_host_on() {
+            var sut = CreateSUT();
+            var asked = false;
+            sequencer.Setup(s => s.UnfinishedRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (Calls().Contains("notify")) asked = sut.Cancel().CancelRequested;
+                return [];
+            });
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.Multiple(() => {
+                Assert.That(asked, Is.True, "the last step had begun, and the host was not asked yet");
+                Assert.That(Calls(), Does.Not.Contain("poweroff"));
+                Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Cancelled));
+            });
+        }
+
+        [Test]
+        public void The_status_names_what_this_host_can_do() {
+            restart.IsInstalled = false;
+            Assert.That(CreateSUT().GetStatus().HostActions, Is.EqualTo(OnlyShutDown));
+        }
+
+        private static readonly string[] OnlyShutDown = [EndNightHostActions.ShutDown];
+
+        // The ladder of Emergency Stop reaches End Night after the device rungs, and a hung driver holds each for 10 s.
+        [Test]
+        public async Task An_Emergency_Stop_ends_it_before_the_power_off_although_its_ladder_is_not_there_yet() {
+            var parking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { Log("park"); await parking.Task; return true; });
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true, EndNightMountChoices.Park);
+            await WaitUntilAsync(() => Calls().Contains("park"), "the park step is in flight");
+
+            Interlocked.Increment(ref emergencyStops);
+            parking.SetResult(true);
+            await FinishedAsync(sut);
+
+            Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Cancelled));
+            Assert.That(Calls(), Does.Not.Contain("tracking-off").And.Not.Contain("poweroff"));
+        }
+
+        // Nobody asked for this end, and the person may have walked away from a computer they think is going off.
+        [Test]
+        public async Task A_safety_park_that_ends_it_is_told_and_a_persons_cancel_is_not() {
+            foreach (var (by, ends) in new[] { (MountStopReasons.SafetyPark, EndNightStates.Stopped), (MountStopReasons.EmergencyStop, EndNightStates.Cancelled) }) {
+                calls.Clear();
+                posted.Clear();
+                var parking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Returns(async () => { Log("park"); await parking.Task; return true; });
+                EndNightService? sut = null;
+                var occupancy = new RigOccupancy().RegisterEndNight(() => sut);
+                sut = CreateSUT(occupancy: occupancy);
+                sut.Start(shutDownHost: true, EndNightMountChoices.Park);
+                await WaitUntilAsync(() => Calls().Contains("park"), "the park step is in flight");
+
+                var stop = occupancy.StopAsync(RigHolding.Mount, by, TimeSpan.FromSeconds(5));
+                await WaitUntilAsync(() => sut.GetStatus().CancelRequested, "the ladder ends it");
+                parking.SetResult(true);
+                await stop;
+                await FinishedAsync(sut);
+
+                Assert.That(sut.GetStatus().State, Is.EqualTo(ends), by);
+                Assert.That(posted.Count(n => n.Severity == NotificationSeverity.Critical), Is.EqualTo(ends == EndNightStates.Stopped ? 1 : 0), by);
+                Assert.That(Calls(), Does.Not.Contain("poweroff"), by);
+            }
+        }
+
+        [Test]
+        public async Task Emergency_Stop_counts_itself_before_its_first_rung() {
+            var sut = new EmergencyStopService(sequencerResolver: () => sequencer.Object);
+            long atFirstRung = 0;
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()))
+                .Callback(() => atFirstRung = sut.StopCount).ReturnsAsync(0);
+            await sut.ExecuteAsync();
+            Assert.That(atFirstRung, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_cancel_while_tracking_goes_off_is_taken_at_once() {
+            offTicks = () => 0;
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await WaitUntilAsync(() => Calls().Contains("tracking-off"), "tracking is going off");
+            sut.Cancel();
+            await FinishedAsync(sut);
+
+            Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Cancelled));
+            Assert.That(StepState(sut.GetStatus(), EndNightStepIds.StopTracking), Is.EqualTo(EndNightStepStates.Skipped), "not waited out until it failed");
+            Assert.That(posted, Is.Empty);
+        }
+
+        [Test]
+        public async Task The_power_step_says_it_can_no_longer_be_cancelled_before_the_host_is_asked() {
+            poweroff.Gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await WaitUntilAsync(() => Calls().Contains("poweroff"), "the poweroff started");
+            JsonElement last;
+            lock (progress) last = progress.Last();
+
+            // The host goes down now: no later event is sure to arrive.
+            Assert.That(last.GetProperty("step").GetString(), Is.EqualTo(EndNightStepIds.HostPoweroff));
+            Assert.That(last.GetProperty("cancellable").GetBoolean(), Is.False);
+            poweroff.Gate.SetResult(true);
+            await FinishedAsync(sut);
         }
 
         // ─── the endpoint wiring ───
@@ -486,6 +1002,20 @@ namespace OpenAstroAra.Test {
             var again = (Accepted<EndNightStatusDto>)EndNightEndpoints.Start(new EndNightStartRequestDto(ShutDownHost: false), sut);
             Assert.That(again.Value!.ShutDownHost, Is.False);
             await FinishedAsync(sut);
+        }
+
+        [Test]
+        public async Task The_start_endpoint_passes_the_mount_choice_and_the_restart_and_refuses_an_unknown_choice() {
+            var sut = CreateSUT();
+            var unknown = EndNightEndpoints.Start(new EndNightStartRequestDto(Mount: "stow"), sut);
+            Assert.That(((ProblemHttpResult)unknown).StatusCode, Is.EqualTo(400));
+            Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Idle), "an unknown choice is never today's Home and park");
+
+            var accepted = (Accepted<EndNightStatusDto>)EndNightEndpoints.Start(new EndNightStartRequestDto(Mount: "leave", RestartHost: true), sut);
+            Assert.That(accepted.Value!.Mount, Is.EqualTo("leave"));
+            Assert.That(accepted.Value.RestartHost, Is.True);
+            await FinishedAsync(sut);
+            Assert.That(Calls().Last(), Is.EqualTo("restart"));
         }
 
         [Test]

@@ -194,6 +194,22 @@ namespace OpenAstroAra.Test {
         // #2142 — every composed stop ladder ends routines through the one register: Emergency Stop, the safety and fault
         // parks, End Night's ladder and the unattended shutdown's own ladder. A ladder composed without it stops no routine.
         [Test]
+        public void Everything_that_reacts_to_a_lost_device_asks_the_one_HostGoingDown() {
+            // #1901 — each takes it as an optional argument, so a factory in Program.cs that leaves it out still builds.
+            const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var one = app.Services.GetRequiredService<HostGoingDown>();
+            var supervisor = ActivatorUtilities.CreateInstance<SystemctlGuiderProcessSupervisor>(app.Services); // the seams replace the registered one
+            Assert.Multiple(() => {
+                foreach (var owner in new object[] {
+                        app.Services.GetRequiredService<EquipmentFaultHub>(), app.Services.GetRequiredService<FaultReactionService>(),
+                        app.Services.GetRequiredService<SafetyReactionService>(), app.Services.GetRequiredService<GuiderRecoveryCoordinator>(),
+                        app.Services.GetRequiredService<EndNightService>(), supervisor }) {
+                    Assert.That(owner.GetType().GetField("_goingDown", Private)!.GetValue(owner), Is.SameAs(one), owner.GetType().Name);
+                }
+            });
+        }
+
+        [Test]
         public async Task Every_composed_stop_ladder_reads_the_one_rig_occupancy() {
             const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             static object? Field(object owner, string name) => owner.GetType().GetField(name, Private)!.GetValue(owner);
@@ -361,6 +377,17 @@ namespace OpenAstroAra.Test {
             Directory.CreateDirectory(Path.GetDirectoryName(elsewhere)!);
             File.WriteAllText(elsewhere, "x");
             Assert.That(repo.ConfinedExistingPath(elsewhere), Is.Null, "the profile dir itself is not a root, only its frames/ child");
+        }
+
+        [Test]
+        public void The_boot_connect_reaches_the_wheel_behind_the_router_and_the_guider() {
+            // #1901 — neither is found the way the other devices are: the router stands in front of two wheels, and PHD2 is
+            // not on the lifecycle module. The manual wheel connects at once, so there is nothing to wait for.
+            var reconnector = app.Services.GetRequiredService<IEquipmentReconnector>();
+            static DiscoveredDeviceDto Record(DeviceType type) => new("x", "x", type, "localhost", "127.0.0.1", 11111, 0, false);
+            Assert.That(reconnector.BootConnectFor(Record(DeviceType.FilterWheel)), Is.Not.Null);
+            Assert.That(reconnector.BootConnectFor(Record(DeviceType.Guider)), Is.SameAs(app.Services.GetRequiredService<GuiderService>()));
+            Assert.That(reconnector.BootConnectFor(ManualFilterWheelService.Descriptor), Is.Null);
         }
 
         [Test] public void SafetyMonitor_mediator_is_the_live_service() => AssertLive<ISafetyMonitorMediator, SafetyMonitorService>();

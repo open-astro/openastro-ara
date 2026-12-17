@@ -17,6 +17,7 @@ import 'screens/first_run_screen.dart';
 import 'screens/launch_profile_screen.dart';
 import 'screens/offline_launch_screen.dart';
 import 'util/reduce_motion.dart';
+import 'widgets/shutdown_window.dart';
 import 'widgets/simple_snack_bar_messenger.dart';
 import 'widgets/plan_offline_button.dart';
 import 'services/client_error_handlers.dart';
@@ -92,7 +93,7 @@ class OpenAstroAraApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final app = MaterialApp(
       title: 'OpenAstro Ara',
       theme: araTheme,
       // The device's language where Ara has it (lib/l10n), English otherwise.
@@ -105,6 +106,8 @@ class OpenAstroAraApp extends StatelessWidget {
       // The Linux planetarium overlay subscribes to this so the native GTK
       // webview hides when a route is pushed over the shell (no-op elsewhere).
       navigatorObservers: [planetariumRouteObserver],
+      // Up to ShutdownSystemEvents, which tells the system.
+      onNavigationNotification: (_) => false,
       // Always the same widget type above the Navigator, on or off — see
       // NightFilter for why the Navigator's parent must never change.
       // The language pick overrides below MaterialApp, so a change never
@@ -128,6 +131,7 @@ class OpenAstroAraApp extends StatelessWidget {
       ),
       home: NightHotkey(child: home ?? const _RootRouter()),
     );
+    return ShutdownSystemEvents(child: app);
   }
 }
 

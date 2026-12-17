@@ -38,7 +38,7 @@ namespace OpenAstroAra.Server.Services;
 /// disconnects and forgets the current one, so the card never shows two wheels and the sequencer
 /// never resolves filters against a wheel the user moved away from.</para>
 /// </summary>
-public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediator, IRetainedDeviceSource, IDisposable {
+public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediator, IRetainedDeviceSource, IBootConnectSource, IDisposable {
 
     private readonly FilterWheelService _alpaca;
     private readonly ManualFilterWheelService _manual;
@@ -64,6 +64,10 @@ public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediato
 
     public DiscoveredDeviceDto? RetainedDevice =>
         _manualSelected ? _manual.RetainedDevice : _alpaca.RetainedDevice;
+
+    // The manual wheel connects at once, and an Alpaca wheel is not waited for behind a selected manual one.
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) =>
+        _manualSelected || ManualFilterWheelService.IsManual(device) ? null : ((IBootConnectSource)_alpaca).BootConnectFor(device);
 
     public Task<FilterWheelDto?> GetAsync(CancellationToken ct) => Rest.GetAsync(ct);
 

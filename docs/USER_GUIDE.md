@@ -111,6 +111,11 @@ with a status dot that blinks green while the device is working. Tap one to open
 where you connect/disconnect it and use its controls. Everything speaks **ASCOM Alpaca**;
 devices are discovered on the LAN, and the daemon remembers your choices for auto-connect on boot.
 
+A device that does not answer yet when the rig's computer starts has a blue ring and reads **Waiting
+for the mount** (or whatever it is): a mount often joins the rig's Wi-Fi a minute or two late. Ara
+keeps trying and connects it by itself. **Connect** tries it now, and **Stop waiting** ends the wait;
+in Simple Mode that is under **⋯** in **Settings › Devices**.
+
 - **Camera** — cooler on/off with a target set-point ("Cooling to −10.0 °C" shows next to the live
   sensor temperature), gain/offset/binning capabilities, readout-mode picker where the driver
   offers modes. Connecting a camera auto-fills your profile's optics geometry for framing.
@@ -716,6 +721,46 @@ Ara assumes you're asleep while it works:
 - **Notifications** escalate in severity during astronomical darkness so the alarm-worthy ones
   reach you; the §35 alarm loops on Critical until acknowledged.
 
+### Shutting down at the end of the night
+
+Never pull the plug on a computer that still runs. The **power button**, directly right of the
+settings gear in both looks and on a phone, shuts the rig's computer down in the right order. A press
+only opens a window: nothing happens before you press **Shut down** in it.
+
+- The window names the plan it would end, if one runs. The rest of that plan is lost.
+- **The mount does only what you choose**, each time anew. *Leave it where it is* is chosen already:
+  the mount makes no move, and its tracking goes off. *Send it Home* and *Park it* move the mount, so
+  look that nothing is in its way. A parked mount stays parked.
+- Then the rig stops guiding and everything else it does, disconnects the devices, warms the camera if
+  its cooler is on (up to 30 minutes) and shuts its computer down. The window shows each step. You may
+  close it, go to another page, change the look or put the phone away: the rig goes on by itself. The
+  button is lit meanwhile, and a press shows the steps again.
+- **Cancel the shutdown** works until the computer goes down. The rig ends the step it is at and stops
+  there. **Emergency Stop** is in the window too, and it ends the shutdown as well.
+- **If the mount does not get where you sent it, or does not confirm that its tracking is off, the
+  computer stays on.** The rig stops there, the camera stays cold, and the window and a critical
+  notice say why. Check the mount and try again. If the mount has no power any more, disconnect it in
+  Ara first. With no mount connected, Ara cannot switch its tracking off: it says so, and you check it.
+  While Ara has lost contact with the mount, or is still connecting to it, nothing can be started.
+- **A mount that Ara loses after its tracking was confirmed off does not keep the computer on**, for
+  example when you cut the mount's power while the camera warms up.
+- **If the camera does not warm up as it should, the computer still shuts down.** The window says that
+  the camera may still be cold, also when the power may go. A camera Ara has lost contact with cannot be
+  warmed up: the window says so before you start.
+- A shutdown does not start while the rig installs an update, or formats or checks a drive. One of them
+  started during the warm-up keeps the computer on, with a critical notice.
+- **Cut the power only when the window says "You can switch the power off".** That is a minute and a
+  half after the rig left the network: before, its computer may still be writing. Ara cannot see the
+  computer any more then, so wait longer if one of its lights still flickers. If the rig answers again,
+  the window says that it did not shut down.
+
+**Restart instead** in the same window does the same, but restarts the computer. Ara connects again by
+itself after a minute or two and says that the rig is back. After five minutes without it, Ara says
+what to check.
+
+With no rig connected the button is off. A rig with older software cannot be shut down with it: it
+would move the mount without asking you, so Ara says that the rig needs an update.
+
 ## 8. Image library and stats
 
 - **Library** organizes frames by session/target with a frame viewer (stretch presets + manual),
@@ -774,6 +819,7 @@ resumes where it left off, and transfers pause while an exposure is downloading 
 | connect gear | top-bar equipment chips |
 | pick tonight's target | Planning → Tonight's Sky |
 | define the night | Sequencer (or import your NINA sequence) |
+| shut down or restart the rig's computer | the power button, right of the gear, in both looks |
 | check on it from bed | Monitor (phone works — same app) |
 | see why the pill is amber | tap the health pill |
 | morning report | Notifications + the Stats tab |

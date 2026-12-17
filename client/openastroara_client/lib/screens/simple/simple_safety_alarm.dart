@@ -12,6 +12,7 @@ import '../../state/simple_mode_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopButton;
 import '../../widgets/safety_alarm.dart';
+import '../../widgets/shutdown_window.dart';
 import '../../theme/ara_metrics.dart';
 import 'simple_message_pills.dart';
 import 'simple_shell.dart'
@@ -39,6 +40,8 @@ class SafetyAlarmLayer extends ConsumerWidget {
             !ref.watch(simpleShellOnTopProvider) &&
             !ref.watch(monitorShowingProvider))
           const _MessagesOverRoutes(),
+        // Under the alarm, over every page: it outlives the shell and the look.
+        const ShutdownWindow(),
         if (simple) const SimpleSafetyAlarm() else const FullSafetyAlarm(),
       ],
     );

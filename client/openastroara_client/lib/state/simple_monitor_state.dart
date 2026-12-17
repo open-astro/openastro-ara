@@ -22,6 +22,7 @@ import 'guider/guider_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'settings/safety_policies_state.dart';
 import 'settings/site_settings_state.dart';
+import 'shutdown_state.dart';
 import 'simple_calibration_state.dart' show simpleCalibrationProvider;
 import 'simple_messages_state.dart';
 import 'simple_run_state.dart';
@@ -54,6 +55,9 @@ enum MonitorStatus {
 /// The top line's condition, the first that applies in this order (#1724).
 enum MonitorVerdictKind {
   linkLost,
+  // The link is gone because someone shut the rig down or restarted it.
+  rigShutsDown,
+  rigRestarts,
   // Emergency Stop's outcome, or an error: Monitor draws no pills (#1724
   // re-audit), so the top line says it.
   message,
@@ -67,6 +71,8 @@ enum MonitorVerdictKind {
   waitingForFlip,
   paused,
   waitingForYou,
+  // The rig waits for a device that does not answer yet after its boot (#1901).
+  waitingForDevice,
   waitingForDark,
   // The run ended with a failed step or on an error: its reason, until the
   // next run (the end-of-run pill fades; an app opened later had none).
@@ -75,7 +81,7 @@ enum MonitorVerdictKind {
   allGood,
 }
 
-/// The gear a top line can name.
+/// The gear a top line can name, as [EquipmentDeviceType] names it.
 enum MonitorDevice { mount, camera, guider, focuser, safetyMonitor, weather }
 
 class MonitorVerdict {
@@ -670,6 +676,13 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         frozenSince: since,
         verdict: failed != null
             ? monitorMessageVerdict(failed)
+            : ref.watch(rigLeavesProvider)
+            ? MonitorVerdict(
+                ref.watch(shutdownProvider.select((s) => s.restart))
+                    ? MonitorVerdictKind.rigRestarts
+                    : MonitorVerdictKind.rigShutsDown,
+                MonitorStatus.changing,
+              )
             : MonitorVerdict(MonitorVerdictKind.linkLost, MonitorStatus.fault, at: since),
         now: last.now,
         upNext: last.upNext,
@@ -768,6 +781,14 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : dropped(MonitorDevice.weather, weatherSt)
         ? MonitorDevice.weather
         : null;
+    final waitingDevice = [
+      if (mount?.isWaiting ?? false) MonitorDevice.mount,
+      if (cam?.isWaiting ?? false) MonitorDevice.camera,
+      if (guider?.connectionState == GuiderConnectionState.waiting) MonitorDevice.guider,
+      if (focuser?.isWaiting ?? false) MonitorDevice.focuser,
+      if (safetyMon?.isWaiting ?? false) MonitorDevice.safetyMonitor,
+      if (weatherSt?.isWaiting ?? false) MonitorDevice.weather,
+    ].firstOrNull;
 
     final breaches = weatherSt != null && weatherSt.isConnected && policies != null && policies.weatherTriggersEnabled
         ? weatherBreaches(weatherSt, policies)
@@ -829,12 +850,16 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning, text: info?.reasonText)
         : notice != null
         ? monitorMessageVerdict(notice)
-        : startAt != null
-        ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
         // 2026-12-03 — the run ended with a failed step or on an error: its
         // reason stays on the top line until the next run, not "no plan".
-        : simpleRunEndedWithErrors(info)
+        : startAt == null && simpleRunEndedWithErrors(info)
         ? MonitorVerdict(MonitorVerdictKind.runHadErrors, MonitorStatus.fault, text: info!.reasonText)
+        // #1901 — it can last all night (a device that stays off), so it hides
+        // neither what went wrong nor a plan that runs.
+        : waitingDevice != null && !active
+        ? MonitorVerdict(MonitorVerdictKind.waitingForDevice, MonitorStatus.changing, device: waitingDevice)
+        : startAt != null
+        ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
         : !active
         ? const MonitorVerdict(MonitorVerdictKind.noPlan, MonitorStatus.normal)
         : MonitorVerdict(MonitorVerdictKind.allGood, MonitorStatus.normal,

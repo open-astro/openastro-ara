@@ -50,10 +50,29 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   // new server's result.
   int _generation = 0;
 
+  /// #1901 — the rig pushes nothing when its own connect after a boot ends, and
+  /// the full UI reads the guider only when asked.
+  Timer? _bootConnect;
+
+  /// How often it is read meanwhile.
+  static const bootConnectInterval = Duration(seconds: 10);
+
+  void _followBootConnect(GuiderStatus? status) {
+    if (status?.connectionState
+        case GuiderConnectionState.connecting || GuiderConnectionState.waiting) {
+      _bootConnect ??= Timer.periodic(bootConnectInterval, (_) => refresh());
+    } else {
+      _bootConnect?.cancel();
+      _bootConnect = null;
+    }
+  }
+
   @override
   Future<GuiderStatus?> build() async {
     _refreshing = false;
     _generation++;
+    ref.onDispose(() => _followBootConnect(null));
+    listenSelf((_, next) => _followBootConnect(next.value));
     final api = ref.watch(guiderApiProvider);
     if (api == null) return null;
     return api.getStatus();

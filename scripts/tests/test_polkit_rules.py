@@ -34,7 +34,8 @@ ACTIONS = [
 VERBS = ["start", "restart", "reload", "try-restart", "stop", "kill", "mask", "unmask", "edit", "enable", "disable"]
 FORBIDDEN_VERBS = {"stop", "mask", "edit"}
 # Units no rule may ever allow, whatever else the matrix holds.
-STRANGERS = ["ssh.service", "openastroara-server.service", "poweroff.target", "openastroara-poweroff.timer"]
+STRANGERS = ["ssh.service", "openastroara-server.service", "poweroff.target", "openastroara-poweroff.timer", "reboot.target",
+             "openastroara-reboot.timer"]
 
 DRIVER = r"""
 const src = process.argv[1];
@@ -80,8 +81,9 @@ def normalise(unit: str) -> str:
 
 class PolkitRulesTest(unittest.TestCase):
     def test_there_are_rules_to_check(self) -> None:
-        self.assertGreaterEqual(len(RULES), 4, [r.name for r in RULES])
+        self.assertGreaterEqual(len(RULES), 5, [r.name for r in RULES])
         self.assertIn("50-openastroara-poweroff.rules", [r.name for r in RULES])
+        self.assertIn("50-openastroara-reboot.rules", [r.name for r in RULES])
 
     def test_every_rule_allows_only_the_four_adr_0017_tests(self) -> None:
         units = candidate_units()
@@ -105,6 +107,21 @@ class PolkitRulesTest(unittest.TestCase):
         matrix = list(itertools.product(USERS, ACTIONS, candidate_units(), VERBS))
         allowed = [m for m, a in zip(matrix, evaluate(rule, matrix)) if a == "YES"]
         self.assertEqual(allowed, [("openastroara", ACTIONS[0], "openastroara-poweroff.service", "start")])
+
+    def test_the_reboot_rule_allows_start_of_its_one_unit_and_nothing_else(self) -> None:
+        rule = next(r for r in RULES if r.name == "50-openastroara-reboot.rules")
+        matrix = list(itertools.product(USERS, ACTIONS, candidate_units(), VERBS))
+        allowed = [m for m, a in zip(matrix, evaluate(rule, matrix)) if a == "YES"]
+        self.assertEqual(allowed, [("openastroara", ACTIONS[0], "openastroara-reboot.service", "start")])
+
+    def test_each_fixed_helper_unit_runs_one_command_with_no_parameter(self) -> None:
+        for name, verb in (("poweroff", "poweroff"), ("reboot", "reboot")):
+            with self.subTest(unit=name):
+                unit = (REPO_ROOT / f"packaging/debian/etc/systemd/system/openastroara-{name}.service").read_text()
+                lines = [line for line in unit.splitlines() if not line.startswith("#")]
+                self.assertEqual([line for line in lines if line.startswith("Exec")],
+                                 [f"ExecStart=/usr/bin/systemctl --no-block {verb}"])
+                self.assertIn("Type=oneshot", lines)
 
 
 if __name__ == "__main__":

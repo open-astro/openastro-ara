@@ -41,6 +41,8 @@ namespace OpenAstroAra.Test {
         private sealed class CountingService : IServerUpdateService {
             public long Received;
 
+            public bool IsApplying => false;
+
             public async Task<ServerUpdateStagedDto> StageAsync(Stream body, long? declaredLength, string? expectedSha256, CancellationToken ct) {
                 var buffer = new byte[1 << 16];
                 int n;

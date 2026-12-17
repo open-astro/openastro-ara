@@ -8322,4 +8322,329 @@ class AppLocalizationsEn extends AppLocalizations {
   String skyNotSentPage(String what) {
     return '$what was not sent, because the sky had to load again.';
   }
+
+  @override
+  String get refusalHostActionUnavailable =>
+      'The rig\'s computer cannot do that from the app: a part of its software is missing. Update the rig\'s software, or install it again.';
+
+  @override
+  String get refusalHostBusy =>
+      'The rig\'s computer is installing an update or working on a drive. Wait until that is done, then try again.';
+
+  @override
+  String get shutdownTip => 'Shut down';
+
+  @override
+  String get shutdownTipNoRig => 'Shut down: connect to a rig first';
+
+  @override
+  String get shutdownTipGoing => 'Shutting down: press to see how far it is';
+
+  @override
+  String get shutdownTipRestarting => 'Restarting: press to see how far it is';
+
+  @override
+  String get shutdownTitle => 'Shut down the rig\'s computer';
+
+  @override
+  String get shutdownRestartTitle => 'Restart the rig\'s computer';
+
+  @override
+  String get shutdownPlanRuns =>
+      'A plan is running. It stops now, and the rest of it is lost.';
+
+  @override
+  String shutdownNamedPlanRuns(String name) {
+    return 'The plan “$name” is running. It stops now, and the rest of it is lost.';
+  }
+
+  @override
+  String get shutdownPlanUnknown =>
+      'If a plan is running, it stops now, and the rest of it is lost.';
+
+  @override
+  String get shutdownWhatHappens => 'This happens, in this order:';
+
+  @override
+  String get shutdownWillStop =>
+      'Guiding stops, and so does everything else on the rig.';
+
+  @override
+  String get shutdownWillStay =>
+      'The mount stays where it is. Its tracking goes off.';
+
+  @override
+  String get shutdownWillHome =>
+      'The mount moves to Home. Its tracking goes off.';
+
+  @override
+  String get shutdownWillPark =>
+      'The mount moves to its park position. Its tracking goes off.';
+
+  @override
+  String get shutdownStaysParked => 'The mount is parked and stays parked.';
+
+  @override
+  String get shutdownNoMount =>
+      'Ara is not connected to the mount, so it cannot switch its tracking off. Check the mount yourself.';
+
+  @override
+  String get shutdownMountLost =>
+      'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.';
+
+  @override
+  String get shutdownWillWarm =>
+      'The camera warms up and its cooler goes off. This can take up to 30 minutes.';
+
+  @override
+  String get shutdownCameraLost =>
+      'Ara has no contact with the camera now, so it cannot warm it up. The camera may still be cold.';
+
+  @override
+  String get shutdownWillGoOff => 'The rig\'s computer shuts down.';
+
+  @override
+  String get shutdownWillRestart =>
+      'The rig\'s computer restarts, and Ara connects to it again.';
+
+  @override
+  String get shutdownMount => 'The mount';
+
+  @override
+  String get shutdownMountLeave => 'Leave it where it is';
+
+  @override
+  String get shutdownMountHome => 'Send it Home';
+
+  @override
+  String get shutdownMountPark => 'Park it';
+
+  @override
+  String get shutdownMountMoves =>
+      'The mount moves. Make sure that nothing is in its way.';
+
+  @override
+  String get shutdownMountCannot => 'This mount cannot do that.';
+
+  @override
+  String get shutdownGo => 'Shut down';
+
+  @override
+  String get shutdownGoRestart => 'Restart';
+
+  @override
+  String get shutdownRestartInstead => 'Restart instead';
+
+  @override
+  String get shutdownInstead => 'Shut down instead';
+
+  @override
+  String get shutdownClose => 'Close';
+
+  @override
+  String get shutdownAsking => 'Asking the rig…';
+
+  @override
+  String get shutdownOldRig =>
+      'The rig\'s software is too old for this button. It would move the mount without asking you. Update the rig\'s software, then try again.';
+
+  @override
+  String get shutdownNoHelper =>
+      'This rig\'s computer cannot be shut down from the app: a part of its software is missing. Update the rig\'s software, or install it again.';
+
+  @override
+  String get shutdownGoing => 'Shutting down';
+
+  @override
+  String get shutdownRestarting => 'Restarting';
+
+  @override
+  String get shutdownMayClose =>
+      'You may close this window. The rig goes on by itself.';
+
+  @override
+  String get shutdownCancel => 'Cancel the shutdown';
+
+  @override
+  String get shutdownCancelRestart => 'Cancel the restart';
+
+  @override
+  String get shutdownCancelling => 'It stops after the step it is at.';
+
+  @override
+  String get shutdownLinkLost =>
+      'Ara has no contact with the rig now. The rig goes on by itself, but Ara cannot see when it is done. Look at the rig\'s computer before you switch the power off.';
+
+  @override
+  String get shutdownStepPlan => 'Stop the plan';
+
+  @override
+  String get shutdownStepGuiding => 'Stop guiding';
+
+  @override
+  String get shutdownStepHome => 'Send the mount Home';
+
+  @override
+  String get shutdownStepPark => 'Park the mount';
+
+  @override
+  String get shutdownStepTracking => 'Switch tracking off';
+
+  @override
+  String get shutdownStepDevices => 'Disconnect the devices';
+
+  @override
+  String get shutdownStepWarm => 'Warm the camera';
+
+  @override
+  String get shutdownStepCamera => 'Disconnect the camera';
+
+  @override
+  String get shutdownStepNotify => 'Write a notice';
+
+  @override
+  String get shutdownStepOff => 'Shut down the computer';
+
+  @override
+  String get shutdownStepRestart => 'Restart the computer';
+
+  @override
+  String get shutdownStepWaits => 'waits';
+
+  @override
+  String get shutdownStepNow => 'now';
+
+  @override
+  String get shutdownStepDone => 'done';
+
+  @override
+  String get shutdownStepSkipped => 'not needed';
+
+  @override
+  String get shutdownStepNotRun => 'not done';
+
+  @override
+  String get shutdownStepFailed => 'failed';
+
+  @override
+  String get shutdownCancelledTitle => 'Canceled';
+
+  @override
+  String get shutdownCancelled =>
+      'The rig\'s computer stays on. The steps marked “done” are not taken back.';
+
+  @override
+  String get shutdownStoppedTitle => 'The rig\'s computer stays on';
+
+  @override
+  String get shutdownNoHome => 'The mount did not get Home.';
+
+  @override
+  String get shutdownNoPark => 'The mount did not park.';
+
+  @override
+  String get shutdownTracks =>
+      'The mount did not confirm that its tracking is off.';
+
+  @override
+  String get shutdownCheckMount =>
+      'Check the mount, then try again. If it has no power, disconnect it in Ara first.';
+
+  @override
+  String get shutdownStillCold => 'The camera still cools.';
+
+  @override
+  String get shutdownHostRefused =>
+      'Something ended it before the last step was done. The list behind the bell says why.';
+
+  @override
+  String get shutdownDoNotCut => 'Do not switch the power off yet.';
+
+  @override
+  String get shutdownGoingDown => 'The rig\'s computer is shutting down now.';
+
+  @override
+  String get shutdownGone =>
+      'The rig has left the network, but its computer may still be busy. Wait a minute and a half more.';
+
+  @override
+  String get shutdownSafeTitle => 'You can switch the power off';
+
+  @override
+  String get shutdownSafe =>
+      'The rig has been off the network for a minute and a half, so its computer should be off. If a light on the computer still flickers, wait until it stops.';
+
+  @override
+  String get shutdownMaybeCold =>
+      'The camera did not warm up as it should. It may still be cold.';
+
+  @override
+  String get shutdownRestartGoing =>
+      'The rig\'s computer is restarting. Ara connects to it again by itself. This takes a minute or two.';
+
+  @override
+  String get shutdownBackTitle => 'The rig is back';
+
+  @override
+  String get shutdownBack =>
+      'Its computer has restarted, and Ara is connected to it.';
+
+  @override
+  String get shutdownOverdueTitle => 'The rig is not back yet';
+
+  @override
+  String get shutdownOverdue =>
+      'It has been off the network for five minutes. Check that its computer has power and that this device is on the same network. Ara keeps trying.';
+
+  @override
+  String get shutdownNotDownTitle => 'The rig did not shut down';
+
+  @override
+  String get shutdownNotRestartedTitle => 'The rig did not restart';
+
+  @override
+  String get shutdownStillUp =>
+      'Its computer still answers. Do not switch the power off. Close this window and try again.';
+
+  @override
+  String get shutdownCameBack =>
+      'It is on again. Do not switch the power off. If you switched it on yourself, all is well; if not, close this window and shut it down again.';
+
+  @override
+  String shutdownFailed(String why) {
+    return 'That did not work: $why';
+  }
+
+  @override
+  String equipmentWaiting(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Waiting for the camera',
+      'mount': 'Waiting for the mount',
+      'guider': 'Waiting for the guider',
+      'focuser': 'Waiting for the focuser',
+      'filterWheel': 'Waiting for the filter wheel',
+      'rotator': 'Waiting for the rotator',
+      'flatPanel': 'Waiting for the flat panel',
+      'dome': 'Waiting for the dome',
+      'weather': 'Waiting for the weather station',
+      'safetyMonitor': 'Waiting for the safety monitor',
+      'switchDevice': 'Waiting for the switch box',
+      'other': 'Waiting for the device',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get equipmentWaitingDetail =>
+      'It has not answered yet. Ara keeps trying and connects it by itself.';
+
+  @override
+  String get equipmentWaitingChip => 'Waiting';
+
+  @override
+  String get equipmentStopWaiting => 'Stop waiting';
+
+  @override
+  String get shutdownMountWaiting =>
+      'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
 }

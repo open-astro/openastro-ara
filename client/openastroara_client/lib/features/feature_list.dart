@@ -197,6 +197,19 @@ const features = <Feature>[
     full: Gap('Standard goes back to the profile screen after 15 s (#1570).'),
   ),
   Feature(
+    'See that the rig waits for a device after it started',
+    simple: ByItself(
+      'a device does not answer yet when the rig starts',
+      provenBy: 'test/both_looks/waiting_device_test.dart',
+      test: 'the app says that it waits for the mount, through every try, and then shows the mount',
+    ),
+    full: ByItself(
+      'a device does not answer yet when the rig starts',
+      provenBy: 'test/both_looks/waiting_device_test.dart',
+      test: 'the app says that it waits for the mount, through every try, and then shows the mount',
+    ),
+  ),
+  Feature(
     'Night mode (red screen)',
     simple: Way([], shows: 'tip:Night mode'),
     full: Way([], shows: 'tip:Night mode'),
@@ -262,6 +275,12 @@ const features = <Feature>[
     'Emergency Stop',
     simple: Way([], shows: 'STOP'),
     full: Way([], shows: 'Emergency Stop'),
+  ),
+  Feature(
+    "Shut down or restart the rig's computer",
+    simple: Way(['tip:Shut down'], shows: '#shutdown-go'),
+    full: Way(['tip:Shut down'], shows: '#shutdown-go'),
+    covers: ['ShutdownWindow'],
   ),
   Feature(
     'Emergency Stop on the pages that cover the main screen',

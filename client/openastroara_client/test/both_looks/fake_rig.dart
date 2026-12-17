@@ -23,6 +23,12 @@ class FakeRig extends HttpOverrides {
   /// What a write answers, by its path.
   final replies = <String, Object?>{};
 
+  /// What it does on a write whose answer is then lost on the way, by its path.
+  final lost = <String, void Function()>{};
+
+  /// Its computer is off: nobody answers.
+  var off = false;
+
   /// What the app told the rig to do: the paths of its writes, in order.
   final told = <String>[];
 
@@ -317,6 +323,14 @@ Map<String, Object?> rigAnswers() {
     '/api/v1/notifications': {'items': <Object?>[], 'has_more': false},
     '/api/v1/faults': {'items': <Object?>[], 'has_more': false},
     '/api/v1/server/info': {'server_uuid': 'rig', 'version': '1.0.0'},
+    '/api/v1/end-night/status': {
+      'state': 'idle',
+      'run_id': null,
+      'cancellable': false,
+      'cancel_requested': false,
+      'steps': <Object?>[],
+      'host_actions': ['shut_down', 'restart'],
+    },
   };
 }
 
@@ -334,7 +348,9 @@ class _Client implements HttpClient {
 
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async =>
-      _Request(_rig, method, url);
+      _rig.off
+      ? throw const SocketException('the rig is off')
+      : _Request(_rig, method, url);
 
   // The knobs (timeouts, certificates) and close().
   @override
@@ -370,6 +386,10 @@ class _Request implements HttpClientRequest {
     if (answer is Uint8List) return _Response(200, answer);
     if (method != 'GET') {
       _rig.told.add(path);
+      if (_rig.lost[path] case final taken?) {
+        taken();
+        throw const SocketException('lost');
+      }
       return _Response(
         200,
         utf8.encode(jsonEncode(_rig.replies[path] ?? const <String, Object?>{})),

@@ -4818,7 +4818,7 @@ paths:
     post:
       tags:
         - EndNight
-      summary: '#1901 End Night: abort the run, stop guiding, Find Home, park, disconnect, warm the cooler, then (when chosen) shut the host down. Returns at once; progress is the end_night.progress event and the status read. A second start while one runs is the end-night-in-progress refusal.'
+      summary: '#1901 End Night: abort the run, stop guiding, Find Home, park, disconnect, warm the cooler, then (when chosen) shut the host down. Returns at once; progress is the end_night.progress event and the status read. A second start while one runs is the end-night-in-progress refusal. mount (leave, home or park) is what the person chose for the mount: it makes no other move, tracking is confirmed off, and when the chosen move fails or tracking is not confirmed off the action stops and the host stays on. restart_host restarts the host in place of shutting it down; on a host without the helper for it the start is the host-action-unavailable refusal.'
       operationId: StartEndNight
       requestBody:
         content:
@@ -4834,6 +4834,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EndNightStatusDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: Conflict
           content:
@@ -10924,6 +10930,13 @@ components:
         shut_down_host:
           type: boolean
           default: true
+        mount:
+          type:
+            - 'null'
+            - string
+        restart_host:
+          type: boolean
+          default: false
     EndNightStatusDto:
       required:
         - state
@@ -10934,6 +10947,9 @@ components:
         - started_utc
         - ended_utc
         - steps
+        - mount
+        - restart_host
+        - host_actions
       type: object
       properties:
         state:
@@ -10963,6 +10979,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/EndNightStepDto'
+        mount:
+          type:
+            - 'null'
+            - string
+        restart_host:
+          type: boolean
+        host_actions:
+          type: array
+          items:
+            type: string
     EndNightStepDto:
       required:
         - id
@@ -15572,6 +15598,8 @@ components:
         - pose-check-not-needed
         - pose-sync-not-offered
         - mount-not-connected
+        - host-action-unavailable
+        - host-busy
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

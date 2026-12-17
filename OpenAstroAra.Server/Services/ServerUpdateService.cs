@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -28,6 +29,9 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 public interface IServerUpdateService {
+
+    /// <summary>The root helper installs a package now: the host must not go down.</summary>
+    bool IsApplying { get; }
 
     /// <summary>Stage an uploaded <c>.deb</c> and inspect it. Throws
     /// <see cref="ServerUpdateRejectedException"/> when the file is not a newer
@@ -180,20 +184,17 @@ public sealed partial class ServerUpdateService : IServerUpdateService, IDisposa
 
     public void Dispose() => applyGate.Dispose();
 
+    // A request file lives until its helper has written the result (update-request.sh);
+    // one older than the unit's 15 min TimeoutStartSec belongs to a helper that died or
+    // refused it, and must not block every later update.
+    public bool IsApplying => Directory.Exists(paths.RequestDirectory)
+        && Directory.EnumerateFiles(paths.RequestDirectory, "*.request")
+            .Any(r => DateTime.UtcNow - File.GetLastWriteTimeUtc(r) < HelperTimeout);
+
     private async Task<ServerUpdateStatusDto> ApplyLockedAsync(string id, string file, string version, CancellationToken ct) {
         Directory.CreateDirectory(paths.RequestDirectory);
         // One install at a time: two helpers would race dpkg's lock and each other's rollback.
-        // A request file lives until its helper has written the result (update-request.sh);
-        // one older than the unit's 15 min TimeoutStartSec belongs to a helper that died or
-        // refused it, and must not block every later update.
-        var inFlight = false;
-        foreach (var r in Directory.EnumerateFiles(paths.RequestDirectory, "*.request")) {
-            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(r) < HelperTimeout) {
-                inFlight = true;
-                break;
-            }
-        }
-        if (inFlight) {
+        if (IsApplying) {
             throw new ServerUpdateRejectedException("update_in_progress", "Another update is being applied; wait for it to finish.");
         }
         var requestPath = Path.Combine(paths.RequestDirectory, id + ".request");

@@ -18,7 +18,10 @@ import 'ask_before_losing_work.dart';
 /// mode and Settings in both: Simple Mode and the full UI. A phone always
 /// shows Simple Mode, so it has no button.
 class SwitchLookButton extends ConsumerWidget {
-  const SwitchLookButton({super.key, this.onPressed});
+  const SwitchLookButton({super.key, this.style, this.onPressed});
+
+  /// Its neighbours' style.
+  final ButtonStyle? style;
 
   /// Simple Mode's shell asks about its own unsaved rows first; without it the
   /// button is [switchLook].
@@ -30,6 +33,7 @@ class SwitchLookButton extends ConsumerWidget {
     final l = context.l10n;
     return IconButton(
       key: const Key('switch-look'),
+      style: style,
       icon: const Icon(
         Icons.fit_screen_outlined,
         size: 22,

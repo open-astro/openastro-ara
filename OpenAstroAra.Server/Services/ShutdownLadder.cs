@@ -23,8 +23,10 @@ using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
-/// <summary>How a ladder step ended. <see cref="Cancelled"/> is only a warm-up the caller abandoned.</summary>
-public enum LadderOutcome { Done, Skipped, Failed, Cancelled }
+/// <summary>How a ladder step ended. <see cref="Cancelled"/> is only a warm-up the caller abandoned; <see cref="CutShort"/>
+/// one that Ara can do no more about (the camera refused to go on with it, and its cooler is off, or Ara lost contact with the
+/// camera): the camera may go, but it may still be cold.</summary>
+public enum LadderOutcome { Done, Skipped, Failed, Cancelled, CutShort }
 
 /// <summary>One step's outcome and its sentence for the summary notification (ends with a space).</summary>
 public readonly record struct LadderStep(LadderOutcome Outcome, string Text);
@@ -37,6 +39,8 @@ public enum MountRest {
     TrackingOff,
     /// <summary>No mount, an unreadable one, or a move that failed: the mount may still be moving.</summary>
     Unknown,
+    /// <summary>No mount is chosen or the person disconnected it: there is nothing Ara could stop.</summary>
+    NoMount,
 }
 
 /// <summary>The mount step's result: its <see cref="Step"/> and where the mount <see cref="Rest"/>s.</summary>
@@ -87,6 +91,11 @@ public sealed partial class ShutdownLadder {
     /// bounded too, under a minute for a run stuck in a hung call). Past it the step goes on: the mount refuses the move
     /// while polar alignment still holds it, and the park step stops tracking instead.</summary>
     internal TimeSpan RoutineStopTimeout { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>Cap on <see cref="StopTrackingAsync"/>'s read-back. The mount's status is read every 2 s, and the first 5
+    /// reads after a tracking write prove nothing (<see cref="MountTrackingWatch"/>), so a healthy mount takes about 12 s.</summary>
+    internal TimeSpan TrackingOffTimeout { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>How often the read-back looks.</summary>
+    internal TimeSpan TrackingOffPoll { get; set; } = TimeSpan.FromMilliseconds(250);
 
     public ShutdownLadder(
             IProfileStore? profiles = null,
@@ -118,7 +127,7 @@ public sealed partial class ShutdownLadder {
     /// a Find Home or park while it does: it ends through its takeover (it stops its motor, leaves the mount to this step
     /// and gives the mount back). A Center is cancelled, so it does not re-slew. Each stop is bounded by
     /// <see cref="RoutineStopTimeout"/>; a stop that does not return within it, or throws, is logged and the step goes on.</summary>
-    private async Task EndRoutinesFirstAsync() {
+    public async Task EndRoutinesFirstAsync() {
         if (_occupancy is null) {
             return;
         }
@@ -205,12 +214,7 @@ public sealed partial class ShutdownLadder {
             if (mount.CanPark && !mount.AtPark) {
                 var parked = false;
                 try {
-                    // #1589 — counted as a park, as the app's park is (the mediator park alone is not): Resume after a
-                    // failed flip then knows this park is not the flip's own and does not undo it.
-                    (_telescope as ITelescopeService)?.FenceMotion(MountStopReasons.Park);
-                    using var parkCts = new CancellationTokenSource(ParkTimeout);
-                    var progress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
-                    parked = await _telescope.ParkTelescope(progress, MoveAsker.Shutdown, parkCts.Token).ConfigureAwait(false);
+                    parked = await ParkOnceAsync().ConfigureAwait(false);
                 } catch (Exception ex) {
                     LogStepFailed("park-mount", ex);
                 }
@@ -233,6 +237,117 @@ public sealed partial class ShutdownLadder {
         } catch (Exception ex) {
             LogStepFailed("mount-rest", ex);
             return new(new(LadderOutcome.Failed, "Mount park/tracking-stop FAILED. "), MountRest.Unknown);
+        }
+    }
+
+    /// <summary>The Find Home a person chose for this shutdown: unlike <see cref="FindHomeAsync"/>, a mount that cannot
+    /// do it fails the step. A parked mount stays parked: it is at rest already, and it would refuse the move.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A fault is the step's answer (Failed): the caller stops the shutdown on it.")]
+    public async Task<LadderStep> SendHomeAsync() {
+        try {
+            var mount = _telescope?.GetInfo();
+            if (mount is not { Connected: true }) return new(LadderOutcome.Failed, "The mount is not connected, so it was not sent Home. ");
+            if (mount.AtPark) return new(LadderOutcome.Done, "Mount already parked: it stays there. ");
+            if (!mount.CanFindHome) return new(LadderOutcome.Failed, "The mount cannot find Home. ");
+        } catch (Exception ex) {
+            LogStepFailed("mount-info", ex);
+            return new(LadderOutcome.Failed, "Mount state unreadable: it was not sent Home. ");
+        }
+        return await FindHomeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The park a person chose for this shutdown: unlike <see cref="RestMountAsync"/>, a park that does not
+    /// happen fails the step, with no stop of the tracking in its place (<see cref="StopTrackingAsync"/> follows).</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A fault is the step's answer (Failed): the caller stops the shutdown on it.")]
+    public async Task<LadderStep> ParkMountAsync() {
+        if (_telescope is null) return new(LadderOutcome.Failed, "The mount is not connected, so it was not parked. ");
+        try {
+            var mount = _telescope.GetInfo();
+            if (!mount.Connected) return new(LadderOutcome.Failed, "The mount is not connected, so it was not parked. ");
+            if (mount.AtPark) return new(LadderOutcome.Done, "Mount already parked. ");
+            if (!mount.CanPark) return new(LadderOutcome.Failed, "The mount cannot park. ");
+            await EndRoutinesFirstAsync().ConfigureAwait(false);
+            return await ParkOnceAsync().ConfigureAwait(false)
+                ? new(LadderOutcome.Done, "Mount parked. ")
+                : new(LadderOutcome.Failed, "The mount did not park. ");
+        } catch (Exception ex) {
+            LogStepFailed("park-mount", ex);
+            return new(LadderOutcome.Failed, "The mount did not park. ");
+        }
+    }
+
+    private async Task<bool> ParkOnceAsync() {
+        // #1589 — counted as a park, as the app's park is (the mediator park alone is not): Resume after a
+        // failed flip then knows this park is not the flip's own and does not undo it.
+        (_telescope as ITelescopeService)?.FenceMotion(MountStopReasons.Park);
+        using var parkCts = new CancellationTokenSource(ParkTimeout);
+        var progress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+        return await _telescope!.ParkTelescope(progress, MoveAsker.Shutdown, parkCts.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>Stops the mount where it is and switches its tracking off, with no move: a slew under way is aborted.
+    /// Done only once the mount itself says so: reads of "not tracking" count from after the write's grace window, because a
+    /// driver can echo the value it was just given. A mount that reads tracking again is told again, until
+    /// <see cref="TrackingOffTimeout"/>. A mount Ara lost contact with is a failure; with none chosen, or one the person
+    /// disconnected, there is nothing to stop (<see cref="MountRest.NoMount"/>).</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A fault is the step's answer (Failed, Unknown): the caller keeps the host on.")]
+    public async Task<MountRestResult> StopTrackingAsync(CancellationToken abandon) {
+        if (_telescope is null) return new(new(LadderOutcome.Skipped, "No mount is connected. "), MountRest.NoMount);
+        try {
+            var service = _telescope as ITelescopeService;
+            if (!_telescope.GetInfo().Connected) {
+                var device = service is null ? null : await service.GetAsync(CancellationToken.None).ConfigureAwait(false);
+                return device is null or { State: EquipmentConnectionState.Disconnected }
+                    ? new(new(LadderOutcome.Skipped, "No mount is connected. "), MountRest.NoMount)
+                    : new(new(LadderOutcome.Failed, "Ara has no contact with the mount, so tracking is not confirmed off. "), MountRest.Unknown);
+            }
+            await EndRoutinesFirstAsync().ConfigureAwait(false);
+            if (_telescope.GetInfo() is { AtPark: true, TrackingEnabled: false }) {
+                return new(new(LadderOutcome.Done, "Mount parked, not tracking. "), MountRest.Parked);
+            }
+            // A GoTo on its way to the mount now is refused, and one it already runs is ended.
+            service?.FenceMotion(MountStopReasons.Shutdown);
+            if (service is not null && _telescope.GetInfo().Slewing) {
+                await service.AbortSlewAsync(MountStopReasons.Shutdown, CancellationToken.None).ConfigureAwait(false);
+            }
+            // Off the worker's own thread: the write blocks on the driver.
+            await Task.Run(() => _telescope.SetTrackingEnabled(false), CancellationToken.None).ConfigureAwait(false);
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while (waited.Elapsed < TrackingOffTimeout) {
+                var mount = _telescope.GetInfo();
+                if (!mount.Connected) break;
+                if (mount is { AtPark: true, TrackingEnabled: false }) {
+                    return new(new(LadderOutcome.Done, "Mount parked, not tracking. "), MountRest.Parked);
+                }
+                if (service?.TrackingOffTicks > 0) {
+                    return new(new(LadderOutcome.Done, "Tracking is off. "), MountRest.TrackingOff);
+                }
+                if (service?.TrackingConfirmedTicks > 0) {
+                    await Task.Run(() => _telescope.SetTrackingEnabled(false), CancellationToken.None).ConfigureAwait(false);
+                }
+                await Task.Delay(TrackingOffPoll, abandon).ConfigureAwait(false);
+            }
+        } catch (OperationCanceledException) when (abandon.IsCancellationRequested) {
+            return new(new(LadderOutcome.Cancelled, "Cancelled while tracking was going off. "), MountRest.Unknown);
+        } catch (Exception ex) {
+            LogStepFailed("tracking-off", ex);
+        }
+        return new(new(LadderOutcome.Failed, "Tracking is not confirmed off. "), MountRest.Unknown);
+    }
+
+    /// <summary>The last look before the host goes down: false when a connected mount tracks or moves again (a plan that
+    /// did not end, another app). A mount that went away since tracking was confirmed off is at rest as far as Ara can know.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A fault reads as 'not at rest': the caller stops tracking again and confirms it.")]
+    public bool MountStillAtRest() {
+        try {
+            return _telescope?.GetInfo() is not { Connected: true } mount || (!mount.Slewing && !mount.TrackingEnabled);
+        } catch (Exception ex) {
+            LogStepFailed("mount-info", ex);
+            return false;
         }
     }
 
@@ -264,7 +379,8 @@ public sealed partial class ShutdownLadder {
     /// off (or no readable temperature) skips the ramp entirely. An abandon during the
     /// (long) ramp leaves the cooler ON at its current set-point and answers
     /// <see cref="LadderOutcome.Cancelled"/>; an exception answers <see cref="LadderOutcome.Failed"/>.
-    /// In both cases the caller leaves the camera connected.
+    /// In both cases the caller leaves the camera connected. A refused ramp step switches the cooler off early and
+    /// answers <see cref="LadderOutcome.CutShort"/>, and so does a camera that Ara lost contact with.
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown.")]
@@ -297,6 +413,9 @@ public sealed partial class ShutdownLadder {
         Justification = "A ramp step that throws (interlock refusal, driver rejection) is logged and cuts the ramp short so the final cooler-off still runs; the profile read is best-effort.")]
     private async Task<LadderStep> WarmAsync(ICameraService camera, CancellationToken abandon) {
         var dto = await camera.GetAsync(CancellationToken.None).ConfigureAwait(false);
+        if (dto is { State: EquipmentConnectionState.Error or EquipmentConnectionState.Connecting }) {
+            return new(LadderOutcome.CutShort, "Ara has no contact with the camera: it was not warmed up and may still be cold. ");
+        }
         var runtime = dto?.Runtime;
         if (runtime is not { CoolerOn: true }) return new(LadderOutcome.Skipped, string.Empty); // nothing to warm
         if (runtime.CcdTemperature is not double startTemp || startTemp >= WarmTargetC) {
@@ -354,7 +473,7 @@ public sealed partial class ShutdownLadder {
             : setpoint >= WarmTargetC
                 ? $"Cooler warmed from {startTemp:F0}°C and switched off. "
                 : $"Cooler warm-up HIT THE {WarmHardCap.TotalMinutes:F0}-minute cap at {setpoint:F0}°C set-point (target {WarmTargetC:F0}°C) — switched off early. ";
-        return new(LadderOutcome.Done, text);
+        return new(stepFailed ? LadderOutcome.CutShort : LadderOutcome.Done, text);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "SHUTDOWN_LADDER cooler warm-up step to {Setpoint}°C failed; cutting the cooler off early")]

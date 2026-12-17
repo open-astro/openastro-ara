@@ -13685,6 +13685,552 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{what} was not sent, because the sky had to load again.'**
   String skyNotSentPage(String what);
+
+  /// Refusal (host-action-unavailable): a shutdown or restart of the rig's computer was asked for, and the package's helper for it is not installed there
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer cannot do that from the app: a part of its software is missing. Update the rig\'s software, or install it again.'**
+  String get refusalHostActionUnavailable;
+
+  /// Refusal (host-busy): a shutdown or restart of the rig's computer was asked for while an update installs, or a drive is formatted or checked
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is installing an update or working on a drive. Wait until that is done, then try again.'**
+  String get refusalHostBusy;
+
+  /// Tooltip of the power button, right of the settings gear, in both looks
+  ///
+  /// In en, this message translates to:
+  /// **'Shut down'**
+  String get shutdownTip;
+
+  /// Tooltip of the power button while no rig is connected; the button is disabled
+  ///
+  /// In en, this message translates to:
+  /// **'Shut down: connect to a rig first'**
+  String get shutdownTipNoRig;
+
+  /// Tooltip of the power button while the rig's computer is being shut down
+  ///
+  /// In en, this message translates to:
+  /// **'Shutting down: press to see how far it is'**
+  String get shutdownTipGoing;
+
+  /// Tooltip of the power button while the rig's computer is being restarted
+  ///
+  /// In en, this message translates to:
+  /// **'Restarting: press to see how far it is'**
+  String get shutdownTipRestarting;
+
+  /// Title of the shutdown window before anything starts
+  ///
+  /// In en, this message translates to:
+  /// **'Shut down the rig\'s computer'**
+  String get shutdownTitle;
+
+  /// Title of the shutdown window when the person chose Restart, before anything starts
+  ///
+  /// In en, this message translates to:
+  /// **'Restart the rig\'s computer'**
+  String get shutdownRestartTitle;
+
+  /// Warning in the shutdown window: a plan runs, its name is not known
+  ///
+  /// In en, this message translates to:
+  /// **'A plan is running. It stops now, and the rest of it is lost.'**
+  String get shutdownPlanRuns;
+
+  /// Warning in the shutdown window: the named plan runs
+  ///
+  /// In en, this message translates to:
+  /// **'The plan “{name}” is running. It stops now, and the rest of it is lost.'**
+  String shutdownNamedPlanRuns(String name);
+
+  /// Warning in the shutdown window while the rig has not said whether a plan runs
+  ///
+  /// In en, this message translates to:
+  /// **'If a plan is running, it stops now, and the rest of it is lost.'**
+  String get shutdownPlanUnknown;
+
+  /// Heads the list of steps in the shutdown window
+  ///
+  /// In en, this message translates to:
+  /// **'This happens, in this order:'**
+  String get shutdownWhatHappens;
+
+  /// A step in the shutdown window's list
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding stops, and so does everything else on the rig.'**
+  String get shutdownWillStop;
+
+  /// A step in the shutdown window's list: the mount is left where it is
+  ///
+  /// In en, this message translates to:
+  /// **'The mount stays where it is. Its tracking goes off.'**
+  String get shutdownWillStay;
+
+  /// A step in the shutdown window's list: the mount is sent Home
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moves to Home. Its tracking goes off.'**
+  String get shutdownWillHome;
+
+  /// A step in the shutdown window's list: the mount is parked
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moves to its park position. Its tracking goes off.'**
+  String get shutdownWillPark;
+
+  /// A step in the shutdown window's list: the mount is parked already
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is parked and stays parked.'**
+  String get shutdownStaysParked;
+
+  /// A step in the shutdown window's list: no mount is connected
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is not connected to the mount, so it cannot switch its tracking off. Check the mount yourself.'**
+  String get shutdownNoMount;
+
+  /// In the shutdown window in place of everything else: Ara lost the mount, or is still connecting to it, so no shutdown can start
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.'**
+  String get shutdownMountLost;
+
+  /// A step in the shutdown window's list: the camera's cooler is on
+  ///
+  /// In en, this message translates to:
+  /// **'The camera warms up and its cooler goes off. This can take up to 30 minutes.'**
+  String get shutdownWillWarm;
+
+  /// A step in the shutdown window's list: Ara lost the camera, or is still connecting to it
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has no contact with the camera now, so it cannot warm it up. The camera may still be cold.'**
+  String get shutdownCameraLost;
+
+  /// The last step in the shutdown window's list
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer shuts down.'**
+  String get shutdownWillGoOff;
+
+  /// The last step in the shutdown window's list, for a restart
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer restarts, and Ara connects to it again.'**
+  String get shutdownWillRestart;
+
+  /// Heads the three mount choices in the shutdown window
+  ///
+  /// In en, this message translates to:
+  /// **'The mount'**
+  String get shutdownMount;
+
+  /// Mount choice in the shutdown window
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it where it is'**
+  String get shutdownMountLeave;
+
+  /// Mount choice in the shutdown window
+  ///
+  /// In en, this message translates to:
+  /// **'Send it Home'**
+  String get shutdownMountHome;
+
+  /// Mount choice in the shutdown window
+  ///
+  /// In en, this message translates to:
+  /// **'Park it'**
+  String get shutdownMountPark;
+
+  /// Note under the mount choices when Home or Park is chosen
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moves. Make sure that nothing is in its way.'**
+  String get shutdownMountMoves;
+
+  /// Under a mount choice that the connected mount does not support
+  ///
+  /// In en, this message translates to:
+  /// **'This mount cannot do that.'**
+  String get shutdownMountCannot;
+
+  /// The button that starts the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Shut down'**
+  String get shutdownGo;
+
+  /// The button that starts the restart
+  ///
+  /// In en, this message translates to:
+  /// **'Restart'**
+  String get shutdownGoRestart;
+
+  /// Turns the shutdown window into the restart window; nothing is sent
+  ///
+  /// In en, this message translates to:
+  /// **'Restart instead'**
+  String get shutdownRestartInstead;
+
+  /// Turns the restart window back into the shutdown window; nothing is sent
+  ///
+  /// In en, this message translates to:
+  /// **'Shut down instead'**
+  String get shutdownInstead;
+
+  /// Closes the shutdown window; what goes on goes on
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get shutdownClose;
+
+  /// In the shutdown window until the rig has said what it can do
+  ///
+  /// In en, this message translates to:
+  /// **'Asking the rig…'**
+  String get shutdownAsking;
+
+  /// In the shutdown window: the rig runs an older version, so nothing can be started
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s software is too old for this button. It would move the mount without asking you. Update the rig\'s software, then try again.'**
+  String get shutdownOldRig;
+
+  /// In the shutdown window: the rig's computer has neither helper
+  ///
+  /// In en, this message translates to:
+  /// **'This rig\'s computer cannot be shut down from the app: a part of its software is missing. Update the rig\'s software, or install it again.'**
+  String get shutdownNoHelper;
+
+  /// Title of the shutdown window while the rig takes its steps
+  ///
+  /// In en, this message translates to:
+  /// **'Shutting down'**
+  String get shutdownGoing;
+
+  /// Title of the shutdown window while the rig takes its steps before a restart
+  ///
+  /// In en, this message translates to:
+  /// **'Restarting'**
+  String get shutdownRestarting;
+
+  /// Under the steps in the shutdown window
+  ///
+  /// In en, this message translates to:
+  /// **'You may close this window. The rig goes on by itself.'**
+  String get shutdownMayClose;
+
+  /// Button while the steps run
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel the shutdown'**
+  String get shutdownCancel;
+
+  /// Button while the steps run, for a restart
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel the restart'**
+  String get shutdownCancelRestart;
+
+  /// After a press on Cancel: the rig finishes the step in hand
+  ///
+  /// In en, this message translates to:
+  /// **'It stops after the step it is at.'**
+  String get shutdownCancelling;
+
+  /// In the shutdown window when the link is lost while the rig still takes its steps
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has no contact with the rig now. The rig goes on by itself, but Ara cannot see when it is done. Look at the rig\'s computer before you switch the power off.'**
+  String get shutdownLinkLost;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the plan'**
+  String get shutdownStepPlan;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Stop guiding'**
+  String get shutdownStepGuiding;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Send the mount Home'**
+  String get shutdownStepHome;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Park the mount'**
+  String get shutdownStepPark;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Switch tracking off'**
+  String get shutdownStepTracking;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect the devices'**
+  String get shutdownStepDevices;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Warm the camera'**
+  String get shutdownStepWarm;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect the camera'**
+  String get shutdownStepCamera;
+
+  /// Step of the shutdown: the summary goes into the bell's list
+  ///
+  /// In en, this message translates to:
+  /// **'Write a notice'**
+  String get shutdownStepNotify;
+
+  /// Step of the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Shut down the computer'**
+  String get shutdownStepOff;
+
+  /// Step of the restart
+  ///
+  /// In en, this message translates to:
+  /// **'Restart the computer'**
+  String get shutdownStepRestart;
+
+  /// A step that has not begun; also read by a screen reader
+  ///
+  /// In en, this message translates to:
+  /// **'waits'**
+  String get shutdownStepWaits;
+
+  /// The step the rig is at
+  ///
+  /// In en, this message translates to:
+  /// **'now'**
+  String get shutdownStepNow;
+
+  /// A step that is done
+  ///
+  /// In en, this message translates to:
+  /// **'done'**
+  String get shutdownStepDone;
+
+  /// A step with nothing to do, such as warming a camera whose cooler is off
+  ///
+  /// In en, this message translates to:
+  /// **'not needed'**
+  String get shutdownStepSkipped;
+
+  /// A step that did not run because the shutdown ended before it
+  ///
+  /// In en, this message translates to:
+  /// **'not done'**
+  String get shutdownStepNotRun;
+
+  /// A step that failed
+  ///
+  /// In en, this message translates to:
+  /// **'failed'**
+  String get shutdownStepFailed;
+
+  /// Title of the shutdown window after a cancel or an Emergency Stop
+  ///
+  /// In en, this message translates to:
+  /// **'Canceled'**
+  String get shutdownCancelledTitle;
+
+  /// In the shutdown window after a cancel or an Emergency Stop
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer stays on. The steps marked “done” are not taken back.'**
+  String get shutdownCancelled;
+
+  /// Title of the shutdown window when the rig ended the shutdown by itself
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer stays on'**
+  String get shutdownStoppedTitle;
+
+  /// Why the rig ended the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not get Home.'**
+  String get shutdownNoHome;
+
+  /// Why the rig ended the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not park.'**
+  String get shutdownNoPark;
+
+  /// Why the rig ended the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not confirm that its tracking is off.'**
+  String get shutdownTracks;
+
+  /// What to do after the mount kept the rig's computer on
+  ///
+  /// In en, this message translates to:
+  /// **'Check the mount, then try again. If it has no power, disconnect it in Ara first.'**
+  String get shutdownCheckMount;
+
+  /// The shutdown ended before the warm-up, and the camera's cooler is on
+  ///
+  /// In en, this message translates to:
+  /// **'The camera still cools.'**
+  String get shutdownStillCold;
+
+  /// The rig's computer refused to go down, a plan was started meanwhile, or a safety reaction of the rig ended the shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Something ended it before the last step was done. The list behind the bell says why.'**
+  String get shutdownHostRefused;
+
+  /// In the shutdown window while the computer goes down
+  ///
+  /// In en, this message translates to:
+  /// **'Do not switch the power off yet.'**
+  String get shutdownDoNotCut;
+
+  /// In the shutdown window after the last step, the rig still answers
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is shutting down now.'**
+  String get shutdownGoingDown;
+
+  /// In the shutdown window after the link is gone, before it is safe to cut the power
+  ///
+  /// In en, this message translates to:
+  /// **'The rig has left the network, but its computer may still be busy. Wait a minute and a half more.'**
+  String get shutdownGone;
+
+  /// Title of the shutdown window once the computer counts as halted
+  ///
+  /// In en, this message translates to:
+  /// **'You can switch the power off'**
+  String get shutdownSafeTitle;
+
+  /// In the shutdown window once the computer counts as halted; Ara cannot see it, so it says should
+  ///
+  /// In en, this message translates to:
+  /// **'The rig has been off the network for a minute and a half, so its computer should be off. If a light on the computer still flickers, wait until it stops.'**
+  String get shutdownSafe;
+
+  /// In the shutdown window while the rig's computer halts and after it: the warm-up of the camera failed
+  ///
+  /// In en, this message translates to:
+  /// **'The camera did not warm up as it should. It may still be cold.'**
+  String get shutdownMaybeCold;
+
+  /// In the shutdown window while the rig restarts
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is restarting. Ara connects to it again by itself. This takes a minute or two.'**
+  String get shutdownRestartGoing;
+
+  /// Title of the shutdown window after a restart
+  ///
+  /// In en, this message translates to:
+  /// **'The rig is back'**
+  String get shutdownBackTitle;
+
+  /// In the shutdown window after a restart
+  ///
+  /// In en, this message translates to:
+  /// **'Its computer has restarted, and Ara is connected to it.'**
+  String get shutdownBack;
+
+  /// Title of the shutdown window when a restart takes too long
+  ///
+  /// In en, this message translates to:
+  /// **'The rig is not back yet'**
+  String get shutdownOverdueTitle;
+
+  /// In the shutdown window when a restart takes too long
+  ///
+  /// In en, this message translates to:
+  /// **'It has been off the network for five minutes. Check that its computer has power and that this device is on the same network. Ara keeps trying.'**
+  String get shutdownOverdue;
+
+  /// Title of the shutdown window when the rig still answers, or is on again
+  ///
+  /// In en, this message translates to:
+  /// **'The rig did not shut down'**
+  String get shutdownNotDownTitle;
+
+  /// Title of the shutdown window when the rig still answers after a restart
+  ///
+  /// In en, this message translates to:
+  /// **'The rig did not restart'**
+  String get shutdownNotRestartedTitle;
+
+  /// In the shutdown window when the rig still answers
+  ///
+  /// In en, this message translates to:
+  /// **'Its computer still answers. Do not switch the power off. Close this window and try again.'**
+  String get shutdownStillUp;
+
+  /// In the shutdown window when the rig came back although it should be off
+  ///
+  /// In en, this message translates to:
+  /// **'It is on again. Do not switch the power off. If you switched it on yourself, all is well; if not, close this window and shut it down again.'**
+  String get shutdownCameBack;
+
+  /// In the shutdown window when a start, a cancel or a read failed. why is a whole sentence
+  ///
+  /// In en, this message translates to:
+  /// **'That did not work: {why}'**
+  String shutdownFailed(String why);
+
+  /// Both looks: the rig tries this device again by itself until it answers, usually after its computer started. device is the device's type
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{Waiting for the camera} mount{Waiting for the mount} guider{Waiting for the guider} focuser{Waiting for the focuser} filterWheel{Waiting for the filter wheel} rotator{Waiting for the rotator} flatPanel{Waiting for the flat panel} dome{Waiting for the dome} weather{Waiting for the weather station} safetyMonitor{Waiting for the safety monitor} switchDevice{Waiting for the switch box} other{Waiting for the device}}'**
+  String equipmentWaiting(String device);
+
+  /// Both looks, under equipmentWaiting in the device's window or panel
+  ///
+  /// In en, this message translates to:
+  /// **'It has not answered yet. Ara keeps trying and connects it by itself.'**
+  String get equipmentWaitingDetail;
+
+  /// Standard: the state pill beside a device's name while the rig waits for it
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get equipmentWaitingChip;
+
+  /// Both looks: button that ends the wait for a device that does not answer; it then reads Not connected
+  ///
+  /// In en, this message translates to:
+  /// **'Stop waiting'**
+  String get equipmentStopWaiting;
+
+  /// In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
+  String get shutdownMountWaiting;
 }
 
 class _AppLocalizationsDelegate

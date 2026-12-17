@@ -155,6 +155,71 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        private static async Task StandsStillAsync(HostGoingDown host) {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (host.Waiting == 0) {
+                Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "the reaction went on while the host goes down");
+                await Task.Delay(5);
+            }
+        }
+
+        // #1901 — rig, 2026-12-17: the bridge stopped with the host and the mount's ladder, which ends in a park, ran.
+        [TestCase(1, TestName = "A_reconnect_ladder_under_way_stands_still_while_the_host_goes_down")]
+        [TestCase(5, TestName = "A_ladder_at_its_end_does_not_park_while_the_host_goes_down")]
+        public async Task A_ladder_waits_out_the_shutdown(int commitAtTry) {
+            using var host = new HostGoingDown();
+            ReconnectAlwaysFails(DeviceType.Telescope);
+            var tries = 0;
+            reconnector.Setup(r => r.RecoverAsync(DeviceType.Telescope, It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (++tries == commitAtTry) {
+                    host.Commit();
+                }
+                return new ReconnectOutcome(1, 1);
+            });
+            service.Dispose();
+            service = new FaultReactionService(hub: null, reconnector.Object, profiles.Object, () => sequencer.Object,
+                telescope.Object, notifications.Object, ws.Object, goingDown: host) {
+                DelayShaper = _ => TimeSpan.Zero,
+                ConnectPollInterval = TimeSpan.FromMilliseconds(5),
+                LingerMaxAttempts = 0,
+            };
+
+            service.OnFault(Fault(DeviceType.Telescope));
+            await StandsStillAsync(host);
+            Assert.Multiple(() => {
+                Assert.That(tries, Is.EqualTo(commitAtTry));
+                sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never);
+                telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+                Assert.That(Actions(), Does.Not.Contain("gave_up"));
+            });
+
+            host.CallOff();
+            await service.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(tries, Is.EqualTo(5), "the host stays up: the ladder goes on");
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_ladder_that_waits_out_a_stopping_daemon_ends_without_a_park() {
+            using var stopping = new CancellationTokenSource();
+            using var host = new HostGoingDown(applicationStopping: stopping.Token);
+            ReconnectAlwaysFails(DeviceType.Telescope);
+            reconnector.Setup(r => r.RecoverAsync(DeviceType.Telescope, It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                stopping.Cancel();
+                return new ReconnectOutcome(1, 1);
+            });
+            service.Dispose();
+            service = new FaultReactionService(hub: null, reconnector.Object, profiles.Object, () => sequencer.Object,
+                telescope.Object, notifications.Object, ws.Object, goingDown: host) { DelayShaper = _ => TimeSpan.Zero };
+
+            service.OnFault(Fault(DeviceType.Telescope));
+            await StandsStillAsync(host);
+            await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            await service.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         [Test]
         public async Task The_third_mount_op_fault_within_the_window_aborts_and_parks() {
             sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(2);
@@ -173,6 +238,39 @@ namespace OpenAstroAra.Test {
             Assert.That(posted.Any(n => n.Severity == NotificationSeverity.Error
                     && n.Title.Contains("persistent op faults", StringComparison.Ordinal)),
                 Is.True, "the escalation posts an Error notification naming the pattern");
+        }
+
+        // #1901 — the escalation runs no ladder: it aborts and parks as soon as it starts.
+        [TestCase(false, TestName = "A_device_that_keeps_failing_aborts_and_parks_nothing_while_the_host_goes_down")]
+        [TestCase(true, TestName = "The_host_that_goes_down_during_the_abort_gets_no_park_after_it")]
+        public async Task An_escalation_waits_out_the_shutdown(bool commitInTheAbort) {
+            using var host = new HostGoingDown();
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (commitInTheAbort) {
+                    host.Commit();
+                }
+                return 1;
+            });
+            service.Dispose();
+            service = new FaultReactionService(hub: null, reconnector.Object, profiles.Object, () => sequencer.Object,
+                telescope.Object, notifications.Object, ws.Object, goingDown: host);
+            for (var i = 0; i < 2; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+                await service.WhenIdleAsync();
+            }
+            if (!commitInTheAbort) {
+                host.Commit();
+            }
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+            await StandsStillAsync(host);
+            sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), commitInTheAbort ? Times.Once : Times.Never);
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            host.CallOff();
+            await service.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         private static readonly string[] PolarAlignThenAlignerThenPark = ["polar fault_park", "aligner", "park"];

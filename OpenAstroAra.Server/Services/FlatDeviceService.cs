@@ -32,7 +32,7 @@ namespace OpenAstroAra.Server.Services;
 /// the §42.3 probe and read health) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011).
 /// REST-only — the mediator unification is a follow-up.
 /// </summary>
-public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     // ~40s of cover travel at SettlePollInterval — real motorised covers take 10-30s end to end.
     internal const int MaxSettlePolls = 200;
@@ -76,6 +76,8 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     public Task<FlatDeviceDto?> GetAsync(CancellationToken ct) {
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
@@ -87,7 +89,7 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
             }
             var state = _lifecycle.State;
             var runtime = state == EquipmentConnectionState.Connected ? _runtime : IdleRuntime;
-            return Task.FromResult<FlatDeviceDto?>(new FlatDeviceDto(device.UniqueId, device.Name, state, runtime));
+            return Task.FromResult<FlatDeviceDto?>(new FlatDeviceDto(device.UniqueId, device.Name, state, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
 

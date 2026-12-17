@@ -365,7 +365,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         if (!Abandoned()) {
             var warm = await _ladder.WarmCoolerAsync(abandon).ConfigureAwait(false);
             summary.Append(warm.Text);
-            if (warm.Outcome is (LadderOutcome.Done or LadderOutcome.Skipped) && !Abandoned()) {
+            if (warm.Outcome is not (LadderOutcome.Failed or LadderOutcome.Cancelled) && !Abandoned()) {
                 summary.Append((await _ladder.DisconnectCameraAsync().ConfigureAwait(false)).Text);
             }
         }

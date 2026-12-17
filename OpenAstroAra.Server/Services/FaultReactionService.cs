@@ -93,6 +93,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // first, as the safety park does.
     private readonly RigOccupancy? _occupancy;
     private readonly IPolarAlignerService? _polarAligner;
+    private readonly HostGoingDown? _goingDown;
 
     private readonly object _gate = new();
     // Keyed by normalized DeviceType for recovery-running kinds (their ladder must not stack);
@@ -165,7 +166,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             IFaultLogService? faultLog = null,
             Func<IGuiderEpisodeListener?>? guiderEpisodes = null,
             RigOccupancy? occupancy = null,
-            IPolarAlignerService? polarAligner = null) {
+            IPolarAlignerService? polarAligner = null,
+            HostGoingDown? goingDown = null) {
+        _goingDown = goingDown;
         _occupancy = occupancy;
         _polarAligner = polarAligner;
         _hub = hub;
@@ -923,6 +926,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // still connected, it just keeps failing its ops, so the terminal action runs immediately and
     // the record/notification say "escalated", not "did not recover after N attempts".
     private async Task ExecuteEscalationAsync(EquipmentFaultEvent fault, FaultPlan plan, string label) {
+        await HoldWhileGoingDownAsync().ConfigureAwait(false);
         var terminal = plan.TerminalAction == FaultTerminalAction.AbortAndPark ? "abort_and_park" : "pause_sequence";
         var paused = 0;
         var aborted = 0;
@@ -963,6 +967,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // linger phase can resume exactly those on a late re-adoption.
     private async Task<IReadOnlyList<Guid>> ExecuteTerminalAsync(EquipmentFaultEvent fault, FaultPlan plan, string label,
             IReadOnlyList<Guid> pausedRuns, int? attempts = null) {
+        await HoldWhileGoingDownAsync().ConfigureAwait(false);
         var terminal = plan.TerminalAction switch {
             FaultTerminalAction.PauseSequence => "pause_sequence",
             FaultTerminalAction.AbortAndPark => "abort_and_park",
@@ -1216,7 +1221,12 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         if (shaped > TimeSpan.Zero) {
             await Task.Delay(shaped, _cts.Token).ConfigureAwait(false);
         }
+        await HoldWhileGoingDownAsync().ConfigureAwait(false);
     }
+
+    // An episode already under way when the host starts to go down: no further rung and, above all, no park or
+    // abort. It goes on where it was when the shutdown is called off.
+    private Task HoldWhileGoingDownAsync() => _goingDown?.WaitWhileGoingDownAsync(_cts.Token) ?? Task.CompletedTask;
 
     // ─── terminal rungs (SafetyReactionService's best-effort pattern) ───
 
@@ -1410,6 +1420,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         if (_telescope is null) {
             return false;
         }
+        await HoldWhileGoingDownAsync().ConfigureAwait(false); // the abort before it can take a while
         try {
             // #2066, #2142 — a routine that holds the mount (a polar alignment turning the RA motor, a Center) and the Polar
             // Aligner are stopped before the park: a re-slew, or the stop a turn sends when it ends, would otherwise land on it.

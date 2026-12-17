@@ -158,6 +158,9 @@ void main() {
           SetupStepState.inProgress);
       expect(connectStepState(null, _camera('connecting')),
           SetupStepState.inProgress);
+      // Nor has one failed that the rig tries again by itself after its boot.
+      final waiting = MountStatus.fromJson(const {'state': 'error', 'waiting_for_device': true});
+      expect(connectStepState(waiting, _camera('connected')), SetupStepState.inProgress);
     });
 
     test('an errored device wins over everything else', () {
