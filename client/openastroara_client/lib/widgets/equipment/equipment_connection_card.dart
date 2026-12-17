@@ -169,7 +169,7 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
   /// A device the daemon knows — connected, connecting, disconnected after a
   /// session, or in error. The header action follows the state: Disconnect (or
   /// Cancel) while live; Connect + Remove otherwise (Connect + Stop waiting while
-  /// the rig waits for it: a try may be under way, and the daemon refuses Remove then). A not-live card also keeps
+  /// the rig waits for it: a try may be under way, so Remove is not offered). A not-live card also keeps
   /// the chooser ("Connect…") so a different device can be picked instead.
   Widget _device(BuildContext context, T value) {
     final title = _titleFor(value);
