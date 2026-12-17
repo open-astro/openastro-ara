@@ -74,8 +74,9 @@ Future<void> _press(WidgetTester tester, String key) async {
   await settle(tester);
 }
 
-/// Two presses on the same spot, as fast as cold fingers do it.
-Future<void> _pressTwice(WidgetTester tester, String key) async {
+/// Two presses on the same spot, as fast as cold fingers do it. The button that
+/// took the place of the first may be wider: [also] are pressed just as fast.
+Future<void> _pressTwice(WidgetTester tester, String key, {List<String> also = const []}) async {
   final at = tester.getCenter(find.byKey(Key(key)));
   await tester.tapAt(at);
   for (var i = 0; i < 9; i++) {
@@ -83,6 +84,9 @@ Future<void> _pressTwice(WidgetTester tester, String key) async {
     await tester.pump(const Duration(milliseconds: 10));
   }
   await tester.tapAt(at);
+  for (final other in also) {
+    await tester.tap(find.byKey(Key(other)));
+  }
   await settle(tester);
 }
 
@@ -484,7 +488,7 @@ void main() {
         await _pressTwice(tester, 'shutdown-button');
         expect(find.byKey(const Key('shutdown-window')), findsOneWidget);
         await tester.ensureVisible(find.byKey(const Key('shutdown-go')));
-        await _pressTwice(tester, 'shutdown-go');
+        await _pressTwice(tester, 'shutdown-go', also: ['shutdown-cancel', 'shutdown-close']);
         expect(rig.told.where((p) => p.startsWith(_start)), [_start], reason: 'one start, and no cancel');
         expect(_in(find.text('Shutting down')), findsOneWidget);
         // A press that is meant counts again.
