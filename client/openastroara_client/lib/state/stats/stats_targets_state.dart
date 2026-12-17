@@ -34,8 +34,8 @@ class StatsTargetsNotifier extends AsyncNotifier<List<StatsTarget>?>
     return api.fetchTargets();
   }
 
-  /// Re-reads the targets, keeping the previous list on screen if the read
-  /// fails (the section shows a stale banner). See [StatsRefreshMixin].
+  /// Re-reads the targets, keeping the previous list if the read fails. See
+  /// [StatsRefreshMixin].
   Future<void> refresh() => refreshUsing(() async {
         final api = ref.read(statsTargetsApiProvider);
         return api?.fetchTargets();

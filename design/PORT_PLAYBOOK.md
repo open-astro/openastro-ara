@@ -7725,6 +7725,8 @@ Heaviest charts (HFR-vs-temp with all-history) downsample on the server side (ma
 
 ### 50.19 Shipped vs deferred — honest scope split
 
+**Changed 2026-12-17 (ADR 0027):** both looks of the app now show one Stats page: the Overview, the Calendar heatmap, Best Frames and the Achievements. The Targets view, the Focus & Temperature, Guiding and Frame Quality charts and the export menu shipped and were then removed from the app. Their API endpoints stay. The split below is the original plan.
+
 User wants the full dashboard. Here's the honest split given the engineering reality:
 
 **Ship in the initial release:**
@@ -11250,7 +11252,7 @@ The only steady-state backpressure path is **image processor → capture**, and 
 { "type": "capture.backpressure", "payload": { "queue_depth": 10, "queue_max": 10, "exposure_paused_ms": 1850 } }
 ```
 
-**Silent + WS event only** per the bake decision — no user notification. The Stats "Pi performance" section (§66.7, #1175) shows the process figures, not these events; backpressure stays WS-event + log only.
+**Silent + WS event only** per the bake decision — no user notification. The System panel in Simple's Preview (§66.7, #1175) shows process figures, not these events; backpressure stays WS-event + log only.
 
 Other backpressure-adjacent events:
 
@@ -11299,14 +11301,14 @@ ARA ships **log-only** telemetry today:
 
 Since #1175 it also ships `GET /api/v1/server/internal-state` (process memory, GC counts and
 total pause, CPU share since the previous read, thread pool, open WebSocket clients, host load
-and runtime — sampled on read, nothing in the background) and the WILMA Stats "Pi performance"
-section that renders it. Per-executor queue/throughput figures are still log-only.
+and runtime — sampled on read, nothing in the background). The System panel in Simple's Preview
+reads it; the WILMA Stats "Pi performance" section that also did was removed on 2026-12-17. Per-executor queue/throughput figures are still log-only.
 
 It does **not** ship per-executor metrics (queue depth, throughput EWMA, backpressure counts) on that endpoint. Rationale: under DSO workloads the backpressure events fire essentially never, so the operational value of live per-pool figures is low; if a user does hit storage problems, the WS event + log entry is sufficient diagnosis.
 
 ### 66.8 Out of initial scope
 
-- Per-executor metrics on `GET /api/v1/server/internal-state` and in the Stats "Pi performance" section (the process-level figures shipped in #1175; the per-pool ones stay log-only)
+- Per-executor metrics on `GET /api/v1/server/internal-state` (the process-level figures shipped in #1175; the per-pool ones stay log-only)
 - Per-pool runtime tuning via API (`PATCH /api/v1/server/concurrency` to change worker counts on the fly) — fixed at startup in the initial release
 - Dynamic priority adjustment under load (e.g., promoting capture to realtime priority on Pi 4 specifically) — fixed priorities
 - Hot-reload of executor config without server restart

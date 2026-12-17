@@ -125,9 +125,8 @@ public static class StatsEndpoints {
             .Produces<StatsAchievementsDto>(StatusCodes.Status200OK)
             .WithName("GetStatsAchievements");
 
-        // CSV export remains 404 until the §28 frame catalog backs it —
-        // null from the service signals "feature unavailable" rather than
-        // 501-stubbing the whole route. Real impl streams the result.
+        // The frame catalog as CSV: every frame, or scope=sessions for one row
+        // per session. The app has no button for it; a browser opens it.
         stats.MapGet("/export/csv",
                 async (string? scope, IStatsService svc, CancellationToken ct) => {
                     var result = await svc.OpenCsvExportAsync(scope ?? "frames", ct);

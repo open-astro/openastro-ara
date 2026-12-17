@@ -910,7 +910,7 @@ The card now keeps a known device's card while it is not live: name, state chip,
 
 **Reasoning:** the Stats "Pi performance" panel was the one §66.7 item without a wire surface; a read-on-demand sample keeps the cost at zero when nobody looks, which is why the executor's own per-pool figures (still log-only) are not polled here.
 
-**Spec ref:** `Services/ServerInternalStateService.cs`, `Endpoints/ServerStateEndpoints.cs`, `Contracts/ServerStateDtos.cs`; client `widgets/stats/pi_performance_section.dart`, `state/stats/server_internal_state_state.dart`.
+**Spec ref:** `Services/ServerInternalStateService.cs`, `Endpoints/ServerStateEndpoints.cs`, `Contracts/ServerStateDtos.cs`; client `widgets/stats/pi_performance_section.dart` (removed 2026-12-17; Simple's System panel still reads it), `state/stats/server_internal_state_state.dart`.
 
 **Related:** #1175; tests `ServerInternalStateTest`, `ServerInternalStateRouteTest`.
 

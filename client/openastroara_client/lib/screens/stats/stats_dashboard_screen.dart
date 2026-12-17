@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/stats/stats_targets_state.dart';
 import '../../widgets/adaptive_refresh.dart';
 import '../../widgets/stats/achievements_section.dart';
 import '../../widgets/stats/best_frames_section.dart';
@@ -39,6 +40,12 @@ class StatsDashboardScreen extends ConsumerWidget {
       onRefresh: () => Future.wait([
         for (final refresh in [...ref.read(statsPullRefreshersProvider)])
           refresh(),
+        // The hours already imaged per target, which planning shows. A read
+        // that fails keeps the figures it has.
+        ref
+            .read(statsTargetsProvider.notifier)
+            .refresh()
+            .catchError((Object _) {}),
       ]),
       slivers: const [
         SliverPadding(

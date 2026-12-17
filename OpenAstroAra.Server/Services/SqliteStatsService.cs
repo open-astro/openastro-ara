@@ -553,7 +553,7 @@ public sealed class SqliteStatsService : IStatsService {
         return (ms, $"openastroara-frames-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
     }
 
-    // The per-session rollup the WILMA Stats tab's "Sessions CSV" button streams:
+    // The per-session rollup that /stats/export/csv?scope=sessions streams:
     // one row per session with target, window, frame counts and light integration.
     private async Task<(Stream Stream, string FileName)?> OpenSessionsCsvExportAsync(CancellationToken ct) {
         await using var conn = _db.OpenConnection();
