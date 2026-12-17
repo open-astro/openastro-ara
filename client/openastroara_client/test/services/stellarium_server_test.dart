@@ -992,6 +992,10 @@ void main() {
       // `lost`: tool/page_logic/mount_moves.test.js.
       expect(page, contains(':root:not(.drawn) #stel-canvas { opacity: 0; }'));
       expect(page, contains('@media (prefers-reduced-motion: reduce) { #stel-canvas { transition: none; } }'));
+      final dart = File('lib/state/sky_atlas/sky_page_state.dart').readAsStringSync();
+      for (final type in ['up', 'ready', 'lost']) {
+        expect(dart, contains("case '$type':"));
+      }
     });
   });
 
