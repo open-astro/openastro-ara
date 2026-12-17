@@ -585,7 +585,7 @@ var selRaHours = null, selDecDeg = null;   // last selection's JNOW coords, for 
 var selRaJ2000Hours = null, selDecJ2000Deg = null;   // and J2000, for plate-solve centring
 var selVisible = false;                     // does it ever rise above the site horizon?
 var selAltDeg = null;                       // current altitude (deg); ≤0 = below horizon now
-var selRiseStr = null;                      // tonight's rise time, formatted, or null
+var selRiseStr = null;                      // the rise still to come, formatted, or null
 
 function pad2(n) { n = Math.abs(Math.round(n)); return (n < 10 ? '0' : '') + n; }
 function fmtRa(rad) {            // radians → "HHh MMm SSs"
@@ -714,8 +714,9 @@ function renderInfo(sel, again) {
       riseMs = unixMsFromMjd(vis[0].rise);
       // The last one, sometimes: nothing to wait for. The app works out the next.
       if (riseMs <= Date.now()) riseMs = null;
-      selRiseStr = new Date(unixMsFromMjd(vis[0].rise)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      rows.push(['Rise', selRiseStr]);
+      var rise = new Date(unixMsFromMjd(vis[0].rise)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (riseMs !== null) selRiseStr = rise;
+      rows.push(['Rise', rise]);
       rows.push(['Set', new Date(unixMsFromMjd(vis[0].set)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })]);
     }
   } catch (e) {}

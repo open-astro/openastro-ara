@@ -193,11 +193,16 @@ class StellariumServer {
   int get polls => _polls;
   int _polls = 0;
 
+  /// The key of what is said about the mount move that waits in the page. The next
+  /// page counts its own moves from 1 again, so it must not read it.
+  static const ofItsMove = 'move';
+
   /// A page is about to load: its number, for `?page=` in its polls and the
   /// [_pageHeader] of its events. The one before it gets no more commands, not
   /// even those it waits for, and is not listened to any more.
   int newPage() {
     _page++;
+    _commands.removeWhere((c) => c.key == ofItsMove);
     _waiting?.complete();
     _waiting = null;
     return _page;
@@ -1090,7 +1095,8 @@ class StellariumServer {
 
   /// Whether it still answers. The system can take the socket of an app that is
   /// in the background (iOS), with no word to the app. By a socket and not an
-  /// [HttpClient], so that no proxy setting stands between.
+  /// [HttpClient], so that no proxy setting stands between. Windows takes 2 s to
+  /// refuse a dead port; a shorter wait would take a busy app's server for dead.
   Future<bool> answers() async {
     const soon = Duration(seconds: 2);
     Socket? socket;

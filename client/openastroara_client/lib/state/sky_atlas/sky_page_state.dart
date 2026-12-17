@@ -121,7 +121,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     }, fireImmediately: true);
     ref.listen(localEmergencyStopProvider, (_, _) {
       _waits(null);
-      send({'type': 'stopped'});
+      send({'type': 'stopped'}, key: StellariumServer.ofItsMove);
     });
     ref.listen(nightModeProvider, (_, _) => _applyNight());
     final life = _OnResume(() => unawaited(_cameBack()));
@@ -184,10 +184,10 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
 
   /// A one-shot command (a goto, a search, a zoom). A page that is still
   /// loading finds it when it is up.
-  void send(Map<String, Object?> command) => unawaited(
+  void send(Map<String, Object?> command, {String? key}) => unawaited(
     Future.value(
       _started,
-    ).then((_) => _server?.pushCommand(jsonEncode(command))),
+    ).then((_) => _server?.pushCommand(jsonEncode(command), key: key)),
   );
 
   /// How a thing is now, named by its `type`. Said once, and again to a page
@@ -520,7 +520,13 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     _move = move;
     if (move == null) return;
     _pressed = ref.read(clockProvider)();
-    _late = Timer(_longest, () => send({'type': 'late', 'id': move['id']}));
+    _late = Timer(
+      _longest,
+      () => send({
+        'type': 'late',
+        'id': move['id'],
+      }, key: StellariumServer.ofItsMove),
+    );
   }
 
   // Which of the look, the rig and the site is not the one the page pressed [event] in.

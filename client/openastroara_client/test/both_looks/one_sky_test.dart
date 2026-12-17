@@ -84,6 +84,13 @@ Future<void> _serverAnswers(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// The same until [done]: Windows does not refuse a dead port for 2 s.
+Future<void> _answersUntil(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 400 && !done(); i++) {
+    await _serverAnswers(tester);
+  }
+}
+
 Map<String, Object?> _sel(String name) => {
   'object': {'name': name, 'kind': 'G', 'raHours': 0.7, 'decDeg': 41.3, 'maxAltDeg': 80},
 };
@@ -1014,9 +1021,7 @@ void main() {
     await settle(tester);
     await tester.runAsync(() => _server.loseSocket());
     await _awayAndBack(tester);
-    for (var i = 0; i < 50 && _web.loaded.length < 2; i++) {
-      await settle(tester);
-    }
+    await _answersUntil(tester, () => _web.loaded.length > 1);
     expect(_web.loaded, hasLength(2));
     _server = (await tester.runAsync(StellariumServer.start))!;
     expect(_web.loaded.last.origin, _server.baseUrl);
@@ -1040,6 +1045,7 @@ void main() {
     await _says(tester, 'selection', _sel('M 31'));
     await tester.runAsync(() => _server.loseSocket());
     await _awayAndBack(tester);
+    await _answersUntil(tester, () => !c.read(planetariumReadyProvider));
     expect(c.read(planetariumReadyProvider), isFalse);
     expect(c.read(planetariumSelectionProvider), isNull);
     expect(_web.closed, [1]);
@@ -1061,7 +1067,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
-    await _serverAnswers(tester);
+    await _answersUntil(tester, () => _web.loaded.length > 1);
     expect(_web.loaded, hasLength(2));
     await closeLook(tester, c);
   });

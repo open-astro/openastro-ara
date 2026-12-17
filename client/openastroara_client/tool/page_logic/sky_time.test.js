@@ -76,5 +76,6 @@ test("Simple Mode's pick is told with a rise that is still to come, never one th
     assert.equal(told.name, name);
     if (hours > 0) assert.ok(Math.abs(told.riseMs - rise) < 1000);
     else assert.equal(told.riseMs, null);
+    assert.equal(p.w.selRiseStr !== null, hours > 0, 'a blocked GoTo names no rise that has passed');
   }
 });

@@ -178,6 +178,15 @@ void main() {
       );
     });
 
+    test("a new page does not read what was said about the last one's move", () async {
+      server.pushCommand('goto');
+      server.pushCommand('late', key: StellariumServer.ofItsMove);
+      server.newPage();
+      expect([for (var i = 0; i < 2; i++) await server.nextCommand()], ['goto', '{}']);
+      server.pushCommand('late', key: StellariumServer.ofItsMove);
+      expect(await server.nextCommand(), 'late');
+    });
+
     test('a second waiting poll takes over from the first', () async {
       final first = server.nextCommand(hold: const Duration(seconds: 5));
       final second = server.nextCommand(hold: const Duration(seconds: 5));
