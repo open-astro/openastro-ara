@@ -249,16 +249,19 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
 
   /// Asks first what is at the address now, however fresh [state] looks: an
   /// older rig would take the start and move the mount unasked.
-  Future<void> start({required ShutdownMount mount, required bool restart}) =>
-      _send((api) async {
-        final now = await api.status();
-        final can = now.hostActions?.contains(
-          restart ? 'restart' : 'shut_down',
-        );
-        return can ?? false
-            ? await api.start(mount: mount, restart: restart)
-            : now;
-      }, took: (s) => s.isRunning);
+  Future<void> start({required ShutdownMount mount, required bool restart}) {
+    var asked = false;
+    String? before;
+    return _send((api) async {
+      final now = await api.status();
+      final can = now.hostActions?.contains(restart ? 'restart' : 'shut_down');
+      if (!(can ?? false)) return now;
+      before = now.runId;
+      asked = true;
+      return await api.start(mount: mount, restart: restart);
+      // Not whether it runs: a rig with little to do may be done already.
+    }, took: (s) => asked && s.runId != null && s.runId != before);
+  }
 
   /// Takes effect at the rig's next step. Nothing calls the computer back once
   /// it goes down.
@@ -339,6 +342,11 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
       return;
     }
     switch (was.stage) {
+      // Over before anyone here heard that it began.
+      case ShutdownStage.ask when taken && status.hostStaysOnUnasked:
+        _go(ShutdownStage.stopped, restart: status.restarts);
+      case ShutdownStage.ask when taken && status.state == 'cancelled':
+        _go(ShutdownStage.cancelled, restart: status.restarts);
       case ShutdownStage.steps when sameRun && status.state == 'cancelled':
         // Only for whoever looks: an Emergency Stop has words of its own.
         was.open ? _go(ShutdownStage.cancelled) : _forget();

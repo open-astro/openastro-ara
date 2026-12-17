@@ -23,8 +23,9 @@ import 'emergency_stop_button.dart';
 import 'inline_choices.dart';
 import 'keyboard_keeper.dart';
 
-/// After it opens, and when the steps take the place of the question, a press
-/// this soon was meant for what stood there before.
+/// After it opens, when the steps take the place of the question, and when a
+/// choice in it changes its size, a press this soon was meant for what stood
+/// there before. Without this a double press could choose a move of the mount.
 const _kDoublePress = Duration(milliseconds: 500);
 
 /// The window behind [ShutdownButton], the same in both looks but for the
@@ -66,6 +67,12 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
   void _justChanged() {
     _changed?.cancel();
     _changed = Timer(_kDoublePress, () {});
+  }
+
+  /// [choose] something in the question. It can move under the finger.
+  void _chosen(VoidCallback choose) {
+    _justChanged();
+    setState(choose);
   }
 
   /// [does] it, unless this is the second half of a double press.
@@ -477,7 +484,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
                 : m == move && m != ShutdownMount.leave
                 ? l.shutdownMountMoves
                 : null,
-            onChanged: now.sending ? null : (m) => setState(() => _mount = m),
+            onChanged: now.sending
+                ? null
+                : (m) => _meant(() => _chosen(() => _mount = m))(),
           ),
         ],
         if (can.length > 1)
@@ -487,7 +496,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
               key: const Key('shutdown-other'),
               onPressed: now.sending
                   ? null
-                  : () => setState(() => _restart = !_restart),
+                  : _meant(() => _chosen(() => _restart = !_restart)),
               icon: Icon(
                 restart ? Icons.power_settings_new : Icons.restart_alt,
                 size: 18,
@@ -504,7 +513,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
           key: const Key('shutdown-go'),
           onPressed: now.sending
               ? null
-              : () => _shutdown.start(mount: move, restart: restart),
+              : _meant(() => _shutdown.start(mount: move, restart: restart)),
           icon: Icon(
             restart ? Icons.restart_alt : Icons.power_settings_new,
             size: 18,

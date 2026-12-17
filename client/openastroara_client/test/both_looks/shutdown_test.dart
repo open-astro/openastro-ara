@@ -497,6 +497,36 @@ void main() {
         await closeLook(tester, shell);
       });
 
+      testWidgets('a double press in the window chooses nothing that was not pressed', (tester) async {
+        for (final scale in [1.0, if (look == Look.phone) 2.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          for (final (press, mount, restarts) in [
+            ('shutdown-other', 'leave', true),
+            ('shutdown-mount-0', 'leave', false),
+            ('shutdown-mount-1', 'home', false),
+            ('shutdown-mount-2', 'park', false),
+          ]) {
+            // Nothing in the bottom row, which is not what this is about.
+            final rig = _rig({
+              '/api/v1/equipment/guider': {'device_id': 'd', 'state': 'disconnected', 'name': 'G'},
+            });
+            final shell = await showLook(tester, look, rig, frame: false);
+            await _open(tester);
+            await tester.pump(const Duration(seconds: 1));
+            await tester.ensureVisible(find.byKey(Key(press)));
+            await tester.pump();
+            await _pressTwice(tester, press);
+            expect(rig.told, isNot(contains(_start)), reason: '$press at $scale starts nothing');
+            await tester.pump(const Duration(seconds: 1));
+            await _press(tester, 'shutdown-go');
+            final sent = rig.sent[_start]! as Map;
+            expect((sent['mount'], sent['restart_host'] ?? false), (mount, restarts), reason: '$press at $scale');
+            await closeLook(tester, shell);
+          }
+        }
+      });
+
       testWidgets('a start whose answer was lost shows the steps, and no failure', (tester) async {
         final rig = _rig();
         rig.lost[_start] = () =>

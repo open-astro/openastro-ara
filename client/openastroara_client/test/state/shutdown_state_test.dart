@@ -70,6 +70,9 @@ class _Rig implements EndNightApi {
   /// after this long. With [unheard] the rig did not even get it.
   Duration? lost;
   var unheard = false;
+
+  /// What its status says right after it took a start: it was that quick.
+  Map<String, dynamic>? ends;
   final sent = <String>[];
   var _run = 0;
 
@@ -99,7 +102,7 @@ class _Rig implements EndNightApi {
   }) {
     sent.add('start ${mount.name}${restart ? ' restart' : ''}');
     if (fails == null && refuses == null && !unheard) {
-      now = _status('running', run: 'r${++_run}', step: 'abort_run', restart: restart);
+      now = ends ?? _status('running', run: 'r${++_run}', step: 'abort_run', restart: restart);
     }
     return _answerWrite();
   }
@@ -585,7 +588,36 @@ void main() {
     expect(seen.first, isNull, reason: 'the events said it already');
   }));
 
+  test('a start that the rig had done before the app gave up on its answer is no failure', _night((n) {
+    n.shutdown.show();
+    n.settle();
+    n.rig
+      ..lost = const Duration(seconds: 10)
+      ..ends = _status('complete', step: 'host_poweroff', stepState: 'done', cancellable: false);
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    n.hear('complete', step: 'host_poweroff', stepState: 'done');
+    n.settle();
+    expect(n.state.stage, ShutdownStage.goingDown);
+    n.async.elapse(const Duration(seconds: 11));
+    expect(n.state.sending, isFalse);
+    expect(n.state.error, isNull);
+  }));
+
+  test('a start that the rig took and ended before anyone heard of it is told as stopped', _night((n) {
+    n.shutdown.show();
+    n.settle();
+    n.rig
+      ..lost = Duration.zero
+      ..ends = _status('stopped', step: 'stop_tracking', stepState: 'failed', cancellable: false);
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    expect(n.state.stage, ShutdownStage.stopped);
+    expect(n.state.error, isNull);
+  }));
+
   test('a start that never reached the rig says so until the person goes on', _night((n) {
+    n.rig.now = _status('cancelled', run: 'r0', step: 'warm_cooler', cancellable: false); // an older one
     n.shutdown.show();
     n.settle();
     n.rig
