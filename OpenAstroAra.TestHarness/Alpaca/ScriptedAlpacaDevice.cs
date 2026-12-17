@@ -17,6 +17,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -80,32 +81,34 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
     public ConcurrentQueue<(string Path, string Body)> Puts { get; } = new();
 
     private ScriptedAlpacaDevice(HttpListener listener, int port, Func<string, string?>? responder, Func<string, string?>? putResponder,
-            Func<string, string, string?>? putBodyResponder = null) {
+            Func<string, string, string?>? putBodyResponder = null, int atOnce = 1) {
         BaseUri = new Uri($"http://127.0.0.1:{port}/");
         _listener = listener;
         _responder = responder;
         _putResponder = putResponder;
         _putBodyResponder = putBodyResponder;
-        _loop = Task.Run(LoopAsync);
+        _loop = Task.WhenAll(Enumerable.Range(0, atOnce).Select(_ => Task.Run(LoopAsync)));
     }
 
     public Uri BaseUri { get; }
 
-    public static ScriptedAlpacaDevice Start(Func<string, string?>? responder = null, Func<string, string?>? putResponder = null) {
+    /// <param name="atOnce">How many requests it answers side by side; 1: a slow answer holds up the next.</param>
+    public static ScriptedAlpacaDevice Start(Func<string, string?>? responder = null, Func<string, string?>? putResponder = null, int atOnce = 1) {
         var (listener, port) = LoopbackListener.Bind();
-        return new ScriptedAlpacaDevice(listener, port, responder, putResponder);
+        return new ScriptedAlpacaDevice(listener, port, responder, putResponder, atOnce: atOnce);
     }
 
     /// <summary>A device whose PUT script sees the form body: <paramref name="putResponder"/> gets the
     /// lower-cased path and the body as sent (<c>Tracking=False&amp;ClientID=1…</c>), after the PUT is in
     /// <see cref="Puts"/>, and answers like every other script (null = success). Requests are served one
-    /// at a time, so state it changes is seen by the next GET. A PUT whose body could not be read (the
+    /// at a time (unless <paramref name="atOnce"/> says otherwise), so state it changes is seen by the next GET. A PUT whose body could not be read (the
     /// client aborted mid-send) skips this script: the device's state is left as it was, yet the PUT is
     /// still answered as a success.</summary>
-    public static ScriptedAlpacaDevice StartWithPutBodies(Func<string, string?>? responder, Func<string, string, string?> putResponder) {
+    /// <param name="atOnce">How many requests it answers side by side; 1: one at a time.</param>
+    public static ScriptedAlpacaDevice StartWithPutBodies(Func<string, string?>? responder, Func<string, string, string?> putResponder, int atOnce = 1) {
         ArgumentNullException.ThrowIfNull(putResponder);
         var (listener, port) = LoopbackListener.Bind();
-        return new ScriptedAlpacaDevice(listener, port, responder, putResponder: null, putResponder);
+        return new ScriptedAlpacaDevice(listener, port, responder, putResponder: null, putResponder, atOnce);
     }
 
     /// <summary>Replace the responder (thread-safe) — subsequent GETs answer with the new script.</summary>

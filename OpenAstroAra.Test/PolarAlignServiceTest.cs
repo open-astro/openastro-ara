@@ -256,6 +256,7 @@ namespace OpenAstroAra.Test {
 
         private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<PolarAlignService> {
             public ConcurrentQueue<(int EventId, string Message)> Entries { get; } = new();
+            public ConcurrentQueue<string> Warnings { get; } = new();
             /// <summary>Completes when a superseded (zombie) run logs its failure: event 4514, an Error, so it is
             /// checked before the Information filter below.</summary>
             public TaskCompletionSource Superseded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -268,6 +269,8 @@ namespace OpenAstroAra.Test {
                 }
                 if (logLevel == Microsoft.Extensions.Logging.LogLevel.Information) {
                     Entries.Enqueue((eventId.Id, formatter(state, exception)));
+                } else if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) {
+                    Warnings.Enqueue(formatter(state, exception));
                 }
             }
         }
@@ -365,6 +368,7 @@ namespace OpenAstroAra.Test {
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
                 StopResendAfter = TimeSpan.FromMilliseconds(20),
+                StopReachWindow = TimeSpan.FromMilliseconds(500),
                 StopVerifyWindow = TimeSpan.FromMilliseconds(500),
                 ShutdownGrace = TimeSpan.FromSeconds(2),
                 Clock = clock,

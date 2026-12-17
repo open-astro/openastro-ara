@@ -85,6 +85,11 @@ public interface IMountMotionControl {
     /// <see cref="MountReading.Slewing"/>, a failed pier-side read <c>pierUnknown</c>.</summary>
     Task<MountReading?> ReadNowAsync(CancellationToken ct) => Task.FromResult<MountReading?>(null);
 
+    /// <summary>#2067 — whether the mount tracks and whether it slews, both asked of the driver now: the daemon's refresh cache
+    /// is as old as a whole refresh takes, many seconds on a slow link. Null for one the driver did not answer. No
+    /// default body: one that says nothing would quietly put the routine back on the cache.</summary>
+    Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct);
+
     /// <summary>#2067, #2083 — the rate <see cref="MoveAxisAsync"/> runs <paramref name="axis"/> at for a routine that asks
     /// for <paramref name="requested"/> degrees per second: the fastest rate the mount offers at or below it, sign kept,
     /// never one above it (NINA's rule: a rate is never rounded up). Null when the mount offers no rate at or below it, or
@@ -134,4 +139,15 @@ internal sealed class MotionHold : IDisposable {
 /// failed), its reported pier side, when the read began (<paramref name="ReadAtUtc"/>; a read is never younger than
 /// that), and the mount session (<see cref="IMountMotionControl.SessionEpoch"/>) it was read in.</summary>
 public sealed record MountReading(double RaHours, double DecDegrees, bool? Slewing, PierSide SideOfPier,
-    DateTimeOffset ReadAtUtc, long SessionEpoch, Epoch Frame = Epoch.JNOW);
+    DateTimeOffset ReadAtUtc, long SessionEpoch, Epoch Frame = Epoch.JNOW) {
+
+    /// <summary>#2067 — the time the driver itself gives for the state this reading comes from (ASCOM DeviceState's
+    /// <c>TimeStamp</c>), on the driver's clock: a driver that answers from its last poll of the mount (AlpacaBridge) serves
+    /// an old state while the link to the mount stalls, and only this tells. Compare it with other readings' stamps only,
+    /// never with the daemon's clock. Null when the driver gives none.</summary>
+    public DateTimeOffset? SampledAtUtc { get; init; }
+
+    /// <summary>The mount was sampled at most this long before <see cref="SampledAtUtc"/>: how long the driver took to answer,
+    /// since it may stamp its answer at the end of it.</summary>
+    public TimeSpan SampledWithin { get; init; }
+}

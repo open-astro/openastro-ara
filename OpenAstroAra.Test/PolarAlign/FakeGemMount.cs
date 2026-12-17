@@ -510,14 +510,139 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// <summary>Completes when a renewal first hangs on <see cref="HangRenewals"/>.</summary>
         public TaskCompletionSource RenewalHung { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>While set, the next MoveAxis 0 that finds its axis turning (one only, then cleared) hangs until the
+        /// source completes, and reaches the mount only then: a stop PUT stuck on the link. The motor's lease ends at once,
+        /// as TelescopeService ends it before it sends the stop. <see cref="StopHung"/> completes when the stop hangs.</summary>
+        public TaskCompletionSource? HangNextStop { get; set; }
+
+        /// <summary>Completes when a stop first hangs on <see cref="HangNextStop"/>.</summary>
+        public TaskCompletionSource StopHung { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The next this many MoveAxis 0 on a turning axis fail before they reach the mount (an HTTP error). The
+        /// motor's lease ends all the same, as in TelescopeService.</summary>
+        public int AxisStopsFail { get; set; }
+
+        /// <summary>#2067 — called with the number of each RA-axis stop (MoveAxis 0, from 1) once the mount has it; the stop's
+        /// answer comes when the returned task ends, with its fault when it has one (an answer that is slow or never comes).</summary>
+        public Func<int, Task>? RaStopAnswer { get; set; }
+
+        /// <summary>#2067 — the driver refuses every MoveAxis 0, on both axes; none reaches the mount.</summary>
+        public bool RefusesAxisStops { get; set; }
+
+        private int _raStops;
+
+        /// <summary>#2067 — every stop and abort is carried out at once and answered this much later, in real time: a slow link.</summary>
+        public TimeSpan SlowStopAnswers { get; set; }
+
+        /// <summary>While set, the next MoveAxis that starts an axis (one only, then cleared) reaches the mount at once, and
+        /// its answer is held back until the source completes: the motor runs and the caller does not know. As in
+        /// TelescopeService the lease is the caller's only after the answer, so nothing stops the axis meanwhile.
+        /// <see cref="StartHung"/> completes when it hangs.</summary>
+        public TaskCompletionSource? HangNextStartsAnswer { get; set; }
+
+        /// <summary>Completes when a start's answer first hangs on <see cref="HangNextStartsAnswer"/>.</summary>
+        public TaskCompletionSource StartHung { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The driver stamps each state it serves with the time the mount was sampled (ASCOM DeviceState's TimeStamp,
+        /// AlpacaBridge's <c>device_state_age</c>): <see cref="MountReading.SampledAtUtc"/>. False: a driver with no stamp.</summary>
+        public bool StampsReadings { get; set; }
+
+        /// <summary>How far the clock those stamps are taken from is off.</summary>
+        public TimeSpan DriverClockOffset { get; set; }
+
+        /// <summary>The next MoveAxis 0 on a turning axis finds the link stalled: for this long (one time) the driver goes on
+        /// serving the state it sampled as that stop arrived, position and Slewing, as AlpacaBridge serves its last polled
+        /// frame until its polls fail.</summary>
+        public TimeSpan? StallReadingsAtNextStop { get; set; }
+
+        private TimeSpan _readingsStalledUntil;
+
+        /// <summary>The next MoveAxis 0 on a turning axis finds the mount gone (one time): it is refused, the axis runs on, and
+        /// the mount is back after this long.</summary>
+        public TimeSpan? DropLinkAtNextStop { get; set; }
+
+        private TimeSpan? _linkBackAt;
+
+        /// <summary>The daemon lost the mount meanwhile and connected to it anew.</summary>
+        public bool LinkBackIsANewSession { get; set; }
+
+        /// <summary>A stop the mount ignores (<see cref="MoveAxisStopIgnored"/>) makes it pause: from the first time to the
+        /// second after it, the axis stands still, then it turns on.</summary>
+        public (TimeSpan From, TimeSpan To)? PauseAfterIgnoredStop { get; set; }
+
+        private (TimeSpan From, TimeSpan To)? _pause;
+
+        /// <summary>The driver reports Slewing whenever the mount tracks, once anything moved (against ASCOM's rule).</summary>
+        public bool SlewingWhileTracking { get; set; }
+
+        private void EndLease(int axis) {
+            lock (_lock) {
+                IntegrateLocked();
+                _leaseUntil[axis] = null;
+                _serviceLease[axis] = null;
+            }
+        }
+
         public async Task MoveAxisAsync(int axis, double rate, int? leaseMs, long? unlessAbortedSince, CancellationToken ct) {
             // As TelescopeService: the token is not honoured, a stop always reaches the mount (when it is connected).
             _ = ct;
+            if (rate == 0 && RefusesAxisStops) {
+                throw new InvalidOperationException("the driver refuses MoveAxis 0");
+            }
+            if (rate == 0 && HangNextStop is { } stuck && MotorRate(axis) != 0) {
+                HangNextStop = null;
+                EndLease(axis);
+                StopHung.TrySetResult();
+                await stuck.Task.ConfigureAwait(false);
+            }
+            if (rate == 0 && MotorRate(axis) != 0) {
+                NoteStopArrives();
+            }
+            if (rate == 0 && AxisStopsFail > 0 && MotorRate(axis) != 0) {
+                AxisStopsFail--;
+                EndLease(axis);
+                throw new InvalidOperationException("the driver answered the stop with an error");
+            }
             if (rate != 0 && HangRenewals is { } hang && MotorRate(axis) != 0) {
                 RenewalHung.TrySetResult();
                 await hang.Task.ConfigureAwait(false);
             }
+            if (rate != 0 && HangNextStartsAnswer is { } unanswered && MotorRate(axis) == 0) {
+                HangNextStartsAnswer = null;
+                MoveAxisCore(axis, rate, leaseMs: null, unlessAbortedSince);
+                StartHung.TrySetResult();
+                await unanswered.Task.ConfigureAwait(false);
+                return;
+            }
             MoveAxisCore(axis, rate, leaseMs, unlessAbortedSince);
+            if (rate == 0 && axis == 0 && Interlocked.Increment(ref _raStops) is var number && RaStopAnswer is { } answer) {
+                await answer(number).ConfigureAwait(false);
+            }
+            if (rate == 0 && SlowStopAnswers > TimeSpan.Zero) {
+                await Task.Delay(SlowStopAnswers, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>A stop for a turning axis is about to reach the mount: the link trouble a test set for it starts.</summary>
+        private void NoteStopArrives() {
+            lock (_lock) {
+                IntegrateLocked();
+                if (StallReadingsAtNextStop is { } stall) {
+                    StallReadingsAtNextStop = null;
+                    _sample = null;
+                    SampleLocked();
+                    _readingsStalledUntil = _t + stall;
+                }
+                if (DropLinkAtNextStop is { } gone) {
+                    DropLinkAtNextStop = null;
+                    _connected = false;
+                    _linkBackAt = _t + gone;
+                }
+                if (PauseAfterIgnoredStop is { } pause) {
+                    PauseAfterIgnoredStop = null;
+                    _pause = (_t + pause.From, _t + pause.To);
+                }
+            }
         }
 
         public Task AbortSlewAsync(CancellationToken ct) => AbortSlewAsync("user_request", ct);
@@ -532,7 +657,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                 return Task.FromException(new InvalidOperationException("telescope is not connected"));
             }
             Abort(reason);
-            return Task.CompletedTask;
+            return SlowStopAnswers > TimeSpan.Zero ? Task.Delay(SlowStopAnswers, CancellationToken.None) : Task.CompletedTask;
         }
 
         /// <summary>As TelescopeService (#2066): a stop counted in <see cref="AbortEpoch"/> with no command to the mount.</summary>
@@ -586,10 +711,13 @@ namespace OpenAstroAra.Test.PolarAlign {
         }
 
         public async Task<MountReading?> ReadNowAsync(CancellationToken ct) {
+            var askedAt = _clock.GetTimestamp();
             await SlowReadAsync("now").ConfigureAwait(false);
             lock (_lock) {
                 IntegrateLocked();
-                return ReadLocked();
+                var reading = ReadLocked();
+                // As the telescope service: a stamp made somewhere during the answer is only good to the time that took.
+                return reading is { SampledAtUtc: not null } ? reading with { SampledWithin = _clock.GetElapsedTime(askedAt) } : reading;
             }
         }
 
@@ -629,7 +757,14 @@ namespace OpenAstroAra.Test.PolarAlign {
                 _staleReads--;
                 age = StaleReadAge;
             }
-            return new MountReading(s.RaDeg / 15.0, s.DecDeg, slewing, side, _t0 + s.At - age, _sessionEpoch, Epoch.JNOW);
+            if (StampsReadings) {
+                // A driver that polls its mount: the request is answered now, from a sample that says itself how old it is.
+                return new MountReading(s.RaDeg / 15.0, s.DecDeg, slewing, side, _t0 + _t, _sessionEpoch, Epoch.JNOW) {
+                    SampledAtUtc = _t0 + s.At + DriverClockOffset,
+                };
+            }
+            // A stalled driver with no stamp answers as if its sample were new.
+            return new MountReading(s.RaDeg / 15.0, s.DecDeg, slewing, side, _t0 + (_t < _readingsStalledUntil ? _t : s.At) - age, _sessionEpoch, Epoch.JNOW);
         }
 
         public Task<string?> PositionUnverifiedReasonAsync(CancellationToken ct) => Task.FromResult(PositionUnverifiedReason);
@@ -710,6 +845,17 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         // ── ITelescopeMediator ──────────────────────────────────────────────────────────────
 
+        /// <summary>The daemon's cache is from before the last tracking write and the end of the last turn: on a slow link one
+        /// refresh of it takes many seconds. The driver asked now (<see cref="ReadTrackingNowAsync"/>) knows better.</summary>
+        public bool DaemonCacheLags { get; set; }
+
+        public Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) {
+            lock (_lock) {
+                IntegrateLocked();
+                return Task.FromResult<(bool?, bool?)>(_connected ? (_tracking, ReportedSlewingLocked(SampleLocked())) : (null, null));
+            }
+        }
+
         public TelescopeInfo GetInfo() {
             lock (_lock) {
                 IntegrateLocked();
@@ -720,8 +866,8 @@ namespace OpenAstroAra.Test.PolarAlign {
                 return new TelescopeInfo {
                     Connected = true,
                     SiderealTime = AraLstDeg / 15.0,
-                    TrackingEnabled = _tracking,
-                    Slewing = !SlewingReadFails && !_slewReadsThrow && ReportedSlewingLocked(s),
+                    TrackingEnabled = DaemonCacheLags && _trackingWrites > 0 ? !_tracking : _tracking,
+                    Slewing = (DaemonCacheLags && _everMoved) || (!SlewingReadFails && !_slewReadsThrow && ReportedSlewingLocked(s)),
                     SideOfPier = PierSource is PierSideSource.Unknown or PierSideSource.Error ? PierSide.pierUnknown : s.Side,
                     AtPark = _atPark,
                     AtHome = ReportedAtHomeLocked(),
@@ -1255,13 +1401,19 @@ namespace OpenAstroAra.Test.PolarAlign {
             new(GemGeometry.Wrap180(believed.MechHaDeg - _zeroErrHaDeg), believed.DecAxisDeg - _zeroErrDecDeg);
 
         private double EffectiveRateLocked(int axis) =>
-            _runaway[axis] && RunawayDegPerSec is double r ? Math.CopySign(r, _rate[axis]) : _rate[axis];
+            _runaway[axis] && _pause is { } p && _t >= p.From && _t < p.To ? 0.0
+            : _runaway[axis] && RunawayDegPerSec is double r ? Math.CopySign(r, _rate[axis]) : _rate[axis];
 
         private bool TrulyMovingLocked() => _rate[0] != 0 || _rate[1] != 0 || _goto is not null;
 
         private void IntegrateLocked() {
             var now = _clock.GetUtcNow() - _t0;
             while (true) {
+                if (_linkBackAt is TimeSpan back && back <= _t) {
+                    _linkBackAt = null;
+                    _connected = true;
+                    _sessionEpoch += LinkBackIsANewSession ? 1 : 0;
+                }
                 ExpireLeasesLocked();
                 if (_t >= now) {
                     return;
@@ -1428,7 +1580,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// <summary>The driver's answer: live, or its cache when that is younger than <see cref="DriverCache"/>.</summary>
         private DriverSample SampleLocked() {
             IntegrateLocked();
-            if (_sample is { } cached && DriverCache > TimeSpan.Zero && _t - cached.At < DriverCache) {
+            if (_sample is { } cached && ((DriverCache > TimeSpan.Zero && _t - cached.At < DriverCache) || _t < _readingsStalledUntil)) {
                 return cached;
             }
             var (ra, dec) = ReportedLiveLocked();
@@ -1438,7 +1590,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         }
 
         private bool ReportedSlewingLocked(DriverSample s) {
-            if (SlewingStuck && _everMoved) {
+            if ((SlewingStuck || (SlewingWhileTracking && _tracking)) && _everMoved) {
                 return true;
             }
             if (s.Moving && SlewingFalseAfter is TimeSpan early && s.At - _motionStartedAt >= early) {

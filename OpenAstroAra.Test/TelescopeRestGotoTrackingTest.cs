@@ -334,14 +334,13 @@ namespace OpenAstroAra.Test {
 
         [TestCase("park")]
         [TestCase("findhome")]
-        public async Task A_park_or_find_home_after_a_raced_GoTo_is_not_aborted_by_it(string later) {
+        public async Task A_GoTo_that_only_a_park_or_find_home_overtook_is_not_aborted(string later) {
             var log = new WarningLog();
             TelescopeService? svc = null;
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: true), putResponder: path => {
                 if (path.EndsWith("/" + GotoVerb, StringComparison.Ordinal)) {
                     Thread.Sleep(200); // the PUT on the wire
-                    svc!.FenceMotion("user_request"); // a Stop Mount, then a park or Find Home before the PUT returns
-                    svc.FenceMotion(later);
+                    svc!.FenceMotion(later); // nobody asked for a stop: the GoTo may run until the park takes over
                 }
                 return null;
             });
@@ -407,7 +406,7 @@ namespace OpenAstroAra.Test {
             await WaitForAsync(() => box.Puts.Count(p => p.Path.EndsWith("/" + GotoVerb, StringComparison.Ordinal)) >= 2, "GoTo B never reached the mount");
             Assert.Multiple(() => {
                 Assert.That(PutIndex(box, "abortslew"), Is.LessThan(0), "the raced GoTo's second abort would stop GoTo B");
-                Assert.That(log.Messages, Has.None.Contains("the mount was aborted again"));
+                Assert.That(log.Messages, Has.None.Contains("the mount is aborted again"));
             });
         }
 
@@ -508,7 +507,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await slewB!.WaitAsync(TimeSpan.FromSeconds(15)), Is.True, "the sequencer slew arrives");
             Assert.Multiple(() => {
                 Assert.That(PutIndex(box, "abortslew"), Is.LessThan(0), "the raced GoTo's second abort would stop the sequencer slew");
-                Assert.That(log.Messages, Has.None.Contains("the mount was aborted again"));
+                Assert.That(log.Messages, Has.None.Contains("the mount is aborted again"));
             });
         }
 
@@ -549,7 +548,7 @@ namespace OpenAstroAra.Test {
                         return null;
                     });
                 race.Log.OnWarning = message => {
-                    if (!message.Contains("the mount was aborted again", StringComparison.Ordinal)) {
+                    if (!message.Contains("the mount is aborted again", StringComparison.Ordinal)) {
                         return;
                     }
                     // A has decided to abort again and is about to send it: B's read answers now, and B is given time to
@@ -590,7 +589,7 @@ namespace OpenAstroAra.Test {
             var abort = PutIndex(box, "abortslew");
             Assert.Multiple(() => {
                 Assert.That(gotos, Has.Length.EqualTo(2), "both GoTos reached the mount");
-                Assert.That(log.Messages, Has.Some.Contains("the mount was aborted again"), "the raced GoTo was aborted again at once");
+                Assert.That(log.Messages, Has.Some.Contains("the mount is aborted again"), "the raced GoTo was aborted again at once");
                 Assert.That(abort, Is.GreaterThan(gotos[0]), "the abort follows the raced GoTo");
                 Assert.That(abort, Is.LessThan(gotos.Length > 1 ? gotos[1] : int.MaxValue), "the newer move's PUT waits for the abort");
             });
@@ -640,7 +639,7 @@ namespace OpenAstroAra.Test {
                     return null;
                 });
             log.OnWarning = message => {
-                if (!message.Contains("the mount was aborted again", StringComparison.Ordinal)) {
+                if (!message.Contains("the mount is aborted again", StringComparison.Ordinal)) {
                     return;
                 }
                 // A has decided to abort again and is about to send it: B starts now, and is given time to reach the mount
@@ -772,7 +771,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await moveB!.WaitAsync(TimeSpan.FromSeconds(15)), Is.True, "the sequencer " + move + " arrives");
             Assert.Multiple(() => {
                 Assert.That(PutIndex(box, "abortslew"), Is.LessThan(0), "the raced GoTo's second abort would stop the sequencer " + move);
-                Assert.That(log.Messages, Has.None.Contains("the mount was aborted again"));
+                Assert.That(log.Messages, Has.None.Contains("the mount is aborted again"));
             });
         }
 

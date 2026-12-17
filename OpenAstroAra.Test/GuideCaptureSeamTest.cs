@@ -123,6 +123,7 @@ namespace OpenAstroAra.Test {
                 StopVerifyPoll = TimeSpan.FromMilliseconds(1),
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
+                StopReachWindow = TimeSpan.FromMilliseconds(500),
                 StopVerifyWindow = TimeSpan.FromMilliseconds(500),
             };
         }

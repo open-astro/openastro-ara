@@ -45,6 +45,10 @@ namespace OpenAstroAra.Test.PolarAlign {
         public Task<OpenAstroAra.Server.Contracts.Refusals.RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) =>
             Task.FromResult<OpenAstroAra.Server.Contracts.Refusals.RefusalException?>(null);
 
+        /// <summary>A mediator has no reading but its cached one: the caller keeps to that.</summary>
+        public Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) =>
+            Task.FromResult<(bool?, bool?)>((null, null));
+
         public Task<MountReading?> ReadNowAsync(CancellationToken ct) {
             var pos = mount.GetCurrentPosition();
             if (pos is null) {

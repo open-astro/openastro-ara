@@ -131,6 +131,9 @@ namespace OpenAstroAra.Server.Services {
             Justification = "Any fault of the mount's Find Home is this routine's home_failed with a recovery sentence, never internal_error.")]
         private async Task GoHomeAsync(Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
             await renewLeaseIfDue().ConfigureAwait(false);
+            if (!await MayMoveAfterLateCommandsAsync(gen, ct).ConfigureAwait(false)) {
+                throw new RoutineFailedException(HomeFailed, HomeFailedMessage); // a late stop would end the Find Home half way
+            }
             BeginMotion(MountMotion.Home, gen, ct);
             LogGoingHome();
             var hold = end.CurrentHold; // null only where no owner is kept (a bare mediator); a stop is caught below
