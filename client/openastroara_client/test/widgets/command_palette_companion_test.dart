@@ -63,7 +63,7 @@ void main() {
         shortestSide: 1080,
       );
       await _search(tester, 'switch look');
-      expect(find.text('Switch look: Simple Mode'), findsOneWidget);
+      expect(find.text('Switch look: Simple'), findsOneWidget);
       await _search(tester, 'planning');
       expect(find.text('Go to Planning'), findsOneWidget);
       await _search(tester, 'library');

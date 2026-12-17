@@ -123,7 +123,7 @@ void main() {
 
   group('§61.10 action entries', () {
     test('every action id is unique and prefixed action.', () {
-      final index = buildSearchIndex(switchLook: 'Switch look: Full UI', skyAlbum: 'Sky Album');
+      final index = buildSearchIndex(switchLook: 'Switch look: Standard', skyAlbum: 'Sky Album');
       final actions = index.where((e) => e.actionId != null).toList();
       expect(actions, hasLength(18));
       expect(actions.map((e) => e.id).toSet().length, actions.length);
