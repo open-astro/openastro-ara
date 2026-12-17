@@ -11,8 +11,8 @@ double? _dblOrNull(dynamic v) => v is num ? v.toDouble() : null;
 String _str(dynamic v) => v is String ? v : '';
 
 /// A target the catalog has frames for, with its frame count + total
-/// integration. Drives both the AstroBin per-target export picker and the §50
-/// dashboard Targets section.
+/// integration. Read through `statsTargetsProvider`: planning in the Sky Atlas
+/// shows the hours already imaged, and Simple's list of recent targets uses it.
 class StatsTarget {
   final String targetName;
   final int frameCount;

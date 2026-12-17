@@ -11,8 +11,7 @@ import 'stat_kpi.dart';
 import '../adaptive_controls.dart';
 import 'stats_pull_refresh.dart';
 
-/// §50.19 Achievements section on the Stats dashboard. Unlike the demo-data
-/// Overview/Targets sections, this is wired to the live daemon
+/// §50.19 Achievements section on the Stats dashboard, from the live daemon
 /// (`GET /api/v1/stats/achievements`) — cumulative records + imaging-night
 /// streaks + milestone badges. Degrades gracefully when no server is connected.
 class AchievementsSection extends ConsumerStatefulWidget {
