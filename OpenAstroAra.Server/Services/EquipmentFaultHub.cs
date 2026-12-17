@@ -35,6 +35,10 @@ public interface IEquipmentFaultSink {
     /// <c>equipment.fault_action_taken { action: "recovered" }</c> the reaction ladder sends, so the
     /// chip clears either way. Default no-op keeps test fakes compiling.</summary>
     void Recovered(EquipmentFaultEvent fault) { }
+
+    /// <summary>#1901 — a lost device is connected again, or the person let it go or took another: a loss that is held
+    /// back while the host goes down (<see cref="HostGoingDown"/>) must not be published later. Says nothing to anyone.</summary>
+    void LossIsOver(DeviceType type, string? deviceId) { }
 }
 
 /// <summary>
@@ -62,6 +66,14 @@ public sealed partial class EquipmentFaultHub : IEquipmentFaultSink {
         _goingDown = goingDown;
         if (goingDown is not null) {
             goingDown.CalledOff += (_, _) => PublishHeld();
+        }
+    }
+
+    public void LossIsOver(DeviceType type, string? deviceId) {
+        lock (_held) {
+            // One device of each type, but for switches: another mount is the end of the lost one too.
+            _held.RemoveAll(f => f.Kind == EquipmentFaultKind.Disconnected && f.DeviceType.Canonical() == type.Canonical()
+                && (type != DeviceType.Switch || f.DeviceId == deviceId));
         }
     }
 

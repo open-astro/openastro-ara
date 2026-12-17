@@ -84,6 +84,14 @@ namespace OpenAstroAra.Test {
             await Assert.ThatAsync(() => wait, Throws.InstanceOf<OperationCanceledException>(), "the waiter's own stop ends it");
         }
 
+        private static async Task UntilAsync(Func<bool> condition, string what) {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (!condition()) {
+                Assert.That(DateTime.UtcNow, Is.LessThan(deadline), $"timed out waiting for {what}");
+                await Task.Delay(2);
+            }
+        }
+
         private static (EquipmentFaultHub Hub, List<string> Events, Mock<IFaultLogService> Log, List<EquipmentFaultEvent> Heard) BuildHub(HostGoingDown host) {
             var events = new List<string>();
             var ws = new Mock<IWsBroadcaster>();
@@ -115,6 +123,57 @@ namespace OpenAstroAra.Test {
                 Assert.That(events, Is.EqualTo(new[] { WsEventCatalog.EquipmentFault.Token }));
                 log.Verify(l => l.RecordFaultAsync(MountLost, It.IsAny<CancellationToken>()), Times.Once);
             });
+        }
+
+        // A replay would start the reaction to a loss that is over: with the abort and park policy, a park out of nowhere.
+        [TestCase("connects it again")]
+        [TestCase("connects another mount")]
+        [TestCase("disconnects it")]
+        public async Task A_lost_mount_that_the_person_dealt_with_before_the_shutdown_was_called_off_is_no_fault(string what) {
+            using var host = new HostGoingDown();
+            var (hub, events, _, heard) = BuildHub(host);
+            var devices = new List<FakeTelescopeDevice>();
+            using var mount = new TelescopeService(faults: hub) {
+                DeviceFactory = _ => { var device = new FakeTelescopeDevice(); devices.Add(device); return device; },
+                RefreshPeriod = TimeSpan.FromMilliseconds(5),
+            };
+            EquipmentConnectionState? State() => mount.GetAsync(CancellationToken.None).Result?.State;
+            var record = new DiscoveredDeviceDto("mount-1", "Bench Mount", DeviceType.Telescope, "localhost", "127.0.0.1", 11111, 0, false);
+            await mount.ConnectAsync(new ConnectRequestDto(record), null, CancellationToken.None);
+            await UntilAsync(() => State() == EquipmentConnectionState.Connected, "the mount");
+
+            host.Commit();
+            devices[0].Answers = false;
+            await UntilAsync(() => State() == EquipmentConnectionState.Error, "the loss");
+            switch (what) {
+                case "connects it again":
+                    await mount.ConnectAsync(new ConnectRequestDto(record), null, CancellationToken.None);
+                    break;
+                case "connects another mount":
+                    await mount.ConnectAsync(new ConnectRequestDto(record with { UniqueId = "mount-2" }), null, CancellationToken.None);
+                    break;
+                case "disconnects it":
+                    await mount.DisconnectAsync(null, CancellationToken.None);
+                    break;
+            }
+            await UntilAsync(() => State() == (what == "disconnects it" ? EquipmentConnectionState.Disconnected : EquipmentConnectionState.Connected), what);
+            host.CallOff();
+
+            Assert.That(heard, Is.Empty, "no reconnect ladder, no park");
+            Assert.That(events, Is.Empty, "nobody heard that it was gone");
+        }
+
+        [Test]
+        public void One_switch_that_is_back_does_not_hide_the_loss_of_another() {
+            using var host = new HostGoingDown();
+            var (hub, _, _, heard) = BuildHub(host);
+            var lost = MountLost with { DeviceType = DeviceType.Switch, DeviceId = "box-1" };
+            host.Commit();
+            hub.Publish(lost);
+            hub.LossIsOver(DeviceType.Switch, "box-2");
+            host.CallOff();
+
+            Assert.That(heard, Is.EqualTo(new[] { lost }));
         }
 
         [Test]

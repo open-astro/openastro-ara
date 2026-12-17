@@ -17,11 +17,17 @@ using OpenAstroAra.Server.Contracts;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>#1901 — the guider's <see cref="IBootConnect"/>: PHD2 is not on the device lifecycle module, so it keeps the
-/// same two flags itself. The guider starts beside the daemon, or on another box that may be up later.</summary>
+/// same fields itself. The guider starts beside the daemon, or on another box that may be up later.</summary>
 public sealed partial class GuiderService : IBootConnect {
 
     private bool _bootWait;      // guarded by _gate
     private bool _bootTryFailed; // guarded by _gate
+    private long _bootTry;       // guarded by _gate: the connect generation of the last boot try
+    private GuiderConnectRequestDto? _connectAfterTry; // guarded by _gate: a connect asked for during that try, sent if it fails
+
+    // Both under _gate. One Error from the first failed try to the end of the wait, as in the lifecycle module.
+    private bool WaitsForGuiderLocked => _bootWait && _bootTryFailed;
+    private EquipmentConnectionState ToldStateLocked => WaitsForGuiderLocked ? EquipmentConnectionState.Error : _state;
 
     /// <summary>The record is not read: the active profile says where the guider is.</summary>
     public bool TryBootConnect(DiscoveredDeviceDto device) {
@@ -34,23 +40,43 @@ public sealed partial class GuiderService : IBootConnect {
                 _bootWait = true;
                 _bootTryFailed = false;
             }
-            BeginConnect(new GuiderConnectRequestDto(), supersedeRecovery: false, recoveringFor: null);
+            if (_state is not (EquipmentConnectionState.Connecting or EquipmentConnectionState.Connected)) {
+                BeginConnect(new GuiderConnectRequestDto(), supersedeRecovery: false, recoveringFor: null);
+                _bootTry = _connectGeneration;
+            }
             return true;
         }
     }
 
     public EquipmentConnectionState? BootWaitState { get { lock (_gate) { return _bootWait && !_disposed ? _state : null; } } }
 
-    public void StopBootWait() { lock (_gate) { _bootWait = false; } }
+    public void StopBootWait() {
+        lock (_gate) {
+            if (_bootWait && !_disposed) {
+                _ = DisconnectAsync(null, CancellationToken.None);
+            }
+        }
+    }
 
-    // A boot try found no guider listening: Error, and the wait goes on. False when this is no boot try (any more).
+    // A boot try found no guider listening: it failed. False when this is no boot try (any more).
     private bool EndBootTry(long generation) {
         lock (_gate) {
-            if (!_bootWait || generation != _connectGeneration) {
+            if (generation != _connectGeneration || generation != _bootTry) {
                 return false;
             }
-            SetStateLocked(EquipmentConnectionState.Error);
+            FailConnectLocked();
             return true;
+        }
+    }
+
+    // Caller holds _gate. The connect under way failed. One that was asked for while a boot try ran goes out now: that
+    // try may have looked before the guider was up.
+    private void FailConnectLocked() {
+        if (_connectAfterTry is { } asked && !_disposed) {
+            _state = EquipmentConnectionState.Disconnected; // nobody hears of it: BeginConnect says Connecting again
+            BeginConnect(asked, supersedeRecovery: false, recoveringFor: null);
+        } else {
+            SetStateLocked(EquipmentConnectionState.Error);
         }
     }
 }

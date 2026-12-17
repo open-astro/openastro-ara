@@ -54,7 +54,7 @@ public static class DeviceTypeExtensions {
 
 /// <summary>Connection state machine state. Drives <c>equipment.{type}.state</c> WS events.
 /// #1901 — beside it every device DTO has <c>WaitingForDevice</c>: true while the device did not answer the connect on
-/// boot and Ara keeps trying by itself. The state then goes between <c>error</c> (a pause) and <c>connecting</c> (a try).
+/// boot and Ara keeps trying by itself. The state stays <c>error</c> meanwhile, also during a try.
 /// False from the moment the device connected, or somebody connects, disconnects or picks another device.</summary>
 public enum EquipmentConnectionState { Disconnected, Connecting, Connected, Error }
 

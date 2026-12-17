@@ -280,13 +280,15 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 CalibrationTargetPx: calibration is null ? null : _guider.CalibrationTargetPx,
                 Profiles: _guider.ProfilesSnapshot.Select(p => new GuiderProfileDto(p.Id, p.Name)).ToList(),
                 OutOfStepReason: _outOfStepReason);
-            return Task.FromResult<GuiderDto?>(new GuiderDto("PHD2_Single", "PHD2", _state, runtime,
-                WaitingForDevice: _bootWait && _bootTryFailed));
+            return Task.FromResult<GuiderDto?>(new GuiderDto("PHD2_Single", "PHD2", ToldStateLocked, runtime,
+                WaitingForDevice: WaitsForGuiderLocked));
         }
     }
 
     public Task<OperationAcceptedDto> ConnectAsync(GuiderConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
-        StopBootWait();
+        lock (_gate) {
+            _bootWait = false;
+        }
         return ConnectCoreAsync(request, idempotencyKey, supersedeRecovery: true);
     }
 
@@ -323,6 +325,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                     (requestHost is null or "" || string.Equals(requestHost, current.PHD2ServerHost, StringComparison.OrdinalIgnoreCase)) &&
                     (request.Port is null || request.Port == current.PHD2ServerPort);
                 if (sameTarget) {
+                    if (_state == EquipmentConnectionState.Connecting && _connectGeneration == _bootTry) {
+                        _connectAfterTry = request;
+                    }
                     return true;
                 }
                 // Different target → fall through: the connect path below disposes the
@@ -369,6 +374,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             _guideSteps.Clear(); // fresh session — drop the prior connection's RMS window
             _latestStarStats = default;
             _guider = guider;
+            _connectAfterTry = null;
             generation = ++_connectGeneration;
             CancelConnectLocked();
             _connectCts = new CancellationTokenSource();
@@ -551,8 +557,10 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                     // ignored it (state was Connecting). Treat it as the link-down it is, not as Connected.
                     ok = false;
                     HandleLinkDownLocked();
+                } else if (ok) {
+                    SetStateLocked(EquipmentConnectionState.Connected);
                 } else {
-                    SetStateLocked(ok ? EquipmentConnectionState.Connected : EquipmentConnectionState.Error);
+                    FailConnectLocked();
                 }
             }
             if (ok) {
@@ -570,7 +578,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             LogConnectFailed(ex);
             lock (_gate) {
                 if (generation == _connectGeneration) {
-                    SetStateLocked(EquipmentConnectionState.Error);
+                    FailConnectLocked();
                 }
             }
         }

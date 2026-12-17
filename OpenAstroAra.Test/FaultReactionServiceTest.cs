@@ -240,6 +240,39 @@ namespace OpenAstroAra.Test {
                 Is.True, "the escalation posts an Error notification naming the pattern");
         }
 
+        // #1901 — the escalation runs no ladder: it aborts and parks as soon as it starts.
+        [TestCase(false, TestName = "A_device_that_keeps_failing_aborts_and_parks_nothing_while_the_host_goes_down")]
+        [TestCase(true, TestName = "The_host_that_goes_down_during_the_abort_gets_no_park_after_it")]
+        public async Task An_escalation_waits_out_the_shutdown(bool commitInTheAbort) {
+            using var host = new HostGoingDown();
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (commitInTheAbort) {
+                    host.Commit();
+                }
+                return 1;
+            });
+            service.Dispose();
+            service = new FaultReactionService(hub: null, reconnector.Object, profiles.Object, () => sequencer.Object,
+                telescope.Object, notifications.Object, ws.Object, goingDown: host);
+            for (var i = 0; i < 2; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+                await service.WhenIdleAsync();
+            }
+            if (!commitInTheAbort) {
+                host.Commit();
+            }
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+            await StandsStillAsync(host);
+            sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), commitInTheAbort ? Times.Once : Times.Never);
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            host.CallOff();
+            await service.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         private static readonly string[] PolarAlignThenAlignerThenPark = ["polar fault_park", "aligner", "park"];
 
         // #2066 — the fault park, like the safety park, first ends a running polar alignment (told to leave the mount to the

@@ -237,6 +237,33 @@ namespace OpenAstroAra.Test {
             await Assert.ThatAsync(() => pass, Throws.InstanceOf<OperationCanceledException>());
         }
 
+        private sealed class LastPollCommits(HostGoingDown host) : IGuiderProcessSupervisor {
+            private int _polls;
+            public Task<GuiderProcessStatus> QueryStatusAsync(CancellationToken ct) {
+                if (++_polls == FastBackoff.Count) {
+                    host.Commit();
+                }
+                return Task.FromResult(GuiderProcessStatus.Failed);
+            }
+            public void RequestRestart() { }
+            public void RequestStart() { }
+        }
+
+        [Test]
+        public async Task A_recovery_that_failed_is_not_reported_while_the_host_goes_down() {
+            using var host = new HostGoingDown();
+            var coordinator = NewCoordinator(new LastPollCommits(host), out var notifications, out var diagnostics, goingDown: host);
+
+            var pass = coordinator.RecoverAsync(CancellationToken.None);
+            await StandsStillAsync(host);
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Critical), It.IsAny<CancellationToken>()), Times.Never);
+            diagnostics.VerifyNoOtherCalls();
+
+            host.CallOff();
+            Assert.That(await pass.WaitAsync(TimeSpan.FromSeconds(10)), Is.EqualTo(GuiderRecoveryOutcome.Failed));
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Critical), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         [Test]
         public async Task Cancellation_propagates_out_of_recovery() {
             var supervisor = new FakeSupervisor(GuiderProcessStatus.Activating);

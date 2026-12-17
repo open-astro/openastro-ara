@@ -101,6 +101,8 @@ public sealed partial class EquipmentAutoConnectService : BackgroundService {
         }
 #pragma warning restore CA1031
 
+        // A switch can be remembered at two addresses; it is one device, so one wait, which looks at both in turn.
+        devices = [.. devices.DistinctBy(d => (d.Type.Canonical(), d.UniqueId))];
         var firstTries = devices.Select(d => FirstTryAsync(d, stoppingToken)).ToList();
         var waits = devices.Zip(firstTries, (d, boot) => WaitForDeviceAsync(d, boot, stoppingToken)).ToList();
         if (guider) {
@@ -117,7 +119,12 @@ public sealed partial class EquipmentAutoConnectService : BackgroundService {
             LogReconnecting(device.Type, device.Name);
             var reconnector = _services.GetRequiredService<IEquipmentReconnector>();
             if (reconnector.BootConnectFor(device) is { } boot) {
-                return boot.TryBootConnect(await LocateAsync(device, ct).ConfigureAwait(false)) ? boot : null;
+                var target = await LocateAsync(device, ct).ConfigureAwait(false);
+                while (RigGoesToBed()) {
+                    await Task.Delay(LookInterval, _time, ct).ConfigureAwait(false);
+                }
+                // The lookup can take a while: what the person did meanwhile counts.
+                return (await RecordsAsync(device, ct).ConfigureAwait(false)).Count > 0 && boot.TryBootConnect(target) ? boot : null;
             }
             // The manual filter wheel: the plain connect, which is done at once.
             if (reconnector.ResolveConnect(device.Type, device, ct) is { } connect) {
@@ -157,39 +164,34 @@ public sealed partial class EquipmentAutoConnectService : BackgroundService {
     private async Task KeepTryingAsync(IBootConnect boot, DiscoveredDeviceDto device, CancellationToken ct) {
         var started = _time.GetTimestamp();
         long? failedAt = null;
+        var tries = 1;
         while (true) {
             await Task.Delay(LookInterval, _time, ct).ConfigureAwait(false);
             if (boot.BootWaitState is not { } state) {
                 return; // connected, or somebody decided about the device
             }
-            if (!ToggleOn(device.Type)) {
-                StopWaiting(boot, device);
+            var trying = state == EquipmentConnectionState.Connecting; // never a second try beside it
+            failedAt = trying ? null : failedAt ?? _time.GetTimestamp();
+            var due = failedAt is { } since && !RigGoesToBed()
+                && _time.GetElapsedTime(since) >= PauseBeforeNextTry(_time.GetElapsedTime(started));
+            // The records are a file: read while a try runs, so that a removed device is not connected, and before the next.
+            var records = trying || due ? await RecordsAsync(device, ct).ConfigureAwait(false) : null;
+            if (!ToggleOn(device.Type) || records is { Count: 0 }) {
+                boot.StopBootWait();
+                LogWaitStopped(device.Type, device.Name);
                 return;
             }
-            if (state == EquipmentConnectionState.Connecting) {
-                failedAt = null; // a try is under way: never a second one beside it
+            if (!due) {
                 continue;
             }
-            failedAt ??= _time.GetTimestamp();
-            if (_time.GetElapsedTime(failedAt.Value) < PauseBeforeNextTry(_time.GetElapsedTime(started)) || RigGoesToBed()) {
-                continue;
-            }
-            if (await RememberedAsync(device, ct).ConfigureAwait(false) is not { } record) {
-                StopWaiting(boot, device);
-                return;
-            }
-            var target = await LocateAsync(record, ct).ConfigureAwait(false);
+            var target = await LocateAsync(records![tries % records.Count], ct).ConfigureAwait(false);
             // That can take a while: ask again before the connect goes out.
-            if (ToggleOn(device.Type) && !RigGoesToBed()) {
+            if ((await RecordsAsync(device, ct).ConfigureAwait(false)).Count > 0 && !RigGoesToBed()) {
                 boot.TryBootConnect(target);
+                tries++;
                 failedAt = null;
             }
         }
-    }
-
-    private void StopWaiting(IBootConnect boot, DiscoveredDeviceDto device) {
-        boot.StopBootWait();
-        LogWaitStopped(device.Type, device.Name);
     }
 
     private bool RigGoesToBed() =>
@@ -201,11 +203,13 @@ public sealed partial class EquipmentAutoConnectService : BackgroundService {
         return type == DeviceType.Guider ? conn.Guider : AutoConnectEnabled(conn, type);
     }
 
-    // The record as the store has it now (an earlier try can have found the device at a new address); null once removed.
-    private async Task<DiscoveredDeviceDto?> RememberedAsync(DiscoveredDeviceDto device, CancellationToken ct) =>
-        device.Type == DeviceType.Guider ? device
-        : (await _services.GetRequiredService<IEquipmentSelectionStore>().GetAllAsync(ct).ConfigureAwait(false))
-            .FirstOrDefault(d => d.Type.Canonical() == device.Type.Canonical() && d.UniqueId == device.UniqueId);
+    // The device's records as the store has them now (an earlier try can have found it at a new address). None once the
+    // person removed it or switched its toggle off: then nobody asks for the connect any more.
+    private async Task<IReadOnlyList<DiscoveredDeviceDto>> RecordsAsync(DiscoveredDeviceDto device, CancellationToken ct) =>
+        !ToggleOn(device.Type) ? []
+        : device.Type == DeviceType.Guider ? [device]
+        : [.. (await _services.GetRequiredService<IEquipmentSelectionStore>().GetAllAsync(ct).ConfigureAwait(false))
+            .Where(d => d.Type.Canonical() == device.Type.Canonical() && d.UniqueId == device.UniqueId)];
 
     private async Task<DiscoveredDeviceDto> LocateAsync(DiscoveredDeviceDto device, CancellationToken ct) {
         try {
