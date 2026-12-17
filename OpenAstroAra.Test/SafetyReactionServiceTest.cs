@@ -143,6 +143,25 @@ namespace OpenAstroAra.Test {
         // ─── pure classifier + token mapping ───
 
         [Test]
+        public async Task An_unsafe_reading_while_the_host_goes_down_parks_nothing_until_that_is_called_off() {
+            // #1901 — the monitor vanishes with the bridge (a failed read counts as not safe), and the mount is at rest.
+            using var host = new HostGoingDown();
+            service.Dispose();
+            service = new SafetyReactionService(monitor.Object, weather.Object, profiles.Object, () => sequencer.Object,
+                guider.Object, telescope.Object, notifications.Object, ws.Object, goingDown: host);
+            SetMonitor(safe: false);
+
+            host.Commit();
+            await service.TickAsync();
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(postedNotifications, Is.Empty);
+
+            host.CallOff();
+            await service.TickAsync();
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
         public void ClassifyTransition_covers_the_full_matrix() {
             // (prev, now) → transition. Enum types are internal, so the matrix
             // asserts inline rather than through public TestCase parameters.

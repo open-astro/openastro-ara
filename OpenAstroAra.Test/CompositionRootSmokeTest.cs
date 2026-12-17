@@ -194,6 +194,22 @@ namespace OpenAstroAra.Test {
         // #2142 — every composed stop ladder ends routines through the one register: Emergency Stop, the safety and fault
         // parks, End Night's ladder and the unattended shutdown's own ladder. A ladder composed without it stops no routine.
         [Test]
+        public void Everything_that_reacts_to_a_lost_device_asks_the_one_HostGoingDown() {
+            // #1901 — each takes it as an optional argument, so a factory in Program.cs that leaves it out still builds.
+            const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var one = app.Services.GetRequiredService<HostGoingDown>();
+            var supervisor = ActivatorUtilities.CreateInstance<SystemctlGuiderProcessSupervisor>(app.Services); // the seams replace the registered one
+            Assert.Multiple(() => {
+                foreach (var owner in new object[] {
+                        app.Services.GetRequiredService<EquipmentFaultHub>(), app.Services.GetRequiredService<FaultReactionService>(),
+                        app.Services.GetRequiredService<SafetyReactionService>(), app.Services.GetRequiredService<GuiderRecoveryCoordinator>(),
+                        app.Services.GetRequiredService<EndNightService>(), supervisor }) {
+                    Assert.That(owner.GetType().GetField("_goingDown", Private)!.GetValue(owner), Is.SameAs(one), owner.GetType().Name);
+                }
+            });
+        }
+
+        [Test]
         public async Task Every_composed_stop_ladder_reads_the_one_rig_occupancy() {
             const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             static object? Field(object owner, string name) => owner.GetType().GetField(name, Private)!.GetValue(owner);

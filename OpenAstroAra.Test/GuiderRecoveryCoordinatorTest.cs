@@ -64,7 +64,8 @@ namespace OpenAstroAra.Test {
             out Mock<INotificationService> notifications,
             out Mock<IDiagnosticsService> diagnostics,
             TimeSpan? pollTimeout = null,
-            Func<TimeSpan, CancellationToken, Task>? delay = null) {
+            Func<TimeSpan, CancellationToken, Task>? delay = null,
+            HostGoingDown? goingDown = null) {
             // Explicit CreateAsync/CreateEventAsync setups (not implicit Moq defaults) so the emit
             // calls resolve to a real completed Task on every path, including the cancellation tests.
             notifications = new Mock<INotificationService>();
@@ -79,7 +80,8 @@ namespace OpenAstroAra.Test {
                 NullLogger<GuiderRecoveryCoordinator>.Instance,
                 FastBackoff,
                 delay ?? ((_, _) => Task.CompletedTask),
-                pollTimeout ?? TimeSpan.FromSeconds(30));
+                pollTimeout ?? TimeSpan.FromSeconds(30),
+                goingDown);
         }
 
         // Hangs the first poll (until the per-poll timeout cancels it), then reports active.
@@ -191,6 +193,48 @@ namespace OpenAstroAra.Test {
             notifications.Verify(n => n.CreateAsync(
                 It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Info), It.IsAny<CancellationToken>()),
                 Times.Once);
+        }
+
+        private static async Task StandsStillAsync(HostGoingDown host) {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (host.Waiting == 0) {
+                Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "the recovery went on while the host goes down");
+                await Task.Delay(5);
+            }
+        }
+
+        [Test]
+        public async Task A_guider_that_goes_down_with_the_host_is_neither_reported_nor_restarted() {
+            // #1901 — rig, 2026-12-17: the daemon asked for a restart 1 s after systemd stopped the guider for the power off.
+            using var host = new HostGoingDown();
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Inactive, GuiderProcessStatus.Active);
+            var coordinator = NewCoordinator(supervisor, out var notifications, out _, goingDown: host);
+            host.Commit();
+
+            var pass = coordinator.RecoverAsync(CancellationToken.None);
+            await StandsStillAsync(host);
+            Assert.That(supervisor.RestartCount, Is.Zero);
+            notifications.Verify(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            host.CallOff();
+            Assert.That(await pass.WaitAsync(TimeSpan.FromSeconds(10)), Is.EqualTo(GuiderRecoveryOutcome.Recovered));
+            Assert.That(supervisor.RestartCount, Is.EqualTo(1), "the host stays up: the guider is brought back");
+        }
+
+        [Test]
+        public async Task A_recovery_under_way_restarts_nothing_once_the_host_goes_down() {
+            using var host = new HostGoingDown();
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Inactive);
+            var coordinator = NewCoordinator(supervisor, out _, out _, goingDown: host,
+                delay: (_, _) => { host.Commit(); return Task.CompletedTask; });
+            using var stop = new CancellationTokenSource();
+
+            var pass = coordinator.RecoverAsync(stop.Token);
+            await StandsStillAsync(host);
+            Assert.That(supervisor.RestartCount, Is.Zero);
+
+            await stop.CancelAsync();
+            await Assert.ThatAsync(() => pass, Throws.InstanceOf<OperationCanceledException>());
         }
 
         [Test]

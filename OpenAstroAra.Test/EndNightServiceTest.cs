@@ -47,8 +47,10 @@ namespace OpenAstroAra.Test {
             public bool IsInstalled { get; set; } = true;
             public TaskCompletionSource<bool>? Gate { get; set; }
             public HostPoweroffResult Result { get; set; } = new(true, string.Empty);
+            public Action? OnStart { get; set; }
             public Task<HostPoweroffResult> StartAsync(CancellationToken ct) {
                 lock (calls) calls.Add("poweroff");
+                OnStart?.Invoke();
                 return Gate is null ? Task.FromResult(Result) : Gate.Task.ContinueWith(_ => Result, TaskScheduler.Default);
             }
         }
@@ -57,8 +59,10 @@ namespace OpenAstroAra.Test {
         private sealed class FakeRestartStarter(List<string> calls) : IHostRestartStarter {
             public bool IsInstalled { get; set; } = true;
             public HostPoweroffResult Result { get; set; } = new(true, string.Empty);
+            public Action? OnStart { get; set; }
             public Task<HostPoweroffResult> StartAsync(CancellationToken ct) {
                 lock (calls) calls.Add("restart");
+                OnStart?.Invoke();
                 return Task.FromResult(Result);
             }
         }
@@ -87,6 +91,7 @@ namespace OpenAstroAra.Test {
         private Func<int> offTicks = null!;
         private Func<int> onTicks = null!;
         private long emergencyStops;
+        private HostGoingDown goingDown = null!;
         // An update or a drive helper at work on the host.
         private Func<bool> hostBusy = null!;
         private List<NotificationDto> posted = null!;
@@ -179,6 +184,7 @@ namespace OpenAstroAra.Test {
             onTicks = () => 0;
             emergencyStops = 0;
             hostBusy = () => false;
+            goingDown = new HostGoingDown();
             var service = telescope.As<ITelescopeService>();
             service.Setup(t => t.TrackingOffTicks).Returns(() => offTicks());
             service.Setup(t => t.TrackingConfirmedTicks).Returns(() => onTicks());
@@ -189,6 +195,7 @@ namespace OpenAstroAra.Test {
         [TearDown]
         public void TearDown() {
             foreach (var sut in created) sut.Dispose();
+            goingDown.Dispose();
         }
 
         private EndNightService CreateSUT(double warmTimeScale = 6000, RigOccupancy? occupancy = null) {
@@ -203,7 +210,7 @@ namespace OpenAstroAra.Test {
                 TrackingOffPoll = TimeSpan.FromMilliseconds(5),
             };
             var sut = new EndNightService(ladder, poweroff, () => sequencer.Object, notifications.Object, ws.Object,
-                restart: restart, emergencyStops: () => Interlocked.Read(ref emergencyStops), hostBusy: () => hostBusy()) {
+                restart: restart, emergencyStops: () => Interlocked.Read(ref emergencyStops), hostBusy: () => hostBusy(), goingDown: goingDown) {
                 AbortWait = TimeSpan.FromSeconds(2),
                 AbortPoll = TimeSpan.FromMilliseconds(10),
             };
@@ -484,6 +491,37 @@ namespace OpenAstroAra.Test {
             var step = sut.GetStatus().Steps.Single(s => s.Id == EndNightStepIds.HostPoweroff);
             Assert.That(step.State, Is.EqualTo(EndNightStepStates.Failed));
             Assert.That(step.Detail, Does.Contain("polkit said no"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_device_lost_once_the_host_is_asked_to_go_down_is_expected(bool restartHost) {
+            bool? before = null, during = null;
+            telescope.Setup(t => t.SetTrackingEnabled(false)).Callback(() => { Log("tracking-off"); before = goingDown.IsGoingDown; }).Returns(true);
+            poweroff.OnStart = restart.OnStart = () => during = goingDown.IsGoingDown;
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave, restartHost);
+            await FinishedAsync(sut);
+
+            Assert.That(before, Is.False, "until then a lost device is a fault, with a warm-up of many minutes to go");
+            Assert.That(during, Is.True);
+            Assert.That(goingDown.IsGoingDown, Is.True, "systemd stops the bridge and the guider next");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_power_step_that_fails_brings_normal_fault_handling_back(bool throws) {
+            poweroff.Result = new HostPoweroffResult(false, "polkit said no");
+            poweroff.OnStart = () => { if (throws) throw new InvalidOperationException("no systemctl"); };
+            var calledOff = 0;
+            goingDown.CalledOff += (_, _) => calledOff++;
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: true);
+            await FinishedAsync(sut);
+
+            Assert.That(StepState(sut.GetStatus(), EndNightStepIds.HostPoweroff), Is.EqualTo(EndNightStepStates.Failed));
+            Assert.That(goingDown.IsGoingDown, Is.False, "the daemon lives on");
+            Assert.That(calledOff, Is.EqualTo(1), "what was lost meanwhile is looked at now");
         }
 
         [Test]

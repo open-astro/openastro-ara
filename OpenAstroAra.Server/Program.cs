@@ -398,6 +398,9 @@ public partial class Program {
         // matters once a user can change disks without restarting.
         builder.Services.AddSingleton<CaptureScanService>();
         builder.Services.AddSingleton<IFaultLogService, SqliteFaultLogService>();
+        // #1901 — one answer to "is this computer (or the daemon) going down?", for everything that reacts to a lost device.
+        builder.Services.AddSingleton(sp => new HostGoingDown(
+            applicationStopping: sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddSingleton<EquipmentFaultHub>();
         builder.Services.AddSingleton<IEquipmentFaultSink>(sp => sp.GetRequiredService<EquipmentFaultHub>());
         // §14e — ninth real device service: live mount (RA/Dec + tracking/parked/home) + slew/sync,
@@ -1055,7 +1058,8 @@ public partial class Program {
             restart: sp.GetRequiredService<IHostRestartStarter>(),
             emergencyStops: () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0,
             hostBusy: () => sp.GetRequiredService<IServerUpdateService>().IsApplying
-                || sp.GetRequiredService<IStorageDeviceService>().IsHelperRunning));
+                || sp.GetRequiredService<IStorageDeviceService>().IsHelperRunning,
+            goingDown: sp.GetRequiredService<HostGoingDown>()));
 
         // #1140 P2 — the sky-model calibration fit reads the catalog's frame rows and writes the profile.
         builder.Services.AddSingleton(sp => new SkyModelCalibrationService(
@@ -1148,7 +1152,8 @@ public partial class Program {
                 () => sp.GetService<DomeFollower>(),
                 // #2066, #2142 — the park stops every routine that holds the mount, and the Polar Aligner, first.
                 sp.GetService<RigOccupancy>(),
-                sp.GetService<IPolarAlignerService>()));
+                sp.GetService<IPolarAlignerService>(),
+                sp.GetRequiredService<HostGoingDown>()));
         // Hosted so the poll timer starts with the daemon and a shutdown cancels a
         // pending auto-resume countdown.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SafetyReactionService>());
@@ -1194,7 +1199,8 @@ public partial class Program {
                 () => sp.GetService<GuiderService>(),
                 // #2066, #2142 — the give-up park stops every routine that holds the mount, and the Polar Aligner, first.
                 sp.GetService<RigOccupancy>(),
-                sp.GetService<IPolarAlignerService>()));
+                sp.GetService<IPolarAlignerService>(),
+                sp.GetRequiredService<HostGoingDown>()));
         // Hosted so the hub subscription is armed with the daemon and a shutdown cancels
         // any in-flight reconnect ladder.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<FaultReactionService>());

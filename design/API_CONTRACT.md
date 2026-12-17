@@ -2766,3 +2766,17 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Services/EndNightService.cs`, `Services/ShutdownLadder.cs` (`StopTrackingAsync`, `SendHomeAsync`, `ParkMountAsync`, `MountStillAtRest`), `Services/HostPoweroffStarter.cs`, `Contracts/EndNightDtos.cs`, `packaging/debian/etc/systemd/system/openastroara-reboot.service`, `packaging/debian/usr/share/polkit-1/rules.d/50-openastroara-reboot.rules`.
 
 **Related:** #1901, ADR 0009, ADR 0014, ADR 0017, ADR 0022, ADR 0025; tests `EndNightServiceTest`, `HostPoweroffStarterTest`, `scripts/tests/test_polkit_rules.py`.
+
+---
+
+## 2026-12-17 — A device that stops answering because the computer goes down is no fault, and the daemon stops at once (#1901)
+
+**Endpoint(s) or area:** the WebSocket events `equipment.fault` and `equipment.fault_action_taken`, the notifications and the fault log during a power off, a restart or a stop of the daemon; `GET /api/v1/ws` when the daemon stops. No new field.
+
+**Decision:** from the moment End Night asks for the power off or the restart, and from the moment the daemon itself is told to stop, a lost device raises no `equipment.fault`, no notification and no fault-log row, and nothing reacts to it: no guider restart, no reconnect ladder, no abort and no park. A ladder that was already under way stands still. When the power step fails, or when the daemon still runs one minute after it, this is over: the faults held back go out then, and a ladder goes on. The daemon closes every WebSocket about one second after it is told to stop; before, one open client held the stop for 30 s.
+
+**Compatibility:** a client sees the link drop some 30 s sooner after `host_poweroff` or `host_restart` went to `running`. It has to take that as the computer going down, as before.
+
+**Spec ref:** `OpenAstroAra.Server/Services/HostGoingDown.cs`, `Services/EquipmentFaultHub.cs`, `Services/FaultReactionService.cs`, `Services/GuiderRecoveryCoordinator.cs`, `Endpoints/WebSocketEndpoints.cs`.
+
+**Related:** #1901, ADR 0017, ADR 0020; tests `HostGoingDownTest`, `FaultReactionServiceTest`, `EndNightServiceTest`, `ApiHardeningHostTest`.

@@ -78,6 +78,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
         Justification = "Owned by the auto-resume countdown task, which disposes its local reference in a finally after nulling this field; disposing here would race that owner (the UnattendedShutdownService._ladderCts pattern).")]
     private CancellationTokenSource? _resumeCountdown;
+    private readonly HostGoingDown? _goingDown;
     // The in-flight auto-resume countdown task; kept so the launch site has an
     // owner for the task (and tests can await it via TickAsync-driven flows).
     private Task? _resumeWorker;
@@ -126,7 +127,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             TargetRecenter? recenter = null,
             Func<DomeFollower?>? domeFollower = null,
             RigOccupancy? occupancy = null,
-            IPolarAlignerService? polarAligner = null) {
+            IPolarAlignerService? polarAligner = null,
+            HostGoingDown? goingDown = null) {
+        _goingDown = goingDown;
         _domeFollower = domeFollower;
         _occupancy = occupancy;
         _polarAligner = polarAligner;
@@ -197,7 +200,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Timer-callback boundary: any fault is logged and the next tick retries; an escaped exception would be an unobserved task fault.")]
     internal async Task TickAsync() {
-        if (_safetyMonitor is null && _weather is null) {
+        // #1901 — the host goes down: a monitor that vanishes with the bridge must not start a park, and the mount is
+        // at rest already. A verdict that changed meanwhile is seen by the first poll after a called-off shutdown.
+        if ((_safetyMonitor is null && _weather is null) || _goingDown?.IsGoingDown == true) {
             return;
         }
         try {

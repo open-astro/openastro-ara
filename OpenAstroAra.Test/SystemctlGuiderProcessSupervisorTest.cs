@@ -74,6 +74,24 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void No_start_or_restart_is_asked_for_while_the_host_goes_down() {
+            // #1901 — systemd is stopping the unit with the host; a connect that finds no guider would start it again.
+            var launched = new List<string[]>();
+            using var host = new HostGoingDown();
+            var supervisor = new SystemctlGuiderProcessSupervisor(NullLogger<SystemctlGuiderProcessSupervisor>.Instance,
+                launched.Add, (_, _) => Task.FromResult<string?>(null), host);
+
+            host.Commit();
+            supervisor.RequestStart();
+            supervisor.RequestRestart();
+            Assert.That(launched, Is.Empty);
+
+            host.CallOff();
+            supervisor.RequestRestart();
+            Assert.That(launched, Is.EqualTo(new[] { RestartArgs }));
+        }
+
+        [Test]
         public async Task QueryStatusAsync_runs_systemctl_no_ask_password_is_active_of_the_guider_unit() {
             string[]? asked = null;
             var supervisor = NewSupervisor([], (args, _) => {

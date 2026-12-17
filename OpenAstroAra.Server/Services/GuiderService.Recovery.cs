@@ -110,6 +110,7 @@ public sealed partial class GuiderService {
         Justification = "Background recovery boundary: the §63.3 tree shells out to systemctl and emits notifications; any escape must be contained so a recovery failure can't crash the daemon. Log-and-recover.")]
     private async Task RunRecoveryAsync(RecoveryTarget target, CancellationToken token) {
         try {
+            await _recovery.HoldWhileGoingDownAsync(token).ConfigureAwait(false);
             // #1192: the coordinator supervises the LOCAL openastro-guider unit. A guider on another
             // machine has nothing here to poll or restart — its own host supervises it — so skip the
             // systemd tree and just retry the connection within the grace window.
@@ -222,6 +223,7 @@ public sealed partial class GuiderService {
             }
 
             token.ThrowIfCancellationRequested();
+            await _recovery.HoldWhileGoingDownAsync(token).ConfigureAwait(false);
             LogReconnectGaveUp(graceSeconds);
             await NotifyFaultQuietlyAsync(localUnitRestarted ? "Guider recovered but not reconnected" : "Guider not reconnected",
                 (localUnitRestarted

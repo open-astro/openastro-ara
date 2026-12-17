@@ -73,14 +73,16 @@ public sealed partial class GuiderRecoveryCoordinator {
     private readonly IReadOnlyList<TimeSpan> _backoff;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly TimeSpan _pollTimeout;
+    private readonly HostGoingDown? _goingDown;
 
     public GuiderRecoveryCoordinator(
         IGuiderProcessSupervisor supervisor,
         INotificationService notifications,
         IDiagnosticsService diagnostics,
-        ILogger<GuiderRecoveryCoordinator> logger)
+        ILogger<GuiderRecoveryCoordinator> logger,
+        HostGoingDown? goingDown = null)
         : this(supervisor, notifications, diagnostics, logger, DefaultBackoff,
-               static (delay, ct) => Task.Delay(delay, ct), DefaultPollTimeout) {
+               static (delay, ct) => Task.Delay(delay, ct), DefaultPollTimeout, goingDown) {
     }
 
     // Test seam: inject a short backoff + a no-op delay + a tight poll timeout so the tree runs instantly.
@@ -91,7 +93,8 @@ public sealed partial class GuiderRecoveryCoordinator {
         ILogger<GuiderRecoveryCoordinator> logger,
         IReadOnlyList<TimeSpan> backoff,
         Func<TimeSpan, CancellationToken, Task> delay,
-        TimeSpan pollTimeout) {
+        TimeSpan pollTimeout,
+        HostGoingDown? goingDown = null) {
         _supervisor = supervisor ?? throw new ArgumentNullException(nameof(supervisor));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
@@ -99,16 +102,22 @@ public sealed partial class GuiderRecoveryCoordinator {
         _backoff = backoff ?? throw new ArgumentNullException(nameof(backoff));
         _delay = delay ?? throw new ArgumentNullException(nameof(delay));
         _pollTimeout = pollTimeout;
+        _goingDown = goingDown;
     }
+
+    /// <summary>The host going down takes the guider with it: a pass stands still until that is called off.</summary>
+    internal Task HoldWhileGoingDownAsync(CancellationToken ct) => _goingDown?.WaitWhileGoingDownAsync(ct) ?? Task.CompletedTask;
 
     /// <summary>Run one §63.3 recovery pass for a dropped guider. Caller guarantees single-flight.</summary>
     public async Task<GuiderRecoveryOutcome> RecoverAsync(CancellationToken ct) {
+        await HoldWhileGoingDownAsync(ct).ConfigureAwait(false);
         LogRecoveryStarted();
         await NotifyLostAsync(ct).ConfigureAwait(false);
 
         var nudged = false;
         foreach (var backoff in _backoff) {
             await _delay(backoff, ct).ConfigureAwait(false);
+            await HoldWhileGoingDownAsync(ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
             // Bound each poll independently so a wedged `systemctl` can't stall the whole window.
@@ -159,6 +168,7 @@ public sealed partial class GuiderRecoveryCoordinator {
             }
         }
 
+        await HoldWhileGoingDownAsync(ct).ConfigureAwait(false);
         LogRecoveryFailed();
         await NotifyFailedAsync(nudged, ct).ConfigureAwait(false);
         return GuiderRecoveryOutcome.Failed;

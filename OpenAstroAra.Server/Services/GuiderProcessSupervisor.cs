@@ -83,12 +83,15 @@ public sealed partial class SystemctlGuiderProcessSupervisor : IGuiderProcessSup
     private readonly Action<string[]> _launch;
     private readonly Func<string[], CancellationToken, Task<string?>> _readStdout;
 
-    public SystemctlGuiderProcessSupervisor(ILogger<SystemctlGuiderProcessSupervisor> logger)
-        : this(logger, LaunchSystemctl, ReadSystemctlStdoutAsync) {
+    private readonly HostGoingDown? _goingDown;
+
+    public SystemctlGuiderProcessSupervisor(ILogger<SystemctlGuiderProcessSupervisor> logger, HostGoingDown? goingDown = null)
+        : this(logger, LaunchSystemctl, ReadSystemctlStdoutAsync, goingDown) {
     }
 
     internal SystemctlGuiderProcessSupervisor(ILogger<SystemctlGuiderProcessSupervisor> logger,
-            Action<string[]> launch, Func<string[], CancellationToken, Task<string?>> readStdout) {
+            Action<string[]> launch, Func<string[], CancellationToken, Task<string?>> readStdout, HostGoingDown? goingDown = null) {
+        _goingDown = goingDown;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _launch = launch ?? throw new ArgumentNullException(nameof(launch));
         _readStdout = readStdout ?? throw new ArgumentNullException(nameof(readStdout));
@@ -116,6 +119,9 @@ public sealed partial class SystemctlGuiderProcessSupervisor : IGuiderProcessSup
     public void RequestStart() => RequestVerb("start");
 
     private void RequestVerb(string verb) {
+        if (_goingDown?.IsGoingDown == true) {
+            return; // systemd is stopping the unit with the host
+        }
         // `systemctl --no-ask-password <verb> <unit>`, fire-and-forget. systemctl asks systemd over
         // D-Bus, and polkit authorises the openastroara user for start/restart of exactly this unit via
         // the rule ARA's .deb ships (packaging/debian/usr/share/polkit-1/rules.d/50-openastroara-guider.rules).

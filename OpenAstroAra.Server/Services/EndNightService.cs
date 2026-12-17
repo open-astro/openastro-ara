@@ -61,6 +61,7 @@ public sealed partial class EndNightService : IDisposable {
     private readonly IHostRestartStarter? _restart;
     private readonly Func<long>? _emergencyStops;
     private readonly Func<bool>? _hostBusy;
+    private readonly HostGoingDown? _goingDown;
     private readonly IWsBroadcaster? _ws;
     private readonly UnattendedShutdownService? _unattended;
     private readonly TimeProvider _time;
@@ -100,12 +101,14 @@ public sealed partial class EndNightService : IDisposable {
             TimeProvider? time = null,
             IHostRestartStarter? restart = null,
             Func<long>? emergencyStops = null,
-            Func<bool>? hostBusy = null) {
+            Func<bool>? hostBusy = null,
+            HostGoingDown? goingDown = null) {
         _ladder = ladder;
         _poweroff = poweroff;
         _restart = restart;
         _emergencyStops = emergencyStops;
         _hostBusy = hostBusy;
+        _goingDown = goingDown;
         _sequencerResolver = sequencerResolver;
         _notifications = notifications;
         _ws = ws;
@@ -449,6 +452,19 @@ public sealed partial class EndNightService : IDisposable {
             if (IsCancelRequestedLocked()) return (EndNightStepStates.Skipped, "Cancelled before the shutdown.");
             _poweroffStarted = true;
         }
+        // From here the bridge and the guider go down with the host: a device lost now is no fault.
+        _goingDown?.Commit();
+        var started = false;
+        try {
+            var step = await StartPowerStepAsync(ask).ConfigureAwait(false);
+            started = step.State == EndNightStepStates.Done;
+            return step;
+        } finally {
+            if (!started) _goingDown?.CallOff();
+        }
+    }
+
+    private async Task<(string State, string? Detail)> StartPowerStepAsync(Ask ask) {
         await PublishAsync(_runId ?? Guid.Empty, ask.RestartHost ? EndNightStepIds.HostRestart : EndNightStepIds.HostPoweroff,
             EndNightStepStates.Running, null).ConfigureAwait(false);
         if (ask.RestartHost) {
