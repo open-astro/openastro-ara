@@ -897,6 +897,7 @@ class _Tile extends StatelessWidget {
       ),
     MonitorVerdictKind.paused => (l10n.monitorPaused, v.text),
     MonitorVerdictKind.waitingForYou => (l10n.monitorWaitingForYou, v.text),
+    MonitorVerdictKind.waitingForDevice => (l10n.equipmentWaiting(v.device!.name), l10n.equipmentWaitingDetail),
     MonitorVerdictKind.waitingForDark => (
         l10n.monitorWaitingForDark(simpleClockTime(v.at!)),
         l10n.monitorWaitingForDarkReason,

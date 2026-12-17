@@ -4511,6 +4511,9 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
     final word = switch (status.connectionState) {
       EquipmentConnectionState.connected => l10n.shellConnected,
       EquipmentConnectionState.connecting => l10n.shellConnecting,
+      EquipmentConnectionState.waiting => l10n.equipmentWaiting(
+        deviceType.name,
+      ),
       EquipmentConnectionState.error => l10n.shellFailed,
       _ => l10n.shellNotConnected,
     };
@@ -4547,7 +4550,8 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
         id: id,
         type: deviceType,
         name: status.name.isEmpty ? type : status.name,
-        onRemove: status.isConnected || status.isConnecting
+        onStopWaiting: status.isWaiting ? notifier.disconnect : null,
+        onRemove: status.isConnected || status.isConnecting || status.isWaiting
             ? null
             : notifier.forget,
       ),
@@ -4599,6 +4603,13 @@ class _SwitchGearRows extends ConsumerWidget {
         l10n.deviceCancel,
         () => notifier.disconnect(d.deviceId),
       ),
+      SwitchConnectionState.waiting => (
+        StatusLevel.waiting,
+        l10n.equipmentWaiting(EquipmentDeviceType.switchDevice.name),
+        'connect',
+        l10n.shellConnect,
+        connect,
+      ),
       SwitchConnectionState.error => (
         StatusLevel.error,
         l10n.shellFailed,
@@ -4633,9 +4644,13 @@ class _SwitchGearRows extends ConsumerWidget {
         id: 'switch-${d.deviceId}',
         type: EquipmentDeviceType.switchDevice,
         name: d.name.isEmpty ? l10n.shellSwitches : d.name,
+        onStopWaiting: d.isWaiting
+            ? () => notifier.disconnect(d.deviceId)
+            : null,
         onRemove:
             d.connectionState == SwitchConnectionState.connected ||
-                d.connectionState == SwitchConnectionState.connecting
+                d.connectionState == SwitchConnectionState.connecting ||
+                d.isWaiting
             ? null
             : () => notifier.remove(d.deviceId),
       ),
@@ -4681,6 +4696,12 @@ class _GuiderGearRow extends ConsumerWidget {
         l10n.deviceCancel,
         notifier.disconnect,
       ),
+      GuiderConnectionState.waiting => (
+        l10n.equipmentWaiting(EquipmentDeviceType.guider.name),
+        'connect',
+        l10n.shellConnect,
+        notifier.connect,
+      ),
       GuiderConnectionState.error => (
         l10n.shellFailed,
         'reconnect',
@@ -4705,25 +4726,41 @@ class _GuiderGearRow extends ConsumerWidget {
       label: label,
       action: action,
       onChoose: onChoose,
-      more: const _GearMore(type: EquipmentDeviceType.guider, id: 'guider'),
+      more: _GearMore(
+        type: EquipmentDeviceType.guider,
+        id: 'guider',
+        name: l10n.shellSectionGuider,
+        onStopWaiting:
+            status?.connectionState == GuiderConnectionState.waiting
+            ? () async {
+                await notifier.disconnect();
+                return true;
+              }
+            : null,
+      ),
       onOpen: status == null ? null : onOpen,
     );
   }
 }
 
-/// What a device row's ⋯ folds out: whether the rig connects it when it starts
-/// and, while it is not connected, Remove (a dead or replaced device).
+/// What a device row's ⋯ folds out: Stop waiting while the rig waits for it,
+/// whether the rig connects it when it starts and, while it is not connected,
+/// Remove (a dead or replaced device).
 class _GearMore extends ConsumerWidget {
   const _GearMore({
     required this.id,
     required this.type,
     this.name = '',
+    this.onStopWaiting,
     this.onRemove,
   });
 
   final String id;
   final EquipmentDeviceType type;
   final String name;
+
+  /// Null: the rig does not wait for it.
+  final Future<bool> Function()? onStopWaiting;
 
   /// Null: nothing to remove now.
   final Future<bool> Function()? onRemove;
@@ -4756,6 +4793,16 @@ class _GearMore extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s8,
       children: [
+        if (onStopWaiting case final stop?)
+          TextButton(
+            key: Key('simple-gear-$id-stop-waiting'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              alignment: Alignment.centerLeft,
+            ),
+            onPressed: () => _try(context, l10n.equipmentStopWaiting, stop),
+            child: Text(l10n.equipmentStopWaiting),
+          ),
         Text(l10n.gearConnectAtStart, style: kSimpleText),
         // Not loaded: no choice shown as made, and why (ADR 0015).
         if (section.value == null)

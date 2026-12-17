@@ -13,12 +13,14 @@ import 'pa_residual.dart';
 /// Link state of the guider device itself (mirrors the server
 /// `EquipmentConnectionState`). `unknown` is a client-only fallback for an
 /// unrecognised token so a new server value never throws.
-enum GuiderConnectionState { disconnected, connecting, connected, error, unknown }
+enum GuiderConnectionState { disconnected, connecting, connected, error, waiting, unknown }
 
-GuiderConnectionState _connectionFromWire(String? token) {
+GuiderConnectionState _connectionFromWire(String? token, {required bool waiting}) {
   switch (token) {
     case 'disconnected':
       return GuiderConnectionState.disconnected;
+    case 'connecting' || 'error' when waiting:
+      return GuiderConnectionState.waiting;
     case 'connecting':
       return GuiderConnectionState.connecting;
     case 'connected':
@@ -225,7 +227,10 @@ class GuiderStatus {
       // the client brands it OpenAstro Guider everywhere (Joey's ruling), so
       // normalize once here rather than at every display site.
       name: _brandName(_str(json['name'])),
-      connectionState: _connectionFromWire(_str(json['state'])),
+      connectionState: _connectionFromWire(
+        _str(json['state']),
+        waiting: json['waiting_for_device'] == true,
+      ),
       runtimeState: _runtimeFromWire(_str(runtimeMap['state'])),
       rmsTotal: _asDouble(runtimeMap['rms_total']),
       rmsRa: _asDouble(runtimeMap['rms_ra']),

@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/guider_status.dart';
 import '../../state/guider/guider_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/settings_nav.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../l10n/l10n.dart';
@@ -54,6 +58,8 @@ StatusLevel guiderStatusLevel(GuiderStatus? status) {
       }
     case GuiderConnectionState.connecting:
       return StatusLevel.info;
+    case GuiderConnectionState.waiting:
+      return StatusLevel.waiting;
     case GuiderConnectionState.error:
       return StatusLevel.error;
     case GuiderConnectionState.disconnected:
@@ -69,6 +75,13 @@ class GuiderChip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // What changed while the link was lost, such as a restart of the rig's
+    // computer, is read once it is back: the rig pushes no guider link.
+    ref.listen(serverLinkUpProvider, (was, up) {
+      if (was == false && up) {
+        unawaited(ref.read(guiderStatusProvider.notifier).refresh());
+      }
+    });
     // Stale-guard: grey the dot when the server link is down (last status stale).
     final level = ref.watch(serverLinkUpProvider)
         ? guiderChipLevel(ref.watch(guiderStatusProvider))
@@ -79,6 +92,7 @@ class GuiderChip extends ConsumerWidget {
       icon: simple ? Icons.videocam_outlined : Icons.gps_fixed,
       label: simple ? context.l10n.deviceGuiderCamera : 'Guider',
       status: level,
+      waiting: context.l10n.equipmentWaiting(EquipmentDeviceType.guider.name),
       onTap: () => openSettingsPanel(ref, 'eq.guider'),
     );
   }

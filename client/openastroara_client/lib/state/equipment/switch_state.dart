@@ -126,6 +126,10 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
         refresh();
       }
     });
+    // What changed while the link was lost was pushed to nobody.
+    ref.listen(serverLinkUpProvider, (was, up) {
+      if (was == false && up) refresh();
+    });
     final api = ref.watch(switchApiProvider);
     if (api == null) return const <SwitchDevice>[];
     final issue = ++_readIssue;

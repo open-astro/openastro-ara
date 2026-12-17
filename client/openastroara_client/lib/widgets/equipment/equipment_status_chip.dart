@@ -14,6 +14,8 @@ import '../../state/equipment/safety_monitor_state.dart';
 import '../../state/equipment/switch_state.dart';
 import '../../state/equipment/weather_state.dart';
 import '../../state/faults/faults_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/settings_nav.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
@@ -26,13 +28,14 @@ import 'guider_chip.dart';
 /// Maps a single-instance device's resolved status to the top-bar chip's dot.
 /// Pure → unit-testable. Connected → green (blinking green while exposing, slewing
 /// or moving),
-/// connecting → info, error → error, disconnected/unknown/null → grey.
+/// connecting → info, waiting → waiting, error → error, disconnected/unknown/null → grey.
 StatusLevel equipmentStatusLevel(EquipmentDeviceStatus? status) {
   if (status == null) return StatusLevel.disconnected;
   return switch (status.connectionState) {
     EquipmentConnectionState.connected =>
       status.isBusy ? StatusLevel.active : StatusLevel.connected,
     EquipmentConnectionState.connecting => StatusLevel.info,
+    EquipmentConnectionState.waiting => StatusLevel.waiting,
     EquipmentConnectionState.error => StatusLevel.error,
     EquipmentConnectionState.disconnected ||
     EquipmentConnectionState.unknown =>
@@ -78,6 +81,7 @@ class TopEquipmentChips extends StatelessWidget {
             icon: Icons.camera_alt,
             label: simple ? context.l10n.deviceCamera : 'Camera',
             panelId: 'eq.camera',
+            device: EquipmentDeviceType.camera,
             faultTypes: const {'camera'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(cameraStatusProvider))),
         EquipmentStatusChip(
@@ -85,6 +89,7 @@ class TopEquipmentChips extends StatelessWidget {
             glyph: const EquipmentGlyph.telescope(color: AraColors.textPrimary),
             label: 'Mount',
             panelId: 'eq.mount',
+            device: EquipmentDeviceType.mount,
             faultTypes: const {'telescope'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(mountProvider))),
         const GuiderChip(),
@@ -92,6 +97,7 @@ class TopEquipmentChips extends StatelessWidget {
             icon: simple ? Icons.center_focus_strong : Icons.adjust,
             label: 'Focuser',
             panelId: 'eq.focuser',
+            device: EquipmentDeviceType.focuser,
             faultTypes: const {'focuser'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(focuserProvider))),
         EquipmentStatusChip(
@@ -99,12 +105,14 @@ class TopEquipmentChips extends StatelessWidget {
             glyph: const EquipmentGlyph.filterWheel(color: AraColors.textPrimary),
             label: 'Filter Wheel',
             panelId: 'eq.filterwheel',
+            device: EquipmentDeviceType.filterWheel,
             faultTypes: const {'filterwheel'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(filterWheelProvider))),
         EquipmentStatusChip(
             icon: Icons.rotate_right,
             label: 'Rotator',
             panelId: 'eq.rotator',
+            device: EquipmentDeviceType.rotator,
             faultTypes: const {'rotator'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(rotatorProvider))),
         EquipmentStatusChip(
@@ -112,6 +120,7 @@ class TopEquipmentChips extends StatelessWidget {
             glyph: simple ? const EquipmentGlyph.flatPanel(color: AraColors.textPrimary) : null,
             label: 'Flat Panel',
             panelId: 'eq.flat',
+            device: EquipmentDeviceType.flatPanel,
             // One physical device under two wire tokens (the reconnector
             // grouping) — the chip listens on both.
             faultTypes: const {'covercalibrator', 'flatdevice'},
@@ -124,12 +133,14 @@ class TopEquipmentChips extends StatelessWidget {
             icon: Icons.cloud_outlined,
             label: 'Weather',
             panelId: 'eq.weather',
+            device: EquipmentDeviceType.weather,
             faultTypes: const {'observingconditions'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(weatherProvider))),
         EquipmentStatusChip(
             icon: simple ? Icons.verified_user : Icons.shield_outlined,
             label: 'Safety',
             panelId: 'eq.safety',
+            device: EquipmentDeviceType.safetyMonitor,
             faultTypes: const {'safetymonitor'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(safetyMonitorProvider))),
         EquipmentStatusChip(
@@ -137,6 +148,7 @@ class TopEquipmentChips extends StatelessWidget {
             glyph: simple ? const EquipmentGlyph.dome(color: AraColors.textPrimary) : null,
             label: 'Dome',
             panelId: 'eq.dome',
+            device: EquipmentDeviceType.dome,
             faultTypes: const {'dome'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(domeProvider))),
       ],
@@ -159,6 +171,7 @@ class EquipmentStatusChip extends ConsumerWidget {
   final Widget? glyph;
   final String label;
   final String panelId;
+  final EquipmentDeviceType device;
   final StatusLevel Function(WidgetRef ref) watchLevel;
   final Set<String> faultTypes;
 
@@ -168,6 +181,7 @@ class EquipmentStatusChip extends ConsumerWidget {
     this.glyph,
     required this.label,
     required this.panelId,
+    required this.device,
     required this.watchLevel,
     this.faultTypes = const <String>{},
   });
@@ -185,6 +199,7 @@ class EquipmentStatusChip extends ConsumerWidget {
       glyph: glyph,
       label: label,
       status: level,
+      waiting: context.l10n.equipmentWaiting(device.name),
       onTap: () => openSettingsPanel(ref, panelId),
     );
   }
@@ -196,7 +211,8 @@ class EquipmentStatusChip extends ConsumerWidget {
 /// else connected (green) when *any* switch is connected, else error (red) when
 /// any device is in an error state (a failed auto-connect — matches how the
 /// single-instance chips surface a device error, so SW turns red alongside them
-/// instead of reading a misleading grey), else disconnected; loading → info,
+/// instead of reading a misleading grey), else waiting when the rig waits for
+/// any, else disconnected; loading → info,
 /// list-fetch error → error. Pure → unit-testable.
 StatusLevel switchChipLevel(AsyncValue<List<SwitchDevice>> async,
         {bool acting = false}) =>
@@ -207,6 +223,8 @@ StatusLevel switchChipLevel(AsyncValue<List<SwitchDevice>> async,
               ? StatusLevel.connected
               : list.any((s) => s.connectionState == SwitchConnectionState.error)
                   ? StatusLevel.error
+                  : list.any((s) => s.isWaiting)
+                  ? StatusLevel.waiting
                   : StatusLevel.disconnected,
       loading: () => StatusLevel.info,
       error: (_, _) => StatusLevel.error,
@@ -231,6 +249,9 @@ class SwitchStatusChip extends ConsumerWidget {
       icon: icon,
       label: label,
       status: level,
+      waiting: context.l10n.equipmentWaiting(
+        EquipmentDeviceType.switchDevice.name,
+      ),
       onTap: () => openSettingsPanel(ref, 'eq.switch'),
     );
   }

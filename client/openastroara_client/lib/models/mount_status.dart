@@ -227,7 +227,7 @@ class MountStatus extends EquipmentDeviceStatus {
     return MountStatus(
       deviceId: json['device_id'] as String? ?? '',
       name: json['name'] as String? ?? '',
-      connectionState: equipmentConnectionStateFromWire(json['state'] as String?),
+      connectionState: equipmentConnectionStateOf(json),
       capabilities:
           caps is Map<String, dynamic> ? MountCapabilities.fromJson(caps) : null,
       runtimeState: r['state'] as String? ?? '',

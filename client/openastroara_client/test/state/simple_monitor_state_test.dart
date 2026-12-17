@@ -196,7 +196,8 @@ CameraStatus _cam({String runtime = 'idle', double? pct, bool cooler = false, do
       'cooler_setpoint_c': ?target,
     }));
 
-GuiderStatus _guider({String state = 'connected', String runtime = 'guiding'}) => GuiderStatus.fromJson({
+GuiderStatus _guider({String state = 'connected', String runtime = 'guiding', bool waiting = false}) => GuiderStatus.fromJson({
+      'waiting_for_device': waiting,
       'name': 'Guider',
       'state': state,
       'runtime': {'state': runtime, 'rms_total_arcsec': 0.62, 'rms_ra_arcsec': 0.41, 'rms_dec_arcsec': 0.46},
@@ -401,6 +402,14 @@ void main() {
       expect(r.read().verdict.device, MonitorDevice.guider);
       final err = await _rig(run: _running(), guiderStatus: _guider(state: 'error'));
       expect(err.read().verdict.device, MonitorDevice.guider, reason: 'an error is a fault however it began');
+    });
+
+    test('a device the rig waits for after its boot is named, and is no fault', () async {
+      final r = await _rig(guiderStatus: _guider(state: 'error', waiting: true));
+      final v = r.read().verdict;
+      expect((v.kind, v.device, v.status), (MonitorVerdictKind.waitingForDevice, MonitorDevice.guider, MonitorStatus.changing));
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(monitorVerdictText(en, r.read(), r.now).$1, 'Waiting for the guider');
     });
 
     test('a Target with no rows reads without failing', () async {

@@ -61,7 +61,7 @@ class FlatPanelStatus extends EquipmentDeviceStatus {
     return FlatPanelStatus(
       deviceId: json['device_id'] as String? ?? '',
       name: json['name'] as String? ?? '',
-      connectionState: equipmentConnectionStateFromWire(json['state'] as String?),
+      connectionState: equipmentConnectionStateOf(json),
       runtimeState: r['state'] as String? ?? '',
       coverOpen: r['cover_open'] as bool? ?? false,
       lightOn: r['light_on'] as bool? ?? false,

@@ -73,6 +73,9 @@ class EquipmentChip extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
+  /// [StatusLevel.waiting]: what for, in place of the name in the tooltip.
+  final String? waiting;
+
   const EquipmentChip({
     super.key,
     required this.icon,
@@ -81,6 +84,7 @@ class EquipmentChip extends StatelessWidget {
     required this.status,
     this.onTap,
     this.onLongPress,
+    this.waiting,
   });
 
   @override
@@ -95,12 +99,13 @@ class EquipmentChip extends StatelessWidget {
         EquipmentChipCompact.maybeOf(context) ??
         MediaQuery.sizeOf(context).shortestSide < kEquipmentChipCompactWidth;
     final touch = compact && EquipmentChipCompact.touchOf(context);
+    final waiting = status == StatusLevel.waiting ? this.waiting : null;
     final chip = Semantics(
-      label: '$label (${status.name})',
+      label: waiting ?? '$label (${status.name})',
       // Either tap or long-press makes this chip interactive.
       button: onTap != null || onLongPress != null,
       child: Tooltip(
-        message: label,
+        message: waiting ?? label,
         child: InkWell(
           onTap: onTap,
           onLongPress: onLongPress,

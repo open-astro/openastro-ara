@@ -71,6 +71,8 @@ enum MonitorVerdictKind {
   waitingForFlip,
   paused,
   waitingForYou,
+  // The rig waits for a device that does not answer yet after its boot (#1901).
+  waitingForDevice,
   waitingForDark,
   // The run ended with a failed step or on an error: its reason, until the
   // next run (the end-of-run pill fades; an app opened later had none).
@@ -79,7 +81,7 @@ enum MonitorVerdictKind {
   allGood,
 }
 
-/// The gear a top line can name.
+/// The gear a top line can name, as [EquipmentDeviceType] names it.
 enum MonitorDevice { mount, camera, guider, focuser, safetyMonitor, weather }
 
 class MonitorVerdict {
@@ -779,6 +781,14 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : dropped(MonitorDevice.weather, weatherSt)
         ? MonitorDevice.weather
         : null;
+    final waitingDevice = [
+      if (mount?.isWaiting ?? false) MonitorDevice.mount,
+      if (cam?.isWaiting ?? false) MonitorDevice.camera,
+      if (guider?.connectionState == GuiderConnectionState.waiting) MonitorDevice.guider,
+      if (focuser?.isWaiting ?? false) MonitorDevice.focuser,
+      if (safetyMon?.isWaiting ?? false) MonitorDevice.safetyMonitor,
+      if (weatherSt?.isWaiting ?? false) MonitorDevice.weather,
+    ].firstOrNull;
 
     final breaches = weatherSt != null && weatherSt.isConnected && policies != null && policies.weatherTriggersEnabled
         ? weatherBreaches(weatherSt, policies)
@@ -838,6 +848,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.paused, MonitorStatus.changing, text: info?.reasonText)
         : awaitingUser
         ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning, text: info?.reasonText)
+        : waitingDevice != null
+        ? MonitorVerdict(MonitorVerdictKind.waitingForDevice, MonitorStatus.changing, device: waitingDevice)
         : notice != null
         ? monitorMessageVerdict(notice)
         : startAt != null

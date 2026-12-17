@@ -416,6 +416,18 @@ void main() {
         }
       });
 
+      testWidgets('a mount that Ara still waits for after a boot keeps the computer on, and the window says how to end that', (tester) async {
+        for (final state in ['error', 'connecting']) {
+          final shell = await showLook(tester, look, _rig({
+            '/api/v1/equipment/telescope': {'device_id': 'd', 'name': 'Mount', 'state': state, 'waiting_for_device': true},
+          }));
+          await _open(tester);
+          expect(_in(find.textContaining('press “Stop waiting”')), findsOneWidget, reason: state);
+          expect(find.byKey(const Key('shutdown-go')), findsNothing, reason: state);
+          await closeLook(tester, shell);
+        }
+      });
+
       testWidgets('a camera Ara lost contact with may still be cold: the window says so before the start', (tester) async {
         for (final state in ['error', 'connecting']) {
           final rig = _rig({

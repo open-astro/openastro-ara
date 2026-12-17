@@ -1085,7 +1085,7 @@ const Map<String, Help> helpRegistry = {
     key: 'eq.auto_connect_on_boot',
     title: 'Auto-connect on boot',
     body:
-        'Whether to automatically open the Alpaca connection to this device when Ara starts.\n\n'
+        'Whether to automatically open the Alpaca connection to this device when Ara starts. A device that does not answer yet, such as a mount that joins the Wi-Fi late, is tried again until it does.\n\n'
         '**Defaults split by side-effect risk:**\n\n'
         '*Connect-by-default* (minor or no actuation):\n'
         '* Camera — USB link power-up only\n'

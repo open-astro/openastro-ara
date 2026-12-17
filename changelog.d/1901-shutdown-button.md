@@ -2,9 +2,15 @@
 
 - **Shut down or restart the rig's computer from the app** (#1901): a power button directly right of the settings gear, in Simple Mode, on a phone and in Standard, opens the same window in both looks. It names the plan that would be lost, lists what happens (also that a camera Ara lost contact with may still be cold), and asks about the mount: leave it where it is (chosen already), send it Home, or park it. The mount never makes a move you did not choose, and its tracking is always off before the power goes. The window shows each step, can be closed while the rig goes on by itself, and has Cancel until the computer goes down. It says "You can switch the power off" only a minute and a half after the rig left the network, and says so when the rig did not go down. "Restart instead" restarts the computer and waits until the rig is back. A lost link during a shutdown is no alarm: no "Rig not connected", and Standard does not go back to the profile screen. English and Brazilian Portuguese.
 
+- **The app says when it waits for a device** (#1901): after a start of the rig's computer, a device that does not answer yet reads "Waiting for the mount" (or whatever it is) with a blue ring, not "Failed", and no message says that it did not connect. It is in the top bar, in the device's window or page, in Simple Mode's Devices list and on Monitor. Connect works as always, and the new Stop waiting ends the wait. Both looks, also on a phone, in English and Brazilian Portuguese. The rig's computer cannot be shut down while Ara waits for the mount, and the shutdown window says why and what to do.
+
 ### Changed
 
 - **On Android, the back swipe is the same as the Back button everywhere in the app** (#1901): it closes what lies on top, such as the shutdown window, and never the page under it. The page no longer shrinks under your finger while you swipe.
+
+### Fixed
+
+- **The app reads its devices again when the link to the rig is back** (#1901): after a restart of the rig's computer, devices that had connected meanwhile could stay shown as not connected.
 
 ### Added (Daemon)
 

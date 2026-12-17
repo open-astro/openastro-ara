@@ -8614,6 +8614,39 @@ class AppLocalizationsPt extends AppLocalizations {
   String shutdownFailed(String why) {
     return 'That did not work: $why';
   }
+
+  @override
+  String equipmentWaiting(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Waiting for the camera',
+      'mount': 'Waiting for the mount',
+      'guider': 'Waiting for the guider',
+      'focuser': 'Waiting for the focuser',
+      'filterWheel': 'Waiting for the filter wheel',
+      'rotator': 'Waiting for the rotator',
+      'flatPanel': 'Waiting for the flat panel',
+      'dome': 'Waiting for the dome',
+      'weather': 'Waiting for the weather station',
+      'safetyMonitor': 'Waiting for the safety monitor',
+      'switchDevice': 'Waiting for the switch box',
+      'other': 'Waiting for the device',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get equipmentWaitingDetail =>
+      'It has not answered yet. Ara keeps trying and connects it by itself.';
+
+  @override
+  String get equipmentWaitingChip => 'Waiting';
+
+  @override
+  String get equipmentStopWaiting => 'Stop waiting';
+
+  @override
+  String get shutdownMountWaiting =>
+      'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17308,4 +17341,37 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String shutdownFailed(String why) {
     return 'Não deu certo: $why';
   }
+
+  @override
+  String equipmentWaiting(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Aguardando a câmera',
+      'mount': 'Aguardando a montagem',
+      'guider': 'Aguardando o guiador',
+      'focuser': 'Aguardando o focalizador',
+      'filterWheel': 'Aguardando a roda de filtros',
+      'rotator': 'Aguardando o rotacionador',
+      'flatPanel': 'Aguardando o painel de flat',
+      'dome': 'Aguardando a cúpula',
+      'weather': 'Aguardando a estação do clima',
+      'safetyMonitor': 'Aguardando o monitor de segurança',
+      'switchDevice': 'Aguardando a caixa de interruptores',
+      'other': 'Aguardando o dispositivo',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get equipmentWaitingDetail =>
+      'Ainda não respondeu. O Ara continua tentando e conecta sozinho.';
+
+  @override
+  String get equipmentWaitingChip => 'Aguardando';
+
+  @override
+  String get equipmentStopWaiting => 'Parar de aguardar';
+
+  @override
+  String get shutdownMountWaiting =>
+      'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
 }

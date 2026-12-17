@@ -14201,6 +14201,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'That did not work: {why}'**
   String shutdownFailed(String why);
+
+  /// Both looks: the rig tries this device again by itself until it answers, usually after its computer started. device is the device's type
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{Waiting for the camera} mount{Waiting for the mount} guider{Waiting for the guider} focuser{Waiting for the focuser} filterWheel{Waiting for the filter wheel} rotator{Waiting for the rotator} flatPanel{Waiting for the flat panel} dome{Waiting for the dome} weather{Waiting for the weather station} safetyMonitor{Waiting for the safety monitor} switchDevice{Waiting for the switch box} other{Waiting for the device}}'**
+  String equipmentWaiting(String device);
+
+  /// Both looks, under equipmentWaiting in the device's window or panel
+  ///
+  /// In en, this message translates to:
+  /// **'It has not answered yet. Ara keeps trying and connects it by itself.'**
+  String get equipmentWaitingDetail;
+
+  /// Standard: the state pill beside a device's name while the rig waits for it
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get equipmentWaitingChip;
+
+  /// Both looks: button that ends the wait for a device that does not answer; it then reads Not connected
+  ///
+  /// In en, this message translates to:
+  /// **'Stop waiting'**
+  String get equipmentStopWaiting;
+
+  /// In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
+  String get shutdownMountWaiting;
 }
 
 class _AppLocalizationsDelegate

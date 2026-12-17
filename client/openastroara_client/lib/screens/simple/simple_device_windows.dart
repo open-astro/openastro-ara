@@ -40,6 +40,8 @@ import '../../state/equipment/weather_state.dart';
 import '../../state/guider/guider_equipment_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/settings/cooling_fan_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
 import '../../state/focus/focus_presets.dart';
@@ -105,7 +107,8 @@ class SimpleDeviceHeader extends StatelessWidget {
     final s = status;
     final color = switch (s?.connectionState) {
       EquipmentConnectionState.connected => AraColors.accentConnected,
-      EquipmentConnectionState.connecting => AraColors.accentInfo,
+      EquipmentConnectionState.connecting ||
+      EquipmentConnectionState.waiting => AraColors.accentInfo,
       EquipmentConnectionState.error => AraColors.accentError,
       _ => AraColors.textDisabled,
     };
@@ -114,7 +117,7 @@ class SimpleDeviceHeader extends StatelessWidget {
       children: [
         StatusDot(
           color: color,
-          ring: s?.connectionState == EquipmentConnectionState.connecting,
+          ring: (s?.isConnecting ?? false) || (s?.isWaiting ?? false),
         ),
         Expanded(
           child: Text(
@@ -125,6 +128,27 @@ class SimpleDeviceHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Under the header of a window whose device is not connected: that it connects,
+/// that the rig waits for it (#1901), or neither.
+class SimpleNotConnected extends StatelessWidget {
+  const SimpleNotConnected(this.device, this.state, {super.key});
+
+  final EquipmentDeviceType device;
+  final EquipmentConnectionState? state;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    switch (state) {
+      EquipmentConnectionState.connecting => context.l10n.deviceConnecting,
+      EquipmentConnectionState.waiting =>
+        '${context.l10n.equipmentWaiting(device.name)}. '
+            '${context.l10n.equipmentWaitingDetail}',
+      _ => context.l10n.deviceNotConnected,
+    },
+    style: AraText.caption,
+  );
 }
 
 /// A °C value as the windows show it: a real minus sign, no ".0".
@@ -171,12 +195,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.camera, s?.connectionState),
       );
     } else {
       final caps = s.capabilities;
@@ -1040,12 +1059,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     ];
     if (m == null || !m.isConnected) {
       children.add(
-        Text(
-          m?.isConnecting ?? false
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.mount, m?.connectionState),
       );
     } else {
       final caps = m.capabilities;
@@ -1987,12 +2001,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.focuser, s?.connectionState),
       );
     } else {
       final pos = s.position ?? 0;
@@ -2715,7 +2724,8 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
     final camera = ref.watch(deviceDriverProvider('guidecamera')).value;
     final colour = switch (g?.connectionState) {
       GuiderConnectionState.connected => AraColors.accentConnected,
-      GuiderConnectionState.connecting => AraColors.accentInfo,
+      GuiderConnectionState.connecting ||
+      GuiderConnectionState.waiting => AraColors.accentInfo,
       GuiderConnectionState.error => AraColors.accentError,
       _ => AraColors.textDisabled,
     };
@@ -2725,7 +2735,11 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
         children: [
           StatusDot(
             color: colour,
-            ring: g?.connectionState == GuiderConnectionState.connecting,
+            ring: switch (g?.connectionState) {
+              GuiderConnectionState.connecting ||
+              GuiderConnectionState.waiting => true,
+              _ => false,
+            },
           ),
           Expanded(
             child: Text(
@@ -2740,12 +2754,12 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
     ];
     if (g == null || !g.isConnected) {
       children.add(
-        Text(
-          g?.connectionState == GuiderConnectionState.connecting
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.guider, switch (g?.connectionState) {
+          GuiderConnectionState.connecting =>
+            EquipmentConnectionState.connecting,
+          GuiderConnectionState.waiting => EquipmentConnectionState.waiting,
+          _ => null,
+        }),
       );
     }
     // The guide camera's gain, the same slider and value as Guide mode's.
@@ -3089,12 +3103,7 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.rotator, s?.connectionState),
       );
     } else {
       final sentTo =
@@ -3460,12 +3469,7 @@ class _SimpleFilterWheelWindowState
     ];
     if (w == null || !w.isConnected) {
       children.add(
-        Text(
-          w?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.filterWheel, w?.connectionState),
       );
     } else {
       final sentSlot = command.phase == DeviceCommandPhase.moving
@@ -3858,7 +3862,16 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
         ],
       ),
     ];
-    if (devices.isEmpty) {
+    final waiting = async.value?.any((d) => d.isWaiting) ?? false;
+    if (waiting) {
+      children.add(
+        const SimpleNotConnected(
+          EquipmentDeviceType.switchDevice,
+          EquipmentConnectionState.waiting,
+        ),
+      );
+    }
+    if (devices.isEmpty && !(waiting && connected.isEmpty)) {
       children.add(
         Text(
           connected.isEmpty
@@ -4142,12 +4155,7 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.flatPanel, s?.connectionState),
       );
     } else {
       // Listened to, so it's known by the time a control is used.
@@ -4554,12 +4562,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
       );
     } else if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.weather, s?.connectionState),
       );
     } else {
       children.add(_tiles(context, s));
@@ -5107,12 +5110,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
       );
     } else if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.dome, s?.connectionState),
       );
     } else {
       // Listened to, so it's known by the time a control is used.
@@ -6069,12 +6067,7 @@ class _SimpleSafetyMonitorWindowState
       );
     } else if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.safetyMonitor, s?.connectionState),
       );
     } else {
       // Only the rig's copy: the defaults could say the wrong thing, so until

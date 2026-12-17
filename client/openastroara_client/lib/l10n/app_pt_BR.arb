@@ -2347,5 +2347,10 @@
   "shutdownNotRestartedTitle": "O setup não reiniciou",
   "shutdownStillUp": "O computador dele ainda responde. Não corte a energia. Feche esta janela e tente de novo.",
   "shutdownCameBack": "Ele está ligado de novo. Não corte a energia. Se foi você quem ligou, está tudo certo; se não, feche esta janela e desligue-o outra vez.",
-  "shutdownFailed": "Não deu certo: {why}"
+  "shutdownFailed": "Não deu certo: {why}",
+  "equipmentWaiting": "{device, select, camera{Aguardando a câmera} mount{Aguardando a montagem} guider{Aguardando o guiador} focuser{Aguardando o focalizador} filterWheel{Aguardando a roda de filtros} rotator{Aguardando o rotacionador} flatPanel{Aguardando o painel de flat} dome{Aguardando a cúpula} weather{Aguardando a estação do clima} safetyMonitor{Aguardando o monitor de segurança} switchDevice{Aguardando a caixa de interruptores} other{Aguardando o dispositivo}}",
+  "equipmentWaitingDetail": "Ainda não respondeu. O Ara continua tentando e conecta sozinho.",
+  "equipmentWaitingChip": "Aguardando",
+  "equipmentStopWaiting": "Parar de aguardar",
+  "shutdownMountWaiting": "O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes."
 }

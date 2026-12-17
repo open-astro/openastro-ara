@@ -111,6 +111,11 @@ with a status dot that blinks green while the device is working. Tap one to open
 where you connect/disconnect it and use its controls. Everything speaks **ASCOM Alpaca**;
 devices are discovered on the LAN, and the daemon remembers your choices for auto-connect on boot.
 
+A device that does not answer yet when the rig's computer starts has a blue ring and reads **Waiting
+for the mount** (or whatever it is): a mount often joins the rig's Wi-Fi a minute or two late. Ara
+keeps trying and connects it by itself. **Connect** tries it now, and **Stop waiting** ends the wait;
+in Simple Mode that is under **⋯** in **Settings › Devices**.
+
 - **Camera** — cooler on/off with a target set-point ("Cooling to −10.0 °C" shows next to the live
   sensor temperature), gain/offset/binning capabilities, readout-mode picker where the driver
   offers modes. Connecting a camera auto-fills your profile's optics geometry for framing.

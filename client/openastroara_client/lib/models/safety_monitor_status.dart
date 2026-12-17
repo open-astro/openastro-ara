@@ -33,8 +33,7 @@ class SafetyMonitorStatus extends EquipmentDeviceStatus {
       SafetyMonitorStatus(
         deviceId: json['device_id'] as String? ?? '',
         name: json['name'] as String? ?? '',
-        connectionState:
-            equipmentConnectionStateFromWire(json['state'] as String?),
+        connectionState: equipmentConnectionStateOf(json),
         // Tolerate a non-bool `safe` (a schema quirk sending 0/1) the same way the
         // string fields tolerate a missing key. Degrading to `false` (Unsafe) is the
         // deliberate FAIL-SAFE direction for a safety monitor — when the reading is

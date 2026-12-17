@@ -16,6 +16,8 @@ import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
 import '../../../widgets/equipment/device_driver_rows.dart';
 import '../../../widgets/equipment/alpaca_chooser_dialog.dart';
+import '../../../widgets/equipment/equipment_state_chip.dart'
+    show EquipmentWaitingNote;
 import '../../../widgets/equipment/switch_device_body.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/settings_row.dart';
@@ -304,7 +306,13 @@ class _SwitchCard extends ConsumerWidget {
                 // Disconnect/Connect above: the server refuses removal of a
                 // connected OR connecting switch (disconnect first), so a
                 // mid-connect card must not offer a Remove that 409s (#1127).
-                if (!live)
+                if (device.isWaiting)
+                  IconButton(
+                    tooltip: context.l10n.equipmentStopWaiting,
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => _disconnect(context, ref),
+                  )
+                else if (!live)
                   IconButton(
                     tooltip: 'Remove this switch',
                     icon: const Icon(Icons.delete_outline, size: 18),
@@ -324,6 +332,8 @@ class _SwitchCard extends ConsumerWidget {
                 device: device,
                 onWrite: (port, value) => _write(context, ref, port, value),
               )
+            else if (device.isWaiting)
+              const EquipmentWaitingNote(EquipmentDeviceType.switchDevice)
             else
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
@@ -495,6 +505,10 @@ class _StateChip extends StatelessWidget {
         'Connected',
       ),
       SwitchConnectionState.connecting => (AraColors.accentInfo, 'Connecting'),
+      SwitchConnectionState.waiting => (
+        AraColors.accentInfo,
+        context.l10n.equipmentWaitingChip,
+      ),
       SwitchConnectionState.error => (AraColors.accentError, 'Error'),
       SwitchConnectionState.disconnected => (
         AraColors.textSecondary,

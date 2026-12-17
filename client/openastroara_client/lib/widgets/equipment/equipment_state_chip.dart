@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/equipment_device_status.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../theme/ara_colors.dart';
 
 /// Connection-state pill for the single-instance equipment panels, keyed on the
@@ -15,6 +18,10 @@ class EquipmentStateChip extends StatelessWidget {
     final (color, text) = switch (state) {
       EquipmentConnectionState.connected => (AraColors.accentConnected, 'Connected'),
       EquipmentConnectionState.connecting => (AraColors.accentInfo, 'Connecting'),
+      EquipmentConnectionState.waiting => (
+        AraColors.accentInfo,
+        context.l10n.equipmentWaitingChip,
+      ),
       EquipmentConnectionState.error => (AraColors.accentError, 'Error'),
       EquipmentConnectionState.disconnected =>
         (AraColors.textSecondary, 'Disconnected'),
@@ -29,4 +36,21 @@ class EquipmentStateChip extends StatelessWidget {
       child: Text(text, style: TextStyle(color: color, fontSize: 12)),
     );
   }
+}
+
+/// The body of a device's card while the rig waits for it (#1901): what for, and
+/// that nobody has to do anything.
+class EquipmentWaitingNote extends StatelessWidget {
+  const EquipmentWaitingNote(this.device, {super.key});
+
+  final EquipmentDeviceType device;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    '${context.l10n.equipmentWaiting(device.name)}. '
+    '${context.l10n.equipmentWaitingDetail}',
+    style: Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
+  );
 }

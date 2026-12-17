@@ -7,12 +7,14 @@ import 'package:flutter/foundation.dart';
 
 /// Connection state token, lowercased to match the daemon's `EquipmentConnectionState`
 /// serialization. `unknown` is a client-only fallback for an unrecognized token.
-enum SwitchConnectionState { disconnected, connecting, connected, error, unknown }
+enum SwitchConnectionState { disconnected, connecting, connected, error, waiting, unknown }
 
-SwitchConnectionState _connectionFromWire(String? token) {
+SwitchConnectionState _connectionFromWire(String? token, {required bool waiting}) {
   switch (token) {
     case 'disconnected':
       return SwitchConnectionState.disconnected;
+    case 'connecting' || 'error' when waiting:
+      return SwitchConnectionState.waiting;
     case 'connecting':
       return SwitchConnectionState.connecting;
     case 'connected':
@@ -113,6 +115,9 @@ class SwitchDevice {
 
   bool get isConnected => connectionState == SwitchConnectionState.connected;
 
+  /// It did not answer after the rig's boot, and the rig keeps trying.
+  bool get isWaiting => connectionState == SwitchConnectionState.waiting;
+
   factory SwitchDevice.fromJson(Map<String, dynamic> json) {
     final rawPorts = json['ports'];
     final ports = rawPorts is List
@@ -137,7 +142,10 @@ class SwitchDevice {
       deviceId: json['device_id'] as String? ?? '',
       alpacaDeviceNumber: (rawDeviceNumber as num?)?.toInt() ?? 0,
       name: json['name'] as String? ?? '',
-      connectionState: _connectionFromWire(json['state'] as String?),
+      connectionState: _connectionFromWire(
+        json['state'] as String?,
+        waiting: json['waiting_for_device'] == true,
+      ),
       ports: ports,
     );
   }

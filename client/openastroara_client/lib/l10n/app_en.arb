@@ -10056,5 +10056,15 @@
   "shutdownCameBack": "It is on again. Do not switch the power off. If you switched it on yourself, all is well; if not, close this window and shut it down again.",
   "@shutdownCameBack": {"description": "In the shutdown window when the rig came back although it should be off"},
   "shutdownFailed": "That did not work: {why}",
-  "@shutdownFailed": {"description": "In the shutdown window when a start, a cancel or a read failed. why is a whole sentence", "placeholders": {"why": {"type": "String"}}}
+  "@shutdownFailed": {"description": "In the shutdown window when a start, a cancel or a read failed. why is a whole sentence", "placeholders": {"why": {"type": "String"}}},
+  "equipmentWaiting": "{device, select, camera{Waiting for the camera} mount{Waiting for the mount} guider{Waiting for the guider} focuser{Waiting for the focuser} filterWheel{Waiting for the filter wheel} rotator{Waiting for the rotator} flatPanel{Waiting for the flat panel} dome{Waiting for the dome} weather{Waiting for the weather station} safetyMonitor{Waiting for the safety monitor} switchDevice{Waiting for the switch box} other{Waiting for the device}}",
+  "@equipmentWaiting": {"description": "Both looks: the rig tries this device again by itself until it answers, usually after its computer started. device is the device's type", "placeholders": {"device": {"type": "String"}}},
+  "equipmentWaitingDetail": "It has not answered yet. Ara keeps trying and connects it by itself.",
+  "@equipmentWaitingDetail": {"description": "Both looks, under equipmentWaiting in the device's window or panel"},
+  "equipmentWaitingChip": "Waiting",
+  "@equipmentWaitingChip": {"description": "Standard: the state pill beside a device's name while the rig waits for it"},
+  "equipmentStopWaiting": "Stop waiting",
+  "@equipmentStopWaiting": {"description": "Both looks: button that ends the wait for a device that does not answer; it then reads Not connected"},
+  "shutdownMountWaiting": "Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig's computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.",
+  "@shutdownMountWaiting": {"description": "In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting"}
 }

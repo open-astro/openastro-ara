@@ -144,6 +144,11 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
       );
       if (eventType == deviceType) _onPush();
     });
+    // What changed while the link was lost was pushed to nobody (#1901: a restart
+    // of the rig's computer, after which it connects its devices by itself).
+    ref.listen(serverLinkUpProvider, (was, up) {
+      if (was == false && up) _onPush();
+    });
     final api = watchClient();
     if (api == null) return null;
     final issue = ++_readIssue;
@@ -325,7 +330,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   }
 
   // Pick the right poll for the current state: the fast settle-poll while
-  // connecting, the slow liveness-poll while connected, neither otherwise. On a
+  // connecting, the slow liveness-poll while connected or waited for, neither otherwise. On a
   // refresh that fails to read, this isn't called (see refresh()) so a transient
   // error leaves the running timer in place rather than stranding the device.
   void _syncPolls(T? status) {
@@ -335,7 +340,8 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     }
     // Fast-poll (settle cadence) while connecting OR while connected-but-busy (a
     // focuser moving, a dome slewing) so the panel tracks the device to rest; the
-    // slow liveness-poll otherwise; nothing when disconnected/errored.
+    // slow liveness-poll otherwise, also while the rig waits for it (the push that
+    // ends the wait can be lost); nothing when disconnected/errored.
     final busy = status.isConnected && status.isBusy;
     if (!busy) _busyCapSpent = false;
     if (busy && _busyCapSpent) {
@@ -344,7 +350,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     } else if (status.isConnecting || busy) {
       _cancelLive();
       _armSettle();
-    } else if (status.isConnected) {
+    } else if (status.isConnected || status.isWaiting) {
       _cancelSettle();
       _armLive();
     } else {

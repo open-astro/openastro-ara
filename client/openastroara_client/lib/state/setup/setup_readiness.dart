@@ -34,7 +34,8 @@ enum SetupStepState {
 /// without. Pure — unit-tested.
 ///
 /// done = mount AND camera connected; problem = either reports an error;
-/// inProgress = either is connecting (and none errored); else pending.
+/// inProgress = either is connecting or waited for (and none errored); else
+/// pending.
 SetupStepState connectStepState(MountStatus? mount, CameraStatus? camera) {
   final states = [mount?.connectionState, camera?.connectionState];
   if (states.any((s) => s == EquipmentConnectionState.error)) {
@@ -43,7 +44,8 @@ SetupStepState connectStepState(MountStatus? mount, CameraStatus? camera) {
   if (states.every((s) => s == EquipmentConnectionState.connected)) {
     return SetupStepState.done;
   }
-  if (states.any((s) => s == EquipmentConnectionState.connecting)) {
+  if (states.any((s) => s == EquipmentConnectionState.connecting ||
+      s == EquipmentConnectionState.waiting)) {
     return SetupStepState.inProgress;
   }
   return SetupStepState.pending;

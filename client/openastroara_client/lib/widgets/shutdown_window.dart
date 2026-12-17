@@ -428,7 +428,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
     if (mount != null &&
         !connected &&
         mount.connectionState != EquipmentConnectionState.disconnected) {
-      return only(l.shutdownMountLost);
+      return only(
+        mount.isWaiting ? l.shutdownMountWaiting : l.shutdownMountLost,
+      );
     }
     final parked = connected && mount!.parked;
     final camera = ref.watch(cameraStatusProvider).value;
