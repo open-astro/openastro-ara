@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -88,6 +89,7 @@ namespace OpenAstroAra.Test {
             public List<string> MountStatesTold { get { lock (_told) { return _told.ToList(); } } }
 
             public int MountTries => Volatile.Read(ref _mountTries);
+            public IEquipmentReconnector Reconnector => _services.GetRequiredService<IEquipmentReconnector>();
             public FakeTelescopeDevice MountDevice => _device!;
             public EquipmentConnectionState RotatorState => RotatorService.GetAsync(CancellationToken.None).Result!.State;
             public TelescopeDto MountCard => Telescope.GetAsync(CancellationToken.None).Result!;
@@ -303,6 +305,42 @@ namespace OpenAstroAra.Test {
             await rig.WaitIsOverAsync();
             Assert.That(rig.MountTries, Is.EqualTo(3));
             Assert.That(rig.MountCard.WaitingForDevice, Is.False);
+        }
+
+        // A plan's Connect Equipment, or the fault reaction, dials the mount while Ara waits for it.
+        [Test]
+        public async Task A_recovery_of_the_awaited_mount_shows_its_own_connect_and_not_the_failure_before_it() {
+            using var search = new ManualResetEventSlim(initialState: true);
+            using var rig = new Rig { HoldMount = search, MountAnswersFromTry = 2 };
+            await rig.BootAsync();
+            Assert.That(rig.MountCard.State, Is.EqualTo(EquipmentConnectionState.Error));
+            search.Reset();
+
+            var recovery = ((IEquipmentConnections)rig.Reconnector).RecoverAsync(EquipmentRole.Mount, CancellationToken.None);
+            await UntilAsync(() => rig.MountTries == 2, "the recovery's connect");
+            Assert.That((rig.MountCard.State, rig.MountCard.WaitingForDevice), Is.EqualTo((EquipmentConnectionState.Connecting, false)));
+
+            search.Set();
+            await recovery.WaitAsync(TimeSpan.FromSeconds(10)); // throws "Failed to connect" on the old failure
+            Assert.That(rig.MountCard.State, Is.EqualTo(EquipmentConnectionState.Connected));
+        }
+
+        [Test]
+        public async Task A_recovery_of_another_mount_ends_the_wait_for_the_first_and_is_not_undone_by_it() {
+            using var search = new ManualResetEventSlim(initialState: true);
+            using var rig = new Rig { HoldMount = search, MountAnswersFromTry = 2 };
+            await rig.BootAsync();
+            search.Reset();
+            rig.Remembered.Remove(Mount);
+            rig.Remembered.Add(OtherMount);
+
+            await rig.Reconnector.RecoverAsync(DeviceType.Telescope, CancellationToken.None);
+            await UntilAsync(() => rig.MountTries == 2, "the recovery's connect");
+            await rig.WaitIsOverAsync();
+
+            search.Set();
+            await UntilAsync(() => rig.MountCard.State != EquipmentConnectionState.Connecting, "the other mount");
+            Assert.That((rig.MountCard.State, rig.MountCard.DeviceId), Is.EqualTo((EquipmentConnectionState.Connected, OtherMount.UniqueId)));
         }
 
         [TestCase("switches the toggle off")]

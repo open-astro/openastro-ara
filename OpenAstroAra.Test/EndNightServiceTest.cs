@@ -696,6 +696,37 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
         }
 
+        // Another app can start a move in the minutes of the warm-up: tracking may read off while the mount slews.
+        [Test]
+        public async Task A_mount_that_moves_again_after_the_warm_up_is_stopped_before_the_power_goes() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount();
+                mount.TrackingEnabled = !Calls().Contains("tracking-off");
+                mount.Slewing = Calls().Contains("notify") && !Calls().Contains("abort-slew");
+                return mount;
+            });
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls().IndexOf("abort-slew"), Is.GreaterThan(Calls().IndexOf("notify")));
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        // With a mount, the mount's own step ends them; with none, nothing else does.
+        [Test]
+        public async Task A_focus_loop_ends_before_the_devices_go_also_with_no_mount_connected() {
+            telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo { Connected = false });
+            var focusLoop = new Mock<IGuideFocusService>();
+            focusLoop.Setup(f => f.IsActive).Returns(() => !Calls().Contains("stop-focus-loop"));
+            focusLoop.Setup(f => f.StopAsync()).Callback(() => Log("stop-focus-loop")).Returns(Task.CompletedTask);
+            var sut = CreateSUT(occupancy: new RigOccupancy().RegisterGuideFocus(() => focusLoop.Object));
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.That(Calls().IndexOf("stop-focus-loop"), Is.InRange(0, Calls().IndexOf("disconnect-filter-wheel")));
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+        }
+
         [Test]
         public async Task A_plan_started_during_the_warm_up_keeps_the_host_on() {
             sequencer.Setup(s => s.UnfinishedRunIdsAsync(It.IsAny<CancellationToken>()))
