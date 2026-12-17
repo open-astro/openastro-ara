@@ -1,6 +1,10 @@
 ### Added
 
-- **Shut down or restart the rig's computer from the app** (#1901): a power button directly right of the settings gear, in Simple Mode, on a phone and in the full UI, opens the same window in both looks. It names the plan that would be lost, lists what happens, and asks about the mount: leave it where it is (chosen already), send it Home, or park it. The mount never makes a move you did not choose, and its tracking is always off before the power goes. The window shows each step, can be closed while the rig goes on by itself, and has Cancel until the computer goes down. It says "You can switch the power off" only a minute and a half after the rig left the network, and says so when the rig did not go down. "Restart instead" restarts the computer and waits until the rig is back. A lost link during a shutdown is no alarm: no "Rig not connected", and the full UI does not go back to the profile screen. English and Brazilian Portuguese.
+- **Shut down or restart the rig's computer from the app** (#1901): a power button directly right of the settings gear, in Simple Mode, on a phone and in Standard, opens the same window in both looks. It names the plan that would be lost, lists what happens (also that a camera Ara lost contact with may still be cold), and asks about the mount: leave it where it is (chosen already), send it Home, or park it. The mount never makes a move you did not choose, and its tracking is always off before the power goes. The window shows each step, can be closed while the rig goes on by itself, and has Cancel until the computer goes down. It says "You can switch the power off" only a minute and a half after the rig left the network, and says so when the rig did not go down. "Restart instead" restarts the computer and waits until the rig is back. A lost link during a shutdown is no alarm: no "Rig not connected", and Standard does not go back to the profile screen. English and Brazilian Portuguese.
+
+### Changed
+
+- **On Android, the back swipe is the same as the Back button everywhere in the app** (#1901): it closes what lies on top, such as the shutdown window, and never the page under it. The page no longer shrinks under your finger while you swipe.
 
 ### Added (Daemon)
 
@@ -9,5 +13,5 @@
 
 ### Changed (Daemon)
 
-- **A camera warm-up that was cut short reads as failed** (#1901): when the camera refused a step of the warm-up, the cooler went off early and End Night still called it done.
+- **A camera warm-up that was cut short reads as failed** (#1901): when the camera refused a step of the warm-up, the cooler went off early and End Night still called it done. And with a camera that Ara lost contact with, End Night said that no warm-up was needed; now it says that the camera may still be cold.
 - **Emergency Stop ends a shutdown from the moment it is pressed** (#1901): a hung device that held up the stop could let the computer go down first.

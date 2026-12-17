@@ -13806,6 +13806,12 @@ abstract class AppLocalizations {
   /// **'The camera warms up and its cooler goes off. This can take up to 30 minutes.'**
   String get shutdownWillWarm;
 
+  /// A step in the shutdown window's list: Ara lost the camera, or is still connecting to it
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has no contact with the camera now, so it cannot warm it up. The camera may still be cold.'**
+  String get shutdownCameraLost;
+
   /// The last step in the shutdown window's list
   ///
   /// In en, this message translates to:

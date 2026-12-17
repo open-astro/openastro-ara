@@ -74,6 +74,41 @@ Future<void> _press(WidgetTester tester, String key) async {
   await settle(tester);
 }
 
+/// Two presses on the same spot, as fast as cold fingers do it.
+Future<void> _pressTwice(WidgetTester tester, String key) async {
+  final at = tester.getCenter(find.byKey(Key(key)));
+  await tester.tapAt(at);
+  for (var i = 0; i < 9; i++) {
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(milliseconds: 10));
+  }
+  await tester.tapAt(at);
+  await settle(tester);
+}
+
+/// Standard says first, in a dialog, that a device needs a person.
+Future<void> _closeDialog(WidgetTester tester) async {
+  final told = find.descendant(of: find.byType(Dialog), matching: find.text('Close'));
+  if (told.evaluate().isEmpty) return;
+  await tester.tap(told);
+  await settle(tester);
+}
+
+/// [answer] of the rig for a device, with [changes] in its [part].
+Map<String, Object?> _device(String path, String part, Map<String, Object?> changes) {
+  final answer = rigAnswers()[path]! as Map<String, Object?>;
+  return {
+    path: {
+      ...answer,
+      part: {...answer[part]! as Map<String, Object?>, ...changes},
+    },
+  };
+}
+
+/// How bright [color] is in Night mode, which keeps only red.
+double _atNight(Color color) =>
+    color.r * 0.30 + color.g * 0.59 + color.b * 0.11;
+
 /// The rig says that its computer goes down now.
 void _goDown(RigLink link, {bool restart = false}) =>
     link.send('end_night.progress', {
@@ -369,17 +404,118 @@ void main() {
           final shell = await showLook(tester, look, _rig({
             '/api/v1/equipment/telescope': {'device_id': 'd', 'name': 'Mount', 'state': state},
           }));
-          // The full UI says first, in a dialog, that the mount needs a person.
-          final told = find.descendant(of: find.byType(Dialog), matching: find.text('Close'));
-          if (told.evaluate().isNotEmpty) {
-            await tester.tap(told);
-            await settle(tester);
-          }
+          await _closeDialog(tester);
           await _open(tester);
           expect(_in(find.textContaining('Ara has no contact with the mount')), findsOneWidget, reason: state);
           expect(find.byKey(const Key('shutdown-go')), findsNothing, reason: state);
           await closeLook(tester, shell);
         }
+      });
+
+      testWidgets('a camera Ara lost contact with may still be cold: the window says so before the start', (tester) async {
+        for (final state in ['error', 'connecting']) {
+          final rig = _rig({
+            '/api/v1/equipment/camera': {'device_id': 'd', 'name': 'ASI2600MC', 'state': state},
+          });
+          final shell = await showLook(tester, look, rig);
+          await _closeDialog(tester);
+          await _open(tester);
+          expect(_in(find.textContaining('Ara has no contact with the camera')), findsOneWidget, reason: state);
+          expect(_in(find.textContaining('up to 30 minutes')), findsNothing, reason: state);
+          expect(find.byKey(const Key('shutdown-go')), findsOneWidget, reason: 'the camera keeps nothing on');
+          await closeLook(tester, shell);
+        }
+      });
+
+      testWidgets('a parked mount is offered no move', (tester) async {
+        final rig = _rig(_device('/api/v1/equipment/telescope', 'runtime', {'parked': true, 'tracking': false}));
+        final shell = await showLook(tester, look, rig);
+        await _open(tester);
+        expect(_in(find.text('The mount is parked and stays parked.')), findsOneWidget);
+        expect(find.byKey(const Key('shutdown-mount-0')), findsNothing);
+        await _press(tester, 'shutdown-go');
+        expect(rig.sent[_start], {'mount': 'leave'});
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('a move the mount cannot make cannot be chosen, and the window says so', (tester) async {
+        for (final (option, can) in [(1, 'can_find_home'), (2, 'can_park')]) {
+          final rig = _rig(_device('/api/v1/equipment/telescope', 'capabilities', {can: false}));
+          final shell = await showLook(tester, look, rig);
+          await _open(tester);
+          final row = find.byKey(Key('shutdown-mount-$option'));
+          expect(find.descendant(of: row, matching: find.text('This mount cannot do that.')), findsOneWidget, reason: can);
+          expect(_in(find.text('This mount cannot do that.')), findsOneWidget, reason: can);
+          await _press(tester, 'shutdown-mount-$option');
+          expect(_in(find.text('The mount stays where it is. Its tracking goes off.')), findsOneWidget, reason: can);
+          await _press(tester, 'shutdown-go');
+          expect(rig.sent[_start], {'mount': 'leave'}, reason: can);
+          await closeLook(tester, shell);
+        }
+      });
+
+      testWidgets('in Night mode the chosen mount option is no darker than the others', (tester) async {
+        final shell = await showLook(tester, look, _rig());
+        await _open(tester);
+        Color drawn(int option) {
+          Color? color;
+          expect(
+            find.descendant(
+              of: find.byKey(Key('shutdown-mount-$option')),
+              matching: find.byWidgetPredicate((w) => w is Radio),
+            ),
+            paints..something((method, args) {
+              if (method != #drawCircle) return false;
+              color = (args[2] as Paint).color;
+              // The first one is its background, which shows nothing.
+              return color!.a > 0;
+            }),
+          );
+          return color!;
+        }
+
+        expect(_atNight(drawn(0)), greaterThanOrEqualTo(_atNight(drawn(1))));
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('a double press opens the window, and starts one shutdown that stays in view', (tester) async {
+        final rig = _rig();
+        final shell = await showLook(tester, look, rig);
+        await _pressTwice(tester, 'shutdown-button');
+        expect(find.byKey(const Key('shutdown-window')), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('shutdown-go')));
+        await _pressTwice(tester, 'shutdown-go');
+        expect(rig.told.where((p) => p.startsWith(_start)), [_start], reason: 'one start, and no cancel');
+        expect(_in(find.text('Shutting down')), findsOneWidget);
+        // A press that is meant counts again.
+        await _press(tester, 'shutdown-close');
+        expect(find.byKey(const Key('shutdown-window')), findsNothing);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('a start whose answer was lost shows the steps, and no failure', (tester) async {
+        final rig = _rig();
+        rig.lost[_start] = () =>
+            rig.answers[_statusPath] = _run('running', _steps(warm: 'running'));
+        final shell = await showLook(tester, look, rig);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        expect(_in(find.text('Shutting down')), findsOneWidget);
+        expect(_in(find.textContaining('That did not work')), findsNothing);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('without a link to the rig there is no Cancel that could not reach it', (tester) async {
+        final link = RigLink();
+        final shell = await showLook(tester, look, _rig(), socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        expect(find.byKey(const Key('shutdown-cancel')), findsOneWidget);
+        link.drop();
+        await settle(tester);
+        expect(find.byKey(const Key('shutdown-cancel')), findsNothing);
+        expect(_in(find.textContaining('Ara has no contact with the rig now.')), findsOneWidget);
+        await closeLook(tester, shell);
       });
 
       testWidgets('an event link that died unnoticed does not say that the rig is still on', (tester) async {
@@ -507,6 +643,45 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets("Android's back swipe is the same Back: the window first, then the page", (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    Future<void> swipe() async {
+      Future<void> tell(String method, [Map<String, Object?>? at]) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'flutter/backgesture',
+            const StandardMethodCodec().encodeMethodCall(MethodCall(method, at)),
+            (_) {},
+          );
+      Map<String, Object?> at(double progress) => {
+        'touchOffset': [5.0, 300.0],
+        'progress': progress,
+        'swipeEdge': 0,
+      };
+      await tell('startBackGesture', at(0));
+      await tester.pump();
+      await tell('updateBackGestureProgress', at(0.6));
+      await tester.pump();
+      await tell('commitBackGesture');
+      await settle(tester);
+      await settle(tester);
+    }
+
+    final shell = await showLook(tester, Look.phone, _rig());
+    final pages = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(pages.push(MaterialPageRoute<void>(builder: (_) => const Text('a page'))));
+    await settle(tester);
+    await settle(tester);
+    shell.read(shutdownProvider.notifier).show();
+    await settle(tester);
+    await swipe();
+    expect(find.byKey(const Key('shutdown-window')), findsNothing);
+    expect(find.text('a page'), findsOneWidget);
+    await swipe();
+    expect(find.text('a page'), findsNothing);
+    await closeLook(tester, shell);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('a phone on its side shows that the choices go on below', (tester) async {
     final shell = await showLook(tester, Look.phone, _rig(), size: const Size(844, 390));
     await _open(tester);
@@ -538,7 +713,7 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets('Full: the app stays where it is while the rig goes down, and goes back to the profiles after it', (tester) async {
+  testWidgets('Standard: the app stays where it is while the rig goes down, and goes back to the profiles after it', (tester) async {
     final link = RigLink();
     final shell = await showLook(tester, Look.full, _rig(), launch: true, socket: link.call);
     shell.read(profileGatePassedProvider.notifier).pass();

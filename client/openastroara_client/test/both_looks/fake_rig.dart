@@ -23,6 +23,9 @@ class FakeRig extends HttpOverrides {
   /// What a write answers, by its path.
   final replies = <String, Object?>{};
 
+  /// What it does on a write whose answer is then lost on the way, by its path.
+  final lost = <String, void Function()>{};
+
   /// Its computer is off: nobody answers.
   var off = false;
 
@@ -383,6 +386,10 @@ class _Request implements HttpClientRequest {
     if (answer is Uint8List) return _Response(200, answer);
     if (method != 'GET') {
       _rig.told.add(path);
+      if (_rig.lost[path] case final taken?) {
+        taken();
+        throw const SocketException('lost');
+      }
       return _Response(
         200,
         utf8.encode(jsonEncode(_rig.replies[path] ?? const <String, Object?>{})),

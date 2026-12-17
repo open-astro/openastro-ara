@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -22,6 +23,10 @@ import 'emergency_stop_button.dart';
 import 'inline_choices.dart';
 import 'keyboard_keeper.dart';
 
+/// After it opens, and when the steps take the place of the question, a press
+/// this soon was meant for what stood there before.
+const _kDoublePress = Duration(milliseconds: 500);
+
 /// The window behind [ShutdownButton], the same in both looks but for the
 /// surface it is drawn on. It lies above the Navigator, under the safety alarm:
 /// no page covers it, and it outlives the shell, the look and the rig link.
@@ -42,6 +47,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
   var _mount = ShutdownMount.leave;
   var _restart = false;
 
+  /// Runs for [_kDoublePress].
+  Timer? _changed;
+
   ShutdownNotifier get _shutdown => ref.read(shutdownProvider.notifier);
 
   @override
@@ -55,8 +63,19 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
     );
   }
 
+  void _justChanged() {
+    _changed?.cancel();
+    _changed = Timer(_kDoublePress, () {});
+  }
+
+  /// [does] it, unless this is the second half of a double press.
+  VoidCallback _meant(VoidCallback does) => () {
+    if (!(_changed?.isActive ?? false)) does();
+  };
+
   @override
   void dispose() {
+    _changed?.cancel();
     _keyboard.dispose();
     _scroll.dispose();
     _scope.dispose();
@@ -67,6 +86,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
   Widget build(BuildContext context) {
     ref.listen(shutdownProvider.select((s) => s.open), (_, open) {
       if (!open) return;
+      _justChanged();
       setState(() {
         _mount = ShutdownMount.leave;
         _restart = false;
@@ -74,6 +94,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scope.requestFocus();
       });
+    });
+    ref.listen(shutdownProvider.select((s) => s.stage), (_, stage) {
+      if (stage == ShutdownStage.steps) _justChanged();
     });
     // What an Emergency Stop did has to be read, and it shows under the window.
     ref.listen(emergencyStopInFlightProvider, (_, onItsWay) {
@@ -101,7 +124,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
                         key: const Key('shutdown-beside'),
                         behavior: HitTestBehavior.opaque,
                         excludeFromSemantics: true,
-                        onTap: _shutdown.hide,
+                        onTap: _meant(_shutdown.hide),
                         child: const ColoredBox(color: AraColors.dialogScrim),
                       ),
                     ),
@@ -234,7 +257,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
   ) {
     final close = TextButton(
       key: const Key('shutdown-close'),
-      onPressed: _shutdown.hide,
+      onPressed: _meant(_shutdown.hide),
       child: Text(l.shutdownClose),
     );
     final going = now.restart ? l.shutdownRestarting : l.shutdownGoing;
@@ -265,11 +288,11 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
               !(now.status?.cancelRequested ?? false))
             OutlinedButton(
               key: const Key('shutdown-cancel'),
-              // The theme's blue is too dark for words on the full UI's panel.
+              // The theme's blue is too dark for words on Standard's panel.
               style: OutlinedButton.styleFrom(
                 foregroundColor: AraColors.linkText,
               ),
-              onPressed: now.sending ? null : _shutdown.cancel,
+              onPressed: now.sending ? null : _meant(_shutdown.cancel),
               child: Text(
                 now.restart ? l.shutdownCancelRestart : l.shutdownCancel,
               ),
@@ -401,10 +424,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       return only(l.shutdownMountLost);
     }
     final parked = connected && mount!.parked;
-    final cooling = switch (ref.watch(cameraStatusProvider).value) {
-      final camera? => camera.isConnected && camera.coolerOn,
-      null => false,
-    };
+    final camera = ref.watch(cameraStatusProvider).value;
     final choices = connected && !parked;
     final move = choices ? _mount : ShutdownMount.leave;
     bool able(ShutdownMount m) => switch (m) {
@@ -428,7 +448,10 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
                   ShutdownMount.home => l.shutdownWillHome,
                   ShutdownMount.park => l.shutdownWillPark,
                 },
-          if (cooling) l.shutdownWillWarm,
+          if (camera != null && camera.isConnected) ...[
+            if (camera.coolerOn) l.shutdownWillWarm,
+          ] else if (camera != null && !camera.isDisconnected)
+            l.shutdownCameraLost,
           restart ? l.shutdownWillRestart : l.shutdownWillGoOff,
         ]),
         if (choices) ...[

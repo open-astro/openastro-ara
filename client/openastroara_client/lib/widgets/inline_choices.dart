@@ -50,6 +50,8 @@ class InlineChoices<T> extends StatelessWidget {
               key: Key('$id-$i'),
               value: o.$1,
               enabled: onChanged != null && (enabled?.call(o.$1) ?? true),
+              // The theme's blue is nearly black in Night mode.
+              activeColor: AraColors.linkText,
               dense: true,
               contentPadding: EdgeInsets.zero,
               title: Text(o.$2, style: style),

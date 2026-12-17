@@ -9925,6 +9925,8 @@
   "@shutdownMountLost": {"description": "In the shutdown window in place of everything else: Ara lost the mount, or is still connecting to it, so no shutdown can start"},
   "shutdownWillWarm": "The camera warms up and its cooler goes off. This can take up to 30 minutes.",
   "@shutdownWillWarm": {"description": "A step in the shutdown window's list: the camera's cooler is on"},
+  "shutdownCameraLost": "Ara has no contact with the camera now, so it cannot warm it up. The camera may still be cold.",
+  "@shutdownCameraLost": {"description": "A step in the shutdown window's list: Ara lost the camera, or is still connecting to it"},
   "shutdownWillGoOff": "The rig's computer shuts down.",
   "@shutdownWillGoOff": {"description": "The last step in the shutdown window's list"},
   "shutdownWillRestart": "The rig's computer restarts, and Ara connects to it again.",

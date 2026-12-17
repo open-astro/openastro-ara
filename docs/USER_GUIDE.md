@@ -740,7 +740,8 @@ only opens a window: nothing happens before you press **Shut down** in it.
 - **A mount that Ara loses after its tracking was confirmed off does not keep the computer on**, for
   example when you cut the mount's power while the camera warms up.
 - **If the camera does not warm up as it should, the computer still shuts down.** The window says that
-  the camera may still be cold, also when the power may go.
+  the camera may still be cold, also when the power may go. A camera Ara has lost contact with cannot be
+  warmed up: the window says so before you start.
 - A shutdown does not start while the rig installs an update, or formats or checks a drive. One of them
   started during the warm-up keeps the computer on, with a critical notice.
 - **Cut the power only when the window says "You can switch the power off".** That is a minute and a

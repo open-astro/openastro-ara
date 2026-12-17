@@ -8397,6 +8397,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The camera warms up and its cooler goes off. This can take up to 30 minutes.';
 
   @override
+  String get shutdownCameraLost =>
+      'Ara has no contact with the camera now, so it cannot warm it up. The camera may still be cold.';
+
+  @override
   String get shutdownWillGoOff => 'The rig\'s computer shuts down.';
 
   @override

@@ -2282,6 +2282,7 @@
   "shutdownNoMount": "O Ara não está conectado à montagem, então não pode desligar o rastreamento dela. Verifique a montagem você mesmo.",
   "shutdownMountLost": "O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.",
   "shutdownWillWarm": "A câmera aquece e o resfriador dela é desligado. Isso pode levar até 30 minutos.",
+  "shutdownCameraLost": "O Ara está sem contato com a câmera agora, então não pode aquecê-la. A câmera ainda pode estar fria.",
   "shutdownWillGoOff": "O computador do setup é desligado.",
   "shutdownWillRestart": "O computador do setup reinicia, e o Ara se conecta a ele de novo.",
   "shutdownMount": "A montagem",
