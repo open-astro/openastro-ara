@@ -151,6 +151,8 @@ async function openPage(query = {}, { answer = () => undefined, app = () => unde
       }
       now = until;
     },
+    // The page hangs: the clock goes on, and no timer runs until it is awake.
+    freeze(ms) { now += ms; },
     now: () => now,
   };
   return page;

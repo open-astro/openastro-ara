@@ -278,6 +278,29 @@ test('an app that takes 3 s to answer: the move waits, goes once, and nothing is
   assert.equal(message(p), null);
 });
 
+for (const [button, what] of [['i-goto', 'GoTo M 31'], ['i-home', 'Home']]) {
+  test(`a page that hangs right after it asked the app does not send ${what} on the old yes`, async () => {
+    let yes;
+    const p = await open({ waits: [], app: (e) => (e.type === 'moveNow' ? new Promise((r) => { yes = r; }) : undefined) });
+    await p.click(button);
+    p.freeze(6000);
+    yes();                                        // read before the timer that gives up
+    await p.settle();
+    assert.deepEqual(slews(p), []);
+    assert.equal(message(p), `⚠ ${what}: no answer`);
+    assert.equal(p.el(button).disabled, false);
+  });
+}
+
+test('Emergency Stop while the app is asked and never answers: no move, and no word about an answer', async () => {
+  const p = await open({ waits: [], app: (e) => (e.type === 'moveNow' ? never() : undefined) });
+  await p.click('i-goto');
+  await p.cmd({ type: 'stopped' });
+  await p.pass(6000);
+  assert.deepEqual(slews(p), []);
+  assert.equal(message(p), null);
+});
+
 test('a yes that comes after the page gave up moves nothing', async () => {
   let yes;
   const p = await open({ waits: [], app: (e) => (e.type === 'moveNow' ? new Promise((r) => { yes = r; }) : undefined) });
