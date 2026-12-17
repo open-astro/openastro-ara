@@ -80,7 +80,10 @@ Future<void> _says(
 /// Before a page loads again the app asks its local server for a sign of life,
 /// over a real socket: real time for that.
 Future<void> _serverAnswers(WidgetTester tester) async {
-  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+  await tester.runAsync(() async {
+    await _server.answers(); // as long as it takes here, and the app asked first
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  });
   await settle(tester);
 }
 
@@ -700,6 +703,7 @@ void main() {
     c.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
     await _press(tester, find.byKey(const Key('simple-sky')));
     await _says(tester, 'lost');
+    await _answersUntil(tester, () => _web.loaded.length > 1);
     expect(_web.loaded, hasLength(2));
     expect(_given('noAnswer'), '{what} não foi enviado, porque o app não respondeu.');
     await closeLook(tester, c);
@@ -765,6 +769,7 @@ void main() {
     expect((await _asks(tester, first)).$1, 200);
     await _press(tester, _switch);
     await _says(tester, 'lost');
+    await _answersUntil(tester, () => _web.loaded.length > 1);
     expect(_web.loaded, hasLength(2));
     expect(_given('turn'), '4');
     expect(_given('page'), isNot(first));
@@ -834,6 +839,7 @@ void main() {
     page.want(true);
     await settle(tester);
     page.want(false);
+    await _answersUntil(tester, () => _web.loaded.length > 1);
     expect(_web.loaded, hasLength(2));
     expect(
       jsonDecode(_web.loaded.last.queryParameters['optics']!),
@@ -942,6 +948,7 @@ void main() {
     expect(_web.shown, 0);
     expect(_web.loaded, hasLength(1), reason: 'not behind the picture');
     await _press(tester, find.byKey(const Key('simple-sky')));
+    await _answersUntil(tester, () => _web.loaded.length > 1);
     expect((_web.views, _web.loaded.length, _web.shown), (2, 2, 1));
     expect(_web.loaded.last.queryParameters['api'], 'http://rig.test:5555');
     expect(_web.loaded.last.queryParameters['lat'], '41.0');
@@ -976,6 +983,7 @@ void main() {
       expect(_web.loaded, hasLength(i));
     }
     await _says(tester, 'lost');
+    await _answersUntil(tester, () => _web.loaded.length > 3);
     expect(_web.loaded, hasLength(4));
     expect(_web.closed, [1, 2, 3, 4]);
     expect(find.text('Planetarium unavailable'), findsOneWidget);
@@ -1001,9 +1009,11 @@ void main() {
       expect(find.text('Planetarium unavailable'), findsOneWidget);
       await again(tester, c);
       expect(find.text('Planetarium unavailable'), findsNothing);
+      await _answersUntil(tester, () => _web.loaded.length > 4);
       expect((_web.loaded.length, _web.shown), (5, 1));
       // With as many tries as the first time.
       await _says(tester, 'lost');
+      await _answersUntil(tester, () => _web.loaded.length > 5);
       expect(_web.loaded, hasLength(6));
       await closeLook(tester, c);
     });

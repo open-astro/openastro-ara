@@ -4588,7 +4588,7 @@ void main() {
     final x = tester.getCenter(button).dx;
     expect(x, greaterThan(tester.getCenter(find.byIcon(Icons.nights_stay_outlined)).dx));
     expect(x, lessThan(tester.getCenter(find.byTooltip('Settings')).dx));
-    expect(find.byTooltip('Switch look: Full UI'), findsOneWidget);
+    expect(find.byTooltip('Switch look: Standard'), findsOneWidget);
     await tester.tap(button);
     await tester.pump();
     expect(c.read(simpleModeProvider).value, isFalse);
@@ -4610,7 +4610,7 @@ void main() {
       expect(c.read(simpleModeActiveProvider), isTrue);
       expect(find.byType(SimpleShell), findsOneWidget);
       expect(find.byKey(const Key('switch-look')), findsNothing);
-      expect(find.byTooltip('Switch look: Full UI'), findsNothing);
+      expect(find.byTooltip('Switch look: Standard'), findsNothing);
       // A jump to another full-UI tab stays here and writes nothing.
       c.read(selectedTabIndexProvider.notifier).select(kPlanningTabIndex);
       await tester.pump();
