@@ -17,6 +17,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -80,20 +81,21 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
     public ConcurrentQueue<(string Path, string Body)> Puts { get; } = new();
 
     private ScriptedAlpacaDevice(HttpListener listener, int port, Func<string, string?>? responder, Func<string, string?>? putResponder,
-            Func<string, string, string?>? putBodyResponder = null) {
+            Func<string, string, string?>? putBodyResponder = null, int atOnce = 1) {
         BaseUri = new Uri($"http://127.0.0.1:{port}/");
         _listener = listener;
         _responder = responder;
         _putResponder = putResponder;
         _putBodyResponder = putBodyResponder;
-        _loop = Task.Run(LoopAsync);
+        _loop = Task.WhenAll(Enumerable.Range(0, atOnce).Select(_ => Task.Run(LoopAsync)));
     }
 
     public Uri BaseUri { get; }
 
-    public static ScriptedAlpacaDevice Start(Func<string, string?>? responder = null, Func<string, string?>? putResponder = null) {
+    /// <param name="atOnce">How many requests it answers side by side; 1: a slow answer holds up the next.</param>
+    public static ScriptedAlpacaDevice Start(Func<string, string?>? responder = null, Func<string, string?>? putResponder = null, int atOnce = 1) {
         var (listener, port) = LoopbackListener.Bind();
-        return new ScriptedAlpacaDevice(listener, port, responder, putResponder);
+        return new ScriptedAlpacaDevice(listener, port, responder, putResponder, atOnce: atOnce);
     }
 
     /// <summary>A device whose PUT script sees the form body: <paramref name="putResponder"/> gets the

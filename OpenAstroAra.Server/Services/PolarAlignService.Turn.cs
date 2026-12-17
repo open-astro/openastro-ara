@@ -63,9 +63,9 @@ namespace OpenAstroAra.Server.Services {
         /// (<see cref="StopSends"/> stops). The run's exit has its own window (<see cref="StopVerifyWindow"/>).</summary>
         internal TimeSpan TurnStopWindow { get; set; } = TimeSpan.FromSeconds(25);
 
-        /// <summary>How long one reading in the check of a stop may take before another is asked for. An AlpacaBridge before 7.0
-        /// takes 8 to 10 s for one where the mount needs 1 s for each reply, and it still counts. Neither a stop nor a reading
-        /// waits for the other.</summary>
+        /// <summary>How long one reading in the check of a stop may take before another is asked for: well past the answers of the
+        /// slowest link it can work on (5 s). What an AlpacaBridge before 7.0 is asked for where the mount itself is slow:
+        /// <see cref="AlpacaTelescopeDevice.ReadState"/>. Neither a stop nor a reading waits for the other.</summary>
         internal TimeSpan TurnReadTimeout { get; set; } = TimeSpan.FromSeconds(12);
 
         /// <summary>No new sample of the mount for this long: nobody sees it, and its stop is sent again. Longer than the stalls

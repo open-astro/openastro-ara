@@ -241,7 +241,8 @@ framing/focus loop when you need to point or focus by eye.
   mount that keeps turning, whose connection is lost during the turn, or that Ara cannot see stand still within
   25 seconds of the stop, ends the run with no frame taken. An answer of the mount that takes longer than 12 seconds does not count: on a link that is always that
   slow, Polar Align cannot finish, and Stop ends with the message to cut the mount's power even when the mount did
-  stop. The plate solves say what the mount did. When the three frames show the same field (the mount did not turn, or the
+  stop. With AlpacaBridge 5 or 6 and an iOptron mount the same can happen when the mount itself needs more than
+  about a second for each reply; AlpacaBridge 7.0 does not have that limit. The plate solves say what the mount did. When the three frames show the same field (the mount did not turn, or the
   camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
   the turn the motor was told (a slipping clutch, a stalled motor), the run ends and says so; check
   the mount and start again. A turn that ran a few degrees long because the mount was slow to take

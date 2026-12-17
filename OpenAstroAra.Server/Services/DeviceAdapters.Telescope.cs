@@ -19,10 +19,12 @@ using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -141,6 +143,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         // The library tests the connection on a client's first use, for up to 1 s: here, not on a stop. It does not throw.
         _ = motion.InterfaceVersion;
         _ = starts.InterfaceVersion;
+        _asksTheMountForEachValue = AsksTheMountForEachValue();
     }
     public bool Connected => client.Connected;
     public void Stop() => AbortSlew();
@@ -205,7 +208,71 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         }
     }
     public void AbortSlew() => SendMotion(motion.AbortSlew);
-    public TelescopeState? ReadState() => client.TelescopeState;
+
+    private bool _asksTheMountForEachValue;
+    private volatile bool _stateIsSlow;
+
+    /// <summary>A whole state that takes longer than this is slow: one takes 2 to 3 s where the mount answers in 0.3 s.</summary>
+    internal TimeSpan SlowStateAfter { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>#2067 — the iOptron driver of AlpacaBridge before 7.0 asks the mount about ten times, one after the other, for one
+    /// state: 8 to 15 s where each reply takes 1 s, and the stops wait in the same line. Once a state was slow, only the position
+    /// and Slewing are asked for, two or three questions. Ara stamps them as that driver stamps a state: with the time they were
+    /// in. Any other driver is asked for its state however long it takes: its stamp may say that an answer is an old one, and the
+    /// single values do not.</summary>
+    public TelescopeState? ReadState() {
+        if (!_asksTheMountForEachValue) {
+            return client.TelescopeState;
+        }
+        if (_stateIsSlow) {
+            return ReadPositionAndSlewing();
+        }
+        var state = Task.Run(() => client.TelescopeState);
+        if (Task.WaitAny([state], SlowStateAfter) == 0) {
+            return state.GetAwaiter().GetResult();
+        }
+        // That state is on its way and cannot be called back. Whichever is in first is this reading.
+        _stateIsSlow = true;
+        var values = Task.Run(ReadPositionAndSlewing);
+        var first = Task.WhenAny(state, values).GetAwaiter().GetResult();
+        var other = first == state ? values : state;
+        _ = other.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        return (first.IsFaulted ? other : first).GetAwaiter().GetResult();
+    }
+
+    /// <summary>All at once: on a slow network they would take a multiple of the time one after the other. The pier side costs the
+    /// mount nothing: that driver works it out from the position.</summary>
+    private TelescopeState ReadPositionAndSlewing() {
+        var ra = Task.Run(() => client.RightAscension);
+        var dec = Task.Run(() => client.Declination);
+        var slewing = Task.Run(() => ValueOrNull(() => client.Slewing));
+        var side = Task.Run(() => ValueOrNull(() => client.SideOfPier));
+        Task.WhenAll(ra, dec, slewing, side).GetAwaiter().GetResult();
+        return new TelescopeState {
+            RightAscension = ra.Result, Declination = dec.Result, Slewing = slewing.Result, SideOfPier = side.Result, TimeStamp = DateTime.UtcNow,
+        };
+    }
+
+    /// <summary>Null for a value the driver refuses: it leaves such a one out of its state.</summary>
+    private static T? ValueOrNull<T>(Func<T> read) where T : struct {
+        try {
+            return read();
+        } catch (Exception ex) when (!IsNoAnswer(ex)) {
+            return null;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A driver that does not say what it is is read as any other: by its whole state.")]
+    private bool AsksTheMountForEachValue() {
+        try {
+            return client.DriverInfo.Contains("AlpacaCore iOptron", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(client.DriverVersion.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) && major < 7;
+        } catch (Exception) {
+            return false;
+        }
+    }
+
     public void Park() => client.Park();
     public void Unpark() => client.Unpark();
     public void FindHome() => client.FindHome();

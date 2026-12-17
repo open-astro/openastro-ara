@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using ASCOM.Common.DeviceStateClasses;
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Server.Contracts;
@@ -261,6 +262,106 @@ namespace OpenAstroAra.Test {
             Assert.That((now!.RaHours, now.DecDegrees, now.Slewing, now.SideOfPier), Is.EqualTo((7.5, 88.5, (bool?)true, PierSide.pierWest)));
             Assert.That(now.SampledAtUtc, Is.EqualTo(new DateTimeOffset(2026, 12, 16, 1, 39, 7, 250, TimeSpan.Zero)));
             Assert.That(now.SampledWithin, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(50)), "the driver may stamp its answer at the end of it");
+        }
+
+        // #2067 — the iOptron driver of AlpacaBridge before 7.0 asks the mount about ten times for one state: on a link where each
+        // reply takes a second, longer than Polar Align gives a reading. Any other driver's stamp is worth the wait: it tells an
+        // old answer from a new one.
+        [TestCase("AlpacaCore iOptron Driver v1.0", "5.0.2", true)]
+        [TestCase("AlpacaCore iOptron Driver v1.0", "6.0.1", true)]
+        [TestCase("AlpacaCore iOptron Driver v1.0", "7.0.0-beta.1", false)]
+        [TestCase("AlpacaCore iOptron Driver v1.0", "", false)]
+        [TestCase("AlpacaCore OnStep Driver v1.0", "6.0.1", false)]
+        public async Task Once_a_state_was_slow_such_a_driver_is_asked_for_the_position_and_Slewing_alone(string driver, string version, bool alone) {
+            var slow = false;
+            await using var box = StatefulBox(driver, version, () => Thread.Sleep(slow ? 1500 : 0));
+            using var mount = Connected(box);
+
+            mount.ReadState();
+            var asked = Asked(box);
+            slow = true;
+            mount.ReadState();
+            Asked(box);
+            var before = DateTime.UtcNow;
+            var last = mount.ReadState();
+
+            Assert.That(asked, Is.EqualTo("devicestate"), "a quick state is taken whole");
+            Assert.That(Asked(box), Is.EqualTo(alone ? "declination rightascension sideofpier slewing" : "devicestate"));
+            Assert.That((last!.RightAscension, last.Declination, last.Slewing), Is.EqualTo(((double?)6.0, (double?)45.0, (bool?)false)));
+            Assert.That(last.TimeStamp >= before, Is.EqualTo(alone), "stamped with the time the values were in, as such a driver stamps its state");
+        }
+
+        // The reading that finds the state slow takes whatever comes in first: the state on its way, or the values asked for since.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_reading_that_finds_the_state_slow_does_not_wait_for_it(bool valuesAnswer) {
+            using var answer = new ManualResetEventSlim();
+            await using var box = StatefulBox("AlpacaCore iOptron Driver v1.0", "6.0.1", () => answer.Wait(TimeSpan.FromSeconds(8)),
+                () => valuesAnswer ? null : ScriptedAlpacaDevice.Error("no reply"));
+            using var mount = Connected(box);
+
+            var reading = Task.Run(mount.ReadState);
+            var waited = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(3))) != reading;
+            answer.Set();
+            var state = await reading;
+
+            Assert.That(waited, Is.EqualTo(!valuesAnswer), "values that fail do not cost the state that is still on its way");
+            Assert.That((state!.RightAscension, state.Declination, state.Slewing), Is.EqualTo(((double?)6.0, (double?)45.0, (bool?)false)));
+        }
+
+        // On a slow network each answer takes seconds. The values are one round trip, as a state is, and the pier side is among
+        // them, or the telescope service would ask for it after them.
+        [Test]
+        public async Task The_values_asked_for_instead_of_a_slow_state_are_asked_for_at_the_same_time() {
+            using var all = new CountdownEvent(4);
+            var together = true;
+            var slow = false;
+            await using var box = StatefulBox("AlpacaCore iOptron Driver v1.0", "6.0.1", () => Thread.Sleep(slow ? 1500 : 0), onValue: () => {
+                all.Signal();
+                together &= all.Wait(TimeSpan.FromSeconds(4));
+            });
+            using var mount = Connected(box);
+            slow = true;
+
+            var state = mount.ReadState();
+
+            Assert.That(together, Is.True, "one waited for another's answer");
+            Assert.That(state!.SideOfPier, Is.EqualTo(ASCOM.Common.DeviceInterfaces.PointingState.Normal));
+        }
+
+        private static ScriptedAlpacaDevice StatefulBox(string driver, string version, Action onState, Func<string?>? onPosition = null, Action? onValue = null) {
+            var mount = Mount();
+            return ScriptedAlpacaDevice.Start(path => {
+                if (path.Split('/')[^1] is "rightascension" or "declination" or "slewing" or "sideofpier") {
+                    onValue?.Invoke();
+                }
+                switch (path.Split('/')[^1]) {
+                    case "interfaceversion": return "4";
+                    case "driverinfo": return $"\"{driver}\"";
+                    case "driverversion": return $"\"{version}\"";
+                    case "sideofpier": return "0";
+                    case "rightascension" when onPosition?.Invoke() is { } answer: return answer;
+                    case "devicestate":
+                        onState();
+                        return """[{"Name":"Declination","Value":45.0},{"Name":"RightAscension","Value":6.0},{"Name":"Slewing","Value":false},{"Name":"TimeStamp","Value":"2026-12-16T01:39:07.250Z"}]""";
+                    default: return mount(path);
+                }
+            }, atOnce: 6);
+        }
+
+        private static ITelescopeDevice Connected(ScriptedAlpacaDevice box) {
+            var mount = AlpacaTelescopeDevice.Create(Device(box));
+            ((AlpacaTelescopeDevice)mount).SlowStateAfter = TimeSpan.FromSeconds(1);
+            mount.Connect();
+            Asked(box);
+            return mount;
+        }
+
+        /// <summary>The properties asked for since the last call, in the order of their names.</summary>
+        private static string Asked(ScriptedAlpacaDevice box) {
+            var asked = string.Join(" ", box.Gets.Select(g => g.Split('/')[^1]).Order(StringComparer.Ordinal));
+            box.Gets.Clear();
+            return asked;
         }
 
         // A driver may leave the stamp out. Asking for each property after that would take twice as long: on a slow link longer
