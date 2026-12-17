@@ -197,7 +197,11 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_rig_card_test.dart',
       test: '#1559: Reconnect on the session rig keeps the launch gate open',
     ),
-    full: Gap('Standard goes back to the profile screen after 15 s (#1570).'),
+    full: ByItself(
+      'the link drops',
+      provenBy: 'test/both_looks/rig_link_drop_test.dart',
+      test: 'Standard keeps its page under the Connect card while the link is down, and the card goes when it is back',
+    ),
   ),
   Feature(
     'See that the rig waits for a device after it started',

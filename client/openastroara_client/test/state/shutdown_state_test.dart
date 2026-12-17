@@ -9,7 +9,6 @@ import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/end_night_api.dart';
 import 'package:openastroara/services/refusal.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
-import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/shutdown_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
@@ -682,20 +681,6 @@ void main() {
     n.rig.holds = null;
     n.settle();
     expect(n.state.status!.stateOf('warm_cooler'), EndNightStepState.running);
-  }));
-
-  test('Standard does not go back to the profile screen while the rig leaves', _night((n) {
-    n.container.read(profileGatePassedProvider.notifier).pass();
-    n.container.listen(rigUnreachableReturnProvider, (_, _) {});
-    n.goDown();
-    n.link(false);
-    n.async.elapse(const Duration(minutes: 3));
-    expect(n.container.read(profileGatePassedProvider), isTrue);
-    // Done with it: the lost link counts again.
-    n.shutdown.hide();
-    n.settle();
-    n.async.elapse(rigUnreachableGrace + const Duration(seconds: 1));
-    expect(n.container.read(profileGatePassedProvider), isFalse);
   }));
 
   group('the rig\'s answer', () {

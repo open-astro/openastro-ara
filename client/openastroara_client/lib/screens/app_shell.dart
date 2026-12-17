@@ -14,6 +14,7 @@ import '../widgets/notifications/notification_center.dart';
 import '../widgets/backup_stream_chip.dart';
 import '../widgets/command_palette.dart';
 import '../widgets/page_with_stop.dart';
+import '../widgets/rig_link_cover.dart';
 import 'shell_listeners.dart';
 import '../widgets/equipment/equipment_status_chip.dart';
 
@@ -271,6 +272,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                                   }),
                                   bodies: [for (final t in _tabs) t.body],
                                 ),
+                                // Gap 1 (ADR 0027): no rig, the card over the
+                                // page, which keeps its state under it.
+                                const RigLinkCover(),
                               ],
                             ),
                           ),
