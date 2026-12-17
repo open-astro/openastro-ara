@@ -283,6 +283,103 @@ void main() {
     expect(n.state.stage, ShutdownStage.ask);
   });
 
+  _night('a dead event link is no rig that still answers: it is asked, and then waited for', (n) {
+    n.goDown();
+    n.rig.fails = DioException(requestOptions: RequestOptions());
+    n.async.elapse(kShutdownStillUp + const Duration(seconds: 1));
+    expect(n.state.stage, ShutdownStage.gone);
+    expect(n.state.error, isNull, reason: 'a rig that is off need not answer');
+    n.async.elapse(kShutdownHaltWait - const Duration(seconds: 3));
+    expect(n.state.stage, ShutdownStage.gone);
+    n.async.elapse(const Duration(seconds: 5));
+    expect(n.state.stage, ShutdownStage.safe);
+    n.link(false);
+    expect(n.state.stage, ShutdownStage.safe);
+  });
+
+  _night('a rig that missed one answer and then answers did not shut down', (n) {
+    n.goDown();
+    n.rig.fails = DioException(requestOptions: RequestOptions());
+    n.async.elapse(kShutdownStillUp + const Duration(seconds: 1));
+    expect(n.state.stage, ShutdownStage.gone);
+    n.rig.fails = null;
+    n.async.elapse(const Duration(seconds: 4));
+    expect(n.state.stage, ShutdownStage.notDown);
+  });
+
+  _night('an error the rig answers with is an answer: it is not gone', (n) {
+    n.goDown();
+    final asked = RequestOptions();
+    n.rig.fails = DioException(
+      requestOptions: asked,
+      response: Response(requestOptions: asked, statusCode: 500),
+    );
+    n.async.elapse(kShutdownStillUp + kShutdownHaltWait * 2);
+    expect(n.state.stage, ShutdownStage.goingDown);
+  });
+
+  _night('a restart over a dead event link is back once the rig answers', (n) {
+    n.goDown(restart: true);
+    n.rig.fails = DioException(requestOptions: RequestOptions());
+    n.async.elapse(kShutdownStillUp + const Duration(seconds: 30));
+    expect(n.state.stage, ShutdownStage.gone);
+    n.rig
+      ..fails = null
+      ..now = _status('idle', run: null, cancellable: false);
+    n.async.elapse(const Duration(seconds: 4));
+    expect(n.state.stage, ShutdownStage.back);
+  });
+
+  _night('back in front, the app asks the rig at once', (n) {
+    n.goDown();
+    n.rig.fails = DioException(requestOptions: RequestOptions());
+    n.shutdown.resumed();
+    n.settle();
+    expect(n.state.stage, ShutdownStage.gone);
+  });
+
+  _night('a read that failed is no news once the next one is answered', (n) {
+    n.shutdown.show();
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    n.rig.fails = DioException(requestOptions: RequestOptions());
+    n.shutdown.resumed();
+    n.settle();
+    expect(n.state.error, isNotNull);
+    n.rig.fails = null;
+    n.async.elapse(const Duration(seconds: 4));
+    expect(n.state.stage, ShutdownStage.steps);
+    expect(n.state.error, isNull);
+  });
+
+  _night('another rig at the address since the last answer is never told to start', (n) {
+    n.shutdown.show();
+    n.settle();
+    n.link(false);
+    n.rig
+      ..now = _status('idle', run: null, cancellable: false, can: null)
+      ..holds = Completer();
+    n.link(true); // its first answer is still on its way
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    n.rig.holds!.complete();
+    n.settle();
+    expect(n.rig.sent, isEmpty);
+    expect(n.state.status!.hostActions, isNull, reason: 'the window now says why');
+  });
+
+  _night('nothing is started on an old answer while the rig gives no new one', (n) {
+    n.shutdown.show();
+    n.settle();
+    n.link(false);
+    n.rig.fails = DioException(requestOptions: RequestOptions());
+    n.link(true);
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    expect(n.rig.sent, isEmpty);
+    expect(n.state.error, isNotNull);
+  });
+
   _night('a rig that did not go down is never "safe", also when its link is lost later', (n) {
     n.goDown();
     n.async.elapse(kShutdownStillUp + const Duration(seconds: 1));
@@ -308,6 +405,8 @@ void main() {
     n.link(true);
     expect(n.state.stage, ShutdownStage.goingDown);
     expect(n.state.open, isTrue);
+    n.async.elapse(kShutdownStillUp - const Duration(seconds: 19));
+    expect(n.state.stage, ShutdownStage.notDown);
   });
 
   _night('a rig that comes back before or after "safe" did not shut down', (n) {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/end_night.dart';
@@ -75,7 +76,8 @@ class ShutdownState {
   /// What goes on ends in a restart.
   final bool restart;
 
-  /// The rig's own account; null until it was read since the link came up.
+  /// The rig's own account as last read. Another rig may be at the address by
+  /// now: [ShutdownNotifier.start] reads it anew.
   final EndNightStatus? status;
 
   /// [ShutdownStage.notDown]: it was gone and is on again, not still on.
@@ -133,8 +135,12 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
   /// Only the last read may answer.
   var _reads = 0;
 
-  /// When a rig that goes down, and still answers, counts as not down.
-  DateTime? _upTooLong;
+  /// Runs while a rig that goes down may still answer. Over: one that answers
+  /// did not go down.
+  Timer? _upTooLong;
+
+  /// The failure that [read] wrote down, over with its next answer.
+  Object? _readError;
 
   /// The run whose end was read and closed: it is not news again.
   String? _closed;
@@ -144,9 +150,11 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
     ref.onDispose(() {
       _timer?.cancel();
       _retry?.cancel();
+      _upTooLong?.cancel();
     });
     // Another rig: nothing here is about it.
     ref.watch(endNightApiProvider);
+    _upTooLong?.cancel();
     _upTooLong = null;
     ref.listen(wsEventsProvider, (_, next) {
       final event = next.asData?.value;
@@ -179,10 +187,19 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
 
   void _forget() {
     _timer?.cancel();
+    _upTooLong?.cancel();
     _upTooLong = null;
     // What was only looked at may still start.
     if (state.stage != ShutdownStage.ask) _closed = state.status?.runId;
     state = ShutdownState(status: state.status);
+  }
+
+  /// The app is in front again. Its event link may have died unnoticed, with
+  /// the rig or without it: only an answer tells.
+  void resumed() {
+    if ((state.open || state.rigLeaves) && ref.read(serverLinkUpProvider)) {
+      unawaited(read());
+    }
   }
 
   /// Asks the rig what goes on and what its computer can do.
@@ -200,10 +217,24 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
         status = await api.status();
         if (!ref.mounted || mine != _reads) return;
       } while (heard != _heard);
+      if (identical(state.error, _readError)) state = state.copyWith();
       _take(status);
     } catch (e) {
       if (!ref.mounted || mine != _reads) return;
-      state = state.copyWith(error: e);
+      final answered = e is DioException && e.response != null;
+      switch (state.stage) {
+        // The event link says nothing yet, but nobody answers any more.
+        case ShutdownStage.goingDown when !answered:
+          _gone();
+        // No news from a rig that is away.
+        case ShutdownStage.goingDown ||
+            ShutdownStage.gone ||
+            ShutdownStage.safe ||
+            ShutdownStage.overdue:
+          break;
+        case _:
+          state = state.copyWith(error: _readError = e);
+      }
       // Somebody waits for the answer.
       if ((state.open || state.rigLeaves) && ref.read(serverLinkUpProvider)) {
         _retry = Timer(const Duration(seconds: 3), read);
@@ -211,8 +242,18 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
     }
   }
 
+  /// Asks first what is at the address now, however fresh [state] looks: an
+  /// older rig would take the start and move the mount unasked.
   Future<void> start({required ShutdownMount mount, required bool restart}) =>
-      _send((api) => api.start(mount: mount, restart: restart));
+      _send((api) async {
+        final now = await api.status();
+        final can = now.hostActions?.contains(
+          restart ? 'restart' : 'shut_down',
+        );
+        return can ?? false
+            ? await api.start(mount: mount, restart: restart)
+            : now;
+      });
 
   /// Takes effect at the rig's next step. Nothing calls the computer back once
   /// it goes down.
@@ -263,16 +304,17 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
     if (status.runId != null && status.runId == _closed) return;
     // The rig's own service answers on until the host ends it.
     if (status.hostGoesDown) {
-      if (was.stage == ShutdownStage.goingDown ||
-          (was.stage == ShutdownStage.notDown && sameRun)) {
+      if (was.stage == ShutdownStage.notDown && sameRun) return;
+      if (_upTooLong?.isActive == false) {
+        _go(ShutdownStage.notDown);
         return;
       }
+      if (was.stage == ShutdownStage.goingDown) return;
       _go(ShutdownStage.goingDown, restart: status.restarts);
-      // Kept from before a link that was lost for a moment only.
-      final limit = _upTooLong ??= DateTime.now().add(kShutdownStillUp);
-      final left = limit.difference(DateTime.now());
-      _after(left.isNegative ? Duration.zero : left, () {
-        _go(ShutdownStage.notDown);
+      // Kept from before a link that was lost for a moment only. Over, it
+      // proves nothing by itself: a dead event link can go unnoticed.
+      _upTooLong ??= Timer(kShutdownStillUp, () {
+        if (state.stage == ShutdownStage.goingDown) unawaited(read());
       });
       return;
     }
@@ -321,13 +363,17 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
       // Not from "did not shut down": a computer that hung may hang on, and
       // that link can be lost for another reason.
       case ShutdownStage.goingDown:
-        _go(ShutdownStage.gone);
-        state.restart
-            ? _after(kShutdownRestartWait, () => _go(ShutdownStage.overdue))
-            : _after(kShutdownHaltWait, () => _go(ShutdownStage.safe));
+        _gone();
       case _:
         break;
     }
+  }
+
+  void _gone() {
+    _go(ShutdownStage.gone);
+    state.restart
+        ? _after(kShutdownRestartWait, () => _go(ShutdownStage.overdue))
+        : _after(kShutdownHaltWait, () => _go(ShutdownStage.safe));
   }
 
   void _after(Duration wait, void Function() then) {
@@ -344,6 +390,7 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
   }) {
     _timer?.cancel();
     if (stage != ShutdownStage.goingDown && stage != ShutdownStage.gone) {
+      _upTooLong?.cancel();
       _upTooLong = null;
     }
     state = state.copyWith(
