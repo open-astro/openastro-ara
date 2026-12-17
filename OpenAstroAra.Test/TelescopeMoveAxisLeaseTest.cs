@@ -504,6 +504,102 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // The user connects again while the stop goes out on that short connection: the mount is connected for them, and stays so.
+        [Test]
+        public async Task A_short_connection_leaves_a_session_the_user_opened_meanwhile_connected() {
+            using var newer = new ManualResetEventSlim();
+            using var stopReached = new ManualResetEventSlim();
+            var (box, connected) = RefusesWhenNotConnected(onStop: () => {
+                stopReached.Set();
+                newer.Wait(TimeSpan.FromSeconds(8));
+            });
+            await using var _ = box;
+            var old = DisconnectedByAra(box);
+
+            var stop = Task.Run(() => old.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0));
+            Assert.That(stopReached.Wait(TimeSpan.FromSeconds(8)), Is.True);
+            using var session = AlpacaTelescopeDevice.Create(Device(box));
+            session.Connect();
+            newer.Set();
+            await stop;
+            Assert.That(connected(), Is.True, "Ara's disconnect landed on the user's new session");
+
+            session.Disconnect();
+            Assert.That(connected(), Is.False);
+        }
+
+        // The same when the user connects again while a disconnect still waits for its AbortSlew.
+        [Test]
+        public async Task A_disconnect_that_comes_after_the_next_connect_leaves_the_mount_connected() {
+            var (box, connected) = RefusesWhenNotConnected(onStop: () => { });
+            await using var _ = box;
+            using var old = AlpacaTelescopeDevice.Create(Device(box));
+            old.Connect();
+            using var session = AlpacaTelescopeDevice.Create(Device(box));
+            session.Connect();
+
+            old.Disconnect();
+            Assert.That(connected(), Is.True);
+
+            session.Disconnect();
+            Assert.That(connected(), Is.False);
+        }
+
+        // Both motors' starts land together after the disconnect, and each stop has a short connection: the first to be done does
+        // not disconnect the mount under the other.
+        [Test]
+        public async Task Two_stops_at_once_on_short_connections_both_reach_the_mount() {
+            using var bothRefused = new CountdownEvent(2);
+            var ons = 0;
+            var taken = 0;
+            var (box, connected) = RefusesWhenNotConnected(onStop: () => Interlocked.Increment(ref taken),
+                onRefused: () => {
+                    if (!bothRefused.IsSet) {
+                        bothRefused.Signal();
+                        bothRefused.Wait(TimeSpan.FromSeconds(8));
+                    }
+                }, onConnected: () => {
+                    if (Interlocked.Increment(ref ons) == 3) { // the first is the session's
+                        Thread.Sleep(1500);
+                    }
+                });
+            await using var _ = box;
+            var mount = DisconnectedByAra(box);
+
+            await Task.WhenAll(
+                Task.Run(() => mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Primary, 0.0)),
+                Task.Run(() => mount.MoveAxis(ASCOM.Common.DeviceInterfaces.TelescopeAxis.Secondary, 0.0)));
+
+            Assert.That(taken, Is.EqualTo(2));
+            Assert.That(connected(), Is.False, "left as the user wanted it");
+        }
+
+        /// <summary>AlpacaBridge 5.0.2: a stop is refused while the mount is not connected.</summary>
+        private static (ScriptedAlpacaDevice Box, Func<bool> Connected) RefusesWhenNotConnected(Action onStop, Action? onRefused = null, Action? onConnected = null) {
+            var connected = false;
+            return (ScriptedAlpacaDevice.StartWithPutBodies(Mount(), (path, body) => {
+                if (path.EndsWith("/connected", StringComparison.Ordinal)) {
+                    if (connected = body.Contains("Connected=True", StringComparison.OrdinalIgnoreCase)) {
+                        onConnected?.Invoke();
+                    }
+                } else if (!connected) {
+                    onRefused?.Invoke();
+                    return ScriptedAlpacaDevice.Error(0x407, "not connected");
+                } else {
+                    onStop();
+                }
+                return null;
+            }, atOnce: 6), () => connected);
+        }
+
+        private static ITelescopeDevice DisconnectedByAra(ScriptedAlpacaDevice box) {
+            var mount = AlpacaTelescopeDevice.Create(Device(box));
+            mount.Connect();
+            mount.Disconnect();
+            mount.Dispose();
+            return mount;
+        }
+
         // #2067 — nothing was sent on a connection the box refused (a driver that restarts), so that command is tried once more;
         // one that may have reached the mount never is.
         [TestCase(true, 1, 2)]

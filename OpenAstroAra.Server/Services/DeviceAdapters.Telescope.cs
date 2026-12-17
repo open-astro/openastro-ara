@@ -17,6 +17,7 @@ using ASCOM.Common.DeviceInterfaces;
 using ASCOM.Common.DeviceStateClasses;
 using OpenAstroAra.Server.Contracts;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -90,8 +91,19 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     // and more), and only its answer says that the motor runs from now on.
     private readonly AlpacaTelescope starts;
     private volatile bool _disconnected; // by Ara
+    private readonly Connections _connections;
+    private int _connected; // 1: counted in _connections
 
-    private AlpacaTelescopeDevice(AlpacaTelescope client, AlpacaTelescope motion, AlpacaTelescope starts) {
+    /// <summary>How many of Ara's connections to one mount are open: sessions, and short ones for a late stop. The driver knows
+    /// only connected or not, so only the last one to end disconnects it.</summary>
+    private sealed class Connections {
+        public int Open;
+    }
+
+    private static readonly ConcurrentDictionary<string, Connections> _connectionsTo = new(StringComparer.OrdinalIgnoreCase);
+
+    private AlpacaTelescopeDevice(AlpacaTelescope client, AlpacaTelescope motion, AlpacaTelescope starts, Connections connections) {
+        _connections = connections;
         this.client = client;
         this.motion = motion;
         this.starts = starts;
@@ -115,7 +127,8 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
             strictCasing: false, logger: null, numberOfRetries: 0);
         var starts = new AlpacaTelescope(AlpacaDeviceAddress.Scheme(device), host, device.IpPort, device.AlpacaDeviceNumber,
             clientNumber: client.ClientConfiguration.ClientNumber, strictCasing: false, logger: null, numberOfRetries: 0);
-        return new AlpacaTelescopeDevice(client, motion, starts);
+        return new AlpacaTelescopeDevice(client, motion, starts,
+            _connectionsTo.GetOrAdd($"{host}:{device.IpPort}/{device.AlpacaDeviceNumber}", _ => new Connections()));
     }
 
     /// <summary>The wait before the second try of a motor command whose connection was refused.</summary>
@@ -136,6 +149,9 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     internal static bool IsNoAnswer(Exception? ex) => ex is TimeoutException or HttpRequestException or SocketException or IOException;
 
     public void Connect() {
+        if (Interlocked.Exchange(ref _connected, 1) == 0) {
+            OpenOne();
+        }
         AlpacaConnect.Connect(client);
         // Asked once and kept by the library, which takes a failed answer for an old driver (ReadState then has no stamp):
         // asked here, while the driver has just answered, not in the middle of a stall.
@@ -149,11 +165,30 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public void Stop() => AbortSlew();
     public void Disconnect() {
         _disconnected = true;
-        client.Connected = false;
+        CloseOne(Interlocked.Exchange(ref _connected, 0), client);
     }
+
+    private void OpenOne() {
+        lock (_connections) { // waits for a disconnect on its way
+            _connections.Open++;
+        }
+    }
+
+    private void CloseOne(int counted, AlpacaTelescope? on) {
+        lock (_connections) {
+            _connections.Open -= counted;
+            if (_connections.Open == 0 && on is not null) {
+                on.Connected = false;
+            }
+        }
+    }
+
     /// <summary>#2067 — the motor commands' clients are left to the garbage collector: disposing them cuts a start short that is
     /// on its way to the mount, and then nobody knows when the motor runs, nor has a client to stop it with.</summary>
-    public void Dispose() => client.Dispose();
+    public void Dispose() {
+        CloseOne(Interlocked.Exchange(ref _connected, 0), on: null);
+        client.Dispose();
+    }
     public bool Slewing => client.Slewing;
     public double RightAscension => client.RightAscension;
     public double Declination => client.Declination;
@@ -199,11 +234,14 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
             SendMotion(() => (rate == 0 ? motion : starts).MoveAxis(axis, rate));
         } catch (ASCOM.NotConnectedException) when (rate == 0 && _disconnected) {
             // #2067 — AlpacaBridge 5.0.2 carries out a start that was on its way when Ara disconnected, and then refuses its stop.
-            AlpacaConnect.Connect(starts);
+            OpenOne();
             try {
+                lock (starts) { // a connect changes the client's time limit while it lasts
+                    AlpacaConnect.Connect(starts);
+                }
                 SendMotion(() => motion.MoveAxis(axis, 0));
             } finally {
-                starts.Connected = false;
+                CloseOne(1, starts);
             }
         }
     }
