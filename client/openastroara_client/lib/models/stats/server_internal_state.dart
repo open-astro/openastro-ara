@@ -1,6 +1,6 @@
 // §66.7 — `GET /api/v1/server/internal-state`: the server's live process, GC,
-// thread-pool, WebSocket and host figures behind the Stats "Pi performance"
-// section. Sampled when read; nothing runs on the server while nobody looks.
+// thread-pool, WebSocket and host figures behind Simple's System
+// panel. Sampled when read; nothing runs on the server while nobody looks.
 
 int _int(dynamic v) => v is int ? v : (v is num ? v.toInt() : 0);
 double _dbl(dynamic v) => v is num ? v.toDouble() : 0.0;
@@ -80,20 +80,4 @@ class ServerInternalState {
       runtimeVersion: host['runtime_version']?.toString() ?? '',
     );
   }
-}
-
-/// "3d 4h", "4h 12m", "12m 05s" — the uptime tile.
-String formatUptime(double seconds) {
-  final s = seconds.floor();
-  final d = s ~/ 86400, h = (s % 86400) ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
-  if (d > 0) return '${d}d ${h}h';
-  if (h > 0) return '${h}h ${m.toString().padLeft(2, '0')}m';
-  return '${m}m ${sec.toString().padLeft(2, '0')}s';
-}
-
-/// Bytes as MB/GB with one decimal: the memory tiles.
-String formatBytes(int bytes) {
-  const mb = 1024 * 1024;
-  if (bytes >= 1024 * mb) return '${(bytes / (1024 * mb)).toStringAsFixed(2)} GB';
-  return '${(bytes / mb).toStringAsFixed(1)} MB';
 }

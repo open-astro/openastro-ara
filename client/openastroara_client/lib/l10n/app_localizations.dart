@@ -8319,12 +8319,6 @@ abstract class AppLocalizations {
   /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
   ///
   /// In en, this message translates to:
-  /// **'export the stats'**
-  String get actionExportStats;
-
-  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
-  ///
-  /// In en, this message translates to:
   /// **'generate the calibration'**
   String get actionGenerateCalibration;
 
@@ -9773,6 +9767,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Named targets'**
   String get statsNamedTargets;
+
+  /// Stats page: over the total of all light frame exposures, in hours
+  ///
+  /// In en, this message translates to:
+  /// **'Total integration'**
+  String get statsTotalIntegration;
 
   /// Stats: caption under a badge the user has earned
   ///

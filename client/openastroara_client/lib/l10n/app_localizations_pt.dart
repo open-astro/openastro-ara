@@ -4919,9 +4919,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionExportFrames => 'export those frames';
 
   @override
-  String get actionExportStats => 'export the stats';
-
-  @override
   String get actionGenerateCalibration => 'generate the calibration';
 
   @override
@@ -5824,6 +5821,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get statsNamedTargets => 'Named targets';
+
+  @override
+  String get statsTotalIntegration => 'Total integration';
 
   @override
   String get statsBadgeEarned => 'Earned';
@@ -13601,9 +13601,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get actionExportFrames => 'exportar esses quadros';
 
   @override
-  String get actionExportStats => 'exportar as estatísticas';
-
-  @override
   String get actionGenerateCalibration => 'gerar a calibração';
 
   @override
@@ -14513,6 +14510,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get statsNamedTargets => 'Alvos com nome';
+
+  @override
+  String get statsTotalIntegration => 'Integração total';
 
   @override
   String get statsBadgeEarned => 'Conquistado';

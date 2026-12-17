@@ -616,7 +616,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     );
     return switch (page) {
       SimplePage.library => _openLibrary(),
-      SimplePage.stats => push(const StatsDashboardScreen(simple: true)),
+      SimplePage.stats => push(const StatsDashboardScreen()),
       SimplePage.album => _openAlbum(),
       SimplePage.monitor => _openMonitor(),
       SimplePage.best => _openBest(),

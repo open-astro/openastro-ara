@@ -773,8 +773,8 @@ would move the mount without asking you, so Ara says that the rig needs an updat
   IC and Sharpless catalogues. It is in the bottom bar of Standard and in the left rail of Simple
   Mode. Open a card and **Image this** plans that object: Standard asks for the plan and adds it
   to the sequence.
-- **Stats** rolls the catalog up: per-target integration, focus-vs-temperature trends, guiding
-  RMS history, frame-quality scoring, best-frames sorting, calendar heatmap, CSV export.
+- **Stats** sums up what you have imaged: your total hours, a calendar of your nights, your best
+  frames, and your records and badges. It looks the same in Simple and in Standard.
 
 ## 9. Health, diagnostics, and when things go wrong
 

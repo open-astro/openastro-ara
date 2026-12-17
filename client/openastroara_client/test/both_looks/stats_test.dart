@@ -1,0 +1,76 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/screens/stats/stats_dashboard_screen.dart';
+import 'package:openastroara/widgets/stats/achievements_section.dart';
+import 'package:openastroara/widgets/stats/best_frames_section.dart';
+import 'package:openastroara/widgets/stats/charts/calendar_heatmap.dart';
+import 'package:openastroara/widgets/stats/overview_section.dart';
+
+import 'fake_rig.dart';
+import 'looks.dart';
+import 'way_in.dart';
+
+void main() {
+  setUpAll(prepareLooks);
+
+  for (final (look, press) in [
+    (Look.simple, '#simple-stats'),
+    (Look.phone, 'section:stats'),
+    (Look.full, 'Stats'),
+  ]) {
+    testWidgets(
+      '${look.title}: Stats shows the same four sections, and Back leaves it',
+      (tester) async {
+        final container = await showLook(tester, look, FakeRig());
+        expect(
+          await follow(tester, look, Way([press], shows: 'Achievements')),
+          isNull,
+        );
+        final sections = tester
+            .widget<Column>(
+              find
+                  .ancestor(
+                    of: find.byType(OverviewSection),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+            )
+            .children
+            .where((child) => child is! SizedBox)
+            .map((child) => child.runtimeType);
+        expect(sections, [
+          OverviewSection,
+          CalendarHeatmap,
+          BestFramesSection,
+          AchievementsSection,
+        ]);
+        await tester.pageBack();
+        await settle(tester);
+        expect(find.byType(StatsDashboardScreen), findsNothing);
+        await closeLook(tester, container);
+      },
+    );
+  }
+
+  testWidgets('Stats is titled in the language of the app', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          locale: Locale('pt', 'BR'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: StatsDashboardScreen(),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Números')),
+      findsOneWidget,
+    );
+  });
+}

@@ -108,7 +108,10 @@ const renamedFeatures = <String, String>{
 };
 
 /// One the app no longer has goes here as name: reason.
-const removedFeatures = <String, String>{};
+const removedFeatures = <String, String>{
+  'Stats charts and export':
+      'The maintainer chose the totals for both looks (ADR 0027).',
+};
 
 const features = <Feature>[
   // ---------------------------------------------------------- The whole app
@@ -1506,12 +1509,6 @@ const features = <Feature>[
     phone: Way(['section:stats'], shows: 'Achievements'),
     full: Way(['Stats'], shows: 'Achievements'),
     covers: ['StatsDashboardScreen'],
-  ),
-  Feature(
-    'Stats charts and export',
-    simple: Allowed('Simple shows the totals.', decidedIn: 'ADR 0027'),
-    full: Way(['Stats'], shows: 'Export CSV'),
-    covers: ['AstrobinExportDialog'],
   ),
   Feature(
     'Clear and rebuild the stats',
