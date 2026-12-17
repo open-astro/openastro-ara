@@ -525,6 +525,9 @@ namespace OpenAstroAra.Test {
             var reads = 0;
             mount.OnFreshRead = _ => Interlocked.Increment(ref reads);
             stuck.TrySetResult();
+            var clock = (ManualMountClock)mount.Clock;
+            clock.AutoAdvance = true; // a turn that still waits for its next reading would ask for it now
+            clock.Advance(TimeSpan.Zero);
             await Task.Delay(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
 
             Assert.That(mount.Stops, Has.Count.EqualTo(stops + 1), "the stuck stop itself, and no other. " + mount.Describe());
