@@ -895,6 +895,7 @@ namespace OpenAstroAra.Test {
             await FinishedAsync(sut);
 
             Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Cancelled));
+            Assert.That(StepState(sut.GetStatus(), EndNightStepIds.StopTracking), Is.EqualTo(EndNightStepStates.Skipped), "not waited out until it failed");
             Assert.That(posted, Is.Empty);
         }
 
