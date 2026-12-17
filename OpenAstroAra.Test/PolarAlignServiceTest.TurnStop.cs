@@ -1100,7 +1100,7 @@ namespace OpenAstroAra.Test {
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await mount.ReadHung.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(4); // the reading's own limit is 6 s
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(4); // the reading's own limit is 12 s
             while (mount.IsMoving && DateTime.UtcNow < deadline) {
                 await Task.Delay(10).ConfigureAwait(false);
             }
