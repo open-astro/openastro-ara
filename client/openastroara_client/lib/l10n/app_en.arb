@@ -9872,5 +9872,17 @@
   "helpLinkFailed": "Could not open {url}",
   "@helpLinkFailed": {"description": "A help link that did not open", "placeholders": {"url": {"type": "String"}}},
   "calibrationBiasAgain": "The lights already have matching bias frames. Tick it to shoot them again.",
-  "@calibrationBiasAgain": {"description": "Flats dialog of the full UI: the Bias box when bias is on file"}
+  "@calibrationBiasAgain": {"description": "Flats dialog of the full UI: the Bias box when bias is on file"},
+  "skyNotSentLook": "{what} was not sent, because you switched look first.",
+  "@skyNotSentLook": {"description": "A press in the sky page that was not carried out: the person switched between Simple Mode and the full UI before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31", "placeholders": {"what": {"type": "String"}}},
+  "skyNotSentRig": "{what} was not sent, because the rig changed first.",
+  "@skyNotSentRig": {"description": "A press in the sky page that was not carried out: the app went to another rig, or to none, before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31", "placeholders": {"what": {"type": "String"}}},
+  "skyNotSentSite": "{what} was not sent, because the site changed first.",
+  "@skyNotSentSite": {"description": "A press in the sky page that was not carried out: the observing site changed (an edit, another profile) before it was sent. what is the button's own English caption and the object, such as GoTo M 31 or Home", "placeholders": {"what": {"type": "String"}}},
+  "skyNotSentLate": "{what} was not sent, because it waited too long for an answer.",
+  "@skyNotSentLate": {"description": "A press in the sky page that was not carried out: the rig did not answer within half a minute, or the device slept meanwhile. what is the button's own English caption and the object, such as GoTo M 31 or Home", "placeholders": {"what": {"type": "String"}}},
+  "skyNotSentNoAnswer": "{what} was not sent, because the app did not answer.",
+  "@skyNotSentNoAnswer": {"description": "A press in the sky page that was not carried out: the page asks the app first, and the app did not answer. what is the button's own English caption and the object, such as GoTo M 31 or Home", "placeholders": {"what": {"type": "String"}}},
+  "skyNotSentPage": "{what} was not sent, because the sky had to load again.",
+  "@skyNotSentPage": {"description": "A press in the sky page that was not carried out: the sky page failed before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31", "placeholders": {"what": {"type": "String"}}}
 }

@@ -34,4 +34,14 @@ void main() {
     });
     expect(planetariumOpticsFor(const TestOpticsSettings()), isNull);
   });
+
+  test('a cache with no active profile, or a section nobody can read, seeds nothing', () {
+    for (final cache in <Map<String, dynamic>>[
+      {},
+      {'active_id': 'p', 'sections': {'other': {'site': {'latitude_deg': 1}}}},
+      {'active_id': 'p', 'sections': {'p': {'site': {'latitude_deg': 'x'}, 'optics': 3}}},
+    ]) {
+      expect(planetariumSeedFrom(cache), (site: null, optics: null));
+    }
+  });
 }

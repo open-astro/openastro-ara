@@ -150,6 +150,13 @@ class StellariumServer {
 
   static const String _tokenHeader = 'x-ara-token';
 
+  /// The number of the page that asks ([newPage]).
+  static const String _pageHeader = 'x-ara-page';
+
+  /// Whether [page] is one that was replaced. Nothing here is meant for it, and
+  /// what it says is about a sky nobody sees.
+  bool _isOldPage(String? page) => page != null && page != '$_page';
+
   /// A 256-bit URL-safe random token, minted once per server run.
   static String _mintToken() {
     final rng = Random.secure();
@@ -166,20 +173,75 @@ class StellariumServer {
   // keyboard text either) is dropped here as a one-shot JSON command and the
   // page polls [GET /aracmd] to pick it up. Loopback + same-origin, so the page
   // can always reach it.
-  final List<String> _commands = [];
+  final List<({String json, String? key})> _commands = [];
 
-  /// Hard cap on the unread command backlog. The page drains one per ~350 ms
-  /// poll; commands are normally enqueued only on user interaction, so this stays
-  /// tiny — but bound it so a future loop calling [pushCommand] can't grow it
-  /// without limit. When full, the oldest (most stale) commands are dropped.
+  /// Hard cap on the unread command backlog. Commands are normally enqueued only
+  /// on user interaction, so this stays tiny — but bound it so a future loop
+  /// calling [pushCommand] can't grow it without limit. When full, the oldest
+  /// (most stale) commands are dropped.
   static const int _maxQueuedCommands = 64;
 
+  /// How long a poll that asks for it (`?wait=1`) is held open with nothing to
+  /// say. A command then reaches the page at once, also a hidden page, whose
+  /// timers the browser slows to seconds.
+  static const Duration _hold = Duration(seconds: 5);
+
+  Completer<void>? _waiting;
+  int _page = 0;
+
+  /// Polls answered so far: a page that is alive asks at least every [_hold].
+  int get polls => _polls;
+  int _polls = 0;
+
+  /// The key of what is said about the mount move that waits in the page. The next
+  /// page counts its own moves from 1 again, so it must not read it.
+  static const ofItsMove = 'move';
+
+  /// A page is about to load: its number, for `?page=` in its polls and the
+  /// [_pageHeader] of its events. The one before it gets no more commands, not
+  /// even those it waits for, and is not listened to any more.
+  int newPage() {
+    _page++;
+    _commands.removeWhere((c) => c.key == ofItsMove);
+    _waiting?.complete();
+    _waiting = null;
+    return _page;
+  }
+
   /// Queue a command (a JSON string) for the page to pick up on its next poll.
-  void pushCommand(String json) {
-    _commands.add(json);
+  /// One with a [key] takes the place of an unread one with the same key: it
+  /// says how something is now, so the older word is of no use.
+  void pushCommand(String json, {String? key}) {
+    if (key != null) _commands.removeWhere((c) => c.key == key);
+    _commands.add((json: json, key: key));
     if (_commands.length > _maxQueuedCommands) {
       _commands.removeRange(0, _commands.length - _maxQueuedCommands);
     }
+    _waiting?.complete();
+    _waiting = null;
+  }
+
+  /// The oldest queued command, waited for up to [hold]; `{}` without one. A
+  /// newer poll ends the wait of the one before it, which the page gave up.
+  @visibleForTesting
+  Future<String> nextCommand({Duration hold = Duration.zero}) async {
+    _polls++;
+    if (_commands.isEmpty && hold > Duration.zero) {
+      _waiting?.complete();
+      final mine = _waiting = Completer<void>();
+      var woken = true;
+      final timer = Timer(hold, () {
+        if (mine.isCompleted) return;
+        woken = false;
+        _waiting = null;
+        mine.complete();
+      });
+      final page = _page;
+      await mine.future;
+      timer.cancel();
+      if (!woken || page != _page || _waiting != null) return '{}';
+    }
+    return _commands.isEmpty ? '{}' : _commands.removeAt(0).json;
   }
 
   // ── page → Flutter reverse channel ──────────────────────────────────────
@@ -191,6 +253,14 @@ class StellariumServer {
 
   /// Events the planetarium page posts back to Flutter (e.g. `addToSequence`).
   Stream<Map<String, Object?>> get events => _events.stream;
+
+  /// Asked about each event before it is answered: why the page must not go on
+  /// with what it says it will do now (409, `{"why": …}`), or null.
+  String? Function(Map<String, Object?> event)? refuses;
+
+  /// What the page would have posted.
+  @visibleForTesting
+  void said(Map<String, Object?> event) => _events.add(event);
 
   // ── catalogs channel ────────────────────────────────────────────────────
   // The page's Catalogs overlays used to GET the daemon's /api/v1/catalogs;
@@ -490,7 +560,7 @@ class StellariumServer {
       // Map the URL path onto an asset key. A bare "/" serves the bridge page.
       var path = request.uri.path;
       if (path == '/' || path.isEmpty) path = '/index.html';
-      // Flutter → page command channel: the page long-polls this; we hand back the
+      // Flutter → page command channel: the page polls this; we hand back the
       // oldest queued command (a JSON object) and drop it, or `{}` when idle.
       if (path == '/aracmd') {
         // Same guard as /araevent (Host + per-run token): a rebinding or
@@ -507,7 +577,15 @@ class StellariumServer {
           await response.close();
           return;
         }
-        final cmd = _commands.isNotEmpty ? _commands.removeAt(0) : '{}';
+        final query = request.uri.queryParameters;
+        if (_isOldPage(query['page'])) {
+          response.statusCode = HttpStatus.gone;
+          await response.close();
+          return;
+        }
+        final cmd = await nextCommand(
+          hold: query['wait'] == '1' ? _hold : Duration.zero,
+        );
         response.headers.contentType = ContentType(
           'application',
           'json',
@@ -538,6 +616,12 @@ class StellariumServer {
           await response.close();
           return;
         }
+        if (_isOldPage(request.headers.value(_pageHeader))) {
+          response.statusCode = HttpStatus.gone;
+          await response.close();
+          return;
+        }
+        String? why;
         try {
           // The page posts tiny JSON events; cap the body so a buggy or compromised
           // page can't make us buffer an arbitrarily large payload (loopback-only,
@@ -563,13 +647,16 @@ class StellariumServer {
           // Guard against a dispose() that closed the controller while this
           // request was mid-flight — add to a closed StreamController throws.
           if (decoded is Map && !_events.isClosed) {
-            _events.add(Map<String, Object?>.from(decoded));
+            final event = Map<String, Object?>.from(decoded);
+            why = refuses?.call(event);
+            _events.add(event);
           }
         } catch (_) {
           /* ignore malformed or oversized event bodies */
         }
         response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
-        response.statusCode = HttpStatus.ok;
+        response.statusCode = why == null ? HttpStatus.ok : HttpStatus.conflict;
+        if (why != null) response.write(jsonEncode({'why': why}));
         await response.close();
         return;
       }
@@ -1005,6 +1092,40 @@ class StellariumServer {
         return ContentType('application', 'octet-stream');
     }
   }
+
+  /// Whether it still answers. The system can take the socket of an app that is
+  /// in the background (iOS), with no word to the app. By a socket and not an
+  /// [HttpClient], so that no proxy setting stands between. Windows takes 2 s to
+  /// refuse a dead port; a shorter wait would take a busy app's server for dead.
+  Future<bool> answers() async {
+    const soon = Duration(seconds: 2);
+    Socket? socket;
+    try {
+      socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        Uri.parse(baseUrl).port,
+        timeout: soon,
+      );
+      socket.done.ignore();
+      socket.write('GET /aracmd HTTP/1.0\r\n\r\n'); // refused, with no token
+      return (await socket.first.timeout(soon)).isNotEmpty;
+    } catch (_) {
+      return false;
+    } finally {
+      socket?.destroy();
+    }
+  }
+
+  /// A new server in place of this one, which answers no more. It takes over the
+  /// commands the page has not read.
+  Future<StellariumServer> again() async {
+    final unread = [..._commands];
+    await dispose();
+    return (await start()).._commands.insertAll(0, unread);
+  }
+
+  @visibleForTesting
+  Future<void> loseSocket() => _server.close(force: true);
 
   Future<void> dispose() async {
     await _events.close();

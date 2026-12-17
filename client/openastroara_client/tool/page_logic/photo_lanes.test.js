@@ -14,9 +14,10 @@ function lanes(max) {
     send() { sent.push(this.url); }
     abort() { this.aborted = true; if (this.end) this.end(); }
   }
-  loadPageFunctions(['araPhotoLanes'], {}).araPhotoLanes(Xhr.prototype, max);
+  const s = { loading: 0 };
+  loadPageFunctions(['araPhotoLanes'], {}).araPhotoLanes(Xhr.prototype, max, s);
   const get = (url) => { const x = new Xhr(); x.open('GET', url, true); x.send(null); return x; };
-  return { sent, get };
+  return { sent, get, s };
 }
 
 test('photos past the limit wait, and the next goes out when one ends', () => {
@@ -55,4 +56,13 @@ test('a photo given up while it loads frees its place', () => {
   get('./dss-t/2');
   a.abort();
   assert.deepEqual(sent, ['./dss-t/1', './dss-t/2']);
+});
+
+test('what the sky still waits for is counted, photos aside: they may never come', () => {
+  const { get, s } = lanes(1);
+  get('./dss-t/1');
+  const star = get('./skydata/stars/Norder1/Dir0/Npix3.eph');
+  assert.equal(s.loading, 1);
+  star.end();
+  assert.equal(s.loading, 0);
 });

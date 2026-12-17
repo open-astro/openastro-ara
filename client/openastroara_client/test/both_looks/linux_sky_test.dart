@@ -34,7 +34,7 @@ class _SkyWindow {
   Rect? get over => _visible ? _bounds : null;
 }
 
-const _sky = LinuxPlanetariumOverlay(url: 'http://127.0.0.1:1/');
+const _sky = LinuxPlanetariumOverlay();
 
 /// Nothing to press or to read is under the sky.
 void _expectClear(WidgetTester tester, Rect sky, String at) {

@@ -27,18 +27,16 @@ final RouteObserver<ModalRoute<void>> planetariumRouteObserver =
 ///
 /// The widget itself paints only the planetarium's background — the actual sky
 /// map is a native webview GTK composites on top of `FlView`. This widget's job
-/// is to keep that overlay (a) loaded with the loopback URL, (b) positioned over
-/// this widget's on-screen rect, and (c) visible only while Planning is the
-/// active tab, or Simple Mode shows its sky, and no route covers it. The webview is never torn down on a
-/// tab-switch, so the atlas keeps its state (matching the IndexedStack contract).
+/// is to keep that overlay (a) positioned over this widget's on-screen rect, and
+/// (b) visible only while Planning is the active tab, or Simple Mode shows its
+/// sky, and no route covers it. What it shows is [skyPageProvider]'s: the
+/// webview is never torn down, so the atlas keeps its state.
 ///
 /// In Simple Mode the panels, Switch look, the messages and Emergency Stop lie
 /// over this widget's rect, so the overlay takes the largest part of it that
 /// none of them is on (see [OverSky]).
 class LinuxPlanetariumOverlay extends ConsumerStatefulWidget {
-  final String url;
-
-  const LinuxPlanetariumOverlay({super.key, required this.url});
+  const LinuxPlanetariumOverlay({super.key});
 
   @override
   ConsumerState<LinuxPlanetariumOverlay> createState() =>
@@ -64,9 +62,7 @@ class _LinuxPlanetariumOverlayState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Load the page once (creates the native webview on the first call), then
-    // push the initial geometry after the first layout.
-    _overlay.setUrl(widget.url);
+    // The initial geometry, after the first layout.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _pushBounds();
     });
@@ -84,10 +80,13 @@ class _LinuxPlanetariumOverlayState
     if (route != null) planetariumRouteObserver.subscribe(this, route);
   }
 
+  /// On its way to the other look: hidden at once, since that look's Emergency
+  /// Stop and Switch look may be where the sky was. It shows again in its new
+  /// place once that is laid out.
   @override
-  void didUpdateWidget(LinuxPlanetariumOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) _overlay.setUrl(widget.url);
+  void deactivate() {
+    _applyVisibility(false);
+    super.deactivate();
   }
 
   @override
@@ -154,11 +153,13 @@ class _LinuxPlanetariumOverlayState
       _applyVisibility(false);
       return;
     }
-    // Becoming visible: show first, then push the bounds even when they match
+    // Becoming visible: in its place already, never for a moment where it was
+    // last. Then show, and push the bounds again even when they match
     // the last push. A resize while Planning was hidden reached the hidden
     // webview, and WebKit kept drawing at the old size until the next bounds
     // change (a dead strip right and bottom, KDE Wayland 2026-10-08).
     if (_lastVisible != true) {
+      _pushBounds();
       _applyVisibility(true);
       _lastBounds = null;
     }

@@ -33,6 +33,11 @@
     font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Roboto, "Segoe UI", sans-serif;
     color: var(--txt); -webkit-font-smoothing: antialiased; font-size: 13px; }
   #stel-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+  /* Dark until the first sky has drawn (araFirstSky): the engine opens on a
+     bright blue day sky and fades the stars in. */
+  :root:not(.drawn) #stel-canvas { opacity: 0; }
+  #stel-canvas { transition: opacity .25s ease-out; }
+  @media (prefers-reduced-motion: reduce) { #stel-canvas { transition: none; } }
   .ui { position: absolute; z-index: 10; }
   /* ?bare=1 (Simple Mode): sky only, the app's own panels float over it. The
      one exception is the framing box's own controls (#f-bare, #frame). */
@@ -343,6 +348,7 @@
 // only once the first sky has drawn, so the tiles are loaded before it stops.
 var araSky = {
   hidden: false, ready: false, awakeUntil: 0, held: [],
+  loading: 0, loadedAt: 0, lastFrame: 0, drewMs: 0,
   raf: window.requestAnimationFrame.bind(window),
   now: function () { return Date.now(); }
 };
@@ -375,12 +381,24 @@ function araSkySetHidden(s, hidden) {
   if (!hidden) araSkyRun(s);
 }
 
+// Whether the first sky has drawn, asked on every frame until it says yes: the
+// engine's opening fades have run and every file it asked for has come. Counted
+// in time spent drawing (a frame counts 100 ms at most), not on the clock: a
+// slow page says so later, and a hidden one, which draws no frame, never.
+function araFirstSky(s, now) {
+  if (s.lastFrame) s.drewMs += Math.min(now - s.lastFrame, 100);
+  s.lastFrame = now;
+  if (s.loading > 0) s.loadedAt = s.drewMs;
+  return (s.drewMs >= 600 && s.drewMs - s.loadedAt >= 150) || s.drewMs >= 4000;
+}
+
 // Sky photos (DSS2) take at most [max] of the six connections the browser
-// opens to this server. At a dark site a tile that is not on disk can hang for
-// seconds, and six of them held up the command poll (a search, a goto) and the
-// star tiles with it. The engine loads every tile through XMLHttpRequest.
-// Only the photo route has '/dss-' in its path (DSS_BASE below), so nothing else waits.
-function araPhotoLanes(proto, max) {
+// opens to this server: one is the command poll, which is held open. At a dark
+// site a tile that is not on disk can hang for seconds, and six of them held up
+// the command poll (a search, a goto) and the star tiles with it. The engine loads every tile through XMLHttpRequest.
+// Only the photo route has '/dss-' in its path (DSS_BASE below), so nothing else
+// waits; [s] counts those others in `loading`.
+function araPhotoLanes(proto, max, s) {
   var open = proto.open, send = proto.send, abort = proto.abort;
   var loading = 0, waiting = [];
   function next() {
@@ -396,7 +414,11 @@ function araPhotoLanes(proto, max) {
     return open.apply(this, arguments);
   };
   proto.send = function () {
-    if (!this.araPhoto) return send.apply(this, arguments);
+    if (!this.araPhoto) {
+      s.loading++;
+      this.addEventListener('loadend', function () { s.loading--; });
+      return send.apply(this, arguments);
+    }
     waiting.push(this);
     next();
   };
@@ -405,7 +427,7 @@ function araPhotoLanes(proto, max) {
     return abort.call(this);
   };
 }
-araPhotoLanes(XMLHttpRequest.prototype, 4);
+araPhotoLanes(XMLHttpRequest.prototype, 3, araSky);
 </script>
 <script src="./stellarium-web-engine.js"></script>
 <script>
@@ -418,31 +440,40 @@ if (qp('bare', '0') === '1') document.documentElement.classList.add('bare');
 // Simple Mode: the app's own cards, pick, search and framing flow, and no page
 // panels. The sky it draws is the full UI's, with the same saved layer choices;
 // it has no control for them, so it never writes them back. (The name is from the
-// dark chart it drew until 2026-12-16.)
+// dark chart it drew until 2026-12-16.) The URL holds the look the page loads
+// in; Switch look changes it here (setLook), the page stays.
 var CHART = document.documentElement.classList.contains('bare');
+var LOOK_TURN = +qp('turn', '0') || 0;      // the app counts the switches; this is the last one seen here
 
 // Config from the URL (the Flutter app injects these when it loads the page).
 var LAT = parseFloat(qp('lat', '0'));
 var LON = parseFloat(qp('lon', '0'));
 var ELEV = parseFloat(qp('elev', '0'));
+var SITES = +qp('sites', '0') || 0;             // the app counts the sites it says; this is the last one seen here
 // daemon base, e.g. http://127.0.0.1:5555 or a LAN host the Flutter app picked.
 // Validate the scheme (http/https only) so a malformed or externally-influenced
 // query value can't turn a mount-control fetch into a javascript:/data: deputy.
 // NB: we deliberately do NOT pin to localhost — the daemon is commonly on the LAN.
-var API = (function () {
-  var raw = qp('api', '');
+function apiBase(raw) {
   if (!raw) return '';
   try {
     var u = new URL(raw);
     return (u.protocol === 'http:' || u.protocol === 'https:') ? raw : '';
   } catch (e) { return ''; }
-})();
+}
+var API = apiBase(qp('api', ''));
 
 // Per-run secret the loopback server (StellariumServer) baked into our page URL.
 // It's required as the X-Ara-Token header on the /araevent + /aracmd control
 // channels, so a DNS-rebinding or other same-machine page that can reach the
 // loopback port but can't read our URL can't forge a mount-slewing event.
 var ARA_TOKEN = qp('token', '');
+// Which page of the app's this is: when another one has its place, this one is
+// told nothing more and not believed.
+var ARA_PAGE = qp('page', '');
+// The one sentence of the app's that this page says itself, about a mount move: that
+// the app did not answer.
+var NO_ANSWER = qp('noAnswer', '{what}');
 // The DSS2 tile route carries the token in its PATH: the engine's HiPS loader
 // cannot set a header, so the per-run prefix is what keeps a rebinding page
 // from driving or reading the tile cache (#1143). No trailing slash — see the
@@ -451,7 +482,7 @@ var DSS_BASE = './dss-' + ARA_TOKEN;
 // Headers for the loopback control channels: always carry the token; callers
 // merge in Content-Type when POSTing a body.
 function araHeaders(extra) {
-  var h = { 'X-Ara-Token': ARA_TOKEN };
+  var h = { 'X-Ara-Token': ARA_TOKEN, 'X-Ara-Page': ARA_PAGE };
   if (extra) { for (var k in extra) h[k] = extra[k]; }
   return h;
 }
@@ -468,28 +499,46 @@ var pinnedMs = null;
 // at 2 s it was 30 GETs a minute against the daemon for as long as the
 // Planning tab was open (#1111).
 function loadSite() {
-  if (!API || !stel) return;
-  fetch(API + '/api/v1/profile/site')
+  if (!API || !stel || araSky.hidden) return;                    // shown again, it asks at once
+  var from = API;
+  fetch(from + '/api/v1/profile/site')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (s) {
-      if (!s) return;
+      if (!s || from !== API) return;                            // another rig by now
       var la = +s.latitude_deg, lo = +s.longitude_deg, el = +s.elevation_m || 0;
-      if (isNaN(la) || isNaN(lo) || (la === LAT && lo === LON && el === ELEV)) return;
-      LAT = la; LON = lo; ELEV = el;
-      stel.core.observer.latitude = LAT * D2R;
-      stel.core.observer.longitude = LON * D2R;
-      stel.core.observer.elevation = ELEV;
-      setObserverTime();                                         // force the observer to recompute
-      var sel = stel.core.selection; if (sel) renderInfo(sel);   // refresh visibility gate
+      if (!isNaN(la) && !isNaN(lo)) setSite(la, lo, el);
     })
     .catch(function () {});
+}
+// Another place: an edit, another profile's or another rig's.
+function setSite(la, lo, el) {
+  if (la === LAT && lo === LON && el === ELEV) return;
+  dropMove('site');                                              // its horizon check was for the other one
+  LAT = la; LON = lo; ELEV = el;
+  stel.core.observer.latitude = LAT * D2R;
+  stel.core.observer.longitude = LON * D2R;
+  stel.core.observer.elevation = ELEV;
+  setObserverTime();                                             // force the observer to recompute
+  // The view stands still over the ground, so it has another sky now: the box
+  // keeps the place it was composed on, not the view.
+  if (frameOn && frameRaDeg != null) aimAt(frameRaDeg, frameDecDeg);
+  samePick();
 }
 
 function setObserverTime() {
   if (!stel) return;
   var ms = pinnedMs === null ? Date.now() : pinnedMs;
   stel.core.observer.utc = mjdFromUnixMs(ms);
+  // The engine works out a new time or place on its next frame. Here at once:
+  // what is read next (convertFrame) must not be of the last one.
+  stel._observer_update(stel.core.observer.v, true);
   renderClock();
+}
+// The Now button: the sky follows the clock again.
+function goNow() {
+  pinnedMs = null;
+  document.getElementById('t-now').classList.add('on');
+  setObserverTime();
 }
 function renderClock() {
   var el = document.getElementById('clock');
@@ -536,7 +585,7 @@ var selRaHours = null, selDecDeg = null;   // last selection's JNOW coords, for 
 var selRaJ2000Hours = null, selDecJ2000Deg = null;   // and J2000, for plate-solve centring
 var selVisible = false;                     // does it ever rise above the site horizon?
 var selAltDeg = null;                       // current altitude (deg); ≤0 = below horizon now
-var selRiseStr = null;                      // tonight's rise time, formatted, or null
+var selRiseStr = null;                      // the rise still to come, formatted, or null
 
 function pad2(n) { n = Math.abs(Math.round(n)); return (n < 10 ? '0' : '') + n; }
 function fmtRa(rad) {            // radians → "HHh MMm SSs"
@@ -563,11 +612,19 @@ function bestName(names) {
 }
 
 // Simple Mode (?bare=1) hides this page's own panel and shows the selection in
-// the app's: post it to Flutter instead (null when nothing is selected).
-function postSelection(obj) {
+// the app's: post it to Flutter instead (null when nothing is selected). [again]:
+// nobody picked anything, the same pick stands elsewhere now. The app may have a
+// newer pick of its own, which that must not replace.
+function postSelection(obj, again) {
   if (!document.documentElement.classList.contains('bare')) return;
-  fetch('/araevent', { method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ type: 'selection', object: obj }) }).catch(function () {});
+  say({ type: 'selection', object: obj, again: again });
+}
+// What is picked, seen from another place or at another hour: its card, and the
+// app's, whose shutter starts only what is up, get the numbers of now.
+function samePick() {
+  var sel = stel.core.selection;
+  if (sel) renderInfo(sel, true);
+  else if (placePick) postSelection(placeSelection(placePick), true);
 }
 
 // Simple Mode: a picked place the engine has no object for (typed coordinates,
@@ -593,8 +650,10 @@ function pickPlace(c) {
   if (placePick) postSelection(placeSelection(placePick));
 }
 
-function renderInfo(sel) {
+function renderInfo(sel, again) {
   var el = document.getElementById('info');
+  // "Slew anyway" is a question about the object it was asked on.
+  if (move && move.armedUntil && move.key !== curKey) dropMove();
   if (!sel) { el.style.display = 'none'; selRaHours = selDecDeg = selAltDeg = null; selRiseStr = null; postSelection(placePick ? placeSelection(placePick) : null); return; }
   placePick = null;
   selAltDeg = null; selRiseStr = null;
@@ -620,7 +679,8 @@ function renderInfo(sel) {
     var icrf = stel.c2s(radec);
     selRaJ2000Hours = stel.anp(icrf[0]) * 12 / Math.PI;
     selDecJ2000Deg = stel.anpm(icrf[1]) * 180 / Math.PI;
-    setFrameTarget(stel.anp(icrf[0]) / D2R, stel.anpm(icrf[1]) / D2R, names.length ? names[0] : 'Target', catalogueAngle(sel));
+    // Said again, a box that is on stays where it was composed.
+    if (!again || !frameOn) setFrameTarget(stel.anp(icrf[0]) / D2R, stel.anpm(icrf[1]) / D2R, names.length ? names[0] : 'Target', catalogueAngle(sel));
     var jnow = stel.c2s(stel.convertFrame(stel.core.observer, 'ICRF', 'JNOW', radec));
     var ra = stel.anp(jnow[0]), dec = stel.anpm(jnow[1]);
     selRaHours = ra * 12 / Math.PI;
@@ -652,8 +712,11 @@ function renderInfo(sel) {
     var vis = sel.computeVisibility();
     if (vis && vis.length && vis[0].rise != null) {
       riseMs = unixMsFromMjd(vis[0].rise);
-      selRiseStr = new Date(unixMsFromMjd(vis[0].rise)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      rows.push(['Rise', selRiseStr]);
+      // The last one, sometimes: nothing to wait for. The app works out the next.
+      if (riseMs <= Date.now()) riseMs = null;
+      var rise = new Date(unixMsFromMjd(vis[0].rise)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (riseMs !== null) selRiseStr = rise;
+      rows.push(['Rise', rise]);
       rows.push(['Set', new Date(unixMsFromMjd(vis[0].set)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })]);
     }
   } catch (e) {}
@@ -664,7 +727,7 @@ function renderInfo(sel) {
     raJ2000Hours: selRaJ2000Hours, decJ2000Deg: selDecJ2000Deg,
     maxAltDeg: 90 - Math.abs(LAT - selDecDeg), riseMs: riseMs,
     designations: names,
-  });
+  }, again);
 
   // Build the rows as DOM nodes with textContent — every value is escaped by
   // construction, so a future row carrying a server-supplied string (object name,
@@ -689,28 +752,163 @@ function renderInfo(sel) {
   // and pops a clear "why it's blocked" message, so the user understands the gate
   // rather than facing a dead greyed-out button. Stop/Home are mount controls,
   // independent of the selection — available whenever the daemon is reachable.
-  document.getElementById('i-goto').disabled = !(API && selRaHours != null);
-  document.getElementById('i-stop').disabled = !API;
-  document.getElementById('i-home').disabled = !API;
+  renderMountButtons();
   el.style.display = 'block';
+}
+
+function renderMountButtons() {
+  function show(id, word, can) {
+    var btn = document.getElementById(id), m = move;
+    // A move speaks on its own button, and GoTo's only on its object's card.
+    var mine = m && m.button === id && (id !== 'i-goto' || m.key === curKey);
+    btn.textContent = mine && m.text ? m.text : word;
+    btn.disabled = !(API && can) || !!(mine && m.busy);
+  }
+  show('i-goto', 'GoTo', selRaHours != null);
+  show('i-home', 'Home', true);
+  var stop = document.getElementById('i-stop');
+  stop.textContent = stopping ? stopping.text : 'Stop';
+  stop.disabled = !API || !!stopping;
+}
+
+// Another rig, or none: what the page asks and moves is that one from here on.
+function setApi(raw) {
+  var next = apiBase(raw);
+  if (next === API) return;
+  dropMove('rig');
+  API = next;
+  endMove(); stopping = null;               // the buttons are the new rig's
+  renderMountButtons();
+  renderFramePanel();
+  loadSite();
+  if (frameOn) loadOptics();
+}
+
+// Tell the app something; [obj].type says what.
+function say(obj) {
+  return fetch('/araevent', { method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(obj) }).catch(function () {});
 }
 
 function unixMsFromMjd(mjd) { return (mjd - 40587.0) * 86400000.0; }
 
 // Is it unsafe to slew the mount to the current selection right now? Returns a
 // human-readable reason if so (target never rises here, or is below the horizon
-// at this moment), or null when it's safe to slew. Drives the GoTo block message.
+// at this moment, whatever hour the sky shows), or null when it's safe to slew.
+// Drives the GoTo block message.
 function horizonBlockReason() {
   var nm = (document.getElementById('i-name').textContent || 'This target').trim();
   if (!selVisible) {
     return '⚠ ' + nm + ' never rises above the horizon from your site — slew blocked.';
   }
-  if (selAltDeg != null && selAltDeg <= 0) {
+  var alt = altitudeAt(selRaHours, selDecDeg, Date.now());
+  if (alt <= 0) {
     var rise = selRiseStr ? ' Rises ~' + selRiseStr + '.' : '';
-    return '⚠ ' + nm + ' is below your horizon now (alt ' + Math.round(selAltDeg) + '°).' + rise
+    return '⚠ ' + nm + ' is below your horizon now (alt ' + Math.round(alt) + '°).' + rise
       + ' Slew blocked — it would point the mount at the ground.';
   }
   return null;
+}
+
+// How high a JNOW place stands at the site at [ms], in degrees, without
+// refraction. The card's own altitude (selAltDeg) is the one at the hour the sky
+// shows, read when the object was picked.
+function altitudeAt(raHours, decDeg, ms) {
+  var siderealDeg = 15 * (18.697374558 + 24.06570982441908 * (mjdFromUnixMs(ms) - 51544.5)) + LON;
+  var h = (siderealDeg - raHours * 15) * D2R, lat = LAT * D2R, dec = decDeg * D2R;
+  return Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(h)) / D2R;
+}
+
+// ---- Mount moves ----
+// The page outlives a look and a rig, so a move can too. It takes its object and
+// its rig at the press and goes nowhere else. [move] is the last one pressed, the
+// one the GoTo and Home buttons speak for:
+//   api, raHours, decDeg, name     where it goes
+//   button, key, turn, sites       its button, and the object, the look and the
+//                                  app's site it was pressed on
+//   text, busy                     what the button says of it
+//   sent, dropped, armedUntil      how far it came ("Slew anyway" waits to be
+//                                  pressed until then)
+//   id, told                       its number, and the app's hearing of it
+// Only one waits to be sent: a newer press and Stop take it away, Switch look and
+// another rig or site too, and then the person is told, by the app, since the page
+// shows no message in Simple Mode. The app knows which one waits and for how long, so
+// it can tell also when this page ends with it, says when it has waited too long, and
+// is asked before anything is sent.
+var move = null, moveTimer = null, moveCount = 0;
+function pressMove(button) {
+  dropMove();
+  endMove();
+  move = {
+    id: ++moveCount, button: button, key: curKey, turn: LOOK_TURN, sites: SITES, api: API, raHours: selRaHours, decDeg: selDecDeg,
+    name: button === 'i-goto' ? document.getElementById('i-name').textContent : '',
+    text: '', busy: false, sent: false, dropped: false, armedUntil: 0
+  };
+  move.told = sayMove('move', move);
+  return move;
+}
+function moveWord(m) { return m.button === 'i-goto' ? 'GoTo' : 'Home'; }
+function sayMove(type, m, why) {
+  return say({ type: type, id: m.id, what: moveWord(m), name: m.name,
+    turn: m.turn, sites: m.sites, api: m.api, why: why });
+}
+// The buttons speak for no move any more; one that was sent goes on.
+function endMove() {
+  if (moveTimer) { clearTimeout(moveTimer); moveTimer = null; }
+  if (move && move.armedUntil) hideSearchMsg();
+  move = null;
+  renderMountButtons();
+}
+// Takes [m], the last one pressed, away if it was not sent. [why] is for the
+// person; without it they did it themselves.
+function dropMove(why, m) {
+  m = m || move;
+  if (!m || m.sent || m.dropped) return;
+  m.dropped = true;
+  if (m === move) endMove();
+  sayMove(why ? 'moveDropped' : 'moveOver', m, why);
+}
+// Stop, this page's or the app's: nothing waits any more, and a refusal of what
+// was sent already asks nothing.
+function stopMoves() {
+  dropMove();
+  if (move) move.dropped = true;
+  endMove();
+}
+// Whether [m] may go to the mount now: its unpark (`unparkNow`), then the move
+// itself (`moveNow`). The app has the last word: it knows of another look, rig or
+// site or an Emergency Stop before this page has read of it,
+// and a page that slept or was replaced must not wake up and move a mount. With no
+// clear answer in 5 s there is no move, and this page says so: the app may hear
+// nothing of it.
+function mayMove(m, what) {
+  if (m.dropped) return Promise.resolve(false);
+  return new Promise(function (done) {
+    var asked = Date.now(), wait = setTimeout(noAnswer, 5000);
+    function over(yes) { clearTimeout(wait); done(yes && !m.dropped); }
+    function noAnswer() {
+      if (!m.dropped) {
+        dropMove('', m);
+        showSearchMsg('⚠ ' + NO_ANSWER.replace('{what}', function () { return (moveWord(m) + ' ' + m.name).trim(); }), 6000);
+      }
+      over(false);
+    }
+    m.told.then(function (r) {
+      return r && r.ok ? say({ type: what, id: m.id }) : r;
+    }).then(function (r) {
+      // By the clock too: a page that hung reads the old yes before its timer runs.
+      if (r && r.ok && Date.now() - asked <= 5000) over(true);
+      else if (r && r.status === 409) return r.json().then(function (no) { dropMove(no.why, m); over(false); });
+      else if (r && r.status === 410) { dropMove('', m); over(false); }       // another page has the place of this one
+      else noAnswer();
+    }).catch(noAnswer);
+  });
+}
+function sayOnButton(m, text, busy, forMs) {
+  if (m !== move) return;
+  m.text = text; m.busy = busy;
+  if (forMs) moveTimer = setTimeout(endMove, forMs);
+  renderMountButtons();
 }
 
 // Is a sequence run in progress? cb(true|false). Asked BEFORE the unpark + slew
@@ -720,9 +918,9 @@ function horizonBlockReason() {
 // parked awaiting the user counts; an aborting one, anything else, or no
 // daemon does not. Reads the first page of sequences (newest first); a run on
 // a sequence past it is caught by the daemon's own 409, which arms the button
-// the same way (see the GoTo handler).
-function runInProgress(cb) {
-  fetch(API + '/api/v1/sequences?limit=50')
+// the same way (see pressGoto).
+function runInProgress(api, cb) {
+  fetch(api + '/api/v1/sequences?limit=50')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (page) {
       var items = page && page.items ? page.items : [];
@@ -732,21 +930,33 @@ function runInProgress(cb) {
     .catch(function () { cb(false); });
 }
 
-// Unpark then slew the mount to a JNOW RA/Dec, reporting a short status string via
-// cb. A parked mount silently ignores slews, so unpark first. Daemon JSON is
-// snake_case (SnakeCaseLower policy). Used by the object panel's GoTo. `force`
-// repeats a slew the daemon refused with 409 run_in_progress after the user
-// said yes (the GoTo button armed as "Slew anyway").
-function slewMount(raHours, decDeg, cb, force) {
-  fetch(API + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
-    .catch(function () {})
-    .then(function () {
-      return fetch(API + '/api/v1/equipment/telescope/slew', {
+// Unparks the mount of [m].api and says whether [m] may follow. A rig that does
+// not answer the unpark is asked for the move all the same.
+function unparkFor(m) {
+  return mayMove(m, 'unparkNow').then(function (yes) {
+    return yes && fetch(m.api + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
+      .catch(function () {})
+      .then(function () { return mayMove(m, 'moveNow'); });
+  });
+}
+
+// Unpark then slew the mount of [m].api to [m]'s JNOW RA/Dec, reporting a short
+// status string via cb. A parked mount silently ignores slews, so unpark first; a
+// move dropped meanwhile ends there, with no word. Daemon JSON is snake_case
+// (SnakeCaseLower policy). `force` repeats a slew the daemon refused with 409
+// run_in_progress after the user said yes (the GoTo button armed as "Slew anyway").
+function slewMount(m, cb, force) {
+  unparkFor(m)
+    .then(function (yes) {
+      if (!yes) return;
+      m.sent = true;
+      return fetch(m.api + '/api/v1/equipment/telescope/slew', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ right_ascension_hours: raHours, declination_degrees: decDeg, sync: false, force: !!force }),
+        body: JSON.stringify({ right_ascension_hours: m.raHours, declination_degrees: m.decDeg, sync: false, force: !!force }),
       });
     }).then(function (r) {
-      if (r.status === 409) { cb('Run in progress', true, true); return; }
+      if (!r) return;
+      if (r.status === 409) { m.sent = false; cb('Run in progress', true, true); return; }
       if (!r.ok) { cb(r.status === 500 ? 'No mount' : 'Slew failed', true); return; }
       // The daemon answers 202 the moment the slew is QUEUED (TelescopeService
       // runs it in the background), so "✓" here would claim a slew that hasn't
@@ -754,9 +964,95 @@ function slewMount(raHours, decDeg, cb, force) {
       // tracking / idle — the daemon has no 'unparking') until a slew has
       // come and gone, then report the outcome.
       cb('Slewing…', false);
-      waitForSlewEnd(function (outcome) { cb(outcome, true); });
+      waitForSlewEnd(m.api, function (outcome) { cb(outcome, true); });
     }).catch(function () {
       cb('No mount', true);
+    });
+}
+
+function pressGoto() {
+  if (!API || selRaHours == null) return;
+  // Safety gate: never slew to a target at or below the horizon — the mount
+  // would swing to point at (or into) the ground, risking a pier/tripod strike.
+  // Block with a clear reason instead of slewing.
+  var block = horizonBlockReason();
+  if (block) { showSearchMsg(block, 6000); return; }
+  if (move && Date.now() < move.armedUntil) {
+    var yes = move;
+    hideSearchMsg();
+    yes.armedUntil = 0;
+    if (moveTimer) { clearTimeout(moveTimer); moveTimer = null; }
+    sendGoto(yes, true);
+    return;
+  }
+  var m = pressMove('i-goto');
+  sayOnButton(m, 'Slewing…', true);          // from the press: the rig may take a while to answer
+  runInProgress(m.api, function (running) {
+    if (m.dropped) return;
+    if (running) armGoto(m); else sendGoto(m, false);
+  });
+}
+// A GoTo during a sequence run asks first: the button arms as "Slew anyway" for
+// ten seconds (the page has no dialogs), a second press slews with force, and
+// the run then parks awaiting the user as the daemon's own rule says. The
+// question is about one object: with another one picked by now it is not asked.
+function armGoto(m) {
+  // The daemon's 409 can come late: after another rig, after Stop, after a newer press.
+  if (m.api !== API) { dropMove('rig', m); return; }
+  if (m !== move) return;
+  if (m.turn !== LOOK_TURN) { dropMove('look'); return; }
+  if (m.key !== curKey) {
+    dropMove();
+    showSearchMsg('⚠ No slew to ' + m.name + ': a sequence run is in progress.', 10000);
+    return;
+  }
+  showSearchMsg('⚠ A sequence run is in progress: slewing now stops guiding and pauses the run awaiting you. Press "Slew anyway" within 10 s to go ahead.', 10000);
+  m.armedUntil = Date.now() + 10000;
+  m.told = sayMove('move', m);              // it waits, again if the daemon refused it
+  sayOnButton(m, 'Slew anyway', false);
+  moveTimer = setTimeout(function () { dropMove(); }, 10000);
+}
+function sendGoto(m, force) {
+  sayOnButton(m, 'Slewing…', true);
+  slewMount(m, function (text, done, refusedForRun) {
+    // The daemon's own 409 (a run the pre-check did not see) arms the button the same way.
+    if (refusedForRun) { armGoto(m); return; }
+    // Interim "Slewing…": the button stays disabled until the mount settles.
+    sayOnButton(m, text, true, done ? 2200 : 0);
+  }, force);
+}
+
+// Stop: the mount of the rig that is there now. What its button says is of this
+// press; another rig's button is free at once (setApi).
+var stopping = null;
+function pressStop() {
+  if (!API) return;
+  var mine = stopping = { text: 'Stopping…' };
+  stopMoves();
+  function says(text) { mine.text = text; renderMountButtons(); }
+  fetch(API + '/api/v1/equipment/telescope/abort', { method: 'POST' })
+    .then(function (r) { says(r.ok ? 'Stopped ✓' : 'No mount'); })
+    .catch(function () { says('No mount'); })
+    .then(function () {
+      setTimeout(function () { if (stopping === mine) { stopping = null; renderMountButtons(); } }, 2200);
+    });
+}
+
+// Home: send the mount to its home position. Unpark first (a parked mount
+// ignores the command), then FindHome.
+function pressHome() {
+  if (!API) return;
+  var m = pressMove('i-home');
+  sayOnButton(m, 'Homing…', true);
+  unparkFor(m)
+    .then(function (yes) {
+      if (!yes) return;
+      m.sent = true;
+      return fetch(m.api + '/api/v1/equipment/telescope/home', { method: 'POST' });
+    }).then(function (r) {
+      if (r) sayOnButton(m, r.ok ? 'Homing ✓' : (r.status === 500 ? 'No mount' : 'Not supported'), true, 2200);
+    }).catch(function () {
+      sayOnButton(m, 'No mount', true, 2200);
     });
 }
 
@@ -773,10 +1069,10 @@ function slewMount(raHours, decDeg, cb, force) {
 // ends on "Slew sent", never a false ✓. A mount that ends parked is reported
 // as such. Bounded (~2 min) and a failed poll falls
 // back to "Slew sent" rather than inventing a result.
-function waitForSlewEnd(cb) {
+function waitForSlewEnd(api, cb) {
   var tries = 0, sawSlewing = false;
   function tick() {
-    fetch(API + '/api/v1/equipment/telescope')
+    fetch(api + '/api/v1/equipment/telescope')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (t) {
         var st = t && t.runtime ? t.runtime.state : null;
@@ -818,21 +1114,90 @@ function updateStarScale() {
   stel.core.star_relative_scale = 0.6 + (1.1 - 0.6) * t;
 }
 
+var curKey = ' ';
+function selKey(sel) {
+  if (!sel) return null;
+  // Key on the whole designation list so two different objects whose first
+  // designation happens to be blank still count as distinct (re-render).
+  try { var d = sel.designations(); return (d && d.length) ? d.join('|') : 'obj'; } catch (e) { return 'obj'; }
+}
+// Re-render the info panel only when the selection actually differs (cheap key
+// compare avoids per-frame churn).
+function syncSelection() {
+  var sel = stel.core.selection || null;
+  var k = selKey(sel);
+  if (k !== curKey) { curKey = k; renderInfo(sel); }
+}
+
+// Switch look: the same sky at the same place, zoom and layers, under the other
+// look's controls. What was being done there ends there:
+// - the hour chosen on the time bar: only the full UI has one, and a sky of
+//   another hour would show an object as up that is not.
+// - the framing box is put away. Simple Mode's Add to queue takes the box that
+//   is on, and it has no control for a mosaic, so a box left on by the full UI
+//   would turn or shift a Target nobody framed. Framing opens a new one.
+// - Simple Mode's pick is what its Plan shutter starts, so it stays its own: it
+//   is still the one to frame on the way back, and a pick made in the full UI
+//   meanwhile is put down.
+var simplePick = { key: null, place: null, frame: { name: '' } };
+// What there is to frame: the box's centre, and the object it was opened on.
+function frameTarget() {
+  return { ra: frameRaDeg, dec: frameDecDeg, name: frameTargetName,
+    objRa: frameTargetRaDeg, objDec: frameTargetDecDeg, pa: frameCatPaDeg };
+}
+function frameAgain(t) {
+  function or0(v) { return v == null ? null : v; }
+  frameRaDeg = or0(t.ra); frameDecDeg = or0(t.dec); frameTargetName = t.name;
+  frameTargetRaDeg = or0(t.objRa); frameTargetDecDeg = or0(t.objDec); frameCatPaDeg = or0(t.pa);
+}
+// Marks the object of [key] (selKey) again. One the engine finds no more stays
+// unmarked; the app has it, and works out itself where it stands.
+function markAgain(key) {
+  var o = null;
+  (key || '').split('|').some(function (name) {
+    try { o = name ? stel.getObj(name) : null; } catch (e) {}
+    return !!o;
+  });
+  stel.core.selection = o || 0;
+  curKey = o ? selKey(o) : null;
+}
+// [turn] counts the app's switches. The app keeps only its last word, so a page that
+// could not read for a while may be told the look it has: there and back, then, as
+// the app went, which has ended what was going on as well.
+function setLook(bare, turn) {
+  if (bare === CHART && turn === LOOK_TURN) return;
+  dropMove('look');
+  LOOK_TURN = turn;
+  if (bare === CHART) changeLook(!bare);
+  changeLook(bare);
+}
+function changeLook(bare) {
+  goNow();
+  if (frameOn) toggleFrame(false);
+  frameRotDeg = 0; frameCols = frameRows = 1; frameOverlap = 10;
+  hideDisplay(); hideCatalogs(); hideSearchMsg();
+  syncSelection();
+  if (!bare) {
+    simplePick = { key: curKey, place: placePick, frame: frameTarget() };
+    placePick = null;
+  } else {
+    if (curKey !== simplePick.key) {
+      curKey = null;
+      stel.core.selection = 0;
+      renderInfo(null);                     // still the full UI here: nothing is posted
+      markAgain(simplePick.key);
+    }
+    placePick = simplePick.place;
+    frameAgain(simplePick.frame);
+  }
+  CHART = bare;
+  document.documentElement.classList.toggle('bare', bare);
+  renderFramePanel();
+  samePick();                               // each look's card on it, as it stands now
+  araIdleThrottle.wake();
+}
+
 function wireSelection() {
-  var curKey = ' ';
-  function selKey(sel) {
-    if (!sel) return null;
-    // Key on the whole designation list so two different objects whose first
-    // designation happens to be blank still count as distinct (re-render).
-    try { var d = sel.designations(); return (d && d.length) ? d.join('|') : 'obj'; } catch (e) { return 'obj'; }
-  }
-  // Re-render the info panel only when the selection actually differs (cheap key
-  // compare avoids per-frame churn).
-  function syncSelection() {
-    var sel = stel.core.selection || null;
-    var k = selKey(sel);
-    if (k !== curKey) { curKey = k; renderInfo(sel); }
-  }
   // stel.change fires for JS-side state changes (e.g. selecting via the search bar
   // sets core.selection in JS) — that path shows the panel fine. But when you CLICK
   // a star/object the ENGINE sets core.selection internally, which does not reliably
@@ -856,81 +1221,13 @@ function wireSelection() {
   document.getElementById('i-center').onclick = function () {
     if (stel.core.selection) stel.pointAndLock(stel.core.selection, 0.5);
   };
-  // A GoTo during a sequence run asks first: the button arms as "Slew anyway" for
-  // ten seconds (the page has no dialogs), a second press slews with force, and
-  // the run then parks awaiting the user as the daemon's own rule says.
-  var gotoArmedUntil = 0, gotoArmTimer = null;
-  function disarmGoto(btn) {
-    gotoArmedUntil = 0;
-    if (gotoArmTimer) { clearTimeout(gotoArmTimer); gotoArmTimer = null; }
-    btn.textContent = 'GoTo'; btn.disabled = !(API && selRaHours != null);
-  }
-  document.getElementById('i-goto').onclick = function () {
-    if (!API || selRaHours == null) return;
-    // Safety gate: never slew to a target at or below the horizon — the mount
-    // would swing to point at (or into) the ground, risking a pier/tripod strike.
-    // Block with a clear reason instead of slewing.
-    var block = horizonBlockReason();
-    if (block) { showSearchMsg(block, 6000); return; }
-    var btn = document.getElementById('i-goto');
-    var forced = Date.now() < gotoArmedUntil;
-    function arm() {
-      showSearchMsg('⚠ A sequence run is in progress: slewing now stops guiding and pauses the run awaiting you. Press "Slew anyway" within 10 s to go ahead.', 10000);
-      gotoArmedUntil = Date.now() + 10000;
-      btn.textContent = 'Slew anyway'; btn.disabled = false;
-      gotoArmTimer = setTimeout(function () { disarmGoto(btn); }, 10000);
-    }
-    function go(force) {
-      btn.textContent = 'Slewing…'; btn.disabled = true;
-      slewMount(selRaHours, selDecDeg, function (text, done, refusedForRun) {
-        // The daemon's own 409 (a run the pre-check did not see) arms the button the same way.
-        if (refusedForRun) { arm(); return; }
-        btn.textContent = text;
-        if (!done) return; // interim "Slewing…": the button stays disabled until the mount settles
-        setTimeout(function () { disarmGoto(btn); }, 2200);
-      }, force);
-    }
-    if (forced) { disarmGoto(btn); go(true); return; }
-    runInProgress(function (running) {
-      if (running) { arm(); return; }
-      go(false);
-    });
-  };
+  document.getElementById('i-goto').onclick = pressGoto;
 
   // Stop — abort the mount's current slew (halts all axes). Always available when
   // the daemon is reachable; you want to be able to stop regardless of selection.
-  document.getElementById('i-stop').onclick = function () {
-    if (!API) return;
-    var btn = document.getElementById('i-stop');
-    var label = btn.textContent;
-    btn.textContent = 'Stopping…'; btn.disabled = true;
-    fetch(API + '/api/v1/equipment/telescope/abort', { method: 'POST' })
-      .then(function (r) { btn.textContent = r.ok ? 'Stopped ✓' : 'No mount'; })
-      .catch(function () { btn.textContent = 'No mount'; })
-      .then(function () {
-        setTimeout(function () { btn.textContent = label; btn.disabled = !API; }, 2200);
-      });
-  };
+  document.getElementById('i-stop').onclick = pressStop;
 
-  // Home — send the mount to its home position. Unpark first (a parked mount
-  // ignores the command), then FindHome.
-  document.getElementById('i-home').onclick = function () {
-    if (!API) return;
-    var btn = document.getElementById('i-home');
-    var label = btn.textContent;
-    btn.textContent = 'Homing…'; btn.disabled = true;
-    fetch(API + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
-      .catch(function () {})
-      .then(function () {
-        return fetch(API + '/api/v1/equipment/telescope/home', { method: 'POST' });
-      }).then(function (r) {
-        btn.textContent = r.ok ? 'Homing ✓' : (r.status === 500 ? 'No mount' : 'Not supported');
-      }).catch(function () {
-        btn.textContent = 'No mount';
-      }).then(function () {
-        setTimeout(function () { btn.textContent = label; btn.disabled = !API; }, 2200);
-      });
-  };
+  document.getElementById('i-home').onclick = pressHome;
 }
 
 // ---- Search + Tonight's Sky ---------------------------------------------
@@ -941,7 +1238,11 @@ var _msgTimer = null;
 function showSearchMsg(msg, ms) {
   var el = document.getElementById('searchmsg');
   el.textContent = msg; el.style.display = 'block';
-  clearTimeout(_msgTimer); _msgTimer = setTimeout(function () { el.style.display = 'none'; }, ms || 3500);
+  clearTimeout(_msgTimer); _msgTimer = setTimeout(hideSearchMsg, ms || 3500);
+}
+function hideSearchMsg() {
+  clearTimeout(_msgTimer);
+  document.getElementById('searchmsg').style.display = 'none';
 }
 
 // Resolve a typed query to an engine object. Tries the raw text, a "NAME …"
@@ -1399,10 +1700,11 @@ var pushedOptics = null;   // a Flutter-pushed `optics` command outranks the URL
 function loadOptics() {
   var fallback = pushedOptics || urlOptics();
   if (!API) return Promise.resolve(applyOptics(fallback));
-  return fetch(API + '/api/v1/profile/optics')
+  var from = API;
+  return fetch(from + '/api/v1/profile/optics')
     .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (o) { return applyOptics(o || fallback); })
-    .catch(function () { return applyOptics(fallback); });
+    .then(function (o) { return from === API ? applyOptics(o || fallback) : optics; })
+    .catch(function () { return from === API ? applyOptics(fallback) : optics; });
 }
 
 // Remember the target to frame (J2000). Called on every search / selection so
@@ -1500,6 +1802,7 @@ function followFrame() {
   _frameBuildTimer = setTimeout(function () {
     _frameBuildTimer = null;
     rebuildFrameGeo();
+    postFraming();                          // a plan shoots where the box came to rest
   }, 180);
   return c;
 }
@@ -1628,7 +1931,7 @@ function updateFrame() {
 var _framingPosted = '', _framingTimer = null;
 function framingPayload() {
   return {
-    type: 'framing', on: !!frameOn,
+    type: 'framing', on: !!frameOn, turn: LOOK_TURN,
     raDeg: frameRaDeg == null ? null : +frameRaDeg.toFixed(3),
     decDeg: frameDecDeg == null ? null : +frameDecDeg.toFixed(3),
     rotationDeg: frameRotDeg, name: cleanName(frameTargetName) || '',
@@ -1756,8 +2059,27 @@ function probeDssPhotos() {
   el.textContent = "Some sky photos for this area aren't cached yet — connect to the Internet once; the areas you view are kept for offline use.";
 }
 
+// Simple Mode's box is the picked object's, and the sky may be elsewhere: the full
+// UI left it there, or the object was tapped at the edge. Within the box's reach it
+// stays, as composed.
+function aimAtTarget() {
+  if (frameTargetRaDeg == null) return;
+  var c = viewCenterRaDec();
+  var reach = optics && optics.ok ? Math.hypot(optics.fovWDeg, optics.fovHDeg) / 2 : 1;
+  var a = c[1] * D2R, b = frameTargetDecDeg * D2R;
+  var cos = Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((c[0] - frameTargetRaDeg) * D2R);
+  if (Math.acos(Math.min(1, cos)) / D2R <= reach) return;
+  aimAt(frameTargetRaDeg, frameTargetDecDeg);
+  stel.zoomTo(FRAME_FOV, 0);
+}
+// The view on a J2000 place, at once.
+function aimAt(raDeg, decDeg) {
+  stel.lookAt(stel.convertFrame(stel.core.observer, 'ICRF', 'OBSERVED', stel.s2c(raDeg * D2R, decDeg * D2R)), 0);
+}
+
 function toggleFrame(on) {
   frameOn = (on == null) ? !frameOn : on;
+  _framingPosted = '';                      // the app may have put the box away itself: say it anew
   if (frameOn) probeDssPhotos();
   document.getElementById('frame-btn').classList.toggle('on', frameOn);
   document.getElementById('f-crosshair').classList.toggle('on', frameOn);
@@ -1771,6 +2093,7 @@ function toggleFrame(on) {
     hideDisplay();
     hideCatalogs();
     stel.core.lock = 0;
+    if (CHART) aimAtTarget();
     var c = viewCenterRaDec();
     // isFinite (not !isNaN): a not-yet-initialised engine can return Infinity, and
     // Infinity passing through here permanently wedges followFrame's `moved` test
@@ -1800,7 +2123,7 @@ function wireFrame() {
   // hundred clicks. One tap = one step.
   function holdRepeat(id, fn) {
     var btn = document.getElementById(id), timer = null, delay = 0;
-    function tick() { fn(); delay = Math.max(45, delay * 0.82); timer = setTimeout(tick, delay); }
+    function tick() { if (!frameOn) { stop(); return; } fn(); delay = Math.max(45, delay * 0.82); timer = setTimeout(tick, delay); }
     function start(e) { e.preventDefault(); stop(); fn(); delay = 340; timer = setTimeout(tick, delay); }
     function stop() { if (timer) { clearTimeout(timer); timer = null; } }
     // Pointer events, so a finger on Simple Mode's iPad repeats like a mouse.
@@ -1824,7 +2147,10 @@ function wireFrame() {
   dial.addEventListener('pointerdown', function (e) {
     dialing = true; dial.setPointerCapture(e.pointerId); setRot(dialAngle(e)); e.preventDefault();
   });
-  dial.addEventListener('pointermove', function (e) { if (dialing) setRot(dialAngle(e)); });
+  dial.addEventListener('pointermove', function (e) {
+    dialing = dialing && frameOn;           // put away with a finger still on it
+    if (dialing) setRot(dialAngle(e));
+  });
   ['pointerup', 'pointercancel'].forEach(function (ev) { dial.addEventListener(ev, function () { dialing = false; }); });
   holdRepeat('f-rot-', function () { setRot(frameRotDeg - 1); });
   holdRepeat('f-rot+', function () { setRot(frameRotDeg + 1); });
@@ -1838,7 +2164,7 @@ function wireFrame() {
   document.getElementById('f-rotcam').onclick = openRotateCamera;
   document.getElementById('f-snap').onclick = snapToCatalogueAngle;
   // Pick up optics edited in Options → Imaging → Optics without reopening Frame.
-  setInterval(function () { if (frameOn) loadOptics(); }, 3000);
+  setInterval(function () { if (frameOn && !araSky.hidden) loadOptics(); }, 3000);
 }
 
 // Add the framed target to the sequence. The page can't build the daemon's NINA
@@ -1877,6 +2203,8 @@ function addFrameToSequence() {
       panels: panels,
       // #1146 — the grid behind the panels, so Flutter can record the mosaic project.
       cols: frameCols, rows: frameRows, overlapPercent: frameOverlap,
+      // The look and the rig it was pressed in: for another one it is not made.
+      turn: LOOK_TURN, api: API,
     }),
   }).then(function (r) {
     btn.textContent = r.ok ? (API ? 'Created ✓' : 'Draft saved ✓') : "Couldn't create";
@@ -1909,6 +2237,21 @@ var lastGoodFov = 90 * D2R;
 function startPitch(fov, w, h) {
   var halfHeight = 2 * Math.tan(fov / 4) * (h > w && w > 0 ? h / w : 1);
   return 2 * Math.atan(halfHeight * (1 - 2 * 0.3) / 2);
+}
+// The first view. It is aimed again at a new size while nobody has moved it: the
+// page can load before it has a size, and a phone stands upright.
+var startView = null;
+function aimStart() {
+  var o = stel.core.observer;
+  o.pitch = startPitch(90 * D2R, window.innerWidth, window.innerHeight);
+  startView = [o.yaw, o.pitch];
+}
+function onResize() {
+  araIdleThrottle.wake();                   // the engine fits its canvas on the next frame
+  if (!stel || !startView) return;
+  var o = stel.core.observer;
+  if (Math.abs(o.yaw - startView[0]) > 1e-4 || Math.abs(o.pitch - startView[1]) > 1e-4) startView = null;
+  else aimStart();
 }
 function fovIsUsable(fov) { return isFinite(fov) && fov > 0 && fov <= MAX_FOV; }
 // Diagnostics reach Flutter only when it asked (debug builds pass ?debug=1).
@@ -1973,72 +2316,87 @@ function clampFov() {
 }
 window.onerror = function (msg, src, line) { debugEvent({ error: String(msg), line: line }); };
 
-// Poll the loopback server for Flutter-originated commands (search, Tonight,
-// goto, zoom) and dispatch them. ~3/sec is plenty and stays cheap on loopback.
+// Ask the loopback server for a Flutter-originated command (search, goto, zoom,
+// the look, the rig) and run it. The server holds the question open until it has
+// one, so it arrives at once, also in a hidden page with its timers slowed.
+// Resolves to whether there was one, or to null when another page has the place of
+// this one: it is over, and asks no more.
 function pollCmd() {
-  fetch('/aracmd', { cache: 'no-store', headers: araHeaders() })
-    .then(function (r) { return r.json(); })
+  return fetch('/aracmd?wait=1&page=' + encodeURIComponent(ARA_PAGE), { cache: 'no-store', headers: araHeaders() })
+    .then(function (r) { return r.status === 410 ? null : r.json(); })
     .then(function (c) {
-      if (!c || !c.type) return;
-      debugEvent({ cmd: c.type });
-      if (c.type === 'visibility') { araSkySetHidden(araSky, !!c.hidden); return; }
-      if (araSky.hidden) araSkyWake(araSky, 1500);
-      if (c.type === 'search') doSearch(c.q || '');
-      else if (c.type === 'zoom') zoomBy(c.factor);
-      // Observer site pushed from Flutter: every edit made in this client's
-      // Options arrives here at once, online or offline. loadSite's slow poll
-      // only covers an edit made on another client.
-      else if (c.type === 'site' && isFinite(+c.lat) && isFinite(+c.lon)) {
-        var la = +c.lat, lo = +c.lon, el = +c.elev || 0;
-        if (!(la === LAT && lo === LON && el === ELEV)) {
-          LAT = la; LON = lo; ELEV = el;
-          stel.core.observer.latitude = LAT * D2R;
-          stel.core.observer.longitude = LON * D2R;
-          stel.core.observer.elevation = ELEV;
-          setObserverTime();
-          var sel0 = stel.core.selection; if (sel0) renderInfo(sel0);
-        }
-      }
-      // Clear framing in Simple Mode's plan: the box goes and its angle with it.
-      else if (c.type === 'frameOff') { frameRotDeg = 0; toggleFrame(false); }
-      else if (c.type === 'optics') { pushedOptics = c; applyOptics(c); }
-      else if (c.type === 'prefs' && c.prefs && stel) { applyDisplayPrefs(c.prefs, false); }
-      // The daemon's latest solve → the amber scope box ({clear:true} removes it).
-      else if (c.type === 'scopeBox') {
-        scopeBox = c.clear ? null : { ra: +c.ra, dec: +c.dec, paDeg: +c.paDeg || 0, fovWDeg: +c.fovWDeg, fovHDeg: +c.fovHDeg };
-        updateScopeBox();
-      }
-      else if (c.type === 'goto' && c.ra != null) {
-        if (selectForGoto(c)) return;
-        stel.core.selection = 0;
-        pickPlace(c);
-        // A framing goto (Tonight's Sky row tap) opens the framing overlay so
-        // the box lands ON the object (setFrameTarget inside pointRaDec
-        // replaces the open-seed centre); a plain goto stays centre-only.
-        if (c.frame) toggleFrame(true);
-        // `dss: true` (the session planner's "Show on the planetarium") turns
-        // the DSS2 photo layer on so the user sees the real field; the
-        // Display panel dot + stored prefs follow, same as a manual toggle.
-        // Not in Simple Mode: it follows the saved choice and cannot make one.
-        if (c.dss && !CHART && !dispState('dss')) { setLayer('dss', true); renderDisplayPanel(); postDisplayPrefs(); }
-        // `rot` (degrees) presets the framing dial — the session planner's
-        // per-slot rotation lands on the box so the user sees the layout
-        // they dialled, and Create Run here carries the same angle.
-        if (c.rot != null && isFinite(+c.rot)) {
-          frameRotDeg = ((Math.round(+c.rot) % 360) + 360) % 360;
-          renderFramePanel();
-        }
-        // A planned mosaic presets the grid the same way (cols/rows 1–8,
-        // overlap 0–50 — the Frame panel's own bounds).
-        if (c.cols != null && c.rows != null) {
-          frameCols = Math.max(1, Math.min(8, Math.round(+c.cols) || 1));
-          frameRows = Math.max(1, Math.min(8, Math.round(+c.rows) || 1));
-          if (c.overlap != null && isFinite(+c.overlap)) frameOverlap = Math.max(0, Math.min(50, Math.round(+c.overlap)));
-        }
-        pointRaDec(c.ra, c.dec, c.name);
-      }
-    })
-    .catch(function () {});
+      if (c === null) { dropMove(); return null; }
+      if (!c || !c.type) return false;
+      runCmd(c);
+      return true;
+    });
+}
+function runCmd(c) {
+  debugEvent({ cmd: c.type });
+  if (c.type === 'visibility') { setHidden(!!c.hidden); return; }
+  if (c.type === 'look') { setLook(!!c.bare, c.turn); return; }
+  if (c.type === 'api') { setApi(c.url); return; }
+  if (c.type === 'stopped') { stopMoves(); return; }   // Emergency Stop, pressed in the app
+  if (c.type === 'late') { if (move && move.id === c.id) dropMove('late'); return; }   // it waited too long
+  if (araSky.hidden) araSkyWake(araSky, 1500);
+  if (c.type === 'search') doSearch(c.q || '');
+  else if (c.type === 'zoom') zoomBy(c.factor);
+  // Observer site pushed from Flutter: every edit made in this client's
+  // Options arrives here at once, online or offline. loadSite's slow poll
+  // only covers an edit made on another client.
+  else if (c.type === 'site' && isFinite(+c.lat) && isFinite(+c.lon)) {
+    setSite(+c.lat, +c.lon, +c.elev || 0);
+    if (isFinite(+c.sites)) SITES = +c.sites;
+  }
+  // Clear framing in Simple Mode's plan: the box goes and its angle with it.
+  else if (c.type === 'frameOff') { frameRotDeg = 0; toggleFrame(false); }
+  else if (c.type === 'optics') { pushedOptics = c; applyOptics(c); }
+  else if (c.type === 'prefs' && c.prefs && stel) { applyDisplayPrefs(c.prefs, false); }
+  // The daemon's latest solve → the amber scope box ({clear:true} removes it).
+  else if (c.type === 'scopeBox') {
+    scopeBox = c.clear ? null : { ra: +c.ra, dec: +c.dec, paDeg: +c.paDeg || 0, fovWDeg: +c.fovWDeg, fovHDeg: +c.fovHDeg };
+    updateScopeBox();
+  }
+  else if (c.type === 'goto' && c.ra != null) {
+    if (selectForGoto(c)) return;
+    stel.core.selection = 0;
+    pickPlace(c);
+    // A framing goto (Tonight's Sky row tap) opens the framing overlay so
+    // the box lands ON the object (setFrameTarget inside pointRaDec
+    // replaces the open-seed centre); a plain goto stays centre-only.
+    if (c.frame) toggleFrame(true);
+    // `dss: true` (the session planner's "Show on the planetarium") turns
+    // the DSS2 photo layer on so the user sees the real field; the
+    // Display panel dot + stored prefs follow, same as a manual toggle.
+    // Not in Simple Mode: it follows the saved choice and cannot make one.
+    if (c.dss && !CHART && !dispState('dss')) { setLayer('dss', true); renderDisplayPanel(); postDisplayPrefs(); }
+    // `rot` (degrees) presets the framing dial — the session planner's
+    // per-slot rotation lands on the box so the user sees the layout
+    // they dialled, and Create Run here carries the same angle.
+    if (c.rot != null && isFinite(+c.rot)) {
+      frameRotDeg = ((Math.round(+c.rot) % 360) + 360) % 360;
+      renderFramePanel();
+    }
+    // A planned mosaic presets the grid the same way (cols/rows 1–8,
+    // overlap 0–50 — the Frame panel's own bounds).
+    if (c.cols != null && c.rows != null) {
+      frameCols = Math.max(1, Math.min(8, Math.round(+c.cols) || 1));
+      frameRows = Math.max(1, Math.min(8, Math.round(+c.rows) || 1));
+      if (c.overlap != null && isFinite(+c.overlap)) frameOverlap = Math.max(0, Math.min(50, Math.round(+c.overlap)));
+    }
+    pointRaDec(c.ra, c.dec, c.name);
+  }
+}
+
+// Put away (the app shows something else there) or shown again: then at once,
+// at the time it is now, from the place the rig has now.
+function setHidden(hidden) {
+  var was = araSky.hidden;
+  araSkySetHidden(araSky, hidden);
+  if (hidden || !was) return;
+  araIdleThrottle.wake();
+  if (pinnedMs === null && !frameOn) setObserverTime();
+  loadSite();
 }
 
 // Take over touch delivery to the engine. Its own glue forwards each touch's
@@ -2092,17 +2450,41 @@ function wireTouch() {
 }
 
 function wireCmds() {
-  setInterval(pollCmd, 350);
+  (function next() {
+    var asked = Date.now();
+    function later() { setTimeout(next, 350); }
+    pollCmd().then(function (had) { if (had === null) return; if (had || Date.now() - asked > 1000) next(); else later(); }, later);
+  })();
+}
+
+// The first sky: show it, and tell the app, once it has really drawn. A page
+// that gets no frame (hidden, not on a screen yet) has nothing to wait for: it
+// says so after a moment, and stays dark until it has drawn.
+function watchFirstSky() {
+  function ready() {
+    if (araSky.ready) return;
+    araSky.ready = true;
+    say({ type: 'ready' });
+  }
+  (function watch() {
+    if (!araFirstSky(araSky, performance.now())) {
+      araIdleThrottle.wake();               // at full rate until it is there
+      window.requestAnimationFrame(watch);
+      return;
+    }
+    document.documentElement.classList.add('drawn');
+    document.getElementById('status').style.display = 'none';
+    ready();
+  })();
+  setTimeout(function () { if (!araSky.drewMs) ready(); }, 1500);
 }
 
 function wireControls() {
   ['timebar', 'layers'].forEach(function (id) { document.getElementById(id).style.display = ''; });
-  document.getElementById('status').style.display = 'none';
 
   var nowBtn = document.getElementById('t-now');
-  function setNow() { pinnedMs = null; nowBtn.classList.add('on'); setObserverTime(); }
   function pin(ms) { pinnedMs = ms; nowBtn.classList.remove('on'); setObserverTime(); }
-  document.getElementById('t-now').onclick = setNow;
+  nowBtn.onclick = goNow;
   document.getElementById('t-1h').onclick = function () { pin((pinnedMs === null ? Date.now() : pinnedMs) - 3600000); };
   document.getElementById('t+1h').onclick = function () { pin((pinnedMs === null ? Date.now() : pinnedMs) + 3600000); };
   document.getElementById('t-tonight').onclick = function () {
@@ -2333,7 +2715,8 @@ StelWebEngine({
     // the stored key for the next launch).
     try { applyDisplayPrefs(JSON.parse(qp('prefs', '{}')), true); } catch (e) {}
     s.zoomTo(90 * D2R, 0);
-    core.observer.pitch = startPitch(90 * D2R, window.innerWidth, window.innerHeight);
+    aimStart();
+    window.addEventListener('resize', onResize);
 
     // Self-init the observer from the URL params, then start the clock + controls.
     core.observer.latitude = LAT * D2R;
@@ -2349,16 +2732,14 @@ StelWebEngine({
     wireCatalogs();
     loadSite();                              // pull the real site from the daemon
     setInterval(loadSite, 30000);            // slow net for edits made on another client
-    // Tell the app the sky has drawn, so Simple Mode shows it only now and never
-    // the tiles filling in. A timer, not frames: a hidden web view (Simple Mode
-    // loads it offstage) may run no animation frames.
-    // shortcut: a fixed 800 ms settle, not the engine's tile queue; read the
-    // queue if pop-in still shows on a slow device.
-    setTimeout(function () {
-      araSky.ready = true;
-      fetch('/araevent', { method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ type: 'ready' }) }).catch(function () {});
-    }, 800);
+    // The graphics of a page can be taken away while it lives (low memory, a
+    // driver reset) and the engine can't go on: the app loads the page again.
+    document.getElementById('stel-canvas').addEventListener('webglcontextlost', function () {
+      if (move) { move.dropped = true; endMove(); }     // the app knows of it, and tells
+      say({ type: 'lost' });
+    });
+    say({ type: 'up' });
+    watchFirstSky();
   }
 });
 </script>

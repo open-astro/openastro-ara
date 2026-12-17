@@ -1,5 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../util/sky_tonight.dart'
+    show altitudeDegAt, maxAltitudeDeg, nextRiseUtc;
+import 'site_location_state.dart';
+
 /// What the planetarium has selected, as its page reports it in Simple Mode
 /// (`?bare=1` hides the page's own info panel and posts a `selection` event).
 /// [raHours]/[decDeg] are JNOW, ready to slew to; [raJ2000Hours]/
@@ -39,6 +43,24 @@ class PlanetariumSelection {
     this.designations = const [],
   });
 
+  /// The same object, standing [altDeg] high now.
+  PlanetariumSelection _standing({
+    required double? altDeg,
+    required double maxAltDeg,
+    required DateTime? rise,
+  }) => PlanetariumSelection(
+    name: name,
+    kind: kind,
+    raHours: raHours,
+    decDeg: decDeg,
+    raJ2000Hours: raJ2000Hours,
+    decJ2000Deg: decJ2000Deg,
+    designations: designations,
+    altDeg: altDeg,
+    maxAltDeg: maxAltDeg,
+    rise: rise,
+  );
+
   bool get neverRises => maxAltDeg <= 0;
   bool get belowHorizon => (altDeg ?? 0) <= 0;
 
@@ -73,12 +95,69 @@ class PlanetariumSelection {
 class PlanetariumSelectionNotifier extends Notifier<PlanetariumSelection?> {
   @override
   PlanetariumSelection? build() => null;
-  void set(PlanetariumSelection? s) => state = s;
+
+  /// The pick is the one the sky page has too, and not one made here since.
+  bool _onPage = false;
+
+  void set(PlanetariumSelection? s) {
+    _onPage = false;
+    state = s;
+  }
+
+  /// The same pick at [site] (null: not known) and [utc]: an altitude is only
+  /// true where and when it was worked out, and the shutter starts what is up.
+  void standAt(SiteLocation? site, DateTime utc) {
+    final here = state;
+    if (here == null) return;
+    final ra = here.raHours * 15, dec = here.decDeg;
+    state = site == null
+        ? here._standing(altDeg: null, maxAltDeg: here.maxAltDeg, rise: null)
+        : here._standing(
+            altDeg: altitudeDegAt(
+              ra,
+              dec,
+              latitudeDeg: site.latitudeDeg,
+              longitudeDeg: site.longitudeDeg,
+              utc: utc,
+            ),
+            maxAltDeg: maxAltitudeDeg(dec, site.latitudeDeg),
+            rise: _nextRise(here, site, utc),
+          );
+  }
+
+  static DateTime? _nextRise(PlanetariumSelection s, SiteLocation site, DateTime utc) =>
+      nextRiseUtc(
+        s.raHours * 15,
+        s.decDeg,
+        latitudeDeg: site.latitudeDeg,
+        longitudeDeg: site.longitudeDeg,
+        nowUtc: utc,
+      )?.toLocal();
 
   /// What the page says is selected. A place it has no object for is the one
   /// it was sent to: the pick made here stays, which knows its type and names.
-  void fromPage(Object? json) {
-    final said = PlanetariumSelection.tryFromJson(json);
+  /// [again]: nobody picked anything, the page has new numbers for the pick it
+  /// has. They are not for a newer one made here, nor bring back one put down.
+  ///
+  /// Its rise counts while it is still to come at [nowUtc]. The engine may have
+  /// given the last one; the next is then worked out here, for [site].
+  void fromPage(
+    Object? json, {
+    bool again = false,
+    SiteLocation? site,
+    DateTime? nowUtc,
+  }) {
+    if (again && !_onPage) return;
+    var said = PlanetariumSelection.tryFromJson(json);
+    final utc = nowUtc ?? DateTime.now().toUtc();
+    if (said != null && !(said.rise?.isAfter(utc) ?? false)) {
+      said = said._standing(
+        altDeg: said.altDeg,
+        maxAltDeg: said.maxAltDeg,
+        rise: site == null ? null : _nextRise(said, site, utc),
+      );
+    }
+    _onPage = said != null;
     final here = state;
     if (said != null &&
         here != null &&
@@ -86,6 +165,13 @@ class PlanetariumSelectionNotifier extends Notifier<PlanetariumSelection?> {
         json['place'] == true &&
         (said.raJ2000Hours - here.raJ2000Hours).abs() < 1e-4 &&
         (said.decJ2000Deg - here.decJ2000Deg).abs() < 1e-3) {
+      if (again) {
+        state = here._standing(
+          altDeg: said.altDeg,
+          maxAltDeg: said.maxAltDeg,
+          rise: said.rise,
+        );
+      }
       return;
     }
     state = said;

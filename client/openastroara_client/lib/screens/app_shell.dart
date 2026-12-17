@@ -24,6 +24,7 @@ import '../widgets/equipment_chip.dart'
     show EquipmentChipCompact, kEquipmentChipCompactWidth, kEquipmentChipWidth;
 import '../widgets/help_dialog.dart';
 import '../widgets/settings_gear_button.dart';
+import '../widgets/sky_atlas/sky_slot.dart';
 import '../widgets/switch_look.dart';
 import '../widgets/launchpad_button.dart';
 import 'calibration/calibration_screen.dart';
@@ -241,21 +242,35 @@ class _AppShellState extends ConsumerState<AppShell> {
                           ),
                           // IndexedStack (not `_tabs[selectedTab].body`) so a tab,
                           // once built, is KEPT ALIVE and merely hidden when another is
-                          // selected. Critical for the Planning/Sky Atlas tab: its native
-                          // webview must persist — tearing it down on a tab-switch and
-                          // re-creating it reloads the planetarium and loses atlas state.
+                          // selected.
                           //
                           // Lazy build: an unvisited tab renders an empty placeholder
                           // instead of its real body, so we DON'T run every tab's
                           // initState at startup (no eager API/poll calls before the
                           // user even opens that tab). A tab builds the first time it's
-                          // selected (it's in visitedTabsProvider) and stays alive thereafter —
-                          // so the atlas still persists across switches once opened.
+                          // selected (it's in visitedTabsProvider) and stays alive thereafter.
+                          //
+                          // Planning stands in a SkySlot under the others: it
+                          // holds the app's one sky page, which was loaded before
+                          // the shell opened and waits there for the first visit.
                           Expanded(
-                            child: buildTabStack(
-                              selected: selectedTab,
-                              visited: liveTabs,
-                              bodies: [for (final t in _tabs) t.body],
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                SkySlot(
+                                  shown: selectedTab == kPlanningTabIndex,
+                                  child: liveTabs.contains(kPlanningTabIndex)
+                                      ? _tabs[kPlanningTabIndex].body
+                                      : const TheSky(),
+                                ),
+                                buildTabStack(
+                                  selected: selectedTab,
+                                  visited: liveTabs.difference({
+                                    kPlanningTabIndex,
+                                  }),
+                                  bodies: [for (final t in _tabs) t.body],
+                                ),
+                              ],
                             ),
                           ),
                         ],

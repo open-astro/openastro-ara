@@ -89,7 +89,7 @@ test('run panel centres lie along the drawn width axis and match the drawn tiles
   let body = null;
   const btn = { disabled: false, textContent: '' };
   const p = loadPageFunctions(['addFrameToSequence', 'mosaicData', 'upAxisTurn', 'tanToRaDec'], {
-    D2R, CHART: false, API: 'http://daemon', optics: LANDSCAPE,
+    D2R, CHART: false, LOOK_TURN: 0, API: 'http://daemon', optics: LANDSCAPE,
     frameRotDeg: 30, frameCols: 2, frameRows: 1, frameOverlap: 10,
     frameRaDeg: M31.ra, frameDecDeg: M31.dec, frameTargetName: 'M 31',
     document: { getElementById: () => btn },

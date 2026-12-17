@@ -33,6 +33,7 @@ import 'state/sky_atlas/dso_catalog_state.dart';
 import 'state/saved_server_state.dart';
 import 'state/pending_profile_drafts_state.dart';
 import 'theme/ara_theme.dart';
+import 'widgets/sky_atlas/sky_slot.dart';
 import 'widgets/night_filter.dart';
 import 'widgets/night_hotkey.dart';
 import 'widgets/sky_atlas/linux_planetarium_overlay.dart';
@@ -239,7 +240,13 @@ class _RootRouter extends ConsumerWidget {
         inShell ? WindowMode.workstation : WindowMode.launchpad,
       ),
     );
-    return routed;
+    // The app's one sky page loads under the launch screens, and moves into the
+    // shell when it opens.
+    if (inShell) return routed;
+    return Stack(
+      fit: StackFit.expand,
+      children: [const ParkedSky(), routed],
+    );
   }
 }
 

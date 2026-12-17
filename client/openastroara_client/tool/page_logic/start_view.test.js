@@ -22,3 +22,30 @@ test('the ground takes 30 % of the screen, wide or upright', () => {
 test('a page loaded before it has a size still looks up from the horizon', () => {
   assert.equal(startPitch(Math.PI / 2, 0, 0), startPitch(Math.PI / 2, 800, 800));
 });
+
+// The page can load before its view has a size (a launch behind other screens).
+function started() {
+  const o = { yaw: 0, pitch: 0 };
+  const p = loadPageFunctions(['startPitch', 'aimStart', 'onResize'], {
+    Math, D2R: Math.PI / 180, startView: null, stel: { core: { observer: o } },
+    window: { innerWidth: 0, innerHeight: 0 }, araIdleThrottle: { wake() {} },
+  });
+  const size = (w, h) => { Object.assign(p.window, { innerWidth: w, innerHeight: h }); p.onResize(); };
+  p.aimStart();
+  return { o, size };
+}
+
+test('the first view is aimed again once the page has its size', () => {
+  const { o, size } = started();
+  size(390, 844);
+  assert.equal(o.pitch, startPitch(Math.PI / 2, 390, 844));
+});
+
+test('a view somebody moved keeps its place at a new size', () => {
+  const { o, size } = started();
+  o.yaw = 1;
+  size(390, 844);
+  o.yaw = 0;
+  size(400, 900);
+  assert.equal(o.pitch, startPitch(Math.PI / 2, 0, 0));
+});

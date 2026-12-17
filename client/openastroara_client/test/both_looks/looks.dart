@@ -30,6 +30,7 @@ import 'package:openastroara/state/server_state.dart'
     show discoveredServersProvider;
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
@@ -62,10 +63,13 @@ class _Prefs extends SimpleModePrefsService {
 }
 
 class _Servers extends SavedServerService {
+  final _all = [const AraServer(hostname: 'rig.test', port: 5555)];
   @override
-  Future<List<AraServer>> loadAll() async => const [
-    AraServer(hostname: 'rig.test', port: 5555),
-  ];
+  Future<List<AraServer>> loadAll() async => [..._all];
+  @override
+  Future<void> add(AraServer server) async => _all
+    ..remove(server)
+    ..add(server);
 }
 
 class _StartOnTab extends SelectedTabIndexNotifier {
@@ -213,6 +217,7 @@ Future<ProviderContainer> showLook(
   int tab = kRunTabIndex,
   Size? size,
   bool frame = true,
+  DateTime Function()? clock,
 }) async {
   HttpOverrides.global = rig;
   final report = FlutterError.onError;
@@ -243,6 +248,7 @@ Future<ProviderContainer> showLook(
       bundledCatalogProvider.overrideWith((ref) async => _objects),
       selectedTabIndexProvider.overrideWith(() => _StartOnTab(tab)),
       lastPlaceStoreProvider.overrideWithValue(_Places(places ?? {})),
+      if (clock != null) clockProvider.overrideWithValue(clock),
     ],
   );
   container.read(safetyAlarmProvider.notifier).playerFactory = _NoSound.new;

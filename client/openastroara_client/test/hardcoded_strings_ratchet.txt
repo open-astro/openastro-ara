@@ -126,7 +126,8 @@ lib/widgets/sky_atlas/optimal_sub_calculator_dialog.dart 16
 lib/widgets/sky_atlas/planning_visuals.dart 2
 lib/widgets/sky_atlas/rotation_assist_panel.dart 1
 lib/widgets/sky_atlas/session_plan_dialog.dart 38
-lib/widgets/sky_atlas/stellarium_view.dart 10
+lib/widgets/sky_atlas/sky_slot.dart 3
+lib/widgets/sky_atlas/stellarium_view.dart 7
 lib/widgets/sky_atlas/target_preview.dart 8
 lib/widgets/sky_atlas/tonight_sky_panel.dart 36
 lib/widgets/stats/achievements_section.dart 6
