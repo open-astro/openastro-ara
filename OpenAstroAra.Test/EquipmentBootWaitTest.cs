@@ -56,12 +56,12 @@ namespace OpenAstroAra.Test {
         }
 
         private sealed class FailureLog : ILogger<TelescopeService> {
-            private readonly List<(LogLevel Level, Exception? Exception)> _lines = new();
-            public List<(LogLevel Level, Exception? Exception)> Lines { get { lock (_lines) { return _lines.ToList(); } } }
+            private readonly List<(LogLevel Level, Exception? Exception, string Text)> _lines = new();
+            public List<(LogLevel Level, Exception? Exception, string Text)> Lines { get { lock (_lines) { return _lines.ToList(); } } }
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
-                lock (_lines) { _lines.Add((logLevel, exception)); }
+                lock (_lines) { _lines.Add((logLevel, exception, formatter(state, exception))); }
             }
         }
 
@@ -203,7 +203,9 @@ namespace OpenAstroAra.Test {
                 Assert.That(rig.Moves, Is.Empty, "no unpark, park, home, GoTo or tracking");
                 Assert.That(rig.MountDevice.Slews + rig.MountDevice.Homes + rig.MountDevice.Parks + rig.MountDevice.MoveAxisStarts, Is.Zero);
                 Assert.That(rig.Log.Lines.Count(l => l.Exception is not null), Is.EqualTo(1), "one full failure, then a line a try");
-                Assert.That(rig.Log.Lines.Count(l => l.Level >= LogLevel.Warning), Is.EqualTo(1));
+                // The fake mount cannot list its tracking rates, and a read after the connect may say so.
+                Assert.That(rig.Log.Lines.Where(l => l.Level >= LogLevel.Warning && !l.Text.Contains("TrackingRates", StringComparison.Ordinal)).Select(l => l.Text),
+                    Has.Exactly(1).Items);
             });
         }
 
@@ -274,7 +276,7 @@ namespace OpenAstroAra.Test {
                 search.Reset();
                 await rig.PassAsync(11);
             }
-            Assert.That(rig.MountTries, Is.EqualTo(searchUnderWay));
+            await UntilAsync(() => rig.MountTries == searchUnderWay, "the search to be under way");
 
             await rig.Telescope.ConnectAsync(new ConnectRequestDto(Mount), null, CancellationToken.None);
             Assert.That(rig.MountTries, Is.EqualTo(searchUnderWay), "never a second search beside the first");
