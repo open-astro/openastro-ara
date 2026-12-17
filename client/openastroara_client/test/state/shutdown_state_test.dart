@@ -469,6 +469,17 @@ void main() {
     expect(n.state.rigLeaves, isFalse);
   }));
 
+  test('a restart whose last step was never heard of still ends with the rig back', _night((n) {
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: true));
+    n.settle();
+    expect(n.state.stage, ShutdownStage.steps);
+    n.link(false);
+    n.async.elapse(const Duration(seconds: 50));
+    n.rig.now = _status('idle', run: null, cancellable: false);
+    n.link(true);
+    expect(n.state.stage, ShutdownStage.back);
+  }));
+
   test('a restart that takes too long says so, and still hears the rig', _night((n) {
     n.goDown(restart: true);
     n.link(false);

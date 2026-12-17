@@ -356,7 +356,11 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
         _forget();
       case ShutdownStage.goingDown || ShutdownStage.gone when sameRun:
         _go(ShutdownStage.stopped);
-      case ShutdownStage.gone || ShutdownStage.goingDown || ShutdownStage.overdue
+      // Also from the steps: the link can go before the last one was heard of.
+      case ShutdownStage.steps ||
+              ShutdownStage.gone ||
+              ShutdownStage.goingDown ||
+              ShutdownStage.overdue
           when was.restart:
         _go(ShutdownStage.back);
       case ShutdownStage.notDown when was.restart && !was.cameBack && !sameRun:
