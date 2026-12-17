@@ -6,6 +6,7 @@ import '../models/profile_list.dart';
 import '../models/server.dart';
 import 'profile_management_state.dart';
 import 'saved_server_state.dart';
+import 'shutdown_state.dart';
 import 'simple_mode_state.dart';
 import 'ws/ws_providers.dart';
 
@@ -154,14 +155,16 @@ const rigUnreachableGrace = Duration(seconds: 15);
 
 /// #1570 — is the full UI up against a rig it cannot reach? Simple Mode shows
 /// its Connect to your rig card instead (#1559), and offline planning has no
-/// rig to lose.
+/// rig to lose. Nor is one lost that a person shut down or restarted
+/// ([leaving], #1901): its window says how far it is.
 bool rigUnreachableInFullUi({
   required bool gatePassed,
   required bool offline,
   required bool simple,
   required bool linkUp,
+  bool leaving = false,
 }) =>
-    gatePassed && !offline && !simple && !linkUp;
+    gatePassed && !offline && !simple && !linkUp && !leaving;
 
 /// #1570 — root-mounted (`main.dart` keeps it alive with a listen): after
 /// [rigUnreachableGrace] of a lost link in the full UI, re-arm the launch gate.
@@ -175,6 +178,7 @@ final rigUnreachableReturnProvider = Provider<void>((ref) {
         offline: ref.read(offlineModeProvider),
         simple: ref.read(simpleModeActiveProvider),
         linkUp: ref.read(serverLinkUpProvider),
+        leaving: ref.read(rigLeavesProvider),
       );
   void update() {
     if (!unreachable()) {
@@ -191,6 +195,7 @@ final rigUnreachableReturnProvider = Provider<void>((ref) {
   ref.listen(profileGatePassedProvider, (_, _) => update());
   ref.listen(offlineModeProvider, (_, _) => update());
   ref.listen(simpleModeActiveProvider, (_, _) => update());
+  ref.listen(rigLeavesProvider, (_, _) => update());
   ref.listen(serverLinkUpProvider, (_, _) => update(), fireImmediately: true);
   ref.onDispose(() => timer?.cancel());
 });

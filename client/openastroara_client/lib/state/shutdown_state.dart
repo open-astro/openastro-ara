@@ -1,0 +1,367 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/end_night.dart';
+import '../models/ws_event_types.dart';
+import '../services/end_night_api.dart';
+import '../services/refusal.dart';
+import '../services/ws_event_stream.dart' show WsConnectionState;
+import 'ws/ws_providers.dart';
+
+/// How long the rig must be off the network before its computer counts as
+/// halted. Ara's service is among the first to end; systemd then gives every
+/// other one up to 90 s before it cuts them off.
+const kShutdownHaltWait = Duration(seconds: 90);
+
+/// The rig still answers this long after it said it goes down: it did not.
+const kShutdownStillUp = Duration(minutes: 2);
+
+/// A restart that takes longer than this needs a look.
+const kShutdownRestartWait = Duration(minutes: 5);
+
+/// The longest the rig takes for its steps (a warm-up ends after 30 min), after
+/// a link that was lost in the middle of them.
+const kShutdownUnheard = Duration(minutes: 45);
+
+enum ShutdownStage {
+  /// Nothing goes on: the window asks.
+  ask,
+
+  /// The rig takes its steps. The link may be down meanwhile: the rig goes on.
+  steps,
+
+  /// A person, or an Emergency Stop, ended it.
+  cancelled,
+
+  /// The rig ended it: the mount was not at rest, or the computer refused.
+  stopped,
+
+  /// The computer goes down; the rig still answers.
+  goingDown,
+
+  /// The rig is off the network. Too early to say that its computer is off.
+  gone,
+
+  /// Off the network for [kShutdownHaltWait]: the power may go.
+  safe,
+
+  /// Restarted, and connected again.
+  back,
+
+  /// Restarting for longer than [kShutdownRestartWait].
+  overdue,
+
+  /// It still answers, or it came back when it should be off.
+  notDown,
+}
+
+class ShutdownState {
+  const ShutdownState({
+    this.stage = ShutdownStage.ask,
+    this.open = false,
+    this.restart = false,
+    this.status,
+    this.cameBack = false,
+    this.sending = false,
+    this.error,
+  });
+
+  final ShutdownStage stage;
+
+  /// The window shows.
+  final bool open;
+
+  /// What goes on ends in a restart.
+  final bool restart;
+
+  /// The rig's own account; null until it was read since the link came up.
+  final EndNightStatus? status;
+
+  /// [ShutdownStage.notDown]: it was gone and is on again, not still on.
+  final bool cameBack;
+
+  /// A start or a cancel is on its way.
+  final bool sending;
+
+  /// Why the last start, cancel or read failed.
+  final Object? error;
+
+  /// The rig is going away, or away, because someone asked for it: a lost link
+  /// is no news, and nobody is sent back to the profile screen for it.
+  bool get rigLeaves => switch (stage) {
+    ShutdownStage.steps ||
+    ShutdownStage.goingDown ||
+    ShutdownStage.gone ||
+    ShutdownStage.safe ||
+    ShutdownStage.overdue => true,
+    _ => false,
+  };
+
+  ShutdownState copyWith({
+    ShutdownStage? stage,
+    bool? open,
+    bool? restart,
+    EndNightStatus? status,
+    bool? cameBack,
+    bool? sending,
+    Object? error,
+  }) => ShutdownState(
+    stage: stage ?? this.stage,
+    open: open ?? this.open,
+    restart: restart ?? this.restart,
+    status: status ?? this.status,
+    cameBack: cameBack ?? this.cameBack,
+    sending: sending ?? this.sending,
+    // Left out, the last failure is over.
+    error: error,
+  );
+}
+
+/// Shutting down or restarting the rig's computer (#1901), in either look: one
+/// state for the button, the window and everything that must not cry wolf while
+/// the rig goes away. Alive as long as the app, so a closed window, a page, the
+/// other look or a lost link change nothing about it.
+class ShutdownNotifier extends Notifier<ShutdownState> {
+  /// What the present stage waits for, if anything.
+  Timer? _timer;
+  Timer? _retry;
+
+  /// Counts the events heard, so a slower read does not undo them.
+  var _heard = 0;
+
+  /// Only the last read may answer.
+  var _reads = 0;
+
+  /// When a rig that goes down, and still answers, counts as not down.
+  DateTime? _upTooLong;
+
+  /// The run whose end was read and closed: it is not news again.
+  String? _closed;
+
+  @override
+  ShutdownState build() {
+    ref.onDispose(() {
+      _timer?.cancel();
+      _retry?.cancel();
+    });
+    // Another rig: nothing here is about it.
+    ref.watch(endNightApiProvider);
+    _upTooLong = null;
+    ref.listen(wsEventsProvider, (_, next) {
+      final event = next.asData?.value;
+      if (event?.type != WsEventTypes.endNightProgress) return;
+      _hear(EndNightProgressPayload.fromJson(event!.payload));
+    });
+    ref.listen(serverLinkUpProvider, (_, up) {
+      up ? unawaited(read()) : _linkLost();
+    });
+    if (ref.read(serverLinkUpProvider)) scheduleMicrotask(read);
+    return const ShutdownState();
+  }
+
+  /// Opens the window on whatever goes on now.
+  void show() {
+    state = state.copyWith(open: true);
+    if (state.stage == ShutdownStage.ask) unawaited(read());
+  }
+
+  /// Closes the window. What goes on goes on; what is over is done with.
+  void hide() {
+    if (state.rigLeaves &&
+        state.stage != ShutdownStage.safe &&
+        state.stage != ShutdownStage.overdue) {
+      state = state.copyWith(open: false);
+    } else {
+      _forget();
+    }
+  }
+
+  void _forget() {
+    _timer?.cancel();
+    _upTooLong = null;
+    // What was only looked at may still start.
+    if (state.stage != ShutdownStage.ask) _closed = state.status?.runId;
+    state = ShutdownState(status: state.status);
+  }
+
+  /// Asks the rig what goes on and what its computer can do.
+  Future<void> read() async {
+    _retry?.cancel();
+    if (!ref.mounted) return;
+    final api = ref.read(endNightApiProvider);
+    if (api == null) return;
+    final mine = ++_reads;
+    try {
+      EndNightStatus status;
+      int heard;
+      do {
+        heard = _heard;
+        status = await api.status();
+        if (!ref.mounted || mine != _reads) return;
+      } while (heard != _heard);
+      _take(status);
+    } catch (e) {
+      if (!ref.mounted || mine != _reads) return;
+      state = state.copyWith(error: e);
+      // Somebody waits for the answer.
+      if ((state.open || state.rigLeaves) && ref.read(serverLinkUpProvider)) {
+        _retry = Timer(const Duration(seconds: 3), read);
+      }
+    }
+  }
+
+  Future<void> start({required ShutdownMount mount, required bool restart}) =>
+      _send((api) => api.start(mount: mount, restart: restart));
+
+  /// Takes effect at the rig's next step. Nothing calls the computer back once
+  /// it goes down.
+  Future<void> cancel() => _send((api) => api.cancel());
+
+  Future<void> _send(Future<EndNightStatus> Function(EndNightApi) call) async {
+    final api = ref.read(endNightApiProvider);
+    if (api == null || state.sending) return;
+    state = state.copyWith(sending: true);
+    final heard = _heard;
+    try {
+      final answer = await call(api);
+      if (!ref.mounted || ref.read(endNightApiProvider) != api) return;
+      state = state.copyWith(sending: false);
+      if (heard == _heard) {
+        _take(answer);
+      } else {
+        // The rig was faster: its events say more than this answer.
+        unawaited(read());
+      }
+    } catch (e) {
+      if (!ref.mounted || ref.read(endNightApiProvider) != api) return;
+      state = state.copyWith(sending: false, error: e);
+      // Someone else started it: show that one.
+      if (e is Refusal && e.cause == RefusalCause.endNightInProgress) {
+        unawaited(read());
+      }
+    }
+  }
+
+  void _hear(EndNightProgressPayload event) {
+    _heard++;
+    final known = state.status;
+    if (known?.runId != event.runId) {
+      unawaited(read());
+      return;
+    }
+    _take(known!.heard(event));
+    // A change of the action itself: the status alone says that it is a cancel
+    // somebody asked for.
+    if (event.step == null && event.state == 'running') unawaited(read());
+  }
+
+  void _take(EndNightStatus status) {
+    final was = state;
+    final sameRun = status.runId == was.status?.runId;
+    state = was.copyWith(status: status, error: was.error);
+    if (status.runId != null && status.runId == _closed) return;
+    // The rig's own service answers on until the host ends it.
+    if (status.hostGoesDown) {
+      if (was.stage == ShutdownStage.goingDown ||
+          (was.stage == ShutdownStage.notDown && sameRun)) {
+        return;
+      }
+      _go(ShutdownStage.goingDown, restart: status.restarts);
+      // Kept from before a link that was lost for a moment only.
+      final limit = _upTooLong ??= DateTime.now().add(kShutdownStillUp);
+      final left = limit.difference(DateTime.now());
+      _after(left.isNegative ? Duration.zero : left, () {
+        _go(ShutdownStage.notDown);
+      });
+      return;
+    }
+    if (status.isRunning) {
+      _go(ShutdownStage.steps, restart: status.restarts, open: was.open);
+      return;
+    }
+    switch (was.stage) {
+      case ShutdownStage.steps when sameRun && status.state == 'cancelled':
+        // Only for whoever looks: an Emergency Stop has words of its own.
+        was.open ? _go(ShutdownStage.cancelled) : _forget();
+      case ShutdownStage.steps when sameRun && status.hostStaysOnUnasked:
+        _go(ShutdownStage.stopped);
+      case ShutdownStage.steps when sameRun:
+        _forget();
+      case ShutdownStage.goingDown || ShutdownStage.gone when sameRun:
+        _go(ShutdownStage.stopped);
+      case ShutdownStage.gone || ShutdownStage.goingDown || ShutdownStage.overdue
+          when was.restart:
+        _go(ShutdownStage.back);
+      case ShutdownStage.notDown when was.restart && !was.cameBack && !sameRun:
+        _go(ShutdownStage.back);
+      // The rig started anew: it knows nothing of what went on.
+      case ShutdownStage.steps ||
+          ShutdownStage.goingDown ||
+          ShutdownStage.gone ||
+          ShutdownStage.safe:
+        _go(ShutdownStage.notDown, cameBack: true);
+      case _:
+        break;
+    }
+  }
+
+  void _linkLost() {
+    // Another device took the link over: that says nothing about the rig.
+    if (state.stage == ShutdownStage.goingDown &&
+        ref.read(wsConnectionStateProvider).value ==
+            WsConnectionState.takenOver) {
+      _go(ShutdownStage.steps);
+    }
+    switch (state.stage) {
+      case ShutdownStage.steps:
+        // The rig goes on alone, and nobody here will hear how it ends: after
+        // the longest warm-up the lost link counts like any other.
+        _after(kShutdownUnheard, _forget);
+      // Not from "did not shut down": a computer that hung may hang on, and
+      // that link can be lost for another reason.
+      case ShutdownStage.goingDown:
+        _go(ShutdownStage.gone);
+        state.restart
+            ? _after(kShutdownRestartWait, () => _go(ShutdownStage.overdue))
+            : _after(kShutdownHaltWait, () => _go(ShutdownStage.safe));
+      case _:
+        break;
+    }
+  }
+
+  void _after(Duration wait, void Function() then) {
+    _timer?.cancel();
+    _timer = Timer(wait, then);
+  }
+
+  /// Every stage but the steps is news, so the window opens for it.
+  void _go(
+    ShutdownStage stage, {
+    bool? restart,
+    bool open = true,
+    bool cameBack = false,
+  }) {
+    _timer?.cancel();
+    if (stage != ShutdownStage.goingDown && stage != ShutdownStage.gone) {
+      _upTooLong = null;
+    }
+    state = state.copyWith(
+      stage: stage,
+      restart: restart,
+      open: open,
+      cameBack: cameBack,
+      error: stage == ShutdownStage.steps ? state.error : null,
+    );
+  }
+}
+
+final shutdownProvider = NotifierProvider<ShutdownNotifier, ShutdownState>(
+  ShutdownNotifier.new,
+);
+
+/// True while the rig goes away, or is away, because someone shut it down or
+/// restarted it ([ShutdownState.rigLeaves]).
+final rigLeavesProvider = Provider<bool>(
+  (ref) => ref.watch(shutdownProvider.select((s) => s.rigLeaves)),
+);

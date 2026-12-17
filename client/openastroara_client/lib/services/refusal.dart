@@ -27,7 +27,8 @@ enum RefusalCause {
   aboveClearanceLimit('above-clearance-limit'),
   poseCheckNotNeeded('pose-check-not-needed'),
   poseSyncNotOffered('pose-sync-not-offered'),
-  mountNotConnected('mount-not-connected');
+  mountNotConnected('mount-not-connected'),
+  hostActionUnavailable('host-action-unavailable');
 
   const RefusalCause(this.token);
 

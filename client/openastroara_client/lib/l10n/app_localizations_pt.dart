@@ -8322,6 +8322,282 @@ class AppLocalizationsPt extends AppLocalizations {
   String skyNotSentPage(String what) {
     return '$what was not sent, because the sky had to load again.';
   }
+
+  @override
+  String get refusalHostActionUnavailable =>
+      'The rig\'s computer cannot do that from the app: a part of its software is missing. Update the rig\'s software, or install it again.';
+
+  @override
+  String get shutdownTip => 'Shut down';
+
+  @override
+  String get shutdownTipNoRig => 'Shut down: connect to a rig first';
+
+  @override
+  String get shutdownTipGoing => 'Shutting down: press to see how far it is';
+
+  @override
+  String get shutdownTipRestarting => 'Restarting: press to see how far it is';
+
+  @override
+  String get shutdownTitle => 'Shut down the rig\'s computer';
+
+  @override
+  String get shutdownRestartTitle => 'Restart the rig\'s computer';
+
+  @override
+  String get shutdownPlanRuns =>
+      'A plan is running. It stops now, and the rest of it is lost.';
+
+  @override
+  String shutdownNamedPlanRuns(String name) {
+    return 'The plan “$name” is running. It stops now, and the rest of it is lost.';
+  }
+
+  @override
+  String get shutdownPlanUnknown =>
+      'If a plan is running, it stops now, and the rest of it is lost.';
+
+  @override
+  String get shutdownWhatHappens => 'This happens, in this order:';
+
+  @override
+  String get shutdownWillStop =>
+      'Guiding and everything else the rig does stop.';
+
+  @override
+  String get shutdownWillStay =>
+      'The mount stays where it is. Its tracking goes off.';
+
+  @override
+  String get shutdownWillHome =>
+      'The mount moves to Home. Its tracking goes off.';
+
+  @override
+  String get shutdownWillPark =>
+      'The mount moves to its park position. Its tracking goes off.';
+
+  @override
+  String get shutdownStaysParked => 'The mount is parked and stays parked.';
+
+  @override
+  String get shutdownNoMount =>
+      'Ara is not connected to the mount, so it cannot switch its tracking off. Check the mount yourself.';
+
+  @override
+  String get shutdownWillWarm =>
+      'The camera warms up and its cooler goes off. This can take up to 30 minutes.';
+
+  @override
+  String get shutdownWillGoOff => 'The rig\'s computer shuts down.';
+
+  @override
+  String get shutdownWillRestart =>
+      'The rig\'s computer restarts, and Ara connects to it again.';
+
+  @override
+  String get shutdownMount => 'The mount';
+
+  @override
+  String get shutdownMountLeave => 'Leave it where it is';
+
+  @override
+  String get shutdownMountHome => 'Send it Home';
+
+  @override
+  String get shutdownMountPark => 'Park it';
+
+  @override
+  String get shutdownMountMoves =>
+      'The mount moves. Make sure that nothing is in its way.';
+
+  @override
+  String get shutdownMountCannot => 'This mount cannot do that.';
+
+  @override
+  String get shutdownGo => 'Shut down';
+
+  @override
+  String get shutdownGoRestart => 'Restart';
+
+  @override
+  String get shutdownRestartInstead => 'Restart instead';
+
+  @override
+  String get shutdownInstead => 'Shut down instead';
+
+  @override
+  String get shutdownClose => 'Close';
+
+  @override
+  String get shutdownAsking => 'Asking the rig…';
+
+  @override
+  String get shutdownOldRig =>
+      'The rig\'s software is too old for this button. It would move the mount without asking you. Update the rig\'s software, then try again.';
+
+  @override
+  String get shutdownNoHelper =>
+      'This rig\'s computer cannot be shut down from the app: a part of its software is missing. Update the rig\'s software, or install it again.';
+
+  @override
+  String get shutdownGoing => 'Shutting down';
+
+  @override
+  String get shutdownRestarting => 'Restarting';
+
+  @override
+  String get shutdownMayClose =>
+      'You may close this window. The rig goes on by itself.';
+
+  @override
+  String get shutdownCancel => 'Cancel the shutdown';
+
+  @override
+  String get shutdownCancelRestart => 'Cancel the restart';
+
+  @override
+  String get shutdownCancelling => 'It stops after the step it is at.';
+
+  @override
+  String get shutdownLinkLost =>
+      'Ara has no contact with the rig now. The rig goes on by itself, but Ara cannot see when it is done. Look at the rig\'s computer before you switch the power off.';
+
+  @override
+  String get shutdownStepPlan => 'Stop the plan';
+
+  @override
+  String get shutdownStepGuiding => 'Stop guiding';
+
+  @override
+  String get shutdownStepHome => 'Send the mount Home';
+
+  @override
+  String get shutdownStepPark => 'Park the mount';
+
+  @override
+  String get shutdownStepTracking => 'Switch tracking off';
+
+  @override
+  String get shutdownStepDevices => 'Disconnect the devices';
+
+  @override
+  String get shutdownStepWarm => 'Warm the camera';
+
+  @override
+  String get shutdownStepCamera => 'Disconnect the camera';
+
+  @override
+  String get shutdownStepNotify => 'Write a notice';
+
+  @override
+  String get shutdownStepOff => 'Shut down the computer';
+
+  @override
+  String get shutdownStepRestart => 'Restart the computer';
+
+  @override
+  String get shutdownStepWaits => 'waits';
+
+  @override
+  String get shutdownStepNow => 'now';
+
+  @override
+  String get shutdownStepDone => 'done';
+
+  @override
+  String get shutdownStepSkipped => 'not needed';
+
+  @override
+  String get shutdownStepNotRun => 'not done';
+
+  @override
+  String get shutdownStepFailed => 'failed';
+
+  @override
+  String get shutdownCancelledTitle => 'Canceled';
+
+  @override
+  String get shutdownCancelled =>
+      'The rig\'s computer stays on. The steps marked “done” are not taken back.';
+
+  @override
+  String get shutdownStoppedTitle => 'The rig\'s computer stays on';
+
+  @override
+  String get shutdownNoHome => 'The mount did not get Home.';
+
+  @override
+  String get shutdownNoPark => 'The mount did not park.';
+
+  @override
+  String get shutdownTracks =>
+      'The mount did not confirm that its tracking is off.';
+
+  @override
+  String get shutdownCheckMount =>
+      'Check the mount, then try again. If it has no power, disconnect it in Ara first.';
+
+  @override
+  String get shutdownStillCold => 'The camera still cools.';
+
+  @override
+  String get shutdownHostRefused =>
+      'Something ended it before the last step was done. The list behind the bell says why.';
+
+  @override
+  String get shutdownDoNotCut => 'Do not switch the power off yet.';
+
+  @override
+  String get shutdownGoingDown => 'The rig\'s computer is shutting down now.';
+
+  @override
+  String get shutdownGone =>
+      'The rig has left the network, but its computer may still be busy. Wait a minute and a half more.';
+
+  @override
+  String get shutdownSafeTitle => 'You can switch the power off';
+
+  @override
+  String get shutdownSafe =>
+      'The rig has been off the network for a minute and a half, so its computer should be off. If a light on the computer still flickers, wait until it stops.';
+
+  @override
+  String get shutdownRestartGoing =>
+      'The rig\'s computer is restarting. Ara connects to it again by itself. This takes a minute or two.';
+
+  @override
+  String get shutdownBackTitle => 'The rig is back';
+
+  @override
+  String get shutdownBack =>
+      'Its computer has restarted, and Ara is connected to it.';
+
+  @override
+  String get shutdownOverdueTitle => 'The rig is not back yet';
+
+  @override
+  String get shutdownOverdue =>
+      'It has been off the network for five minutes. Check that its computer has power and that this device is on the same network. Ara keeps trying.';
+
+  @override
+  String get shutdownNotDownTitle => 'The rig did not shut down';
+
+  @override
+  String get shutdownNotRestartedTitle => 'The rig did not restart';
+
+  @override
+  String get shutdownStillUp =>
+      'Its computer still answers. Do not switch the power off. Close this window and try again.';
+
+  @override
+  String get shutdownCameBack =>
+      'It is on again. Do not switch the power off. If you switched it on yourself, all is well; if not, close this window and shut it down again.';
+
+  @override
+  String shutdownFailed(String why) {
+    return 'That did not work: $why';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -16721,5 +16997,283 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String skyNotSentPage(String what) {
     return '$what não foi enviado, porque o céu precisou carregar de novo.';
+  }
+
+  @override
+  String get refusalHostActionUnavailable =>
+      'O computador do setup não consegue fazer isso pelo app: falta uma parte do software dele. Atualize o software do setup ou instale-o de novo.';
+
+  @override
+  String get shutdownTip => 'Desligar';
+
+  @override
+  String get shutdownTipNoRig => 'Desligar: conecte-se a um setup primeiro';
+
+  @override
+  String get shutdownTipGoing => 'Desligando: toque para ver o andamento';
+
+  @override
+  String get shutdownTipRestarting => 'Reiniciando: toque para ver o andamento';
+
+  @override
+  String get shutdownTitle => 'Desligar o computador do setup';
+
+  @override
+  String get shutdownRestartTitle => 'Reiniciar o computador do setup';
+
+  @override
+  String get shutdownPlanRuns =>
+      'Há um plano em andamento. Ele para agora, e o resto dele se perde.';
+
+  @override
+  String shutdownNamedPlanRuns(String name) {
+    return 'O plano “$name” está em andamento. Ele para agora, e o resto dele se perde.';
+  }
+
+  @override
+  String get shutdownPlanUnknown =>
+      'Se houver um plano em andamento, ele para agora, e o resto dele se perde.';
+
+  @override
+  String get shutdownWhatHappens => 'Isto acontece, nesta ordem:';
+
+  @override
+  String get shutdownWillStop =>
+      'A guiagem e tudo o mais que o setup faz param.';
+
+  @override
+  String get shutdownWillStay =>
+      'A montagem fica onde está. O rastreamento dela é desligado.';
+
+  @override
+  String get shutdownWillHome =>
+      'A montagem vai para Home. O rastreamento dela é desligado.';
+
+  @override
+  String get shutdownWillPark =>
+      'A montagem vai para a posição de estacionamento. O rastreamento dela é desligado.';
+
+  @override
+  String get shutdownStaysParked =>
+      'A montagem está estacionada e continua assim.';
+
+  @override
+  String get shutdownNoMount =>
+      'O Ara não está conectado à montagem, então não pode desligar o rastreamento dela. Verifique a montagem você mesmo.';
+
+  @override
+  String get shutdownWillWarm =>
+      'A câmera aquece e o resfriador dela é desligado. Isso pode levar até 30 minutos.';
+
+  @override
+  String get shutdownWillGoOff => 'O computador do setup é desligado.';
+
+  @override
+  String get shutdownWillRestart =>
+      'O computador do setup reinicia, e o Ara se conecta a ele de novo.';
+
+  @override
+  String get shutdownMount => 'A montagem';
+
+  @override
+  String get shutdownMountLeave => 'Deixar onde está';
+
+  @override
+  String get shutdownMountHome => 'Mandar para Home';
+
+  @override
+  String get shutdownMountPark => 'Estacionar';
+
+  @override
+  String get shutdownMountMoves =>
+      'A montagem se move. Verifique se nada está no caminho dela.';
+
+  @override
+  String get shutdownMountCannot => 'Esta montagem não faz isso.';
+
+  @override
+  String get shutdownGo => 'Desligar';
+
+  @override
+  String get shutdownGoRestart => 'Reiniciar';
+
+  @override
+  String get shutdownRestartInstead => 'Reiniciar em vez disso';
+
+  @override
+  String get shutdownInstead => 'Desligar em vez disso';
+
+  @override
+  String get shutdownClose => 'Fechar';
+
+  @override
+  String get shutdownAsking => 'Perguntando ao setup…';
+
+  @override
+  String get shutdownOldRig =>
+      'O software do setup é antigo demais para este botão. Ele moveria a montagem sem perguntar a você. Atualize o software do setup e tente de novo.';
+
+  @override
+  String get shutdownNoHelper =>
+      'O computador deste setup não pode ser desligado pelo app: falta uma parte do software dele. Atualize o software do setup ou instale-o de novo.';
+
+  @override
+  String get shutdownGoing => 'Desligando';
+
+  @override
+  String get shutdownRestarting => 'Reiniciando';
+
+  @override
+  String get shutdownMayClose =>
+      'Você pode fechar esta janela. O setup continua sozinho.';
+
+  @override
+  String get shutdownCancel => 'Cancelar o desligamento';
+
+  @override
+  String get shutdownCancelRestart => 'Cancelar a reinicialização';
+
+  @override
+  String get shutdownCancelling => 'Para depois da etapa atual.';
+
+  @override
+  String get shutdownLinkLost =>
+      'O Ara está sem contato com o setup agora. O setup continua sozinho, mas o Ara não vê quando ele termina. Olhe o computador do setup antes de cortar a energia.';
+
+  @override
+  String get shutdownStepPlan => 'Parar o plano';
+
+  @override
+  String get shutdownStepGuiding => 'Parar a guiagem';
+
+  @override
+  String get shutdownStepHome => 'Mandar a montagem para Home';
+
+  @override
+  String get shutdownStepPark => 'Estacionar a montagem';
+
+  @override
+  String get shutdownStepTracking => 'Desligar o rastreamento';
+
+  @override
+  String get shutdownStepDevices => 'Desconectar os dispositivos';
+
+  @override
+  String get shutdownStepWarm => 'Aquecer a câmera';
+
+  @override
+  String get shutdownStepCamera => 'Desconectar a câmera';
+
+  @override
+  String get shutdownStepNotify => 'Escrever um aviso';
+
+  @override
+  String get shutdownStepOff => 'Desligar o computador';
+
+  @override
+  String get shutdownStepRestart => 'Reiniciar o computador';
+
+  @override
+  String get shutdownStepWaits => 'espera';
+
+  @override
+  String get shutdownStepNow => 'agora';
+
+  @override
+  String get shutdownStepDone => 'feito';
+
+  @override
+  String get shutdownStepSkipped => 'não foi preciso';
+
+  @override
+  String get shutdownStepNotRun => 'não foi feito';
+
+  @override
+  String get shutdownStepFailed => 'falhou';
+
+  @override
+  String get shutdownCancelledTitle => 'Cancelado';
+
+  @override
+  String get shutdownCancelled =>
+      'O computador do setup continua ligado. As etapas marcadas “feito” não são desfeitas.';
+
+  @override
+  String get shutdownStoppedTitle => 'O computador do setup continua ligado';
+
+  @override
+  String get shutdownNoHome => 'A montagem não chegou a Home.';
+
+  @override
+  String get shutdownNoPark => 'A montagem não estacionou.';
+
+  @override
+  String get shutdownTracks =>
+      'A montagem não confirmou que o rastreamento está desligado.';
+
+  @override
+  String get shutdownCheckMount =>
+      'Verifique a montagem e tente de novo. Se ela estiver sem energia, desconecte-a no Ara primeiro.';
+
+  @override
+  String get shutdownStillCold => 'A câmera continua resfriando.';
+
+  @override
+  String get shutdownHostRefused =>
+      'Algo o encerrou antes do fim da última etapa. A lista do sino diz por quê.';
+
+  @override
+  String get shutdownDoNotCut => 'Ainda não corte a energia.';
+
+  @override
+  String get shutdownGoingDown =>
+      'O computador do setup está sendo desligado agora.';
+
+  @override
+  String get shutdownGone =>
+      'O setup saiu da rede, mas o computador dele ainda pode estar ocupado. Espere mais um minuto e meio.';
+
+  @override
+  String get shutdownSafeTitle => 'Você pode cortar a energia';
+
+  @override
+  String get shutdownSafe =>
+      'O setup está fora da rede há um minuto e meio, então o computador dele deve estar desligado. Se uma luz no computador ainda piscar, espere ela parar.';
+
+  @override
+  String get shutdownRestartGoing =>
+      'O computador do setup está reiniciando. O Ara se conecta a ele de novo sozinho. Isso leva um ou dois minutos.';
+
+  @override
+  String get shutdownBackTitle => 'O setup voltou';
+
+  @override
+  String get shutdownBack =>
+      'O computador dele reiniciou, e o Ara está conectado a ele.';
+
+  @override
+  String get shutdownOverdueTitle => 'O setup ainda não voltou';
+
+  @override
+  String get shutdownOverdue =>
+      'Ele está fora da rede há cinco minutos. Verifique se o computador dele tem energia e se este dispositivo está na mesma rede. O Ara continua tentando.';
+
+  @override
+  String get shutdownNotDownTitle => 'O setup não desligou';
+
+  @override
+  String get shutdownNotRestartedTitle => 'O setup não reiniciou';
+
+  @override
+  String get shutdownStillUp =>
+      'O computador dele ainda responde. Não corte a energia. Feche esta janela e tente de novo.';
+
+  @override
+  String get shutdownCameBack =>
+      'Ele está ligado de novo. Não corte a energia. Se foi você quem ligou, está tudo certo; se não, feche esta janela e desligue-o outra vez.';
+
+  @override
+  String shutdownFailed(String why) {
+    return 'Não deu certo: $why';
   }
 }
