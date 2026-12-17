@@ -5685,6 +5685,70 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryTagsCommaSeparated => 'Comma-separated';
 
   @override
+  String get librarySessionWorking => 'Working on the files of this session';
+
+  @override
+  String get libraryDeleteAllFiles => 'Delete all files';
+
+  @override
+  String libraryDeleteAllTitle(int count, String target) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Delete all $count files of $target?',
+      one: 'Delete the 1 file of $target?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get libraryThisSession => 'this session';
+
+  @override
+  String libraryDeleteAllStarted(String date) {
+    return 'The session started on $date.';
+  }
+
+  @override
+  String libraryDeleteAllTargets(String targets) {
+    return 'It holds $targets.';
+  }
+
+  @override
+  String get libraryDeleteAllBody =>
+      'Its pictures and calibration frames are deleted from the rig\'s disk for good, also the ones a filter hides. This can\'t be undone. Files on a drive that is not connected stay on it.';
+
+  @override
+  String get libraryDeleteAllCancel => 'Cancel';
+
+  @override
+  String libraryDeleteAllConfirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Delete $count files',
+      one: 'Delete 1 file',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String libraryDeleteAllDone(int count, String target) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Removed $count files of $target from the Library.',
+      one: 'Removed 1 file of $target from the Library.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String libraryDeleteAllStopped(int deleted, int count, String why) {
+    return 'Deleting stopped. At least $deleted of $count files are gone. $why';
+  }
+
+  @override
   String get rigSetupTitle => 'Rig setup';
 
   @override

@@ -769,6 +769,9 @@ would move the mount without asking you, so Ara says that the rig needs an updat
   header (**PA ≥ 48″**); hover it for every measurement that night.
   In Simple Mode, Resume Target opens Plan with the same target, for you to set the filters and
   frames, and **Capture Calibration Frames** opens Calibration on that night.
+  **Delete all files**, in the same ⋯ menu beside a session, deletes every file of that session from
+  the rig's disk. It first asks, with the number of files and the targets in it. It can't be undone.
+  Files on a drive that is not connected stay on it.
 - **Sky Album** collects the objects you have imaged as cards, from the Messier, Caldwell, RCW, NGC,
   IC and Sharpless catalogues. It is in the bottom bar of Standard and in the left rail of Simple
   Mode. Open a card and **Image this** plans that object: Standard asks for the plan and adds it

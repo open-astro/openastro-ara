@@ -49,6 +49,9 @@ class _PagedFake implements LibraryClient {
       const [];
 
   @override
+  Future<SessionFiles> sessionFiles(String sessionId) async => (ids: const <String>[], targets: const <String>{});
+
+  @override
   String thumbnailUrl(String frameId) => 'http://x/$frameId';
 
   @override
