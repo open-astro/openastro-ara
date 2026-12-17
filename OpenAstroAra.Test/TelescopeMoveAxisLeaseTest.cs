@@ -314,18 +314,20 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task The_values_asked_for_instead_of_a_slow_state_are_asked_for_at_the_same_time() {
             using var all = new CountdownEvent(4);
-            var together = true;
+            var alone = 0; // counted, as the four are answered on their own threads
             var slow = false;
             await using var box = StatefulBox("AlpacaCore iOptron Driver v1.0", "6.0.1", () => Thread.Sleep(slow ? 1500 : 0), onValue: () => {
                 all.Signal();
-                together &= all.Wait(TimeSpan.FromSeconds(4));
+                if (!all.Wait(TimeSpan.FromSeconds(4))) {
+                    Interlocked.Increment(ref alone);
+                }
             });
             using var mount = Connected(box);
             slow = true;
 
             var state = mount.ReadState();
 
-            Assert.That(together, Is.True, "one waited for another's answer");
+            Assert.That(Volatile.Read(ref alone), Is.Zero, "one waited for another's answer");
             Assert.That(state!.SideOfPier, Is.EqualTo(ASCOM.Common.DeviceInterfaces.PointingState.Normal));
         }
 

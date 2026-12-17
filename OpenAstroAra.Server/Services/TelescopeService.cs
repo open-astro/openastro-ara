@@ -1094,6 +1094,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // strand the mount in motion (the same panic-stop reasoning as AbortSlewAsync). Discarded
         // explicitly so the omission reads as deliberate, not an oversight.
         _ = ct;
+        // The direction pad tags nothing: its renewals count from the press they belong to. A held arrow would otherwise
+        // start the motor again after every stop, also one sent from another device. Without a lease each ask is its own press.
+        // Asked before anything else: an arrow that is held while the mount is away is still the same press once it is back.
+        var asksForPad = rate != 0 && leaseMs is not null && unlessAbortedSince is null;
+        var stopsAtStart = asksForPad ? CurrentStops.Lease.PressBeganAt(axis, rate, leaseMs!.Value, LeaseClock.GetUtcNow(), AbortEpoch)
+            : unlessAbortedSince ?? AbortEpoch;
         var client = RequireConnectedClient();
         var lease = StopsOf(client).Lease;
         // #2070 — a routine's motor move (polar alignment, the only unlessAbortedSince caller) turns the
@@ -1134,17 +1140,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // motor: refuse it. #2066 — checked before the renewal, not after it: Emergency Stop's first step and a park count
         // the stop without cancelling the leases, so a renewal that only extended a lease would outlive them. A refused
         // renewal lets the lease run out, and the lease timer stops the axis.
-        // The direction pad tags nothing: its renewals count from the press they belong to. A held arrow would otherwise
-        // start the motor again after every stop, also one sent from another device. Without a lease each ask is its own press.
         var starts = effective != 0;
-        var asksForPad = starts && leaseMs is not null && unlessAbortedSince is null;
-        var stopsAtStart = unlessAbortedSince ?? AbortEpoch;
-        if (asksForPad) {
-            stopsAtStart = lease.PressBeganAt(axis, effective, leaseMs!.Value, LeaseClock.GetUtcNow(), AbortEpoch)
-                ?? throw new InvalidOperationException("the mount was stopped for another move, or disconnected, after this move began; the move is not restarted");
+        if (stopsAtStart is not long since) {
+            throw new InvalidOperationException("the mount was stopped for another move, or disconnected, after this move began; the move is not restarted");
         }
-        if (starts && AbortedSince(stopsAtStart)) {
-            throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(stopsAtStart)}) after this move began; the move is not restarted");
+        if (starts && AbortedSince(since)) {
+            throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(since)}) after this move began; the move is not restarted");
         }
         if (!starts || leaseMs is null) {
             lease.LetGo(axis);
@@ -1205,12 +1206,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
         // An abort that landed between the check above and the driver call: the move may have reached the mount
         // after the AbortSlew, so stop the axis again rather than leave it running.
-        var raced = starts && AbortedSince(stopsAtStart);
+        var raced = starts && AbortedSince(since);
         if (starts) {
             await StartEndedAsync(client, command, effective, leaseMs, stop: raced).ConfigureAwait(false);
         }
         if (raced && unlessAbortedSince is not null) { // the pad hears it from its next renewal, which is refused
-            throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(stopsAtStart)}) while this move started; the axis is stopped again");
+            throw new InvalidOperationException($"the mount was stopped ({StoppedSinceWords(since)}) while this move started; the axis is stopped again");
         }
         // #2067 — the caller has its answer before the read-back: on a slow link that takes many times as long as the command.
         _ = Task.Run(() => {
