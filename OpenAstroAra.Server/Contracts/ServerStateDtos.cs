@@ -24,7 +24,7 @@ namespace OpenAstroAra.Server.Contracts;
 // ────────────────────────────────────────────────────────────────────────────
 
 /// <summary>§66.7 / #1175 — GET /api/v1/server/internal-state: the daemon's live process,
-/// GC, thread-pool, WebSocket and host figures for the Stats "Pi performance" panel.
+/// GC, thread-pool, WebSocket and host figures for the System panel of Simple's Preview.
 /// Sampled on read; <c>cpu_percent</c> is the share of one core's wall time consumed since
 /// the previous read (null on the first read after boot).</summary>
 public sealed record ServerInternalStateDto(

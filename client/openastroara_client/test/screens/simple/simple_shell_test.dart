@@ -28,14 +28,7 @@ import 'package:openastroara/screens/album/sky_album_screen.dart';
 import 'package:openastroara/screens/stats/stats_dashboard_screen.dart';
 import 'package:openastroara/state/album/album_art.dart';
 import 'package:openastroara/widgets/imaging/histogram_curve.dart';
-import 'package:openastroara/widgets/stats/charts/calendar_heatmap.dart';
-import 'package:openastroara/widgets/stats/charts/focus_temp_scatter.dart';
-import 'package:openastroara/widgets/stats/charts/frame_quality_chart.dart';
-import 'package:openastroara/widgets/stats/charts/guiding_rms_chart.dart';
-import 'package:openastroara/widgets/stats/overview_section.dart';
-import 'package:openastroara/widgets/stats/pi_performance_section.dart';
 import 'package:openastroara/widgets/stats/stats_pull_refresh.dart';
-import 'package:openastroara/widgets/stats/targets_section.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
@@ -2268,88 +2261,6 @@ void main() {
         expect(find.byKey(const Key('simple-sky-art')), findsOneWidget);
       },
     );
-
-    testWidgets(
-      'Stats opens the Simple Mode page: four sections, no Targets, charts, Pi or export; Back returns',
-      (tester) async {
-        await _pump(tester, const Size(1024, 768));
-        await tester.tap(find.byKey(const Key('simple-stats')));
-        await tester.pumpAndSettle();
-        expect(find.byType(StatsDashboardScreen), findsOneWidget);
-        for (final t in ['Overview', 'Best Frames', 'Achievements']) {
-          expect(find.text(t), findsOneWidget, reason: t);
-        }
-        expect(find.byType(CalendarHeatmap), findsOneWidget);
-        for (final t in [
-          'Targets',
-          'Pi performance',
-          'Visualizations',
-          'Export CSV',
-        ]) {
-          expect(find.text(t), findsNothing, reason: t);
-        }
-        for (final type in [
-          FocusTempScatterChart,
-          GuidingRmsChart,
-          FrameQualityChart,
-          TargetsSection,
-          PiPerformanceSection,
-        ]) {
-          expect(find.byType(type), findsNothing, reason: '$type');
-        }
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        expect(find.byType(StatsDashboardScreen), findsNothing);
-        expect(find.byKey(const Key('simple-stats')), findsOneWidget);
-      },
-    );
-
-    // Falsified by: stats_dashboard_screen.dart moving CalendarHeatmap back below Achievements.
-    testWidgets('Stats page: the nights calendar follows the Overview, before Best Frames', (tester) async {
-      await _pump(tester, const Size(1024, 768));
-      await tester.tap(find.byKey(const Key('simple-stats')));
-      await tester.pumpAndSettle();
-      final calendar = tester.getRect(find.byType(CalendarHeatmap));
-      expect(calendar.top, greaterThan(tester.getRect(find.byType(OverviewSection)).bottom));
-      expect(calendar.bottom, lessThan(tester.getTopLeft(find.text('Best Frames')).dy));
-    });
-
-    // Falsified by: stats_dashboard_screen.dart placing the calendar after the Overview in the Full UI too.
-    testWidgets('Stats page in the Full UI keeps the nights calendar last, after Best Frames', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1024, 4000));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(const ProviderScope(
-        child: MaterialApp(
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: StatsDashboardScreen(),
-        ),
-      ));
-      await tester.pump();
-      expect(tester.getRect(find.byType(CalendarHeatmap)).top,
-          greaterThan(tester.getTopLeft(find.text('Best Frames')).dy));
-    });
-
-    // Falsified by: stats_dashboard_screen.dart title back to const Text('Stats').
-    testWidgets('Stats page title: the rail button\'s localized name in Simple Mode, Stats in the Full UI',
-        (tester) async {
-      await _pump(tester, const Size(1024, 768), locale: const Locale('pt', 'BR'));
-      await tester.tap(find.byKey(const Key('simple-stats')));
-      await tester.pumpAndSettle();
-      expect(find.descendant(of: find.byType(AppBar), matching: find.text('Números')), findsOneWidget);
-
-      await tester.pumpWidget(const ProviderScope(
-        child: MaterialApp(
-          locale: Locale('pt', 'BR'),
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: StatsDashboardScreen(),
-        ),
-      ));
-      await tester.pump();
-      expect(find.descendant(of: find.byType(AppBar), matching: find.text('Stats')), findsOneWidget);
-      expect(find.text('Números'), findsNothing);
-    });
 
     testWidgets('Stats page title leads with the chart icon of the rail button, as the Sky Album title leads with its own',
         (tester) async {

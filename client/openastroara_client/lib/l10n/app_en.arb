@@ -6029,10 +6029,6 @@
   "@actionExportFrames": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
   },
-  "actionExportStats": "export the stats",
-  "@actionExportStats": {
-    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
-  },
   "actionGenerateCalibration": "generate the calibration",
   "@actionGenerateCalibration": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
@@ -7220,6 +7216,10 @@
   "statsNamedTargets": "Named targets",
   "@statsNamedTargets": {
     "description": "Stats: targets counted from frames that recorded a target name"
+  },
+  "statsTotalIntegration": "Total integration",
+  "@statsTotalIntegration": {
+    "description": "Stats page: over the total of all light frame exposures, in hours"
   },
   "statsBadgeEarned": "Earned",
   "@statsBadgeEarned": {

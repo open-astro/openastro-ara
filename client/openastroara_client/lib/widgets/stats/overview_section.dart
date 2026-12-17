@@ -7,8 +7,7 @@ import '../../models/stats/stats_overview.dart';
 import '../../state/stats/stats_overview_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../l10n/l10n.dart';
-import 'responsive_tile_grid.dart';
-import 'stat_tile.dart';
+import 'stat_kpi.dart';
 import 'stats_format.dart';
 import '../adaptive_controls.dart';
 import 'stats_pull_refresh.dart';
@@ -16,10 +15,7 @@ import 'stats_pull_refresh.dart';
 /// §50 Stats Overview section — headline catalog totals from the live daemon
 /// (`GET /api/v1/stats/overview`), replacing the Phase 12g.1 demo-data tiles.
 class OverviewSection extends ConsumerStatefulWidget {
-  const OverviewSection({super.key, this.dashboard = false});
-
-  /// Simple Mode's dashboard (headline and list); else the tile grid.
-  final bool dashboard;
+  const OverviewSection({super.key});
 
   @override
   ConsumerState<OverviewSection> createState() => _OverviewSectionState();
@@ -117,32 +113,24 @@ class _OverviewSectionState extends ConsumerState<OverviewSection>
     if (data.isEmpty) {
       return const _Hint('No frames captured yet — your totals appear here once you start imaging.');
     }
-    // Each total once: (icon, value, label). Advanced Mode keeps its tile
-    // grid; Simple Mode's dashboard (mock `design/preview/stats-layouts-mock.html`
-    // B) makes the total integration the headline and lists the others beside
-    // it, under it on a narrow window.
-    const integration = 3;
+    // Each total once (mock `design/preview/stats-layouts-mock.html` B): the
+    // total integration is the headline, the others are listed beside it, under
+    // it on a narrow window.
     final totals = [
-      (Icons.list_alt, '${data.totalSessions}', 'Sessions'),
-      (Icons.image_outlined, '${data.totalFrames}', 'Frames'),
-      (Icons.wb_incandescent_outlined, '${data.totalLightFrames}', 'Light frames'),
-      (Icons.timelapse, formatIntegrationHours(data.totalIntegrationHours), 'Total integration'),
-      (Icons.gps_fixed, '${data.uniqueTargetsImaged}', 'Unique targets'),
-      (Icons.event_available, formatStatsDate(data.lastImageUtc), 'Last imaged'),
+      ('${data.totalSessions}', 'Sessions'),
+      ('${data.totalFrames}', 'Frames'),
+      ('${data.totalLightFrames}', 'Light frames'),
+      ('${data.uniqueTargetsImaged}', 'Unique targets'),
+      (formatStatsDate(data.lastImageUtc), 'Last imaged'),
     ];
-    if (!widget.dashboard) {
-      return ResponsiveTileGrid(
-        children: [
-          for (final (icon, value, label) in totals)
-            StatTile(icon: icon, value: value, label: label),
-        ],
-      );
-    }
-    final hero = _Hero(data, label: totals[integration].$3, value: totals[integration].$2);
+    final hero = _Hero(
+      data,
+      label: context.l10n.statsTotalIntegration,
+      value: formatIntegrationHours(data.totalIntegrationHours),
+    );
     final kpis = StatKpiGrid(
       children: [
-        for (final (i, (_, value, label)) in totals.indexed)
-          if (i != integration) StatKpi(value: value, label: label),
+        for (final (value, label) in totals) StatKpi(value: value, label: label),
       ],
     );
     return LayoutBuilder(

@@ -4919,9 +4919,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionExportFrames => 'export those frames';
 
   @override
-  String get actionExportStats => 'export the stats';
-
-  @override
   String get actionGenerateCalibration => 'generate the calibration';
 
   @override
@@ -5888,6 +5885,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statsNamedTargets => 'Named targets';
+
+  @override
+  String get statsTotalIntegration => 'Total integration';
 
   @override
   String get statsBadgeEarned => 'Earned';

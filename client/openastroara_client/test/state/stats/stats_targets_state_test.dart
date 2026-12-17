@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
 import 'package:openastroara/services/saved_server_service.dart';
-import 'package:openastroara/services/stats_export_api.dart';
+import 'package:openastroara/services/stats_targets_api.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/stats/stats_targets_state.dart';
 
@@ -22,8 +22,8 @@ class _FakeSavedServerService implements SavedServerService {
   Future<void> add(AraServer server) async => _stored.add(server);
 }
 
-class _FakeStatsExportClient implements StatsExportClient {
-  _FakeStatsExportClient(this.targets);
+class _FakeStatsTargetsClient implements StatsTargetsClient {
+  _FakeStatsTargetsClient(this.targets);
   List<StatsTarget> targets;
   int fetches = 0;
   bool throwOnFetch = false;
@@ -36,16 +36,10 @@ class _FakeStatsExportClient implements StatsExportClient {
   }
 
   @override
-  Future<String> fetchCsv(String scope) async => 'header\n';
-
-  @override
-  String astrobinExportUrl(String target) => 'http://h:5555/api/v1/stats/export/astrobin?target=$target';
-
-  @override
   void close() {}
 }
 
-class _GatedStatsExportClient implements StatsExportClient {
+class _GatedStatsTargetsClient implements StatsTargetsClient {
   final List<Completer<List<StatsTarget>>> calls = [];
 
   @override
@@ -56,21 +50,15 @@ class _GatedStatsExportClient implements StatsExportClient {
   }
 
   @override
-  Future<String> fetchCsv(String scope) async => 'header\n';
-
-  @override
-  String astrobinExportUrl(String target) => 'http://h:5555/x?target=$target';
-
-  @override
   void close() {}
 }
 
 const _server = AraServer(hostname: 'h', port: 5555);
 
-ProviderContainer _container(List<AraServer> servers, StatsExportClient api) {
+ProviderContainer _container(List<AraServer> servers, StatsTargetsClient api) {
   final c = ProviderContainer(overrides: [
     savedServerServiceProvider.overrideWithValue(_FakeSavedServerService(servers)),
-    statsExportApiFactoryProvider.overrideWithValue((_) => api),
+    statsTargetsApiFactoryProvider.overrideWithValue((_) => api),
   ]);
   addTearDown(c.dispose);
   return c;
@@ -79,7 +67,7 @@ ProviderContainer _container(List<AraServer> servers, StatsExportClient api) {
 void main() {
   group('statsTargetsProvider', () {
     test('no saved server → null data, no fetch', () async {
-      final api = _FakeStatsExportClient(const []);
+      final api = _FakeStatsTargetsClient(const []);
       final c = _container(const [], api);
       await c.read(savedServersProvider.future);
       expect(await c.read(statsTargetsProvider.future), isNull);
@@ -87,7 +75,7 @@ void main() {
     });
 
     test('fetches the active server targets', () async {
-      final api = _FakeStatsExportClient(const [
+      final api = _FakeStatsTargetsClient(const [
         StatsTarget(targetName: 'M31', frameCount: 5),
         StatsTarget(targetName: 'M42', frameCount: 3),
       ]);
@@ -100,7 +88,7 @@ void main() {
     });
 
     test('refresh re-reads from the server', () async {
-      final api = _FakeStatsExportClient(const [StatsTarget(targetName: 'M31')]);
+      final api = _FakeStatsTargetsClient(const [StatsTarget(targetName: 'M31')]);
       final c = _container(const [_server], api);
       await c.read(savedServersProvider.future);
       await c.read(statsTargetsProvider.future);
@@ -112,7 +100,7 @@ void main() {
     });
 
     test('an initial-load failure lands in the provider error state', () async {
-      final api = _FakeStatsExportClient(const [])..throwOnFetch = true;
+      final api = _FakeStatsTargetsClient(const [])..throwOnFetch = true;
       final c = _container(const [_server], api);
       await c.read(savedServersProvider.future);
       await expectLater(c.read(statsTargetsProvider.future), throwsA(isA<StateError>()));
@@ -120,7 +108,7 @@ void main() {
     });
 
     test('a failed refresh keeps the prior list and rethrows (no blanking)', () async {
-      final api = _FakeStatsExportClient(const [StatsTarget(targetName: 'M31')]);
+      final api = _FakeStatsTargetsClient(const [StatsTarget(targetName: 'M31')]);
       final c = _container(const [_server], api);
       await c.read(savedServersProvider.future);
       await c.read(statsTargetsProvider.future);
@@ -133,7 +121,7 @@ void main() {
     });
 
     test('a successful refresh swaps the new list in without a loading flash', () async {
-      final api = _FakeStatsExportClient(const [StatsTarget(targetName: 'M31')]);
+      final api = _FakeStatsTargetsClient(const [StatsTarget(targetName: 'M31')]);
       final c = _container(const [_server], api);
       await c.read(savedServersProvider.future);
       await c.read(statsTargetsProvider.future);
@@ -147,7 +135,7 @@ void main() {
     });
 
     test('a server switch mid-refresh discards the stale result (generation guard)', () async {
-      final api = _GatedStatsExportClient();
+      final api = _GatedStatsTargetsClient();
       final c = _container(const [_server], api);
       await c.read(savedServersProvider.future);
       final built = c.read(statsTargetsProvider.future);
