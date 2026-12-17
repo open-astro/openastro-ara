@@ -223,6 +223,22 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task An_update_reads_as_applying_until_its_helper_is_done() {
+            var svc = Service();
+            Assert.That(svc.IsApplying, Is.False, "no exchange directory, no update");
+            var staged = await svc.StageAsync(Body(), 4096, null, CancellationToken.None);
+            Assert.That(svc.IsApplying, Is.False, "a staged package installs nothing yet");
+            await svc.ApplyAsync(staged.Id, CancellationToken.None);
+            Assert.That(svc.IsApplying, Is.True);
+
+            var request = Path.Combine(paths.RequestDirectory, staged.Id + ".request");
+            File.SetLastWriteTimeUtc(request, DateTime.UtcNow - ServerUpdateService.HelperTimeout - TimeSpan.FromMinutes(1));
+            Assert.That(svc.IsApplying, Is.False, "a helper that died blocks nothing for good");
+            File.Delete(request);
+            Assert.That(svc.IsApplying, Is.False);
+        }
+
+        [Test]
         public async Task Two_applies_arriving_together_start_exactly_one_helper() {
             var svc = Service();
             var a = await svc.StageAsync(Body(), 4096, null, CancellationToken.None);

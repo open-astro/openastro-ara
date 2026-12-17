@@ -23,8 +23,9 @@ using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
-/// <summary>How a ladder step ended. <see cref="Cancelled"/> is only a warm-up the caller abandoned.</summary>
-public enum LadderOutcome { Done, Skipped, Failed, Cancelled }
+/// <summary>How a ladder step ended. <see cref="Cancelled"/> is only a warm-up the caller abandoned; <see cref="CutShort"/>
+/// one the camera refused to go on with: the cooler is off, so the camera may go, but it may still be cold.</summary>
+public enum LadderOutcome { Done, Skipped, Failed, Cancelled, CutShort }
 
 /// <summary>One step's outcome and its sentence for the summary notification (ends with a space).</summary>
 public readonly record struct LadderStep(LadderOutcome Outcome, string Text);
@@ -377,7 +378,8 @@ public sealed partial class ShutdownLadder {
     /// off (or no readable temperature) skips the ramp entirely. An abandon during the
     /// (long) ramp leaves the cooler ON at its current set-point and answers
     /// <see cref="LadderOutcome.Cancelled"/>; an exception answers <see cref="LadderOutcome.Failed"/>.
-    /// In both cases the caller leaves the camera connected.
+    /// In both cases the caller leaves the camera connected. A refused ramp step switches the cooler off early and
+    /// answers <see cref="LadderOutcome.CutShort"/>.
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown.")]
@@ -467,7 +469,7 @@ public sealed partial class ShutdownLadder {
             : setpoint >= WarmTargetC
                 ? $"Cooler warmed from {startTemp:F0}°C and switched off. "
                 : $"Cooler warm-up HIT THE {WarmHardCap.TotalMinutes:F0}-minute cap at {setpoint:F0}°C set-point (target {WarmTargetC:F0}°C) — switched off early. ";
-        return new(LadderOutcome.Done, text);
+        return new(stepFailed ? LadderOutcome.CutShort : LadderOutcome.Done, text);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "SHUTDOWN_LADDER cooler warm-up step to {Setpoint}°C failed; cutting the cooler off early")]

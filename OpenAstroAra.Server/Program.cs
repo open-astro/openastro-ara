@@ -1053,7 +1053,9 @@ public partial class Program {
             sp.GetService<UnattendedShutdownService>(),
             sp.GetService<ILogger<EndNightService>>(),
             restart: sp.GetRequiredService<IHostRestartStarter>(),
-            emergencyStops: () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0));
+            emergencyStops: () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0,
+            hostBusy: () => sp.GetRequiredService<IServerUpdateService>().IsApplying
+                || sp.GetRequiredService<IStorageDeviceService>().IsHelperRunning));
 
         // #1140 P2 — the sky-model calibration fit reads the catalog's frame rows and writes the profile.
         builder.Services.AddSingleton(sp => new SkyModelCalibrationService(

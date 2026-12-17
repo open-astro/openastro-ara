@@ -15599,6 +15599,7 @@ components:
         - pose-sync-not-offered
         - mount-not-connected
         - host-action-unavailable
+        - host-busy
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

@@ -87,6 +87,8 @@ namespace OpenAstroAra.Test {
         private Func<int> offTicks = null!;
         private Func<int> onTicks = null!;
         private long emergencyStops;
+        // An update or a drive helper at work on the host.
+        private Func<bool> hostBusy = null!;
         private List<NotificationDto> posted = null!;
         private List<JsonElement> progress = null!;
         private List<EndNightService> created = null!;
@@ -176,6 +178,7 @@ namespace OpenAstroAra.Test {
             offTicks = () => Calls().Contains("tracking-off") ? 1 : 0;
             onTicks = () => 0;
             emergencyStops = 0;
+            hostBusy = () => false;
             var service = telescope.As<ITelescopeService>();
             service.Setup(t => t.TrackingOffTicks).Returns(() => offTicks());
             service.Setup(t => t.TrackingConfirmedTicks).Returns(() => onTicks());
@@ -200,7 +203,7 @@ namespace OpenAstroAra.Test {
                 TrackingOffPoll = TimeSpan.FromMilliseconds(5),
             };
             var sut = new EndNightService(ladder, poweroff, () => sequencer.Object, notifications.Object, ws.Object,
-                restart: restart, emergencyStops: () => Interlocked.Read(ref emergencyStops)) {
+                restart: restart, emergencyStops: () => Interlocked.Read(ref emergencyStops), hostBusy: () => hostBusy()) {
                 AbortWait = TimeSpan.FromSeconds(2),
                 AbortPoll = TimeSpan.FromMilliseconds(10),
             };
@@ -715,6 +718,59 @@ namespace OpenAstroAra.Test {
                 Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Idle));
                 Assert.That(Calls(), Is.Empty);
             });
+        }
+
+        [Test]
+        public async Task A_start_during_an_update_or_a_drive_format_is_refused_before_anything_runs() {
+            hostBusy = () => true;
+            var sut = CreateSUT();
+            foreach (var restartHost in new[] { false, true }) {
+                Assert.That(Assert.Throws<RefusalException>(() => sut.Start(true, EndNightMountChoices.Leave, restartHost))!.Cause,
+                    Is.EqualTo(RefusalCatalog.HostBusy));
+            }
+            Assert.That(Calls(), Is.Empty);
+
+            sut.Start(shutDownHost: true);
+            await FinishedAsync(sut);
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"), "a bare start does what it always did");
+        }
+
+        [Test]
+        public async Task An_update_or_a_format_started_during_the_warm_up_keeps_the_host_on() {
+            hostBusy = () => Calls().Contains("cooler-off");
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls(), Does.Not.Contain("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Stopped));
+            Assert.That(posted.Last().Severity, Is.EqualTo(NotificationSeverity.Critical));
+        }
+
+        // Its tracking was confirmed off before, and a person may cut its power while the camera warms.
+        [Test]
+        public async Task A_mount_lost_after_its_tracking_was_confirmed_off_does_not_keep_the_host_on() {
+            telescope.Setup(t => t.GetInfo()).Returns(() => {
+                var mount = Mount();
+                mount.TrackingEnabled = !Calls().Contains("tracking-off");
+                mount.Connected = !Calls().Contains("cooler-off");
+                return mount;
+            });
+            telescope.As<ITelescopeService>().Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TelescopeDto("m", "Mount", EquipmentConnectionState.Error, null, null!));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(Calls().Last(), Is.EqualTo("poweroff"));
+            Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+        }
+
+        [Test]
+        public async Task A_warm_up_cut_short_reads_as_failed_and_the_camera_with_its_cooler_off_is_disconnected() {
+            camera.Setup(c => c.SetCoolerAsync(true, It.IsAny<double?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("the cooling fan could not be started"));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Failed));
+            Assert.That(Calls(), Does.Contain("cooler-off").And.Contain("disconnect-camera"));
+            Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Warning));
         }
 
         [Test]

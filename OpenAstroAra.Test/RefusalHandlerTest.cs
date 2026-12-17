@@ -60,6 +60,7 @@ namespace OpenAstroAra.Test {
             new object[] { "pose-sync-not-offered", 409, Array.Empty<string>() },
             new object[] { "mount-not-connected", 409, Array.Empty<string>() },
             new object[] { "host-action-unavailable", 409, Array.Empty<string>() },
+            new object[] { "host-busy", 409, Array.Empty<string>() },
         };
 
         private static readonly string[] BothOptics = { "focal_length", "pixel_size" };

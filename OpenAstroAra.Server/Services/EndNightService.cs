@@ -60,6 +60,7 @@ public sealed partial class EndNightService : IDisposable {
     private readonly IHostPoweroffStarter _poweroff;
     private readonly IHostRestartStarter? _restart;
     private readonly Func<long>? _emergencyStops;
+    private readonly Func<bool>? _hostBusy;
     private readonly IWsBroadcaster? _ws;
     private readonly UnattendedShutdownService? _unattended;
     private readonly TimeProvider _time;
@@ -98,11 +99,13 @@ public sealed partial class EndNightService : IDisposable {
             ILogger<EndNightService>? logger = null,
             TimeProvider? time = null,
             IHostRestartStarter? restart = null,
-            Func<long>? emergencyStops = null) {
+            Func<long>? emergencyStops = null,
+            Func<bool>? hostBusy = null) {
         _ladder = ladder;
         _poweroff = poweroff;
         _restart = restart;
         _emergencyStops = emergencyStops;
+        _hostBusy = hostBusy;
         _sequencerResolver = sequencerResolver;
         _notifications = notifications;
         _ws = ws;
@@ -144,6 +147,11 @@ public sealed partial class EndNightService : IDisposable {
         if (restartHost ? _restart?.IsInstalled != true : shutDownHost && mount is not null && !_poweroff.IsInstalled) {
             throw new RefusalException(RefusalCatalog.HostActionUnavailable,
                 "The helper that " + (restartHost ? "restarts" : "shuts down") + " this computer is not installed; install the openastroara-server package of this version.");
+        }
+        // A bare start keeps its old answer here too.
+        if ((restartHost || (shutDownHost && mount is not null)) && HostBusy()) {
+            throw new RefusalException(RefusalCatalog.HostBusy,
+                "An update is being installed, or a drive is being formatted or checked; start again when that is done.");
         }
         Guid runId;
         EndNightStatusDto status;
@@ -243,7 +251,7 @@ public sealed partial class EndNightService : IDisposable {
 
         static (string, string?) Of(LadderStep s) => (s.Outcome switch {
             LadderOutcome.Done => EndNightStepStates.Done,
-            LadderOutcome.Failed => EndNightStepStates.Failed,
+            LadderOutcome.Failed or LadderOutcome.CutShort => EndNightStepStates.Failed,
             _ => EndNightStepStates.Skipped,
         }, string.IsNullOrWhiteSpace(s.Text) ? null : s.Text.Trim());
 
@@ -291,8 +299,8 @@ public sealed partial class EndNightService : IDisposable {
             }).ConfigureAwait(false);
             if (GoesOn()) await StepAsync(EndNightStepIds.WarmCooler, async () => {
                 var warm = await _ladder.WarmCoolerAsync(cancel).ConfigureAwait(false);
-                // Done or nothing to warm: the camera may go. Failed or abandoned: it stays connected.
-                warmFinished = warm.Outcome is LadderOutcome.Done or LadderOutcome.Skipped;
+                // The cooler is off: the camera may go. Failed or abandoned: it stays connected.
+                warmFinished = warm.Outcome is not (LadderOutcome.Failed or LadderOutcome.Cancelled);
                 if (warm.Outcome == LadderOutcome.Cancelled) cancelled = true;
                 return Of(warm);
             }).ConfigureAwait(false);
@@ -335,6 +343,8 @@ public sealed partial class EndNightService : IDisposable {
     // each of which a hung driver can hold for 10 s.
     private bool IsCancelRequestedLocked() =>
         _cancelRequested || (!_poweroffStarted && EmergencyStops() != _emergencyStopsAtStart);
+
+    private bool HostBusy() => _hostBusy?.Invoke() == true;
 
     private long EmergencyStops() => _emergencyStops?.Invoke() ?? 0;
 
@@ -425,6 +435,9 @@ public sealed partial class EndNightService : IDisposable {
         if (ask.Mount is not null && _sequencerResolver?.Invoke() is { } sequencer
                 && (await sequencer.UnfinishedRunIdsAsync(CancellationToken.None).ConfigureAwait(false)).Except(hung).Any()) {
             return (EndNightStepStates.Failed, "A plan was started meanwhile.");
+        }
+        if (ask.Mount is not null && HostBusy()) {
+            return (EndNightStepStates.Failed, "An update is being installed, or a drive is being formatted or checked. Try again when that is done.");
         }
         // Many minutes of warm-up lie behind: look again, and stop tracking again when something turned it on.
         if (ask.Mount is not null && !_ladder.MountStillAtRest()

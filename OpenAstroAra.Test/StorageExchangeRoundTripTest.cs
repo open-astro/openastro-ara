@@ -139,6 +139,24 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // The client went away (its request is cancelled), but the root unit formats on.
+        [Test]
+        public async Task The_drive_helper_reads_as_running_until_it_ends_also_when_nobody_waits_for_it() {
+            var ends = new TaskCompletionSource<(int, string)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var svc = new StorageDeviceService(NullLogger<StorageDeviceService>.Instance, Paths, (_, _, ct) => ends.Task.WaitAsync(ct));
+            Assert.That(svc.IsHelperRunning, Is.False);
+
+            using var client = new CancellationTokenSource();
+            var request = svc.RunHelperAsync(["--format"], client.Token);
+            Assert.That(() => svc.IsHelperRunning, Is.True.After(5000, 10));
+            await client.CancelAsync();
+            Assert.That(async () => await request, Throws.InstanceOf<OperationCanceledException>());
+            Assert.That(svc.IsHelperRunning, Is.True);
+
+            ends.SetResult((0, "OK"));
+            Assert.That(() => svc.IsHelperRunning, Is.False.After(5000, 10));
+        }
+
         [Test]
         public void The_startup_sweep_is_a_no_op_without_the_exchange_directory() {
             Directory.Delete(exchange, recursive: true);
