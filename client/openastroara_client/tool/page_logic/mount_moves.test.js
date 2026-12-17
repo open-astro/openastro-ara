@@ -216,7 +216,7 @@ test('the app hears of a GoTo at the press, with its object, look and rig, and i
   await p.pick('M 31');
   await p.click('i-goto');
   assert.deepEqual({ ...p.said('move')[0], header: 0 },
-    { type: 'move', id: 1, what: 'GoTo', name: 'M 31', turn: 2, api: A, header: 0 });
+    { type: 'move', id: 1, what: 'GoTo', name: 'M 31', turn: 2, sites: 0, api: A, header: 0 });
   await p.let_('sequences');
   assert.deepEqual(heard(p), ['move 1']);
   await p.let_('unpark');
@@ -238,11 +238,22 @@ for (const button of ['i-goto', 'i-home']) {
       assert.equal(p.el(button).disabled, false);
       assert.equal(message(p), null, 'the app tells, or the person did it');
     });
+
+    test(`${button}: the app says no ${how}, before the unpark: the rig hears nothing`, async () => {
+      const p = await open({ waits: [], app: (e) => (e.type === 'unparkNow' ? no : undefined) });
+      await p.click(button);
+      assert.deepEqual(p.sent, []);
+      assert.deepEqual(told(p).map((t) => t[2]), why ? [why] : []);
+      assert.equal(p.el(button).disabled, false);
+      assert.equal(message(p), null, 'the app tells, or the person did it');
+    });
   }
 }
 
 const never = () => new Promise(() => {}), gone = () => { throw new Error('gone'); };
 for (const [how, type, answer] of [
+  ['is asked for the unpark and never answers', 'unparkNow', never],
+  ['is asked for the unpark and fails', 'unparkNow', () => ({ status: 500 })],
   ['is asked and never answers', 'moveNow', never],
   ['is asked and cannot be reached', 'moveNow', gone],
   ['is asked and fails', 'moveNow', () => ({ status: 500 })],
@@ -309,6 +320,20 @@ test('a yes that comes after the page gave up moves nothing', async () => {
   yes();
   await p.settle();
   assert.deepEqual(slews(p), []);
+});
+
+test('a press says which site of the app its horizon check was for, and the page finds no site by itself to count', async () => {
+  const p = await openPage({ api: A, sites: '3' });
+  await p.pick('M 31');
+  const home = async () => { await p.click('i-home'); await p.pass(2200); };   // until its button is free
+  await home();
+  p.w.setSite(45, 10, 0);                          // what the rig says, found by the page's own poll
+  await home();
+  await p.cmd({ type: 'site', lat: 45, lon: 10, elev: 0, sites: 4 });   // the app has it now too
+  await home();
+  await p.cmd({ type: 'site', lat: -35, lon: 20, elev: 0, sites: 5 });
+  await home();
+  assert.deepEqual(p.said('move').map((m) => m.sites), [3, 3, 4, 5]);
 });
 
 test('the app is not asked before it has heard of the press', async () => {

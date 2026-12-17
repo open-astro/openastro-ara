@@ -24,6 +24,7 @@ const STATE = {
   CHART: ['set', 'keep', 'keep', 'again'], LOOK_TURN: ['set', 'keep', 'keep', 'again'],
   API: ['keep', 'set', 'keep', 'again'],
   LAT: ['keep', 'keep', 'set', 'again'], LON: ['keep', 'keep', 'set', 'again'], ELEV: ['keep', 'keep', 'set', 'again'],
+  SITES: ['keep', 'keep', 'set', 'again'],
   // a mount move, never for another object, rig or site than it was pressed for;
   // of one that waited the app tells the person (`what was told` below)
   move: ['clear', 'clear', 'clear', 'clear'], moveTimer: ['clear', 'clear', 'clear', 'clear'],
@@ -132,8 +133,8 @@ const MORE = { ...OPTICS, focal_length_mm: 800 };
 for (const [i, what, cmds, news] of [
   [0, 'look', [{ type: 'look', bare: true, turn: 1 }], { CHART: 'true', LOOK_TURN: '1' }],
   [1, 'rig', [{ type: 'api', url: OTHER }], { API: JSON.stringify(OTHER) }],
-  [2, 'profile', [{ type: 'site', lat: -35, lon: 149, elev: 7 }, MORE],
-    { LAT: '-35', LON: '149', ELEV: '7', pushedOptics: JSON.stringify(MORE) }],
+  [2, 'profile', [{ type: 'site', lat: -35, lon: 149, elev: 7, sites: 1 }, MORE],
+    { LAT: '-35', LON: '149', ELEV: '7', SITES: '1', pushedOptics: JSON.stringify(MORE) }],
 ]) {
   test(`a ${what} change clears, keeps and gives back what the list says`, async () => {
     const { p, fresh, before } = await used();

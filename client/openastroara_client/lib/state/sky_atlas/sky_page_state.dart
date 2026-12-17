@@ -76,6 +76,10 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   /// The switches of look so far. The page says which one it has followed, so
   /// what it said before one it had not heard of yet is known for old.
   int _turn = 0;
+
+  /// The sites said so far, counted as the looks are: a mount move was checked
+  /// against the horizon of the one the page had at the press.
+  int _sites = 0;
   String? _lastDebugLine;
 
   /// The last rig there was, also while none is chosen.
@@ -192,6 +196,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     final type = now['type']! as String;
     if (mapEquals(_now[type], now)) return;
     _now[type] = now;
+    if (type == 'site') _sites++;
     _push(now);
     if (type == 'site') _pickStands();
   }
@@ -216,8 +221,10 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     ),
   };
 
-  void _push(Map<String, Object?> now) =>
-      _server?.pushCommand(jsonEncode(now), key: now['type']! as String);
+  void _push(Map<String, Object?> now) => _server?.pushCommand(
+    jsonEncode({...now, if (now['type'] == 'site') 'sites': _sites}),
+    key: now['type']! as String,
+  );
 
   /// Whether the page is on screen. Put away, it draws nothing.
   void shown(bool on) {
@@ -365,6 +372,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       if (kDebugMode) 'debug': '1',
       if (ref.read(simpleModeActiveProvider)) 'bare': '1',
       'turn': '$_turn',
+      'sites': '$_sites',
       // For when it can't reach the app; it puts the press in.
       'noAnswer': l10nFor(ref.read(appLocaleProvider)).skyNotSentNoAnswer('{what}'),
     };
@@ -515,28 +523,34 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     _late = Timer(_longest, () => send({'type': 'late', 'id': move['id']}));
   }
 
-  // Which of the look and the rig is not the one the page pressed [event] in.
+  // Which of the look, the rig and the site is not the one the page pressed [event] in.
   String? _changedSince(Map<String, Object?> event) {
     final api = event['api'];
     return (event['turn'] ?? _turn) != _turn
         ? 'look'
         : api != null && api != (_now['api']?['url'] ?? '')
         ? 'rig'
+        : (event['sites'] ?? _sites) != _sites
+        ? 'site'
         : null;
   }
 
-  // The page asks before it moves a mount. It may have slept, or not have read yet
-  // what changed here. Refused, it tells why itself; for nothing (`''`) after an
-  // Emergency Stop, which took the move away.
+  // The page asks before it unparks a mount and again before it moves it. It may have
+  // slept, or not have read yet what changed here. Refused, it tells why itself; for
+  // nothing (`''`) after an Emergency Stop, which took the move away.
   String? _refuses(Map<String, Object?> event) {
-    if (event['type'] != 'moveNow') return null;
+    final type = event['type'];
+    if (type != 'unparkNow' && type != 'moveNow') return null;
     final move = _move;
     if (move == null || move['id'] != event['id']) return '';
-    _waits(null);
     // On the clock: no timer runs while the device sleeps.
     final waited = ref.read(clockProvider)().difference(_pressed);
-    return _changedSince(move) ??
+    final why =
+        _changedSince(move) ??
         (waited.isNegative || waited > _longest ? 'late' : null);
+    // After its unpark the move still waits.
+    if (type == 'moveNow' || why != null) _waits(null);
+    return why;
   }
 
   void _unsent(Map<String, Object?> event) => ref

@@ -8,7 +8,7 @@ const { loadPageFunctions } = require('./load_page.js');
 
 function page({ sequences, slewStatus = 202 }) {
   const posts = [];
-  const sandbox = loadPageFunctions(['runInProgress', 'slewMount', 'waitForSlewEnd'], {
+  const sandbox = loadPageFunctions(['runInProgress', 'unparkFor', 'slewMount', 'waitForSlewEnd'], {
     JSON,
     Math,
     Date,

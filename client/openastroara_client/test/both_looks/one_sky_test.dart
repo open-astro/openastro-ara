@@ -559,14 +559,26 @@ void main() {
   });
 
   // The app knows which move waits in the page, and has the last word before it goes.
+  var sites = 0;
+  // The page reads what it was told: the last site it heard of is its own.
+  Future<void> reads(WidgetTester tester) async {
+    sites = int.parse(_given('sites'));
+    for (final t in await _told(tester)) {
+      if (t['type'] == 'site') sites = t['sites']! as int;
+    }
+  }
+
   Map<String, Object?> goto(int id, {int turn = 0}) => {
     'id': id, 'what': 'GoTo', 'name': 'M 31', 'turn': turn, 'api': 'http://rig.test:5555',
+    'sites': sites,
   };
   final toldOfIt = find.textContaining('GoTo M 31 was not sent');
 
   testWidgets('a move goes when nothing changed since the press, once', (tester) async {
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await reads(tester);
     await _says(tester, 'move', goto(1));
+    expect(await _asks(tester, _given('page'), {'type': 'unparkNow', 'id': 1}), (200, null));
     expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': 1}), (200, null));
     expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': 1}), (409, ''));
     // Sent: a page that ends now takes nothing with it.
@@ -578,12 +590,26 @@ void main() {
   for (final (what, change, why) in <(String, Future<void> Function(WidgetTester, ProviderContainer), String)>[
     ('the look changed', (tester, c) => _press(tester, _switch), 'look'),
     ('the rig changed', _otherRig, 'rig'),
+    ('the site changed', (tester, c) async => c.read(skyPageProvider.notifier).tell(
+      siteCommandFor(const SiteLocation(latitudeDeg: -35, longitudeDeg: 20, elevationM: 0))), 'site'),
     ('Emergency Stop was pressed', (tester, c) async => c.read(localEmergencyStopProvider.notifier).pressed(), ''),
     ('another object was pressed', (tester, c) => _says(tester, 'move', goto(2)), ''),
   ]) {
     testWidgets('a move does not go when $what, read by the page or not', (tester) async {
       final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+      await reads(tester);
       await _says(tester, 'move', goto(1));
+      await change(tester, c);
+      expect(await _asks(tester, _given('page'), {'type': 'unparkNow', 'id': 1}), (409, why));
+      expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': 1}), (409, ''));
+      await closeLook(tester, c);
+    });
+
+    testWidgets('a move does not go when $what after its unpark', (tester) async {
+      final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+      await reads(tester);
+      await _says(tester, 'move', goto(1));
+      expect(await _asks(tester, _given('page'), {'type': 'unparkNow', 'id': 1}), (200, null));
       await change(tester, c);
       expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': 1}), (409, why));
       await closeLook(tester, c);
@@ -596,6 +622,7 @@ void main() {
   ) async {
     final clock = _Clock();
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex, clock: clock);
+    await reads(tester);
     final page = _given('page');
     Future<(int, Object?)> goes(int id) => _asks(tester, page, {'type': 'moveNow', 'id': id});
     for (final (id, waited, answer) in [
@@ -622,6 +649,7 @@ void main() {
     tester,
   ) async {
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await reads(tester);
     Future<List<Object?>> late(int seconds) async {
       final told = <Object?>[];
       for (var i = 0; i < seconds; i++) {
@@ -648,6 +676,7 @@ void main() {
 
   testWidgets('an older move that ends does not take the newer one away', (tester) async {
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await reads(tester);
     for (final (id, how) in [(2, 'moveOver'), (4, 'moveDropped')]) {
       await _says(tester, 'move', goto(id));
       await _says(tester, how, {...goto(id - 1), 'why': 'look'});
@@ -685,6 +714,7 @@ void main() {
   ]) {
     testWidgets('a page that $how with a move that waits: the person is told, once', (tester) async {
       final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+      await reads(tester);
       final told = <SkyUnsent>[];
       c.listen(skyUnsentProvider, (_, next) {
         if (next != null) told.add(next);
@@ -704,6 +734,7 @@ void main() {
 
   testWidgets('a page that ends after its move was over tells nothing more', (tester) async {
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    await reads(tester);
     final told = <SkyUnsent>[];
     c.listen(skyUnsentProvider, (_, next) {
       if (next != null) told.add(next);
@@ -834,6 +865,7 @@ void main() {
       // rig takes optics and scopeBox away; a page that loads again hears it all.
       '_now': 'look, rig, profile: replaced; dead page: said again',
       '_turn': 'look: counted on; else kept, and in the new page\'s address',
+      '_sites': 'another site: counted on; else kept, and in the new page\'s address',
       '_rig': 'rig: replaced; else kept',
       // Of the person's doings. The pick and the framing box are providers of their
       // own: the box ends with a look, the pick stands anew (look, rig, profile),

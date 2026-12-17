@@ -449,6 +449,7 @@ var LOOK_TURN = +qp('turn', '0') || 0;      // the app counts the switches; this
 var LAT = parseFloat(qp('lat', '0'));
 var LON = parseFloat(qp('lon', '0'));
 var ELEV = parseFloat(qp('elev', '0'));
+var SITES = +qp('sites', '0') || 0;             // the app counts the sites it says; this is the last one seen here
 // daemon base, e.g. http://127.0.0.1:5555 or a LAN host the Flutter app picked.
 // Validate the scheme (http/https only) so a malformed or externally-influenced
 // query value can't turn a mount-control fetch into a javascript:/data: deputy.
@@ -822,8 +823,8 @@ function altitudeAt(raHours, decDeg, ms) {
 // its rig at the press and goes nowhere else. [move] is the last one pressed, the
 // one the GoTo and Home buttons speak for:
 //   api, raHours, decDeg, name     where it goes
-//   button, key, turn              its button, and the object and the look it was
-//                                  pressed on
+//   button, key, turn, sites       its button, and the object, the look and the
+//                                  app's site it was pressed on
 //   text, busy                     what the button says of it
 //   sent, dropped, armedUntil      how far it came ("Slew anyway" waits to be
 //                                  pressed until then)
@@ -838,7 +839,7 @@ function pressMove(button) {
   dropMove();
   endMove();
   move = {
-    id: ++moveCount, button: button, key: curKey, turn: LOOK_TURN, api: API, raHours: selRaHours, decDeg: selDecDeg,
+    id: ++moveCount, button: button, key: curKey, turn: LOOK_TURN, sites: SITES, api: API, raHours: selRaHours, decDeg: selDecDeg,
     name: button === 'i-goto' ? document.getElementById('i-name').textContent : '',
     text: '', busy: false, sent: false, dropped: false, armedUntil: 0
   };
@@ -848,7 +849,7 @@ function pressMove(button) {
 function moveWord(m) { return m.button === 'i-goto' ? 'GoTo' : 'Home'; }
 function sayMove(type, m, why) {
   return say({ type: type, id: m.id, what: moveWord(m), name: m.name,
-    turn: m.turn, api: m.api, why: why });
+    turn: m.turn, sites: m.sites, api: m.api, why: why });
 }
 // The buttons speak for no move any more; one that was sent goes on.
 function endMove() {
@@ -873,12 +874,13 @@ function stopMoves() {
   if (move) move.dropped = true;
   endMove();
 }
-// Whether [m] may go to the mount now. The app has the last word: it knows of
-// another look, another rig or an Emergency Stop before this page has read of it,
+// Whether [m] may go to the mount now: its unpark (`unparkNow`), then the move
+// itself (`moveNow`). The app has the last word: it knows of another look, rig or
+// site or an Emergency Stop before this page has read of it,
 // and a page that slept or was replaced must not wake up and move a mount. With no
 // clear answer in 5 s there is no move, and this page says so: the app may hear
 // nothing of it.
-function mayMove(m) {
+function mayMove(m, what) {
   if (m.dropped) return Promise.resolve(false);
   return new Promise(function (done) {
     var asked = Date.now(), wait = setTimeout(noAnswer, 5000);
@@ -891,7 +893,7 @@ function mayMove(m) {
       over(false);
     }
     m.told.then(function (r) {
-      return r && r.ok ? say({ type: 'moveNow', id: m.id }) : r;
+      return r && r.ok ? say({ type: what, id: m.id }) : r;
     }).then(function (r) {
       // By the clock too: a page that hung reads the old yes before its timer runs.
       if (r && r.ok && Date.now() - asked <= 5000) over(true);
@@ -927,15 +929,23 @@ function runInProgress(api, cb) {
     .catch(function () { cb(false); });
 }
 
+// Unparks the mount of [m].api and says whether [m] may follow. A rig that does
+// not answer the unpark is asked for the move all the same.
+function unparkFor(m) {
+  return mayMove(m, 'unparkNow').then(function (yes) {
+    return yes && fetch(m.api + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
+      .catch(function () {})
+      .then(function () { return mayMove(m, 'moveNow'); });
+  });
+}
+
 // Unpark then slew the mount of [m].api to [m]'s JNOW RA/Dec, reporting a short
 // status string via cb. A parked mount silently ignores slews, so unpark first; a
 // move dropped meanwhile ends there, with no word. Daemon JSON is snake_case
 // (SnakeCaseLower policy). `force` repeats a slew the daemon refused with 409
 // run_in_progress after the user said yes (the GoTo button armed as "Slew anyway").
 function slewMount(m, cb, force) {
-  fetch(m.api + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
-    .catch(function () {})
-    .then(function () { return mayMove(m); })
+  unparkFor(m)
     .then(function (yes) {
       if (!yes) return;
       m.sent = true;
@@ -1033,9 +1043,7 @@ function pressHome() {
   if (!API) return;
   var m = pressMove('i-home');
   sayOnButton(m, 'Homing…', true);
-  fetch(m.api + '/api/v1/equipment/telescope/unpark', { method: 'POST' })
-    .catch(function () {})
-    .then(function () { return mayMove(m); })
+  unparkFor(m)
     .then(function (yes) {
       if (!yes) return;
       m.sent = true;
@@ -2337,6 +2345,7 @@ function runCmd(c) {
   // only covers an edit made on another client.
   else if (c.type === 'site' && isFinite(+c.lat) && isFinite(+c.lon)) {
     setSite(+c.lat, +c.lon, +c.elev || 0);
+    if (isFinite(+c.sites)) SITES = +c.sites;
   }
   // Clear framing in Simple Mode's plan: the box goes and its angle with it.
   else if (c.type === 'frameOff') { frameRotDeg = 0; toggleFrame(false); }

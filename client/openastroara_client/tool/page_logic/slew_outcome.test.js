@@ -13,7 +13,7 @@ const { loadPageFunctions } = require('./load_page.js');
 function daemon({ states, post = { ok: true, status: 202 } }) {
   let i = 0;
   const calls = [];
-  const sandbox = loadPageFunctions(['slewMount', 'waitForSlewEnd'], {
+  const sandbox = loadPageFunctions(['unparkFor', 'slewMount', 'waitForSlewEnd'], {
     JSON,
     Math,
     mayMove: async () => true,
