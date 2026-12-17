@@ -280,12 +280,15 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 CalibrationTargetPx: calibration is null ? null : _guider.CalibrationTargetPx,
                 Profiles: _guider.ProfilesSnapshot.Select(p => new GuiderProfileDto(p.Id, p.Name)).ToList(),
                 OutOfStepReason: _outOfStepReason);
-            return Task.FromResult<GuiderDto?>(new GuiderDto("PHD2_Single", "PHD2", _state, runtime));
+            return Task.FromResult<GuiderDto?>(new GuiderDto("PHD2_Single", "PHD2", _state, runtime,
+                WaitingForDevice: _bootWait && _bootTryFailed));
         }
     }
 
-    public Task<OperationAcceptedDto> ConnectAsync(GuiderConnectRequestDto request, string? idempotencyKey, CancellationToken ct) =>
-        ConnectCoreAsync(request, idempotencyKey, supersedeRecovery: true);
+    public Task<OperationAcceptedDto> ConnectAsync(GuiderConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
+        StopBootWait();
+        return ConnectCoreAsync(request, idempotencyKey, supersedeRecovery: true);
+    }
 
     // §63.3 — the auto-reconnect path must NOT supersede the recovery pass that
     // issued it (CancelRecoveryLocked would cancel the reconnect loop's own token
@@ -388,6 +391,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             DisposeGuiderLocked();
             DropOpenFaultsLocked();
             Interlocked.Increment(ref _userDisconnects);
+            _bootWait = false;
             SetStateLocked(EquipmentConnectionState.Disconnected);
         }
         return Task.FromResult(Accepted("guider.disconnect", idempotencyKey));
@@ -529,11 +533,14 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             // ARA never spawns the guider itself. Off-systemd (dev/CI) RequestStart is a no-op, so
             // this just probes; the bench's FakeGuider is already listening and passes immediately.
             // ct is cancelled if a newer connect or a disconnect supersedes this attempt.
-            await EnsureGuiderReachableAsync(knownLocal, ct).ConfigureAwait(false);
+            var reachable = await EnsureGuiderReachableAsync(knownLocal, ct).ConfigureAwait(false);
             // Bail before the (potentially long, uncancellable) socket connect if a disconnect or a
             // newer connect already superseded us — otherwise this task lingers on the OS connect
             // timeout for an unreachable guider even though its result will be discarded.
             ct.ThrowIfCancellationRequested();
+            if (!reachable && EndBootTry(generation)) {
+                return; // nothing listens: the next try looks again, and a dial would only log its stack trace
+            }
             var ok = await guider.Connect(CancellationToken.None).ConfigureAwait(false);
             lock (_gate) {
                 if (generation != _connectGeneration) {
@@ -573,12 +580,12 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     // case — it booted with the Pi), return at once; otherwise ask systemd to start it and poll
     // for it to come up, bounded by a timeout. Off-systemd the start is a no-op, so this degrades
     // to a probe — fine for dev/CI/bench where the guider (or FakeGuider) is started externally.
-    private async Task EnsureGuiderReachableAsync(bool? knownLocal, CancellationToken ct) {
+    private async Task<bool> EnsureGuiderReachableAsync(bool? knownLocal, CancellationToken ct) {
         var settings = _profileService.ActiveProfile.GuiderSettings;
         string host = settings.PHD2ServerHost;
         int port = settings.PHD2ServerPort;
         if (await IsReachableAsync(host, port, ct).ConfigureAwait(false)) {
-            return;
+            return true;
         }
         // IsReachableAsync swallows cancellation as "not reachable", so bail explicitly if the
         // attempt was already superseded — otherwise we'd log + systemctl-start spuriously for a
@@ -592,7 +599,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         if (!isLocal) {
             ct.ThrowIfCancellationRequested();
             LogRemoteHostNoLocalStart(host, port);
-            return;
+            return false;
         }
         LogGuiderNotReachableStarting(host, port);
         _supervisor.RequestStart();
@@ -608,12 +615,12 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 // The linked token covers both the supersede (ct) and the 10s deadline. A supersede
                 // stops quietly; a deadline-during-delay should still reach the timeout log below.
                 if (ct.IsCancellationRequested) {
-                    return;
+                    return false;
                 }
                 break;
             }
             if (await IsReachableAsync(host, port, deadline.Token).ConfigureAwait(false)) {
-                return;
+                return true;
             }
         }
         // Reaching here means the 10s deadline expired (a supersede would have returned from the
@@ -622,6 +629,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         if (!ct.IsCancellationRequested) {
             LogGuiderStartTimeout(host, port);
         }
+        return false;
     }
 
     private static async Task<bool> IsReachableAsync(string host, int port, CancellationToken ct) {
@@ -786,6 +794,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         // #2169 — read before anything: the reconnect's dispose of this guider forgets that it guided.
         var guided = GuidingOnLocked();
         _reconcileStartsAtLinkLoss = ReconcileStarts;
+        _bootWait = false; // the §63.3 recovery below owns it from here
         SetStateLocked(EquipmentConnectionState.Error);
         // §63.3 guider-d: the daemon dropped mid-session — try to recover the process
         // (and, on success, auto-reconnect within the §63.3 grace window).
@@ -1031,7 +1040,11 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
 
     private void SetStateLocked(EquipmentConnectionState state) {
         _state = state;
+        if (state == EquipmentConnectionState.Error) {
+            _bootTryFailed = _bootWait;
+        }
         if (state == EquipmentConnectionState.Connected) {
+            _bootWait = false;
             // §42.5 — a connect is the guider's recovery from a link drop: the hub resolves that row.
             // #2169 — not a camera drop's: the camera may still be unplugged. Only real frames close that one.
             RecoverFaultLocked(ref _linkFault);
@@ -1104,6 +1117,6 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     [LoggerMessage(Level = LogLevel.Information, Message = "Guider not reachable at {Host}:{Port} — requesting a systemd start before connecting")]
     partial void LogGuiderNotReachableStarting(string host, int port);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Guider still not reachable at {Host}:{Port} after the start wait — proceeding to connect (it will fail into Error)")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Guider still not reachable at {Host}:{Port} after the start wait")]
     partial void LogGuiderStartTimeout(string host, int port);
 }

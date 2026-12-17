@@ -379,6 +379,17 @@ namespace OpenAstroAra.Test {
             Assert.That(repo.ConfinedExistingPath(elsewhere), Is.Null, "the profile dir itself is not a root, only its frames/ child");
         }
 
+        [Test]
+        public void The_boot_connect_reaches_the_wheel_behind_the_router_and_the_guider() {
+            // #1901 — neither is found the way the other devices are: the router stands in front of two wheels, and PHD2 is
+            // not on the lifecycle module. The manual wheel connects at once, so there is nothing to wait for.
+            var reconnector = app.Services.GetRequiredService<IEquipmentReconnector>();
+            static DiscoveredDeviceDto Record(DeviceType type) => new("x", "x", type, "localhost", "127.0.0.1", 11111, 0, false);
+            Assert.That(reconnector.BootConnectFor(Record(DeviceType.FilterWheel)), Is.Not.Null);
+            Assert.That(reconnector.BootConnectFor(Record(DeviceType.Guider)), Is.SameAs(app.Services.GetRequiredService<GuiderService>()));
+            Assert.That(reconnector.BootConnectFor(ManualFilterWheelService.Descriptor), Is.Null);
+        }
+
         [Test] public void SafetyMonitor_mediator_is_the_live_service() => AssertLive<ISafetyMonitorMediator, SafetyMonitorService>();
         [Test] public void Telescope_mediator_is_the_live_service() => AssertLive<ITelescopeMediator, TelescopeService>();
         [Test] public void Guider_mediator_is_the_live_service() => AssertLive<IGuiderMediator, GuiderService>();

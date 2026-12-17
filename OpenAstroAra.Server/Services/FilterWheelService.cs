@@ -33,7 +33,7 @@ namespace OpenAstroAra.Server.Services;
 /// Mirrors the established control-device template. REST-only — the <c>IFilterWheelMediator</c>
 /// unification (SwitchFilter instruction) is the follow-up.
 /// </summary>
-public sealed partial class FilterWheelService : IFilterWheelService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class FilterWheelService : IFilterWheelService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private static readonly FilterWheelStateDto IdleRuntime = new("idle", null);
 
@@ -122,6 +122,8 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     private void OnProfileChanged(object? sender, EventArgs e) => _savedOffsets = _profileStore?.GetFilterFocusOffsets()?.Offsets;
 
     public Task<FilterWheelDto?> GetAsync(CancellationToken ct) {
@@ -138,7 +140,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
             var connected = state == EquipmentConnectionState.Connected;
             var runtime = connected ? _runtime : IdleRuntime;
             var slots = (connected ? _slots : null) ?? Array.Empty<FilterSlotDto>();
-            dto = new FilterWheelDto(device.UniqueId, device.Name, state, runtime, slots);
+            dto = new FilterWheelDto(device.UniqueId, device.Name, state, runtime, slots, WaitingForDevice: _lifecycle.IsWaitingForDevice);
         }
         // #1675 — re-applied on every read so a Save shows at once.
         return Task.FromResult<FilterWheelDto?>(dto with { Slots = WithSavedOffsets(dto.Slots) });

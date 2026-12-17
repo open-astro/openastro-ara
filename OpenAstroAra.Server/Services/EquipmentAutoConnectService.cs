@@ -28,6 +28,13 @@ namespace OpenAstroAra.Server.Services;
 /// acts on it, so after a restart capture fails with "camera is not connected"
 /// until the user reconnects by hand.
 ///
+/// <para>#1901 — a device that does not answer the first try is waited for: after a restart of the computer a mount
+/// that joins its Wi-Fi comes up to two minutes later, and the bridge had stopped looking by then. Each waits by
+/// itself, so none holds up another, with one try at a time and <see cref="PauseBeforeNextTry"/> between two. The wait
+/// ends when the device connects, when somebody decides about it (<see cref="IBootConnect"/>), when its toggle goes
+/// off or its record is removed, and with the daemon. It stands still while End Night runs or the host goes down.
+/// It only connects: nothing here moves, unparks or homes the mount or turns tracking on.</para>
+///
 /// <para>Best-effort and fully isolated per device: a single device failing (bridge
 /// down, hardware unplugged, driver error) never blocks the others and never faults
 /// startup. It only attempts devices that were actually connected before, so it
@@ -37,37 +44,52 @@ public sealed partial class EquipmentAutoConnectService : BackgroundService {
 
     // Let the host finish wiring and Kestrel come up before reaching out to the
     // bridge — auto-connect is background work, not part of readiness.
-    private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(2);
 
-    // Per-device deadline for the connect dispatch. The connect does network I/O
-    // and can stall on a silent/unresponsive bridge; without a deadline the
-    // sequential boot loop would block on that one device. Bounds each device so
-    // a stuck one is skipped and the rest proceed.
-    private static readonly TimeSpan PerDeviceTimeout = TimeSpan.FromSeconds(30);
+    // Deadline for finding where a remembered device is served now. It does network I/O and can stall on a silent
+    // bridge; past it the saved address is dialled as it is.
+    private static readonly TimeSpan LocateTimeout = TimeSpan.FromSeconds(30);
+
+    // How often a wait looks at its device and its toggle (both read from memory).
+    internal static readonly TimeSpan LookInterval = TimeSpan.FromSeconds(1);
+
+    // The guider is not an Alpaca device (PHD2 over JSON-RPC), so it never appears in the remembered-selection
+    // store; the active profile's phd2 host/port says where it is (which may be a remote SBC).
+    private static readonly DiscoveredDeviceDto Guider = new("PHD2_Single", "PHD2", DeviceType.Guider,
+        HostName: "", IpAddress: "", IpPort: 0, AlpacaDeviceNumber: 0, UseHttps: false);
 
     private readonly IServiceProvider _services;
     private readonly ILogger<EquipmentAutoConnectService> _logger;
+    private readonly TimeProvider _time;
 
-    public EquipmentAutoConnectService(IServiceProvider services, ILogger<EquipmentAutoConnectService> logger) {
+    public EquipmentAutoConnectService(IServiceProvider services, ILogger<EquipmentAutoConnectService> logger, TimeProvider? time = null) {
         _services = services;
         _logger = logger;
+        _time = time ?? TimeProvider.System;
     }
+
+    /// <summary>The pause between a failed try and the next. Short while a rig that was just switched on comes up, then
+    /// slower: a bridge's search takes up to 40 s, and one for a Bluetooth device that is off disturbs the radio that
+    /// carries the rig's Wi-Fi.</summary>
+    internal static TimeSpan PauseBeforeNextTry(TimeSpan waited) =>
+        waited < TimeSpan.FromMinutes(5) ? TimeSpan.FromSeconds(10)
+        : waited < TimeSpan.FromMinutes(30) ? TimeSpan.FromMinutes(1)
+        : TimeSpan.FromMinutes(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
         try {
-            await Task.Delay(StartupDelay, stoppingToken).ConfigureAwait(false);
+            await Task.Delay(StartupDelay, _time, stoppingToken).ConfigureAwait(false);
         } catch (OperationCanceledException) {
             return; // daemon shutting down before we started — nothing to do
         }
 
-        var store = _services.GetRequiredService<IEquipmentSelectionStore>();
-        var profile = _services.GetRequiredService<IProfileStore>();
-
-        IReadOnlyList<DiscoveredDeviceDto> remembered;
-        EquipmentConnectionDto conn;
+        List<DiscoveredDeviceDto> devices;
+        bool guider;
         try {
-            remembered = await store.GetAllAsync(stoppingToken).ConfigureAwait(false);
-            conn = profile.GetEquipmentConnection();
+            // One entry per single-instance type plus each remembered switch.
+            devices = [.. await _services.GetRequiredService<IEquipmentSelectionStore>().GetAllAsync(stoppingToken).ConfigureAwait(false)];
+            devices.RemoveAll(d => !ToggleOn(d.Type));
+            guider = ToggleOn(DeviceType.Guider);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {
             return; // clean shutdown during the read — not a failure worth logging
@@ -79,76 +101,128 @@ public sealed partial class EquipmentAutoConnectService : BackgroundService {
         }
 #pragma warning restore CA1031
 
-        // One entry per single-instance type plus each remembered switch — reconnect them all
-        // (subject to the per-type connect-on-boot toggle).
-        foreach (var device in remembered) {
-            if (stoppingToken.IsCancellationRequested) {
-                return;
-            }
-            if (!AutoConnectEnabled(conn, device.Type)) {
-                continue; // user opted this type out of connect-on-boot
-            }
-            await TryConnectAsync(device.Type, device, stoppingToken).ConfigureAwait(false);
+        var firstTries = devices.Select(d => FirstTryAsync(d, stoppingToken)).ToList();
+        var waits = devices.Zip(firstTries, (d, boot) => WaitForDeviceAsync(d, boot, stoppingToken)).ToList();
+        if (guider) {
+            // After the others went out: its camera check reads the main camera the daemon holds.
+            await Task.WhenAll(firstTries).ConfigureAwait(false);
+            waits.Add(WaitForDeviceAsync(Guider, FirstTryAsync(Guider, stoppingToken), stoppingToken));
         }
-
-        // The guider is not an Alpaca device (PHD2 over JSON-RPC), so it never appears
-        // in the remembered-selection store — honor its connect-on-boot toggle here.
-        // A null-field request means "the active profile's phd2 host/port" (which may
-        // be a remote SBC), so this works for any deployment shape.
-        if (conn.Guider && !stoppingToken.IsCancellationRequested) {
-            try {
-                LogReconnecting(DeviceType.Guider, "PHD2");
-                await _services.GetRequiredService<IGuiderService>()
-                    .ConnectAsync(new GuiderConnectRequestDto(), null, stoppingToken)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {
-                // clean shutdown mid-dispatch
-            }
-#pragma warning disable CA1031 // guider dispatch failure must not fault startup
-            catch (Exception ex) {
-                LogConnectFailed(ex, DeviceType.Guider, "PHD2");
-            }
-#pragma warning restore CA1031
-        }
+        await Task.WhenAll(waits).ConfigureAwait(false);
     }
 
-    private async Task TryConnectAsync(DeviceType type, DiscoveredDeviceDto device, CancellationToken ct) {
-        // Bound this device to PerDeviceTimeout, still honouring daemon shutdown (ct).
-        // A stuck connect trips the deadline and we move on to the next device.
-        using var deviceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deviceCts.CancelAfter(PerDeviceTimeout);
-        var deviceCt = deviceCts.Token;
+    // Null when there is nothing to wait for. Never throws.
+    private async Task<IBootConnect?> FirstTryAsync(DiscoveredDeviceDto device, CancellationToken ct) {
         try {
-            // Alpaca is open by design — connect the remembered device directly (no version gate).
-            // The resolver is shared with the manual /reconnect endpoints (IEquipmentReconnector).
-            var connect = _services.GetRequiredService<IEquipmentReconnector>().ResolveConnect(type, device, deviceCt);
-            if (connect is null) {
-                return; // a type with no auto-connectable service (e.g. guider)
+            LogReconnecting(device.Type, device.Name);
+            var reconnector = _services.GetRequiredService<IEquipmentReconnector>();
+            if (reconnector.BootConnectFor(device) is { } boot) {
+                return boot.TryBootConnect(await LocateAsync(device, ct).ConfigureAwait(false)) ? boot : null;
             }
-            // Log intent before dispatching so the attempt is always recorded — even
-            // if connect() faults synchronously (then LogConnectFailed follows it).
-            LogReconnecting(type, device.Name);
-            await connect().ConfigureAwait(false);
+            // The manual filter wheel: the plain connect, which is done at once.
+            if (reconnector.ResolveConnect(device.Type, device, ct) is { } connect) {
+                await connect().ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-            throw; // daemon shutting down — unwind cleanly, don't log it as a device failure
-        }
-        catch (OperationCanceledException) {
-            // Our own per-device deadline fired (ct is not cancelled) — the bridge or
-            // device is unresponsive. Skip it; the others still get their turn.
-            LogConnectTimedOut(type, device.Name, (int)PerDeviceTimeout.TotalSeconds);
+            // daemon shutting down
         }
 #pragma warning disable CA1031 // one device's failure must not abort the others or startup
         catch (Exception ex) {
-            LogConnectFailed(ex, type, device.Name);
+            LogConnectFailed(ex, device.Type, device.Name);
+        }
+#pragma warning restore CA1031
+        return null;
+    }
+
+    // One device, from its first try until it is connected or no longer ours. Never throws.
+    private async Task WaitForDeviceAsync(DiscoveredDeviceDto device, Task<IBootConnect?> firstTry, CancellationToken ct) {
+        if (await firstTry.ConfigureAwait(false) is not { } boot) {
+            return;
+        }
+        try {
+            await KeepTryingAsync(boot, device, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            // daemon shutting down
+        }
+#pragma warning disable CA1031 // one device's failure must not abort the others or the daemon
+        catch (Exception ex) {
+            boot.StopBootWait();
+            LogConnectFailed(ex, device.Type, device.Name);
         }
 #pragma warning restore CA1031
     }
 
-    /// <summary>The profile auto-connect bool for a device type. Guider is handled
-    /// separately (PHD2 connects over JSON-RPC using the profile's host/port, not via
-    /// the remembered-Alpaca-device loop) — see the tail of ExecuteAsync.</summary>
+    private async Task KeepTryingAsync(IBootConnect boot, DiscoveredDeviceDto device, CancellationToken ct) {
+        var started = _time.GetTimestamp();
+        long? failedAt = null;
+        while (true) {
+            await Task.Delay(LookInterval, _time, ct).ConfigureAwait(false);
+            if (boot.BootWaitState is not { } state) {
+                return; // connected, or somebody decided about the device
+            }
+            if (!ToggleOn(device.Type)) {
+                StopWaiting(boot, device);
+                return;
+            }
+            if (state == EquipmentConnectionState.Connecting) {
+                failedAt = null; // a try is under way: never a second one beside it
+                continue;
+            }
+            failedAt ??= _time.GetTimestamp();
+            if (_time.GetElapsedTime(failedAt.Value) < PauseBeforeNextTry(_time.GetElapsedTime(started)) || RigGoesToBed()) {
+                continue;
+            }
+            if (await RememberedAsync(device, ct).ConfigureAwait(false) is not { } record) {
+                StopWaiting(boot, device);
+                return;
+            }
+            var target = await LocateAsync(record, ct).ConfigureAwait(false);
+            // That can take a while: ask again before the connect goes out.
+            if (ToggleOn(device.Type) && !RigGoesToBed()) {
+                boot.TryBootConnect(target);
+                failedAt = null;
+            }
+        }
+    }
+
+    private void StopWaiting(IBootConnect boot, DiscoveredDeviceDto device) {
+        boot.StopBootWait();
+        LogWaitStopped(device.Type, device.Name);
+    }
+
+    private bool RigGoesToBed() =>
+        _services.GetService<HostGoingDown>()?.IsGoingDown == true
+        || _services.GetService<RigOccupancy>()?.Holders().Contains(RigOccupancy.EndNight) == true;
+
+    private bool ToggleOn(DeviceType type) {
+        var conn = _services.GetRequiredService<IProfileStore>().GetEquipmentConnection();
+        return type == DeviceType.Guider ? conn.Guider : AutoConnectEnabled(conn, type);
+    }
+
+    // The record as the store has it now (an earlier try can have found the device at a new address); null once removed.
+    private async Task<DiscoveredDeviceDto?> RememberedAsync(DiscoveredDeviceDto device, CancellationToken ct) =>
+        device.Type == DeviceType.Guider ? device
+        : (await _services.GetRequiredService<IEquipmentSelectionStore>().GetAllAsync(ct).ConfigureAwait(false))
+            .FirstOrDefault(d => d.Type.Canonical() == device.Type.Canonical() && d.UniqueId == device.UniqueId);
+
+    private async Task<DiscoveredDeviceDto> LocateAsync(DiscoveredDeviceDto device, CancellationToken ct) {
+        try {
+            return await _services.GetRequiredService<IEquipmentReconnector>().LocateAsync(device, ct).WaitAsync(LocateTimeout, _time, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            throw;
+        }
+#pragma warning disable CA1031 // not found is no failure: the saved address may answer
+        catch (Exception ex) {
+            LogLocateFailed(device.Type, device.Name, ex.Message);
+            return device;
+        }
+#pragma warning restore CA1031
+    }
+
+    /// <summary>The profile auto-connect bool for a remembered Alpaca device's type; the guider's is read in <see cref="ToggleOn"/>.</summary>
     internal static bool AutoConnectEnabled(EquipmentConnectionDto conn, DeviceType type) => type switch {
         DeviceType.Camera => conn.Camera,
         DeviceType.Telescope => conn.Mount,
@@ -171,9 +245,13 @@ public sealed partial class EquipmentAutoConnectService : BackgroundService {
         Message = "Auto-connect of {DeviceType} '{DeviceName}' failed; it can be connected manually.")]
     private partial void LogConnectFailed(Exception ex, DeviceType deviceType, string deviceName);
 
-    [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Auto-connect of {DeviceType} '{DeviceName}' timed out after {TimeoutSeconds}s (unresponsive bridge/device); skipping — it can be connected manually.")]
-    private partial void LogConnectTimedOut(DeviceType deviceType, string deviceName, int timeoutSeconds);
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "No longer waiting for {DeviceType} '{DeviceName}': its connect-on-boot toggle is off, or it was removed.")]
+    private partial void LogWaitStopped(DeviceType deviceType, string deviceName);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Could not look up where {DeviceType} '{DeviceName}' is served now ({Reason}); its saved address is used.")]
+    private partial void LogLocateFailed(DeviceType deviceType, string deviceName, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Auto-connect-on-boot could not read its inputs; skipping (devices can be connected manually).")]

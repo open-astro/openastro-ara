@@ -47,7 +47,7 @@ namespace OpenAstroAra.Server.Services;
 /// reads the live device) — that surface lives in the <c>SafetyMonitorService.Mediator.cs</c>
 /// partial; one singleton is registered for both interfaces per playbook §8.1.
 /// </summary>
-public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private readonly ILogger<SafetyMonitorService> _logger;
     // ADR 0011 — connect, disconnect, forget, refresh, probe, read health and the desired state.
@@ -87,6 +87,8 @@ public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetai
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     // ct is unused by design: the value is served from the cache the lifecycle maintains
     // (§32.4), so there is no per-call HTTP read to cancel. Kept to match the IEquipmentServices
     // contract. Returns a Task to satisfy the async interface without an await.
@@ -105,7 +107,8 @@ public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetai
             var safe = state == EquipmentConnectionState.Connected && _cachedSafe;
             var dto = new SafetyMonitorDto(
                 device.UniqueId, device.Name, state, safe,
-                _lifecycle.LastTransition.ToString("O", CultureInfo.InvariantCulture));
+                _lifecycle.LastTransition.ToString("O", CultureInfo.InvariantCulture),
+                WaitingForDevice: _lifecycle.IsWaitingForDevice);
             return Task.FromResult<SafetyMonitorDto?>(dto);
         }
     }

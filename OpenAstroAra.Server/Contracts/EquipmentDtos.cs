@@ -52,7 +52,10 @@ public static class DeviceTypeExtensions {
         t == DeviceType.FlatDevice ? DeviceType.CoverCalibrator : t;
 }
 
-/// <summary>Connection state machine state. Drives <c>equipment.{type}.state</c> WS events.</summary>
+/// <summary>Connection state machine state. Drives <c>equipment.{type}.state</c> WS events.
+/// #1901 — beside it every device DTO has <c>WaitingForDevice</c>: true while the device did not answer the connect on
+/// boot and Ara keeps trying by itself. The state then goes between <c>error</c> (a pause) and <c>connecting</c> (a try).
+/// False from the moment the device connected, or somebody connects, disconnects or picks another device.</summary>
 public enum EquipmentConnectionState { Disconnected, Connecting, Connected, Error }
 
 /// <summary>Per §6.2 — descriptor returned by <c>GET /api/v1/equipment/{type}</c>.</summary>
@@ -90,7 +93,8 @@ public sealed record CameraDto(
     CameraStateDto Runtime,
     // #1663 — the switch port that is THIS camera's own anti-dew heater (paired by serial, see
     // DewHeaterPairing), or null: none, not connected, or not known. Additive; older clients ignore it.
-    DewHeaterDto? DewHeater = null);
+    DewHeaterDto? DewHeater = null,
+    bool WaitingForDevice = false);
 
 /// <summary>#1663 — a camera's heater: the switch's Alpaca UniqueId and the port's id. The level, range and
 /// write permission come from the switch list; writes use the switch set-value path.</summary>
@@ -237,7 +241,8 @@ public sealed record TelescopeDto(
     string Name,
     EquipmentConnectionState State,
     TelescopeCapabilitiesDto? Capabilities,
-    TelescopeStateDto Runtime);
+    TelescopeStateDto Runtime,
+    bool WaitingForDevice = false);
 
 public sealed record TelescopeCapabilitiesDto(
     bool CanSlew, bool CanSync, bool CanPark, bool CanUnpark,
@@ -350,7 +355,8 @@ public sealed record FocuserDto(
     string Name,
     EquipmentConnectionState State,
     FocuserCapabilitiesDto? Capabilities,
-    FocuserStateDto Runtime);
+    FocuserStateDto Runtime,
+    bool WaitingForDevice = false);
 
 /// <summary><c>CanSetZero</c> / <c>CanCalibrate</c>: the driver lists the SetZero action (an absolute focuser
 /// only), or Calibrate with CalibrationStatus (it runs to both stops to find its travel).</summary>
@@ -380,7 +386,8 @@ public sealed record FilterWheelDto(
     EquipmentConnectionState State,
     FilterWheelStateDto Runtime,
     IReadOnlyList<FilterSlotDto> Slots,
-    bool Manual = false);
+    bool Manual = false,
+    bool WaitingForDevice = false);
 
 public sealed record FilterSlotDto(int Position, string Name, int FocusOffset);
 
@@ -402,7 +409,8 @@ public sealed record RotatorDto(
     string Name,
     EquipmentConnectionState State,
     RotatorCapabilitiesDto? Capabilities,
-    RotatorStateDto Runtime);
+    RotatorStateDto Runtime,
+    bool WaitingForDevice = false);
 
 public sealed record RotatorCapabilitiesDto(bool CanReverse, double StepSize);
 
@@ -422,7 +430,8 @@ public sealed record DomeDto(
     string Name,
     EquipmentConnectionState State,
     DomeCapabilitiesDto? Capabilities,
-    DomeStateDto Runtime);
+    DomeStateDto Runtime,
+    bool WaitingForDevice = false);
 
 public sealed record DomeCapabilitiesDto(
     bool CanSetShutter, bool CanSetAzimuth, bool CanSyncAzimuth, bool CanPark, bool CanFindHome,
@@ -443,7 +452,8 @@ public sealed record SwitchDto(
     int AlpacaDeviceNumber,
     string Name,
     EquipmentConnectionState State,
-    IReadOnlyList<SwitchPortDto> Ports);
+    IReadOnlyList<SwitchPortDto> Ports,
+    bool WaitingForDevice = false);
 
 /// <param name="Step">The device's <c>SwitchStep</c>; 0 = unknown (#1680).</param>
 public sealed record SwitchPortDto(int Id, string Name, double Value, double Min, double Max, bool CanWrite, double Step = 0);
@@ -506,7 +516,8 @@ public sealed record ObservingConditionsDto(
     // serialized shapes still deserialize (§25.5.5 pattern).
     double? SkyQualityMagArcsec2 = null,
     // SQM sensor temperature (°C) — Alpaca SkyTemperature.
-    double? SkyTemperatureC = null);
+    double? SkyTemperatureC = null,
+    bool WaitingForDevice = false);
 
 // ─── SafetyMonitor (§10.6 row 9) ──────────────────────────────────────────────
 
@@ -515,7 +526,8 @@ public sealed record SafetyMonitorDto(
     string Name,
     EquipmentConnectionState State,
     bool Safe,
-    string LastTransitionAt);
+    string LastTransitionAt,
+    bool WaitingForDevice = false);
 
 // ─── FlatDevice (§10.6 row 10) ────────────────────────────────────────────────
 
@@ -523,7 +535,8 @@ public sealed record FlatDeviceDto(
     string DeviceId,
     string Name,
     EquipmentConnectionState State,
-    FlatDeviceStateDto Runtime);
+    FlatDeviceStateDto Runtime,
+    bool WaitingForDevice = false);
 
 public sealed record FlatDeviceStateDto(
     string State,    // "cover_open" | "cover_moving" | "cover_closed" | "light_on" | "error"
@@ -555,7 +568,8 @@ public sealed record GuiderDto(
     string DeviceId,
     string Name,
     EquipmentConnectionState State,
-    GuiderStateDto Runtime);
+    GuiderStateDto Runtime,
+    bool WaitingForDevice = false);
 
 /// <summary>Guider runtime snapshot. <c>RmsTotal/Ra/Dec</c> are raw PIXELS over the recent
 /// guide-step window; the <c>*Arcsec</c> twins are the same figures scaled by the guider's

@@ -32,7 +32,7 @@ namespace OpenAstroAra.Server.Services;
 /// cache, AbortSlew-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). REST-only — the
 /// <c>IDomeMediator</c> unification is the follow-up.
 /// </summary>
-public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private static readonly DomeStateDto IdleRuntime = new("idle", null, false, false, false);
 
@@ -97,6 +97,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     public Task<DomeDto?> GetAsync(CancellationToken ct) {
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
@@ -117,7 +119,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
                 : null;
             return Task.FromResult<DomeDto?>(
                 new DomeDto(device.UniqueId, device.Name, state, caps,
-                    state == EquipmentConnectionState.Connected && _follower is { IsFollowing: true } ? runtime with { Following = true } : runtime));
+                    state == EquipmentConnectionState.Connected && _follower is { IsFollowing: true } ? runtime with { Following = true } : runtime,
+                    WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
 

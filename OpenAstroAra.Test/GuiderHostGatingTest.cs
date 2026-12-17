@@ -176,6 +176,53 @@ namespace OpenAstroAra.Test {
             Assert.That(GuiderService.RecoveryAbandonReason(noProfile, "127.0.0.1", 4400, null), Is.Null);
         }
 
+        // ── #1901 the connect on boot waits for a guider that is not up yet ──
+
+        [Test]
+        public async Task A_guider_that_is_not_up_at_boot_is_waited_for() {
+            await using var fake = StartFake();
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ClosedLoopbackPort();
+            using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false); // no unit here to start and wait for
+            var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
+
+            Assert.That(svc.TryBootConnect(record), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.True);
+
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = fake.Port;
+            Assert.That(svc.TryBootConnect(record), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "the next try connects");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.False);
+            Assert.That(svc.BootWaitState, Is.Null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_wait_for_the_guider_ends_when_the_person_decides(bool connects) {
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ClosedLoopbackPort();
+            using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
+            svc.TryBootConnect(record);
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+
+            if (connects) {
+                await svc.ConnectAsync(new GuiderConnectRequestDto(), null, CancellationToken.None);
+            } else {
+                await svc.DisconnectAsync(null, CancellationToken.None);
+            }
+
+            Assert.That(svc.BootWaitState, Is.Null);
+            Assert.That(svc.TryBootConnect(record), Is.False);
+        }
+
         // ── (2) local-unit control only for a local guider host ──
 
         [Test]

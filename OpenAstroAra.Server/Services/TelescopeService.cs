@@ -41,7 +41,7 @@ namespace OpenAstroAra.Server.Services;
 /// supersede, §32.4 background-refresh cache, read-once capabilities, AbortSlew-before-disconnect).
 /// REST-only — the <c>ITelescopeMediator</c> unification is the follow-up.
 /// </summary>
-public sealed partial class TelescopeService : ITelescopeService, IRetainedDeviceSource, IRecoverableDevice, IMountSpecSheetSource, IDriverActionsCarriers, IDisposable {
+public sealed partial class TelescopeService : ITelescopeService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IMountSpecSheetSource, IDriverActionsCarriers, IDisposable {
 
     // #1127 — the record the card names. The remembered-selection store and this can diverge
     // (a store-only DELETE /remembered keeps the device here), so the reconnector falls back to it.
@@ -50,6 +50,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     public DesiredConnection? DesiredConnection => _lifecycle.Desired;
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
+
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
 
     private static readonly TelescopeStateDto IdleRuntime = new("idle", null, null, false, false, false, null, null);
 
@@ -190,7 +192,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 ? _runtime with { PositionUnverified = PoseTrust.Reason is not null, PositionUnverifiedReason = PoseTrust.Reason }
                 : IdleRuntime;
             var caps = connected ? _capabilities : null;
-            return Task.FromResult<TelescopeDto?>(new TelescopeDto(device.UniqueId, device.Name, state, caps, runtime));
+            return Task.FromResult<TelescopeDto?>(new TelescopeDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
 

@@ -48,7 +48,7 @@ namespace OpenAstroAra.Server.Services;
 /// REST-only: the <c>ICameraMediator</c>/<c>IImagingMediator</c> unification (the
 /// <c>TakeExposure</c> instruction) is the follow-up increment.
 /// </summary>
-public sealed partial class CameraService : ICameraService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class CameraService : ICameraService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     /// <summary>The target a Take One (a frame outside any plan) is filed under, in the shared manual-capture session.</summary>
     public const string ManualCaptureTarget = "Manual capture";
@@ -61,6 +61,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     public DesiredConnection? DesiredConnection => _lifecycle.Desired;
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
+
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
 
     // #1246 — recovered, not just Connected: a refresh tick since the connect read CameraState cleanly (ADR 0011 rule 2).
     public bool IsCleanlyConnected => _lifecycle.HasCleanReadSinceConnect;
@@ -334,7 +336,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             var connected = state == EquipmentConnectionState.Connected;
             var runtime = connected ? _runtime : IdleRuntime;
             var caps = connected ? _capabilities : null;
-            return Task.FromResult<CameraDto?>(new CameraDto(device.UniqueId, device.Name, state, caps, runtime));
+            return Task.FromResult<CameraDto?>(new CameraDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
 

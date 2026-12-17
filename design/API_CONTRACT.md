@@ -2769,6 +2769,22 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-17 — After a boot the daemon waits for a device that does not answer yet: `waiting_for_device` (#1901)
+
+**Endpoint(s) or area:** every equipment status answer gains the optional boolean `waiting_for_device` (default false), beside `state`: `GET /api/v1/equipment/{camera|telescope|focuser|filterwheel|rotator|dome|observingconditions|safetymonitor|flatdevice|guider}` and each entry of `GET /api/v1/equipment/switch`.
+
+**Decision:** the connect on boot (a remembered device whose connect-on-boot toggle is on) no longer gives up after one try. `waiting_for_device` is true from the moment the first try failed until the wait is over. `state` then goes between `error` (the pause) and `connecting` (a try), so a client shows the wait from this field and not from `state`. The daemon tries one time at a time for each device, with a pause of 10 s between two tries for the first 5 minutes, then 1 minute, and 5 minutes after half an hour. The wait is over, and the field false, when the device connected; when anyone connects, reconnects or disconnects it or connects another device of its type; when its connect-on-boot toggle goes off; and when its remembered record is removed. The existing connect and reconnect routes work during the wait and take the device over: their result is the ordinary one, and Ara does not go on by itself after a connect that failed. No try goes out while End Night runs or while the computer goes down. A try only connects: it never moves, unparks or homes the mount and never turns tracking on. A device lost after it was connected is not waited for here: that stays with the fault reaction (`equipment.fault`). The WebSocket events keep their shape: `equipment.state_changed` fires for each change of `state`, and once more without one when a toggle or a removal ended the wait.
+
+**Reasoning:** a mount that joins the rig's own Wi-Fi comes up to two minutes after a restart of the computer. The bridge's search had ended by then, and the mount stayed away until someone pressed Connect. The pauses grow because a search costs: one for a Bluetooth device that is off takes the radio for 30 s.
+
+**Compatibility:** an older client ignores the field and shows `error` and `connecting` as before; a newer client with an older daemon reads no field, which is false. The equipment answers are not in `openapi.yaml` (it lists the routes without response shapes), so that file does not change.
+
+**Spec ref:** `OpenAstroAra.Server/Services/EquipmentAutoConnectService.cs`, `Services/DeviceLifecycle.cs` (`IBootConnect`), `Services/GuiderService.BootConnect.cs`, `Contracts/EquipmentDtos.cs`.
+
+**Related:** #1901, ADR 0011, ADR 0025; tests `EquipmentBootWaitTest`, `CleanReadGateTest`, `GuiderHostGatingTest`.
+
+---
+
 ## 2026-12-17 — A device that stops answering because the computer goes down is no fault, and the daemon stops at once (#1901)
 
 **Endpoint(s) or area:** the WebSocket events `equipment.fault` and `equipment.fault_action_taken`, the notifications and the fault log during a power off, a restart or a stop of the daemon; `GET /api/v1/ws` when the daemon stops. No new field.
