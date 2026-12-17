@@ -48,9 +48,10 @@ namespace OpenAstroAra.Test {
         private static Task<OperationAcceptedDto> ConnectAsync(TelescopeService svc) => svc.ConnectAsync(new ConnectRequestDto(
             new DiscoveredDeviceDto("fake", "Fake mount", DeviceType.Telescope, "fake", "127.0.0.1", 1, 0, false)), null, CancellationToken.None);
 
-        private static async Task<(TelescopeService Svc, ManualMountClock Clock)> ConnectedAsync(FakeTelescopeDevice device, int refreshMs = 50) {
+        private static async Task<(TelescopeService Svc, ManualMountClock Clock)> ConnectedAsync(FakeTelescopeDevice device, int refreshMs = 50,
+                WarningLog? log = null) {
             var clock = new ManualMountClock();
-            var svc = new TelescopeService {
+            var svc = new TelescopeService(log) {
                 DeviceFactory = _ => device, LeaseClock = clock, LeaseCheckInterval = Timeout.InfiniteTimeSpan, RefreshPeriod = TimeSpan.FromMilliseconds(refreshMs),
             };
             await ConnectAsync(svc);
@@ -330,6 +331,56 @@ namespace OpenAstroAra.Test {
             clock.Advance(TimeSpan.FromSeconds(60));
             svc.CheckLeases();
             Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1), "taken: once is enough");
+        }
+
+        // That stop may be lost as any other: it is sent again, for half a minute. After that somebody else may have the mount,
+        // and the next connection sends what is still owed.
+        [TestCase(3)]
+        [TestCase(int.MaxValue)]
+        public async Task A_lost_stop_of_a_start_that_ends_after_the_disconnect_is_sent_again_for_a_while(int failures) {
+            using var device = new FakeTelescopeDevice();
+            var log = new WarningLog();
+            var (svc, clock) = await ConnectedAsync(device, log: log);
+            using var _ = svc;
+            var (sent, answer) = HangNextStart(device, answered: true);
+            using var __ = answer;
+            var start = svc.MoveAxisAsync(0, 1.0, null, CancellationToken.None);
+            await sent.WaitAsync(Limit);
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => device.Disposed, "the disconnect never ended");
+            device.OnMoveAxis = (_, rate) => {
+                if (rate == 0 && failures-- > 0) {
+                    throw new TimeoutException("no answer");
+                }
+            };
+
+            answer.Set();
+            await start;
+            Assert.That(device.MoveAxisStops, Is.EqualTo(1));
+            var taken = failures < 10;
+            for (var i = 0; i < 30; i++) {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                svc.CheckLeases();
+            }
+
+            Assert.That(device.MoveAxisStops, taken ? Is.EqualTo(4) : Is.InRange(10, 20));
+            Assert.That(log.Lines.Count(l => l.Contains("is sent again in", StringComparison.Ordinal)), Is.EqualTo(taken ? 3 : device.MoveAxisStops - 1), "each promise was kept");
+            Assert.That(log.Lines.Count(l => l.Contains("once the mount is connected again", StringComparison.Ordinal)), Is.EqualTo(taken ? 0 : 1));
+
+            device.OnMoveAxis = null;
+            var stops = device.MoveAxisStops;
+            await ConnectAsync(svc);
+            await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected, "never back");
+            svc.CheckLeases();
+            Assert.That(device.MoveAxisStops, Is.EqualTo(taken ? stops : stops + 1));
+        }
+
+        private sealed class WarningLog : Microsoft.Extensions.Logging.ILogger<TelescopeService> {
+            public ConcurrentQueue<string> Lines { get; } = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+            public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+                TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Lines.Enqueue(formatter(state, exception));
         }
 
         // ── a stop the mount did not take ────────────────────────────────────────────────────
