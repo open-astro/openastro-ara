@@ -44,6 +44,11 @@ class LibrarySession {
   }
 }
 
+/// Every file of one session: what "Delete all files" asks about. [targets] are
+/// the targets of its light frames, more than one after a night on several or
+/// on a mosaic; an unnamed one is ''.
+typedef SessionFiles = ({List<String> ids, Set<String> targets});
+
 class LibraryFrameItem {
   final String id;
   final String frameType; // light | dark | flat | bias (wire enum, lowercase)

@@ -1494,6 +1494,19 @@ const features = <Feature>[
     full: Way(['Image Library', 'tip:Session actions'], shows: 'Resume Target'),
   ),
   Feature(
+    'Delete all files of a session, after a question',
+    simple: Way([
+      '#simple-library',
+      'tip:Session actions',
+      'Delete all files',
+    ], shows: 'Delete the 1 file of Horsehead?'),
+    full: Way([
+      'Image Library',
+      'tip:Session actions',
+      'Delete all files',
+    ], shows: 'Delete the 1 file of Horsehead?'),
+  ),
+  Feature(
     'Sky Album',
     simple: Way(['#simple-album'], shows: 'Collected'),
     phone: Way(['section:album'], shows: 'Collected'),

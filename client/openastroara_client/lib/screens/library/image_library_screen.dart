@@ -12,6 +12,8 @@ import '../../state/library/library_selection.dart';
 import '../../state/library/mosaics_state.dart';
 import '../../state/library/library_state.dart';
 import '../../state/library/live_library_state.dart';
+import '../../state/library/session_delete_state.dart';
+import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../state/backup/backup_stream_state.dart';
 import '../../widgets/imaging/fault_panel.dart'
@@ -150,6 +152,9 @@ class ImageLibraryScreen extends ConsumerWidget {
                           SliverToBoxAdapter(child: _GroupLabel(g.label)),
                         for (final s in g.sessions) ...[
                           SliverToBoxAdapter(
+                            // The header's open menu must stay on its own
+                            // session when the list moves under it.
+                            key: ValueKey((g.label, s.id)),
                             child: _SessionHeader(
                               session: s,
                               onCalibrate: onCalibrate,
@@ -535,8 +540,9 @@ class _FilterPill extends StatelessWidget {
 }
 
 /// Section header for one session: title + metadata line on the left, faults
-/// badge and an overflow menu (Capture Calibration Frames / Resume Target) on the
-/// right — actions live behind "⋯" instead of a row of link buttons.
+/// badge and an overflow menu (Capture Calibration Frames / Resume Target /
+/// Delete all files) on the right — actions live behind "⋯" instead of a row
+/// of link buttons.
 class _SessionHeader extends ConsumerWidget {
   final LibrarySession session;
   final ValueChanged<LibrarySession>? onCalibrate;
@@ -591,36 +597,62 @@ class _SessionHeader extends ConsumerWidget {
             sessionId: session.id,
             targetName: session.targetName,
           ),
-          PopupMenuButton<String>(
-            tooltip: 'Session actions',
-            icon: const Icon(
-              Icons.more_horiz,
-              size: 20,
-              color: AraColors.textSecondary,
+          if (ref.watch(sessionDeleteProvider).contains(session.id))
+            SizedBox.square(
+              dimension: 48,
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 16,
+                  child: Semantics(
+                    label: context.l10n.librarySessionWorking,
+                    child: const AdaptiveProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              ),
+            )
+          else
+            PopupMenuButton<String>(
+              tooltip: 'Session actions',
+              icon: const Icon(
+                Icons.more_horiz,
+                size: 20,
+                color: AraColors.textSecondary,
+              ),
+              onSelected: (action) => _runAction(context, ref, action),
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'flats',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.add_photo_alternate_outlined, size: 18),
+                    title: Text('Capture Calibration Frames'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'resume',
+                  enabled: api != null || onResume != null,
+                  child: const ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.replay, size: 18),
+                    title: Text('Resume Target'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  enabled: api != null,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    iconColor: AraColors.accentError,
+                    textColor: AraColors.errorText,
+                    leading: const Icon(Icons.delete_outline, size: 18),
+                    title: Text(context.l10n.libraryDeleteAllFiles),
+                  ),
+                ),
+              ],
             ),
-            onSelected: (action) => _runAction(context, ref, action),
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'flats',
-                child: ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.add_photo_alternate_outlined, size: 18),
-                  title: Text('Capture Calibration Frames'),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'resume',
-                enabled: api != null || onResume != null,
-                child: const ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.replay, size: 18),
-                  title: Text('Resume Target'),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -632,6 +664,8 @@ class _SessionHeader extends ConsumerWidget {
     String action,
   ) async {
     switch (action) {
+      case 'delete':
+        await _deleteAllFiles(context, ref);
       case 'flats' when onCalibrate != null:
         onCalibrate!(session);
       case 'resume' when onResume != null:
@@ -669,6 +703,79 @@ class _SessionHeader extends ConsumerWidget {
             context,
           ).showSnackBar(SnackBar(content: Text(friendlyError(context.l10n, e, action: context.l10n.actionResumeSequence))));
         }
+    }
+  }
+
+  /// Asks first, with the number of files, then deletes exactly those. What is
+  /// needed after a wait is read before it: the header may be gone by then.
+  Future<void> _deleteAllFiles(BuildContext context, WidgetRef ref) async {
+    final l = context.l10n;
+    final notify = userNotifier(context);
+    final deleter = ref.read(sessionDeleteProvider.notifier);
+
+    final SessionFiles files;
+    try {
+      files = await deleter.files(session.id);
+    } on Exception catch (e) {
+      notify(
+        friendlyError(l, e, action: l.actionLoadFrames),
+        error: true,
+        snackBarRed: false,
+      );
+      return;
+    }
+    final (:ids, :targets) = files;
+    // The session's own name is only its most common target.
+    final several = targets.length > 1;
+    final name = several ? l.libraryThisSession : session.targetName;
+    if (!context.mounted) return;
+    if (ids.isEmpty) {
+      // Deleted meanwhile, on another device.
+      deleter.refreshLibrary();
+      return;
+    }
+    final approved = await showAdaptiveAlert<bool>(
+      context: context,
+      builder: (context) => adaptiveAlertDialog(
+        title: Text(l.libraryDeleteAllTitle(ids.length, name)),
+        content: Text(
+          [
+            l.libraryDeleteAllStarted(_friendlyDate(session.sessionStartUtc)),
+            if (several)
+              l.libraryDeleteAllTargets(
+                targets.where((t) => t.isNotEmpty).join(', '),
+              ),
+            l.libraryDeleteAllBody,
+          ].join(' '),
+        ),
+        scrollable: true,
+        actions: [
+          adaptiveDialogAction(
+            context,
+            isDefault: true,
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l.libraryDeleteAllCancel),
+          ),
+          adaptiveDialogAction(
+            context,
+            filled: true,
+            isDestructive: true,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l.libraryDeleteAllConfirm(ids.length)),
+          ),
+        ],
+      ),
+    );
+    if (approved != true) return;
+    final (:deleted, :error) = await deleter.delete(session.id, ids);
+    if (error == null) {
+      notify(l.libraryDeleteAllDone(deleted, name));
+    } else {
+      notify(
+        l.libraryDeleteAllStopped(deleted, ids.length, failureReason(l, error)),
+        error: true,
+        snackBarRed: false,
+      );
     }
   }
 }

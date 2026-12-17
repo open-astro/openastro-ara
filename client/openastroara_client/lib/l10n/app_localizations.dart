@@ -9534,6 +9534,72 @@ abstract class AppLocalizations {
   /// **'Comma-separated'**
   String get libraryTagsCommaSeparated;
 
+  /// Image library: what a screen reader says for the spinner in a session's header, in place of its menu, while its files are counted or deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Working on the files of this session'**
+  String get librarySessionWorking;
+
+  /// Image library, the ⋯ menu of a session: deletes every file of that session, after a question
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all files'**
+  String get libraryDeleteAllFiles;
+
+  /// Image library: title of the question before every file of a session is deleted. target is the name of the object in the sky
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Delete the 1 file of {target}?} other{Delete all {count} files of {target}?}}'**
+  String libraryDeleteAllTitle(int count, String target);
+
+  /// Image library: stands for the target in libraryDeleteAllTitle and libraryDeleteAllDone when a session has several targets (Delete all 250 files of this session?)
+  ///
+  /// In en, this message translates to:
+  /// **'this session'**
+  String get libraryThisSession;
+
+  /// Image library: first sentence of the question before every file of a session is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'The session started on {date}.'**
+  String libraryDeleteAllStarted(String date);
+
+  /// Image library: second sentence of that question, only when the session has several targets. targets is a list of object names
+  ///
+  /// In en, this message translates to:
+  /// **'It holds {targets}.'**
+  String libraryDeleteAllTargets(String targets);
+
+  /// Image library: the rest of the question before every file of a session is deleted. A filter is the Library's own list filter, not a camera filter
+  ///
+  /// In en, this message translates to:
+  /// **'Its pictures and calibration frames are deleted from the rig\'s disk for good, also the ones a filter hides. This can\'t be undone. Files on a drive that is not connected stay on it.'**
+  String get libraryDeleteAllBody;
+
+  /// Image library: button that keeps every file
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get libraryDeleteAllCancel;
+
+  /// Image library: button that deletes every file of the session
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Delete 1 file} other{Delete {count} files}}'**
+  String libraryDeleteAllConfirm(int count);
+
+  /// Image library: message after every file of a session was deleted
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Removed 1 file of {target} from the Library.} other{Removed {count} files of {target} from the Library.}}'**
+  String libraryDeleteAllDone(int count, String target);
+
+  /// Image library: message when deleting the files of a session failed part way. why is a whole sentence
+  ///
+  /// In en, this message translates to:
+  /// **'Deleting stopped. At least {deleted} of {count} files are gone. {why}'**
+  String libraryDeleteAllStopped(int deleted, int count, String why);
+
   /// Simple Mode: title of the first-time Rig setup sheet and of the Rig setup header in Settings › Rig
   ///
   /// In en, this message translates to:
