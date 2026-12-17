@@ -48,6 +48,7 @@ namespace OpenAstroAra.Test {
             public readonly List<NotificationDto> Notifications = new();
             public readonly List<string> WsTopics = new();
             public readonly Guid RunId = Guid.NewGuid();
+            public int StopsTaken;
             public readonly HeadlessProfileService Profile = new();
             public readonly List<EquipmentFaultEvent> Faults = new();
             public readonly List<EquipmentFaultEvent> Recovered = new();
@@ -142,6 +143,7 @@ namespace OpenAstroAra.Test {
                 fake.BroadcastAsync(PhdEvents.GuidingStopped()).GetAwaiter().GetResult();
                 fake.BroadcastAsync(PhdEvents.AppState("Stopped")).GetAwaiter().GetResult();
                 fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+                Interlocked.Increment(ref rig.StopsTaken);
                 return JsonValue.Create(0);
             });
             await rig.Service.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
@@ -174,6 +176,10 @@ namespace OpenAstroAra.Test {
                 await StepAsync(rig, fake, dec: 0.5 * n, decMs: MaxPulseMs).ConfigureAwait(false);
             }
         }
+
+        // The daemon stops guiding in the background: a restart sent before the guider took that stop is undone by it.
+        private static async Task StopTakenAsync(Rig rig) =>
+            Assert.That(await WaitUntilAsync(() => Volatile.Read(ref rig.StopsTaken) == 1).ConfigureAwait(false), Is.True, "the first stop never reached the guider");
 
         private static int StopCaptures(FakeGuider fake) => fake.ReceivedMethods.Count(m => m == "stop_capture");
 
@@ -434,6 +440,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => rig.NotificationTitles().Count == 1).ConfigureAwait(false), Is.True);
             Assert.That(rig.NotificationTitles()[0], Is.EqualTo("Dec guiding ran away"), "notify only: no run was going");
 
+            await StopTakenAsync(rig).ConfigureAwait(false);
             await StartGuidingAsync(fake).ConfigureAwait(false);
             await RunAwayAsync(rig, fake).ConfigureAwait(false);
 
@@ -451,6 +458,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1 && rig.NotificationTitles().Count == 1).ConfigureAwait(false), Is.True);
 
             // The user starts guiding by hand without calibrating again; the run is still paused.
+            await StopTakenAsync(rig).ConfigureAwait(false);
             await StartGuidingAsync(fake).ConfigureAwait(false);
             await RunAwayAsync(rig, fake).ConfigureAwait(false);
 
@@ -475,6 +483,7 @@ namespace OpenAstroAra.Test {
             rig.Sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Array.Empty<Guid>());
             rig.Sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+            await StopTakenAsync(rig).ConfigureAwait(false);
             await StartGuidingAsync(fake).ConfigureAwait(false);
             await RunAwayAsync(rig, fake).ConfigureAwait(false);
 
