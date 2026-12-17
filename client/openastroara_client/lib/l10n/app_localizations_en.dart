@@ -2305,7 +2305,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsLanguageHint =>
-      'System follows this device. Only on this device, until Ara is closed. Much of the full UI is still in English only.';
+      'System follows this device. Only on this device, until Ara is closed. Much of the Standard look is still in English only.';
 
   @override
   String get estopCompactStop => 'STOP';
@@ -7967,10 +7967,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'You go back to choosing a rig and a profile. Nothing running on the rig is affected.';
 
   @override
-  String get switchLookToFull => 'Switch look: Full UI';
+  String get switchLookToFull => 'Switch look: Standard';
 
   @override
-  String get switchLookToSimple => 'Switch look: Simple Mode';
+  String get switchLookToSimple => 'Switch look: Simple';
 
   @override
   String get switchLookStopsPolar => 'Switching stops the polar alignment';
@@ -8000,7 +8000,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchWordsSwitchLook =>
-      'full ui advanced simple mode design layout';
+      'standard full ui advanced simple mode design layout';
 
   @override
   String get diagnosticsNotConnected => 'Diagnostics: not connected';

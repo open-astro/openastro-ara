@@ -55,8 +55,8 @@ void main() {
     final container = await showLook(tester, Look.full, rig, launch: true);
     _shows(Look.full);
     for (final (tooltip, next) in [
-      ('Switch look: Simple Mode', Look.simple),
-      ('Switch look: Full UI', Look.full),
+      ('Switch look: Simple', Look.simple),
+      ('Switch look: Standard', Look.full),
     ]) {
       expect(find.byTooltip(tooltip), findsOneWidget);
       double x(Finder f) => tester.getCenter(f).dx;
@@ -89,8 +89,8 @@ void main() {
         tester,
         find.text(
           look == Look.full
-              ? 'Switch look: Simple Mode'
-              : 'Switch look: Full UI',
+              ? 'Switch look: Simple'
+              : 'Switch look: Standard',
         ),
       );
       _shows(other);
@@ -115,7 +115,7 @@ void main() {
     await _press(tester, find.textContaining('Search settings').hitTestable());
     await tester.enterText(find.byType(TextField).last, 'switch look');
     await settle(tester);
-    await _press(tester, find.text('Switch look: Full UI'));
+    await _press(tester, find.text('Switch look: Standard'));
     await settle(tester);
     _shows(Look.full);
     await closeLook(tester, container);

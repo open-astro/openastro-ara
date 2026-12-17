@@ -3993,7 +3993,7 @@ abstract class AppLocalizations {
   /// Full UI Settings, Language page: the line under the language choice
   ///
   /// In en, this message translates to:
-  /// **'System follows this device. Only on this device, until Ara is closed. Much of the full UI is still in English only.'**
+  /// **'System follows this device. Only on this device, until Ara is closed. Much of the Standard look is still in English only.'**
   String get settingsLanguageHint;
 
   /// Emergency Stop button (Simple Mode rail and full UI status bar): the compact square's label at rest; keep it short (60 px)
@@ -13161,13 +13161,13 @@ abstract class AppLocalizations {
   /// Tooltip of the button between Night mode and Settings, and its search hit, while Simple Mode shows: it goes to the full UI. The first words are the same as in switchLookToSimple
   ///
   /// In en, this message translates to:
-  /// **'Switch look: Full UI'**
+  /// **'Switch look: Standard'**
   String get switchLookToFull;
 
   /// Tooltip of the button between Night mode and Settings while the full UI shows: it goes to Simple Mode. The first words are the same as in switchLookToFull
   ///
   /// In en, this message translates to:
-  /// **'Switch look: Simple Mode'**
+  /// **'Switch look: Simple'**
   String get switchLookToSimple;
 
   /// Question before the app goes to the other look while the polar alignment that Preflight started still runs
@@ -13221,7 +13221,7 @@ abstract class AppLocalizations {
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find Switch look; translate as search words people might type
   ///
   /// In en, this message translates to:
-  /// **'full ui advanced simple mode design layout'**
+  /// **'standard full ui advanced simple mode design layout'**
   String get searchWordsSwitchLook;
 
   /// Diagnostics row (bell's list in Simple Mode, Live tab): the app has no link to the rig

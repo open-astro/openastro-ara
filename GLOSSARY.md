@@ -100,20 +100,20 @@ _Avoid_: retry (for the whole attempt)
 
 ### Presentations
 
-**Advanced Mode**:
-The NINA-like presentation of the app, with every option in view. It is the default.
-_Avoid_: Full UI, NINA Mode, Classic Mode
+**Standard**:
+The NINA-like presentation of the app, with every option in view. It is the default. The code calls it `full`.
+_Avoid_: Full UI, Advanced Mode, NINA Mode, Classic Mode
 
 **Simple Mode**:
 The ASIAir-like presentation of the same app, which hides options without removing them or changing their values.
 _Avoid_: Easy Mode, Beginner Mode
 
 **Companion Mode**:
-The phone presentation of the app, built on Simple Mode, with no Advanced Mode behind it.
+The phone presentation of the app, built on Simple Mode, with no Standard behind it.
 _Avoid_: Mobile Mode
 
 **Preflight**:
-Simple Mode's ordered walk through the steps before imaging (plan, focus, polar alignment, guide), whose last step starts the Session. Not Advanced Mode's Checklist.
+Simple Mode's ordered walk through the steps before imaging (plan, focus, polar alignment, guide), whose last step starts the Session. Not Standard's Checklist.
 _Avoid_: Night Setup, Guided Run, Autopilot
 
 **Screen**:
@@ -121,7 +121,7 @@ One of Simple Mode's five views (Preview, Focus, Polar align, Guide, Queue). Pre
 _Avoid_: mode, panel, page
 
 **Monitor**:
-The full-screen, read-only view of the Session, the same page in both looks: opened from Simple Mode's left rail at any window width, from the phone deck's Monitor word, or from the full UI's bottom bar. Not a Screen.
+The full-screen, read-only view of the Session, the same page in both looks: opened from Simple Mode's left rail at any window width, from the phone deck's Monitor word, or from Standard's bottom bar. Not a Screen.
 _Avoid_: Cockpit, Night Watch, Dashboard
 
 **Conditions tile**:
@@ -135,11 +135,11 @@ A Monitor tile a tap has widened over the whole grid, clear of Emergency Stop; a
 For a site and a date, when it is dark and where a Target is during that dark. The Sky Album's **Night** identifies the observing night a light belongs to.
 
 **Tonight's Best**:
-The Targets ranked for the rest of tonight, one list for both looks, with sort, filters and Why. In Simple Mode it is a page pushed over the shell like Monitor, not a Screen, opened from the left rail's Best item, the phone deck's Best word or See all on Plan's Tonight's Best row; in the full UI it is Planning's Tonight's Sky panel.
+The Targets ranked for the rest of tonight, one list for both looks, with sort, filters and Why. In Simple Mode it is a page pushed over the shell like Monitor, not a Screen, opened from the left rail's Best item, the phone deck's Best word or See all on Plan's Tonight's Best row; in Standard it is Planning's Tonight's Sky panel.
 _Avoid_: Suggestions, Best list
 
 **Prompt**:
-Something the rig's state asks or tells the person, shown as a dialog in Advanced Mode and as a pill in Simple Mode. Feedback for something the person just did is not a Prompt.
+Something the rig's state asks or tells the person, shown as a dialog in Standard and as a pill in Simple Mode. Feedback for something the person just did is not a Prompt.
 _Avoid_: notification, alert, toast, message (for a rig-raised one)
 
 ### Sky Album

@@ -2926,7 +2926,7 @@
   "@shellLanguageSystem": {
     "description": "Settings › Rig language picker: follow the device's language"
   },
-  "settingsLanguageHint": "System follows this device. Only on this device, until Ara is closed. Much of the full UI is still in English only.",
+  "settingsLanguageHint": "System follows this device. Only on this device, until Ara is closed. Much of the Standard look is still in English only.",
   "@settingsLanguageHint": {
     "description": "Full UI Settings, Language page: the line under the language choice"
   },
@@ -9643,11 +9643,11 @@
   "@launchpadAskHint": {
     "description": "Under launchpadAsk"
   },
-  "switchLookToFull": "Switch look: Full UI",
+  "switchLookToFull": "Switch look: Standard",
   "@switchLookToFull": {
     "description": "Tooltip of the button between Night mode and Settings, and its search hit, while Simple Mode shows: it goes to the full UI. The first words are the same as in switchLookToSimple"
   },
-  "switchLookToSimple": "Switch look: Simple Mode",
+  "switchLookToSimple": "Switch look: Simple",
   "@switchLookToSimple": {
     "description": "Tooltip of the button between Night mode and Settings while the full UI shows: it goes to Simple Mode. The first words are the same as in switchLookToFull"
   },
@@ -9683,7 +9683,7 @@
   "@deviceClearanceLimitChange": {
     "description": "Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit"
   },
-  "searchWordsSwitchLook": "full ui advanced simple mode design layout",
+  "searchWordsSwitchLook": "standard full ui advanced simple mode design layout",
   "@searchWordsSwitchLook": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find Switch look; translate as search words people might type"
   },

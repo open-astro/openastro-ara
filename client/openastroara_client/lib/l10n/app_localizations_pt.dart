@@ -2305,7 +2305,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsLanguageHint =>
-      'System follows this device. Only on this device, until Ara is closed. Much of the full UI is still in English only.';
+      'System follows this device. Only on this device, until Ara is closed. Much of the Standard look is still in English only.';
 
   @override
   String get estopCompactStop => 'STOP';
@@ -7967,10 +7967,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'You go back to choosing a rig and a profile. Nothing running on the rig is affected.';
 
   @override
-  String get switchLookToFull => 'Switch look: Full UI';
+  String get switchLookToFull => 'Switch look: Standard';
 
   @override
-  String get switchLookToSimple => 'Switch look: Simple Mode';
+  String get switchLookToSimple => 'Switch look: Simple';
 
   @override
   String get switchLookStopsPolar => 'Switching stops the polar alignment';
@@ -8000,7 +8000,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get searchWordsSwitchLook =>
-      'full ui advanced simple mode design layout';
+      'standard full ui advanced simple mode design layout';
 
   @override
   String get diagnosticsNotConnected => 'Diagnostics: not connected';
@@ -10651,7 +10651,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get settingsLanguageHint =>
-      'Sistema segue este aparelho. Só neste aparelho, até fechar o Ara. Boa parte da interface completa ainda está só em inglês.';
+      'Sistema segue este aparelho. Só neste aparelho, até fechar o Ara. Boa parte do visual Padrão ainda está só em inglês.';
 
   @override
   String get estopCompactStop => 'PARAR';
@@ -16354,10 +16354,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Você volta a escolher o setup e o perfil. Nada do que está em execução no setup é afetado.';
 
   @override
-  String get switchLookToFull => 'Trocar visual: Interface completa';
+  String get switchLookToFull => 'Trocar visual: Padrão';
 
   @override
-  String get switchLookToSimple => 'Trocar visual: Modo Simples';
+  String get switchLookToSimple => 'Trocar visual: Simples';
 
   @override
   String get switchLookStopsPolar =>
@@ -16388,7 +16388,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get searchWordsSwitchLook =>
-      'interface completa avançado modo simples visual layout';
+      'padrão interface completa avançado modo simples visual layout';
 
   @override
   String get diagnosticsNotConnected => 'Diagnóstico: sem conexão';

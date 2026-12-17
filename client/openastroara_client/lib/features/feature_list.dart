@@ -103,7 +103,9 @@ const pageHolders = {
 
 /// A feature never just leaves this list. One that has another name now goes
 /// here as old name: new name, and takes its gaps along.
-const renamedFeatures = <String, String>{};
+const renamedFeatures = <String, String>{
+  'Switch between Simple and Full': 'Switch between Simple and Standard',
+};
 
 /// One the app no longer has goes here as name: reason.
 const removedFeatures = <String, String>{};
@@ -111,7 +113,7 @@ const removedFeatures = <String, String>{};
 const features = <Feature>[
   // ---------------------------------------------------------- The whole app
   Feature(
-    'Switch between Simple and Full',
+    'Switch between Simple and Standard',
     simple: Way([], shows: '#switch-look'),
     phone: Allowed('A phone always shows Simple.', decidedIn: 'ADR 0027'),
     full: Way([], shows: '#switch-look'),
@@ -138,7 +140,7 @@ const features = <Feature>[
       test: 'with a changed row, the tap asks first and the sheet stays; Keep editing keeps the edited rows',
     ),
     full: ByItself(
-      'you leave Full, or open another sequence, with unsaved changes',
+      'you leave Standard, or open another sequence, with unsaved changes',
       provenBy: 'test/both_looks/unsaved_work_test.dart',
       test: 'the other design asks about unsaved edits first',
     ),
@@ -192,7 +194,7 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_rig_card_test.dart',
       test: '#1559: Reconnect on the session rig keeps the launch gate open',
     ),
-    full: Gap('Full goes back to the profile screen after 15 s (#1570).'),
+    full: Gap('Standard goes back to the profile screen after 15 s (#1570).'),
   ),
   Feature(
     'Night mode (red screen)',
@@ -1156,7 +1158,7 @@ const features = <Feature>[
   Feature(
     'Sky layers and catalogues on the map',
     simple: Gap(
-      'Simple draws the layers and rings picked in Full, with no control of '
+      'Simple draws the layers and rings picked in Standard, with no control of '
       'its own yet.',
     ),
     full: Way(['Planning'], shows: 'sky:display-btn'),
@@ -1206,7 +1208,7 @@ const features = <Feature>[
   ),
   Feature(
     'Mosaics',
-    simple: Gap('Maybe later, as a link to the tool Full has.'),
+    simple: Gap('Maybe later, as a link to the tool Standard has.'),
     full: Way(['Planning'], shows: 'sky:f-col+'),
   ),
   Feature(
@@ -1245,7 +1247,7 @@ const features = <Feature>[
   ),
   Feature(
     'Plan my night across several targets',
-    simple: Gap('Maybe later, as a link to the tool Full has.'),
+    simple: Gap('Maybe later, as a link to the tool Standard has.'),
     full: Way(['Plan tonight'], shows: 'Plan it'),
     covers: ['SessionPlanDialog'],
   ),

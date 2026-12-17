@@ -13,7 +13,7 @@ import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
 
-const _look = 'Switch look: Full UI';
+const _look = 'Switch look: Standard';
 const _template = 'Deep Sky LRGB';
 
 /// Everything the search of the full UI offers beside settings and help.
