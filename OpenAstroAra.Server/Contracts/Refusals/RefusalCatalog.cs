@@ -57,6 +57,8 @@ public static class RefusalCatalog {
 
     // Slice 2: End Night (#1901).
     public static readonly RefusalCause EndNightInProgress = new("end-night-in-progress", 409, "End Night is already running");
+    // #1901 — the host's poweroff or restart was asked for, and the package's helper for it is not on this host.
+    public static readonly RefusalCause HostActionUnavailable = new("host-action-unavailable", 409, "The rig's computer cannot do that from the app");
 
     // Slice 2: a mount whose reported position is not trusted after a power loss (#2070).
     public static readonly RefusalCause MountPositionUnverified = new("mount-position-unverified", 409, "The mount's position is unverified", "position_unverified_reason", "home_is_sensor_search");
@@ -96,6 +98,6 @@ public static class RefusalCatalog {
         PolarAlignMountParked, PolarAlignNotHome, PolarAlignMovingMount, PolarAlignMountBusy,
         FirstFlipNotCompleted, MountClockNotVerified,
         AboveClearanceLimit,
-        PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected,
+        PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable,
     ];
 }

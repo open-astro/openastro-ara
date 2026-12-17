@@ -35,6 +35,7 @@ namespace OpenAstroAra.Test {
         public static void Replace(IServiceCollection services) {
             services.Replace(ServiceDescriptor.Singleton<IGuiderProcessSupervisor>(new FakeGuiderProcessSupervisor()));
             services.Replace(ServiceDescriptor.Singleton<IHostPoweroffStarter>(new FakeHostPoweroffStarter()));
+            services.Replace(ServiceDescriptor.Singleton<IHostRestartStarter>(new FakeHostRestartStarter()));
         }
 
         /// <summary>No systemd: the status is <see cref="GuiderProcessStatus.Unknown"/>, as on a host with no
@@ -64,6 +65,12 @@ namespace OpenAstroAra.Test {
                 Interlocked.Increment(ref calls);
                 return Task.FromResult(new HostPoweroffResult(false, "test host: poweroff is faked"));
             }
+        }
+
+        /// <summary>Never restarts anything.</summary>
+        internal sealed class FakeHostRestartStarter : IHostRestartStarter {
+            public Task<HostPoweroffResult> StartAsync(CancellationToken ct) =>
+                Task.FromResult(new HostPoweroffResult(false, "test host: restart is faked"));
         }
     }
 }

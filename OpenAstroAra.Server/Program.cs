@@ -1043,6 +1043,7 @@ public partial class Program {
             sp.GetService<RigOccupancy>(),
             RigOccupancy.EndNight));
         builder.Services.AddSingleton<IHostPoweroffStarter>(_ => new SystemctlHostPoweroffStarter(ServerUpdateService.RunAsync));
+        builder.Services.AddSingleton<IHostRestartStarter>(_ => new SystemctlHostRestartStarter(ServerUpdateService.RunAsync));
         builder.Services.AddSingleton(sp => new EndNightService(
             sp.GetRequiredService<ShutdownLadder>(),
             sp.GetRequiredService<IHostPoweroffStarter>(),
@@ -1050,7 +1051,9 @@ public partial class Program {
             sp.GetService<INotificationService>(),
             sp.GetService<IWsBroadcaster>(),
             sp.GetService<UnattendedShutdownService>(),
-            sp.GetService<ILogger<EndNightService>>()));
+            sp.GetService<ILogger<EndNightService>>(),
+            restart: sp.GetRequiredService<IHostRestartStarter>(),
+            emergencyStops: () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0));
 
         // #1140 P2 — the sky-model calibration fit reads the catalog's frame rows and writes the profile.
         builder.Services.AddSingleton(sp => new SkyModelCalibrationService(
