@@ -1,0 +1,12 @@
+### Added
+
+- **Shut down or restart the rig's computer from the app** (#1901): a power button directly right of the settings gear, in Simple Mode, on a phone and in the full UI, opens the same window in both looks. It names the plan that would be lost, lists what happens, and asks about the mount: leave it where it is (chosen already), send it Home, or park it. The mount never makes a move you did not choose, and its tracking is always off before the power goes. The window shows each step, can be closed while the rig goes on by itself, and has Cancel until the computer goes down. It says "You can switch the power off" only a minute and a half after the rig left the network, and says so when the rig did not go down. "Restart instead" restarts the computer and waits until the rig is back. A lost link during a shutdown is no alarm: no "Rig not connected", and the full UI does not go back to the profile screen. English and Brazilian Portuguese.
+
+### Added (Daemon)
+
+- **End Night takes the person's choice for the mount** (#1901): `POST /api/v1/end-night` takes `mount` (`leave`, `home` or `park`) and `restart_host`. With `mount` the mount makes no other move, and tracking counts as off only when the mount itself reads so. When the chosen move fails or tracking is not confirmed off, the action ends at once in the new state `stopped`: the computer stays on, the camera keeps its cooling, and a critical notification says why. A plan started during the warm-up also keeps the computer on. `GET /api/v1/end-night/status` says with `host_actions` what the computer can do; one without the helper is refused with the new `host-action-unavailable` cause before anything runs. A `POST` without a body does what it did.
+- **A helper unit that restarts the computer** (#1901): the package installs `openastroara-reboot.service`, owned by root, and a polkit rule that lets the daemon start that one unit and nothing else, like the one that shuts the computer down.
+
+### Changed (Daemon)
+
+- **Emergency Stop ends a shutdown from the moment it is pressed** (#1901): a hung device that held up the stop could let the computer go down first.
