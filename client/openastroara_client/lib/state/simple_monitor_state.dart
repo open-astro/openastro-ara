@@ -848,16 +848,18 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.paused, MonitorStatus.changing, text: info?.reasonText)
         : awaitingUser
         ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning, text: info?.reasonText)
-        : waitingDevice != null
-        ? MonitorVerdict(MonitorVerdictKind.waitingForDevice, MonitorStatus.changing, device: waitingDevice)
         : notice != null
         ? monitorMessageVerdict(notice)
-        : startAt != null
-        ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
         // 2026-12-03 — the run ended with a failed step or on an error: its
         // reason stays on the top line until the next run, not "no plan".
-        : simpleRunEndedWithErrors(info)
+        : startAt == null && simpleRunEndedWithErrors(info)
         ? MonitorVerdict(MonitorVerdictKind.runHadErrors, MonitorStatus.fault, text: info!.reasonText)
+        // #1901 — it can last all night (a device that stays off), so it hides
+        // neither what went wrong nor a plan that runs.
+        : waitingDevice != null && !active
+        ? MonitorVerdict(MonitorVerdictKind.waitingForDevice, MonitorStatus.changing, device: waitingDevice)
+        : startAt != null
+        ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
         : !active
         ? const MonitorVerdict(MonitorVerdictKind.noPlan, MonitorStatus.normal)
         : MonitorVerdict(MonitorVerdictKind.allGood, MonitorStatus.normal,

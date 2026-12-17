@@ -412,6 +412,28 @@ void main() {
       expect(monitorVerdictText(en, r.read(), r.now).$1, 'Waiting for the guider');
     });
 
+    test('a device the rig waits for all night hides neither a failed run, a notice of the rig nor a running plan', () async {
+      final waiting = _guider(state: 'error', waiting: true);
+      final failed = await _rig(
+          guiderStatus: waiting,
+          run: const SequenceRunStateInfo(
+              sequenceId: 'seq-1', runId: 'r1', state: SequenceRunState.completed, reasonCode: 'instruction_failed', reasonText: 'why'));
+      expect(failed.read().verdict.kind, MonitorVerdictKind.runHadErrors);
+
+      final running = await _rig(guiderStatus: waiting, run: _running());
+      expect(running.read().verdict.kind, MonitorVerdictKind.allGood, reason: 'as with a device that was not connected tonight: its own tile says that it is off');
+
+      final notice = await _rig(guiderStatus: waiting);
+      notice.c.read(simpleMessagesProvider.notifier).show(SimpleMessageKind.error, 'Space ran out', fromRig: true);
+      expect(notice.read().verdict.message?.title, 'Space ran out');
+
+      // The plan that is about to start misses a device: that is what matters now.
+      final soon = await _rig(
+          guiderStatus: waiting,
+          plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: _plan.targets, startAt: notice.now.add(const Duration(hours: 1))));
+      expect(soon.read().verdict.kind, MonitorVerdictKind.waitingForDevice);
+    });
+
     test('a Target with no rows reads without failing', () async {
       final r = await _rig(run: _running(), plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [SimpleTarget(name: 'M 1')]));
       expect(r.read().now.target, 'M 1');

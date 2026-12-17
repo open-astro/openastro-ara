@@ -16,7 +16,7 @@ const _devices = ['tip:Settings', '#simple-menu-nav-Devices'];
 const _why = 'It has not answered yet. Ara keeps trying and connects it by itself.';
 
 /// [path]'s device as the rig tells of it while it tries it again by itself:
-/// [state] is `error` in a pause and `connecting` in a try.
+/// [state] is `error` all the time; `connecting` in a try would be the same wait.
 Map<String, Object?> _waiting(String path, [String state = 'error']) => {
   ...rigAnswers()[path]! as Map<String, Object?>,
   'state': state,
@@ -179,6 +179,36 @@ void main() {
         }
         await closeLook(tester, shell);
       });
+
+      if (look == Look.full) {
+        testWidgets('Stop waiting ends the wait for the guider and for a switch box too', (tester) async {
+          for (final (name, sent) in [
+            ('guider', '$_guider/disconnect'),
+            ('switch box', '$_switches/d/disconnect'),
+          ]) {
+            final rig = _allWaiting();
+            final shell = await showLook(tester, look, rig);
+            final chip = find.byTooltip('Waiting for the $name');
+            await tester.ensureVisible(chip);
+            await settle(tester);
+            await tester.tap(chip);
+            await settle(tester);
+            await tester.tap(find.byTooltip('Stop waiting'));
+            await settle(tester);
+            expect(rig.told, contains(sent), reason: name);
+            await closeLook(tester, shell);
+          }
+        });
+
+        testWidgets('the Checklist tab waits for the mount and the camera in the same words', (tester) async {
+          final shell = await showLook(tester, look, _allWaiting());
+          expect(await follow(tester, look, const Way(['Checklist'], shows: 'Connect equipment')), isNull);
+          expect(find.text('Waiting for the mount'), findsOneWidget);
+          expect(find.text('Waiting for the camera'), findsOneWidget);
+          expect(find.text('Error'), findsNothing);
+          await closeLook(tester, shell);
+        });
+      }
 
       if (look != Look.full) {
         testWidgets('each row in the Devices list says so, with Connect and Stop waiting', (tester) async {

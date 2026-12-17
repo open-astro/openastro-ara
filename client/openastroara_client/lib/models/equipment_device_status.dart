@@ -5,9 +5,9 @@
 enum EquipmentConnectionState { disconnected, connecting, connected, error, waiting, unknown }
 
 /// The state in a device's status. After a boot the rig tries a device that does
-/// not answer yet again by itself (#1901): its `state` then goes from error to
-/// connecting and back, which is one [EquipmentConnectionState.waiting] here. An
-/// older daemon sends no `waiting_for_device`.
+/// not answer yet again by itself (#1901): its `state` then stays error, also
+/// during a try, which is [EquipmentConnectionState.waiting] here. An older daemon
+/// sends no `waiting_for_device`.
 EquipmentConnectionState equipmentConnectionStateOf(Map<String, dynamic> json) {
   final state = equipmentConnectionStateFromWire(json['state'] as String?);
   return switch (state) {
