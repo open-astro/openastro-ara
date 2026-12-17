@@ -99,4 +99,19 @@ void main() {
     picked.standAt(null, utc);
     expect((now().altDeg, now().belowHorizon), (null, true));
   });
+
+  // By the almanac: at 0 h UTC on 2000-01-01 the sidereal time at Greenwich is
+  // 6.6645 h, so what has that right ascension is on the meridian there.
+  test('a pick is as high as its right ascension and the hour say, to a tenth of a degree', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final picked = c.read(planetariumSelectionProvider.notifier);
+    const site = SiteLocation(latitudeDeg: 50, longitudeDeg: 0, elevationM: 0);
+    final utc = DateTime.utc(2000);
+    for (final (raHours, altDeg) in [(6.6645, 60.0), (18.6645, -20.0), (0.6645, 15.19)]) {
+      picked.fromPage({...said('A', 40), 'raHours': raHours});
+      picked.standAt(site, utc);
+      expect(c.read(planetariumSelectionProvider)!.altDeg, closeTo(altDeg, 0.1), reason: '$raHours h');
+    }
+  });
 }

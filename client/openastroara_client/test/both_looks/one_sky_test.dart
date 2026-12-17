@@ -12,6 +12,7 @@ import 'package:openastroara/services/profile_cache_service.dart';
 import 'package:openastroara/services/stellarium_server.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
+import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
 import 'package:openastroara/state/profile_cache_state.dart';
@@ -27,7 +28,9 @@ import 'package:openastroara/state/sky_atlas/site_location_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
+import 'package:openastroara/util/sky_tonight.dart' show localSiderealTimeDeg;
 import 'package:openastroara/widgets/emergency_stop_button.dart';
+import 'package:openastroara/widgets/sky_atlas/sky_slot.dart';
 import 'package:webview_all/webview_all.dart'
     show WebViewPlatform, WebViewProcessRecovery;
 
@@ -121,13 +124,14 @@ Future<ProviderContainer> _start(
   Look look, {
   int tab = kRunTabIndex,
   FakeRig? rig,
+  _Clock? clock,
 }) async {
   _web = NoWebView();
   WebViewPlatform.instance = _web;
   await _told(tester); // what an earlier test left
   final c = await showLook(
     tester, look, rig ?? FakeRig(),
-    launch: true, tab: tab, frame: false,
+    launch: true, tab: tab, frame: false, clock: clock?.call,
   );
   await settle(tester);
   return c;
@@ -286,6 +290,11 @@ void main() {
     expect(_native, findsOneWidget, reason: 'most web views draw only what is painted');
     expect(_native.hitTestable(), findsNothing, reason: 'under the cover');
     expect(find.byKey(const Key('simple-wallpaper')), findsOneWidget);
+    final slot = find.ancestor(of: _native, matching: find.byType(SkySlot));
+    ColoredBox cover() =>
+        tester.widget<Stack>(find.descendant(of: slot, matching: find.byType(Stack)).first).children.last
+            as ColoredBox;
+    expect(cover().color, AraColors.bgPrimary);
     expect((await _told(tester)).where((t) => t['type'] == 'visibility').last['hidden'], isTrue);
     await _says(tester, 'ready');
     expect(_native, findsNothing);
@@ -434,6 +443,47 @@ void main() {
     await closeLook(tester, c);
   });
 
+  testWidgets('a rise that has passed is not believed: the app works out the next one, where the sky stands', (
+    tester,
+  ) async {
+    final clock = _Clock();
+    final c = await _start(tester, Look.simple, clock: clock);
+    // 12 h from M 31 in the sky, low in the south: down now, and it comes up there.
+    final ra = (localSiderealTimeDeg(clock.now, -74) / 15 + 12) % 24;
+    Map<String, Object?> down(Duration? rise) => {
+      'object': {
+        ...standing(-10, altDeg: -50)['object']! as Map, 'raHours': ra, 'maxAltDeg': 39,
+        if (rise != null) 'riseMs': clock.now.add(rise).millisecondsSinceEpoch,
+      },
+    };
+    DateTime rise() => c.read(planetariumSelectionProvider)!.rise!;
+    await _says(tester, 'selection', down(const Duration(hours: 3)));
+    expect(rise(), clock.now.add(const Duration(hours: 3)).toLocal(), reason: 'still to come: the page knows best');
+    for (final passed in [const Duration(hours: -9), Duration.zero, null]) {
+      await _says(tester, 'selection', down(passed));
+      // Ten degrees south of the equator it is up for less than 12 h.
+      expect(
+        rise().difference(clock.now).inMinutes / 60,
+        inInclusiveRange(6, 7.5),
+        reason: '$passed',
+      );
+      expect(c.read(planetariumSelectionProvider)!.altDeg, -50);
+    }
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a kept pick where no site is known is not taken for up', (tester) async {
+    _web = NoWebView();
+    WebViewPlatform.instance = _web;
+    final c = await showLook(tester, Look.simple, _SilentRig(), launch: true);
+    await _says(tester, 'selection', standing(80, altDeg: 80));
+    expect(c.read(planetariumSelectionProvider)!.belowHorizon, isFalse);
+    await c.read(simpleModeProvider.notifier).set(false);
+    await settle(tester);
+    expect(c.read(planetariumSelectionProvider)!.altDeg, isNull);
+    await closeLook(tester, c);
+  });
+
   testWidgets('what the page says again of its pick is taken, and is never a new pick', (tester) async {
     final c = await _start(tester, Look.simple);
     await _says(tester, 'selection', standing(41.3, altDeg: 43));
@@ -479,6 +529,8 @@ void main() {
   for (final (why, says) in [
     ('look', 'you switched look first'),
     ('rig', 'the rig changed first'),
+    ('site', 'the site changed first'),
+    ('late', 'it waited too long for an answer'),
     ('page', 'the sky had to load again'),
   ]) {
     testWidgets('a move the page dropped ($why) is told in the look that shows', (
@@ -537,6 +589,85 @@ void main() {
       await closeLook(tester, c);
     });
   }
+
+  // The time passes on the clock and not for the app's timers: a device that slept.
+  testWidgets('a move pressed more than 30 s ago does not go, a Slew anyway counts from its question', (
+    tester,
+  ) async {
+    final clock = _Clock();
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex, clock: clock);
+    final page = _given('page');
+    Future<(int, Object?)> goes(int id) => _asks(tester, page, {'type': 'moveNow', 'id': id});
+    for (final (id, waited, answer) in [
+      // A slow rig: 15 s for the run check and 8 s for the unpark are what the app
+      // allows for them elsewhere.
+      (1, const Duration(seconds: 29), (200, null)),
+      (2, const Duration(seconds: 31), (409, 'late')),
+      (3, const Duration(hours: 8), (409, 'late')),
+      (4, const Duration(minutes: -5), (409, 'late')), // the clock was set
+    ]) {
+      await _says(tester, 'move', goto(id));
+      clock.now = clock.now.add(waited);
+      expect(await goes(id), answer, reason: '$waited');
+    }
+    await _says(tester, 'move', goto(5));
+    clock.now = clock.now.add(const Duration(seconds: 29));
+    await _says(tester, 'move', goto(5)); // a run was found: the page asks
+    clock.now = clock.now.add(const Duration(seconds: 18));
+    expect(await goes(5), (200, null));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a move that waits 30 s: the page is told to drop it, and no sooner, nor one that is over', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    Future<List<Object?>> late(int seconds) async {
+      final told = <Object?>[];
+      for (var i = 0; i < seconds; i++) {
+        await tester.pump(const Duration(seconds: 1));
+        told.addAll([for (final t in await _told(tester)) if (t['type'] == 'late') t['id']]);
+      }
+      return told;
+    }
+
+    await _says(tester, 'move', goto(1));
+    expect(await late(29), isEmpty);
+    expect(await late(2), [1]);
+    for (final (how, over) in <(String, Future<void> Function())>[
+      ('sent', () => _asks(tester, _given('page'), {'type': 'moveNow', 'id': 2})),
+      ('over', () => _says(tester, 'moveOver', goto(2))),
+      ('stopped', () async => c.read(localEmergencyStopProvider.notifier).pressed()),
+    ]) {
+      await _says(tester, 'move', goto(2));
+      await over();
+      expect(await late(35), isEmpty, reason: how);
+    }
+    await closeLook(tester, c);
+  });
+
+  testWidgets('an older move that ends does not take the newer one away', (tester) async {
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
+    for (final (id, how) in [(2, 'moveOver'), (4, 'moveDropped')]) {
+      await _says(tester, 'move', goto(id));
+      await _says(tester, how, {...goto(id - 1), 'why': 'look'});
+      expect(await _asks(tester, _given('page'), {'type': 'moveNow', 'id': id}), (200, null), reason: how);
+    }
+    await closeLook(tester, c);
+  });
+
+  testWidgets('the page has what to say when the app does not answer, in the language of the app', (
+    tester,
+  ) async {
+    final c = await _start(tester, Look.simple);
+    expect(_given('noAnswer'), '{what} was not sent, because the app did not answer.');
+    c.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    await _says(tester, 'lost');
+    expect(_web.loaded, hasLength(2));
+    expect(_given('noAnswer'), '{what} não foi enviado, porque o app não respondeu.');
+    await closeLook(tester, c);
+  });
 
   for (final (how, end) in <(String, Future<void> Function(WidgetTester))>[
     ('was killed', (tester) async => _web.fail(WebViewProcessRecovery.recreate)),
@@ -707,6 +838,8 @@ void main() {
       // Of the person's doings. The pick and the framing box are providers of their
       // own: the box ends with a look, the pick stands anew (look, rig, profile),
       // both end with the page.
+      '_pressed': 'goes with _move', '_late': 'runs while _move waits',
+      '_longest': 'never written',
       '_move': 'look, rig, profile: the page drops it, or _refuses; dead page: told, cleared',
       // The page that is up.
       '_up': 'dead page: cleared', '_dead': 'dead page: set until one loads',
@@ -776,6 +909,17 @@ void main() {
     await _says(tester, 'up');
     await _says(tester, 'ready');
     expect(_native, findsOneWidget);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a page that is dead already does not die again: what was picked since stays', (tester) async {
+    final c = await _start(tester, Look.simple);
+    await _says(tester, 'ready');
+    _web.fail(WebViewProcessRecovery.recreate);
+    await settle(tester);
+    await _says(tester, 'selection', _sel('M 13')); // as Plan's own list picks
+    await _says(tester, 'lost'); // on its way when the page ended
+    expect(c.read(planetariumSelectionProvider)?.name, 'M 13');
     await closeLook(tester, c);
   });
 
@@ -967,6 +1111,11 @@ Future<void> _otherRig(WidgetTester tester, ProviderContainer c) async {
   await c.read(savedServersProvider.notifier).add(other);
   expect(c.read(activeServerProvider), other);
   await settle(tester);
+}
+
+class _Clock {
+  DateTime now = DateTime.utc(2026, 12, 16, 22);
+  DateTime call() => now;
 }
 
 class _RealHttp extends HttpOverrides {}

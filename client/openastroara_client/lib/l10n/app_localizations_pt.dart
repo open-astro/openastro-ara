@@ -8304,6 +8304,21 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String skyNotSentSite(String what) {
+    return '$what was not sent, because the site changed first.';
+  }
+
+  @override
+  String skyNotSentLate(String what) {
+    return '$what was not sent, because it waited too long for an answer.';
+  }
+
+  @override
+  String skyNotSentNoAnswer(String what) {
+    return '$what was not sent, because the app did not answer.';
+  }
+
+  @override
   String skyNotSentPage(String what) {
     return '$what was not sent, because the sky had to load again.';
   }
@@ -16686,6 +16701,21 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String skyNotSentRig(String what) {
     return '$what não foi enviado, porque o setup mudou antes.';
+  }
+
+  @override
+  String skyNotSentSite(String what) {
+    return '$what não foi enviado, porque o local mudou antes.';
+  }
+
+  @override
+  String skyNotSentLate(String what) {
+    return '$what não foi enviado, porque esperou tempo demais por uma resposta.';
+  }
+
+  @override
+  String skyNotSentNoAnswer(String what) {
+    return '$what não foi enviado, porque o app não respondeu.';
   }
 
   @override

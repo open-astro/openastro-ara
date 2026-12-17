@@ -8304,6 +8304,21 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String skyNotSentSite(String what) {
+    return '$what was not sent, because the site changed first.';
+  }
+
+  @override
+  String skyNotSentLate(String what) {
+    return '$what was not sent, because it waited too long for an answer.';
+  }
+
+  @override
+  String skyNotSentNoAnswer(String what) {
+    return '$what was not sent, because the app did not answer.';
+  }
+
+  @override
   String skyNotSentPage(String what) {
     return '$what was not sent, because the sky had to load again.';
   }

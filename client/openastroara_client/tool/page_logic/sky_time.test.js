@@ -63,3 +63,18 @@ test('GoTo is refused for an object that is not up now, also while the sky shows
     assert.equal(posted().length > 0, goes, `${alt}`);
   }
 });
+
+// The engine gives the rise of this turn of the sky, which may be behind us.
+test("Simple Mode's pick is told with a rise that is still to come, never one that has passed", async () => {
+  const p = await openPage({ bare: '1' });
+  for (const [name, hours] of [['M 42', 3], ['M 13', -9]]) {
+    const rise = p.now() + hours * 3600000;
+    p.stel.core.selection = { ...p.stel.obj(name), computeVisibility: () => [{ rise: rise / 86400e3 + 40587, set: rise / 86400e3 + 40587.4 }] };
+    p.w.syncSelection();
+    await p.settle();
+    const told = p.said('selection').at(-1).object;
+    assert.equal(told.name, name);
+    if (hours > 0) assert.ok(Math.abs(told.riseMs - rise) < 1000);
+    else assert.equal(told.riseMs, null);
+  }
+});

@@ -121,23 +121,42 @@ class PlanetariumSelectionNotifier extends Notifier<PlanetariumSelection?> {
               utc: utc,
             ),
             maxAltDeg: maxAltitudeDeg(dec, site.latitudeDeg),
-            rise: nextRiseUtc(
-              ra,
-              dec,
-              latitudeDeg: site.latitudeDeg,
-              longitudeDeg: site.longitudeDeg,
-              nowUtc: utc,
-            )?.toLocal(),
+            rise: _nextRise(here, site, utc),
           );
   }
+
+  static DateTime? _nextRise(PlanetariumSelection s, SiteLocation site, DateTime utc) =>
+      nextRiseUtc(
+        s.raHours * 15,
+        s.decDeg,
+        latitudeDeg: site.latitudeDeg,
+        longitudeDeg: site.longitudeDeg,
+        nowUtc: utc,
+      )?.toLocal();
 
   /// What the page says is selected. A place it has no object for is the one
   /// it was sent to: the pick made here stays, which knows its type and names.
   /// [again]: nobody picked anything, the page has new numbers for the pick it
   /// has. They are not for a newer one made here, nor bring back one put down.
-  void fromPage(Object? json, {bool again = false}) {
+  ///
+  /// Its rise counts while it is still to come at [nowUtc]. The engine may have
+  /// given the last one; the next is then worked out here, for [site].
+  void fromPage(
+    Object? json, {
+    bool again = false,
+    SiteLocation? site,
+    DateTime? nowUtc,
+  }) {
     if (again && !_onPage) return;
-    final said = PlanetariumSelection.tryFromJson(json);
+    var said = PlanetariumSelection.tryFromJson(json);
+    final utc = nowUtc ?? DateTime.now().toUtc();
+    if (said != null && !(said.rise?.isAfter(utc) ?? false)) {
+      said = said._standing(
+        altDeg: said.altDeg,
+        maxAltDeg: said.maxAltDeg,
+        rise: site == null ? null : _nextRise(said, site, utc),
+      );
+    }
     _onPage = said != null;
     final here = state;
     if (said != null &&
@@ -150,7 +169,7 @@ class PlanetariumSelectionNotifier extends Notifier<PlanetariumSelection?> {
         state = here._standing(
           altDeg: said.altDeg,
           maxAltDeg: said.maxAltDeg,
-          rise: here.rise, // the page has none for a place
+          rise: said.rise,
         );
       }
       return;

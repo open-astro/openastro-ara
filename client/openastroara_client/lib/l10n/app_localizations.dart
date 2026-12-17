@@ -13656,11 +13656,29 @@ abstract class AppLocalizations {
   /// **'{what} was not sent, because you switched look first.'**
   String skyNotSentLook(String what);
 
-  /// A press in the sky page that was not carried out: the app went to another rig, or to none, or the site changed, before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31
+  /// A press in the sky page that was not carried out: the app went to another rig, or to none, before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31
   ///
   /// In en, this message translates to:
   /// **'{what} was not sent, because the rig changed first.'**
   String skyNotSentRig(String what);
+
+  /// A press in the sky page that was not carried out: the observing site changed (an edit, another profile) before it was sent. what is the button's own English caption and the object, such as GoTo M 31 or Home
+  ///
+  /// In en, this message translates to:
+  /// **'{what} was not sent, because the site changed first.'**
+  String skyNotSentSite(String what);
+
+  /// A press in the sky page that was not carried out: the rig did not answer within half a minute, or the device slept meanwhile. what is the button's own English caption and the object, such as GoTo M 31 or Home
+  ///
+  /// In en, this message translates to:
+  /// **'{what} was not sent, because it waited too long for an answer.'**
+  String skyNotSentLate(String what);
+
+  /// A press in the sky page that was not carried out: the page asks the app first, and the app did not answer. what is the button's own English caption and the object, such as GoTo M 31 or Home
+  ///
+  /// In en, this message translates to:
+  /// **'{what} was not sent, because the app did not answer.'**
+  String skyNotSentNoAnswer(String what);
 
   /// A press in the sky page that was not carried out: the sky page failed before it was sent. what is the button's own English caption and the object, such as GoTo M 31, Home or Create Run M 31
   ///

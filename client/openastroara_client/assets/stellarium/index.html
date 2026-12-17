@@ -470,6 +470,9 @@ var ARA_TOKEN = qp('token', '');
 // Which page of the app's this is: when another one has its place, this one is
 // told nothing more and not believed.
 var ARA_PAGE = qp('page', '');
+// The one sentence of the app's that this page says itself, about a mount move: that
+// the app did not answer.
+var NO_ANSWER = qp('noAnswer', '{what}');
 // The DSS2 tile route carries the token in its PATH: the engine's HiPS loader
 // cannot set a header, so the per-run prefix is what keeps a rebinding page
 // from driving or reading the tile cache (#1143). No trailing slash — see the
@@ -509,7 +512,7 @@ function loadSite() {
 // Another place: an edit, another profile's or another rig's.
 function setSite(la, lo, el) {
   if (la === LAT && lo === LON && el === ELEV) return;
-  dropMove('rig');                                               // its horizon check was for the other one
+  dropMove('site');                                              // its horizon check was for the other one
   LAT = la; LON = lo; ELEV = el;
   stel.core.observer.latitude = LAT * D2R;
   stel.core.observer.longitude = LON * D2R;
@@ -708,6 +711,8 @@ function renderInfo(sel, again) {
     var vis = sel.computeVisibility();
     if (vis && vis.length && vis[0].rise != null) {
       riseMs = unixMsFromMjd(vis[0].rise);
+      // The last one, sometimes: nothing to wait for. The app works out the next.
+      if (riseMs <= Date.now()) riseMs = null;
       selRiseStr = new Date(unixMsFromMjd(vis[0].rise)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       rows.push(['Rise', selRiseStr]);
       rows.push(['Set', new Date(unixMsFromMjd(vis[0].set)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })]);
@@ -825,8 +830,9 @@ function altitudeAt(raHours, decDeg, ms) {
 //   id, told                       its number, and the app's hearing of it
 // Only one waits to be sent: a newer press and Stop take it away, Switch look and
 // another rig or site too, and then the person is told, by the app, since the page
-// shows no message in Simple Mode. The app knows which one waits, so it can tell
-// also when this page ends with it, and it is asked before anything is sent.
+// shows no message in Simple Mode. The app knows which one waits and for how long, so
+// it can tell also when this page ends with it, says when it has waited too long, and
+// is asked before anything is sent.
 var move = null, moveTimer = null, moveCount = 0;
 function pressMove(button) {
   dropMove();
@@ -839,8 +845,9 @@ function pressMove(button) {
   move.told = sayMove('move', move);
   return move;
 }
+function moveWord(m) { return m.button === 'i-goto' ? 'GoTo' : 'Home'; }
 function sayMove(type, m, why) {
-  return say({ type: type, id: m.id, what: m.button === 'i-goto' ? 'GoTo' : 'Home', name: m.name,
+  return say({ type: type, id: m.id, what: moveWord(m), name: m.name,
     turn: m.turn, api: m.api, why: why });
 }
 // The buttons speak for no move any more; one that was sent goes on.
@@ -868,17 +875,30 @@ function stopMoves() {
 }
 // Whether [m] may go to the mount now. The app has the last word: it knows of
 // another look, another rig or an Emergency Stop before this page has read of it,
-// and a page that slept or was replaced must not wake up and move a mount.
+// and a page that slept or was replaced must not wake up and move a mount. With no
+// clear answer in 5 s there is no move, and this page says so: the app may hear
+// nothing of it.
 function mayMove(m) {
   if (m.dropped) return Promise.resolve(false);
-  return m.told.then(function () {
-    return fetch('/araevent', { method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ type: 'moveNow', id: m.id }) });
-  }).then(function (r) {
-    if (r.ok) return !m.dropped;
-    return (r.status === 409 ? r.json() : Promise.resolve({}))
-      .then(function (no) { dropMove(no.why, m); return false; });
-  }).catch(function () { dropMove('', m); return false; });
+  return new Promise(function (done) {
+    var wait = setTimeout(noAnswer, 5000);
+    function over(yes) { clearTimeout(wait); done(yes && !m.dropped); }
+    function noAnswer() {
+      if (!m.dropped) {
+        dropMove('', m);
+        showSearchMsg('⚠ ' + NO_ANSWER.replace('{what}', function () { return (moveWord(m) + ' ' + m.name).trim(); }), 6000);
+      }
+      over(false);
+    }
+    m.told.then(function (r) {
+      return r && r.ok ? say({ type: 'moveNow', id: m.id }) : r;
+    }).then(function (r) {
+      if (r && r.ok) over(true);
+      else if (r && r.status === 409) return r.json().then(function (no) { dropMove(no.why, m); over(false); });
+      else if (r && r.status === 410) { dropMove('', m); over(false); }       // another page has the place of this one
+      else noAnswer();
+    }).catch(noAnswer);
+  });
 }
 function sayOnButton(m, text, busy, forMs) {
   if (m !== move) return;
@@ -954,6 +974,7 @@ function pressGoto() {
     return;
   }
   var m = pressMove('i-goto');
+  sayOnButton(m, 'Slewing…', true);          // from the press: the rig may take a while to answer
   runInProgress(m.api, function (running) {
     if (m.dropped) return;
     if (running) armGoto(m); else sendGoto(m, false);
@@ -2306,6 +2327,7 @@ function runCmd(c) {
   if (c.type === 'look') { setLook(!!c.bare, c.turn); return; }
   if (c.type === 'api') { setApi(c.url); return; }
   if (c.type === 'stopped') { stopMoves(); return; }   // Emergency Stop, pressed in the app
+  if (c.type === 'late') { if (move && move.id === c.id) dropMove('late'); return; }   // it waited too long
   if (araSky.hidden) araSkyWake(araSky, 1500);
   if (c.type === 'search') doSearch(c.q || '');
   else if (c.type === 'zoom') zoomBy(c.factor);

@@ -2258,5 +2258,8 @@
   "calibrationBiasAgain": "Os lights já têm bias correspondentes. Marque para capturá-los de novo.",
   "skyNotSentLook": "{what} não foi enviado, porque você trocou de visual antes.",
   "skyNotSentRig": "{what} não foi enviado, porque o setup mudou antes.",
+  "skyNotSentSite": "{what} não foi enviado, porque o local mudou antes.",
+  "skyNotSentLate": "{what} não foi enviado, porque esperou tempo demais por uma resposta.",
+  "skyNotSentNoAnswer": "{what} não foi enviado, porque o app não respondeu.",
   "skyNotSentPage": "{what} não foi enviado, porque o céu precisou carregar de novo."
 }

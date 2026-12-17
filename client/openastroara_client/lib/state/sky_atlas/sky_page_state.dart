@@ -7,12 +7,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_all/webview_all.dart';
 
+import '../../l10n/l10n.dart';
 import '../../services/bundled_catalogs.dart';
 import '../../services/planetarium_overlay.dart';
 import '../../services/planetarium_prefs_service.dart';
 import '../../services/stellarium_server.dart';
 import '../../util/planetarium_seed.dart';
 import '../alarm/local_emergency_stop_state.dart';
+import '../app_locale_state.dart';
 import '../night_mode_state.dart';
 import '../prefs_sync.dart';
 import '../profile_cache_state.dart';
@@ -51,7 +53,8 @@ class SkyPage {
 /// gone), and then once it is wanted: three times, and three more each time the
 /// person asks for the sky or comes back to the app.
 ///
-/// Its language is not told: the page has no translated text.
+/// Its language is not told: the page has no translated text but the one sentence
+/// in its address (`noAnswer`), which is in the language the app has then.
 class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   /// Linux draws the page in a window of its own.
   @visibleForTesting
@@ -81,6 +84,15 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   /// The mount move that was pressed in the page and is not sent yet, as the page
   /// said it. None is sent before [_refuses] let it.
   Map<String, Object?>? _move;
+  late DateTime _pressed;
+  Timer? _late;
+
+  /// How long a move may wait. Two answers of the rig come first: whether a run is
+  /// in progress, and the unpark, which it answers at once (202) and then carries
+  /// out by itself, however long the mount takes. The app allows 15 s and 8 s for
+  /// them elsewhere (`SequenceApi`, `EquipmentDeviceApi`), the page 5 s for the
+  /// app's own answer.
+  static const _longest = Duration(seconds: 30);
 
   @override
   AsyncValue<SkyPage> build() {
@@ -104,7 +116,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       _rig = url;
     }, fireImmediately: true);
     ref.listen(localEmergencyStopProvider, (_, _) {
-      _move = null;
+      _waits(null);
       send({'type': 'stopped'});
     });
     ref.listen(nightModeProvider, (_, _) => _applyNight());
@@ -113,6 +125,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     ref.onDispose(() {
       WidgetsBinding.instance.removeObserver(life);
       _watch?.cancel();
+      _late?.cancel();
       unawaited(_events?.cancel());
       unawaited(_toSequence.close());
       // Only ours: another container (a test's) may have its own by now.
@@ -188,20 +201,20 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   // numbers for a pick it knows; this is for every pick, and at once.
   void _pickStands() => scheduleMicrotask(() {
     if (!ref.mounted) return;
-    final site = _now['site'];
     ref
         .read(planetariumSelectionProvider.notifier)
-        .standAt(
-          site == null
-              ? null
-              : SiteLocation(
-                  latitudeDeg: site['lat']! as double,
-                  longitudeDeg: site['lon']! as double,
-                  elevationM: site['elev']! as double,
-                ),
-          ref.read(clockProvider)().toUtc(),
-        );
+        .standAt(_site, ref.read(clockProvider)().toUtc());
   });
+
+  /// Where the sky stands; null while that is not known.
+  SiteLocation? get _site => switch (_now['site']) {
+    null => null,
+    final site => SiteLocation(
+      latitudeDeg: site['lat']! as double,
+      longitudeDeg: site['lon']! as double,
+      elevationM: site['elev']! as double,
+    ),
+  };
 
   void _push(Map<String, Object?> now) =>
       _server?.pushCommand(jsonEncode(now), key: now['type']! as String);
@@ -283,7 +296,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   // plan must not be made from a box nobody sees.
   void _forget() {
     if (_move case final move?) _unsent({...move, 'why': 'page'});
-    _move = null;
+    _waits(null);
     ref.read(planetariumReadyProvider.notifier).set(false);
     ref.read(planetariumSelectionProvider.notifier).set(null);
     ref.read(planFramingProvider.notifier).set(PlanFraming.none);
@@ -352,6 +365,8 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       if (kDebugMode) 'debug': '1',
       if (ref.read(simpleModeActiveProvider)) 'bare': '1',
       'turn': '$_turn',
+      // For when it can't reach the app; it puts the press in.
+      'noAnswer': l10nFor(ref.read(appLocaleProvider)).skyNotSentNoAnswer('{what}'),
     };
     final url = Uri.parse('${server.baseUrl}/index.html')
         .replace(queryParameters: query);
@@ -443,7 +458,12 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       case 'selection':
         ref
             .read(planetariumSelectionProvider.notifier)
-            .fromPage(event['object'], again: event['again'] == true);
+            .fromPage(
+              event['object'],
+              again: event['again'] == true,
+              site: _site,
+              nowUtc: ref.read(clockProvider)().toUtc(),
+            );
       case 'displayPref':
         if (event['layers'] case final Map layers) {
           final chosen = {
@@ -478,11 +498,21 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
           _toSequence.add(event);
         }
       case 'move':
-        _move = event;
+        _waits(event);
       case 'moveOver' || 'moveDropped':
-        if (_move?['id'] == event['id']) _move = null;
+        if (_move?['id'] == event['id']) _waits(null);
         if (event['type'] == 'moveDropped') _unsent(event);
     }
+  }
+
+  // The page is told to drop a move that waits too long, and it says that it did, so
+  // the person is told once. A page that reads nothing then is refused.
+  void _waits(Map<String, Object?>? move) {
+    _late?.cancel();
+    _move = move;
+    if (move == null) return;
+    _pressed = ref.read(clockProvider)();
+    _late = Timer(_longest, () => send({'type': 'late', 'id': move['id']}));
   }
 
   // Which of the look and the rig is not the one the page pressed [event] in.
@@ -502,8 +532,11 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     if (event['type'] != 'moveNow') return null;
     final move = _move;
     if (move == null || move['id'] != event['id']) return '';
-    _move = null;
-    return _changedSince(move);
+    _waits(null);
+    // On the clock: no timer runs while the device sleeps.
+    final waited = ref.read(clockProvider)().difference(_pressed);
+    return _changedSince(move) ??
+        (waited.isNegative || waited > _longest ? 'late' : null);
   }
 
   void _unsent(Map<String, Object?> event) => ref
@@ -571,7 +604,8 @@ final skyPageProvider = NotifierProvider<SkyPageNotifier, AsyncValue<SkyPage>>(
 );
 
 /// A button of the sky page that was pressed and not carried out: its caption
-/// with the object, and what came first ('look', 'rig' or 'page': it failed).
+/// with the object, and what came first ('look', 'rig', 'site', 'late': it waited too
+/// long, or 'page': that failed).
 typedef SkyUnsent = ({String what, String why});
 
 /// Held until a look shows it (`StellariumView`): the page has no message that is

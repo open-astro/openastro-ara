@@ -167,6 +167,14 @@ test('a box that is on stays on its place in the sky when the site changes', asy
   near(f.targetRaDeg, 10.685);
 });
 
+test('another site is the whole of it for the engine: latitude, longitude and elevation', async () => {
+  const p = await open(false);
+  await p.cmd({ ...SITE, elev: 2400 });
+  const { latitude, longitude, elevation } = p.stel.core.observer;
+  near(latitude / D2R, -35); near(longitude / D2R, 149);
+  assert.equal(elevation, 2400);
+});
+
 test('Framing in the full UI opens where the sky is, as before', async () => {
   const p = await open(false);
   await p.pick('M 31');

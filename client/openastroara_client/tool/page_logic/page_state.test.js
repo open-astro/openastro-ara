@@ -65,7 +65,7 @@ const STATE = {
   // what was posted last, so that the same is not posted twice, and timers
   ...same('_msgTimer _frameBuildTimer _framingPosted _framingTimer'),
   // never written
-  ...same('D2R ARA_TOKEN ARA_PAGE DSS_BASE FRAME_FOV DISPLAY_LAYERS CAT_COLORS MIN_FOV MAX_FOV DEBUG'),
+  ...same('D2R ARA_TOKEN ARA_PAGE NO_ANSWER DSS_BASE FRAME_FOV DISPLAY_LAYERS CAT_COLORS MIN_FOV MAX_FOV DEBUG'),
 };
 function same(names) {
   return Object.fromEntries(names.split(' ').map((n) => [n, ['-', '-', '-', '-']]));
@@ -150,7 +150,7 @@ for (const [i, what, cmds, news] of [
     }
     if (what === 'look') assert.equal(p.w.curKey, null);
     if (what === 'profile') assert.equal(p.w.selAltDeg, 36.461, 'the card is there, with its numbers');
-    assert.deepEqual(p.said('moveDropped').map((m) => m.why), [what === 'look' ? 'look' : 'rig'], 'what was told');
+    assert.deepEqual(p.said('moveDropped').map((m) => m.why), [what === 'profile' ? 'site' : what], 'what was told');
   });
 }
 

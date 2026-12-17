@@ -14,7 +14,7 @@ const M31 = 10.685 / 15, M42 = 83.822 / 15;
 // them through: `let_('sequences')`. [run]: the state of the run in progress.
 async function open({ run, slew = 202, waits = ['sequences', 'unpark', 'home'], app } = {}) {
   const sent = [], held = [];
-  const p = await openPage({ api: A, optics: JSON.stringify(OPTICS) }, {
+  const p = await openPage({ api: A, optics: JSON.stringify(OPTICS), noAnswer: '{what}: no answer' }, {
     app,
     answer(method, url, body) {
       const what = url.split('/').pop().split('?')[0];
@@ -39,6 +39,7 @@ async function open({ run, slew = 202, waits = ['sequences', 'unpark', 'home'], 
 }
 const slews = (p) => p.sent.filter((s) => /slew|home/.test(s));
 const look = (bare, turn) => ({ type: 'look', bare, turn });
+const message = (p) => (p.el('searchmsg').style.display === 'block' ? p.el('searchmsg').textContent : null);
 const told = (p) => p.said('moveDropped').map((m) => [m.what, m.name, m.why]);
 
 test('a GoTo goes to the object it was pressed for, whatever is picked while the rig is asked', async () => {
@@ -235,15 +236,94 @@ for (const button of ['i-goto', 'i-home']) {
       assert.deepEqual(p.sent, [`${A} unpark`]);
       assert.deepEqual(told(p).map((t) => t[2]), why ? [why] : []);
       assert.equal(p.el(button).disabled, false);
+      assert.equal(message(p), null, 'the app tells, or the person did it');
     });
   }
 }
 
-test('the app does not answer: the mount does not move', async () => {
-  const p = await open({ waits: [], app: (e) => { if (e.type === 'moveNow') throw new Error('gone'); } });
+const never = () => new Promise(() => {}), gone = () => { throw new Error('gone'); };
+for (const [how, type, answer] of [
+  ['is asked and never answers', 'moveNow', never],
+  ['is asked and cannot be reached', 'moveNow', gone],
+  ['is asked and fails', 'moveNow', () => ({ status: 500 })],
+  ['never took the press', 'move', never],
+  ['could not be reached at the press', 'move', gone],
+  ['failed at the press', 'move', () => ({ status: 500 })],
+]) {
+  test(`the app ${how}: the mount does not move, the button is free again, and the page says so`, async () => {
+    for (const [button, what] of [['i-goto', 'GoTo M 31'], ['i-home', 'Home']]) {
+      const p = await open({ waits: [], app: (e) => (e.type === type ? answer() : undefined) });
+      await p.click(button);
+      await p.pass(5000);
+      assert.deepEqual(slews(p), []);
+      assert.deepEqual([p.el(button).textContent, p.el(button).disabled], [what.split(' ')[0], false]);
+      assert.equal(message(p), `⚠ ${what}: no answer`);
+    }
+  });
+}
+
+test('an app that takes 3 s to answer: the move waits, goes once, and nothing is said', async () => {
+  let yes;
+  const p = await open({ waits: [], app: (e) => (e.type === 'moveNow' ? new Promise((r) => { yes = r; }) : undefined) });
   await p.click('i-goto');
+  await p.pass(3000);
   assert.deepEqual(slews(p), []);
-  assert.equal(p.el('i-goto').textContent, 'GoTo');
+  yes();
+  await p.settle();
+  assert.equal(slews(p).length, 1);
+  await p.pass(1900);
+  assert.equal(p.el('i-goto').textContent, 'Slewing…');
+  await p.pass(1000);
+  assert.equal(slews(p).length, 1);
+  assert.equal(message(p), null);
+});
+
+test('a yes that comes after the page gave up moves nothing', async () => {
+  let yes;
+  const p = await open({ waits: [], app: (e) => (e.type === 'moveNow' ? new Promise((r) => { yes = r; }) : undefined) });
+  await p.click('i-goto');
+  await p.pass(5000);
+  yes();
+  await p.settle();
+  assert.deepEqual(slews(p), []);
+});
+
+test('the app is not asked before it has heard of the press', async () => {
+  let took;
+  const p = await open({ waits: [], app: (e) => (e.type === 'move' ? new Promise((r) => { took = r; }) : undefined) });
+  await p.click('i-goto');
+  assert.deepEqual(heard(p), ['move 1']);
+  took();
+  await p.settle();
+  assert.deepEqual(heard(p), ['move 1', 'moveNow 1']);
+  assert.equal(slews(p).length, 1);
+});
+
+// The app counts the time since the press, and says when it was too long.
+for (const [button, waits, word, what] of [
+  ['i-goto', ['sequences', 'unpark'], 'Slewing…', ['GoTo', 'M 31', 'late']],
+  ['i-home', ['unpark'], 'Homing…', ['Home', '', 'late']],
+]) {
+  test(`${button} shows that it waits from the press, and one the app finds too old is dropped and told`, async () => {
+    const p = await open();
+    await p.click(button);
+    assert.deepEqual([p.el(button).textContent, p.el(button).disabled], [word, true]);
+    await p.cmd({ type: 'late', id: 7 });
+    assert.deepEqual(told(p), [], 'of another press');
+    await p.cmd({ type: 'late', id: 1 });
+    assert.deepEqual([p.el(button).textContent, p.el(button).disabled], [word === 'Homing…' ? 'Home' : 'GoTo', false]);
+    assert.deepEqual(told(p), [what]);
+    await p.let_(waits[0]);
+    assert.deepEqual(slews(p), []);
+  });
+}
+
+test('a run found after the press: the button asks, and no longer shows that it waits', async () => {
+  const p = await open({ run: 'running' });
+  await p.click('i-goto');
+  assert.equal(p.el('i-goto').textContent, 'Slewing…');
+  await p.let_('sequences');
+  assert.deepEqual([p.el('i-goto').textContent, p.el('i-goto').disabled], ['Slew anyway', false]);
 });
 
 test('a look that changes while the app is asked: not sent, and told once', async () => {
@@ -311,7 +391,7 @@ test('another site (a profile, an edit) while a GoTo waits: its horizon check wa
   await p.cmd({ type: 'site', lat: -35, lon: 149, elev: 0 });
   await p.let_('sequences');
   assert.deepEqual(p.sent, []);
-  assert.deepEqual(told(p), [['GoTo', 'M 31', 'rig']]);
+  assert.deepEqual(told(p), [['GoTo', 'M 31', 'site']]);
 });
 
 test("Stop is free at once for another rig, and the last rig's answer says nothing there", async () => {

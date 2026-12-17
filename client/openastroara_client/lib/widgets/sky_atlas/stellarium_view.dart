@@ -141,6 +141,8 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
     userNotifier(context)(switch (unsent.why) {
       'look' => l10n.skyNotSentLook(unsent.what),
       'rig' => l10n.skyNotSentRig(unsent.what),
+      'site' => l10n.skyNotSentSite(unsent.what),
+      'late' => l10n.skyNotSentLate(unsent.what),
       _ => l10n.skyNotSentPage(unsent.what),
     }, refused: true);
   }
