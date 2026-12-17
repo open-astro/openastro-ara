@@ -15,3 +15,4 @@
 
 - **A camera warm-up that was cut short reads as failed** (#1901): when the camera refused a step of the warm-up, the cooler went off early and End Night still called it done. And with a camera that Ara lost contact with, End Night said that no warm-up was needed; now it says that the camera may still be cold.
 - **Emergency Stop ends a shutdown from the moment it is pressed** (#1901): a hung device that held up the stop could let the computer go down first.
+- **The daemon stops in about a second with the app open** (#1901): it waited 30 seconds for the app's open connection on every stop, restart and update.
