@@ -264,6 +264,12 @@ const features = <Feature>[
     full: Way([], shows: 'Emergency Stop'),
   ),
   Feature(
+    "Shut down or restart the rig's computer",
+    simple: Way(['tip:Shut down'], shows: '#shutdown-go'),
+    full: Way(['tip:Shut down'], shows: '#shutdown-go'),
+    covers: ['ShutdownWindow'],
+  ),
+  Feature(
     'Emergency Stop on the pages that cover the main screen',
     simple: ByItself(
       'you open one of them',

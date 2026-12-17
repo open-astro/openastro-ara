@@ -14,6 +14,7 @@ class InlineChoices<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.detail,
+    this.enabled,
     this.style,
   });
 
@@ -27,6 +28,9 @@ class InlineChoices<T> extends StatelessWidget {
 
   /// A line under an option's label.
   final String? Function(T)? detail;
+
+  /// False greys one option out; [detail] then says why.
+  final bool Function(T)? enabled;
   final TextStyle? style;
 
   @override
@@ -45,7 +49,7 @@ class InlineChoices<T> extends StatelessWidget {
             RadioListTile<T>(
               key: Key('$id-$i'),
               value: o.$1,
-              enabled: onChanged != null,
+              enabled: onChanged != null && (enabled?.call(o.$1) ?? true),
               dense: true,
               contentPadding: EdgeInsets.zero,
               title: Text(o.$2, style: style),

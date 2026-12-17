@@ -22,6 +22,7 @@ import 'guider/guider_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'settings/safety_policies_state.dart';
 import 'settings/site_settings_state.dart';
+import 'shutdown_state.dart';
 import 'simple_calibration_state.dart' show simpleCalibrationProvider;
 import 'simple_messages_state.dart';
 import 'simple_run_state.dart';
@@ -54,6 +55,9 @@ enum MonitorStatus {
 /// The top line's condition, the first that applies in this order (#1724).
 enum MonitorVerdictKind {
   linkLost,
+  // The link is gone because someone shut the rig down or restarted it.
+  rigShutsDown,
+  rigRestarts,
   // Emergency Stop's outcome, or an error: Monitor draws no pills (#1724
   // re-audit), so the top line says it.
   message,
@@ -670,6 +674,13 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         frozenSince: since,
         verdict: failed != null
             ? monitorMessageVerdict(failed)
+            : ref.watch(rigLeavesProvider)
+            ? MonitorVerdict(
+                ref.watch(shutdownProvider.select((s) => s.restart))
+                    ? MonitorVerdictKind.rigRestarts
+                    : MonitorVerdictKind.rigShutsDown,
+                MonitorStatus.changing,
+              )
             : MonitorVerdict(MonitorVerdictKind.linkLost, MonitorStatus.fault, at: since),
         now: last.now,
         upNext: last.upNext,

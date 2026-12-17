@@ -317,6 +317,14 @@ Map<String, Object?> rigAnswers() {
     '/api/v1/notifications': {'items': <Object?>[], 'has_more': false},
     '/api/v1/faults': {'items': <Object?>[], 'has_more': false},
     '/api/v1/server/info': {'server_uuid': 'rig', 'version': '1.0.0'},
+    '/api/v1/end-night/status': {
+      'state': 'idle',
+      'run_id': null,
+      'cancellable': false,
+      'cancel_requested': false,
+      'steps': <Object?>[],
+      'host_actions': ['shut_down', 'restart'],
+    },
   };
 }
 

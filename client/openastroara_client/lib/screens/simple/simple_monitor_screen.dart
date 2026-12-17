@@ -872,6 +872,8 @@ class _Tile extends StatelessWidget {
         l10n.monitorLinkLost(_age(clock.difference(v.at ?? clock))),
         l10n.monitorLinkLostReason,
       ),
+    MonitorVerdictKind.rigShutsDown => (l10n.shutdownGoing, null),
+    MonitorVerdictKind.rigRestarts => (l10n.shutdownRestarting, null),
     MonitorVerdictKind.deviceDropped => (l10n.monitorDeviceDropped(device(v.device!)), l10n.monitorDeviceDroppedReason),
     MonitorVerdictKind.unsafe => (
         v.breach == null ? l10n.deviceUnsafe : '${l10n.deviceUnsafe} · ${simpleWeatherBreachText(l10n, v.breach!)}',
