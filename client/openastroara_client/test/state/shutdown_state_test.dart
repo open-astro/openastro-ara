@@ -63,6 +63,7 @@ Map<String, dynamic> _status(
 class _Rig implements EndNightApi {
   Map<String, dynamic> now = _status('idle', run: null, cancellable: false);
   Object? fails;
+  Refusal? refuses;
   Completer<void>? holds;
 
   /// The answer to a start or a cancel is lost, and the app gives up on it
@@ -73,6 +74,7 @@ class _Rig implements EndNightApi {
   var _run = 0;
 
   Future<EndNightStatus> _answerWrite() {
+    if (refuses != null) return Future.error(refuses!);
     final lost = this.lost;
     if (lost == null) return _answer();
     return Future.delayed(
@@ -96,7 +98,7 @@ class _Rig implements EndNightApi {
     required bool restart,
   }) {
     sent.add('start ${mount.name}${restart ? ' restart' : ''}');
-    if (fails == null && !unheard) {
+    if (fails == null && refuses == null && !unheard) {
       now = _status('running', run: 'r${++_run}', step: 'abort_run', restart: restart);
     }
     return _answerWrite();
@@ -541,19 +543,20 @@ void main() {
     expect(n.state.sending, isFalse);
     expect(n.state.stage, ShutdownStage.ask);
 
-    n.rig.holds = Completer();
-    n.rig.fails = const Refusal(
-      cause: RefusalCause.endNightInProgress,
-      reason: 'end-night-in-progress',
-      detail: null,
-    );
+    // The rig answers again, and someone else started one meanwhile.
+    n.rig.fails = null;
+    n.async.elapse(const Duration(seconds: 4));
+    n.rig
+      ..now = _status('running', step: 'warm_cooler')
+      ..refuses = const Refusal(
+        cause: RefusalCause.endNightInProgress,
+        reason: 'end-night-in-progress',
+        detail: null,
+      );
     unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
     n.settle();
-    n.rig.holds!.complete();
-    n.rig.now = _status('running', step: 'warm_cooler');
-    Future(() => n.rig.fails = null);
-    n.async.elapse(const Duration(seconds: 4));
     expect(n.state.stage, ShutdownStage.steps);
+    expect(n.state.error, isA<Refusal>());
   }));
 
   test('a start that the rig took is no failure, although its answer was lost', _night((n) {

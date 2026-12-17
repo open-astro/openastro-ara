@@ -595,7 +595,9 @@ void main() {
           await tester.sendKeyEvent(key);
           await tester.pump();
         }
+        await settle(tester);
         expect(rig.told.where((p) => p.startsWith(_start)), isEmpty);
+        expect(_in(find.text("Shut down the rig's computer")), findsOneWidget);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await settle(tester);
         expect(find.byKey(const Key('shutdown-window')), findsNothing);
