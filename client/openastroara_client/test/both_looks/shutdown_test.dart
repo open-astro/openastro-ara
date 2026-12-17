@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -336,6 +339,85 @@ void main() {
         await closeLook(tester, shell);
       });
 
+      testWidgets('a camera that did not warm up is named again when the power may go', (tester) async {
+        for (final warmed in [false, true]) {
+          final link = RigLink();
+          final shell = await showLook(tester, look, _rig(), socket: link.call);
+          await _open(tester);
+          await _press(tester, 'shutdown-go');
+          link.send('end_night.progress', {
+            'run_id': 'r1', 'state': 'running', 'step': 'warm_cooler',
+            'step_state': warmed ? 'done' : 'failed', 'detail': null, 'cancellable': true,
+          });
+          _goDown(link);
+          await settle(tester);
+          link.drop();
+          await settle(tester);
+          final cold = _in(find.textContaining('It may still be cold.'));
+          expect(_in(find.textContaining('has left the network')), findsOneWidget);
+          expect(cold, warmed ? findsNothing : findsOneWidget);
+          await tester.pump(const Duration(seconds: 100));
+          await settle(tester);
+          expect(_in(find.text('You can switch the power off')), findsOneWidget);
+          expect(cold, warmed ? findsNothing : findsOneWidget);
+          await closeLook(tester, shell);
+        }
+      });
+
+      testWidgets('a mount Ara lost contact with is no mount that is not there: nothing starts', (tester) async {
+        for (final state in ['error', 'connecting']) {
+          final shell = await showLook(tester, look, _rig({
+            '/api/v1/equipment/telescope': {'device_id': 'd', 'name': 'Mount', 'state': state},
+          }));
+          // The full UI says first, in a dialog, that the mount needs a person.
+          final told = find.descendant(of: find.byType(Dialog), matching: find.text('Close'));
+          if (told.evaluate().isNotEmpty) {
+            await tester.tap(told);
+            await settle(tester);
+          }
+          await _open(tester);
+          expect(_in(find.textContaining('Ara has no contact with the mount')), findsOneWidget, reason: state);
+          expect(find.byKey(const Key('shutdown-go')), findsNothing, reason: state);
+          await closeLook(tester, shell);
+        }
+      });
+
+      testWidgets('an event link that died unnoticed does not say that the rig is still on', (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        final shell = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        _goDown(link);
+        await settle(tester);
+        rig.off = true;
+        await tester.pump(kShutdownStillUp + const Duration(seconds: 1));
+        await settle(tester);
+        expect(_in(find.textContaining('has left the network')), findsOneWidget);
+        expect(_in(find.textContaining('That did not work')), findsNothing);
+        await tester.pump(kShutdownHaltWait);
+        await settle(tester);
+        expect(_in(find.text('You can switch the power off')), findsOneWidget);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('back in front, the app asks the rig whether it went down', (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        final shell = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        _goDown(link);
+        await settle(tester);
+        rig.answers[_statusPath] = {'state': 'idle', 'steps': <Object?>[], 'host_actions': ['shut_down']};
+        tester.binding
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await settle(tester);
+        expect(_in(find.text('The rig did not shut down')), findsOneWidget);
+        await closeLook(tester, shell);
+      });
+
       testWidgets('with no rig in reach the button is off, and says why', (tester) async {
         final link = RigLink();
         final shell = await showLook(tester, look, _rig(), socket: link.call);
@@ -385,6 +467,54 @@ void main() {
       });
     });
   }
+
+  testWidgets("Android's Back closes the window, and leaves the page under it and the app alone", (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final handled = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.setFrameworkHandlesBack') handled.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final shell = await showLook(tester, Look.phone, _rig());
+
+    // Over the shell alone, where Android would leave the app.
+    handled.clear();
+    await _open(tester);
+    expect(handled, [true]);
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await settle(tester);
+    expect(find.byKey(const Key('shutdown-window')), findsNothing);
+    expect(handled, [true, false]);
+
+    final pages = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(pages.push(MaterialPageRoute<void>(builder: (_) => const Text('a page'))));
+    await settle(tester);
+    expect(handled.last, true);
+    shell.read(shutdownProvider.notifier).show();
+    await settle(tester);
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await settle(tester);
+    expect(find.byKey(const Key('shutdown-window')), findsNothing);
+    expect(find.text('a page'), findsOneWidget);
+    expect(handled.last, true, reason: 'the page still takes Back');
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await settle(tester);
+    expect(find.text('a page'), findsNothing);
+    await closeLook(tester, shell);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('a phone on its side shows that the choices go on below', (tester) async {
+    final shell = await showLook(tester, Look.phone, _rig(), size: const Size(844, 390));
+    await _open(tester);
+    final bar = tester.widget<Scrollbar>(_in(find.byType(Scrollbar)));
+    expect(bar.controller!.position.maxScrollExtent, greaterThan(0));
+    expect(bar.thumbVisibility, isTrue);
+    await closeLook(tester, shell);
+  });
 
   testWidgets('the progress goes along when the look changes', (tester) async {
     final rig = _rig();

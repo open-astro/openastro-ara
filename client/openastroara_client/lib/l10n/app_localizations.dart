@@ -13692,6 +13692,12 @@ abstract class AppLocalizations {
   /// **'The rig\'s computer cannot do that from the app: a part of its software is missing. Update the rig\'s software, or install it again.'**
   String get refusalHostActionUnavailable;
 
+  /// Refusal (host-busy): a shutdown or restart of the rig's computer was asked for while an update installs, or a drive is formatted or checked
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is installing an update or working on a drive. Wait until that is done, then try again.'**
+  String get refusalHostBusy;
+
   /// Tooltip of the power button, right of the settings gear, in both looks
   ///
   /// In en, this message translates to:
@@ -13755,7 +13761,7 @@ abstract class AppLocalizations {
   /// A step in the shutdown window's list
   ///
   /// In en, this message translates to:
-  /// **'Guiding and everything else the rig does stop.'**
+  /// **'Guiding stops, and so does everything else on the rig.'**
   String get shutdownWillStop;
 
   /// A step in the shutdown window's list: the mount is left where it is
@@ -13787,6 +13793,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara is not connected to the mount, so it cannot switch its tracking off. Check the mount yourself.'**
   String get shutdownNoMount;
+
+  /// In the shutdown window in place of everything else: Ara lost the mount, or is still connecting to it, so no shutdown can start
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.'**
+  String get shutdownMountLost;
 
   /// A step in the shutdown window's list: the camera's cooler is on
   ///
@@ -14117,6 +14129,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The rig has been off the network for a minute and a half, so its computer should be off. If a light on the computer still flickers, wait until it stops.'**
   String get shutdownSafe;
+
+  /// In the shutdown window while the rig's computer halts and after it: the warm-up of the camera failed
+  ///
+  /// In en, this message translates to:
+  /// **'The camera did not warm up as it should. It may still be cold.'**
+  String get shutdownMaybeCold;
 
   /// In the shutdown window while the rig restarts
   ///

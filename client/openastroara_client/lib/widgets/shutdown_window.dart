@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
 import '../models/end_night.dart';
+import '../models/equipment_device_status.dart';
 import '../screens/simple/simple_shell.dart' show SimplePanel, simpleTheme;
 import '../state/alarm/safety_alarm_state.dart';
 import '../state/equipment/camera_state.dart';
@@ -35,6 +36,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
   // No button has the focus: an Enter meant for the page must start nothing.
   final _scope = FocusScopeNode(debugLabel: 'Shut down');
   late final KeyboardKeeper _keyboard;
+  final _scroll = ScrollController();
 
   // Asked anew every time: the mount moves only when it was chosen for now.
   var _mount = ShutdownMount.leave;
@@ -56,6 +58,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
   @override
   void dispose() {
     _keyboard.dispose();
+    _scroll.dispose();
     _scope.dispose();
     super.dispose();
   }
@@ -173,21 +176,34 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
           ),
         ),
         Flexible(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: AraSpace.s12,
-              children: [
-                ...body,
-                if (now.error case final why?)
-                  _Note(
-                    context.l10n.shutdownFailed(
-                      failureReason(context.l10n, why),
-                    ),
-                    icon: Icons.error_outline,
-                    color: AraColors.errorText,
-                  ),
-              ],
+          child: ScrollConfiguration(
+            // A desktop brings a bar of its own.
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: Scrollbar(
+              controller: _scroll,
+              // Where the list is cut off, the mount choices may be below.
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                padding: const EdgeInsetsDirectional.only(end: AraSpace.s12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: AraSpace.s12,
+                  children: [
+                    ...body,
+                    if (now.error case final why?)
+                      _Note(
+                        context.l10n.shutdownFailed(
+                          failureReason(context.l10n, why),
+                        ),
+                        icon: Icons.error_outline,
+                        color: AraColors.errorText,
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -226,6 +242,10 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
     Widget note(String text, {bool warn = false}) => warn
         ? _Note(text, icon: Icons.warning_amber, color: AraColors.accentBusy)
         : Text(text, style: kSimpleText);
+    // The list of steps is gone by then, and the notice is on the rig.
+    final cold =
+        now.status?.stateOf(EndNightSteps.warmCooler) ==
+        EndNightStepState.failed;
     return switch (now.stage) {
       ShutdownStage.ask => _ask(l, now, close),
       ShutdownStage.steps => (
@@ -284,7 +304,11 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
         going,
         now.restart
             ? [note(l.shutdownRestartGoing)]
-            : [note(l.shutdownGone), note(l.shutdownDoNotCut, warn: true)],
+            : [
+                note(l.shutdownGone),
+                note(l.shutdownDoNotCut, warn: true),
+                if (cold) note(l.shutdownMaybeCold, warn: true),
+              ],
         [close],
       ),
       ShutdownStage.safe => (
@@ -295,6 +319,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
             icon: Icons.check_circle_outline,
             color: AraColors.accentConnected,
           ),
+          if (cold) note(l.shutdownMaybeCold, warn: true),
         ],
         [close],
       ),
@@ -369,6 +394,12 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
 
     final mount = ref.watch(mountProvider).value;
     final connected = mount?.isConnected ?? false;
+    // The rig would stop the plan, and then stay on for want of an answer.
+    if (mount != null &&
+        !connected &&
+        mount.connectionState != EquipmentConnectionState.disconnected) {
+      return only(l.shutdownMountLost);
+    }
     final parked = connected && mount!.parked;
     final cooling = switch (ref.watch(cameraStatusProvider).value) {
       final camera? => camera.isConnected && camera.coolerOn,
@@ -488,6 +519,77 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
           : l.shutdownNamedPlanRuns(name),
       icon: Icons.warning_amber,
       color: AraColors.accentBusy,
+    );
+  }
+}
+
+/// What the device tells the app and the window has to know. Android's Back
+/// closes the open window, before a page under it hears of it: the app's
+/// listeners are asked in the order they came, so this one stands above
+/// [MaterialApp]. And back in front, the app looks where the rig is by now.
+class ShutdownSystemEvents extends ConsumerStatefulWidget {
+  const ShutdownSystemEvents({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<ShutdownSystemEvents> createState() =>
+      _ShutdownSystemEventsState();
+}
+
+class _ShutdownSystemEventsState extends ConsumerState<ShutdownSystemEvents>
+    with WidgetsBindingObserver {
+  var _pagesTakeBack = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!ref.read(shutdownProvider).open ||
+        ref.read(safetyAlarmShowingProvider)) {
+      return false;
+    }
+    ref.read(shutdownProvider.notifier).hide();
+    return true;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(shutdownProvider.notifier).resumed();
+    }
+  }
+
+  /// Without this Android leaves the app and does not ask, as [WidgetsApp]
+  /// has it; like there, not before the app is ready.
+  void _tellSystem() {
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life == null || life == AppLifecycleState.detached) return;
+    SystemNavigator.setFrameworkHandlesBack(
+      _pagesTakeBack || ref.read(shutdownProvider).open,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(shutdownProvider.select((s) => s.open), (_, _) => _tellSystem());
+    return NotificationListener<NavigationNotification>(
+      onNotification: (n) {
+        _pagesTakeBack = n.canHandlePop;
+        _tellSystem();
+        return true;
+      },
+      child: widget.child,
     );
   }
 }

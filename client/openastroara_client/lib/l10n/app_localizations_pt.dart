@@ -8328,6 +8328,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The rig\'s computer cannot do that from the app: a part of its software is missing. Update the rig\'s software, or install it again.';
 
   @override
+  String get refusalHostBusy =>
+      'The rig\'s computer is installing an update or working on a drive. Wait until that is done, then try again.';
+
+  @override
   String get shutdownTip => 'Shut down';
 
   @override
@@ -8363,7 +8367,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownWillStop =>
-      'Guiding and everything else the rig does stop.';
+      'Guiding stops, and so does everything else on the rig.';
 
   @override
   String get shutdownWillStay =>
@@ -8383,6 +8387,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get shutdownNoMount =>
       'Ara is not connected to the mount, so it cannot switch its tracking off. Check the mount yourself.';
+
+  @override
+  String get shutdownMountLost =>
+      'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.';
 
   @override
   String get shutdownWillWarm =>
@@ -8561,6 +8569,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get shutdownSafe =>
       'The rig has been off the network for a minute and a half, so its computer should be off. If a light on the computer still flickers, wait until it stops.';
+
+  @override
+  String get shutdownMaybeCold =>
+      'The camera did not warm up as it should. It may still be cold.';
 
   @override
   String get shutdownRestartGoing =>
@@ -17004,6 +17016,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O computador do setup não consegue fazer isso pelo app: falta uma parte do software dele. Atualize o software do setup ou instale-o de novo.';
 
   @override
+  String get refusalHostBusy =>
+      'O computador do setup está instalando uma atualização ou trabalhando em um disco. Espere isso terminar e tente de novo.';
+
+  @override
   String get shutdownTip => 'Desligar';
 
   @override
@@ -17039,7 +17055,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownWillStop =>
-      'A guiagem e tudo o mais que o setup faz param.';
+      'A guiagem para, e tudo o mais no setup também.';
 
   @override
   String get shutdownWillStay =>
@@ -17060,6 +17076,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get shutdownNoMount =>
       'O Ara não está conectado à montagem, então não pode desligar o rastreamento dela. Verifique a montagem você mesmo.';
+
+  @override
+  String get shutdownMountLost =>
+      'O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.';
 
   @override
   String get shutdownWillWarm =>
@@ -17239,6 +17259,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get shutdownSafe =>
       'O setup está fora da rede há um minuto e meio, então o computador dele deve estar desligado. Se uma luz no computador ainda piscar, espere ela parar.';
+
+  @override
+  String get shutdownMaybeCold =>
+      'A câmera não aqueceu como deveria. Ela ainda pode estar fria.';
 
   @override
   String get shutdownRestartGoing =>

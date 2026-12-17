@@ -23,6 +23,9 @@ class FakeRig extends HttpOverrides {
   /// What a write answers, by its path.
   final replies = <String, Object?>{};
 
+  /// Its computer is off: nobody answers.
+  var off = false;
+
   /// What the app told the rig to do: the paths of its writes, in order.
   final told = <String>[];
 
@@ -342,7 +345,9 @@ class _Client implements HttpClient {
 
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async =>
-      _Request(_rig, method, url);
+      _rig.off
+      ? throw const SocketException('the rig is off')
+      : _Request(_rig, method, url);
 
   // The knobs (timeouts, certificates) and close().
   @override

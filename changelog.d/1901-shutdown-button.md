@@ -4,9 +4,10 @@
 
 ### Added (Daemon)
 
-- **End Night takes the person's choice for the mount** (#1901): `POST /api/v1/end-night` takes `mount` (`leave`, `home` or `park`) and `restart_host`. With `mount` the mount makes no other move, and tracking counts as off only when the mount itself reads so. When the chosen move fails or tracking is not confirmed off, the action ends at once in the new state `stopped`: the computer stays on, the camera keeps its cooling, and a critical notification says why. A plan started during the warm-up also keeps the computer on. `GET /api/v1/end-night/status` says with `host_actions` what the computer can do; one without the helper is refused with the new `host-action-unavailable` cause before anything runs. A `POST` without a body does what it did.
+- **End Night takes the person's choice for the mount** (#1901): `POST /api/v1/end-night` takes `mount` (`leave`, `home` or `park`) and `restart_host`. With `mount` the mount makes no other move, and tracking counts as off only when the mount itself reads so. When the chosen move fails or tracking is not confirmed off, the action ends at once in the new state `stopped`: the computer stays on, the camera keeps its cooling, and a critical notification says why. A plan started during the warm-up also keeps the computer on. `GET /api/v1/end-night/status` says with `host_actions` what the computer can do; one without the helper is refused with the new `host-action-unavailable` cause before anything runs, and a start while an update installs or a drive is formatted or checked with `host-busy`. A `POST` without a body does what it did.
 - **A helper unit that restarts the computer** (#1901): the package installs `openastroara-reboot.service`, owned by root, and a polkit rule that lets the daemon start that one unit and nothing else, like the one that shuts the computer down.
 
 ### Changed (Daemon)
 
+- **A camera warm-up that was cut short reads as failed** (#1901): when the camera refused a step of the warm-up, the cooler went off early and End Night still called it done.
 - **Emergency Stop ends a shutdown from the moment it is pressed** (#1901): a hung device that held up the stop could let the computer go down first.

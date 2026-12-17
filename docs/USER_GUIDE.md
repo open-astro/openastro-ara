@@ -736,6 +736,13 @@ only opens a window: nothing happens before you press **Shut down** in it.
   computer stays on.** The rig stops there, the camera stays cold, and the window and a critical
   notice say why. Check the mount and try again. If the mount has no power any more, disconnect it in
   Ara first. With no mount connected, Ara cannot switch its tracking off: it says so, and you check it.
+  While Ara has lost contact with the mount, or is still connecting to it, nothing can be started.
+- **A mount that Ara loses after its tracking was confirmed off does not keep the computer on**, for
+  example when you cut the mount's power while the camera warms up.
+- **If the camera does not warm up as it should, the computer still shuts down.** The window says that
+  the camera may still be cold, also when the power may go.
+- A shutdown does not start while the rig installs an update, or formats or checks a drive. One of them
+  started during the warm-up keeps the computer on, with a critical notice.
 - **Cut the power only when the window says "You can switch the power off".** That is a minute and a
   half after the rig left the network: before, its computer may still be writing. Ara cannot see the
   computer any more then, so wait longer if one of its lights still flickers. If the rig answers again,

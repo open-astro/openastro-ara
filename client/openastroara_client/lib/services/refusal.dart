@@ -28,7 +28,8 @@ enum RefusalCause {
   poseCheckNotNeeded('pose-check-not-needed'),
   poseSyncNotOffered('pose-sync-not-offered'),
   mountNotConnected('mount-not-connected'),
-  hostActionUnavailable('host-action-unavailable');
+  hostActionUnavailable('host-action-unavailable'),
+  hostBusy('host-busy');
 
   const RefusalCause(this.token);
 

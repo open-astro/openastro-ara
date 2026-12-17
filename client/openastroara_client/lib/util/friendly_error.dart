@@ -135,6 +135,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.poseSyncNotOffered => l.refusalPoseSyncNotOffered,
     RefusalCause.mountNotConnected => l.refusalMountNotConnected,
     RefusalCause.hostActionUnavailable => l.refusalHostActionUnavailable,
+    RefusalCause.hostBusy => l.refusalHostBusy,
     null => _firstLine(r.detail),
   };
 }
