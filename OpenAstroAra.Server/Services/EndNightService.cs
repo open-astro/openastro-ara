@@ -73,6 +73,7 @@ public sealed partial class EndNightService : IDisposable {
     private bool _restartHost;
     private long _emergencyStopsAtStart;
     private bool _cancelRequested;
+    private string? _endedBy;
     // True from the moment the poweroff step commits to starting the host's poweroff: nothing cancels it after.
     private bool _poweroffStarted;
     private DateTimeOffset? _startedUtc;
@@ -159,6 +160,7 @@ public sealed partial class EndNightService : IDisposable {
             _restartHost = restartHost;
             _emergencyStopsAtStart = EmergencyStops();
             _cancelRequested = false;
+            _endedBy = null;
             _poweroffStarted = false;
             _startedUtc = _time.GetUtcNow();
             _endedUtc = null;
@@ -176,13 +178,16 @@ public sealed partial class EndNightService : IDisposable {
 
     /// <summary>Ask the action to stop at the next step boundary. A no-op when nothing runs or the host
     /// poweroff has started; the returned status says whether it can still be cancelled.</summary>
-    public EndNightStatusDto Cancel() {
+    /// <param name="by">The ladder that ends it in place of a person (a <see cref="MountStopReasons"/> value): the safety or
+    /// a fault park. Nobody asked for that end, so a start with a mount choice then ends as <c>stopped</c>, with its notice.</param>
+    public EndNightStatusDto Cancel(string? by = null) {
         CancellationTokenSource? toCancel = null;
         EndNightStatusDto status;
         Guid runId;
         lock (_lock) {
             if (CancellableLocked() && !_cancelRequested) {
                 _cancelRequested = true;
+                _endedBy = by is MountStopReasons.EmergencyStop ? null : by;
                 toCancel = _cancel;
             }
             runId = _runId ?? Guid.Empty;
@@ -301,15 +306,26 @@ public sealed partial class EndNightService : IDisposable {
                 if (ask.Mount is not null && step.State == EndNightStepStates.Failed) stopped = step.Detail + " The other steps ran.";
                 return step;
             }).ConfigureAwait(false);
-            if (stopped is not null && !cancelled && !IsCancelRequested()) await NotifyStoppedAsync(ask, stopped).ConfigureAwait(false);
+            if (ask.Mount is not null && EndedBy() is not null) {
+                cancelled = false;
+                stopped = "The rig's own reaction to bad weather or a fault ended it. The steps after it did not run: a cooled camera is still cold. Check the rig, then try again.";
+                await NotifyStoppedAsync(ask, stopped).ConfigureAwait(false);
+            } else if (stopped is not null && !cancelled && !IsCancelRequested()) {
+                await NotifyStoppedAsync(ask, stopped).ConfigureAwait(false);
+            }
         } finally {
-            await FinishAsync(runId, cancelled || IsCancelRequested() ? EndNightStates.Cancelled
+            await FinishAsync(runId, cancelled || (IsCancelRequested() && EndedBy() is null) ? EndNightStates.Cancelled
                 : stopped is not null ? EndNightStates.Stopped : EndNightStates.Complete).ConfigureAwait(false);
         }
     }
 
     /// <summary>What one start asked for.</summary>
     private sealed record Ask(bool ShutDownHost, string? Mount, bool RestartHost);
+
+    // The ladder that ended the action; null while none did, and for an end a person asked for.
+    private string? EndedBy() {
+        lock (_lock) { return EmergencyStops() != _emergencyStopsAtStart ? null : _endedBy; }
+    }
 
     private bool IsCancelRequested() {
         lock (_lock) { return IsCancelRequestedLocked(); }

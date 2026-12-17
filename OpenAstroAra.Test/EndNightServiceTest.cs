@@ -743,6 +743,33 @@ namespace OpenAstroAra.Test {
             Assert.That(Calls(), Does.Not.Contain("tracking-off").And.Not.Contain("poweroff"));
         }
 
+        // Nobody asked for this end, and the person may have walked away from a computer they think is going off.
+        [Test]
+        public async Task A_safety_park_that_ends_it_is_told_and_a_persons_cancel_is_not() {
+            foreach (var (by, ends) in new[] { (MountStopReasons.SafetyPark, EndNightStates.Stopped), (MountStopReasons.EmergencyStop, EndNightStates.Cancelled) }) {
+                calls.Clear();
+                posted.Clear();
+                var parking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Returns(async () => { Log("park"); await parking.Task; return true; });
+                EndNightService? sut = null;
+                var occupancy = new RigOccupancy().RegisterEndNight(() => sut);
+                sut = CreateSUT(occupancy: occupancy);
+                sut.Start(shutDownHost: true, EndNightMountChoices.Park);
+                await WaitUntilAsync(() => Calls().Contains("park"), "the park step is in flight");
+
+                var stop = occupancy.StopAsync(RigHolding.Mount, by, TimeSpan.FromSeconds(5));
+                await WaitUntilAsync(() => sut.GetStatus().CancelRequested, "the ladder ends it");
+                parking.SetResult(true);
+                await stop;
+                await FinishedAsync(sut);
+
+                Assert.That(sut.GetStatus().State, Is.EqualTo(ends), by);
+                Assert.That(posted.Count(n => n.Severity == NotificationSeverity.Critical), Is.EqualTo(ends == EndNightStates.Stopped ? 1 : 0), by);
+                Assert.That(Calls(), Does.Not.Contain("poweroff"), by);
+            }
+        }
+
         [Test]
         public async Task Emergency_Stop_counts_itself_before_its_first_rung() {
             var sut = new EmergencyStopService(sequencerResolver: () => sequencer.Object);
