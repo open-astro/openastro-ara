@@ -48,7 +48,17 @@ void main() {
         'exposure_sec': 1.5,
         'dec_guide_mode': 'North',
       }).suggestions.map((s) => '${s.key}=${s.value}'),
-      ['exposure=1.5 s', 'dec_guide_mode=North'],
+      ['exposure=1.5 s', 'dec_guide_mode=North', 'dither_ra_only=RA only'],
     );
+  });
+
+  test('a one-way Dec suggestion adds RA-only dither as its own row', () {
+    const north = GuidingAssistantRecommendations(decGuideMode: 'North');
+    expect(
+      north.suggestions.map((s) => s.key),
+      ['dec_guide_mode', GuidingAssistantRecommendations.ditherRaOnlyKey],
+    );
+    const auto = GuidingAssistantRecommendations(decGuideMode: 'Auto');
+    expect(auto.suggestions.map((s) => s.key), ['dec_guide_mode']);
   });
 }
