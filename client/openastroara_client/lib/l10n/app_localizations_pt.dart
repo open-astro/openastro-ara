@@ -3344,6 +3344,26 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get guideTipFocusGuideCamera =>
+      'Guide camera looks out of focus: adjust the guide scope\'s focus for smaller stars.';
+
+  @override
+  String get guideTipBrighterStar =>
+      'Guide star was faint: pick a brighter star or use a longer guide exposure.';
+
+  @override
+  String get guideTipPolarAlign =>
+      'Polar alignment could be better: run Polar Align for steadier guiding.';
+
+  @override
+  String get guideTipRecalibrate =>
+      'The last guider calibration had a problem: recalibrate the guider.';
+
+  @override
+  String get guideTipBinGuideCamera =>
+      'Guide camera pixels are very small for this guide scope: try binning the guide camera.';
+
+  @override
   String guideToolFailed(String reason) {
     return 'Last run failed: $reason';
   }
@@ -12343,6 +12363,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     );
     return '$_temp0';
   }
+
+  @override
+  String get guideTipFocusGuideCamera =>
+      'A câmera de guiagem parece fora de foco: ajuste o foco da luneta de guiagem para estrelas menores.';
+
+  @override
+  String get guideTipBrighterStar =>
+      'A estrela de guiagem estava fraca: escolha uma estrela mais brilhante ou use uma exposição de guiagem mais longa.';
+
+  @override
+  String get guideTipPolarAlign =>
+      'O alinhamento polar pode melhorar: rode o Alinhamento Polar para uma guiagem mais estável.';
+
+  @override
+  String get guideTipRecalibrate =>
+      'A última calibração do guia teve um problema: recalibre o guia.';
+
+  @override
+  String get guideTipBinGuideCamera =>
+      'Os pixels da câmera de guiagem são muito pequenos para esta luneta: experimente usar binning na câmera de guiagem.';
 
   @override
   String guideToolFailed(String reason) {

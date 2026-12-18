@@ -51,4 +51,27 @@ void main() {
       ['exposure=1.5 s', 'dec_guide_mode=North'],
     );
   });
+
+  test("tips are the guider's advice Ara cannot apply, in the guider's order", () {
+    final r = GuidingAssistantRecommendations.fromJson({
+      'messages': [
+        {'id': 'Exp', 'text': 'Use exposure times in the range of 1.0s to 3.0s'},
+        {'id': 'PA', 'text': 'Polar alignment error > 5 arc-min; that could probably be improved.'},
+        {'id': 'StarHFD', 'text': 'Consider trying to improve focus on the guide camera'},
+        {'id': 'RAMinMove', 'text': 'Try setting RA min-move to 0.20'},
+        {'id': 'Cal', 'text': 'Consider re-doing your calibration (Prior alert)'},
+        {'id': 'Star', 'text': 'Consider using a brighter star for the test or increasing the exposure time'},
+        {'id': 'Bin', 'text': 'Make a new profile and set binning to 2. Use software binning if necessary'},
+        {'id': 'DecAlgo', 'text': 'Try using Lowpass2 for Dec guiding'},
+      ],
+    });
+    expect(r.tips, [
+      GuidingAssistantTip.polarAlign,
+      GuidingAssistantTip.focusGuideCamera,
+      GuidingAssistantTip.recalibrate,
+      GuidingAssistantTip.brighterStar,
+      GuidingAssistantTip.binGuideCamera,
+    ]);
+    expect(GuidingAssistantRecommendations.fromJson({'messages': []}).tips, isEmpty);
+  });
 }

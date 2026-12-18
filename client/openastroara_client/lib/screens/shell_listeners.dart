@@ -6,6 +6,7 @@ import '../widgets/companion_time_offer_listener.dart';
 import '../widgets/connection_policy_listener.dart';
 import '../widgets/cooling_fan_prompt_listener.dart';
 import '../widgets/equipment/mount_pointing_check.dart';
+import '../widgets/guiding_assistant_tip_listener.dart';
 import '../widgets/manual_filter_swap_listener.dart';
 import '../widgets/monitor_trends_listener.dart';
 import '../widgets/pending_profile_replay_listener.dart';
@@ -66,11 +67,17 @@ class ShellListeners extends StatelessWidget {
                             // #1846 — the rig's live warnings over every tab;
                             // Simple Mode has them as pills.
                             child: MonitorTrendsListener(
-                              child: quiet
-                                  ? child
-                                  : RigPromptsListener(
-                                      child: MountPointingListener(child: child),
-                                    ),
+                              // The Guiding Assistant's tips (focus the
+                              // guide scope…), once per run, in both looks.
+                              child: GuidingAssistantTipListener(
+                                child: quiet
+                                    ? child
+                                    : RigPromptsListener(
+                                        child: MountPointingListener(
+                                          child: child,
+                                        ),
+                                      ),
+                              ),
                             ),
                           ),
                         ),
