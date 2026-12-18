@@ -8806,6 +8806,52 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get planStartAnyway => 'Start anyway';
+
+  @override
+  String get planMyNight => 'Plan my night';
+
+  @override
+  String get nightPlanIntro =>
+      'Pick the hours you can image. Ara shares them between the best targets for your gear.';
+
+  @override
+  String nightPlanFrom(String time) {
+    return 'From $time';
+  }
+
+  @override
+  String nightPlanTo(String time) {
+    return 'To $time';
+  }
+
+  @override
+  String get nightPlanTargets => 'Targets';
+
+  @override
+  String get nightPlanPlanning => 'Planning…';
+
+  @override
+  String get nightPlanSuggests => 'ARA SUGGESTS';
+
+  @override
+  String nightPlanFrames(int count, String sub) {
+    return '$count × $sub';
+  }
+
+  @override
+  String nightPlanAdd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Add all $count to the plan',
+      two: 'Add both to the plan',
+      one: 'Add it to the plan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get nightPlanAdding => 'Adding…';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17692,4 +17738,50 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planStartAnyway => 'Iniciar mesmo assim';
+
+  @override
+  String get planMyNight => 'Planejar minha noite';
+
+  @override
+  String get nightPlanIntro =>
+      'Escolha as horas em que pode fotografar. O Ara as divide entre os melhores alvos para o seu equipamento.';
+
+  @override
+  String nightPlanFrom(String time) {
+    return 'De $time';
+  }
+
+  @override
+  String nightPlanTo(String time) {
+    return 'Até $time';
+  }
+
+  @override
+  String get nightPlanTargets => 'Alvos';
+
+  @override
+  String get nightPlanPlanning => 'Planejando…';
+
+  @override
+  String get nightPlanSuggests => 'O ARA SUGERE';
+
+  @override
+  String nightPlanFrames(int count, String sub) {
+    return '$count × $sub';
+  }
+
+  @override
+  String nightPlanAdd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Adicionar os $count ao plano',
+      two: 'Adicionar os dois ao plano',
+      one: 'Adicionar ao plano',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get nightPlanAdding => 'Adicionando…';
 }

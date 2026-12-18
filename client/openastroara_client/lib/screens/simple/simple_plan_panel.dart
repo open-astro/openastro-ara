@@ -64,6 +64,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../l10n/l10n.dart';
 import 'simple_live_stack_row.dart';
+import 'simple_night_plan.dart';
 import '../../util/sky_tonight.dart'
     show altitudeDegAt, hoursAboveInSpan, kRankMinAltDeg,
         maxAltitudeDeg, restOfNightSpan;
@@ -1002,6 +1003,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   /// The camera is being turned by hand: the readout, in place of the plan.
   bool _rotating = false;
 
+  /// Plan my night is open, in place of the plan.
+  bool _nightPlan = false;
+
   void _typeCoordinates([String? text]) => setState(() {
     _coordinates?.dispose();
     final form = _coordinates = TargetCoordinates(text: text);
@@ -1337,6 +1341,17 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ],
         ),
       ],
+      // Plan my night: the hours shared between tonight's best (ADR 0027).
+      OutlinedButton.icon(
+        key: const Key('simple-night-plan-open'),
+        style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44)),
+        icon: const Icon(Icons.event_note_outlined, size: 18),
+        label: Text(context.l10n.planMyNight),
+        onPressed: () => setState(() {
+          _nightPlan = true;
+          _added = null;
+        }),
+      ),
       // The last targets imaged or searched; one that never clears 30°
       // tonight stays, greyed.
       if (recent.isNotEmpty) ...[
@@ -1816,7 +1831,24 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ),
       ],
     );
-    if (!wide) return SizedBox(width: 400, child: main);
+    // Plan my night in place of the plan while it is open.
+    final body = _nightPlan
+        ? SimpleNightPlanForm(
+            onClose: () => setState(() => _nightPlan = false),
+            onAdded: (names, firstStartUtc) => setState(() {
+              _nightPlan = false;
+              _added = context.l10n.planTargetAdded(
+                names.join(', '),
+                ref.read(simpleRunProvider).targets.length,
+              );
+              // The queue starts when the first slot does.
+              _startNow = false;
+              _picking = false;
+              _pickedStart = simpleNextAt(firstStartUtc.toLocal(), DateTime.now());
+            }),
+          )
+        : main;
+    if (!wide) return SizedBox(width: 400, child: body);
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1831,7 +1863,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             children: lists,
           ),
         ),
-        SizedBox(width: 400, child: main),
+        SizedBox(width: 400, child: body),
       ],
     );
   }

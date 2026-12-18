@@ -1,0 +1,365 @@
+import 'dart:async';
+
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoDatePicker, CupertinoDatePickerMode;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../l10n/l10n.dart';
+import '../../models/sequence/imaging_run_body.dart' show FilterPlanStep;
+import '../../state/equipment/filter_wheel_state.dart';
+import '../../state/settings/filter_set_state.dart';
+import '../../state/settings/imaging_defaults_state.dart';
+import '../../state/simple_run_state.dart';
+import '../../state/sky_atlas/planetarium_selection_state.dart';
+import '../../state/sky_atlas/session_plan_maker.dart';
+import '../../state/sky_atlas/session_plan_state.dart';
+import '../../theme/ara_colors.dart';
+import '../../theme/ara_metrics.dart';
+import '../../util/imaging_regions.dart' show regionAwareName;
+import '../../util/session_planner.dart';
+import '../../widgets/adaptive_controls.dart';
+import 'simple_plan_panel.dart' show simpleSelectionOf;
+import 'simple_preview_panel.dart' show formatExposure;
+import 'simple_shell.dart' show SimpleSegments;
+
+String _hhmm(DateTime t) =>
+    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+String _time(TimeOfDay t) =>
+    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// Plan my night in Simple's Plan sheet (ADR 0027): what Standard's "Plan
+/// tonight's session" asks (from, to, how many targets) and the same planner
+/// ([makeSessionPlan]), so both looks suggest the same targets and times for
+/// the same night. The suggestion shows before anything changes; one button
+/// adds its targets to Simple's plan, in slot order, each with its filters
+/// and frames. In place of the sheet's plan while it is open (inline: Simple
+/// has no popups).
+class SimpleNightPlanForm extends ConsumerStatefulWidget {
+  const SimpleNightPlanForm({
+    super.key,
+    required this.onClose,
+    required this.onAdded,
+  });
+
+  final VoidCallback onClose;
+
+  /// The targets added, by name, and when the first slot starts.
+  final void Function(List<String> names, DateTime firstStartUtc) onAdded;
+
+  @override
+  ConsumerState<SimpleNightPlanForm> createState() =>
+      _SimpleNightPlanFormState();
+}
+
+class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
+  bool _planning = false;
+  bool _adding = false;
+
+  /// The wheel folded out under From (true) or To (false); null: none.
+  bool? _wheel;
+  Timer? _again;
+
+  @override
+  void initState() {
+    super.initState();
+    // The suggestion at once, for the window as it stands.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(sessionPlanProvider).plan == null) _plan();
+    });
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _plan() async {
+    _again?.cancel();
+    setState(() => _planning = true);
+    try {
+      await makeSessionPlan(ref, alive: () => mounted);
+    } finally {
+      if (mounted) setState(() => _planning = false);
+    }
+  }
+
+  /// A change of window plans again once the wheel rests a moment.
+  void _planSoon() {
+    _again?.cancel();
+    _again = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) _plan();
+    });
+  }
+
+  /// The slot's rows in Simple's plan.
+  List<FilterPlanStep> _steps(SessionPlanTarget t, SessionOverheads o) {
+    final exposure = ref
+        .read(imagingDefaultsProvider.notifier)
+        .saved
+        ?.defaultExposure;
+    // No sub from the planner and no profile default: nothing to plan with
+    // (ADR 0015).
+    if (t.subSeconds == null && exposure == null) return const [];
+    return simpleNightPlanSteps(
+      t,
+      o,
+      ref.read(filterSetProvider.notifier).saved?.filters ?? const [],
+      (exposure?.inMilliseconds ?? 0) / 1000,
+      // A wheel the daemon retains, connected or not.
+      canChangeFilters: ref.read(filterWheelProvider).value != null,
+    );
+  }
+
+  /// Each slot joins Simple's plan in order, as a picked target with its
+  /// rows does on Add to queue. Stops at the first that fails (the sheet
+  /// says why).
+  Future<void> _add(SessionPlan plan, SessionOverheads overheads) async {
+    if (_adding) return;
+    setState(() => _adding = true);
+    // Held past the awaits: the sheet may close before the last answer.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final run = ref.read(simpleRunProvider.notifier);
+    final rows = ref.read(simpleRunPlanProvider.notifier);
+    final selection = ref.read(planetariumSelectionProvider.notifier);
+    final added = <String>[];
+    try {
+      final slots = [for (final t in plan.targets) (t, _steps(t, overheads))];
+      for (final (t, steps) in slots) {
+        if (steps.isEmpty) break;
+        selection.set(simpleSelectionOf(t.object));
+        rows.load(steps);
+        if (!await run.create()) break;
+        added.add(t.object.name);
+      }
+    } finally {
+      // The sheet's rows go back to the profile's.
+      container.invalidate(simpleRunPlanProvider);
+      if (added.isNotEmpty) selection.set(null);
+      if (mounted) setState(() => _adding = false);
+    }
+    if (added.isNotEmpty && mounted) {
+      widget.onAdded(added, plan.targets.first.startUtc);
+    }
+  }
+
+  Widget _window(bool from, SessionPlanState s) {
+    final l10n = context.l10n;
+    final open = _wheel == from;
+    return OutlinedButton.icon(
+      key: Key(from ? 'simple-night-plan-from' : 'simple-night-plan-to'),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        foregroundColor: open ? AraColors.selectionFg : null,
+        backgroundColor: open ? AraColors.selectionBg : null,
+      ),
+      icon: const Icon(Icons.schedule, size: 18),
+      label: Text(
+        from
+            ? l10n.nightPlanFrom(_time(s.start))
+            : l10n.nightPlanTo(_time(s.end)),
+      ),
+      onPressed: () => setState(() => _wheel = open ? null : from),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final s = ref.watch(sessionPlanProvider);
+    final plan = s.plan;
+    final busy = _planning || _adding;
+    final n = ref.read(sessionPlanProvider.notifier);
+    final wheel = _wheel;
+    final head = kSimpleHeading;
+    final dim = kSimpleText.copyWith(color: AraColors.textSecondary);
+    return Column(
+      key: const Key('simple-night-plan'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s8,
+      children: [
+        Text(l10n.planMyNight, style: head),
+        Text(l10n.nightPlanIntro, style: dim),
+        Row(
+          spacing: AraSpace.s8,
+          children: [
+            Expanded(child: _window(true, s)),
+            Expanded(child: _window(false, s)),
+          ],
+        ),
+        if (wheel != null)
+          SizedBox(
+            key: const Key('simple-night-plan-wheel'),
+            height: 132,
+            child: CupertinoDatePicker(
+              key: ValueKey(wheel),
+              mode: CupertinoDatePickerMode.time,
+              use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+              minuteInterval: 5,
+              initialDateTime: () {
+                final t = wheel ? s.start : s.end;
+                return DateTime(2000, 1, 1, t.hour, t.minute ~/ 5 * 5);
+              }(),
+              onDateTimeChanged: (d) {
+                final t = TimeOfDay(hour: d.hour, minute: d.minute);
+                wheel ? n.setStart(t) : n.setEnd(t);
+                _planSoon();
+              },
+            ),
+          ),
+        Row(
+          spacing: AraSpace.s8,
+          children: [
+            Text(l10n.nightPlanTargets, style: kSimpleText),
+            Expanded(
+              child: SimpleSegments<int>(
+                keyPrefix: 'simple-night-plan-count',
+                group: l10n.nightPlanTargets,
+                options: [for (var i = 1; i <= 4; i++) (i, '$i', '$i')],
+                selected: s.targetCount,
+                onPick: busy
+                    ? null
+                    : (c) {
+                        n.setTargetCount(c);
+                        _plan();
+                      },
+              ),
+            ),
+          ],
+        ),
+        const Divider(height: 1, color: AraColors.border),
+        if (_planning || plan == null)
+          Row(
+            spacing: AraSpace.s8,
+            children: [
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: AdaptiveProgressIndicator(strokeWidth: 2),
+              ),
+              Text(l10n.nightPlanPlanning, style: dim),
+            ],
+          )
+        else if (plan.targets.isEmpty)
+          Text(plan.notes.join(' '), style: dim)
+        else ...[
+          Text(l10n.nightPlanSuggests, style: AraText.caption),
+          for (final (i, t) in plan.targets.indexed)
+            _Slot(
+              key: Key('simple-night-plan-slot-$i'),
+              time:
+                  '${_hhmm(t.startUtc.toLocal())}–${_hhmm(t.endUtc.toLocal())}',
+              name: regionAwareName(
+                t.object.id,
+                t.object.aliases,
+                t.object.name,
+              ),
+              steps: _steps(t, s.overheads),
+            ),
+        ],
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          spacing: AraSpace.s8,
+          children: [
+            TextButton(
+              key: const Key('simple-night-plan-cancel'),
+              onPressed: _adding ? null : widget.onClose,
+              child: Text(l10n.planCancel),
+            ),
+            Flexible(
+              child: FilledButton(
+                key: const Key('simple-night-plan-add'),
+                onPressed: busy || plan == null || plan.targets.isEmpty
+                    ? null
+                    : () => _add(plan, s.overheads),
+                child: Text(
+                  _adding
+                      ? l10n.nightPlanAdding
+                      : l10n.nightPlanAdd(
+                          plan == null || plan.targets.isEmpty
+                              ? s.targetCount
+                              : plan.targets.length,
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// One slot of the suggestion: its time, the target, and what it takes.
+class _Slot extends StatelessWidget {
+  const _Slot({
+    super.key,
+    required this.time,
+    required this.name,
+    required this.steps,
+  });
+
+  final String time;
+  final String name;
+  final List<FilterPlanStep> steps;
+
+  @override
+  Widget build(BuildContext context) {
+    final filters = [
+      for (final s in steps)
+        if (s.filterName.isNotEmpty) s.filterName,
+    ];
+    final frames = steps.isEmpty
+        ? null
+        : context.l10n.nightPlanFrames(
+            simplePlanTotal(steps),
+            formatExposure(
+              Duration(
+                milliseconds: (steps.first.exposureSeconds * 1000).round(),
+              ),
+            ),
+          );
+    final line = [if (filters.isNotEmpty) filters.join(', '), ?frames];
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AraSpace.s12,
+        vertical: AraSpace.s8,
+      ),
+      decoration: BoxDecoration(
+        color: AraColors.tileFill,
+        borderRadius: BorderRadius.circular(AraRadius.container),
+      ),
+      child: Row(
+        spacing: AraSpace.s12,
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(
+              time,
+              style: kSimpleText.copyWith(
+                color: AraColors.linkText,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (line.isNotEmpty)
+                  Text(line.join(' · '), style: AraText.caption),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -8806,4 +8806,50 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planStartAnyway => 'Start anyway';
+
+  @override
+  String get planMyNight => 'Plan my night';
+
+  @override
+  String get nightPlanIntro =>
+      'Pick the hours you can image. Ara shares them between the best targets for your gear.';
+
+  @override
+  String nightPlanFrom(String time) {
+    return 'From $time';
+  }
+
+  @override
+  String nightPlanTo(String time) {
+    return 'To $time';
+  }
+
+  @override
+  String get nightPlanTargets => 'Targets';
+
+  @override
+  String get nightPlanPlanning => 'Planning…';
+
+  @override
+  String get nightPlanSuggests => 'ARA SUGGESTS';
+
+  @override
+  String nightPlanFrames(int count, String sub) {
+    return '$count × $sub';
+  }
+
+  @override
+  String nightPlanAdd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Add all $count to the plan',
+      two: 'Add both to the plan',
+      one: 'Add it to the plan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get nightPlanAdding => 'Adding…';
 }

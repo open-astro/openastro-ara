@@ -1274,9 +1274,12 @@ const features = <Feature>[
   ),
   Feature(
     'Plan my night across several targets',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way([
+      'section:plan',
+      '#simple-night-plan-open',
+    ], shows: '#simple-night-plan'),
     full: Way(['Plan tonight'], shows: 'Plan it'),
-    covers: ['SessionPlanDialog'],
+    covers: ['SessionPlanDialog', 'SimpleNightPlanForm'],
   ),
 
   // ------------------------------------------------------- Running the night

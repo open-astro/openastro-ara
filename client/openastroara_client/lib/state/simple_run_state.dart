@@ -36,6 +36,8 @@ import 'sky_atlas/dso_catalog_state.dart';
 import 'sky_atlas/plan_framing_state.dart';
 import 'sky_atlas/planetarium_selection_state.dart';
 import 'sky_atlas/tonight_sky_state.dart';
+import '../services/tonight_sky_api.dart' show TonightFilterAdvice;
+import '../util/session_planner.dart' show SessionOverheads, SessionPlanTarget;
 import '../l10n/l10n.dart';
 import 'app_locale_state.dart';
 import '../util/dedupe_catalog.dart' show separationArcmin;
@@ -98,6 +100,55 @@ List<FilterPlanStep> simpleRunDefaultPlan(
           filterCount: picked.length,
         ),
       ),
+  ];
+}
+
+/// The rows a slot of the session planner ([planImagingSession]) becomes in
+/// Simple's plan (Plan my night): the planner's sub length, else the
+/// profile's [exposureSeconds]; its sub count shared by the filters, at least
+/// one frame each. A narrowband target takes Hα, OIII and SII, a dual-band
+/// one the duo or tri-band filter, when the set has them; anything else
+/// takes the first plan's filters ([simpleRunDefaultPlan]). Pure —
+/// unit-tested.
+List<FilterPlanStep> simpleNightPlanSteps(
+  SessionPlanTarget slot,
+  SessionOverheads overheads,
+  List<PlanningFilter> filters,
+  double exposureSeconds, {
+  bool canChangeFilters = true,
+}) {
+  final sub = slot.subSeconds ?? exposureSeconds;
+  final total =
+      slot.subsPerPanel(overheads) ??
+      planFrameCount(sub, remainingDarkHours: slot.hours, filterCount: 1);
+  List<PlanningFilter> of(List<FilterKind> kinds) => [
+    for (final k in kinds) ...filters.where((f) => f.kind == k).take(1),
+  ];
+  final advised = !canChangeFilters || !planOptionsAvailable(filters)
+      ? const <PlanningFilter>[]
+      : switch (slot.object.filterAdvice) {
+          TonightFilterAdvice.narrowband => of([
+            FilterKind.ha,
+            FilterKind.oiii,
+            FilterKind.sii,
+          ]),
+          TonightFilterAdvice.duoband => of([FilterKind.duo, FilterKind.tri]),
+          _ => const <PlanningFilter>[],
+        };
+  final names = advised.isNotEmpty
+      ? [for (final f in advised) f.name]
+      : [
+          for (final s in simpleRunDefaultPlan(
+            filters,
+            sub,
+            canChangeFilters: canChangeFilters,
+          ))
+            s.filterName,
+        ];
+  final each = math.max(1, total ~/ names.length);
+  return [
+    for (final name in names)
+      FilterPlanStep(filterName: name, exposureSeconds: sub, frameCount: each),
   ];
 }
 

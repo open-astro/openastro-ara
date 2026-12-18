@@ -14471,6 +14471,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start anyway'**
   String get planStartAnyway;
+
+  /// Simple Mode Plan sheet: button under Tonight's best, and the title of what it opens: plan the hours you can image across the best targets
+  ///
+  /// In en, this message translates to:
+  /// **'Plan my night'**
+  String get planMyNight;
+
+  /// Simple Mode Plan my night: under its title
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the hours you can image. Ara shares them between the best targets for your gear.'**
+  String get nightPlanIntro;
+
+  /// Simple Mode Plan my night: when the window starts; a tap folds out a time wheel
+  ///
+  /// In en, this message translates to:
+  /// **'From {time}'**
+  String nightPlanFrom(String time);
+
+  /// Simple Mode Plan my night: when the window ends; a tap folds out a time wheel
+  ///
+  /// In en, this message translates to:
+  /// **'To {time}'**
+  String nightPlanTo(String time);
+
+  /// Simple Mode Plan my night: how many targets to share the window between (1 to 4)
+  ///
+  /// In en, this message translates to:
+  /// **'Targets'**
+  String get nightPlanTargets;
+
+  /// Simple Mode Plan my night: while Ara works out the suggestion
+  ///
+  /// In en, this message translates to:
+  /// **'Planning…'**
+  String get nightPlanPlanning;
+
+  /// Simple Mode Plan my night: heading over the suggested time slots
+  ///
+  /// In en, this message translates to:
+  /// **'ARA SUGGESTS'**
+  String get nightPlanSuggests;
+
+  /// Simple Mode Plan my night: frames and sub length of a slot ("30 × 5 min")
+  ///
+  /// In en, this message translates to:
+  /// **'{count} × {sub}'**
+  String nightPlanFrames(int count, String sub);
+
+  /// Simple Mode Plan my night: adds the suggested targets to Simple's plan
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Add it to the plan} =2{Add both to the plan} other{Add all {count} to the plan}}'**
+  String nightPlanAdd(int count);
+
+  /// Simple Mode Plan my night: while the targets are added to the plan
+  ///
+  /// In en, this message translates to:
+  /// **'Adding…'**
+  String get nightPlanAdding;
 }
 
 class _AppLocalizationsDelegate
