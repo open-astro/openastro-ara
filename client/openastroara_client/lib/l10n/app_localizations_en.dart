@@ -8711,4 +8711,66 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get shutdownMountWaiting =>
       'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+
+  @override
+  String get skyGoTo => 'Go to';
+
+  @override
+  String skyGoToAsk(String name) {
+    return 'Move the mount to $name?';
+  }
+
+  @override
+  String skyGoToTurns(int degrees, String name) {
+    return 'The mount turns about $degrees° and tracks $name when it gets there. Nothing is taken or saved.';
+  }
+
+  @override
+  String skyGoToTracks(String name) {
+    return 'The mount tracks $name when it gets there. Nothing is taken or saved.';
+  }
+
+  @override
+  String get skyGoToPlanPauses =>
+      'A plan is running. Moving the mount stops guiding and pauses the plan until you resume it.';
+
+  @override
+  String get skyGoToMove => 'Move the mount';
+
+  @override
+  String skyGoToGoing(String name) {
+    return 'Going to $name';
+  }
+
+  @override
+  String skyGoToLeft(int degrees) {
+    return '$degrees° to go';
+  }
+
+  @override
+  String skyGoToTracksThere(String name) {
+    return 'It tracks $name when it gets there.';
+  }
+
+  @override
+  String get skyGoToStop => 'Stop the mount';
+
+  @override
+  String skyGoToNeverRises(String name) {
+    return '$name never rises above your horizon here.';
+  }
+
+  @override
+  String skyGoToBelowHorizon(String name) {
+    return '$name is below your horizon now.';
+  }
+
+  @override
+  String get skyGoToBusy =>
+      'The mount is busy with another move. Try again when it has stopped.';
+
+  @override
+  String skyGoToArrived(String name) {
+    return 'The mount is at $name.';
+  }
 }

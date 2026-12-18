@@ -1,0 +1,265 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart' show Locale;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/models/discovered_device.dart';
+import 'package:openastroara/models/equipment_device_status.dart';
+import 'package:openastroara/models/mount_status.dart';
+import 'package:openastroara/models/server.dart';
+import 'package:openastroara/services/equipment_device_api.dart';
+import 'package:openastroara/services/saved_server_service.dart';
+import 'package:openastroara/state/equipment/mount_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
+import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/sky_goto_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
+
+import '../../support/settings_values.dart';
+
+final _en = lookupAppLocalizations(const Locale('en'));
+
+/// Near the pole: up all night at 41° north, whatever the hour.
+const _polaris = PlanetariumSelection(
+  name: 'Polaris',
+  kind: 'Star',
+  raHours: 3.0,
+  decDeg: 89.3,
+  raJ2000Hours: 2.53,
+  decJ2000Deg: 89.26,
+  altDeg: 41,
+  maxAltDeg: 41.7,
+);
+
+class _Servers implements SavedServerService {
+  @override
+  Future<List<AraServer>> loadAll() async => const [
+    AraServer(hostname: 'h', port: 5555),
+  ];
+  @override
+  Future<void> saveAll(List<AraServer> servers) async {}
+  @override
+  Future<void> add(AraServer server) async {}
+}
+
+class _Site extends SiteSettingsNotifier {
+  @override
+  LoadedSection<SiteSettings> build() => const LoadedSection(
+    value: TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74),
+    source: SectionSource.rig,
+  );
+}
+
+DioException _refused(Map<String, Object?> body) {
+  final request = RequestOptions(path: '/slew');
+  return DioException.badResponse(
+    statusCode: 409,
+    requestOptions: request,
+    response: Response(requestOptions: request, statusCode: 409, data: body),
+  );
+}
+
+/// The rig's mount: what it was told, and a refusal for a slew when set.
+class _Mount implements EquipmentDeviceClient<MountStatus> {
+  _Mount({this.parked = false, this.refuse});
+  final bool parked;
+
+  /// Thrown for an unforced slew (the rig's answer while a run is on).
+  final DioException? refuse;
+  final told = <(String, Map<String, dynamic>?)>[];
+
+  @override
+  Future<MountStatus?> getStatus() async => MountStatus(
+    deviceId: 'm',
+    name: 'Mount',
+    connectionState: EquipmentConnectionState.connected,
+    capabilities: const MountCapabilities(
+      canSlew: true,
+      canSync: true,
+      canPark: true,
+      canUnpark: true,
+      canSetTracking: true,
+      canFindHome: false,
+      canMoveAxis: false,
+    ),
+    runtimeState: parked ? 'parked' : 'tracking',
+    rightAscensionHours: 5.5,
+    declinationDegrees: 22,
+    tracking: true,
+    parked: parked,
+    atHome: false,
+  );
+  @override
+  Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
+    told.add((subpath, body));
+    if (subpath == 'slew' && refuse != null && body?['force'] != true) {
+      throw refuse!;
+    }
+  }
+
+  @override
+  Future<void> connect(DiscoveredDevice device) async {}
+  @override
+  Future<void> disconnect() async {}
+  @override
+  Future<void> forget() async {}
+  @override
+  void close() {}
+}
+
+Future<ProviderContainer> _rig(_Mount mount) async {
+  final c = ProviderContainer(
+    overrides: [
+      serverLinkUpProvider.overrideWith((ref) => true),
+      savedServerServiceProvider.overrideWithValue(_Servers()),
+      mountApiFactoryProvider.overrideWithValue((_) => mount),
+      sequenceApiProvider.overrideWithValue(null), // no plan on the rig
+      siteSettingsProvider.overrideWith(_Site.new),
+    ],
+  );
+  addTearDown(c.dispose);
+  await c.read(savedServersProvider.future);
+  c.listen(skyGoToProvider, (_, _) {});
+  c.listen(skyGoToRefusalProvider, (_, _) {});
+  await c.read(mountProvider.future);
+  c.read(planetariumSelectionProvider.notifier).set(_polaris);
+  return c;
+}
+
+List<String> _slews(_Mount m) => [
+  for (final (what, body) in m.told)
+    if (what == 'slew') 'slew force=${body?['force'] == true}',
+];
+
+void main() {
+  test('Go to asks once, and only Move the mount slews to the pick', () async {
+    final mount = _Mount();
+    final c = await _rig(mount);
+    final goTo = c.read(skyGoToProvider.notifier);
+    await goTo.ask();
+    expect(c.read(skyGoToProvider)?.phase, SkyGoToPhase.asking);
+    expect(c.read(skyGoToProvider)?.planRuns, isFalse);
+    expect(_slews(mount), isEmpty, reason: 'nothing moves on the question');
+    await goTo.go();
+    expect(_slews(mount), ['slew force=false']);
+    final slew = mount.told.lastWhere((t) => t.$1 == 'slew').$2!;
+    expect(slew['right_ascension_hours'], 3.0);
+    expect(slew['declination_degrees'], 89.3);
+    expect(c.read(skyGoToProvider)?.phase, SkyGoToPhase.going);
+  });
+
+  test('a slew the rig refuses for a running plan asks again, saying the plan pauses, then goes forced', () async {
+    final mount = _Mount(
+      refuse: _refused({
+        'title': 'run_in_progress',
+        'detail': 'A run is in progress.',
+      }),
+    );
+    final c = await _rig(mount);
+    final goTo = c.read(skyGoToProvider.notifier);
+    await goTo.ask();
+    await goTo.go();
+    expect(c.read(skyGoToProvider)?.phase, SkyGoToPhase.asking);
+    expect(c.read(skyGoToProvider)?.planRuns, isTrue);
+    await goTo.go();
+    expect(_slews(mount), ['slew force=false', 'slew force=true']);
+  });
+
+  test(
+    "the rig's own refusal shows with its reason, and nothing more is sent",
+    () async {
+      final mount = _Mount(
+        refuse: _refused({
+          'reason': 'polar-align-moving-mount',
+          'detail': 'PA holds the mount.',
+        }),
+      );
+      final c = await _rig(mount);
+      final goTo = c.read(skyGoToProvider.notifier);
+      await goTo.ask();
+      await goTo.go();
+      final now = c.read(skyGoToProvider)!;
+      expect(now.phase, SkyGoToPhase.refused);
+      expect(now.why, _en.refusalPolarAlignMovingMount);
+      expect(_slews(mount), ['slew force=false']);
+    },
+  );
+
+  test(
+    'a parked mount is unparked before it slews, as the sky page does',
+    () async {
+      final mount = _Mount(parked: true);
+      final c = await _rig(mount);
+      final goTo = c.read(skyGoToProvider.notifier);
+      await goTo.ask();
+      await goTo.go();
+      expect(mount.told.map((t) => t.$1).where((w) => w != 'tracking'), [
+        'unpark',
+        'slew',
+      ]);
+    },
+  );
+
+  test(
+    'below the horizon, or never up here: refused with the reason, no question',
+    () async {
+      final mount = _Mount();
+      final c = await _rig(mount);
+      c
+          .read(planetariumSelectionProvider.notifier)
+          .set(
+            const PlanetariumSelection(
+              name: 'Achernar',
+              kind: 'Star',
+              raHours: 1.63,
+              decDeg: -57.2,
+              raJ2000Hours: 1.63,
+              decJ2000Deg: -57.2,
+              maxAltDeg: -8.2,
+            ),
+          );
+      expect(c.read(skyGoToRefusalProvider), _en.skyGoToNeverRises('Achernar'));
+      await c.read(skyGoToProvider.notifier).ask();
+      expect(c.read(skyGoToProvider)?.phase, SkyGoToPhase.refused);
+      expect(c.read(skyGoToProvider)?.why, _en.skyGoToNeverRises('Achernar'));
+      expect(mount.told, isEmpty);
+    },
+  );
+
+  test('the horizon check is of now: an object up at another hour is still refused', () {
+    final before = skyGoToRefusal(
+      _en,
+      sel: const PlanetariumSelection(
+        name: 'M 42',
+        kind: 'Nebula',
+        raHours: 5.59,
+        decDeg: -5.39,
+        raJ2000Hours: 5.59,
+        decJ2000Deg: -5.39,
+        // As the page may have said it for the hour the map shows.
+        altDeg: 40,
+        maxAltDeg: 43.6,
+      ),
+      mount: null,
+      polarAligning: false,
+      site: const TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74),
+      // Midnight in June: M 42 is under the ground at 41° north.
+      utc: DateTime.utc(2026, 6, 21, 4),
+    );
+    expect(before, _en.skyGoToBelowHorizon('M 42'));
+  });
+
+  test('Stop the mount aborts the move and ends the card', () async {
+    final mount = _Mount();
+    final c = await _rig(mount);
+    final goTo = c.read(skyGoToProvider.notifier);
+    await goTo.ask();
+    await goTo.go();
+    await goTo.stop();
+    expect(mount.told.last.$1, 'abort');
+    expect(c.read(skyGoToProvider), isNull);
+  });
+}

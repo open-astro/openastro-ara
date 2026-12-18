@@ -14297,6 +14297,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
   String get shutdownMountWaiting;
+
+  /// Simple Mode, the sky's object card: moves the mount to the picked object after one question (ADR 0027 gap 8)
+  ///
+  /// In en, this message translates to:
+  /// **'Go to'**
+  String get skyGoTo;
+
+  /// Simple Mode, the sky's object card: the one question before Go to moves the mount
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount to {name}?'**
+  String skyGoToAsk(String name);
+
+  /// Simple Mode, Go to's question: how far the mount turns, when its place is known
+  ///
+  /// In en, this message translates to:
+  /// **'The mount turns about {degrees}° and tracks {name} when it gets there. Nothing is taken or saved.'**
+  String skyGoToTurns(int degrees, String name);
+
+  /// Simple Mode, Go to's question when the mount's place is not known
+  ///
+  /// In en, this message translates to:
+  /// **'The mount tracks {name} when it gets there. Nothing is taken or saved.'**
+  String skyGoToTracks(String name);
+
+  /// Simple Mode, Go to's question while a plan runs on the rig: the same rule as the full UI's Slew anyway
+  ///
+  /// In en, this message translates to:
+  /// **'A plan is running. Moving the mount stops guiding and pauses the plan until you resume it.'**
+  String get skyGoToPlanPauses;
+
+  /// Simple Mode, Go to's question: the button that sends the mount
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount'**
+  String get skyGoToMove;
+
+  /// Simple Mode, the progress card while the mount moves to the picked object
+  ///
+  /// In en, this message translates to:
+  /// **'Going to {name}'**
+  String skyGoToGoing(String name);
+
+  /// Simple Mode, Go to's progress card: how far the mount still has to turn
+  ///
+  /// In en, this message translates to:
+  /// **'{degrees}° to go'**
+  String skyGoToLeft(int degrees);
+
+  /// Simple Mode, Go to's progress card
+  ///
+  /// In en, this message translates to:
+  /// **'It tracks {name} when it gets there.'**
+  String skyGoToTracksThere(String name);
+
+  /// Simple Mode, Go to's progress card: stops the mount, as the big STOP does
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the mount'**
+  String get skyGoToStop;
+
+  /// Simple Mode, Go to refused: the object never rises at the site
+  ///
+  /// In en, this message translates to:
+  /// **'{name} never rises above your horizon here.'**
+  String skyGoToNeverRises(String name);
+
+  /// Simple Mode, Go to refused: the object is below the horizon now, whatever hour the map shows
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is below your horizon now.'**
+  String skyGoToBelowHorizon(String name);
+
+  /// Simple Mode, Go to refused: another mount command is still in flight
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is busy with another move. Try again when it has stopped.'**
+  String get skyGoToBusy;
+
+  /// Simple Mode, a result pill: Go to has brought the mount to the object
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is at {name}.'**
+  String skyGoToArrived(String name);
 }
 
 class _AppLocalizationsDelegate

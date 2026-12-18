@@ -2363,5 +2363,19 @@
   "equipmentWaitingDetail": "Ainda não respondeu. O Ara continua tentando e conecta sozinho.",
   "equipmentWaitingChip": "Aguardando",
   "equipmentStopWaiting": "Parar de aguardar",
-  "shutdownMountWaiting": "O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes."
+  "shutdownMountWaiting": "O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.",
+  "skyGoTo": "Ir até",
+  "skyGoToAsk": "Mover a montagem até {name}?",
+  "skyGoToTurns": "A montagem gira cerca de {degrees}° e acompanha {name} quando chegar. Nada é fotografado nem salvo.",
+  "skyGoToTracks": "A montagem acompanha {name} quando chegar. Nada é fotografado nem salvo.",
+  "skyGoToPlanPauses": "Um plano está em andamento. Mover a montagem para a guiagem e pausa o plano até você retomá-lo.",
+  "skyGoToMove": "Mover a montagem",
+  "skyGoToGoing": "Indo até {name}",
+  "skyGoToLeft": "faltam {degrees}°",
+  "skyGoToTracksThere": "Ela acompanha {name} quando chegar.",
+  "skyGoToStop": "Parar a montagem",
+  "skyGoToNeverRises": "{name} nunca nasce acima do seu horizonte aqui.",
+  "skyGoToBelowHorizon": "{name} está abaixo do seu horizonte agora.",
+  "skyGoToBusy": "A montagem está ocupada com outro movimento. Tente de novo quando ela parar.",
+  "skyGoToArrived": "A montagem está em {name}."
 }

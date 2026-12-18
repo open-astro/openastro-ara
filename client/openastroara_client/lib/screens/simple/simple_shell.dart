@@ -157,6 +157,7 @@ import 'simple_devices_empty.dart';
 import 'simple_plan_panel.dart';
 import 'simple_preview_panel.dart';
 import 'simple_rig_card.dart';
+import 'simple_sky_goto.dart';
 import 'simple_wallpaper.dart';
 
 /// Inset from the frame edge and between panels.
@@ -2205,7 +2206,9 @@ Widget simpleArtCredit(
 
 
 /// The object picked in the sky, over it: its Album Art and credit if any,
-/// name, type and altitude, and Image this, which opens Plan's sheet with it.
+/// name, type and altitude, Go to (the mount, after one question), and Image
+/// this, which opens Plan's sheet with it. On an upright phone the buttons take
+/// a row of their own, so the name keeps its room.
 class _SkyPick extends ConsumerWidget {
   const _SkyPick({required this.selection, required this.onImage});
 
@@ -2223,16 +2226,24 @@ class _SkyPick extends ConsumerWidget {
         : skyPickArt(selection.designations, selection.name, catalog, manifest);
     // No Art: the survey cutout stands in once it is cached or fetched.
     final survey = art == null ? surveyPicture(ref, selection) : null;
-    return _card(context, art, survey);
+    return _card(context, art, survey, companionPortrait(context, ref));
   }
 
   Widget _card(
     BuildContext context,
     AlbumArt? art,
     Uint8List? survey,
-  ) => SimplePanel(
-    padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-    child: Row(
+    bool upright,
+  ) {
+    final buttons = [
+      const SimpleSkyGoToButton(),
+      FilledButton(
+        key: const Key('simple-sky-image-this'),
+        onPressed: onImage,
+        child: Text(context.l10n.shellImageThis),
+      ),
+    ];
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       spacing: AraSpace.s16,
       children: [
@@ -2303,14 +2314,35 @@ class _SkyPick extends ConsumerWidget {
             ],
           ),
         ),
-        FilledButton(
-          key: const Key('simple-sky-image-this'),
-          onPressed: onImage,
-          child: Text(context.l10n.shellImageThis),
-        ),
+        if (!upright)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: AraSpace.s8,
+            children: buttons,
+          ),
       ],
-    ),
-  );
+    );
+    return SimplePanel(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          row,
+          if (upright)
+            Padding(
+              padding: const EdgeInsets.only(top: AraSpace.s8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: AraSpace.s8,
+                children: buttons,
+              ),
+            ),
+          SimpleSkyGoToPart(selection: selection),
+        ],
+      ),
+    );
+  }
 }
 
 /// Fades the panels out for the immersive view (220 ms, instant with reduced

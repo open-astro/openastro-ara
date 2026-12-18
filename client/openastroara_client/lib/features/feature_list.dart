@@ -1222,7 +1222,11 @@ const features = <Feature>[
   ),
   Feature(
     'Send the mount to a point without a plan',
-    simple: Gap('Only a plan moves the mount to a target.'),
+    simple: ByItself(
+      'an object is picked on the sky map',
+      provenBy: 'test/both_looks/sky_goto_test.dart',
+      test: r'${look.title}: Go to on the picked object asks once, then moves the mount',
+    ),
     full: Way(['Planning'], shows: 'sky:i-goto'),
   ),
   Feature(
