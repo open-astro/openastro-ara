@@ -2,13 +2,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/calibration/calibration_models.dart';
+import '../../models/sequence/imaging_run_body.dart' show withLensCap;
+import '../../models/sequence/nina_dom.dart' show childrenOf, withChildren;
 import '../../state/app_shell_state.dart';
 import '../../state/calibration/calibration_state.dart';
 import '../../state/equipment/camera_state.dart';
+import '../../state/equipment/flat_panel_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/settings_nav.dart';
+import '../../state/settings/site_settings_state.dart';
+import '../../state/simple_calibration_state.dart'
+    show SimpleFlatLight, simpleFlatLightProvider;
+import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import '../../util/sky_tonight.dart' show nextTwilight;
 import '../../theme/ara_colors.dart';
 import '../../widgets/library/load_more_button.dart';
 import '../../util/friendly_error.dart';
@@ -340,13 +348,30 @@ class MatchingFlatsDialog extends ConsumerStatefulWidget {
 }
 
 class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
-  // The profile's frames per filter; empty while the policies are not
-  // loaded (ADR 0015: no client default), for the person to fill in.
+  // The profile's frames per filter for the light picked (a panel's or the
+  // sky's); empty while the policies are not loaded (ADR 0015: no client
+  // default), for the person to fill in.
   late final _frames = TextEditingController(
-    text:
-        ref.read(safetyPoliciesProvider).value?.flatFramesPerFilter.toString() ??
-        '',
+    text: _policyFrames(ref.read(simpleFlatLightProvider)),
   );
+  // Typed by hand: a change of light keeps it.
+  bool _framesEdited = false;
+
+  String _policyFrames(SimpleFlatLight light) {
+    final p = ref.read(safetyPoliciesProvider).value;
+    final n = light == SimpleFlatLight.sky
+        ? p?.skyFlatFramesPerFilter
+        : p?.flatFramesPerFilter;
+    return n?.toString() ?? '';
+  }
+
+  /// Gap 12 of ADR 0027: the same Light as Simple Mode's Flats, shared with
+  /// it: a panel, or a screen or light box held over the scope, or the
+  /// twilight sky.
+  void _pickLight(SimpleFlatLight light) {
+    ref.read(simpleFlatLightProvider.notifier).set(light);
+    if (!_framesEdited) _frames.text = _policyFrames(light);
+  }
   final _coolTo = TextEditingController();
   bool _busy = false;
   String? _error;
@@ -461,6 +486,11 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
       setState(() => _error = 'Cooling temperature must be a number in °C.');
       return;
     }
+    final sky = ref.read(simpleFlatLightProvider) == SimpleFlatLight.sky;
+    final panel = ref.read(flatPanelProvider).value?.isConnected ?? false;
+    // Held so the auto-disposed client outlives the awaits below.
+    final hold = ref.listenManual(sequenceApiProvider, (_, _) {});
+    final sequences = hold.read();
     setState(() {
       _busy = true;
       _error = null;
@@ -480,6 +510,9 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
         includeCoveredBias: _bias && !_biasNeeded,
         includeDarks: _shootDarks,
         pauseForLensCap: _afterFlats && _lensCap,
+        // As Simple Mode sends it: the rig's panel flats solve the exposure
+        // with or without a panel; the sky's wait for twilight.
+        flavor: sky ? 'sky' : 'panel',
       );
       // Post-await UI work gates on State.mounted (the dialog may have been
       // dismissed while the request was in flight).
@@ -495,6 +528,20 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
               : 'The server returned a plan but no stored sequence.';
         });
         return;
+      }
+      if (_flats && !sky && !panel && sequences != null) {
+        // A screen or light box held over the scope by hand: the run asks
+        // for it before the first flat, as Simple Mode's does.
+        final body = (await sequences.getSequenceDetail(id)).body;
+        if (!mounted) return;
+        await sequences.updateSequence(
+          id,
+          body: withChildren(body, [
+            withLensCap(context.l10n.calibrationLightPrompt),
+            ...childrenOf(body),
+          ]),
+        );
+        if (!mounted) return;
       }
       final shot = [
         if (result.totalFlatFrames > 0) '${result.totalFlatFrames} flats',
@@ -515,6 +562,8 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
         _busy = false;
         _error = friendlyError(context.l10n, e, action: context.l10n.actionGenerateCalibration);
       });
+    } finally {
+      hold.close();
     }
   }
 
@@ -597,15 +646,21 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
                   onChanged: (v) => _reshoot = v,
                 ),
               ),
-            if (_flats)
+            if (_flats) ...[
+              Padding(
+                padding: const EdgeInsets.only(left: 32, top: 4, bottom: 8),
+                child: _lightChoice(context),
+              ),
               Padding(
                 padding: const EdgeInsets.only(left: 32, bottom: 8),
                 child: TextField(
                   controller: _frames,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Flats per filter'),
+                  onChanged: (_) => _framesEdited = true,
                 ),
               ),
+            ],
             _choice(
               title: 'Bias',
               subtitle: _loadingSession
@@ -707,7 +762,76 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
                   height: 16,
                   child: AdaptiveProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Generate & open'),
+              : Text(
+                  _flats && ref.watch(simpleFlatLightProvider) == SimpleFlatLight.sky
+                      ? context.l10n.calibrationShootAtTwilight
+                      : 'Generate & open',
+                ),
+        ),
+      ],
+    );
+  }
+
+  /// Light: the choice and Simple Mode's words under it; with the sky, when
+  /// the next twilight starts, if the site is known.
+  Widget _lightChoice(BuildContext context) {
+    final l = context.l10n;
+    final light = ref.watch(simpleFlatLightProvider);
+    final panel = ref.watch(flatPanelProvider).value?.isConnected ?? false;
+    final dim = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary);
+    String? twilight;
+    if (light == SimpleFlatLight.sky) {
+      final next = nextTwilight(
+        ref.watch(siteSettingsProvider).value,
+        ref.watch(clockProvider)().toUtc(),
+      );
+      if (next != null) {
+        final time = MaterialLocalizations.of(
+          context,
+        ).formatTimeOfDay(TimeOfDay.fromDateTime(next.from.toLocal()));
+        twilight = next.now
+            ? l.calibrationTwilightNow
+            : next.dawn
+            ? l.calibrationNextTwilightDawn(time)
+            : l.calibrationNextTwilightDusk(time);
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        Text(l.calibrationLightGroup, style: Theme.of(context).textTheme.labelLarge),
+        SegmentedButton<SimpleFlatLight>(
+          key: const Key('flats-light'),
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(
+              value: SimpleFlatLight.front,
+              label: Text(l.calibrationLightFront),
+            ),
+            ButtonSegment(
+              value: SimpleFlatLight.sky,
+              label: Text(l.calibrationLightSky),
+            ),
+          ],
+          selected: {light},
+          onSelectionChanged: _busy
+              ? null
+              : (picked) => setState(() => _pickLight(picked.single)),
+        ),
+        Text(
+          [
+            light == SimpleFlatLight.sky
+                ? l.calibrationLightSkyNote
+                : panel
+                ? l.calibrationLightPanelNote
+                : l.calibrationLightScreenNote,
+            ?twilight,
+          ].join(' '),
+          key: const Key('flats-light-note'),
+          style: dim,
         ),
       ],
     );

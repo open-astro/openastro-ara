@@ -54,6 +54,10 @@ class AraColors {
   /// barrier: this is Material's black at 54 %, as behind its other dialogs.
   static const dialogScrim = Color(0x8A000000);
 
+  /// Standard's page under the Connect to your rig card while the rig link is
+  /// down: black at 35 %, so the page still shows as it was (ADR 0027).
+  static const linkCoverDim = Color(0x59000000);
+
   /// Every Emergency Stop's fill: Fault Red darkened so its white label reads
   /// at 5:1 (Fault Red gives 4.2:1), in both densities since #1569.
   static const emergencyStop = Color(0xFFD32F2F);

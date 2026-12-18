@@ -40,8 +40,10 @@
   @media (prefers-reduced-motion: reduce) { #stel-canvas { transition: none; } }
   .ui { position: absolute; z-index: 10; }
   /* ?bare=1 (Simple Mode): sky only, the app's own panels float over it. The
-     one exception is the framing box's own controls (#f-bare, #frame). */
-  .bare .ui:not(#frame):not(#f-bare) { display: none !important; }
+     exceptions are the page's own controls Simple Mode has: Layers and Framing
+     (#bare-tools) with their cards (#l-card, #frame), and the time bar with its
+     line saying the sky is not now (#timebar, #t-note). */
+  .bare .ui:not(#frame):not(#bare-tools):not(#l-card):not(#timebar):not(#t-note) { display: none !important; }
   /* Simple Mode's own panel scrim (AraColors.overlayScrim): the text reads
      over a bright nebula in a sky photo too. */
   :root.bare:not(.no-glass) { --mat: rgba(26,26,26,0.90); }
@@ -58,7 +60,19 @@
   .bare #frame .frot button { width: 44px; height: 44px; }
   .bare #frame .dial { width: 110px; height: 110px; }
   .bare #frame .dial-hand { height: 46px; }
-  .bare #f-bare, .bare #frame #f-snap { min-height: 44px; font-size: 14px; }
+  .bare #bare-tools button, .bare #frame #f-snap { min-height: 44px; font-size: 14px; }
+  /* Simple Mode's mosaic (same steppers as the full UI's): 44 px targets. */
+  .bare #frame .stp button { width: 44px; height: 44px; font-size: 18px; }
+  .bare #frame .stp .val { min-width: 48px; font-size: 14px; }
+  .bare #frame .mos-head { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--dim); margin: 10px 0 2px; }
+  .bare #frame #f-mosaic { font-size: 14px; color: var(--dim); margin-top: 6px; }
+  .bare #frame #f-panels { width: 100%; min-height: 44px; margin-top: 8px; font-size: 14px; font-weight: 600;
+    border-radius: 10px; background: var(--accent); color: #04222e; }
+  .bare #frame #f-panels:disabled { opacity: .4; cursor: default; }
+  #frame .bare-only { display: none; }
+  .bare #frame span.bare-only { display: inline; }
+  .bare #frame div.bare-only, .bare #frame button.bare-only { display: block; }
   /* An upright phone (the shell's #1775 deck: under 600 px wide, portrait) has
      no right rail, and the deck and the bottom row (16 + 192 + 8 + 56 + 8 px)
      leave no room under the box. The card docks as a strip under the status
@@ -73,11 +87,91 @@
     .bare #frame .dial-hand { height: 27px; }
     .bare #frame #f-snap { float: right; width: calc(100% - 178px); min-height: 66px; margin: 0; padding: 8px 10px; }
     .bare #frame #f-msg, .bare #frame #f-dss { clear: both; }
+    /* The mosaic's rows stand under the dial, one under the other. */
+    .bare #frame .frow.mos { position: static; height: auto; padding: 2px 0; }
+    .bare #frame .mos-head { clear: both; }
   }
-  #f-bare { display: none; left: auto; right: 104px; top: 88px; padding: 8px 14px; background: var(--mat);
+  /* Simple Mode's Layers and Framing buttons, side by side; Framing only with a
+     picked Target. Fixed widths, so the time bar beside them knows its place. */
+  #bare-tools { display: none; left: auto; right: 104px; top: 88px; gap: 8px; }
+  .bare #bare-tools { display: flex; }
+  #bare-tools button { min-width: 96px; padding: 8px 14px; background: var(--mat);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 0.5px solid var(--hair);
     border-radius: 10px; box-shadow: var(--shadow); }
-  #f-bare.on { color: var(--accent); }
+  #f-bare { display: none; }
+  #bare-tools button.on { color: var(--accent); }
+
+  /* Simple Mode's Layers card, in the Framing card's place: Sky (the full UI's
+     Display) and Catalogues (its Catalogs), one set of choices for both looks. */
+  #l-card { display: none; left: auto; right: 104px; top: 136px; box-sizing: border-box; width: 274px;
+    max-height: calc(100% - 224px); overflow-y: auto; padding: 10px 15px 15px;
+    background: var(--mat); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    border: 0.5px solid var(--hair); border-radius: 14px; box-shadow: var(--shadow); }
+  #l-card .card-title { font-size: 16px; margin-bottom: 6px; }
+  #l-card .card-title .close { min-width: 44px; min-height: 44px; font-size: 16px; }
+  #l-card .l-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,0.07); margin-bottom: 4px; }
+  #l-card .l-tabs button { flex: 1; min-height: 44px; font-size: 14px; color: var(--dim); }
+  #l-card .l-tabs button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  #l-card .cat-group { font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase;
+    letter-spacing: .06em; margin: 10px 0 2px; }
+  #l-card .l-row { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 0 4px; font-size: 14px; text-align: left; font-weight: 400; }
+  #l-card .l-row .sw { position: relative; flex: 0 0 auto; width: 40px; height: 22px; border-radius: 11px; background: #555; }
+  #l-card .l-row .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: left .15s ease; }
+  #l-card .l-row.on .sw { background: #1976d2; }
+  #l-card .l-row.on .sw::after { left: 21px; }
+  #l-card .l-note, #l-card #l-cat-msg { font-size: 13px; color: var(--dim); line-height: 1.35; margin: 6px 0; }
+  #l-card #l-cat-msg:empty { display: none; }
+  #l-card [hidden] { display: none; }
+
+  /* Simple Mode's time bar, left of Layers and Framing; under it, amber, while
+     the sky shows another hour: the line that says so (#t-note). The hour only
+     moves the drawing (the page's top-line `pinnedMs`). Fixed sizes, so they
+     keep clear of the app's status card, top left, at most 420 px wide and,
+     when it is tall, moved right of the left rail to x 524
+     (test/screens/simple/simple_sky_time_bar_test.dart measures both). */
+  .bare #timebar { top: 88px !important; left: auto; right: 312px; transform: none; gap: 4px; }
+  .bare #timebar button { min-height: 44px; width: 64px; padding: 0; font-size: 14px; font-weight: 600; color: var(--txt); }
+  .bare #timebar #t-now.on { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .bare #clock { display: none; }
+  #t-note { display: none; }
+  .bare.pinned #t-note { display: flex; align-items: center; gap: 8px; top: 144px; left: auto; right: 386px;
+    max-width: calc(100% - 918px); min-height: 36px; box-sizing: border-box; padding: 6px 12px; border-radius: 10px;
+    background: var(--mat); font-size: 14px; color: #ffd54f; }
+  .bare.pinned #t-note::before { content: ''; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #ffb300; }
+  /* A window under 1200 px (the desktop window's floor, an iPad): no room
+     beside the status card, so the bar stands as a column under Layers and
+     Framing, by the right rail, and the line under it; an open card takes the
+     bar's place and moves down under the line. */
+  @media (min-width: 600px) and (max-width: 1199px), (max-width: 599px) and (orientation: landscape) {
+    .bare #timebar { top: 144px !important; right: 104px; flex-direction: column; }
+    .bare.carded #timebar { display: none !important; }
+    .bare.pinned #t-note { top: 352px; right: 104px; max-width: calc(100% - 636px); }
+    .bare.pinned.carded #t-note { top: 144px; }
+    .bare.pinned.carded #l-card, .bare.pinned.carded #frame { top: 224px; max-height: calc(100% - 312px); }
+  }
+  /* Narrower still, but no upright phone (a phone on its side): no room for
+     the bar beside a status card moved by the left rail, so none, and the sky
+     goes back to now (renderTimeNote). An upright phone has its own row. */
+  @media (min-width: 600px) and (max-width: 759px), (max-width: 599px) and (orientation: landscape) {
+    .bare #timebar, .bare.pinned #t-note { display: none !important; }
+  }
+  /* An upright phone: no right rail. Layers and Framing on the right under the
+     strip; the time bar across, under the status card, and the line under it.
+     An open card (Framing, Layers) takes the time bar's place; the line then
+     stands under the card, which stops short of it, clear of the view centre. */
+  @media (max-width: 599px) and (orientation: portrait) {
+    .bare #bare-tools { right: 16px; }
+    .bare #timebar { top: 144px !important; left: 16px; right: 16px; }
+    .bare #timebar button { flex: 1; width: auto; min-width: 0; padding: 6px 4px; }
+    .bare.carded #timebar { display: none !important; }
+    .bare.pinned #t-note { top: 204px; left: 16px; right: 16px; }
+    .bare.pinned.carded #t-note { top: calc(50% - 52px); }
+    .bare #l-card { top: 144px; left: 16px; right: 16px; width: auto; max-height: calc(50% - 160px); }
+    .bare.pinned.carded #l-card { max-height: calc(50% - 212px); }
+    .bare.pinned.carded #frame { max-height: calc(50% - 212px); }
+  }
   button { font: inherit; font-size: 13px; font-weight: 500; color: var(--txt); background: transparent;
     border: none; border-radius: 8px; padding: 6px 11px; cursor: pointer;
     transition: background .15s ease, color .15s ease; }
@@ -246,8 +340,31 @@
 
 <div id="searchmsg" class="ui"></div>
 
-<!-- Simple Mode (?bare=1) only: Framing Off/On for the picked Target (#1899). -->
-<button id="f-bare" class="ui" title="Camera box on the picked Target" aria-pressed="false">Framing</button>
+<!-- Simple Mode (?bare=1) only: its Layers card, and Framing Off/On for the
+     picked Target (#1899). -->
+<div id="bare-tools" class="ui">
+  <button id="l-bare" title="Sky layers and catalogue rings" aria-pressed="false">Layers</button>
+  <button id="f-bare" title="Camera box on the picked Target" aria-pressed="false">Framing</button>
+</div>
+
+<!-- Simple Mode's Layers card: the same switches as the full UI's Display and
+     Catalogs below, and the same choices (one sky for both looks). -->
+<div id="l-card" class="ui" role="region" aria-label="Layers">
+  <div class="card-title">Layers<button class="close" id="l-close" title="Hide">✕</button></div>
+  <div class="l-tabs">
+    <button id="l-tab-sky" class="on" aria-pressed="true">Sky</button>
+    <button id="l-tab-cat" aria-pressed="false">Catalogues</button>
+  </div>
+  <div id="l-sky"></div>
+  <div id="l-cat" hidden>
+    <div class="l-note">Rings on the sky for every object of a catalogue.</div>
+    <div id="l-cat-list"></div>
+    <div id="l-cat-msg"></div>
+  </div>
+</div>
+
+<!-- Simple Mode only: the sky shows another hour than now. -->
+<div id="t-note" class="ui" role="status"></div>
 
 <div id="timebar" class="ui" style="display:none; top: 10px;">
   <button id="t-1h">−1h</button>
@@ -305,15 +422,18 @@
     <button id="f-rot+" title="+1°">+</button>
   </div>
   <button id="f-snap" title="Turn the box so its long side lies along this object's catalogue position angle">Snap to catalogue angle</button>
-  <div class="frow full-only"><span class="k">Columns</span>
+  <div class="mos-head bare-only">Mosaic</div>
+  <div class="frow mos"><span class="k"><span class="full-only">Columns</span><span class="bare-only">Across</span></span>
     <div class="stp"><button id="f-col-">−</button><span class="val" id="f-col">1</span><button id="f-col+">+</button></div>
   </div>
-  <div class="frow full-only"><span class="k">Rows</span>
+  <div class="frow mos"><span class="k"><span class="full-only">Rows</span><span class="bare-only">Down</span></span>
     <div class="stp"><button id="f-row-">−</button><span class="val" id="f-row">1</span><button id="f-row+">+</button></div>
   </div>
-  <div class="frow full-only"><span class="k">Overlap</span>
+  <div class="frow mos"><span class="k">Overlap</span>
     <div class="stp"><button id="f-ov-">−</button><span class="val" id="f-ov">10%</span><button id="f-ov+">+</button></div>
   </div>
+  <div id="f-mosaic" class="bare-only"></div>
+  <button id="f-panels" class="bare-only">Add the panels to the plan</button>
   <div class="frow full-only"><span class="k">Field</span><span id="f-fov">—</span></div>
   <button id="f-add" class="full-only">Create Run</button>
   <button id="f-rotcam" class="full-only" title="Plate-solve the camera against this framing angle so you can turn it by hand">Rotate camera by hand</button>
@@ -437,10 +557,11 @@ var D2R = Math.PI / 180.0;
 function mjdFromUnixMs(ms) { return ms / 86400000.0 + 40587.0; }
 function qp(name, dflt) { var v = new URLSearchParams(location.search).get(name); return v === null ? dflt : v; }
 if (qp('bare', '0') === '1') document.documentElement.classList.add('bare');
-// Simple Mode: the app's own cards, pick, search and framing flow, and no page
-// panels. The sky it draws is the full UI's, with the same saved layer choices;
-// it has no control for them, so it never writes them back. (The name is from the
-// dark chart it drew until 2026-12-16.) The URL holds the look the page loads
+// Simple Mode: the app's own cards, pick, search and framing flow, and of the
+// page's panels only its own few (Layers, Framing, the time bar). The sky it
+// draws is the full UI's, with the same saved layer choices, which its Layers
+// card changes for both looks. (The name is from the dark chart it drew until
+// 2026-12-16.) The URL holds the look the page loads
 // in; Switch look changes it here (setLook), the page stays.
 var CHART = document.documentElement.classList.contains('bare');
 var LOOK_TURN = +qp('turn', '0') || 0;      // the app counts the switches; this is the last one seen here
@@ -546,6 +667,27 @@ function renderClock() {
   var d = new Date(ms);
   var s = d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   el.textContent = (pinnedMs === null ? '● ' : '') + s;   // ● = live
+  renderTimeNote();
+}
+// Simple Mode's amber line while the sky shows another hour than now, so nobody
+// takes it for the sky as it is (the `pinned` class shows it).
+function renderTimeNote() {
+  // Where Simple Mode has no time bar (the CSS above), the sky is of now.
+  var noBar = '(min-width: 600px) and (max-width: 759px), (max-width: 599px) and (orientation: landscape)';
+  if (CHART && pinnedMs !== null && typeof matchMedia === 'function' && matchMedia(noBar).matches) {
+    goNow();
+    return;
+  }
+  var pinned = pinnedMs !== null;
+  document.documentElement.classList.toggle('pinned', pinned);
+  document.getElementById('t-note').textContent = pinned ? timeNote(pinnedMs, Date.now()) : '';
+}
+// "The sky at 01:00, not now"; with the day too when it is a day or more away.
+function timeNote(ms, now) {
+  var d = new Date(ms);
+  var at = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  var day = Math.abs(ms - now) < 86400000 ? '' : ' on ' + d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return 'The sky at ' + at + day + ', not now';
 }
 // Apply a `{layer|cat:id: bool}` map: from the load URL at boot (`boot`: an off
 // catalog needs nothing), or pushed live when another device changed a toggle
@@ -615,8 +757,11 @@ function bestName(names) {
 // the app's: post it to Flutter instead (null when nothing is selected). [again]:
 // nobody picked anything, the same pick stands elsewhere now. The app may have a
 // newer pick of its own, which that must not replace.
+// The hour on the time bar only moves the drawing: the app's card and its Plan
+// and Go to start only what is up, so they get the height of now.
 function postSelection(obj, again) {
   if (!document.documentElement.classList.contains('bare')) return;
+  if (obj && pinnedMs !== null) obj.altDeg = altitudeAt(obj.raHours, obj.decDeg, Date.now());
   say({ type: 'selection', object: obj, again: again });
 }
 // What is picked, seen from another place or at another hour: its card, and the
@@ -1131,11 +1276,11 @@ function syncSelection() {
 
 // Switch look: the same sky at the same place, zoom and layers, under the other
 // look's controls. What was being done there ends there:
-// - the hour chosen on the time bar: only the full UI has one, and a sky of
-//   another hour would show an object as up that is not.
+// - the hour chosen on the time bar: a sky of another hour, seen in a look
+//   that did not choose it, would show an object as up that is not.
 // - the framing box is put away. Simple Mode's Add to queue takes the box that
-//   is on, and it has no control for a mosaic, so a box left on by the full UI
-//   would turn or shift a Target nobody framed. Framing opens a new one.
+//   is on, so a box or a mosaic left on by the full UI would turn or shift a
+//   Target nobody framed. Framing opens a new one.
 // - Simple Mode's pick is what its Plan shutter starts, so it stays its own: it
 //   is still the one to frame on the way back, and a pick made in the full UI
 //   meanwhile is put down.
@@ -1364,6 +1509,87 @@ function renderDisplayPanel() {
   Array.prototype.forEach.call(document.querySelectorAll('#display .cat-row'), function (row) {
     row.querySelector('.dot').classList.toggle('on', dispState(row.dataset.disp));
   });
+  renderLayerCard();
+}
+
+// ---- Simple Mode's Layers card --------------------------------------------
+// The full UI's Display and Catalogs in Simple Mode's size: a switch per layer
+// on its Sky tab, a switch per catalogue on its Catalogues tab. A switch is the
+// same toggle as the full UI's dot (dispToggle, catToggle), so the choice is
+// saved for both looks.
+function layerSwitch(label, on, press) {
+  var row = document.createElement('button');
+  row.className = on ? 'l-row on' : 'l-row';
+  row.setAttribute('role', 'switch');
+  row.setAttribute('aria-checked', on ? 'true' : 'false');
+  var name = document.createElement('span');
+  name.textContent = label;
+  var sw = document.createElement('span');
+  sw.className = 'sw';
+  row.appendChild(name);
+  row.appendChild(sw);
+  row.onclick = press;
+  return row;
+}
+function layerHead(text) {
+  var h = document.createElement('div');
+  h.className = 'cat-group';
+  h.textContent = text;
+  return h;
+}
+function renderLayerCard() {
+  var sky = document.getElementById('l-sky');
+  sky.textContent = '';
+  [['Sky', [['dsos', 'Deep-sky objects'], ['constellationLines', 'Constellation lines'],
+    ['constellationArt', 'Constellation art'], ['equatorialGrid', 'Equatorial grid'],
+    ['azimuthalGrid', 'Azimuthal grid']]],
+   ['Picture and horizon', [['dss', 'DSS2 sky survey'], ['atmosphere', 'Atmosphere'], ['landscape', 'Landscape']]],
+  ].forEach(function (group) {
+    sky.appendChild(layerHead(group[0]));
+    group[1].forEach(function (layer) {
+      var row = layerSwitch(layer[1], dispState(layer[0]), function () { dispToggle(layer[0]); });
+      row.dataset.disp = layer[0];
+      sky.appendChild(row);
+    });
+  });
+}
+function renderLayerCats() {
+  var list = document.getElementById('l-cat-list');
+  list.textContent = '';
+  var lastGroup = null;
+  (catInfos || []).forEach(function (info) {
+    if (info.group !== lastGroup) { lastGroup = info.group; list.appendChild(layerHead(info.group)); }
+    var row = layerSwitch(info.name + (catPending[info.id] ? ' …' : ''), !!catOn[info.id], function () { catToggle(info.id); });
+    row.dataset.cat = info.id;
+    list.appendChild(row);
+  });
+}
+function layersOpen() { return document.getElementById('l-card').style.display === 'block'; }
+// An open card (Framing, Layers) takes the time bar's place on a phone.
+function markCards() {
+  document.documentElement.classList.toggle('carded', !!frameOn || layersOpen());
+}
+function toggleLayerCard() {
+  var open = !layersOpen();
+  if (!open) { hideDisplay(); return; }
+  if (frameOn) toggleFrame(false);           // one card at a time
+  document.getElementById('l-card').style.display = 'block';
+  var btn = document.getElementById('l-bare');
+  btn.classList.add('on');
+  btn.setAttribute('aria-pressed', 'true');
+  loadCatalogs();
+  renderLayerCard();
+  renderLayerCats();
+  markCards();
+}
+function showLayerTab(cats) {
+  document.getElementById('l-sky').hidden = cats;
+  document.getElementById('l-cat').hidden = !cats;
+  [['l-tab-sky', !cats], ['l-tab-cat', cats]].forEach(function (t) {
+    var b = document.getElementById(t[0]);
+    b.classList.toggle('on', t[1]);
+    b.setAttribute('aria-pressed', t[1] ? 'true' : 'false');
+  });
 }
 
 // Report the full Display state to Flutter, which stores it (keyed locally, not in
@@ -1371,8 +1597,8 @@ function renderDisplayPanel() {
 // toggles are restored via the load URL next launch.
 var DISPLAY_LAYERS = ['dsos', 'constellationLines', 'constellationArt',
   'equatorialGrid', 'azimuthalGrid', 'dss', 'atmosphere', 'landscape'];
+// Both looks make the choices: Simple Mode's Layers card is this same sky's.
 function postDisplayPrefs() {
-  if (CHART) return;   // Simple Mode follows the choices, it never makes one
   var layers = {};
   DISPLAY_LAYERS.forEach(function (k) { layers[k] = dispState(k); });
   // Catalogs-overlay toggles ride the same channel, namespaced `cat:{id}` — the
@@ -1406,9 +1632,15 @@ function dispToggle(name) {
   postDisplayPrefs();
 }
 
+// Simple Mode's Layers card is this drawer in that look, and goes with it.
 function hideDisplay() {
   document.getElementById('display').style.display = 'none';
   document.getElementById('display-btn').classList.remove('on');
+  document.getElementById('l-card').style.display = 'none';
+  var btn = document.getElementById('l-bare');
+  btn.classList.remove('on');
+  btn.setAttribute('aria-pressed', 'false');
+  markCards();
 }
 
 function toggleDisplayPanel() {
@@ -1426,6 +1658,10 @@ function toggleDisplayPanel() {
 function wireDisplay() {
   document.getElementById('display-btn').onclick = function () { toggleDisplayPanel(); };
   document.getElementById('disp-close').onclick = hideDisplay;
+  document.getElementById('l-bare').onclick = function () { toggleLayerCard(); };
+  document.getElementById('l-close').onclick = function () { hideDisplay(); };
+  document.getElementById('l-tab-sky').onclick = function () { showLayerTab(false); };
+  document.getElementById('l-tab-cat').onclick = function () { showLayerTab(true); };
   Array.prototype.forEach.call(document.querySelectorAll('#display .cat-row'), function (row) {
     row.onclick = function () { dispToggle(row.dataset.disp); };
   });
@@ -1508,6 +1744,8 @@ function updateCatGeo(id) {
 function setCatMsg(text) {
   var el = document.getElementById('cat-msg');
   if (el) el.textContent = text || '';
+  var simple = document.getElementById('l-cat-msg');
+  if (simple) simple.textContent = text || '';
 }
 
 // Toggle one catalog's rings; rows fetch lazily on first enable and cache for
@@ -1604,6 +1842,7 @@ function renderCatPanel() {
     row.onclick = function () { catToggle(info.id); };
     list.appendChild(row);
   });
+  renderLayerCats();
 }
 
 function loadCatalogs() {
@@ -1719,7 +1958,7 @@ function setFrameTarget(raDeg, decDeg, name, catPaDeg) {
   var next = name || '';
   frameCatPaDeg = catPaDeg == null ? null : catPaDeg;
   if (CHART && next !== frameTargetName) {
-    frameRotDeg = 0;
+    frameRotDeg = 0; frameCols = frameRows = 1;
     if (frameOn) toggleFrame(false);
   }
   frameRaDeg = raDeg; frameDecDeg = decDeg; frameTargetName = next;
@@ -2023,6 +2262,21 @@ function renderFramePanel() {
   bareBtn.classList.toggle('on', frameOn);
   bareBtn.setAttribute('aria-pressed', frameOn ? 'true' : 'false');
   document.getElementById('f-add').disabled = !(frameRaDeg != null && optics && optics.ok);
+  // Simple Mode's mosaic: how many panels and the sky they cover, and the
+  // button that adds them to its plan (a single frame is Plan's own Image this).
+  var panels = frameCols * frameRows, okOptics = !!(optics && optics.ok);
+  var deg = function (x) { return x >= 1 ? x.toFixed(1) + '°' : Math.round(x * 60) + "'"; };
+  var cover = '';
+  if (okOptics) {
+    var step = 1 - frameOverlap / 100;
+    cover = ' · covers ' + deg(optics.fovWDeg * (1 + (frameCols - 1) * step)) + ' × '
+      + deg(optics.fovHDeg * (1 + (frameRows - 1) * step));
+  }
+  document.getElementById('f-mosaic').textContent = panels > 1 ? panels + ' panels' + cover : '';
+  var panelsBtn = document.getElementById('f-panels');
+  panelsBtn.style.display = panels > 1 ? '' : 'none';
+  panelsBtn.textContent = 'Add ' + panels + ' panels to the plan';
+  panelsBtn.disabled = !(frameOn && frameRaDeg != null && okOptics);
   // The readout needs the daemon (camera + solver): offline the button stays quiet.
   document.getElementById('f-rotcam').disabled = !(API && frameRaDeg != null);
   setFrameCoordText();
@@ -2086,6 +2340,9 @@ function toggleFrame(on) {
   // Explicit 'block' — these cards default to display:none in CSS, so clearing
   // the inline style to '' would just fall back to hidden.
   document.getElementById('frame').style.display = frameOn ? 'block' : 'none';
+  // An open card takes the time bar's place on a phone (markCards).
+  var root = document.documentElement;
+  if (root) root.classList.toggle('carded', frameOn || document.getElementById('l-card').style.display === 'block');
   if (frameOn) {
     // Only one left drawer at a time; unlock so the sky can be panned to move
     // the frame, and seed the box on the current view centre. (`= 0`, not
@@ -2161,6 +2418,7 @@ function wireFrame() {
   holdRepeat('f-ov-', function () { frameOverlap = Math.max(0, frameOverlap - 1); updateFrame(); });
   holdRepeat('f-ov+', function () { frameOverlap = Math.min(50, frameOverlap + 1); updateFrame(); });
   document.getElementById('f-add').onclick = addFrameToSequence;
+  document.getElementById('f-panels').onclick = function () { addMosaicToPlan(); };
   document.getElementById('f-rotcam').onclick = openRotateCamera;
   document.getElementById('f-snap').onclick = snapToCatalogueAngle;
   // Pick up optics edited in Options → Imaging → Optics without reopening Frame.
@@ -2176,25 +2434,7 @@ function addFrameToSequence() {
   if (CHART || frameRaDeg == null) return;
   var btn = document.getElementById('f-add');
   btn.disabled = true; btn.textContent = 'Creating…';
-  // Per-panel J2000 centres (row-major), same grid + gnomonic deprojection as
-  // the drawn overlay (`mosaicData`) — so the run's panels are EXACTLY the
-  // rectangles on screen. A 1×1 frame sends a single panel; Flutter treats
-  // that as the ordinary single-target run.
-  var panels = [];
-  if (optics && optics.ok) {
-    var th = frameRotDeg * D2R, cosT = Math.cos(th), sinT = Math.sin(th);
-    var ov = Math.max(0, Math.min(90, frameOverlap)) / 100;
-    var stepW = optics.fovWDeg * (1 - ov), stepH = optics.fovHDeg * (1 - ov);
-    for (var iy = 0; iy < frameRows; iy++) {
-      for (var ix = 0; ix < frameCols; ix++) {
-        var gx = (ix - (frameCols - 1) / 2) * stepW;
-        var gy = (iy - (frameRows - 1) / 2) * stepH;
-        var d = upAxisTurn(gx, gy, cosT, sinT);
-        var c = tanToRaDec(d[0], d[1], frameRaDeg, frameDecDeg);
-        panels.push({ raDeg: c[0], decDeg: c[1] });
-      }
-    }
-  }
+  var panels = mosaicPanels();
   fetch('/araevent', {
     method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
@@ -2213,6 +2453,43 @@ function addFrameToSequence() {
   }).then(function () {
     setTimeout(function () { renderFramePanel(); }, 1800);
   });
+}
+
+// Per-panel J2000 centres (row-major), same grid + gnomonic deprojection as
+// the drawn overlay (`mosaicData`) — so the run's panels are EXACTLY the
+// rectangles on screen. A 1×1 frame is a single panel; Flutter treats that as
+// the ordinary single-target run. None without optics.
+function mosaicPanels() {
+  var panels = [];
+  if (optics && optics.ok) {
+    var th = frameRotDeg * D2R, cosT = Math.cos(th), sinT = Math.sin(th);
+    var ov = Math.max(0, Math.min(90, frameOverlap)) / 100;
+    var stepW = optics.fovWDeg * (1 - ov), stepH = optics.fovHDeg * (1 - ov);
+    for (var iy = 0; iy < frameRows; iy++) {
+      for (var ix = 0; ix < frameCols; ix++) {
+        var gx = (ix - (frameCols - 1) / 2) * stepW;
+        var gy = (iy - (frameRows - 1) / 2) * stepH;
+        var d = upAxisTurn(gx, gy, cosT, sinT);
+        var c = tanToRaDec(d[0], d[1], frameRaDeg, frameDecDeg);
+        panels.push({ raDeg: c[0], decDeg: c[1] });
+      }
+    }
+  }
+  return panels;
+}
+
+// Simple Mode's "Add 4 panels to the plan": the panels drawn on the sky go to
+// the app, which adds them to Simple Mode's plan with its filters and times. For
+// the look and the rig it was pressed in only, as Create Run.
+function addMosaicToPlan() {
+  if (!CHART || !frameOn || frameRaDeg == null || frameCols * frameRows < 2 || !optics || !optics.ok) return;
+  var btn = document.getElementById('f-panels');
+  btn.disabled = true;
+  say({
+    type: 'addMosaic', name: cleanName(frameTargetName) || 'Target',
+    raDeg: frameRaDeg, decDeg: frameDecDeg, rotationDeg: frameRotDeg, panels: mosaicPanels(),
+    cols: frameCols, rows: frameRows, overlapPercent: frameOverlap, turn: LOOK_TURN, api: API,
+  }).then(function () { setTimeout(function () { renderFramePanel(); }, 1500); });
 }
 
 // On-screen zoom for touch platforms (Android/iOS tablets have no wheel or

@@ -761,7 +761,7 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets('Standard: the app stays where it is while the rig goes down, and goes back to the profiles after it', (tester) async {
+  testWidgets('Standard: the app stays where it is while the rig goes down, and offers the Connect card after it', (tester) async {
     final link = RigLink();
     final shell = await showLook(tester, Look.full, _rig(), launch: true, socket: link.call);
     shell.read(profileGatePassedProvider.notifier).pass();
@@ -776,11 +776,13 @@ void main() {
     await settle(tester);
     expect(find.byType(LaunchProfileScreen), findsNothing);
     expect(_in(find.text('You can switch the power off')), findsOneWidget);
+    expect(find.byKey(const Key('simple-rig-card')), findsNothing);
     await _press(tester, 'shutdown-close');
     expect(shell.read(shutdownProvider).rigLeaves, isFalse);
-    await tester.pump(rigUnreachableGrace + const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 100));
     await settle(tester);
-    expect(find.byType(LaunchProfileScreen), findsOneWidget);
+    expect(find.byType(LaunchProfileScreen), findsNothing);
+    expect(find.byKey(const Key('simple-rig-card')), findsOneWidget);
     await closeLook(tester, shell);
   });
 

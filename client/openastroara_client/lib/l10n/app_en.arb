@@ -1787,6 +1787,28 @@
   "@shellHideControls": {
     "description": "Simple Mode screen reader label of the image when the controls are shown"
   },
+  "liveCleanFrames": "{count, plural, =1{1 frame} other{{count} frames}}",
+  "@liveCleanFrames": {
+    "description": "Standard's Live tab with the controls hidden: frames the run has taken, in the status line in the corner",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "liveCleanGuiding": "Guiding {rms}",
+  "@liveCleanGuiding": {
+    "description": "Standard's Live tab with the controls hidden: the guiding RMS in the status line in the corner (0.62″)",
+    "placeholders": {
+      "rms": {
+        "type": "String"
+      }
+    }
+  },
+  "liveCleanHint": "Tap the picture to bring the controls back",
+  "@liveCleanHint": {
+    "description": "Standard's Live tab with the controls hidden: how to bring them back"
+  },
   "shellTapShutter": "Tap the shutter to take a frame",
   "@shellTapShutter": {
     "description": "Simple Mode hint in the middle of the screen before the first frame"
@@ -6671,6 +6693,32 @@
   "@calibrationLightPrompt": {
     "description": "The calibration run's first step with no flat panel: the question its pill asks before the flats"
   },
+  "calibrationNextTwilightDusk": "Next twilight: dusk, from {time}.",
+  "@calibrationNextTwilightDusk": {
+    "description": "Standard's flats window, Twilight sky picked: when the next twilight starts, at dusk (HH:MM, local)",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "calibrationNextTwilightDawn": "Next twilight: dawn, from {time}.",
+  "@calibrationNextTwilightDawn": {
+    "description": "Standard's flats window, Twilight sky picked: when the next twilight starts, at dawn (HH:MM, local)",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "calibrationTwilightNow": "It is twilight now.",
+  "@calibrationTwilightNow": {
+    "description": "Standard's flats window, Twilight sky picked: the sun is in twilight now"
+  },
+  "calibrationShootAtTwilight": "Shoot at twilight",
+  "@calibrationShootAtTwilight": {
+    "description": "Standard's flats window: the main button with Twilight sky picked"
+  },
   "calibrationPillProgress": "{done} of {total}",
   "@calibrationPillProgress": {
     "description": "Calibration status pill: frames taken of planned in the calibration run",
@@ -7120,6 +7168,19 @@
   "rigSetupDonePill": "Rig set up",
   "@rigSetupDonePill": {
     "description": "Simple Mode result pill when the last Rig setup item is done"
+  },
+  "rigSetupGuiderAction": "Open the guider",
+  "@rigSetupGuiderAction": {
+    "description": "Standard's Rig setup window and Checklist: button that opens the guider's settings page, where the calibration is made"
+  },
+  "rigSetupAlsoInChecklist": "{count, plural, =2{Also at the top of Checklist until both are done.} other{Also at the top of Checklist until all four are done.}}",
+  "@rigSetupAlsoInChecklist": {
+    "description": "Standard's Rig setup window: the list also stays at the top of the Checklist tab until every item is done. The list has two items (no guider) or four",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "faultGroupCount": "{count} times",
   "@faultGroupCount": {
@@ -10088,5 +10149,115 @@
   "equipmentStopWaiting": "Stop waiting",
   "@equipmentStopWaiting": {"description": "Both looks: button that ends the wait for a device that does not answer; it then reads Not connected"},
   "shutdownMountWaiting": "Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig's computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.",
-  "@shutdownMountWaiting": {"description": "In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting"}
+  "@shutdownMountWaiting": {"description": "In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting"},
+  "solveFrameButton": "Solve frame",
+  "@solveFrameButton": {"description": "Simple Mode, beside the last frame's numbers (Info): plate-solves the frame on screen"},
+  "solveFrameAgain": "Solve again",
+  "@solveFrameAgain": {"description": "Simple Mode Solve frame button once a solve came back"},
+  "solveFrameSolving": "Solving…",
+  "@solveFrameSolving": {"description": "Simple Mode Solve frame: while the rig solves the frame"},
+  "solveFrameSolved": "Solved",
+  "@solveFrameSolved": {"description": "Simple Mode Solve frame: the solve worked (no time known)"},
+  "solveFrameSolvedIn": "Solved in {seconds} s",
+  "@solveFrameSolvedIn": {"description": "Simple Mode Solve frame: the solve worked, and how long it took. seconds has one decimal", "placeholders": {"seconds": {"type": "String"}}},
+  "solveFrameAngle": "Angle",
+  "@solveFrameAngle": {"description": "Simple Mode Solve frame: the camera's angle on the sky"},
+  "solveFrameScale": "Scale",
+  "@solveFrameScale": {"description": "Simple Mode Solve frame: arc-seconds per pixel"},
+  "solveFrameFromTarget": "{separation} from {target}, the plan's target.",
+  "@solveFrameFromTarget": {"description": "Simple Mode Solve frame: how far the solved centre is from the plan's target (\"2.1′ from M 42, the plan's target.\")", "placeholders": {"separation": {"type": "String"}, "target": {"type": "String"}}},
+  "solveFrameNoSolution": "No solution: too few stars or the wrong part of the sky. Try a longer exposure.",
+  "@solveFrameNoSolution": {"description": "Simple Mode Solve frame: the solver ran but found no solution"},
+  "solveFrameNoFrame": "Take a frame first, then solve it.",
+  "@solveFrameNoFrame": {"description": "Simple Mode Solve frame pressed with no frame (or no rig) to solve"},
+  "solveFrameLastFrame": "LAST FRAME",
+  "@solveFrameLastFrame": {"description": "Simple Mode on a phone: heading of the card with the last frame's numbers and Solve frame"},
+  "guideGraphOpen": "Guiding graph",
+  "@guideGraphOpen": {"description": "Simple Mode: screen-reader name of the Guider strip along the bottom; a tap opens the bigger guiding graph"},
+  "guideGraphRmsRa": "RMS RA",
+  "@guideGraphRmsRa": {"description": "Simple Mode guiding graph: RMS error in right ascension"},
+  "guideGraphRmsDec": "RMS Dec",
+  "@guideGraphRmsDec": {"description": "Simple Mode guiding graph: RMS error in declination"},
+  "guideGraphPeakRa": "Peak RA",
+  "@guideGraphPeakRa": {"description": "Simple Mode guiding graph: largest error in right ascension"},
+  "guideGraphPeakDec": "Peak Dec",
+  "@guideGraphPeakDec": {"description": "Simple Mode guiding graph: largest error in declination"},
+  "guideGraphRaOsc": "RA osc.",
+  "@guideGraphRaOsc": {"description": "Simple Mode guiding graph: PHD2's RA oscillation index"},
+  "guideGraphFramesShown": "{shown} of {total} frames",
+  "@guideGraphFramesShown": {"description": "Simple Mode guiding graph: frames counted in the figures, of the frames kept", "placeholders": {"shown": {"type": "int"}, "total": {"type": "int"}}},
+  "guideGraphShow": "Frames shown",
+  "@guideGraphShow": {"description": "Simple Mode guiding graph: how many guide frames the graph shows (50, 100, 200)"},
+  "guideGraphHeight": "Height",
+  "@guideGraphHeight": {"description": "Simple Mode guiding graph: the graph's vertical range (Auto, ±1″, ±2″, ±4″)"},
+  "guideGraphUnits": "Units",
+  "@guideGraphUnits": {"description": "Simple Mode guiding graph: arc-seconds or pixels"},
+  "guideGraphArcsec": "Arc-sec",
+  "@guideGraphArcsec": {"description": "Simple Mode guiding graph: units choice, arc-seconds"},
+  "guideGraphPixels": "Pixels",
+  "@guideGraphPixels": {"description": "Simple Mode guiding graph: units choice, pixels"},
+  "guideGraphCorrections": "Corrections",
+  "@guideGraphCorrections": {"description": "Simple Mode guiding graph: show the guide pulses as bars"},
+  "guideGraphClear": "Clear",
+  "@guideGraphClear": {"description": "Simple Mode guiding graph: empty the graph (also ends a log replay)"},
+  "guideGraphLoadLog": "Load log…",
+  "@guideGraphLoadLog": {"description": "Simple Mode guiding graph: play a saved PHD2 guide log through the graph (desktop only)"},
+  "planNotPolarAlignedDetail": "On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.",
+  "@planNotPolarAlignedDetail": {"description": "Simple Mode: under planNotPolarAligned in the question asked when the plan starts and polar alignment is not done tonight"},
+  "planPolarAlignFirst": "Polar align first",
+  "@planPolarAlignFirst": {"description": "Simple Mode: answer to the not-polar-aligned question; opens Polar align"},
+  "planStartAnyway": "Start anyway",
+  "@planStartAnyway": {"description": "Simple Mode: answer to the not-polar-aligned question; starts the plan"},
+  "planMyNight": "Plan my night",
+  "@planMyNight": {"description": "Simple Mode Plan sheet: button under Tonight's best, and the title of what it opens: plan the hours you can image across the best targets"},
+  "nightPlanIntro": "Pick the hours you can image. Ara shares them between the best targets for your gear.",
+  "@nightPlanIntro": {"description": "Simple Mode Plan my night: under its title"},
+  "nightPlanFrom": "From {time}",
+  "@nightPlanFrom": {"description": "Simple Mode Plan my night: when the window starts; a tap folds out a time wheel", "placeholders": {"time": {"type": "String"}}},
+  "nightPlanTo": "To {time}",
+  "@nightPlanTo": {"description": "Simple Mode Plan my night: when the window ends; a tap folds out a time wheel", "placeholders": {"time": {"type": "String"}}},
+  "nightPlanTargets": "Targets",
+  "@nightPlanTargets": {"description": "Simple Mode Plan my night: how many targets to share the window between (1 to 4)"},
+  "nightPlanPlanning": "Planning…",
+  "@nightPlanPlanning": {"description": "Simple Mode Plan my night: while Ara works out the suggestion"},
+  "nightPlanSuggests": "ARA SUGGESTS",
+  "@nightPlanSuggests": {"description": "Simple Mode Plan my night: heading over the suggested time slots"},
+  "nightPlanFrames": "{count} × {sub}",
+  "@nightPlanFrames": {"description": "Simple Mode Plan my night: frames and sub length of a slot (\"30 × 5 min\")", "placeholders": {"count": {"type": "int"}, "sub": {"type": "String"}}},
+  "nightPlanAdd": "{count, plural, =1{Add it to the plan} =2{Add both to the plan} other{Add all {count} to the plan}}",
+  "@nightPlanAdd": {"description": "Simple Mode Plan my night: adds the suggested targets to Simple's plan", "placeholders": {"count": {"type": "int"}}},
+  "nightPlanAdding": "Adding…",
+  "@nightPlanAdding": {"description": "Simple Mode Plan my night: while the targets are added to the plan"},
+  "skyGoTo": "Go to",
+  "@skyGoTo": {"description": "Simple Mode, the sky's object card: moves the mount to the picked object after one question (ADR 0027 gap 8)"},
+  "skyGoToAsk": "Move the mount to {name}?",
+  "@skyGoToAsk": {"description": "Simple Mode, the sky's object card: the one question before Go to moves the mount", "placeholders": {"name": {"type": "String"}}},
+  "skyGoToTurns": "The mount turns about {degrees}° and tracks {name} when it gets there. Nothing is taken or saved.",
+  "@skyGoToTurns": {"description": "Simple Mode, Go to's question: how far the mount turns, when its place is known", "placeholders": {"degrees": {"type": "int"}, "name": {"type": "String"}}},
+  "skyGoToTracks": "The mount tracks {name} when it gets there. Nothing is taken or saved.",
+  "@skyGoToTracks": {"description": "Simple Mode, Go to's question when the mount's place is not known", "placeholders": {"name": {"type": "String"}}},
+  "skyGoToPlanPauses": "A plan is running. Moving the mount stops guiding and pauses the plan until you resume it.",
+  "@skyGoToPlanPauses": {"description": "Simple Mode, Go to's question while a plan runs on the rig: the same rule as the full UI's Slew anyway"},
+  "skyGoToMove": "Move the mount",
+  "@skyGoToMove": {"description": "Simple Mode, Go to's question: the button that sends the mount"},
+  "skyGoToGoing": "Going to {name}",
+  "@skyGoToGoing": {"description": "Simple Mode, the progress card while the mount moves to the picked object", "placeholders": {"name": {"type": "String"}}},
+  "skyGoToLeft": "{degrees}° to go",
+  "@skyGoToLeft": {"description": "Simple Mode, Go to's progress card: how far the mount still has to turn", "placeholders": {"degrees": {"type": "int"}}},
+  "skyGoToTracksThere": "It tracks {name} when it gets there.",
+  "@skyGoToTracksThere": {"description": "Simple Mode, Go to's progress card", "placeholders": {"name": {"type": "String"}}},
+  "skyGoToStop": "Stop the mount",
+  "@skyGoToStop": {"description": "Simple Mode, Go to's progress card: stops the mount, as the big STOP does"},
+  "skyGoToNeverRises": "{name} never rises above your horizon here.",
+  "@skyGoToNeverRises": {"description": "Simple Mode, Go to refused: the object never rises at the site", "placeholders": {"name": {"type": "String"}}},
+  "skyGoToBelowHorizon": "{name} is below your horizon now.",
+  "@skyGoToBelowHorizon": {"description": "Simple Mode, Go to refused: the object is below the horizon now, whatever hour the map shows", "placeholders": {"name": {"type": "String"}}},
+  "skyGoToBusy": "The mount is busy with another move. Try again when it has stopped.",
+  "@skyGoToBusy": {"description": "Simple Mode, Go to refused: another mount command is still in flight"},
+  "skyGoToArrived": "The mount is at {name}.",
+  "@skyGoToArrived": {"description": "Simple Mode, a result pill: Go to has brought the mount to the object", "placeholders": {"name": {"type": "String"}}},
+  "skyMosaicAdded": "{count} panels of {name} are in the plan.",
+  "@skyMosaicAdded": {"description": "Simple Mode, a result pill: the Framing card's Add panels to the plan worked", "placeholders": {"count": {"type": "int"}, "name": {"type": "String"}}},
+  "skyMosaicAddPanels": "Add panels",
+  "@skyMosaicAddPanels": {"description": "Simple Mode, what was pressed when a mosaic's panels did not reach the plan (the look or rig changed): the button's short name"}
 }

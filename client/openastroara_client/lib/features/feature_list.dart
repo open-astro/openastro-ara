@@ -197,7 +197,11 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_rig_card_test.dart',
       test: '#1559: Reconnect on the session rig keeps the launch gate open',
     ),
-    full: Gap('Standard goes back to the profile screen after 15 s (#1570).'),
+    full: ByItself(
+      'the link drops',
+      provenBy: 'test/both_looks/rig_link_drop_test.dart',
+      test: 'Standard keeps its page under the Connect card while the link is down, and the card goes when it is back',
+    ),
   ),
   Feature(
     'See that the rig waits for a device after it started',
@@ -537,7 +541,12 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_shell_test.dart',
       test: 'gaps and not dismissed: the sheet opens by itself, with the rails and Stop still up',
     ),
-    full: Gap('No list. You find out on each page.'),
+    full: ByItself(
+      'the rig has something missing',
+      provenBy: 'test/widgets/rig_setup_window_test.dart',
+      test: 'Standard: the Rig setup window opens by itself while something is missing, and a fix opens its page',
+    ),
+    covers: ['RigSetupWindow'],
   ),
   Feature(
     'Telescope and camera numbers',
@@ -730,9 +739,13 @@ const features = <Feature>[
   ),
   Feature(
     'Plate-solve the last frame',
-    simple: Gap('It takes a fresh photo, and shows no solve figures.'),
+    simple: Way([
+      '#simple-settings',
+      '#simple-info-on',
+    ], shows: '#simple-solve-frame'),
+    phone: Way(['#simple-info'], shows: '#simple-solve-frame'),
     full: Way(['Live'], shows: 'Solve frame'),
-    covers: ['SolvePanel'],
+    covers: ['SolvePanel', 'SimpleSolvePanel'],
   ),
   Feature(
     'Lowest altitude',
@@ -962,7 +975,11 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_shell_test.dart',
       test: 'a tap on the image hides everything (Stop too); the status stays and drops into the corner',
     ),
-    full: Gap('The controls beside the picture always show.'),
+    full: ByItself(
+      'you tap the picture',
+      provenBy: 'test/screens/tabs/imaging_tab_test.dart',
+      test: 'Standard: a tap on the picture hides the rail, the header and the guiding strip; the status stays in the corner, and another tap brings them back',
+    ),
   ),
   Feature(
     'Live Stack',
@@ -1100,8 +1117,9 @@ const features = <Feature>[
   ),
   Feature(
     'Guiding graph controls: scale, units, old logs',
-    simple: Gap('A fixed trace only (#1874).'),
+    simple: Way(['#simple-guide-bar'], shows: '#simple-guide-graph-load'),
     full: Way(['Live'], shows: 'Load log…'),
+    covers: ['SimpleGuideGraphPanel'],
   ),
   Feature(
     'Tune guiding',
@@ -1179,15 +1197,12 @@ const features = <Feature>[
   ),
   Feature(
     'Sky layers and catalogues on the map',
-    simple: Gap(
-      'Simple draws the layers and rings picked in Standard, with no control of '
-      'its own yet.',
-    ),
+    simple: Way(['#simple-sky'], shows: 'sky:l-bare'),
     full: Way(['Planning'], shows: 'sky:display-btn'),
   ),
   Feature(
     'Move the map in time',
-    simple: Gap('The map shows the sky as it is now.'),
+    simple: Way(['#simple-sky'], shows: 'sky:t-1h'),
     full: Way(['Planning'], shows: 'sky:t-1h'),
   ),
   Feature(
@@ -1225,12 +1240,16 @@ const features = <Feature>[
   ),
   Feature(
     'Send the mount to a point without a plan',
-    simple: Gap('Only a plan moves the mount to a target.'),
+    simple: ByItself(
+      'an object is picked on the sky map',
+      provenBy: 'test/both_looks/sky_goto_test.dart',
+      test: r'${look.title}: Go to on the picked object asks once, then moves the mount',
+    ),
     full: Way(['Planning'], shows: 'sky:i-goto'),
   ),
   Feature(
     'Mosaics',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way(['#simple-sky'], shows: 'sky:f-col+'),
     full: Way(['Planning'], shows: 'sky:f-col+'),
   ),
   Feature(
@@ -1269,9 +1288,12 @@ const features = <Feature>[
   ),
   Feature(
     'Plan my night across several targets',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way([
+      'section:plan',
+      '#simple-night-plan-open',
+    ], shows: '#simple-night-plan'),
     full: Way(['Plan tonight'], shows: 'Plan it'),
-    covers: ['SessionPlanDialog'],
+    covers: ['SessionPlanDialog', 'SimpleNightPlanForm'],
   ),
 
   // ------------------------------------------------------- Running the night
@@ -1288,7 +1310,12 @@ const features = <Feature>[
   ),
   Feature(
     'Be asked before a run starts with polar alignment not done',
-    simple: Gap('The plan says so in a line, and starts.'),
+    simple: ByItself(
+      'you press the Plan shutter',
+      provenBy: 'test/both_looks/polar_question_test.dart',
+      test:
+          r'${look.title}: the Plan shutter asks before an unaligned start, and each answer does what it says',
+    ),
     full: ByItself(
       'you press Run',
       provenBy: 'test/widgets/sequencer/sequencer_run_controls_test.dart',
@@ -1421,7 +1448,11 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_calibration_test.dart',
       test: 'with the twilight sky picked, the flats wait for it and nothing is asked',
     ),
-    full: Gap('Always a panel, unless you build the run by hand.'),
+    full: ByItself(
+      'a night in Calibration still needs flats',
+      provenBy: 'test/screens/calibration/calibration_screen_test.dart',
+      test: 'Standard flats: Twilight sky sends sky flats, says when twilight starts, and the button says Shoot at twilight',
+    ),
   ),
   Feature(
     'Build darks and bias',

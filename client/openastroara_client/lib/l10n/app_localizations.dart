@@ -2394,6 +2394,24 @@ abstract class AppLocalizations {
   /// **'Hide controls'**
   String get shellHideControls;
 
+  /// Standard's Live tab with the controls hidden: frames the run has taken, in the status line in the corner
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 frame} other{{count} frames}}'**
+  String liveCleanFrames(int count);
+
+  /// Standard's Live tab with the controls hidden: the guiding RMS in the status line in the corner (0.62″)
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding {rms}'**
+  String liveCleanGuiding(String rms);
+
+  /// Standard's Live tab with the controls hidden: how to bring them back
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the picture to bring the controls back'**
+  String get liveCleanHint;
+
   /// Simple Mode hint in the middle of the screen before the first frame
   ///
   /// In en, this message translates to:
@@ -9150,6 +9168,30 @@ abstract class AppLocalizations {
   /// **'Put the screen or light box over the scope, then press Resume to take the flats.'**
   String get calibrationLightPrompt;
 
+  /// Standard's flats window, Twilight sky picked: when the next twilight starts, at dusk (HH:MM, local)
+  ///
+  /// In en, this message translates to:
+  /// **'Next twilight: dusk, from {time}.'**
+  String calibrationNextTwilightDusk(String time);
+
+  /// Standard's flats window, Twilight sky picked: when the next twilight starts, at dawn (HH:MM, local)
+  ///
+  /// In en, this message translates to:
+  /// **'Next twilight: dawn, from {time}.'**
+  String calibrationNextTwilightDawn(String time);
+
+  /// Standard's flats window, Twilight sky picked: the sun is in twilight now
+  ///
+  /// In en, this message translates to:
+  /// **'It is twilight now.'**
+  String get calibrationTwilightNow;
+
+  /// Standard's flats window: the main button with Twilight sky picked
+  ///
+  /// In en, this message translates to:
+  /// **'Shoot at twilight'**
+  String get calibrationShootAtTwilight;
+
   /// Calibration status pill: frames taken of planned in the calibration run
   ///
   /// In en, this message translates to:
@@ -9713,6 +9755,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rig set up'**
   String get rigSetupDonePill;
+
+  /// Standard's Rig setup window and Checklist: button that opens the guider's settings page, where the calibration is made
+  ///
+  /// In en, this message translates to:
+  /// **'Open the guider'**
+  String get rigSetupGuiderAction;
+
+  /// Standard's Rig setup window: the list also stays at the top of the Checklist tab until every item is done. The list has two items (no guider) or four
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =2{Also at the top of Checklist until both are done.} other{Also at the top of Checklist until all four are done.}}'**
+  String rigSetupAlsoInChecklist(int count);
 
   /// Fault log: how many times one device dropped within one run of faults, shown on the collapsed row
   ///
@@ -14297,6 +14351,336 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
   String get shutdownMountWaiting;
+
+  /// Simple Mode, beside the last frame's numbers (Info): plate-solves the frame on screen
+  ///
+  /// In en, this message translates to:
+  /// **'Solve frame'**
+  String get solveFrameButton;
+
+  /// Simple Mode Solve frame button once a solve came back
+  ///
+  /// In en, this message translates to:
+  /// **'Solve again'**
+  String get solveFrameAgain;
+
+  /// Simple Mode Solve frame: while the rig solves the frame
+  ///
+  /// In en, this message translates to:
+  /// **'Solving…'**
+  String get solveFrameSolving;
+
+  /// Simple Mode Solve frame: the solve worked (no time known)
+  ///
+  /// In en, this message translates to:
+  /// **'Solved'**
+  String get solveFrameSolved;
+
+  /// Simple Mode Solve frame: the solve worked, and how long it took. seconds has one decimal
+  ///
+  /// In en, this message translates to:
+  /// **'Solved in {seconds} s'**
+  String solveFrameSolvedIn(String seconds);
+
+  /// Simple Mode Solve frame: the camera's angle on the sky
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get solveFrameAngle;
+
+  /// Simple Mode Solve frame: arc-seconds per pixel
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get solveFrameScale;
+
+  /// Simple Mode Solve frame: how far the solved centre is from the plan's target ("2.1′ from M 42, the plan's target.")
+  ///
+  /// In en, this message translates to:
+  /// **'{separation} from {target}, the plan\'s target.'**
+  String solveFrameFromTarget(String separation, String target);
+
+  /// Simple Mode Solve frame: the solver ran but found no solution
+  ///
+  /// In en, this message translates to:
+  /// **'No solution: too few stars or the wrong part of the sky. Try a longer exposure.'**
+  String get solveFrameNoSolution;
+
+  /// Simple Mode Solve frame pressed with no frame (or no rig) to solve
+  ///
+  /// In en, this message translates to:
+  /// **'Take a frame first, then solve it.'**
+  String get solveFrameNoFrame;
+
+  /// Simple Mode on a phone: heading of the card with the last frame's numbers and Solve frame
+  ///
+  /// In en, this message translates to:
+  /// **'LAST FRAME'**
+  String get solveFrameLastFrame;
+
+  /// Simple Mode: screen-reader name of the Guider strip along the bottom; a tap opens the bigger guiding graph
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding graph'**
+  String get guideGraphOpen;
+
+  /// Simple Mode guiding graph: RMS error in right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'RMS RA'**
+  String get guideGraphRmsRa;
+
+  /// Simple Mode guiding graph: RMS error in declination
+  ///
+  /// In en, this message translates to:
+  /// **'RMS Dec'**
+  String get guideGraphRmsDec;
+
+  /// Simple Mode guiding graph: largest error in right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'Peak RA'**
+  String get guideGraphPeakRa;
+
+  /// Simple Mode guiding graph: largest error in declination
+  ///
+  /// In en, this message translates to:
+  /// **'Peak Dec'**
+  String get guideGraphPeakDec;
+
+  /// Simple Mode guiding graph: PHD2's RA oscillation index
+  ///
+  /// In en, this message translates to:
+  /// **'RA osc.'**
+  String get guideGraphRaOsc;
+
+  /// Simple Mode guiding graph: frames counted in the figures, of the frames kept
+  ///
+  /// In en, this message translates to:
+  /// **'{shown} of {total} frames'**
+  String guideGraphFramesShown(int shown, int total);
+
+  /// Simple Mode guiding graph: how many guide frames the graph shows (50, 100, 200)
+  ///
+  /// In en, this message translates to:
+  /// **'Frames shown'**
+  String get guideGraphShow;
+
+  /// Simple Mode guiding graph: the graph's vertical range (Auto, ±1″, ±2″, ±4″)
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get guideGraphHeight;
+
+  /// Simple Mode guiding graph: arc-seconds or pixels
+  ///
+  /// In en, this message translates to:
+  /// **'Units'**
+  String get guideGraphUnits;
+
+  /// Simple Mode guiding graph: units choice, arc-seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Arc-sec'**
+  String get guideGraphArcsec;
+
+  /// Simple Mode guiding graph: units choice, pixels
+  ///
+  /// In en, this message translates to:
+  /// **'Pixels'**
+  String get guideGraphPixels;
+
+  /// Simple Mode guiding graph: show the guide pulses as bars
+  ///
+  /// In en, this message translates to:
+  /// **'Corrections'**
+  String get guideGraphCorrections;
+
+  /// Simple Mode guiding graph: empty the graph (also ends a log replay)
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get guideGraphClear;
+
+  /// Simple Mode guiding graph: play a saved PHD2 guide log through the graph (desktop only)
+  ///
+  /// In en, this message translates to:
+  /// **'Load log…'**
+  String get guideGraphLoadLog;
+
+  /// Simple Mode: under planNotPolarAligned in the question asked when the plan starts and polar alignment is not done tonight
+  ///
+  /// In en, this message translates to:
+  /// **'On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.'**
+  String get planNotPolarAlignedDetail;
+
+  /// Simple Mode: answer to the not-polar-aligned question; opens Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Polar align first'**
+  String get planPolarAlignFirst;
+
+  /// Simple Mode: answer to the not-polar-aligned question; starts the plan
+  ///
+  /// In en, this message translates to:
+  /// **'Start anyway'**
+  String get planStartAnyway;
+
+  /// Simple Mode Plan sheet: button under Tonight's best, and the title of what it opens: plan the hours you can image across the best targets
+  ///
+  /// In en, this message translates to:
+  /// **'Plan my night'**
+  String get planMyNight;
+
+  /// Simple Mode Plan my night: under its title
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the hours you can image. Ara shares them between the best targets for your gear.'**
+  String get nightPlanIntro;
+
+  /// Simple Mode Plan my night: when the window starts; a tap folds out a time wheel
+  ///
+  /// In en, this message translates to:
+  /// **'From {time}'**
+  String nightPlanFrom(String time);
+
+  /// Simple Mode Plan my night: when the window ends; a tap folds out a time wheel
+  ///
+  /// In en, this message translates to:
+  /// **'To {time}'**
+  String nightPlanTo(String time);
+
+  /// Simple Mode Plan my night: how many targets to share the window between (1 to 4)
+  ///
+  /// In en, this message translates to:
+  /// **'Targets'**
+  String get nightPlanTargets;
+
+  /// Simple Mode Plan my night: while Ara works out the suggestion
+  ///
+  /// In en, this message translates to:
+  /// **'Planning…'**
+  String get nightPlanPlanning;
+
+  /// Simple Mode Plan my night: heading over the suggested time slots
+  ///
+  /// In en, this message translates to:
+  /// **'ARA SUGGESTS'**
+  String get nightPlanSuggests;
+
+  /// Simple Mode Plan my night: frames and sub length of a slot ("30 × 5 min")
+  ///
+  /// In en, this message translates to:
+  /// **'{count} × {sub}'**
+  String nightPlanFrames(int count, String sub);
+
+  /// Simple Mode Plan my night: adds the suggested targets to Simple's plan
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Add it to the plan} =2{Add both to the plan} other{Add all {count} to the plan}}'**
+  String nightPlanAdd(int count);
+
+  /// Simple Mode Plan my night: while the targets are added to the plan
+  ///
+  /// In en, this message translates to:
+  /// **'Adding…'**
+  String get nightPlanAdding;
+
+  /// Simple Mode, the sky's object card: moves the mount to the picked object after one question (ADR 0027 gap 8)
+  ///
+  /// In en, this message translates to:
+  /// **'Go to'**
+  String get skyGoTo;
+
+  /// Simple Mode, the sky's object card: the one question before Go to moves the mount
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount to {name}?'**
+  String skyGoToAsk(String name);
+
+  /// Simple Mode, Go to's question: how far the mount turns, when its place is known
+  ///
+  /// In en, this message translates to:
+  /// **'The mount turns about {degrees}° and tracks {name} when it gets there. Nothing is taken or saved.'**
+  String skyGoToTurns(int degrees, String name);
+
+  /// Simple Mode, Go to's question when the mount's place is not known
+  ///
+  /// In en, this message translates to:
+  /// **'The mount tracks {name} when it gets there. Nothing is taken or saved.'**
+  String skyGoToTracks(String name);
+
+  /// Simple Mode, Go to's question while a plan runs on the rig: the same rule as the full UI's Slew anyway
+  ///
+  /// In en, this message translates to:
+  /// **'A plan is running. Moving the mount stops guiding and pauses the plan until you resume it.'**
+  String get skyGoToPlanPauses;
+
+  /// Simple Mode, Go to's question: the button that sends the mount
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount'**
+  String get skyGoToMove;
+
+  /// Simple Mode, the progress card while the mount moves to the picked object
+  ///
+  /// In en, this message translates to:
+  /// **'Going to {name}'**
+  String skyGoToGoing(String name);
+
+  /// Simple Mode, Go to's progress card: how far the mount still has to turn
+  ///
+  /// In en, this message translates to:
+  /// **'{degrees}° to go'**
+  String skyGoToLeft(int degrees);
+
+  /// Simple Mode, Go to's progress card
+  ///
+  /// In en, this message translates to:
+  /// **'It tracks {name} when it gets there.'**
+  String skyGoToTracksThere(String name);
+
+  /// Simple Mode, Go to's progress card: stops the mount, as the big STOP does
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the mount'**
+  String get skyGoToStop;
+
+  /// Simple Mode, Go to refused: the object never rises at the site
+  ///
+  /// In en, this message translates to:
+  /// **'{name} never rises above your horizon here.'**
+  String skyGoToNeverRises(String name);
+
+  /// Simple Mode, Go to refused: the object is below the horizon now, whatever hour the map shows
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is below your horizon now.'**
+  String skyGoToBelowHorizon(String name);
+
+  /// Simple Mode, Go to refused: another mount command is still in flight
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is busy with another move. Try again when it has stopped.'**
+  String get skyGoToBusy;
+
+  /// Simple Mode, a result pill: Go to has brought the mount to the object
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is at {name}.'**
+  String skyGoToArrived(String name);
+
+  /// Simple Mode, a result pill: the Framing card's Add panels to the plan worked
+  ///
+  /// In en, this message translates to:
+  /// **'{count} panels of {name} are in the plan.'**
+  String skyMosaicAdded(int count, String name);
+
+  /// Simple Mode, what was pressed when a mosaic's panels did not reach the plan (the look or rig changed): the button's short name
+  ///
+  /// In en, this message translates to:
+  /// **'Add panels'**
+  String get skyMosaicAddPanels;
 }
 
 class _AppLocalizationsDelegate

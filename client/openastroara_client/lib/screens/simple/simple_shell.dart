@@ -14,6 +14,7 @@ import 'simple_preview_screen.dart' show SimpleGuideStarFrame;
 import 'simple_screen.dart';
 import 'companion_portrait_shell.dart';
 import 'simple_search.dart';
+import 'simple_guide_graph.dart';
 import 'simple_rig_setup_sheet.dart';
 import 'simple_focus_panel.dart' show simpleOpenFocusOffsets;
 
@@ -157,6 +158,7 @@ import 'simple_devices_empty.dart';
 import 'simple_plan_panel.dart';
 import 'simple_preview_panel.dart';
 import 'simple_rig_card.dart';
+import 'simple_sky_goto.dart';
 import 'simple_wallpaper.dart';
 
 /// Inset from the frame edge and between panels.
@@ -1067,7 +1069,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       _device != null ||
       _popover != _Popover.none ||
       _adding ||
-      ref.read(simpleInfoShownProvider);
+      ref.read(simpleInfoShownProvider) ||
+      ref.read(simpleGuideGraphShownProvider);
 
   void _tapImage(bool hasFrame, {bool discarded = false}) {
     if (!discarded && _askDiscard(() => _tapImage(hasFrame, discarded: true))) {
@@ -1077,6 +1080,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       if (_anyOpen) {
         _device = null;
         ref.read(simpleInfoShownProvider.notifier).set(false);
+        ref.read(simpleGuideGraphShownProvider.notifier).set(false);
         _popover = _Popover.none;
         _closeSheet();
       } else if (hasFrame) {
@@ -1112,6 +1116,22 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     });
     // Fetched once per rig, so the Ara sheet has its versions on its first frame.
     ref.listen(daemonVersionsProvider, (_, _) {});
+    // A pill's answer opens a mode with its panel (Polar align first).
+    ref.listen(simpleOpenModeProvider, (_, next) {
+      switch (next?.mode) {
+        case final mode?:
+          _pickTab(mode);
+        // Upright, a pill never shows over an open panel: close it.
+        case null when next != null && companionPortrait(context, ref):
+          setState(() {
+            _device = null;
+            _popover = _Popover.none;
+            _closeSheet();
+          });
+        case null:
+          break;
+      }
+    });
     // Preflight opens each step on its panel, and ends on the plan.
     ref.listen(simplePreflightProvider, (previous, next) {
       if (previous == null && next == null) return;
@@ -1710,10 +1730,30 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   // Keyed: each slides only from its own place.
                                   key: const ValueKey('info'),
                                   left: kSimpleInset,
+                                  // Upright, the card takes the row.
+                                  right: deck ? kSimpleInset : null,
                                   bottom: aboveRow,
                                   duration: motion,
                                   curve: Curves.easeOut,
                                   child: const SimpleInfoPanel(),
+                                ),
+                              // The bigger guiding graph, opened from the Guider
+                              // strip: above the bottom row, clear of the rails
+                              // (a card across the row on a phone).
+                              if (ref.watch(simpleGuideGraphShownProvider) &&
+                                  _guidingShown(ref))
+                                Positioned(
+                                  left: deck ? kSimpleInset : railGap,
+                                  right: deck ? kSimpleInset : railGap,
+                                  top: deck ? kSimpleInset * 2 + barHeight : railTop,
+                                  bottom: aboveRow,
+                                  child: Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(maxWidth: 900),
+                                      child: SimpleGuideGraphPanel(phone: deck),
+                                    ),
+                                  ),
                                 ),
                               // Guiding and the histogram along the bottom, each
                               // once it has data: 16 px from the edge and from Stop.
@@ -2205,7 +2245,9 @@ Widget simpleArtCredit(
 
 
 /// The object picked in the sky, over it: its Album Art and credit if any,
-/// name, type and altitude, and Image this, which opens Plan's sheet with it.
+/// name, type and altitude, Go to (the mount, after one question), and Image
+/// this, which opens Plan's sheet with it. On an upright phone the buttons take
+/// a row of their own, so the name keeps its room.
 class _SkyPick extends ConsumerWidget {
   const _SkyPick({required this.selection, required this.onImage});
 
@@ -2223,16 +2265,24 @@ class _SkyPick extends ConsumerWidget {
         : skyPickArt(selection.designations, selection.name, catalog, manifest);
     // No Art: the survey cutout stands in once it is cached or fetched.
     final survey = art == null ? surveyPicture(ref, selection) : null;
-    return _card(context, art, survey);
+    return _card(context, art, survey, companionPortrait(context, ref));
   }
 
   Widget _card(
     BuildContext context,
     AlbumArt? art,
     Uint8List? survey,
-  ) => SimplePanel(
-    padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-    child: Row(
+    bool upright,
+  ) {
+    final buttons = [
+      const SimpleSkyGoToButton(),
+      FilledButton(
+        key: const Key('simple-sky-image-this'),
+        onPressed: onImage,
+        child: Text(context.l10n.shellImageThis),
+      ),
+    ];
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       spacing: AraSpace.s16,
       children: [
@@ -2303,14 +2353,35 @@ class _SkyPick extends ConsumerWidget {
             ],
           ),
         ),
-        FilledButton(
-          key: const Key('simple-sky-image-this'),
-          onPressed: onImage,
-          child: Text(context.l10n.shellImageThis),
-        ),
+        if (!upright)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: AraSpace.s8,
+            children: buttons,
+          ),
       ],
-    ),
-  );
+    );
+    return SimplePanel(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          row,
+          if (upright)
+            Padding(
+              padding: const EdgeInsets.only(top: AraSpace.s8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: AraSpace.s8,
+                children: buttons,
+              ),
+            ),
+          SimpleSkyGoToPart(selection: selection),
+        ],
+      ),
+    );
+  }
 }
 
 /// Fades the panels out for the immersive view (220 ms, instant with reduced
@@ -3523,6 +3594,25 @@ class _GuidingBar extends ConsumerWidget {
     final guiding = status?.runtimeState == GuiderRuntimeState.guiding;
     // Nothing to show until the guider has produced a step or is guiding.
     if (!guiding && steps.isEmpty) return const SizedBox.shrink();
+    // A tap opens the bigger graph with Standard's controls (ADR 0027).
+    return Semantics(
+      button: true,
+      label: context.l10n.guideGraphOpen,
+      child: GestureDetector(
+        key: const Key('simple-guide-bar'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => ref.read(simpleGuideGraphShownProvider.notifier).toggle(),
+        child: _guidingPanel(context, status, steps, guiding),
+      ),
+    );
+  }
+
+  Widget _guidingPanel(
+    BuildContext context,
+    GuiderStatus? status,
+    List<GuideStep> steps,
+    bool guiding,
+  ) {
     return SimplePanel(
       padding: const EdgeInsets.symmetric(
         horizontal: AraSpace.s16,

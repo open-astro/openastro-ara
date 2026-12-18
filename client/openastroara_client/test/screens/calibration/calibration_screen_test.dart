@@ -13,11 +13,16 @@ import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/settings/imaging_defaults_state.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 
 import '../../support/fake_section_rig.dart';
 import '../../support/imaging_sections.dart';
 import '../../support/safety_section.dart';
 import '../../support/settings_values.dart';
+import '../../support/site_section.dart';
 
 class _Camera extends CameraStatusNotifier {
   _Camera(this.status);
@@ -40,6 +45,7 @@ class _FakeCalibrationClient implements CalibrationClient {
   bool? flatsIncludeDarks;
   bool? flatsLensCap;
   bool? flatsIncludeFlats;
+  String? flatsFlavor;
   DarkLibraryBuildRequest? buildRequest;
 
   _FakeCalibrationClient({
@@ -84,6 +90,7 @@ class _FakeCalibrationClient implements CalibrationClient {
     String flavor = 'panel',
   }) async {
     flatsSessionId = sessionId;
+    flatsFlavor = flavor;
     flatsIncludeFlats = includeFlats;
     flatsIncludeBias = includeBias;
     flatsBiasAgain = includeCoveredBias;
@@ -139,12 +146,43 @@ CalibrationSession _session({
       coolerSetpointC: coolerSetpointC,
     );
 
+/// The rig's saved runs: the generated one, and what the window wrote to it.
+class _FakeSequences implements SequenceClient {
+  final written = <String, Map<String, dynamic>>{};
+  @override
+  Future<SequenceDetail> getSequenceDetail(String id) async => SequenceDetail(
+    id: id,
+    body: {
+      r'$type': 'NINA.Sequencer.Container.SequentialContainer, NINA.Sequencer',
+      'Items': {
+        r'$values': [
+          {r'$type': 'OpenAstroAra.Sequencer.FlatPanelFlats, OpenAstroAra'},
+        ],
+      },
+    },
+  );
+  @override
+  Future<SequenceDetail> updateSequence(
+    String id, {
+    String? name,
+    String? description,
+    Map<String, dynamic>? body,
+  }) async {
+    written[id] = body!;
+    return SequenceDetail(id: id, body: body);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Future<ProviderContainer> _pump(WidgetTester tester,
-    _FakeCalibrationClient fake) async {
+    _FakeCalibrationClient fake, {List<Override> more = const []}) async {
   final container = ProviderContainer(overrides: [
     calibrationApiProvider.overrideWithValue(fake),
     // The flats dialog seeds its frames per filter from the rig's copy.
     safetyFromRig(),
+    ...more,
   ]);
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
@@ -156,6 +194,50 @@ Future<ProviderContainer> _pump(WidgetTester tester,
 }
 
 void main() {
+  testWidgets('Standard flats: Twilight sky sends sky flats, says when twilight starts, and the button says Shoot at twilight', (tester) async {
+    final fake = _FakeCalibrationClient(sessions: [_session()]);
+    await _pump(tester, fake, more: [
+      siteFromRig(const TestSiteSettings(latitudeDeg: 51.5, longitudeDeg: -0.1)),
+      // Midday in London in December: dusk comes next.
+      clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 17, 12)),
+    ]);
+    await tester.tap(find.text('Capture Flats'));
+    await tester.pumpAndSettle();
+    expect(find.text('Light'), findsOneWidget);
+    expect(find.text('Generate & open'), findsOneWidget);
+
+    await tester.tap(find.text('Twilight sky'));
+    await tester.pumpAndSettle();
+    final note = tester.widget<Text>(find.byKey(const Key('flats-light-note'))).data!;
+    expect(note, startsWith('The flats wait for twilight and use the sky. Next twilight: dusk, from '));
+    expect(find.text('Generate & open'), findsNothing);
+    expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Flats per filter')).controller!.text, '20',
+        reason: "the profile's sky flats per filter");
+
+    await tester.tap(find.text('Shoot at twilight'));
+    await tester.pumpAndSettle();
+    expect(fake.flatsFlavor, 'sky');
+    expect(fake.flatsFrameCount, 20);
+  });
+
+  testWidgets('Standard flats: Panel or screen with no panel says so, and the run asks for the screen first', (tester) async {
+    final fake = _FakeCalibrationClient(sessions: [_session()]);
+    final sequences = _FakeSequences();
+    await _pump(tester, fake, more: [sequenceApiProvider.overrideWithValue(sequences)]);
+    await tester.tap(find.text('Capture Flats'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No flat panel connected: the run asks you to put a screen or light box over the scope first.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Generate & open'));
+    await tester.pumpAndSettle();
+    expect(fake.flatsFlavor, 'panel');
+    final first = (sequences.written['seq-flats-1']!['Items'] as Map)[r'$values'][0] as Map;
+    expect(first['Text'], 'Put the screen or light box over the scope, then press Resume to take the flats.');
+  });
+
   testWidgets('sessions render per-filter summary and coverage badges',
       (tester) async {
     await _pump(tester, _FakeCalibrationClient(sessions: [_session()]));
@@ -430,6 +512,7 @@ void main() {
 
     await tester.tap(find.text('Capture Flats'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Cool the camera first'));
     await tester.tap(find.text('Cool the camera first'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextField, 'Cool to (°C)'), findsNothing);

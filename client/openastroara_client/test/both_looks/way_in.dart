@@ -49,12 +49,46 @@ Finder _find(String spot, Look look) {
 }
 
 /// The sky is a web page, so its controls are looked up in the page. Simple
-/// hides all of them but the framing button (`.bare` in the page's styles).
-bool _onSkyPage(String id, Look look) =>
-    (look == Look.full || id == 'f-bare') &&
-    File('assets/stellarium/index.html')
-        .readAsStringSync()
-        .contains(' id="$id"');
+/// shows only the parts its rule `.bare .ui:not(#…)` leaves out, and of those
+/// nothing marked `full-only` (the page's styles).
+bool _onSkyPage(String id, Look look) {
+  final page = File('assets/stellarium/index.html').readAsStringSync();
+  if (!page.contains(' id="$id"')) return false;
+  if (look == Look.full) return true;
+  final rule = RegExp(
+    r'\.bare \.ui((?::not\(#[\w-]+\))+) \{ display: none !important; \}',
+  ).firstMatch(page);
+  if (rule == null) return false;
+  final shown = {
+    for (final m in RegExp(r'#([\w-]+)').allMatches(rule[1]!)) m[1]!,
+  };
+  // Every open element on the way to [id], with its id and its classes.
+  final open = <({String tag, String? id, List<String> classes})>[];
+  const empty = {'br', 'img', 'input', 'meta', 'link', 'hr'};
+  final body = page.substring(page.indexOf('<body>'));
+  for (final t in RegExp(r'<(/?)([a-zA-Z][\w-]*)([^>]*)>').allMatches(body)) {
+    final tag = t[2]!.toLowerCase();
+    if (t[1]!.isNotEmpty) {
+      final at = open.lastIndexWhere((e) => e.tag == tag);
+      if (at >= 0) open.removeRange(at, open.length);
+      continue;
+    }
+    if (tag == 'script') break;
+    final attrs = t[3]!;
+    final element = (
+      tag: tag,
+      id: RegExp(r'\bid="([^"]*)"').firstMatch(attrs)?[1],
+      classes: (RegExp(r'\bclass="([^"]*)"').firstMatch(attrs)?[1] ?? '').split(' '),
+    );
+    if (element.id == id) {
+      final path = [...open, element];
+      return path.any((e) => shown.contains(e.id)) &&
+          !path.any((e) => e.classes.contains('full-only'));
+    }
+    if (!empty.contains(tag) && !attrs.trimRight().endsWith('/')) open.add(element);
+  }
+  return false;
+}
 
 /// [_reach], asked again for as long as a page may take to load.
 Future<Finder?> _await(WidgetTester tester, String spot, Look look) async {

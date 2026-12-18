@@ -104,7 +104,9 @@ void main() {
     link.drop();
     await tester.pump(const Duration(seconds: 16));
     await settle(tester);
-    expect(find.byType(LaunchProfileScreen, skipOffstage: false), findsOneWidget);
+    // Standard stays where it was, under the Connect card (ADR 0027 gap 1).
+    expect(find.byType(AppShell), findsOneWidget);
+    expect(find.byKey(const Key('simple-rig-card')), findsOneWidget);
     expect(find.text('SAFETY ALERT'), findsOneWidget);
 
     await tester.tap(find.text('Silence alarm'));

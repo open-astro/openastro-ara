@@ -22,6 +22,7 @@ import '../../state/setup/setup_readiness.dart';
 import '../../state/imaging/exposure_state.dart';
 import '../../state/simple_live_stack_state.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/app_locale_state.dart';
 import '../../state/simple_mode_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../state/plate_solve/plate_solve_api_state.dart';
@@ -63,6 +64,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../l10n/l10n.dart';
 import 'simple_live_stack_row.dart';
+import 'simple_night_plan.dart';
 import '../../util/sky_tonight.dart'
     show altitudeDegAt, hoursAboveInSpan, kRankMinAltDeg,
         maxAltitudeDeg, restOfNightSpan;
@@ -653,6 +655,51 @@ final simpleCoordinatesFormProvider =
 /// Emergency Stop ([EmergencyStopHold], #1911); stopping the plan alone is
 /// Stop plan… in the panel. Keyboards: Tab reaches it, Enter / Space taps it,
 /// ⌘. / Ctrl+. pressed twice stops the run.
+/// Before Simple's plan starts, with polar alignment not done tonight: the
+/// question Standard asks on Run, as a pill (Simple has no popups). It
+/// suggests, never blocks: Start anyway starts, Polar align first opens Polar
+/// align, Cancel does nothing. Not asked on a permanent pier, nor when
+/// tonight's alignment is done: the same test as the plan's own line. True
+/// to start.
+Future<bool> simpleAskPolarAlign(WidgetRef ref) {
+  if (ref.read(nightPolarAlignStateProvider) == SetupStepState.done ||
+      (ref.read(simplePermanentPierProvider).value ?? false)) {
+    return Future.value(true);
+  }
+  final messages = ref.read(simpleMessagesProvider.notifier);
+  final open = ref.read(simpleOpenModeProvider.notifier);
+  final l = l10nFor(ref.read(appLocaleProvider));
+  // Pressed again: one question, not two.
+  for (final m in ref.read(simpleMessagesProvider)) {
+    if (m.kind == SimpleMessageKind.question && m.title == l.planNotPolarAligned) {
+      messages.dismiss(m.id);
+    }
+  }
+  final answer = Completer<bool>();
+  late final int id;
+  void answered(bool start) {
+    messages.dismiss(id);
+    if (!answer.isCompleted) answer.complete(start);
+  }
+
+  id = messages.show(
+    SimpleMessageKind.question,
+    l.planNotPolarAligned,
+    detail: l.planNotPolarAlignedDetail,
+    origin: SimpleStatusOrigin.plan,
+    actions: [
+      SimpleMessageAction(l.planCancel, () => answered(false)),
+      SimpleMessageAction(l.planPolarAlignFirst, () {
+        answered(false);
+        open.open(SimpleModeScreen.polarAlign);
+      }),
+      SimpleMessageAction(l.planStartAnyway, () => answered(true)),
+    ],
+  );
+  open.showQuestion();
+  return answer.future;
+}
+
 class SimpleRunShutter extends ConsumerStatefulWidget {
   const SimpleRunShutter({super.key});
 
@@ -676,13 +723,18 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
         ref.read(simpleCoordinatesFormProvider) == null;
   }
 
+  /// Starts once the polar alignment question, if any, says to.
+  Future<void> _asked(Future<bool> Function() start) async {
+    if (await simpleAskPolarAlign(ref)) await start();
+  }
+
   VoidCallback? _tap(SimpleRunPhase p) {
     final run = ref.read(simpleRunProvider.notifier);
     return switch (p) {
-      SimpleRunPhase.none when _pickable() => () => run.createAndStart(),
+      SimpleRunPhase.none when _pickable() => () => _asked(run.createAndStart),
       SimpleRunPhase.ready
           when !ref.read(simpleRunProvider).waiting(DateTime.now()) =>
-        run.start,
+        () => _asked(run.start),
       SimpleRunPhase.imaging => run.pause,
       // #2172 — a change of mind: step "after this frame" up to now.
       SimpleRunPhase.pausing
@@ -950,6 +1002,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
 
   /// The camera is being turned by hand: the readout, in place of the plan.
   bool _rotating = false;
+
+  /// Plan my night is open, in place of the plan.
+  bool _nightPlan = false;
 
   void _typeCoordinates([String? text]) => setState(() {
     _coordinates?.dispose();
@@ -1286,6 +1341,17 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ],
         ),
       ],
+      // Plan my night: the hours shared between tonight's best (ADR 0027).
+      OutlinedButton.icon(
+        key: const Key('simple-night-plan-open'),
+        style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44)),
+        icon: const Icon(Icons.event_note_outlined, size: 18),
+        label: Text(context.l10n.planMyNight),
+        onPressed: () => setState(() {
+          _nightPlan = true;
+          _added = null;
+        }),
+      ),
       // The last targets imaged or searched; one that never clears 30°
       // tonight stays, greyed.
       if (recent.isNotEmpty) ...[
@@ -1730,6 +1796,11 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                       : off
                       ? null
                       : () async {
+                          // Not while imaging: Start now only reorders.
+                          if (!imaging && !await simpleAskPolarAlign(ref)) {
+                            return;
+                          }
+                          if (!mounted) return;
                           final ok = await ref
                               .read(simpleRunProvider.notifier)
                               .createAndStart(
@@ -1760,7 +1831,24 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ),
       ],
     );
-    if (!wide) return SizedBox(width: 400, child: main);
+    // Plan my night in place of the plan while it is open.
+    final body = _nightPlan
+        ? SimpleNightPlanForm(
+            onClose: () => setState(() => _nightPlan = false),
+            onAdded: (names, firstStartUtc) => setState(() {
+              _nightPlan = false;
+              _added = context.l10n.planTargetAdded(
+                names.join(', '),
+                ref.read(simpleRunProvider).targets.length,
+              );
+              // The queue starts when the first slot does.
+              _startNow = false;
+              _picking = false;
+              _pickedStart = simpleNextAt(firstStartUtc.toLocal(), DateTime.now());
+            }),
+          )
+        : main;
+    if (!wide) return SizedBox(width: 400, child: body);
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1775,7 +1863,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             children: lists,
           ),
         ),
-        SizedBox(width: 400, child: main),
+        SizedBox(width: 400, child: body),
       ],
     );
   }

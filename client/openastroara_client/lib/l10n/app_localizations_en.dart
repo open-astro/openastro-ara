@@ -1349,6 +1349,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellHideControls => 'Hide controls';
 
   @override
+  String liveCleanFrames(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count frames',
+      one: '1 frame',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String liveCleanGuiding(String rms) {
+    return 'Guiding $rms';
+  }
+
+  @override
+  String get liveCleanHint => 'Tap the picture to bring the controls back';
+
+  @override
   String get shellTapShutter => 'Tap the shutter to take a frame';
 
   @override
@@ -5397,6 +5416,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Put the screen or light box over the scope, then press Resume to take the flats.';
 
   @override
+  String calibrationNextTwilightDusk(String time) {
+    return 'Next twilight: dusk, from $time.';
+  }
+
+  @override
+  String calibrationNextTwilightDawn(String time) {
+    return 'Next twilight: dawn, from $time.';
+  }
+
+  @override
+  String get calibrationTwilightNow => 'It is twilight now.';
+
+  @override
+  String get calibrationShootAtTwilight => 'Shoot at twilight';
+
+  @override
   String calibrationPillProgress(int done, int total) {
     return '$done of $total';
   }
@@ -5813,6 +5848,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rigSetupDonePill => 'Rig set up';
+
+  @override
+  String get rigSetupGuiderAction => 'Open the guider';
+
+  @override
+  String rigSetupAlsoInChecklist(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Also at the top of Checklist until all four are done.',
+      two: 'Also at the top of Checklist until both are done.',
+    );
+    return '$_temp0';
+  }
 
   @override
   String faultGroupCount(int count) {
@@ -8711,4 +8760,215 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get shutdownMountWaiting =>
       'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+
+  @override
+  String get solveFrameButton => 'Solve frame';
+
+  @override
+  String get solveFrameAgain => 'Solve again';
+
+  @override
+  String get solveFrameSolving => 'Solving…';
+
+  @override
+  String get solveFrameSolved => 'Solved';
+
+  @override
+  String solveFrameSolvedIn(String seconds) {
+    return 'Solved in $seconds s';
+  }
+
+  @override
+  String get solveFrameAngle => 'Angle';
+
+  @override
+  String get solveFrameScale => 'Scale';
+
+  @override
+  String solveFrameFromTarget(String separation, String target) {
+    return '$separation from $target, the plan\'s target.';
+  }
+
+  @override
+  String get solveFrameNoSolution =>
+      'No solution: too few stars or the wrong part of the sky. Try a longer exposure.';
+
+  @override
+  String get solveFrameNoFrame => 'Take a frame first, then solve it.';
+
+  @override
+  String get solveFrameLastFrame => 'LAST FRAME';
+
+  @override
+  String get guideGraphOpen => 'Guiding graph';
+
+  @override
+  String get guideGraphRmsRa => 'RMS RA';
+
+  @override
+  String get guideGraphRmsDec => 'RMS Dec';
+
+  @override
+  String get guideGraphPeakRa => 'Peak RA';
+
+  @override
+  String get guideGraphPeakDec => 'Peak Dec';
+
+  @override
+  String get guideGraphRaOsc => 'RA osc.';
+
+  @override
+  String guideGraphFramesShown(int shown, int total) {
+    return '$shown of $total frames';
+  }
+
+  @override
+  String get guideGraphShow => 'Frames shown';
+
+  @override
+  String get guideGraphHeight => 'Height';
+
+  @override
+  String get guideGraphUnits => 'Units';
+
+  @override
+  String get guideGraphArcsec => 'Arc-sec';
+
+  @override
+  String get guideGraphPixels => 'Pixels';
+
+  @override
+  String get guideGraphCorrections => 'Corrections';
+
+  @override
+  String get guideGraphClear => 'Clear';
+
+  @override
+  String get guideGraphLoadLog => 'Load log…';
+
+  @override
+  String get planNotPolarAlignedDetail =>
+      'On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.';
+
+  @override
+  String get planPolarAlignFirst => 'Polar align first';
+
+  @override
+  String get planStartAnyway => 'Start anyway';
+
+  @override
+  String get planMyNight => 'Plan my night';
+
+  @override
+  String get nightPlanIntro =>
+      'Pick the hours you can image. Ara shares them between the best targets for your gear.';
+
+  @override
+  String nightPlanFrom(String time) {
+    return 'From $time';
+  }
+
+  @override
+  String nightPlanTo(String time) {
+    return 'To $time';
+  }
+
+  @override
+  String get nightPlanTargets => 'Targets';
+
+  @override
+  String get nightPlanPlanning => 'Planning…';
+
+  @override
+  String get nightPlanSuggests => 'ARA SUGGESTS';
+
+  @override
+  String nightPlanFrames(int count, String sub) {
+    return '$count × $sub';
+  }
+
+  @override
+  String nightPlanAdd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Add all $count to the plan',
+      two: 'Add both to the plan',
+      one: 'Add it to the plan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get nightPlanAdding => 'Adding…';
+
+  @override
+  String get skyGoTo => 'Go to';
+
+  @override
+  String skyGoToAsk(String name) {
+    return 'Move the mount to $name?';
+  }
+
+  @override
+  String skyGoToTurns(int degrees, String name) {
+    return 'The mount turns about $degrees° and tracks $name when it gets there. Nothing is taken or saved.';
+  }
+
+  @override
+  String skyGoToTracks(String name) {
+    return 'The mount tracks $name when it gets there. Nothing is taken or saved.';
+  }
+
+  @override
+  String get skyGoToPlanPauses =>
+      'A plan is running. Moving the mount stops guiding and pauses the plan until you resume it.';
+
+  @override
+  String get skyGoToMove => 'Move the mount';
+
+  @override
+  String skyGoToGoing(String name) {
+    return 'Going to $name';
+  }
+
+  @override
+  String skyGoToLeft(int degrees) {
+    return '$degrees° to go';
+  }
+
+  @override
+  String skyGoToTracksThere(String name) {
+    return 'It tracks $name when it gets there.';
+  }
+
+  @override
+  String get skyGoToStop => 'Stop the mount';
+
+  @override
+  String skyGoToNeverRises(String name) {
+    return '$name never rises above your horizon here.';
+  }
+
+  @override
+  String skyGoToBelowHorizon(String name) {
+    return '$name is below your horizon now.';
+  }
+
+  @override
+  String get skyGoToBusy =>
+      'The mount is busy with another move. Try again when it has stopped.';
+
+  @override
+  String skyGoToArrived(String name) {
+    return 'The mount is at $name.';
+  }
+
+  @override
+  String skyMosaicAdded(int count, String name) {
+    return '$count panels of $name are in the plan.';
+  }
+
+  @override
+  String get skyMosaicAddPanels => 'Add panels';
 }

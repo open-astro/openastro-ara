@@ -1,14 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/profile_list.dart';
 import '../models/server.dart';
 import 'profile_management_state.dart';
 import 'saved_server_state.dart';
-import 'shutdown_state.dart';
-import 'simple_mode_state.dart';
-import 'ws/ws_providers.dart';
 
 /// §30.1 launch-sequence gate — false until the user clicks [Image] on the
 /// launch profile box, at which point the root router swaps in the main shell.
@@ -148,54 +143,21 @@ final launchAutoEnterProvider = Provider<void>((ref) {
   }, fireImmediately: true);
 });
 
-/// #1570 — how long the full UI waits on a lost rig link before it goes back to
-/// the launch profile screen. Long enough for a short Wi-Fi drop or a daemon
-/// restart (the user's call, 2026-11-03).
-const rigUnreachableGrace = Duration(seconds: 15);
-
-/// #1570 — is the full UI up against a rig it cannot reach? Simple Mode shows
-/// its Connect to your rig card instead (#1559), and offline planning has no
-/// rig to lose. Nor is one lost that a person shut down or restarted
-/// ([leaving], #1901): its window says how far it is.
-bool rigUnreachableInFullUi({
-  required bool gatePassed,
+/// Standard covers the page it shows with Simple Mode's Connect to your rig
+/// card (gap 1 of ADR 0027) while there is no rig to work with: in offline
+/// planning, or once a rig link is lost. The page stays under it as it was
+/// (#1570 sent it back to the profile screen after 15 s; no more). [armed]:
+/// the link was up once in this shell, or failed after its first try, so the
+/// card never flashes while a fresh shell dials. Not for a rig a person shut
+/// down or restarted ([leaving], #1901), whose window says how far it is, nor
+/// for one another app took over (§27), which has its own window.
+bool standardShowsRigCard({
   required bool offline,
-  required bool simple,
+  required bool hasServer,
   required bool linkUp,
+  required bool armed,
   bool leaving = false,
+  bool takenOver = false,
 }) =>
-    gatePassed && !offline && !simple && !linkUp && !leaving;
-
-/// #1570 — root-mounted (`main.dart` keeps it alive with a listen): after
-/// [rigUnreachableGrace] of a lost link in the full UI, re-arm the launch gate.
-/// The profile screen already offers Retry, Plan offline and Back to network.
-/// A link back inside the grace cancels the timer, so drops never add up. A
-/// running sequence keeps going on the rig either way.
-final rigUnreachableReturnProvider = Provider<void>((ref) {
-  Timer? timer;
-  bool unreachable() => rigUnreachableInFullUi(
-        gatePassed: ref.read(profileGatePassedProvider),
-        offline: ref.read(offlineModeProvider),
-        simple: ref.read(simpleModeActiveProvider),
-        linkUp: ref.read(serverLinkUpProvider),
-        leaving: ref.read(rigLeavesProvider),
-      );
-  void update() {
-    if (!unreachable()) {
-      timer?.cancel();
-      timer = null;
-      return;
-    }
-    timer ??= Timer(rigUnreachableGrace, () {
-      timer = null;
-      if (unreachable()) ref.read(profileGatePassedProvider.notifier).reset();
-    });
-  }
-
-  ref.listen(profileGatePassedProvider, (_, _) => update());
-  ref.listen(offlineModeProvider, (_, _) => update());
-  ref.listen(simpleModeActiveProvider, (_, _) => update());
-  ref.listen(rigLeavesProvider, (_, _) => update());
-  ref.listen(serverLinkUpProvider, (_, _) => update(), fireImmediately: true);
-  ref.onDispose(() => timer?.cancel());
-});
+    offline ||
+    (hasServer && armed && !linkUp && !leaving && !takenOver);
