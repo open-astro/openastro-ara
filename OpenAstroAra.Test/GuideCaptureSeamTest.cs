@@ -109,7 +109,7 @@ namespace OpenAstroAra.Test {
             var store = new InMemoryProfileStore();
             store.PutSiteSettings(store.GetSiteSettings() with { LatitudeDeg = -33.856784, LongitudeDeg = 151.215297 });
             store.PutPolarAlignSettings(new PolarAlignSettingsDto(
-                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, SeedRotationDeg: 30.0, FramesPerPoint: 1));
+                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, TurnSpreadDeg: 60.0, FramesPerPoint: 1));
             var mount = NewMount().Object;
             // The routine times its turns on this clock, which jumps through each wait: a turn takes no real time.
             var clock = new OpenAstroAra.Test.PolarAlign.ManualMountClock { AutoAdvance = true };

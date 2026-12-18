@@ -127,24 +127,24 @@ namespace OpenAstroAra.Test {
 
         // §45.12 — the turn and rough-exposure knobs have no control in the app yet (#1736), so an
         // out-of-range or non-finite value is clamped, never a 400 that would fail the panel's own edits.
-        [TestCase(200.0, 0.0, 30.0, 3.0)]
-        [TestCase(1.0, -2.0, 5.0, 3.0)]
-        [TestCase(double.NaN, double.NaN, 10.0, 3.0)]
-        [TestCase(double.PositiveInfinity, 600.0, 10.0, 60.0)]
-        [TestCase(25.0, 2.5, 25.0, 2.5)]
+        [TestCase(200.0, 0.0, 90.0, 3.0)]
+        [TestCase(1.0, -2.0, 20.0, 3.0)]
+        [TestCase(double.NaN, double.NaN, 60.0, 3.0)]
+        [TestCase(double.PositiveInfinity, 600.0, 60.0, 60.0)]
+        [TestCase(45.0, 2.5, 45.0, 2.5)]
         public void Turn_and_rough_exposure_knobs_are_clamped_on_PUT_and_the_clamped_values_are_stored(
                 double seedRotationDeg, double coarseExposureSeconds, double expectedSeed, double expectedExposure) {
             var store = new Mock<IProfileStore>();
-            var body = new PolarAlignSettingsDto(SeedRotationDeg: seedRotationDeg, CoarseExposureSeconds: coarseExposureSeconds);
+            var body = new PolarAlignSettingsDto(TurnSpreadDeg: seedRotationDeg, CoarseExposureSeconds: coarseExposureSeconds);
 
             var result = ProfileEndpoints.PutPolarAlignSettings(body, store.Object);
 
             var echoed = (result as Ok<PolarAlignSettingsDto>)?.Value;
             Assert.That(echoed, Is.Not.Null);
-            Assert.That(echoed!.SeedRotationDeg, Is.EqualTo(expectedSeed));
+            Assert.That(echoed!.TurnSpreadDeg, Is.EqualTo(expectedSeed));
             Assert.That(echoed.CoarseExposureSeconds, Is.EqualTo(expectedExposure));
             store.Verify(s => s.PutPolarAlignSettings(It.Is<PolarAlignSettingsDto>(d =>
-                d.SeedRotationDeg == expectedSeed && d.CoarseExposureSeconds == expectedExposure)), Times.Once);
+                d.TurnSpreadDeg == expectedSeed && d.CoarseExposureSeconds == expectedExposure)), Times.Once);
             store.Verify(s => s.PutPolarAlignSettings(It.IsAny<PolarAlignSettingsDto>()), Times.Once);
         }
 
@@ -153,14 +153,14 @@ namespace OpenAstroAra.Test {
             // An older build stored any value; the view is what the routine will run with.
             var store = new Mock<IProfileStore>();
             store.Setup(s => s.GetPolarAlignSettings()).Returns(new PolarAlignSettingsDto(
-                ExposureSeconds: 2.0, SeedRotationDeg: 200.0, CoarseExposureSeconds: 0.0));
+                ExposureSeconds: 2.0, TurnSpreadDeg: 200.0, CoarseExposureSeconds: 0.0));
 
             var result = ProfileEndpoints.GetPolarAlignSettings(store.Object);
 
             var view = (result as Ok<PolarAlignSettingsDto>)?.Value;
             Assert.That(view, Is.Not.Null);
             Assert.That(view!.ExposureSeconds, Is.EqualTo(2.0), "the clamp leaves the other fields alone");
-            Assert.That(view.SeedRotationDeg, Is.EqualTo(PolarAlignSettingsClamp.MaxSeedRotationDeg));
+            Assert.That(view.TurnSpreadDeg, Is.EqualTo(PolarAlignSettingsClamp.MaxTurnSpreadDeg));
             Assert.That(view.CoarseExposureSeconds, Is.EqualTo(PolarAlignSettingsClamp.DefaultCoarseExposureSeconds));
             store.Verify(s => s.PutPolarAlignSettings(It.IsAny<PolarAlignSettingsDto>()), Times.Never, "a read writes nothing back");
         }

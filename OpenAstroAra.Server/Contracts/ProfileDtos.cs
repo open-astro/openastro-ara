@@ -156,12 +156,20 @@ public sealed record GuiderCalibrationEntryDto(
 
 /// <summary>The Checklist's Guiding step: when a guider calibration or a Guiding Assistant run was made, on which
 /// guide rig (guide camera, guide optics, guider mount: <c>GuidingRigKey</c>), where the mount pointed (Dec) and,
-/// for an off-axis guider, the rotator's angle then. Daemon-owned derived state.</summary>
+/// for an off-axis guider, the rotator's angle then. Daemon-owned derived state.
+/// <para>A Guiding Assistant record of 10 minutes or more also keeps the drift-based polar error the guider measured
+/// (<c>DriftPolarErrorArcmin</c>, a lower bound when <c>DriftPolarLowerBound</c>), how long it sampled
+/// (<c>DriftSeconds</c>), when (<c>DriftAtUtc</c>) and at which Dec; a shorter run keeps the last long run's.</para></summary>
 public sealed record GuidingTuneRecordDto(
     DateTimeOffset AtUtc,
     string RigKey,
     double? DecDeg = null,
-    double? RotatorDeg = null);
+    double? RotatorDeg = null,
+    double? DriftPolarErrorArcmin = null,
+    bool? DriftPolarLowerBound = null,
+    double? DriftSeconds = null,
+    DateTimeOffset? DriftAtUtc = null,
+    double? DriftDecDeg = null);
 
 /// <summary>§30.7.4 calibration-state block, guider slice (e-4b-2): the §63.6 dark-library and
 /// defect-map builds stamp their entry on completion, so "when did I last build darks for this
@@ -566,8 +574,8 @@ public sealed record Phd2SettingsDto(
 /// <c>Binning</c> 0 = auto (§45.4: the tier for the guide camera's frame size, see
 /// <see cref="OpenAstroAra.Server.Services.PolarAlignBinning"/>), 1–4 = the user's override.
 /// <c>TargetToleranceArcmin</c> gates the client's [Done] button (the server reports errors
-/// regardless); <c>SeedRotationDeg</c> is each of a three-point measurement's two RA turns (the align measurement's and
-/// the verify measurement's alike); <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
+/// regardless); <c>TurnSpreadDeg</c> is the total RA spread of a three-point measurement's points: two RA turns of half
+/// of it each (the align measurement's and the verify measurement's alike); <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
 /// <c>Camera</c> = <c>main</c>);
 /// <c>Camera</c> the camera of the measurement and its live loop (<see cref="PolarAlignCameras"/>, #2082);
 /// <c>FramesPerPoint</c> the frames averaged at each of the measurement's three points (1–5, #2082);
@@ -581,9 +589,10 @@ public sealed record PolarAlignSettingsDto(
     double ExposureSeconds = 1.0,
     int Binning = 0,
     double TargetToleranceArcmin = 1.0,
-    // 10°: each of a measurement's two RA turns between its three solves, as NINA's Three Point Polar
-    // Alignment (20° of travel in all, from the mount's Home position). Clamped to 5–30°.
-    double SeedRotationDeg = 10.0,
+    // 60°: the total RA spread of a measurement's three points, two turns of 30° from the mount's Home position (NINA's
+    // Three Point Polar Alignment spreads 20° in all; a wider spread fits the axis about nine times more surely).
+    // Clamped to 20–90°, and cut further when a turn that wide could lift the counterweight above level.
+    double TurnSpreadDeg = 60.0,
     int LoopCadenceMs = 1000,
     double SettleSeconds = 2.0,
     string LoopMode = PolarAlignLoopModes.Loop,

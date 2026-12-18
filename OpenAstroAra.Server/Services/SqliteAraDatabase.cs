@@ -294,6 +294,9 @@ public sealed partial class SqliteAraDatabase : IAraDatabase {
         await AddColumnIfMissingAsync(conn, "polar_alignments", "aligner_moves", "INTEGER", ct);
         // #2072 — the 1σ of final_error_arcmin; NULL on a row written before this column.
         await AddColumnIfMissingAsync(conn, "polar_alignments", "final_sigma_arcmin", "REAL", ct);
+        // A repeat test's row (outcome 'precision'): how many measurements and their measured spread (1σ, arcmin).
+        await AddColumnIfMissingAsync(conn, "polar_alignments", "precision_count", "INTEGER", ct);
+        await AddColumnIfMissingAsync(conn, "polar_alignments", "precision_spread_arcmin", "REAL", ct);
 
         // #1311 — one row per polar-alignment residual measured from guiding (the first minutes of a
         // guided run). session_id is the imaging session running at the time, when exactly one is.

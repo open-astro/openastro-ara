@@ -74,6 +74,10 @@ class PolarAlignCheckResult {
   /// #2072 the fit's 1σ on the total error (arcmin); null from an older daemon.
   final double? totalSigmaArcmin;
 
+  /// The fit's 1σ on each axis (arcmin); null from an older daemon.
+  final double? altSigmaArcmin;
+  final double? azSigmaArcmin;
+
   const PolarAlignCheckResult({
     required this.altErrorArcmin,
     required this.azErrorArcmin,
@@ -81,6 +85,8 @@ class PolarAlignCheckResult {
     this.verdict = '',
     this.noisy = false,
     this.totalSigmaArcmin,
+    this.altSigmaArcmin,
+    this.azSigmaArcmin,
   });
 
   factory PolarAlignCheckResult.fromJson(Map<String, dynamic> json) =>
@@ -91,7 +97,213 @@ class PolarAlignCheckResult {
         verdict: json['verdict'] is String ? json['verdict'] as String : '',
         noisy: json['noisy'] == true,
         totalSigmaArcmin: (json['total_sigma_arcmin'] as num?)?.toDouble(),
+        altSigmaArcmin: (json['altitude_sigma_arcmin'] as num?)?.toDouble(),
+        azSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),
       );
+}
+
+double? _d(Map json, String key) => (json[key] as num?)?.toDouble();
+
+DateTime? _t(Object? v) => v is String ? DateTime.tryParse(v) : null;
+
+/// One measurement of a repeat test (`precision.measurements[]`).
+class PolarAlignPrecisionMeasurement {
+  final double altErrorArcmin;
+  final double azErrorArcmin;
+  final double totalErrorArcmin;
+
+  /// The σ this measurement stated; null from a measurement without one.
+  final double? totalSigmaArcmin;
+
+  const PolarAlignPrecisionMeasurement({
+    required this.altErrorArcmin,
+    required this.azErrorArcmin,
+    required this.totalErrorArcmin,
+    this.totalSigmaArcmin,
+  });
+
+  static PolarAlignPrecisionMeasurement? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final total = _d(json, 'total_error_arcmin');
+    if (total == null) return null;
+    return PolarAlignPrecisionMeasurement(
+      altErrorArcmin: _d(json, 'altitude_error_arcmin') ?? 0,
+      azErrorArcmin: _d(json, 'azimuth_error_arcmin') ?? 0,
+      totalErrorArcmin: total,
+      totalSigmaArcmin: _d(json, 'total_sigma_arcmin'),
+    );
+  }
+}
+
+/// A stored repeat test (`precision.previous`, the status's
+/// `last_precision`): what an earlier session measured, for before/after.
+class PolarAlignPrecisionSummary {
+  final DateTime finishedUtc;
+  final int count;
+  final double meanTotalArcmin;
+
+  /// The real precision: how far the measurements spread (1σ); null with
+  /// fewer than two.
+  final double? spreadTotalArcmin;
+
+  /// What the measurements said their own ± was.
+  final double? statedSigmaArcmin;
+
+  const PolarAlignPrecisionSummary({
+    required this.finishedUtc,
+    required this.count,
+    required this.meanTotalArcmin,
+    this.spreadTotalArcmin,
+    this.statedSigmaArcmin,
+  });
+
+  static PolarAlignPrecisionSummary? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final at = _t(json['finished_utc']);
+    final mean = _d(json, 'mean_total_arcmin');
+    if (at == null || mean == null) return null;
+    return PolarAlignPrecisionSummary(
+      finishedUtc: at,
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      meanTotalArcmin: mean,
+      spreadTotalArcmin: _d(json, 'spread_total_arcmin'),
+      statedSigmaArcmin: _d(json, 'stated_sigma_arcmin'),
+    );
+  }
+}
+
+/// The repeat test of a run (`precision` on the status, `polar_align.stage`
+/// and `polar_align.checked`): the verify measurement made [count] times
+/// without adjusting, and how far the results spread.
+class PolarAlignPrecision {
+  final int count;
+  final int done;
+  final List<PolarAlignPrecisionMeasurement> measurements;
+  final double? meanAltArcmin;
+  final double? meanAzArcmin;
+  final double? meanTotalArcmin;
+  final double? spreadAltArcmin;
+  final double? spreadAzArcmin;
+
+  /// The real precision, √(sd(alt)² + sd(az)²); null until two measurements.
+  final double? spreadTotalArcmin;
+
+  /// The rms of the ± each measurement stated.
+  final double? statedSigmaArcmin;
+
+  /// Set once the test is over.
+  final DateTime? finishedUtc;
+
+  /// The stored test before this one, for before/after.
+  final PolarAlignPrecisionSummary? previous;
+
+  const PolarAlignPrecision({
+    required this.count,
+    this.done = 0,
+    this.measurements = const [],
+    this.meanAltArcmin,
+    this.meanAzArcmin,
+    this.meanTotalArcmin,
+    this.spreadAltArcmin,
+    this.spreadAzArcmin,
+    this.spreadTotalArcmin,
+    this.statedSigmaArcmin,
+    this.finishedUtc,
+    this.previous,
+  });
+
+  bool get finished => finishedUtc != null;
+
+  static PolarAlignPrecision? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final count = (json['count'] as num?)?.toInt();
+    if (count == null) return null;
+    final list = json['measurements'];
+    return PolarAlignPrecision(
+      count: count,
+      done: (json['done'] as num?)?.toInt() ?? 0,
+      measurements: list is List
+          ? [for (final m in list) ?PolarAlignPrecisionMeasurement.tryParse(m)]
+          : const [],
+      meanAltArcmin: _d(json, 'mean_altitude_arcmin'),
+      meanAzArcmin: _d(json, 'mean_azimuth_arcmin'),
+      meanTotalArcmin: _d(json, 'mean_total_arcmin'),
+      spreadAltArcmin: _d(json, 'spread_altitude_arcmin'),
+      spreadAzArcmin: _d(json, 'spread_azimuth_arcmin'),
+      spreadTotalArcmin: _d(json, 'spread_total_arcmin'),
+      statedSigmaArcmin: _d(json, 'stated_sigma_arcmin'),
+      finishedUtc: _t(json['finished_utc']),
+      previous: PolarAlignPrecisionSummary.tryParse(json['previous']),
+    );
+  }
+}
+
+/// `drift_check.agreement` tokens.
+abstract final class PolarAlignDriftAgreement {
+  static const agrees = 'agrees';
+  static const driftHigher = 'drift_higher';
+  static const driftLower = 'drift_lower';
+}
+
+/// The last 10-minute Guiding Assistant drift result (`drift_check` on the
+/// status): a polar error measured from how the star drifted unguided. Rough
+/// (it also holds backlash creep, flexure and refraction); a run shorter than
+/// 10 minutes never comes here.
+class PolarAlignDriftCheck {
+  final double errorArcmin;
+
+  /// The guider can only say "at least" this much.
+  final bool lowerBound;
+
+  /// Ara's own rough estimate of its ± (the guider gives none).
+  final double? sigmaArcmin;
+  final bool rough;
+  final DateTime? measuredUtc;
+  final double? seconds;
+  final double? decDeg;
+
+  /// [PolarAlignDriftAgreement]; null when there is no Polar Align result to
+  /// compare with.
+  final String? agreement;
+  final double? comparedErrorArcmin;
+  final double? comparedSigmaArcmin;
+
+  /// Measured after the compared Polar Align result (a real cross-check);
+  /// false: it describes an older alignment.
+  final bool? afterAlignment;
+
+  const PolarAlignDriftCheck({
+    required this.errorArcmin,
+    this.lowerBound = false,
+    this.sigmaArcmin,
+    this.rough = true,
+    this.measuredUtc,
+    this.seconds,
+    this.decDeg,
+    this.agreement,
+    this.comparedErrorArcmin,
+    this.comparedSigmaArcmin,
+    this.afterAlignment,
+  });
+
+  static PolarAlignDriftCheck? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final error = _d(json, 'error_arcmin');
+    if (error == null) return null;
+    return PolarAlignDriftCheck(
+      errorArcmin: error,
+      lowerBound: json['lower_bound'] == true,
+      sigmaArcmin: _d(json, 'sigma_arcmin'),
+      rough: json['rough'] != false,
+      measuredUtc: _t(json['measured_utc']),
+      seconds: _d(json, 'seconds'),
+      decDeg: _d(json, 'dec_deg'),
+      agreement: json['agreement'] is String ? json['agreement'] as String : null,
+      comparedErrorArcmin: _d(json, 'compared_error_arcmin'),
+      comparedSigmaArcmin: _d(json, 'compared_sigma_arcmin'),
+      afterAlignment: json['after_alignment'] is bool ? json['after_alignment'] as bool : null,
+    );
+  }
 }
 
 /// The last routine to end with an error reading
@@ -334,6 +546,35 @@ class PolarAlignStatus {
   /// rests on; null with no error and from an older daemon.
   final double? currentSigmaArcmin;
 
+  /// The 1σ of [altitudeAdjustmentArcmin] and [azimuthAdjustmentArcmin].
+  final double? altitudeSigmaArcmin;
+  final double? azimuthSigmaArcmin;
+
+  /// P1 the spread this run's measurements use (after the safety cap); null
+  /// before a run.
+  final double? turnSpreadDeg;
+
+  /// P1 the daemon's sentence when it cut the spread below the setting.
+  final String? turnSpreadNote;
+
+  /// P3 readings in the smoothed live readout (0 outside the live loop).
+  final int liveSamples;
+
+  /// P3 the noise 1σ of the smoothed live mean; null with under 2 readings.
+  final double? liveSigmaArcmin;
+
+  /// P3 the smoothed live readout has settled.
+  final bool steady;
+
+  /// P4 this run's repeat test; null when the run is not one.
+  final PolarAlignPrecision? precision;
+
+  /// P4 the newest stored repeat test, from any earlier session.
+  final PolarAlignPrecisionSummary? lastPrecision;
+
+  /// P5 the last 10-minute Guiding Assistant drift result.
+  final PolarAlignDriftCheck? driftCheck;
+
   const PolarAlignStatus({
     required this.state,
     this.currentErrorArcmin,
@@ -352,6 +593,16 @@ class PolarAlignStatus {
     this.camera,
     this.measurementNoisy = false,
     this.currentSigmaArcmin,
+    this.altitudeSigmaArcmin,
+    this.azimuthSigmaArcmin,
+    this.turnSpreadDeg,
+    this.turnSpreadNote,
+    this.liveSamples = 0,
+    this.liveSigmaArcmin,
+    this.steady = false,
+    this.precision,
+    this.lastPrecision,
+    this.driftCheck,
   });
 
   factory PolarAlignStatus.fromJson(Map<String, dynamic> json) =>
@@ -377,6 +628,16 @@ class PolarAlignStatus {
         camera: json['camera'] is String ? json['camera'] as String : null,
         measurementNoisy: json['measurement_noisy'] == true,
         currentSigmaArcmin: (json['current_sigma_arcmin'] as num?)?.toDouble(),
+        altitudeSigmaArcmin: (json['altitude_sigma_arcmin'] as num?)?.toDouble(),
+        azimuthSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),
+        turnSpreadDeg: (json['turn_spread_deg'] as num?)?.toDouble(),
+        turnSpreadNote: json['turn_spread_note'] is String ? json['turn_spread_note'] as String : null,
+        liveSamples: (json['live_samples'] as num?)?.toInt() ?? 0,
+        liveSigmaArcmin: (json['live_sigma_arcmin'] as num?)?.toDouble(),
+        steady: json['steady'] == true,
+        precision: PolarAlignPrecision.tryParse(json['precision']),
+        lastPrecision: PolarAlignPrecisionSummary.tryParse(json['last_precision']),
+        driftCheck: PolarAlignDriftCheck.tryParse(json['drift_check']),
       );
 
   /// True while the server is running any phase of the routine.
@@ -393,7 +654,11 @@ class PolarAlignSettings {
   /// sensor), 1–4 = a fixed override.
   final int binning;
   final double targetToleranceArcmin;
-  final double seedRotationDeg;
+
+  /// The total RA turn across a measurement's three points (degrees, 20–90;
+  /// the daemon's default is 60): two turns of half of it each. A wider spread
+  /// measures the axis more accurately.
+  final double turnSpreadDeg;
   final int loopCadenceMs;
   final double settleSeconds;
 
@@ -422,7 +687,7 @@ class PolarAlignSettings {
     required this.exposureSeconds,
     required this.binning,
     required this.targetToleranceArcmin,
-    required this.seedRotationDeg,
+    required this.turnSpreadDeg,
     required this.loopCadenceMs,
     required this.settleSeconds,
     required this.loopMode,
@@ -437,7 +702,7 @@ class PolarAlignSettings {
         'exposure_seconds': exposureSeconds,
         'binning': binning,
         'target_tolerance_arcmin': targetToleranceArcmin,
-        'seed_rotation_deg': seedRotationDeg,
+        'turn_spread_deg': turnSpreadDeg,
         'loop_cadence_ms': loopCadenceMs,
         'settle_seconds': settleSeconds,
         'loop_mode': loopMode,
@@ -452,7 +717,7 @@ class PolarAlignSettings {
     double? exposureSeconds,
     int? binning,
     double? targetToleranceArcmin,
-    double? seedRotationDeg,
+    double? turnSpreadDeg,
     int? loopCadenceMs,
     double? settleSeconds,
     String? loopMode,
@@ -466,7 +731,7 @@ class PolarAlignSettings {
         binning: binning ?? this.binning,
         targetToleranceArcmin:
             targetToleranceArcmin ?? this.targetToleranceArcmin,
-        seedRotationDeg: seedRotationDeg ?? this.seedRotationDeg,
+        turnSpreadDeg: turnSpreadDeg ?? this.turnSpreadDeg,
         loopCadenceMs: loopCadenceMs ?? this.loopCadenceMs,
         settleSeconds: settleSeconds ?? this.settleSeconds,
         loopMode: loopMode ?? this.loopMode,
@@ -484,7 +749,7 @@ class PolarAlignSettings {
         exposureSeconds: exposureSeconds,
         binning: binning,
         targetToleranceArcmin: targetToleranceArcmin,
-        seedRotationDeg: seedRotationDeg,
+        turnSpreadDeg: turnSpreadDeg,
         loopCadenceMs: loopCadenceMs,
         settleSeconds: settleSeconds,
         loopMode: loopMode,

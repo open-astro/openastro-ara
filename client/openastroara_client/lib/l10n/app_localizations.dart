@@ -10967,12 +10967,6 @@ abstract class AppLocalizations {
   /// **'Tolerance (arcmin, 0.1 to 10)'**
   String get polarKnobTolerance;
 
-  /// Settings → Imaging → Polar align: RA turn field label with its accepted range
-  ///
-  /// In en, this message translates to:
-  /// **'Turn (°, 5 to 30)'**
-  String get polarKnobTurn;
-
   /// Settings → Imaging → Polar align: main camera exposure field label with its accepted range
   ///
   /// In en, this message translates to:
@@ -10984,12 +10978,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A Polar Aligner\'s motors stop once the error is inside it'**
   String get polarKnobToleranceHint;
-
-  /// Imaging > Polar align settings panel hint
-  ///
-  /// In en, this message translates to:
-  /// **'Kept between 5° and 30°'**
-  String get polarKnobTurnHint;
 
   /// The Polar Aligner (glossary term): a motorised device that turns the mount's polar axis. Block heading in Polar align, row in Settings > Devices, status line
   ///
@@ -11368,12 +11356,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Advanced'**
   String get polarAdvancedTitle;
-
-  /// Polar align Start card, collapsed Advanced row: the turn and the main camera exposure
-  ///
-  /// In en, this message translates to:
-  /// **'{turn}° turn · {exposure} s'**
-  String polarAdvancedSummary(String turn, String exposure);
 
   /// Advanced Mode Polar Align Start card: the range a knob accepts, as it follows 'Use '
   ///
@@ -12971,12 +12953,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Polar alignment starts with the mount at Home.'**
   String get polarHomeHint;
-
-  /// Polar align: the quiet line under Start, with the profile's turn in whole degrees
-  ///
-  /// In en, this message translates to:
-  /// **'The mount turns {step}° twice from Home and measures its axis.'**
-  String polarStartHint(String step);
 
   /// Polar align: why Start is off while the mount moves for something else
   ///
@@ -15083,6 +15059,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Turn off the mount\'s own backlash compensation; the guider handles it.'**
   String get stepTipMountBacklash;
+
+  /// Polar align setting: the total RA turn across the measurement
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement spread (°, 20 to 90)'**
+  String get paKnobSpread;
+
+  /// Polar align setting hint
+  ///
+  /// In en, this message translates to:
+  /// **'Wider measures the axis more accurately; each of the two turns is half'**
+  String get paKnobSpreadHint;
+
+  /// Polar align Advanced row summary when collapsed
+  ///
+  /// In en, this message translates to:
+  /// **'{spread}° spread · {exposure} s'**
+  String paAdvancedSummary(String spread, String exposure);
+
+  /// Polar align: the quiet line under Start, with the profile's measurement spread in whole degrees
+  ///
+  /// In en, this message translates to:
+  /// **'The mount turns {spread}° in all from Home, in two halves, and measures its axis.'**
+  String paStartHint(String spread);
+
+  /// Polar align: an error the rig gave no uncertainty for, so it is not shown as exact
+  ///
+  /// In en, this message translates to:
+  /// **'{value} (accuracy unknown)'**
+  String paAccuracyUnknown(String value);
+
+  /// Polar align: short note under a number with no uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'accuracy unknown'**
+  String get paAccuracyUnknownShort;
+
+  /// Polar align live readout: the smoothed readings agree and the knobs are still
+  ///
+  /// In en, this message translates to:
+  /// **'Steady'**
+  String get paSteady;
+
+  /// Polar align live readout: the readings still move (knob just turned, or seeing)
+  ///
+  /// In en, this message translates to:
+  /// **'Settling…'**
+  String get paSettling;
+
+  /// Polar align live readout: no smoothed reading yet
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for readings…'**
+  String get paReading;
+
+  /// Polar align: the rig measured with a smaller spread than the setting, for safety
+  ///
+  /// In en, this message translates to:
+  /// **'Turned {used}° in all, not the {setting}° set: a wider turn could lift the counterweight above level.'**
+  String paSpreadCut(String used, String setting);
+
+  /// Polar align: button that repeats the verify measurement to show the real precision
+  ///
+  /// In en, this message translates to:
+  /// **'Measure precision'**
+  String get paPrecisionMeasure;
+
+  /// Polar align: tooltip of Measure precision
+  ///
+  /// In en, this message translates to:
+  /// **'Measures the alignment again three times from Home without adjusting, to show how far the results really spread.'**
+  String get paPrecisionMeasureHint;
+
+  /// Polar align: the verb in "Couldn't …" when Measure precision fails
+  ///
+  /// In en, this message translates to:
+  /// **'measure precision'**
+  String get paActionPrecision;
+
+  /// Polar align: which repeat measurement is being taken
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring precision: {current} of {count}'**
+  String paPrecisionMeasuring(int current, int count);
+
+  /// Polar align: heading of the repeat-test result
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat test'**
+  String get paPrecisionTitle;
+
+  /// Polar align repeat test: the real spread next to the stated uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'The results spread ± {spread}; each measurement said ± {stated}.'**
+  String paPrecisionResult(String spread, String stated);
+
+  /// Polar align repeat test: the real spread, with no stated uncertainty to compare
+  ///
+  /// In en, this message translates to:
+  /// **'The results spread ± {spread}.'**
+  String paPrecisionResultNoStated(String spread);
+
+  /// Polar align repeat test: the average error with the spread
+  ///
+  /// In en, this message translates to:
+  /// **'Average error {value}'**
+  String paPrecisionMean(String value);
+
+  /// Polar align repeat test: the spread is within what each measurement claimed
+  ///
+  /// In en, this message translates to:
+  /// **'Each measurement\'s ± was honest.'**
+  String get paPrecisionHonest;
+
+  /// Polar align repeat test: the real spread is larger than the stated uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'The results scatter more than each measurement said: trust the spread, not the single ±.'**
+  String get paPrecisionOverclaimed;
+
+  /// Polar align: the previous repeat test, for before/after comparison
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier test ({date}): spread ± {spread}, average {mean}.'**
+  String paPrecisionPrevious(String date, String spread, String mean);
+
+  /// Polar align: the previous repeat test without a spread
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier test ({date}): average {mean}.'**
+  String paPrecisionPreviousNoSpread(String date, String mean);
+
+  /// Polar align: the polar error measured from unguided drift in the Guiding step
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding drift (10-minute test): about {value} ± {sigma} (rough)'**
+  String paDriftAbout(String value, String sigma);
+
+  /// Polar align: the drift polar error with no uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding drift (10-minute test): about {value} (rough)'**
+  String paDriftAboutRough(String value);
+
+  /// Polar align: the drift polar error when the guider can only give a lower bound
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding drift (10-minute test): at least {value}'**
+  String paDriftAtLeast(String value);
+
+  /// Polar align: drift and Polar Align agree
+  ///
+  /// In en, this message translates to:
+  /// **'It agrees with Polar Align.'**
+  String get paDriftAgrees;
+
+  /// Polar align: the drift result is higher than Polar Align's
+  ///
+  /// In en, this message translates to:
+  /// **'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.'**
+  String get paDriftHigher;
+
+  /// Polar align: the drift result is lower than Polar Align's
+  ///
+  /// In en, this message translates to:
+  /// **'Drift reads less than Polar Align. A drift test sees only part of the error where the mount pointed; Polar Align\'s check measures the whole axis.'**
+  String get paDriftLower;
+
+  /// Polar align: the drift result describes an older alignment
+  ///
+  /// In en, this message translates to:
+  /// **'Measured before this alignment: run the Guiding step\'s assistant again to check it.'**
+  String get paDriftOlder;
 }
 
 class _AppLocalizationsDelegate

@@ -45,6 +45,8 @@ class _Section extends FakePolarAlignSection {
 }
 
 class _Api implements PolarAlignClient {
+  @override
+  Future<void> measurePrecision({int count = 3}) async => calls.add('precision:$count');
   final calls = <String>[];
   late final section = _Section(calls);
 
@@ -169,6 +171,18 @@ Future<_Api?> _pump(WidgetTester tester, PolarAlignLive live,
   return api;
 }
 
+final _measured = PolarAlignLive(
+  phase: PolarAlignStates.checked, stage: PolarAlignStages.verify, checkSolvesDone: 3, totalErrorArcmin: 1.5, zone: 'green',
+  checkResult: PolarAlignCheckResult(
+    altErrorArcmin: -0.2, azErrorArcmin: 1.5, totalErrorArcmin: 1.5, totalSigmaArcmin: 0.81,
+    altSigmaArcmin: 0.3, azSigmaArcmin: 0.75, verdict: 'excellent'),
+  precision: PolarAlignPrecision(
+    count: 3, done: 3, meanTotalArcmin: 1.5, spreadTotalArcmin: 0.42, statedSigmaArcmin: 0.81,
+    finishedUtc: DateTime.utc(2026, 12, 17, 3)),
+  driftCheck: PolarAlignDriftCheck(errorArcmin: 2.4, sigmaArcmin: 0.72, rough: true,
+    agreement: PolarAlignDriftAgreement.driftHigher, afterAlignment: true),
+);
+
 void main() {
   test('simplePolarSummary: the settings, tight enough for the 60 px chip', () {
     final en = lookupAppLocalizations(const Locale('en'));
@@ -210,7 +224,7 @@ void main() {
     final mount = FakeMount.atHome();
     final api = await _pump(tester, const PolarAlignLive(), mount: mount);
     expect(find.byKey(const Key('polar-align-home')), findsNothing);
-    expect(find.text('The mount turns 10° twice from Home and measures its axis.'), findsOneWidget);
+    expect(find.text('The mount turns 60° in all from Home, in two halves, and measures its axis.'), findsOneWidget);
     expect(
       tester.widget<FilledButton>(find.byKey(const Key('polar-align-start'))).style?.backgroundColor?.resolve({}),
       AraColors.accentConnected,
@@ -989,5 +1003,34 @@ void main() {
       expect(c.read(simpleMessagesProvider).single.title, 'Rig not connected');
       await tester.pump(const Duration(seconds: 11));
     });
+  });
+
+  // P3–P5 the result in Simple, on a tablet and on a phone (390×844).
+  Future<void> resultCase(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = await _pump(tester, _measured, child: const SingleChildScrollView(child: SimplePolarPanel()));
+    expect(find.text('Altitude −0.2′ ± 0.3′ · Azimuth +1.5′ ± 0.8′'), findsOneWidget);
+    expect(find.text('The results spread ± 0.4′; each measurement said ± 0.8′.'), findsOneWidget);
+    expect(find.textContaining('about 2.4′ ± 0.7′ (rough)'), findsOneWidget);
+    expect(find.textContaining('backlash creep'), findsOneWidget);
+    final button = find.byKey(const Key('polar-measure-precision'));
+    await tester.ensureVisible(button);
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+    expect(tester.getRect(button).right, lessThanOrEqualTo(size.width));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(api!.calls, ['precision:3']);
+  }
+
+  testWidgets('Simple: the result shows each axis with its ±, the repeat test, the drift check and Measure precision',
+      (tester) => resultCase(tester, const Size(1024, 768)));
+  testWidgets('Simple on a phone: the result shows each axis with its ±, the repeat test, the drift check and Measure precision',
+      (tester) => resultCase(tester, const Size(390, 844)));
+
+  testWidgets('Simple: no σ from the rig, the turn tiles keep the number and the total says its accuracy is unknown', (tester) async {
+    await _pump(tester, _adjusting);
+    expect(find.byKey(const Key('polar-accuracy-unknown')), findsOneWidget);
   });
 }

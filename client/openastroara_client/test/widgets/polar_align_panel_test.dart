@@ -22,6 +22,8 @@ import '../support/polar_align_section.dart';
 /// Pure fake — records calls; scripted status. The profile's polar-align
 /// settings are a profile section (ADR 0015): [section], with no HTTP.
 class _FakePolarAlignClient implements PolarAlignClient {
+  @override
+  Future<void> measurePrecision({int count = 3}) async => calls.add('precision:$count');
   final calls = <String>[];
   PolarAlignStatus? status;
   final section = FakePolarAlignSection();
@@ -95,6 +97,18 @@ final _en = lookupAppLocalizations(const Locale('en'));
 
 const _verdict = PolarAlignCheckResult(
   altErrorArcmin: -0.4, azErrorArcmin: 0.3, totalErrorArcmin: 0.5, totalSigmaArcmin: 0.2, verdict: 'excellent');
+
+final _measured = PolarAlignLive(
+  phase: PolarAlignStates.checked, stage: PolarAlignStages.verify, checkSolvesDone: 3, totalErrorArcmin: 1.5, zone: 'green',
+  checkResult: PolarAlignCheckResult(
+    altErrorArcmin: -0.2, azErrorArcmin: 1.5, totalErrorArcmin: 1.5, totalSigmaArcmin: 0.81,
+    altSigmaArcmin: 0.3, azSigmaArcmin: 0.75, verdict: 'excellent'),
+  precision: PolarAlignPrecision(
+    count: 3, done: 3, meanTotalArcmin: 1.5, spreadTotalArcmin: 0.42, statedSigmaArcmin: 0.81,
+    finishedUtc: DateTime.utc(2026, 12, 17, 3)),
+  driftCheck: PolarAlignDriftCheck(errorArcmin: 2.4, sigmaArcmin: 0.72, rough: true,
+    agreement: PolarAlignDriftAgreement.driftHigher, afterAlignment: true),
+);
 
 void main() {
   group('bullseye pure helpers', () {
@@ -220,7 +234,7 @@ void main() {
       final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
       expect(polarErrorWithSigmaText(_en, '+0.2′', 1.1), '+0.2′ ± 1.1′');
       expect(polarErrorWithSigmaText(pt, '+0.2′', 1.14), '+0.2′ ± 1.1′');
-      expect(polarErrorWithSigmaText(_en, '+0.2′', null), '+0.2′', reason: 'an older daemon sends no σ');
+      expect(polarErrorWithSigmaText(_en, '+0.2′', null), '+0.2′ (accuracy unknown)', reason: 'an older daemon sends no σ: never a bare number');
     });
 
     test("inside the tolerance but not with twice its 1σ: the text says it can't confirm and names larger turns, in English and pt-BR (#2072)", () {
@@ -334,7 +348,7 @@ void main() {
       expect(card, findsOneWidget);
       Finder inCard(String text) => find.descendant(of: card, matching: find.text(text));
       expect(inCard('48″'), findsOneWidget);
-      expect(inCard('arcseconds from the pole'), findsOneWidget);
+      expect(inCard('arcseconds from the pole · accuracy unknown'), findsOneWidget);
       expect(inCard('Excellent'), findsOneWidget);
       expect(inCard('up to 1.1″'), findsOneWidget);
       expect(inCard("1/39 of the Moon's width"), findsOneWidget);
@@ -431,12 +445,12 @@ void main() {
     });
 
     testWidgets('Ready, the mount at Home: Start Polar Alignment with the turn it makes, and a tap posts the start', (tester) async {
-      final api = _FakePolarAlignClient()..settings = rigPolarAlign.copyWith(seedRotationDeg: 15);
+      final api = _FakePolarAlignClient()..settings = rigPolarAlign.copyWith(turnSpreadDeg: 50);
       final mount = FakeMount.atHome();
       await tester.pumpWidget(_harness(api, const PolarAlignLive(), mount: mount));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('polar-align-home')), findsNothing);
-      expect(find.text('The mount turns 15° twice from Home and measures its axis.'), findsOneWidget);
+      expect(find.text('The mount turns 50° in all from Home, in two halves, and measures its axis.'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Start Polar Alignment'));
       await tester.pumpAndSettle();
       expect(api.calls, ['start']);
@@ -619,7 +633,7 @@ void main() {
       )));
       await _expand(tester);
       expect(tester.widget<Text>(find.byKey(const Key('polar-align-verdict-rating'))).data, 'Good');
-      expect(tester.widget<Text>(find.byKey(const Key('polar-align-verdict-total'))).data, '4.5′ from the pole');
+      expect(tester.widget<Text>(find.byKey(const Key('polar-align-verdict-total'))).data, '4.5′ (accuracy unknown) from the pole');
       expect(tester.widget<Text>(find.byKey(const Key('polar-align-verdict-meaning'))).data, _en.polarVerdictGoodMeaning);
       expect(tester.widget<Text>(find.byKey(const Key('polar-align-verdict-axes'))).data, 'Altitude −2.1′ · Azimuth +4.0′');
       expect(find.byKey(const Key('polar-align-stop')), findsNothing, reason: 'nothing runs');
@@ -633,7 +647,7 @@ void main() {
       expect(api.calls, ['start'], reason: 'the run is over: Done sends nothing');
       expect(find.byKey(const Key('polar-align-verdict')), findsNothing);
       expect(find.byKey(const Key('polar-align-start')), findsOneWidget, reason: 'Ready again');
-      expect(find.text('Last result: Good, 4.5′ from the pole.'), findsOneWidget);
+      expect(find.text('Last result: Good, 4.5′ (accuracy unknown) from the pole.'), findsOneWidget);
     });
 
     testWidgets("the check verdict shows its total with the verdict's own 1σ (#2072)", (tester) async {
@@ -943,11 +957,11 @@ void main() {
           reason: 'no made-up turn is said before the mount moves');
       expect(find.byKey(const Key('polar-align-start')), findsOneWidget);
 
-      api.settings = rigPolarAlign.copyWith(seedRotationDeg: 20);
+      api.settings = rigPolarAlign.copyWith(turnSpreadDeg: 40);
       await tester.ensureVisible(find.byKey(const Key('section-retry')).first);
       await tester.tap(find.byKey(const Key('section-retry')).first);
       await tester.pumpAndSettle();
-      expect(find.text('The mount turns 20° twice from Home and measures its axis.'), findsOneWidget);
+      expect(find.text('The mount turns 40° in all from Home, in two halves, and measures its axis.'), findsOneWidget);
     });
 
     const solvedFrame = PolarAlignLive(
@@ -1180,6 +1194,47 @@ void main() {
       notifier.set(at(2, 20.2));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('polar-align-nudge')), findsNothing);
+    });
+  });
+
+  group('P3–P5 the result in Standard', () {
+    testWidgets('the result shows each axis with its ±, the repeat test, the drift check and Measure precision', (tester) async {
+      final api = _FakePolarAlignClient();
+      await tester.pumpWidget(_harness(api, _measured));
+      await _expand(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('polar-align-verdict-axes'))).data,
+          'Altitude −0.2′ ± 0.3′ · Azimuth +1.5′ ± 0.8′');
+      expect(find.text('The results spread ± 0.4′; each measurement said ± 0.8′.'), findsOneWidget);
+      expect(find.text("Each measurement's ± was honest."), findsOneWidget);
+      expect(find.textContaining('about 2.4′ ± 0.7′ (rough)'), findsOneWidget);
+      final button = find.byKey(const Key('polar-measure-precision'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(api.calls, ['precision:3']);
+    });
+
+    testWidgets('a repeat test in progress names the measurement being taken', (tester) async {
+      await tester.pumpWidget(_harness(_FakePolarAlignClient(), const PolarAlignLive(
+        phase: PolarAlignStates.checking, stage: PolarAlignStages.verify, checkSolvesDone: 1, precisionRun: true,
+        precision: PolarAlignPrecision(count: 3, done: 1),
+      )));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Measuring precision: 2 of 3'), findsWidgets);
+    });
+
+    testWidgets('a drift result from before this alignment says so', (tester) async {
+      await tester.pumpWidget(_harness(_FakePolarAlignClient(), PolarAlignLive(
+        phase: _measured.phase, stage: _measured.stage, checkSolvesDone: 3, totalErrorArcmin: 1.5,
+        checkResult: _measured.checkResult,
+        driftCheck: const PolarAlignDriftCheck(errorArcmin: 2.4, lowerBound: true, afterAlignment: false),
+      )));
+      await _expand(tester);
+      expect(find.textContaining('at least 2.4′'), findsOneWidget);
+      expect(find.textContaining('Measured before this alignment'), findsOneWidget);
     });
   });
 }

@@ -8180,20 +8180,12 @@
   "@polarKnobTolerance": {
     "description": "Settings \u2192 Imaging \u2192 Polar align: tolerance field label with its accepted range"
   },
-  "polarKnobTurn": "Turn (°, 5 to 30)",
-  "@polarKnobTurn": {
-    "description": "Settings \u2192 Imaging \u2192 Polar align: RA turn field label with its accepted range"
-  },
   "polarKnobMainExposure": "Main camera exposure (s, 0.1 to 60)",
   "@polarKnobMainExposure": {
     "description": "Settings \u2192 Imaging \u2192 Polar align: main camera exposure field label with its accepted range"
   },
   "polarKnobToleranceHint": "A Polar Aligner's motors stop once the error is inside it",
   "@polarKnobToleranceHint": {
-    "description": "Imaging > Polar align settings panel hint"
-  },
-  "polarKnobTurnHint": "Kept between 5° and 30°",
-  "@polarKnobTurnHint": {
     "description": "Imaging > Polar align settings panel hint"
   },
   "polarAligner": "Polar Aligner",
@@ -8531,8 +8523,6 @@
   "@polarAdvancedTitle": {
     "description": "Advanced Mode Polar Align Start card: the row that opens the routine's four knobs"
   },
-  "polarAdvancedSummary": "{turn}° turn · {exposure} s",
-  "@polarAdvancedSummary": {"description": "Polar align Start card, collapsed Advanced row: the turn and the main camera exposure", "placeholders": {"turn": {"type": "String"}, "exposure": {"type": "String"}}},
   "polarAdvancedRange": "{min} to {max}",
   "@polarAdvancedRange": {
     "description": "Advanced Mode Polar Align Start card: the range a knob accepts, as it follows 'Use '",
@@ -9612,8 +9602,6 @@
   "@polarHome": {"description": "Polar align: the one button while the mount is not at Home; sends the mount Home"},
   "polarHomeHint": "Polar alignment starts with the mount at Home.",
   "@polarHomeHint": {"description": "Polar align: the quiet line under the Home button"},
-  "polarStartHint": "The mount turns {step}° twice from Home and measures its axis.",
-  "@polarStartHint": {"description": "Polar align: the quiet line under Start, with the profile's turn in whole degrees", "placeholders": {"step": {"type": "String"}}},
   "polarMountMoving": "The mount is moving. Wait for it to stop.",
   "@polarMountMoving": {"description": "Polar align: why Start is off while the mount moves for something else"},
   "polarUnpark": "Unpark",
@@ -10393,5 +10381,63 @@
   "stepCheckSnr": "The guide star is faint (SNR {snr}; 10 or more is best). Try a longer guide exposure or a brighter star.",
   "@stepCheckSnr": {"description": "Checklist Guiding step: what it set on its own, and what it found", "placeholders": {"snr": {"type": "String"}}},
   "stepTipMountBacklash": "Turn off the mount's own backlash compensation; the guider handles it.",
-  "@stepTipMountBacklash": {"description": "Checklist Guiding step: what it set on its own, and what it found"}
+  "@stepTipMountBacklash": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
+  "paKnobSpread": "Measurement spread (°, 20 to 90)",
+  "@paKnobSpread": {"description": "Polar align setting: the total RA turn across the measurement"},
+  "paKnobSpreadHint": "Wider measures the axis more accurately; each of the two turns is half",
+  "@paKnobSpreadHint": {"description": "Polar align setting hint"},
+  "paAdvancedSummary": "{spread}° spread · {exposure} s",
+  "@paAdvancedSummary": {"description": "Polar align Advanced row summary when collapsed", "placeholders": {"spread": {"type": "String"}, "exposure": {"type": "String"}}},
+  "paStartHint": "The mount turns {spread}° in all from Home, in two halves, and measures its axis.",
+  "@paStartHint": {"description": "Polar align: the quiet line under Start, with the profile's measurement spread in whole degrees", "placeholders": {"spread": {"type": "String"}}},
+  "paAccuracyUnknown": "{value} (accuracy unknown)",
+  "@paAccuracyUnknown": {"description": "Polar align: an error the rig gave no uncertainty for, so it is not shown as exact", "placeholders": {"value": {"type": "String"}}},
+  "paAccuracyUnknownShort": "accuracy unknown",
+  "@paAccuracyUnknownShort": {"description": "Polar align: short note under a number with no uncertainty"},
+  "paSteady": "Steady",
+  "@paSteady": {"description": "Polar align live readout: the smoothed readings agree and the knobs are still"},
+  "paSettling": "Settling…",
+  "@paSettling": {"description": "Polar align live readout: the readings still move (knob just turned, or seeing)"},
+  "paReading": "Waiting for readings…",
+  "@paReading": {"description": "Polar align live readout: no smoothed reading yet"},
+  "paSpreadCut": "Turned {used}° in all, not the {setting}° set: a wider turn could lift the counterweight above level.",
+  "@paSpreadCut": {"description": "Polar align: the rig measured with a smaller spread than the setting, for safety", "placeholders": {"used": {"type": "String"}, "setting": {"type": "String"}}},
+  "paPrecisionMeasure": "Measure precision",
+  "@paPrecisionMeasure": {"description": "Polar align: button that repeats the verify measurement to show the real precision"},
+  "paPrecisionMeasureHint": "Measures the alignment again three times from Home without adjusting, to show how far the results really spread.",
+  "@paPrecisionMeasureHint": {"description": "Polar align: tooltip of Measure precision"},
+  "paActionPrecision": "measure precision",
+  "@paActionPrecision": {"description": "Polar align: the verb in \"Couldn't …\" when Measure precision fails"},
+  "paPrecisionMeasuring": "Measuring precision: {current} of {count}",
+  "@paPrecisionMeasuring": {"description": "Polar align: which repeat measurement is being taken", "placeholders": {"current": {"type": "int"}, "count": {"type": "int"}}},
+  "paPrecisionTitle": "Repeat test",
+  "@paPrecisionTitle": {"description": "Polar align: heading of the repeat-test result"},
+  "paPrecisionResult": "The results spread ± {spread}; each measurement said ± {stated}.",
+  "@paPrecisionResult": {"description": "Polar align repeat test: the real spread next to the stated uncertainty", "placeholders": {"spread": {"type": "String"}, "stated": {"type": "String"}}},
+  "paPrecisionResultNoStated": "The results spread ± {spread}.",
+  "@paPrecisionResultNoStated": {"description": "Polar align repeat test: the real spread, with no stated uncertainty to compare", "placeholders": {"spread": {"type": "String"}}},
+  "paPrecisionMean": "Average error {value}",
+  "@paPrecisionMean": {"description": "Polar align repeat test: the average error with the spread", "placeholders": {"value": {"type": "String"}}},
+  "paPrecisionHonest": "Each measurement's ± was honest.",
+  "@paPrecisionHonest": {"description": "Polar align repeat test: the spread is within what each measurement claimed"},
+  "paPrecisionOverclaimed": "The results scatter more than each measurement said: trust the spread, not the single ±.",
+  "@paPrecisionOverclaimed": {"description": "Polar align repeat test: the real spread is larger than the stated uncertainty"},
+  "paPrecisionPrevious": "Earlier test ({date}): spread ± {spread}, average {mean}.",
+  "@paPrecisionPrevious": {"description": "Polar align: the previous repeat test, for before/after comparison", "placeholders": {"date": {"type": "String"}, "spread": {"type": "String"}, "mean": {"type": "String"}}},
+  "paPrecisionPreviousNoSpread": "Earlier test ({date}): average {mean}.",
+  "@paPrecisionPreviousNoSpread": {"description": "Polar align: the previous repeat test without a spread", "placeholders": {"date": {"type": "String"}, "mean": {"type": "String"}}},
+  "paDriftAbout": "Guiding drift (10-minute test): about {value} ± {sigma} (rough)",
+  "@paDriftAbout": {"description": "Polar align: the polar error measured from unguided drift in the Guiding step", "placeholders": {"value": {"type": "String"}, "sigma": {"type": "String"}}},
+  "paDriftAboutRough": "Guiding drift (10-minute test): about {value} (rough)",
+  "@paDriftAboutRough": {"description": "Polar align: the drift polar error with no uncertainty", "placeholders": {"value": {"type": "String"}}},
+  "paDriftAtLeast": "Guiding drift (10-minute test): at least {value}",
+  "@paDriftAtLeast": {"description": "Polar align: the drift polar error when the guider can only give a lower bound", "placeholders": {"value": {"type": "String"}}},
+  "paDriftAgrees": "It agrees with Polar Align.",
+  "@paDriftAgrees": {"description": "Polar align: drift and Polar Align agree"},
+  "paDriftHigher": "Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align's check measures the axis directly.",
+  "@paDriftHigher": {"description": "Polar align: the drift result is higher than Polar Align's"},
+  "paDriftLower": "Drift reads less than Polar Align. A drift test sees only part of the error where the mount pointed; Polar Align's check measures the whole axis.",
+  "@paDriftLower": {"description": "Polar align: the drift result is lower than Polar Align's"},
+  "paDriftOlder": "Measured before this alignment: run the Guiding step's assistant again to check it.",
+  "@paDriftOlder": {"description": "Polar align: the drift result describes an older alignment"}
 }

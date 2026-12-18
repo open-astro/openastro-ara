@@ -947,7 +947,7 @@ class ProfileApi {
       exposureSeconds: (j['exposure_seconds'] as num).toDouble(),
       binning: (j['binning'] as num).toInt(),
       targetToleranceArcmin: (j['target_tolerance_arcmin'] as num).toDouble(),
-      seedRotationDeg: (j['seed_rotation_deg'] as num).toDouble(),
+      turnSpreadDeg: (j['turn_spread_deg'] as num).toDouble(),
       loopCadenceMs: (j['loop_cadence_ms'] as num).toInt(),
       settleSeconds: (j['settle_seconds'] as num).toDouble(),
       loopMode: mode as String,

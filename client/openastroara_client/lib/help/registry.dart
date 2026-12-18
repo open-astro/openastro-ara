@@ -1185,7 +1185,7 @@ const Map<String, Help> helpRegistry = {
         '* **Azimuth** is a true arc on the sky (cos alt applied). NINA shows the angle itself, about 1/cos(latitude) larger (1.5× at 48°); the Standard look shows NINA\'s figure beside Ara\'s.\n'
         '* A measurement that starts more than 2° from the pole warns that the correction is less reliable: get closer, then run again. Over 10°, check the site location and that the mount turned only in RA.',
     relatedHelpKeys: [
-      'img.polar.seed_rotation_deg',
+      'img.polar.turn_spread_deg',
       'img.polar.coarse_exposure_seconds',
       'img.polar.camera',
       'img.polar.frames_per_point',
@@ -2489,12 +2489,12 @@ const Map<String, Help> helpRegistry = {
         'Only matters on a rig with a Polar Aligner. On, Polar align turns its motors after each measurement. Off, it shows the turns and you make them by hand.',
     relatedSettings: ['img.polar.polar_aligner_auto'],
   ),
-  'img.polar.seed_rotation_deg': Help(
-    key: 'img.polar.seed_rotation_deg',
-    title: 'Polar align turn',
+  'img.polar.turn_spread_deg': Help(
+    key: 'img.polar.turn_spread_deg',
+    title: 'Measurement spread',
     body:
-        'Each of the two RA turns between the three frames that measure the axis, from 5° to 30° (10° by default, as NINA). A Start turns twice by it and no further. The mount turns with its RA motor, never a GoTo.',
-    relatedSettings: ['img.polar.seed_rotation_deg'],
+        'How far the mount turns in RA, in all, while it measures the axis: from 20° to 90°, 60° by default. It turns twice, half of it each time, and no further. A wider spread measures the axis more accurately: three frames close together leave the axis poorly fixed. If the full spread could lift the counterweight above level, Ara turns less and says so. The mount turns with its RA motor, never a GoTo.',
+    relatedSettings: ['img.polar.turn_spread_deg'],
   ),
   'img.polar.coarse_exposure_seconds': Help(
     key: 'img.polar.coarse_exposure_seconds',

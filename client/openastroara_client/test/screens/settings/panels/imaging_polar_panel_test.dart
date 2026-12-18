@@ -59,7 +59,7 @@ void main() {
       }
       final last = api.puts.last;
       expect(last.targetToleranceArcmin, 2.0);
-      expect(last.seedRotationDeg, 25.0);
+      expect(last.turnSpreadDeg, 25.0);
       expect(last.coarseExposureSeconds, 7.5);
     },
   );
@@ -122,9 +122,9 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(api.puts, isEmpty);
-      expect(tester.widget<TextField>(fields.at(1)).controller!.text, '10');
+      expect(tester.widget<TextField>(fields.at(1)).controller!.text, '60');
       expect(tester.widget<TextField>(fields.at(0)).controller!.text, '1');
-      expect(find.textContaining('Turn (°, 5 to 30)'), findsOneWidget);
+      expect(find.textContaining('Measurement spread (°, 20 to 90)'), findsOneWidget);
     },
   );
 
@@ -152,7 +152,7 @@ void main() {
     'the Polar Aligner switch shows the profile value and saves polar_aligner_auto, keeping the other fields (#1971)',
     (tester) async {
       final rig = FakePolarAlignSection(
-        initial: rigPolarAlign.copyWith(exposureSeconds: 4, seedRotationDeg: 15, polarAlignerAuto: false),
+        initial: rigPolarAlign.copyWith(exposureSeconds: 4, turnSpreadDeg: 50, polarAlignerAuto: false),
       );
       await _pump(tester, rig: rig);
       expect(find.text("Correct with the Polar Aligner's motors"), findsOneWidget);
@@ -163,7 +163,7 @@ void main() {
       await tester.pumpAndSettle();
       final saved = rig.puts.single;
       expect(saved.polarAlignerAuto, isTrue);
-      expect((saved.exposureSeconds, saved.seedRotationDeg), (4.0, 15.0), reason: 'saved over the loaded section');
+      expect((saved.exposureSeconds, saved.turnSpreadDeg), (4.0, 50.0), reason: 'saved over the loaded section');
       expect(
         find.text('On a rig with a Polar Aligner, Polar align turns its motors after each measurement'),
         findsOneWidget,
@@ -235,14 +235,14 @@ void main() {
       addTearDown(tester.view.reset);
       final rig = await _pump(
         tester,
-        rig: FakePolarAlignSection(initial: rigPolarAlign.copyWith(seedRotationDeg: 15)),
+        rig: FakePolarAlignSection(initial: rigPolarAlign.copyWith(turnSpreadDeg: 50)),
       );
       expect(find.text('Automatic'), findsOneWidget);
       await tester.tap(find.byKey(const Key('polar-knob-east-direction')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('West').last);
       await tester.pumpAndSettle();
-      expect((rig.puts.last.eastDirection, rig.puts.last.seedRotationDeg), (false, 15.0));
+      expect((rig.puts.last.eastDirection, rig.puts.last.turnSpreadDeg), (false, 50.0));
       expect(rig.puts.last.toJson()['east_direction'], false);
 
       await tester.tap(find.byKey(const Key('polar-knob-east-direction')));

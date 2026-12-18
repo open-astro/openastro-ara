@@ -24,6 +24,7 @@ import '../../l10n/l10n.dart';
 import '../fit_pane.dart';
 import '../help_icon.dart';
 import 'polar_advanced_row.dart';
+import 'polar_accuracy.dart';
 import 'polar_align_readout.dart';
 import 'polar_aligner_block.dart';
 import 'polar_flow.dart';
@@ -376,6 +377,11 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               polarFlowLine(context.l10n, live) ?? '',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
             ),
+            // P1 the run turns less than the setting: say so.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: PolarSpreadNote(live: live),
+            ),
             if (_status != null) ...[
               const SizedBox(height: 12),
               _callout(_status!, AraColors.accentError, Icons.error_outline),
@@ -416,7 +422,17 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
       child: _centred(maxWidth: 560, [
         _card(
           padding: EdgeInsets.symmetric(horizontal: 24, vertical: _short ? 20 : 36),
-          child: PolarVerdictView(result: live.checkResult!),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              PolarVerdictView(result: live.checkResult!),
+              // P4 the repeat test's spread; P5 the guiding drift beside the result.
+              PolarPrecisionView(live: live, fontSize: 16),
+              if (live.driftCheck case final drift? when !returning) PolarDriftCheckView(drift: drift, fontSize: 16),
+            ],
+          ),
         ),
         if (_status != null) ...[
           const SizedBox(height: 12),
@@ -425,7 +441,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
         SizedBox(height: _short ? 12 : 24),
         if (returning) ...[
           PolarWorkingLine(
-            l10n.polarReturningHome,
+            polarFlowLine(l10n, live) ?? l10n.polarReturningHome,
             style: const TextStyle(fontSize: _textFont, color: AraColors.textSecondary),
           ),
           const SizedBox(height: 8),
@@ -445,6 +461,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                   child: Text(l10n.polarAdjustAgain),
                 ),
               ),
+              PolarMeasurePrecisionButton(blocked: _cameraBusy),
               FilledButton(
                 key: const Key('polar-align-result-done'),
                 onPressed: () => ref.read(polarAlignLiveProvider.notifier).dismissResult(),
@@ -654,7 +671,9 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                 fit: BoxFit.scaleDown,
                 child: Text(
                   // #2072 the total with its 1σ: "+0.2′ ± 1.1′".
-                  polarErrorWithSigmaText(context.l10n, formatArcmin(live.totalErrorArcmin), live.totalSigmaArcmin),
+                  live.totalSigmaArcmin == null
+                      ? formatArcmin(live.totalErrorArcmin)
+                      : polarErrorWithSigmaText(context.l10n, formatArcmin(live.totalErrorArcmin), live.totalSigmaArcmin),
                   key: const Key('polar-align-total'),
                   style: TextStyle(
                     fontSize: _short ? _heroFontShort : _heroFont,
@@ -665,15 +684,20 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                   ),
                 ),
               ),
+              // P3 no σ from the rig: the number is not shown as exact.
+              if (live.totalErrorArcmin != null && live.totalSigmaArcmin == null)
+                Text(context.l10n.paAccuracyUnknownShort,
+                    key: const Key('polar-accuracy-unknown'),
+                    style: const TextStyle(fontSize: _smallFont, color: AraColors.textSecondary)),
               const SizedBox(height: 20),
               const Divider(height: 1, color: AraColors.frameDivider),
               const SizedBox(height: 18),
               IntrinsicHeight(
                 child: Row(
                   children: [
-                    Expanded(child: _axisStat('Altitude', live.altErrorArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
+                    Expanded(child: _axisStat('Altitude', live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
                     const VerticalDivider(width: 1, color: AraColors.frameDivider),
-                    Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
+                    Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
                   ],
                 ),
               ),
@@ -725,7 +749,9 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    polarErrorWithSigmaText(context.l10n, formatArcmin(total), live.totalSigmaArcmin),
+                    total == null || live.totalSigmaArcmin == null
+                        ? formatArcmin(total)
+                        : polarErrorWithSigmaText(context.l10n, formatArcmin(total), live.totalSigmaArcmin),
                     key: const Key('polar-align-total'),
                     style: TextStyle(
                       fontSize: _axisFontShort,
@@ -736,6 +762,11 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                     ),
                   ),
                 ),
+                // P3 no σ from the rig: the number is not shown as exact.
+                if (total != null && live.totalSigmaArcmin == null)
+                  Text(context.l10n.paAccuracyUnknownShort,
+                      key: const Key('polar-accuracy-unknown'),
+                      style: const TextStyle(fontSize: _smallFont, color: AraColors.textSecondary)),
                 if (rating != null) ...[
                   const SizedBox(height: 10),
                   Text(rating.$1, style: TextStyle(fontSize: _hintFontShort, fontWeight: FontWeight.w700, color: color)),
@@ -743,8 +774,8 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               ],
             ),
           ),
-          Expanded(child: _axisStat('Altitude', live.altErrorArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
-          Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
+          Expanded(child: _axisStat('Altitude', live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
+          Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
         ],
       );
     return _card(
@@ -766,6 +797,11 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   /// camera sits where it reads the altitude bolt poorly. #2082 a measurement
   /// whose point stayed scattered after its retake says so too.
   List<Widget> _readoutCaution(PolarAlignLive live) => [
+        // P3 whether the smoothed readout has settled.
+        if (live.phase == PolarAlignStates.adjusting) ...[
+          const SizedBox(height: 12),
+          Center(child: PolarSteadyIndicator(live: live, fontSize: _smallFont)),
+        ],
         if (live.readoutCaution == PolarAlignReadoutCautions.altitudeWeak &&
             (live.phase == PolarAlignStates.adjusting || live.phase == PolarAlignStates.paused)) ...[
           const SizedBox(height: 12),
@@ -828,7 +864,10 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                       ),
                     ),
                     Text(
-                      offset?.$2 ?? 'waiting for a solve',
+                      // P3 the distance with its 1σ, never a bare number.
+                      offset == null
+                          ? 'waiting for a solve'
+                          : '${offset.$2} · ${live.totalSigmaArcmin == null ? context.l10n.paAccuracyUnknownShort : '± ${formatPoleOffset(live.totalSigmaArcmin!).$1}'}',
                       style: const TextStyle(fontSize: 16, color: AraColors.textSecondary),
                     ),
                   ],
@@ -908,7 +947,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   }
 
   /// [note]: after the label, on its line (#2083: the azimuth's convention).
-  Widget _axisStat(String label, double? value, (IconData, String) hint, Color color, {String? note}) {
+  Widget _axisStat(String label, double? value, double? sigma, (IconData, String) hint, Color color, {String? note}) {
     return Column(
       children: [
         if (note == null)
@@ -931,6 +970,12 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                 fontSize: _short ? _axisFontShort : _axisFont, fontWeight: FontWeight.w600, height: 1.1, fontFeatures: _tabular),
           ),
         ),
+        // P3 the axis's own 1σ, so the number never reads as exact.
+        if (value != null)
+          Text(
+            sigma == null ? context.l10n.paAccuracyUnknownShort : '± ${formatSigmaArcmin(sigma)}',
+            style: const TextStyle(fontSize: _smallFont, color: AraColors.textSecondary, fontFeatures: _tabular),
+          ),
         const SizedBox(height: 10),
         // The knob direction as a bold tinted capsule — the thing to act on,
         // readable from the mount with less-than-perfect eyesight.

@@ -1082,6 +1082,8 @@ const features = <Feature>[
       'PolarAlignPanel',
       '_PolarAlignPane',
       'PolarVerdictView',
+      'PolarPrecisionView',
+      'PolarDriftCheckView',
     ],
   ),
   Feature(

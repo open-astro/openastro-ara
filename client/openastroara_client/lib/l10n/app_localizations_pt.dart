@@ -6575,17 +6575,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get polarKnobTolerance => 'Tolerance (arcmin, 0.1 to 10)';
 
   @override
-  String get polarKnobTurn => 'Turn (°, 5 to 30)';
-
-  @override
   String get polarKnobMainExposure => 'Main camera exposure (s, 0.1 to 60)';
 
   @override
   String get polarKnobToleranceHint =>
       'A Polar Aligner\'s motors stop once the error is inside it';
-
-  @override
-  String get polarKnobTurnHint => 'Kept between 5° and 30°';
 
   @override
   String get polarAligner => 'Polar Aligner';
@@ -6833,11 +6827,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarAdvancedTitle => 'Advanced';
-
-  @override
-  String polarAdvancedSummary(String turn, String exposure) {
-    return '$turn° turn · $exposure s';
-  }
 
   @override
   String polarAdvancedRange(String min, String max) {
@@ -7868,11 +7857,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarHomeHint => 'Polar alignment starts with the mount at Home.';
-
-  @override
-  String polarStartHint(String step) {
-    return 'The mount turns $step° twice from Home and measures its axis.';
-  }
 
   @override
   String get polarMountMoving => 'The mount is moving. Wait for it to stop.';
@@ -9228,6 +9212,125 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get stepTipMountBacklash =>
       'Turn off the mount\'s own backlash compensation; the guider handles it.';
+
+  @override
+  String get paKnobSpread => 'Measurement spread (°, 20 to 90)';
+
+  @override
+  String get paKnobSpreadHint =>
+      'Wider measures the axis more accurately; each of the two turns is half';
+
+  @override
+  String paAdvancedSummary(String spread, String exposure) {
+    return '$spread° spread · $exposure s';
+  }
+
+  @override
+  String paStartHint(String spread) {
+    return 'The mount turns $spread° in all from Home, in two halves, and measures its axis.';
+  }
+
+  @override
+  String paAccuracyUnknown(String value) {
+    return '$value (accuracy unknown)';
+  }
+
+  @override
+  String get paAccuracyUnknownShort => 'accuracy unknown';
+
+  @override
+  String get paSteady => 'Steady';
+
+  @override
+  String get paSettling => 'Settling…';
+
+  @override
+  String get paReading => 'Waiting for readings…';
+
+  @override
+  String paSpreadCut(String used, String setting) {
+    return 'Turned $used° in all, not the $setting° set: a wider turn could lift the counterweight above level.';
+  }
+
+  @override
+  String get paPrecisionMeasure => 'Measure precision';
+
+  @override
+  String get paPrecisionMeasureHint =>
+      'Measures the alignment again three times from Home without adjusting, to show how far the results really spread.';
+
+  @override
+  String get paActionPrecision => 'measure precision';
+
+  @override
+  String paPrecisionMeasuring(int current, int count) {
+    return 'Measuring precision: $current of $count';
+  }
+
+  @override
+  String get paPrecisionTitle => 'Repeat test';
+
+  @override
+  String paPrecisionResult(String spread, String stated) {
+    return 'The results spread ± $spread; each measurement said ± $stated.';
+  }
+
+  @override
+  String paPrecisionResultNoStated(String spread) {
+    return 'The results spread ± $spread.';
+  }
+
+  @override
+  String paPrecisionMean(String value) {
+    return 'Average error $value';
+  }
+
+  @override
+  String get paPrecisionHonest => 'Each measurement\'s ± was honest.';
+
+  @override
+  String get paPrecisionOverclaimed =>
+      'The results scatter more than each measurement said: trust the spread, not the single ±.';
+
+  @override
+  String paPrecisionPrevious(String date, String spread, String mean) {
+    return 'Earlier test ($date): spread ± $spread, average $mean.';
+  }
+
+  @override
+  String paPrecisionPreviousNoSpread(String date, String mean) {
+    return 'Earlier test ($date): average $mean.';
+  }
+
+  @override
+  String paDriftAbout(String value, String sigma) {
+    return 'Guiding drift (10-minute test): about $value ± $sigma (rough)';
+  }
+
+  @override
+  String paDriftAboutRough(String value) {
+    return 'Guiding drift (10-minute test): about $value (rough)';
+  }
+
+  @override
+  String paDriftAtLeast(String value) {
+    return 'Guiding drift (10-minute test): at least $value';
+  }
+
+  @override
+  String get paDriftAgrees => 'It agrees with Polar Align.';
+
+  @override
+  String get paDriftHigher =>
+      'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.';
+
+  @override
+  String get paDriftLower =>
+      'Drift reads less than Polar Align. A drift test sees only part of the error where the mount pointed; Polar Align\'s check measures the whole axis.';
+
+  @override
+  String get paDriftOlder =>
+      'Measured before this alignment: run the Guiding step\'s assistant again to check it.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -15851,18 +15954,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get polarKnobTolerance => 'Tolerância (arcmin, 0,1 a 10)';
 
   @override
-  String get polarKnobTurn => 'Giro (°, 5 a 30)';
-
-  @override
   String get polarKnobMainExposure =>
       'Exposição da câmera principal (s, 0,1 a 60)';
 
   @override
   String get polarKnobToleranceHint =>
       'Os motores de um Polar Aligner param quando o erro fica dentro dela';
-
-  @override
-  String get polarKnobTurnHint => 'Mantido entre 5° e 30°';
 
   @override
   String get polarAligner => 'Alinhador polar';
@@ -16112,11 +16209,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarAdvancedTitle => 'Avançado';
-
-  @override
-  String polarAdvancedSummary(String turn, String exposure) {
-    return 'giro de $turn° · $exposure s';
-  }
 
   @override
   String polarAdvancedRange(String min, String max) {
@@ -17156,11 +17248,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarHomeHint =>
       'O alinhamento polar começa com a montagem em Home.';
-
-  @override
-  String polarStartHint(String step) {
-    return 'A montagem gira $step° duas vezes a partir de Home e mede o seu eixo.';
-  }
 
   @override
   String get polarMountMoving =>
@@ -18538,4 +18625,123 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get stepTipMountBacklash =>
       'Desligue a compensação de folga da própria montagem; o guia cuida disso.';
+
+  @override
+  String get paKnobSpread => 'Abertura da medição (°, 20 a 90)';
+
+  @override
+  String get paKnobSpreadHint =>
+      'Mais aberta mede o eixo com mais precisão; cada um dos dois giros é a metade';
+
+  @override
+  String paAdvancedSummary(String spread, String exposure) {
+    return '$spread° de abertura · $exposure s';
+  }
+
+  @override
+  String paStartHint(String spread) {
+    return 'A montagem gira $spread° no total a partir de Home, em duas metades, e mede o eixo.';
+  }
+
+  @override
+  String paAccuracyUnknown(String value) {
+    return '$value (precisão desconhecida)';
+  }
+
+  @override
+  String get paAccuracyUnknownShort => 'precisão desconhecida';
+
+  @override
+  String get paSteady => 'Estável';
+
+  @override
+  String get paSettling => 'Estabilizando…';
+
+  @override
+  String get paReading => 'Aguardando leituras…';
+
+  @override
+  String paSpreadCut(String used, String setting) {
+    return 'Girou $used° no total, não os $setting° definidos: um giro maior poderia erguer o contrapeso acima do nível.';
+  }
+
+  @override
+  String get paPrecisionMeasure => 'Medir precisão';
+
+  @override
+  String get paPrecisionMeasureHint =>
+      'Mede o alinhamento mais três vezes a partir de Home, sem ajustar, para mostrar quanto os resultados realmente variam.';
+
+  @override
+  String get paActionPrecision => 'medir a precisão';
+
+  @override
+  String paPrecisionMeasuring(int current, int count) {
+    return 'Medindo a precisão: $current de $count';
+  }
+
+  @override
+  String get paPrecisionTitle => 'Teste repetido';
+
+  @override
+  String paPrecisionResult(String spread, String stated) {
+    return 'Os resultados variam ± $spread; cada medição dizia ± $stated.';
+  }
+
+  @override
+  String paPrecisionResultNoStated(String spread) {
+    return 'Os resultados variam ± $spread.';
+  }
+
+  @override
+  String paPrecisionMean(String value) {
+    return 'Erro médio $value';
+  }
+
+  @override
+  String get paPrecisionHonest => 'O ± de cada medição foi honesto.';
+
+  @override
+  String get paPrecisionOverclaimed =>
+      'Os resultados variam mais do que cada medição dizia: confie na variação, não no ± isolado.';
+
+  @override
+  String paPrecisionPrevious(String date, String spread, String mean) {
+    return 'Teste anterior ($date): variação ± $spread, média $mean.';
+  }
+
+  @override
+  String paPrecisionPreviousNoSpread(String date, String mean) {
+    return 'Teste anterior ($date): média $mean.';
+  }
+
+  @override
+  String paDriftAbout(String value, String sigma) {
+    return 'Deriva do guiamento (teste de 10 minutos): cerca de $value ± $sigma (aproximado)';
+  }
+
+  @override
+  String paDriftAboutRough(String value) {
+    return 'Deriva do guiamento (teste de 10 minutos): cerca de $value (aproximado)';
+  }
+
+  @override
+  String paDriftAtLeast(String value) {
+    return 'Deriva do guiamento (teste de 10 minutos): pelo menos $value';
+  }
+
+  @override
+  String get paDriftAgrees => 'Concorda com o Alinhamento polar.';
+
+  @override
+  String get paDriftHigher =>
+      'A deriva indica mais que o Alinhamento polar. A deriva também inclui folga, flexão e refração, então costuma indicar mais; a verificação do Alinhamento polar mede o eixo diretamente.';
+
+  @override
+  String get paDriftLower =>
+      'A deriva indica menos que o Alinhamento polar. Um teste de deriva vê só parte do erro onde a montagem apontava; a verificação do Alinhamento polar mede o eixo inteiro.';
+
+  @override
+  String get paDriftOlder =>
+      'Medido antes deste alinhamento: rode o assistente da etapa Guiamento de novo para verificar.';
 }

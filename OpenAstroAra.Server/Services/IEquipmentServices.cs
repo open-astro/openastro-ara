@@ -514,6 +514,12 @@ public interface IPolarAlignService {
     /// its position is unverified (<c>mount-position-unverified</c>). A start while a run is active is a no-op accept.
     /// Throws <see cref="InvalidOperationException"/> (→ 409) for a refused start.</summary>
     Task<OperationAcceptedDto> StartAsync(string? idempotencyKey, CancellationToken ct);
+    /// <summary>Begin a repeat test from Home: the verify measurement <paramref name="count"/> times (2–5, null = 3) with
+    /// nothing adjusted, its spread the measurement's real precision (<see cref="PolarAlignStateDto.Precision"/>). The
+    /// same refusals as <see cref="StartAsync"/>; <see cref="ArgumentOutOfRangeException"/> (→ 400) for a count out of
+    /// range.</summary>
+    Task<OperationAcceptedDto> StartPrecisionAsync(int? count, string? idempotencyKey, CancellationToken ct) =>
+        throw new InvalidOperationException("this daemon has no repeat test");
     /// <summary>#1971 — stop the Polar Aligner's motors; the routine carries on by hand. Throws
     /// <see cref="InvalidOperationException"/> (→ 409) when no routine is running with a Polar Aligner.</summary>
     Task<OperationAcceptedDto> StopAlignerAsync(string? idempotencyKey, CancellationToken ct);

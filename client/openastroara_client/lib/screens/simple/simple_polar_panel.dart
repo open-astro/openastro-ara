@@ -17,6 +17,7 @@ import '../../state/profile_management_state.dart';
 import '../../state/settings/loaded_section.dart';
 import '../../state/settings/polar_align_settings_state.dart';
 import '../../widgets/settings/section_load_state.dart';
+import '../../widgets/imaging/polar_accuracy.dart';
 import '../../widgets/imaging/polar_align_readout.dart';
 import '../../widgets/imaging/polar_aligner_block.dart';
 import '../../widgets/imaging/polar_flow.dart';
@@ -307,6 +308,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
       PolarFlowStep.measuring || PolarFlowStep.goingHome || PolarFlowStep.checking => [
         const SizedBox(height: AraSpace.s8),
         PolarWorkingLine(polarFlowLine(l10n, live) ?? '', style: kSimpleText),
+        PolarSpreadNote(live: live, style: kSimpleCaption.copyWith(color: AraColors.accentBusy)),
         const SizedBox(height: AraSpace.s8),
         ?failure,
         if (aligner && step == PolarFlowStep.measuring) const PolarAlignerBlock(),
@@ -368,12 +370,19 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         const SizedBox(height: AraSpace.s8),
         PolarVerdictView(result: live.checkResult!, compact: true),
         const SizedBox(height: AraSpace.s8),
-        PolarWorkingLine(l10n.polarReturningHome, style: kSimpleCaption),
+        PolarWorkingLine(
+          polarFlowLine(l10n, live) ?? l10n.polarReturningHome,
+          style: kSimpleCaption,
+        ),
+        PolarPrecisionView(live: live),
         ?failure,
       ],
       PolarFlowStep.result => [
         const SizedBox(height: AraSpace.s8),
         PolarVerdictView(result: live.checkResult!, compact: true),
+        // P4 the repeat test's spread; P5 the guiding drift beside the result.
+        PolarPrecisionView(live: live),
+        if (live.driftCheck case final drift?) PolarDriftCheckView(drift: drift),
         const SizedBox(height: AraSpace.s8),
         ?failure,
         FilledButton(
@@ -387,6 +396,10 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           key: const Key('simple-polar-adjust-again'),
           onPressed: busy ? null : () => _run(l10n.polarActionStart, (api) => api.start()),
           child: Text(l10n.polarAdjustAgain),
+        ),
+        // It turns the mount: never under the main camera's frame.
+        PolarMeasurePrecisionButton(
+          blocked: ref.watch(mainCameraBusyProvider) ? l10n.shellMainCameraBusy : null,
         ),
       ],
     };
@@ -422,6 +435,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
       String id,
       String axis,
       double? value,
+      double? sigma,
       (IconData, String) hint,
     ) => Container(
       key: Key('simple-polar-turn-$id'),
@@ -452,7 +466,9 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
                 Text(
                   value == null
                       ? hint.$2
-                      : '${hint.$2} ${value.abs().toStringAsFixed(1)}′',
+                      : sigma == null
+                      ? '${hint.$2} ${value.abs().toStringAsFixed(1)}′'
+                      : '${hint.$2} ${polarUnsignedWithSigma(l10n, value, sigma)}',
                   style: kSimpleText,
                   maxLines: 2,
                 ),
@@ -484,6 +500,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         'alt',
         l10n.polarAltitude,
         live.altErrorArcmin,
+        live.altSigmaArcmin,
         polarAltHint(l10n, live.altErrorArcmin),
       ),
       turn(
@@ -491,6 +508,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         // #2083 the azimuth's convention: a true arc, not NINA's angle.
         '${l10n.polarAzimuth} · ${l10n.polarAzimuthArc}',
         live.azErrorArcmin,
+        live.azSigmaArcmin,
         polarAzHint(l10n, live.azErrorArcmin, southern: southern),
       ),
     ];
@@ -500,16 +518,32 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         spacing: AraSpace.s8,
         children: [
           Icon(Icons.circle, size: 12, color: color),
-          Text(
-            // #2072 the total with its 1σ: "0.2′ ± 1.1′".
-            polarErrorWithSigmaText(l10n, '${total.toStringAsFixed(1)}′', live.totalSigmaArcmin),
-            key: const Key('simple-polar-total'),
-            style: kSimpleText.copyWith(
-              fontSize: AraFontSize.simpleReadingLarge,
-              fontWeight: FontWeight.w300,
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                // #2072 the total with its 1σ: "0.2′ ± 1.1′".
+                live.totalSigmaArcmin == null
+                    ? '${total.toStringAsFixed(1)}′'
+                    : polarErrorWithSigmaText(l10n, '${total.toStringAsFixed(1)}′', live.totalSigmaArcmin),
+                key: const Key('simple-polar-total'),
+                style: kSimpleText.copyWith(
+                  fontSize: AraFontSize.simpleReadingLarge,
+                  fontWeight: FontWeight.w300,
+                ),
+              ),
             ),
           ),
+          // P3 no σ from the rig: the number is not shown as exact.
+          if (live.totalSigmaArcmin == null)
+            Text(l10n.paAccuracyUnknownShort, key: const Key('polar-accuracy-unknown'), style: kSimpleCaption),
         ],
+      ),
+      // P3 whether the smoothed readout has settled.
+      Align(
+        alignment: Alignment.centerRight,
+        child: PolarSteadyIndicator(live: live, fontSize: kSimpleCaption.fontSize ?? 14),
       ),
       Flex(
         direction: stack ? Axis.vertical : Axis.horizontal,

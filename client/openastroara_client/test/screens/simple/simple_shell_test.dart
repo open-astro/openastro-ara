@@ -754,6 +754,8 @@ class _PolarAlignerDown extends _PolarAligner {
 /// [FakePolarAlignSection], ADR 0015.)
 class _PolarProfile implements PolarAlignClient {
   @override
+  Future<void> measurePrecision({int count = 3}) async {}
+  @override
   Future<PolarAlignStatus?> getStatus() async => null;
   @override
   Future<void> start() async {}

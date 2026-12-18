@@ -29,8 +29,8 @@ namespace OpenAstroAra.Server.Services {
     /// <summary>
     /// The two measurements of a polar-align run (<see cref="PolarAlignStages"/>). Both start from the mount's Home
     /// position (tube at the pole, counterweights down) and make NINA's Three Point Polar Alignment: three points with two
-    /// timed RA-motor turns of <c>polar_align.seed_rotation_deg</c> between them (<see cref="TurnRaAsync"/>), each point
-    /// the average of <c>polar_align.frames_per_point</c> frames (<see cref="SolveSeedFrameAsync"/>), and the axis fitted
+    /// timed RA-motor turns of half of <c>polar_align.turn_spread_deg</c> between them (<see cref="TurnRaAsync"/>, the spread cut
+    /// by <see cref="SafeTurnSpread"/>), each point the average of <c>polar_align.frames_per_point</c> good solves (<see cref="SolveSeedFrameAsync"/>), and the axis fitted
     /// as the circle through the three solved pointings (<see cref="FitThreePointOrFail"/>). The turns go the profile's
     /// <c>polar_align.east_direction</c>; no measurement slews the mount or moves its Dec axis.
     /// <b>Align</b>: the measurement, then the live loop that reads the user's knob moves until Done or Stop.
@@ -59,10 +59,11 @@ namespace OpenAstroAra.Server.Services {
         /// which the tube points at in the Home position. Each later frame is looked for at the solve before it.</summary>
         private static (double RaDeg, double DecDeg) PoleHint(bool north) => (0.0, north ? 90.0 : -90.0);
 
-        /// <summary>The signed size of each of a measurement's two RA turns (<c>polar_align.seed_rotation_deg</c>): the way
-        /// the profile's <c>polar_align.east_direction</c> says (east by default in the north, west in the south).</summary>
+        /// <summary>The signed size of each of a measurement's two RA turns, half of the run's spread
+        /// (<c>polar_align.turn_spread_deg</c> as <see cref="SafeTurnSpread"/> left it): the way the profile's
+        /// <c>polar_align.east_direction</c> says (east by default in the north, west in the south).</summary>
         private static double SignedTurnDeg(PolarAlignSettingsDto settings, SiteSettingsDto site) =>
-            PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) * settings.SeedRotationDeg;
+            PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) * settings.TurnSpreadDeg / 2.0;
 
         /// <summary>The camera a measurement shoots: the main camera (<paramref name="mainCamera"/>, when the profile's
         /// <c>polar_align.camera</c> is <c>main</c>) or the guide camera through the guider.</summary>
@@ -129,7 +130,7 @@ namespace OpenAstroAra.Server.Services {
             await ReadGuideFrameAsync(guiderClient, mainCamera, settings, ct).ConfigureAwait(false);
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
 
-            // The seed: three points with two RA turns of SeedRotationDeg between them (NINA's 10° steps, 20° in all).
+            // The seed: three points with two RA turns of half the spread between them (60° in all by default; NINA's 20°).
             // The axis is the circle through the three solved pointings; the turns the motor was told only cross-check it.
             var turn = SignedTurnDeg(settings, site);
             var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
@@ -192,6 +193,7 @@ namespace OpenAstroAra.Server.Services {
             // knob adjustment (§45.8) — and the loop needs no further turns. Confirmed off, and checked every frame.
             await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
             NoteReadoutReference(gen, seedPointing, site.LatitudeDeg);
+            ResetLiveSmoothing(gen);
             SetErrors(gen, seedAltErr, seedAzErr, "adjusting", frameId: null); // keeps the seed-c attempt's id
             await PublishProgressAsync(gen, 0, seedAltErr, seedAzErr, solved: true).ConfigureAwait(false);
             ResetAlignerBaseline();
@@ -462,6 +464,7 @@ namespace OpenAstroAra.Server.Services {
             _azErrorArcmin = null;
             _lastFrame = null;
             _measurementNoisy = false;
+            ClearLiveNoiseLocked();
         }
 
         /// <summary>The next state of the chain after Done (<c>homing</c>, <c>checking</c>), announced by its
@@ -495,6 +498,11 @@ namespace OpenAstroAra.Server.Services {
                 };
                 if (_checkResult is { } verdict) {
                     payload["check_result"] = CheckResultJson(verdict);
+                }
+                payload["turn_spread_deg"] = _turnSpreadDeg;
+                payload["turn_spread_note"] = _turnSpreadNote;
+                if (PrecisionDtoLocked() is { } precision) {
+                    payload["precision"] = PrecisionJson(precision);
                 }
             }
             return PublishAsync(WsEventCatalog.PolarAlignStage, payload);

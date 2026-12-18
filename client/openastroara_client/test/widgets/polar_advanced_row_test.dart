@@ -24,6 +24,8 @@ import '../support/polar_align_section.dart';
 /// The routine's fake Polar Align client: no routine runs.
 class _Api implements PolarAlignClient {
   @override
+  Future<void> measurePrecision({int count = 3}) async {}
+  @override
   Future<PolarAlignStatus?> getStatus() async => null;
 
   @override
@@ -135,7 +137,7 @@ void main() {
     (tester) async {
       final api = await _pump(tester);
       await _enter(tester, _seed, '25');
-      expect(api.puts.single.seedRotationDeg, 25.0);
+      expect(api.puts.single.turnSpreadDeg, 25.0);
       // Settings rows, in order: tolerance, turn, main camera exposure.
       final settingsFields = find.descendant(
         of: find.byType(ImagingPolarPanel),
@@ -153,7 +155,7 @@ void main() {
     (tester) async {
       final rig = FakePolarAlignSection(
         initial: rigPolarAlign.copyWith(
-          seedRotationDeg: 25,
+          turnSpreadDeg: 25,
           coarseExposureSeconds: 5,
         ),
       );
@@ -162,7 +164,7 @@ void main() {
       expect(
         find.descendant(
           of: row,
-          matching: find.text('25° turn · 5 s'),
+          matching: find.text('25° spread · 5 s'),
         ),
         findsOneWidget,
       );
@@ -176,7 +178,7 @@ void main() {
       await _pump(tester, rig: rig, open: false);
       final row = find.byKey(const Key('polar-advanced-row'));
       expect(
-        find.descendant(of: row, matching: find.textContaining('° turn')),
+        find.descendant(of: row, matching: find.textContaining('° spread')),
         findsNothing,
       );
     },
@@ -238,9 +240,9 @@ void main() {
       await _enter(tester, _seed, '4');
       await _enter(tester, _coarse, '61');
       expect(api.sent, isEmpty);
-      expect(find.textContaining('5 to 30'), findsWidgets);
+      expect(find.textContaining('20 to 90'), findsWidgets);
       expect(_text(tester, _seed), '4');
-      expect(find.text('Out of range: use 5 to 30'), findsOneWidget);
+      expect(find.text('Out of range: use 20 to 90'), findsOneWidget);
       expect(find.text('Out of range: use 0.10 to 60'), findsOneWidget);
     },
   );
@@ -291,7 +293,7 @@ void main() {
       await _pump(tester);
       final l10n = AppLocalizations.of(tester.element(find.byKey(_toggle)))!;
       for (final (key, name) in [
-        (_seed, l10n.polarKnobTurn),
+        (_seed, l10n.paKnobSpread),
         (_coarse, l10n.polarKnobMainExposure),
       ]) {
         expect(
@@ -323,7 +325,7 @@ void main() {
     (tester) async {
       final api = await _pump(tester);
       await _enter(tester, _seed, '4');
-      expect(find.text('Out of range: use 5 to 30'), findsOneWidget);
+      expect(find.text('Out of range: use 20 to 90'), findsOneWidget);
       final settingsFields = find.descendant(
         of: find.byType(ImagingPolarPanel),
         matching: find.byType(TextField),
@@ -332,7 +334,7 @@ void main() {
       await tester.enterText(settingsFields.at(1), '25');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      expect(api.puts.single.seedRotationDeg, 25.0);
+      expect(api.puts.single.turnSpreadDeg, 25.0);
       expect(_text(tester, _seed), '25');
       expect(find.textContaining('Out of range'), findsNothing);
     },
