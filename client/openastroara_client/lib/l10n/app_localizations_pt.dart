@@ -8964,7 +8964,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get gsIntro =>
-      'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 18 minutes on a first night, 3 after.';
+      'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 21 minutes on a first night, 3 after.';
 
   @override
   String get gsCardIntro =>
@@ -9562,6 +9562,52 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get darksWizardDoneBody =>
       'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.';
+
+  @override
+  String get gsPart4 => 'Guided check';
+
+  @override
+  String get gsPart4What =>
+      'After the assistant: guides for 3 minutes, then sets settle, aggressiveness and dither from what it sees.';
+
+  @override
+  String get gsChecking => 'Guiding for 3 minutes…';
+
+  @override
+  String stepGuidedRms(String rms) {
+    return 'guided RMS $rms″';
+  }
+
+  @override
+  String stepSettle(String arcsec) {
+    return 'settle $arcsec″';
+  }
+
+  @override
+  String stepRaAggressiveness(String pct) {
+    return 'RA aggressiveness $pct%';
+  }
+
+  @override
+  String stepDecAggressiveness(String pct) {
+    return 'Dec aggressiveness $pct%';
+  }
+
+  @override
+  String stepDitherPx(String px) {
+    return 'dither $px px';
+  }
+
+  @override
+  String stepDitherEvery(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'dither every $n frames',
+      one: 'dither every frame',
+    );
+    return '$_temp0';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -18607,7 +18653,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get gsIntro =>
-      'Prepara a guiagem para a noite toda: uma calibração que todos os alvos reutilizam e ajustes que o Ara calcula sozinho. Cerca de 18 minutos na primeira noite, 3 depois.';
+      'Prepara a guiagem para a noite toda: uma calibração que todos os alvos reutilizam e ajustes que o Ara calcula sozinho. Cerca de 21 minutos na primeira noite, 3 depois.';
 
   @override
   String get gsCardIntro =>
@@ -19210,4 +19256,50 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get darksWizardDoneBody =>
       'Seu perfil está salvo e ativo. Agora os darks de guiagem: depois de iniciados, terminam no servidor mesmo se você sair.';
+
+  @override
+  String get gsPart4 => 'Verificação guiada';
+
+  @override
+  String get gsPart4What =>
+      'Depois do assistente: guia por 3 minutos e ajusta o assentamento, a agressividade e o dither pelo que vê.';
+
+  @override
+  String get gsChecking => 'Guiando por 3 minutos…';
+
+  @override
+  String stepGuidedRms(String rms) {
+    return 'RMS guiado $rms″';
+  }
+
+  @override
+  String stepSettle(String arcsec) {
+    return 'assentamento $arcsec″';
+  }
+
+  @override
+  String stepRaAggressiveness(String pct) {
+    return 'agressividade RA $pct%';
+  }
+
+  @override
+  String stepDecAggressiveness(String pct) {
+    return 'agressividade Dec $pct%';
+  }
+
+  @override
+  String stepDitherPx(String px) {
+    return 'dither $px px';
+  }
+
+  @override
+  String stepDitherEvery(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'dither a cada $n quadros',
+      one: 'dither a cada quadro',
+    );
+    return '$_temp0';
+  }
 }

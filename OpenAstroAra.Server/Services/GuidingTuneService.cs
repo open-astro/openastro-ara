@@ -66,6 +66,9 @@ public interface IGuidingTuneRig {
     Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct);
     /// <summary>Send the profile's tuning values to the guider (exposure, min move, Dec mode, algorithms, backlash, dither).</summary>
     Task PushTuningAsync(CancellationToken ct);
+    /// <summary>The guided check: guide on tonight's calibration for <paramref name="duration"/> once settled, and return
+    /// the settled guide steps; guiding stops after. Guiding pulses only, no slew.</summary>
+    Task<GuidedCheckSample> GuidedCheckAsync(TimeSpan duration, CancellationToken ct);
 }
 
 /// <summary>The guide camera's pixel size (µm, unbinned), the guide focal length (mm) and its binning now.</summary>
@@ -90,7 +93,7 @@ public sealed record CalibrationStepCount(int RaSteps, int DecSteps, int? StepMs
 public sealed partial class GuidingTuneService : IDisposable {
 
     public const string Idle = "idle", Moving = "moving", Calibrating = "calibrating", Assistant = "assistant",
-        Done = "done", Failed = "failed", Stopped = "stopped";
+        Checking = "checking", Done = "done", Failed = "failed", Stopped = "stopped";
 
     /// <summary>The assistant's drift leg, seconds: PHD2's own default.</summary>
     public const double AssistantDurationSec = 600;
@@ -159,7 +162,7 @@ public sealed partial class GuidingTuneService : IDisposable {
     public bool IsRunning {
         get {
             lock (_gate) {
-                return _state is Moving or Calibrating or Assistant;
+                return _state is Moving or Calibrating or Assistant or Checking;
             }
         }
     }
@@ -243,7 +246,7 @@ public sealed partial class GuidingTuneService : IDisposable {
         };
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_state is Moving or Calibrating or Assistant) {
+            if (_state is Moving or Calibrating or Assistant or Checking) {
                 throw new InvalidOperationException("The Guiding step is already running.");
             }
             _cts?.Dispose();
@@ -264,7 +267,7 @@ public sealed partial class GuidingTuneService : IDisposable {
         Task run;
         CancellationTokenSource? cts;
         lock (_gate) {
-            if (_state is not (Moving or Calibrating or Assistant)) {
+            if (_state is not (Moving or Calibrating or Assistant or Checking)) {
                 return;
             }
             cts = _cts;
@@ -282,7 +285,7 @@ public sealed partial class GuidingTuneService : IDisposable {
     public async Task<GuidingTuneDto> UndoAsync(CancellationToken ct) {
         UndoState undo;
         lock (_gate) {
-            if (_state is Moving or Calibrating or Assistant) {
+            if (_state is Moving or Calibrating or Assistant or Checking) {
                 throw new InvalidOperationException("The Guiding step is running: Undo once it has finished.");
             }
             undo = _undo ?? throw new InvalidOperationException("There is nothing to undo.");
@@ -316,6 +319,11 @@ public sealed partial class GuidingTuneService : IDisposable {
             MinimumMove = Did("min_move_ra") ? was.MinimumMove : now.MinimumMove,
             DecMinimumMove = Did("min_move_dec") ? was.DecMinimumMove : now.DecMinimumMove,
             DecGuideMode = Did("dec_guide_mode") ? was.DecGuideMode : now.DecGuideMode,
+            SettleArcsec = Did(CheckSettle) ? was.SettleArcsec : now.SettleArcsec,
+            RaAggressiveness = Did(CheckRaAggressiveness) ? was.RaAggressiveness : now.RaAggressiveness,
+            DecAggressiveness = Did(CheckDecAggressiveness) ? was.DecAggressiveness : now.DecAggressiveness,
+            DitherMainPx = Did(CheckDitherAmount) ? was.DitherMainPx : now.DitherMainPx,
+            DitherEveryNFrames = Did(CheckDitherEvery) ? was.DitherEveryNFrames : now.DitherEveryNFrames,
         };
     }
 
@@ -383,8 +391,9 @@ public sealed partial class GuidingTuneService : IDisposable {
             RecordAssistantRun(spot.DecDeg, status);
             await ApplyAssistantResultsAsync(status, ct).ConfigureAwait(false);
             await CheckSnrAsync(checks, status.Snr, ct).ConfigureAwait(false);
-            // Part 4 goes here: a short guided check (about 3 minutes) with the settings just applied. The step's
-            // words count it already ("About 18 minutes on a first night").
+            part = Set(Checking);
+            var sample = await _rig.GuidedCheckAsync(TimeSpan.FromSeconds(GuidedCheckRule.DurationSec), ct).ConfigureAwait(false);
+            await ApplyGuidedCheckAsync(sample, ct).ConfigureAwait(false);
             End(Done, null, checks);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             await UndoQuietlyAsync(part).ConfigureAwait(false);
@@ -562,6 +571,70 @@ public sealed partial class GuidingTuneService : IDisposable {
         LogApplied(applied);
     }
 
+    /// <summary>What the guided check may set, by name (for Undo).</summary>
+    internal const string CheckSettle = "settle", CheckRaAggressiveness = "ra_aggressiveness",
+        CheckDecAggressiveness = "dec_aggressiveness", CheckDitherAmount = "dither_main_px", CheckDitherEvery = "dither_every";
+
+    /// <summary>Part 4: set what the guided check worked out (<see cref="GuidedCheckRule"/>) in the profile, add it to the
+    /// summary and to Undo, and send it to the guider. Too few guide steps changes nothing.</summary>
+    private async Task ApplyGuidedCheckAsync(GuidedCheckSample sample, CancellationToken ct) {
+        if (_store is null) {
+            return;
+        }
+        var phd2 = _store.GetPhd2Settings();
+        var lightSec = ReadQuietly(() => _store.GetImagingDefaults())?.ExposureSeconds ?? 0;
+        if (GuidedCheckRule.Work(sample, phd2.RaAggressiveness, phd2.DecAggressiveness, lightSec) is not { } r) {
+            LogGuidedCheckTooShort(sample.RaArcsec.Count);
+            return;
+        }
+        var changed = new List<string>();
+        var next = phd2;
+        if (Math.Abs(r.SettleArcsec - phd2.SettleArcsec) > 0.05) {
+            next = next with { SettleArcsec = r.SettleArcsec };
+            changed.Add(CheckSettle);
+        }
+        if (Math.Abs(r.RaAggressiveness - phd2.RaAggressiveness) > 0.005) {
+            next = next with { RaAggressiveness = r.RaAggressiveness };
+            changed.Add(CheckRaAggressiveness);
+        }
+        if (Math.Abs(r.DecAggressiveness - phd2.DecAggressiveness) > 0.005) {
+            next = next with { DecAggressiveness = r.DecAggressiveness };
+            changed.Add(CheckDecAggressiveness);
+        }
+        if (r.DitherMainPx is double px && Math.Abs(px - phd2.DitherMainPx) > 0.05) {
+            next = next with { DitherMainPx = px };
+            changed.Add(CheckDitherAmount);
+        }
+        if (r.DitherEveryNFrames is int every && every != phd2.DitherEveryNFrames) {
+            next = next with { DitherEveryNFrames = every };
+            changed.Add(CheckDitherEvery);
+        }
+        bool Did(string name) => changed.Contains(name, StringComparer.Ordinal);
+        lock (_gate) {
+            var applied = _applied ?? new GuidingTuneAppliedDto(_clock(), null, null, null, null, null, null, null, false, false);
+            _applied = applied with {
+                GuidedRmsArcsec = r.RmsArcsec,
+                SettleArcsec = Did(CheckSettle) ? r.SettleArcsec : null,
+                RaAggressiveness = Did(CheckRaAggressiveness) ? r.RaAggressiveness : null,
+                DecAggressiveness = Did(CheckDecAggressiveness) ? r.DecAggressiveness : null,
+                DitherMainPx = Did(CheckDitherAmount) ? r.DitherMainPx : null,
+                DitherEveryNFrames = Did(CheckDitherEvery) ? r.DitherEveryNFrames : null,
+                CanUndo = applied.CanUndo || changed.Count > 0,
+            };
+            if (changed.Count > 0) {
+                _undo = _undo is { } u
+                    ? u with { Applied = u.Applied.Concat(changed).ToList() }
+                    : new UndoState(phd2, _store.GetGuiderAdvancedSettings(), changed);
+            }
+        }
+        if (changed.Count == 0) {
+            return;
+        }
+        _store.PutPhd2Settings(next);
+        await _rig.PushTuningAsync(ct).ConfigureAwait(false);
+        LogCheckApplied(r.RmsArcsec, changed);
+    }
+
     private static string StartGuidingPlain(string? error) =>
         string.IsNullOrWhiteSpace(error) ? "The guider could not calibrate." : OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(error);
 
@@ -578,6 +651,9 @@ public sealed partial class GuidingTuneService : IDisposable {
                     break;
                 case Assistant:
                     await _rig.StopAssistantAsync().ConfigureAwait(false);
+                    break;
+                case Checking:
+                    await _rig.StopGuidingAsync().ConfigureAwait(false);
                     break;
             }
         } catch (Exception ex) {
@@ -702,6 +778,12 @@ public sealed partial class GuidingTuneService : IDisposable {
     [LoggerMessage(EventId = 6399, Level = LogLevel.Information, Message = "Guiding step applied the Guiding Assistant's results: {Applied}")]
     private partial void LogApplied(IReadOnlyList<string> applied);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Guiding step: the guided check had {Steps} settled guide steps, too few to set anything")]
+    private partial void LogGuidedCheckTooShort(int steps);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Guiding step: the guided check measured {RmsArcsec}\" RMS and set {Applied}")]
+    private partial void LogCheckApplied(double rmsArcsec, IReadOnlyList<string> applied);
+
     [LoggerMessage(EventId = 6400, Level = LogLevel.Information, Message = "Guiding step: Undo put back the earlier {Applied}")]
     private partial void LogUndone(IReadOnlyList<string> applied);
 
@@ -825,6 +907,41 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
     }
 
     public Task<bool> AllowGuideSwitchAsync(int binning, int exposureMs, CancellationToken ct) => _allowGuideSwitch(binning, exposureMs, ct);
+
+    public async Task<GuidedCheckSample> GuidedCheckAsync(TimeSpan duration, CancellationToken ct) {
+        var gate = new object();
+        var collecting = false;
+        List<double> ra = new(), dec = new(), raPulse = new(), decPulse = new();
+        using var tap = _guider.TapSettledGuideSteps((r, d, rp, dp) => {
+            lock (gate) {
+                if (collecting) {
+                    ra.Add(r);
+                    dec.Add(d);
+                    raPulse.Add(rp);
+                    decPulse.Add(dp);
+                }
+            }
+        });
+        // Tonight's calibration, reused: the guided check never calibrates again.
+        if (!await _guider.StartGuidingCalibratedTonight(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), ct).ConfigureAwait(false)) {
+            throw new InvalidOperationException(StartGuidingPlainReason(_guider.LastStartError));
+        }
+        try {
+            lock (gate) {
+                collecting = true;
+            }
+            await Task.Delay(duration, ct).ConfigureAwait(false);
+        } finally {
+            await _guider.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+        }
+        lock (gate) {
+            return new GuidedCheckSample(ra.ToList(), dec.ToList(), raPulse.ToList(), decPulse.ToList(), _guider.MainImageScaleArcsec());
+        }
+    }
+
+    private static string StartGuidingPlainReason(string? error) =>
+        string.IsNullOrWhiteSpace(error) ? "Guiding did not start for the guided check."
+            : OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(error);
 
     public Task SetGuideBinningAsync(int binning, CancellationToken ct) => _guider.RequireConnectedGuider().SetCameraBinningAsync(binning, ct);
 

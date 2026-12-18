@@ -79,11 +79,13 @@ Future<_Api> _show(
   WidgetTester tester, {
   required bool standard,
   Size size = const Size(1280, 800),
+  GuidingTune tune = _done,
+  GuidingStepShow? show,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final api = _Api(_done);
+  final api = _Api(tune);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -97,7 +99,9 @@ Future<_Api> _show(
           body: SingleChildScrollView(
             child: GuidingStepCard(
               standard: standard,
-              show: standard ? GuidingStepShow.all : GuidingStepShow.whenReady,
+              show:
+                  show ??
+                  (standard ? GuidingStepShow.all : GuidingStepShow.whenReady),
             ),
           ),
         ),
@@ -138,6 +142,32 @@ void main() {
     expect(
       guidingStepSummary(_l10n, const GuidingTuneApplied(undone: true)),
       _l10n.stepUndone,
+    );
+  });
+
+  test('the summary adds what the guided check measured and set', () {
+    expect(
+      guidingStepSummary(
+        _l10n,
+        const GuidingTuneApplied(
+          guidedRmsArcsec: 0.84,
+          settleArcsec: 2.1,
+          raAggressiveness: 0.6,
+          decAggressiveness: 0.8,
+          ditherMainPx: 7,
+          ditherEveryNFrames: 2,
+        ),
+      ),
+      'Guiding tuned for this rig: guided RMS 0.8″, settle 2.1″, '
+      'RA aggressiveness 60%, Dec aggressiveness 80%, dither 7 px, '
+      'dither every 2 frames.',
+    );
+    expect(
+      guidingStepSummary(
+        _l10n,
+        const GuidingTuneApplied(ditherEveryNFrames: 1),
+      ),
+      'Guiding tuned for this rig: dither every frame.',
     );
   });
 
@@ -230,6 +260,32 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(Dialog), findsNothing, reason: 'a page, not a dialog');
       expect(find.byType(GuiderAdvancedPanel), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Simple on a phone: the guided check shows as part 4 while it guides',
+    (tester) async {
+      const phone = Size(390, 844);
+      await _show(
+        tester,
+        standard: false,
+        size: phone,
+        show: GuidingStepShow.untilReady,
+        tune: const GuidingTune(
+          state: 'checking',
+          assistantThisRun: true,
+          spot: GuidingTuneSpot(5.5, 3, 58, 170),
+        ),
+      );
+      expect(find.text(_l10n.gsPart4), findsOneWidget);
+      expect(find.text(_l10n.gsChecking), findsOneWidget);
+      _onScreenAndTappable(
+        tester,
+        find.byKey(const Key('guiding-step-stop')),
+        phone,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

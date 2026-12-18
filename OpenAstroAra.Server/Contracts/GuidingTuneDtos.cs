@@ -21,7 +21,9 @@ public sealed record GuidingTuneSpotDto(double RaHours, double DecDeg, double Al
 
 /// <summary>What the Guiding step set on its own when the Guiding Assistant finished (no Apply press): the values the
 /// profile and the guider hold now. Null = the assistant did not change it. <c>DitherRaOnly</c> true = Ara turned on RA-only
-/// dither for a one-way Dec mode. <c>Undone</c> true once Undo put the earlier values back; <c>CanUndo</c> false then.</summary>
+/// dither for a one-way Dec mode. <c>Undone</c> true once Undo put the earlier values back; <c>CanUndo</c> false then.
+/// The guided check after the assistant (part 4) adds <c>GuidedRmsArcsec</c> (what it measured), the settle tolerance
+/// (″), RA/Dec aggressiveness, the dither amount (main-camera px) and how often new plans dither; null = not changed.</summary>
 public sealed record GuidingTuneAppliedDto(
     DateTimeOffset AtUtc,
     int? ExposureMs,
@@ -33,7 +35,13 @@ public sealed record GuidingTuneAppliedDto(
     string? DecAlgorithm,
     bool DitherRaOnly,
     bool CanUndo,
-    bool Undone = false);
+    bool Undone = false,
+    double? GuidedRmsArcsec = null,
+    double? SettleArcsec = null,
+    double? RaAggressiveness = null,
+    double? DecAggressiveness = null,
+    double? DitherMainPx = null,
+    int? DitherEveryNFrames = null);
 
 /// <summary>One thing the step found, from PHD2's own advice, for a plain line under the result. <c>Id</c>:
 /// <c>guide_rate_set</c> (the mount's guide rate was outside 0.5–1× sidereal and Ara set 0.5×; <c>Value</c> = the old

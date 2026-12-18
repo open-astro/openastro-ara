@@ -223,7 +223,7 @@ class _Line extends StatelessWidget {
   );
 }
 
-/// One of the three parts: its number (or a check once done), name and line.
+/// One of the parts: its number (or a check once done), name and line.
 class _Part extends StatelessWidget {
   final int n;
   final String title;
@@ -324,6 +324,8 @@ class _Parts extends StatelessWidget {
               ? l10n.gsPart3Needed
               : l10n.gsPart3Skipped(_date(context, last.at)),
         ),
+        if (tune.assistantNeeded || last == null)
+          _Part(4, l10n.gsPart4, l10n.gsPart4What),
       ],
     );
   }
@@ -388,7 +390,15 @@ class _Running extends ConsumerWidget {
                 : leftText != null
                 ? l10n.gsMeasuring(leftText)
                 : l10n.gsMeasuringStart,
+            done: part > 3,
             active: part == 3,
+          ),
+        if (tune.assistantThisRun)
+          _Part(
+            4,
+            l10n.gsPart4,
+            part == 4 ? l10n.gsChecking : l10n.gsPart4What,
+            active: part == 4,
           ),
         if (part == 3 && assistant?.state != 'measuring_backlash') ...[
           LinearProgressIndicator(
@@ -448,6 +458,15 @@ String guidingStepSummary(AppLocalizations l10n, GuidingTuneApplied a) {
       l10n.stepBacklash('${a.backlashPulseMs}'),
     if (a.backlashEnabled == false) l10n.stepBacklashOff,
     if (a.ditherRaOnly) l10n.stepDitherRaOnly,
+    if (a.guidedRmsArcsec case final rms?)
+      l10n.stepGuidedRms(rms.toStringAsFixed(1)),
+    if (a.settleArcsec case final s?) l10n.stepSettle(s.toStringAsFixed(1)),
+    if (a.raAggressiveness case final r?)
+      l10n.stepRaAggressiveness('${(r * 100).round()}'),
+    if (a.decAggressiveness case final d?)
+      l10n.stepDecAggressiveness('${(d * 100).round()}'),
+    if (a.ditherMainPx case final px?) l10n.stepDitherPx('${px.round()}'),
+    if (a.ditherEveryNFrames case final n?) l10n.stepDitherEvery(n),
   ];
   return items.isEmpty
       ? l10n.stepTunedNothing

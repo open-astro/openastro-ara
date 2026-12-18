@@ -851,6 +851,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         // Every step counts for the frames being exposed, settling ones too: the picture saw them.
         FeedFrameRecordings(step, pixelScale);
         FeedSelfTuner(step, settling, guider.GuidingAssistantActive);
+        FeedSettledStepTaps(step, pixelScale, settling, guider.GuidingAssistantActive);
         // #1311 — the first minutes of each guided run also measure the polar alignment residual.
         // Not during the Guiding Assistant: its frames are deliberately uncorrected drift.
         if (!guider.GuidingAssistantActive) {

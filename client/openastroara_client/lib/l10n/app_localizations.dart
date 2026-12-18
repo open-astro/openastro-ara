@@ -14673,7 +14673,7 @@ abstract class AppLocalizations {
   /// Checklist Guiding step / Get guiding ready card
   ///
   /// In en, this message translates to:
-  /// **'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 18 minutes on a first night, 3 after.'**
+  /// **'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 21 minutes on a first night, 3 after.'**
   String get gsIntro;
 
   /// Checklist Guiding step / Get guiding ready card
@@ -15593,6 +15593,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.'**
   String get darksWizardDoneBody;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guided check'**
+  String get gsPart4;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'After the assistant: guides for 3 minutes, then sets settle, aggressiveness and dither from what it sees.'**
+  String get gsPart4What;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding for 3 minutes…'**
+  String get gsChecking;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'guided RMS {rms}″'**
+  String stepGuidedRms(String rms);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'settle {arcsec}″'**
+  String stepSettle(String arcsec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'RA aggressiveness {pct}%'**
+  String stepRaAggressiveness(String pct);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Dec aggressiveness {pct}%'**
+  String stepDecAggressiveness(String pct);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'dither {px} px'**
+  String stepDitherPx(String px);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{dither every frame} other{dither every {n} frames}}'**
+  String stepDitherEvery(int n);
 }
 
 class _AppLocalizationsDelegate

@@ -348,6 +348,8 @@ namespace OpenAstroAra.Test {
             public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) =>
                 Task.FromResult<IReadOnlyList<string>>([]);
             public Task PushTuningAsync(CancellationToken ct) => Task.CompletedTask;
+            public Task<GuidedCheckSample> GuidedCheckAsync(TimeSpan duration, CancellationToken ct) =>
+                Task.FromResult(new GuidedCheckSample([], [], [], [], null));
         }
     }
 }

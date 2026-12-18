@@ -16,6 +16,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -28,7 +29,7 @@ namespace OpenAstroAra.Test {
 
         private static readonly DateTimeOffset Now = new(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
         private static readonly GuidingTuneSpotDto Spot = new(5.5, 3, 58, 170);
-        private static readonly string[] AllThreeParts = ["slew 5.5 3", "calibrate", "prepare", "assistant", "apply"];
+        private static readonly string[] AllThreeParts = ["slew 5.5 3", "calibrate", "prepare", "assistant", "apply", "check 180"];
         private static readonly string[] MoveAndCalibrate = ["slew 5.5 3", "calibrate"];
         private static readonly string[] MoveThenAbort = ["slew 5.5 3", "abort"];
 
@@ -128,6 +129,13 @@ namespace OpenAstroAra.Test {
             }
 
             public Task PushTuningAsync(CancellationToken ct) { Note("push"); return Task.CompletedTask; }
+
+            public GuidedCheckSample Check = new([], [], [], [], null);
+
+            public Task<GuidedCheckSample> GuidedCheckAsync(TimeSpan duration, CancellationToken ct) {
+                Note($"check {duration.TotalSeconds}");
+                return Task.FromResult(Check);
+            }
 
             private GuidingAssistantStatusDto Status(string state) => new(true, state, 120, true, null, null, null, null, null,
                 null, null, null, null, null, null, null, state == "done" ? AssistantSnr : null, null, null, null, null, null, null, null, null,
@@ -287,6 +295,96 @@ namespace OpenAstroAra.Test {
                 Assert.That(a.DitherRaOnly, Is.True);
                 Assert.That(a.CanUndo, Is.True);
             }
+        }
+
+        [Test]
+        public async Task The_guided_check_after_the_assistant_sets_settle_aggressiveness_and_dither_itself_and_Undo_puts_them_back() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                store.PutPhd2Settings(store.GetPhd2Settings() with {
+                    SettleArcsec = 1.5, RaAggressiveness = 0.7, DecAggressiveness = 0.7, DitherMainPx = 5, DitherEveryNFrames = 1,
+                });
+                store.PutImagingDefaults(store.GetImagingDefaults() with { ExposureSeconds = 120 });
+                // ±1.2″ each step, flipping side after every pulse: over-correcting on both axes, RMS 1.7″.
+                var flip = Enumerable.Range(0, 60).Select(i => i % 2 == 0 ? 1.2 : -1.2).ToList();
+                var pulses = Enumerable.Repeat(100.0, 60).ToList();
+                rig.Check = new GuidedCheckSample(flip, flip, pulses, pulses, MainScaleArcsecPerPx: 0.5);
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                var phd2 = store.GetPhd2Settings();
+                Assert.That(dto.State, Is.EqualTo(GuidingTuneService.Done));
+                Assert.That(phd2.SettleArcsec, Is.EqualTo(4.0), "2.5 × 1.7″, capped at 4″");
+                Assert.That(phd2.RaAggressiveness, Is.EqualTo(0.6));
+                Assert.That(phd2.DecAggressiveness, Is.EqualTo(0.6));
+                Assert.That(phd2.DitherMainPx, Is.EqualTo(11), "3 × 1.7″ at 0.5″/px");
+                Assert.That(phd2.DitherEveryNFrames, Is.EqualTo(2), "120 s lights dither every 2nd frame");
+                Assert.That(dto.Applied!.GuidedRmsArcsec, Is.EqualTo(1.7));
+                Assert.That(dto.Applied.SettleArcsec, Is.EqualTo(4.0));
+                Assert.That(dto.Applied.DitherEveryNFrames, Is.EqualTo(2));
+                Assert.That(rig.Calls[^1], Is.EqualTo("push"), "the guider gets them at once");
+
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+                phd2 = store.GetPhd2Settings();
+                Assert.That((phd2.SettleArcsec, phd2.RaAggressiveness, phd2.DecAggressiveness, phd2.DitherMainPx, phd2.DitherEveryNFrames),
+                    Is.EqualTo((1.5, 0.7, 0.7, 5.0, 1)));
+            }
+        }
+
+        [Test]
+        public async Task A_guided_check_with_too_few_guide_steps_changes_nothing() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                var before = store.GetPhd2Settings();
+                rig.Check = new GuidedCheckSample([1, -1], [1, -1], [100, 100], [100, 100], 0.5);
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(dto.State, Is.EqualTo(GuidingTuneService.Done));
+                Assert.That(store.GetPhd2Settings().SettleArcsec, Is.EqualTo(before.SettleArcsec));
+                Assert.That(dto.Applied?.GuidedRmsArcsec, Is.Null);
+            }
+        }
+
+        [Test]
+        public void Settle_is_two_and_a_half_times_the_guided_rms_between_one_and_a_half_and_four_arcseconds() {
+            static GuidedCheckSample Steady(double amp) {
+                var x = Enumerable.Range(0, 40).Select(i => i % 2 == 0 ? amp : -amp).ToList();
+                return new GuidedCheckSample(x, new double[40], new double[40], new double[40], null);
+            }
+            Assert.That(GuidedCheckRule.Work(Steady(0.2), 0.7, 0.7, 0)!.SettleArcsec, Is.EqualTo(1.5));
+            Assert.That(GuidedCheckRule.Work(Steady(0.8), 0.7, 0.7, 0)!.SettleArcsec, Is.EqualTo(2.0));
+            Assert.That(GuidedCheckRule.Work(Steady(3.0), 0.7, 0.7, 0)!.SettleArcsec, Is.EqualTo(4.0));
+        }
+
+        [Test]
+        public void Lingering_one_sided_error_raises_aggressiveness_by_a_tenth() {
+            // A slow wave that stays above the lock point: each pulse leaves error behind.
+            var lag = Enumerable.Range(0, 60).Select(i => 1.0 + 0.5 * Math.Sin(i / 6.0)).ToList();
+            var r = GuidedCheckRule.Work(new GuidedCheckSample(lag, lag, new double[60], new double[60], null), 0.7, 1.0, 0)!;
+            Assert.That(r.RaAggressiveness, Is.EqualTo(0.8));
+            Assert.That(r.DecAggressiveness, Is.EqualTo(1.0), "never above 1.0");
+        }
+
+        [Test]
+        public void Dither_amount_is_three_times_the_guided_rms_in_main_pixels_between_five_and_twenty() {
+            var x = Enumerable.Range(0, 40).Select(i => i % 2 == 0 ? 1.0 : -1.0).ToList();
+            var zero = new double[40];
+            Assert.That(GuidedCheckRule.Work(new GuidedCheckSample(x, zero, zero, zero, 0.5), 0.7, 0.7, 0)!.DitherMainPx, Is.EqualTo(6));
+            Assert.That(GuidedCheckRule.Work(new GuidedCheckSample(x, zero, zero, zero, 2.0), 0.7, 0.7, 0)!.DitherMainPx, Is.EqualTo(5));
+            Assert.That(GuidedCheckRule.Work(new GuidedCheckSample(x, zero, zero, zero, 0.1), 0.7, 0.7, 0)!.DitherMainPx, Is.EqualTo(20));
+            Assert.That(GuidedCheckRule.Work(new GuidedCheckSample(x, zero, zero, zero, null), 0.7, 0.7, 0)!.DitherMainPx, Is.Null,
+                "no main image scale: the amount stays");
+        }
+
+        [Test]
+        public void New_plans_dither_every_frame_from_three_minutes_every_second_from_one_and_every_third_below() {
+            Assert.That(GuidedCheckRule.DitherEvery(300), Is.EqualTo(1));
+            Assert.That(GuidedCheckRule.DitherEvery(180), Is.EqualTo(1));
+            Assert.That(GuidedCheckRule.DitherEvery(120), Is.EqualTo(2));
+            Assert.That(GuidedCheckRule.DitherEvery(60), Is.EqualTo(2));
+            Assert.That(GuidedCheckRule.DitherEvery(30), Is.EqualTo(3));
+            Assert.That(GuidedCheckRule.DitherEvery(0), Is.Null);
         }
 
         [Test]

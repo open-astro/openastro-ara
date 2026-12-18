@@ -55,13 +55,17 @@ class GuidingTune {
   static const empty = GuidingTune();
 
   bool get isRunning =>
-      state == 'moving' || state == 'calibrating' || state == 'assistant';
+      state == 'moving' ||
+      state == 'calibrating' ||
+      state == 'assistant' ||
+      state == 'checking';
 
-  /// 1, 2 or 3 while a part runs.
+  /// 1, 2, 3 or 4 (the guided check) while a part runs.
   int? get part => switch (state) {
     'moving' => 1,
     'calibrating' => 2,
     'assistant' => 3,
+    'checking' => 4,
     _ => null,
   };
 
@@ -159,6 +163,15 @@ class GuidingTuneApplied {
 
   /// Undo put the earlier values back.
   final bool undone;
+
+  /// The guided check after the assistant: what it measured (″) and what it
+  /// set; null = not changed.
+  final double? guidedRmsArcsec;
+  final double? settleArcsec;
+  final double? raAggressiveness;
+  final double? decAggressiveness;
+  final double? ditherMainPx;
+  final int? ditherEveryNFrames;
   const GuidingTuneApplied({
     this.exposureMs,
     this.minMoveRaPx,
@@ -170,6 +183,12 @@ class GuidingTuneApplied {
     this.ditherRaOnly = false,
     this.canUndo = false,
     this.undone = false,
+    this.guidedRmsArcsec,
+    this.settleArcsec,
+    this.raAggressiveness,
+    this.decAggressiveness,
+    this.ditherMainPx,
+    this.ditherEveryNFrames,
   });
 
   factory GuidingTuneApplied.fromJson(Map<String, dynamic> json) =>
@@ -190,6 +209,12 @@ class GuidingTuneApplied {
         ditherRaOnly: json['dither_ra_only'] == true,
         canUndo: json['can_undo'] == true,
         undone: json['undone'] == true,
+        guidedRmsArcsec: _num(json, 'guided_rms_arcsec'),
+        settleArcsec: _num(json, 'settle_arcsec'),
+        raAggressiveness: _num(json, 'ra_aggressiveness'),
+        decAggressiveness: _num(json, 'dec_aggressiveness'),
+        ditherMainPx: _num(json, 'dither_main_px'),
+        ditherEveryNFrames: _num(json, 'dither_every_n_frames')?.round(),
       );
 }
 

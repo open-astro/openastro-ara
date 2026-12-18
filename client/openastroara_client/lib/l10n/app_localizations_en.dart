@@ -8964,7 +8964,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gsIntro =>
-      'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 18 minutes on a first night, 3 after.';
+      'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 21 minutes on a first night, 3 after.';
 
   @override
   String get gsCardIntro =>
@@ -9562,4 +9562,50 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get darksWizardDoneBody =>
       'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.';
+
+  @override
+  String get gsPart4 => 'Guided check';
+
+  @override
+  String get gsPart4What =>
+      'After the assistant: guides for 3 minutes, then sets settle, aggressiveness and dither from what it sees.';
+
+  @override
+  String get gsChecking => 'Guiding for 3 minutes…';
+
+  @override
+  String stepGuidedRms(String rms) {
+    return 'guided RMS $rms″';
+  }
+
+  @override
+  String stepSettle(String arcsec) {
+    return 'settle $arcsec″';
+  }
+
+  @override
+  String stepRaAggressiveness(String pct) {
+    return 'RA aggressiveness $pct%';
+  }
+
+  @override
+  String stepDecAggressiveness(String pct) {
+    return 'Dec aggressiveness $pct%';
+  }
+
+  @override
+  String stepDitherPx(String px) {
+    return 'dither $px px';
+  }
+
+  @override
+  String stepDitherEvery(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'dither every $n frames',
+      one: 'dither every frame',
+    );
+    return '$_temp0';
+  }
 }

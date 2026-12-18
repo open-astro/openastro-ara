@@ -81,6 +81,52 @@ public sealed partial class GuiderService : IFrameGuidingRecorder {
         }
     }
 
+    private readonly List<Action<double, double, double, double>> _settledStepTaps = new();
+
+    /// <summary>The Guiding step's guided check: every settled, corrected guide step (not settling, not the Guiding
+    /// Assistant) as RA/Dec error in arc-seconds and the RA/Dec pulse in ms, until disposed. Steps without a pixel
+    /// scale are left out: they have no arc-second value.</summary>
+    internal IDisposable TapSettledGuideSteps(Action<double, double, double, double> onStep) {
+        lock (_settledStepTaps) {
+            _settledStepTaps.Add(onStep);
+        }
+        return new StepTap(this, onStep);
+    }
+
+    private sealed class StepTap(GuiderService owner, Action<double, double, double, double> onStep) : IDisposable {
+        public void Dispose() {
+            lock (owner._settledStepTaps) {
+                owner._settledStepTaps.Remove(onStep);
+            }
+        }
+    }
+
+    // Called from OnGuideStep outside _gate.
+    private void FeedSettledStepTaps(IGuideStep step, double pixelScale, bool settling, bool assistant) {
+        if (settling || assistant || !(pixelScale > 0) || !double.IsFinite(step.RADistanceRaw) || !double.IsFinite(step.DECDistanceRaw)) {
+            return;
+        }
+        Action<double, double, double, double>[] taps;
+        lock (_settledStepTaps) {
+            if (_settledStepTaps.Count == 0) {
+                return;
+            }
+            taps = _settledStepTaps.ToArray();
+        }
+        var raPulse = double.IsFinite(step.RADuration) ? step.RADuration : 0;
+        var decPulse = double.IsFinite(step.DECDuration) ? step.DECDuration : 0;
+        foreach (var tap in taps) {
+            tap(step.RADistanceRaw * pixelScale, step.DECDistanceRaw * pixelScale, raPulse, decPulse);
+        }
+    }
+
+    /// <summary>The main camera's image scale (″/px) from the profile's pixel size and focal length; null when unknown.</summary>
+    internal double? MainImageScaleArcsec() {
+        var profile = _profileService.ActiveProfile;
+        return OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuidingUnits.ImageScale(
+            profile.CameraSettings.PixelSize, profile.TelescopeSettings.FocalLength);
+    }
+
     // Called from OnGuideStep outside _gate.
     internal void FeedFrameRecordings(IGuideStep step, double pixelScale) {
         _frameRecorder.Add(step.RADistanceRaw, step.DECDistanceRaw, pixelScale);
