@@ -22,6 +22,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Profile;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Server.Contracts;
@@ -176,8 +177,9 @@ internal static class ProfileStoreMapper {
         var guider = profile.GuiderSettings;
         guider.PHD2ServerHost = phd2.Host;
         guider.PHD2ServerPort = phd2.Port;
-        guider.DitherPixels = phd2.DitherPixels;
-        guider.SettlePixels = phd2.SettlePixels;
+        // A profile.json without these keys (written before they had real units) reads 0: the defaults stand in.
+        guider.DitherMainPx = phd2.DitherMainPx > 0 ? phd2.DitherMainPx : GuidingUnits.DefaultDitherMainPx;
+        guider.SettleArcsec = phd2.SettleArcsec > 0 ? phd2.SettleArcsec : GuidingUnits.DefaultSettleArcsec;
         guider.SettleTime = phd2.SettleTimeSec;
         guider.SettleTimeout = phd2.SettleTimeoutSec;
         // §63.5 guider-engine config — owned by ARA's profile, pushed to the guider daemon on connect

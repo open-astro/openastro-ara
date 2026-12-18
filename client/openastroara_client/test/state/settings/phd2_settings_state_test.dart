@@ -18,11 +18,10 @@ void main() {
       expect(s.phd2Profile, 'Default');
       expect(s.ditherEnabled, isTrue);
       expect(s.ditherEveryNFrames, 1);
-      expect(s.ditherPixels, 5.0);
-      expect(s.settlePixels, 1.5);
+      expect(s.ditherMainPx, 5.0);
+      expect(s.settleArcsec, 1.5);
       expect(s.settleTimeSec, 10);
       expect(s.settleTimeoutSec, 60);
-      expect(s.forceCalibrationEachSession, isFalse);
       // §63.19 — guide-scope setup by default (focal length user-entered).
       expect(s.guiderSetupType, 'guide_scope');
       // §63.17 guider equipment selection — "" / 0 = unset.
@@ -193,12 +192,12 @@ void main() {
 
     test('non-negative-allowing setters reject negative', () {
       final n = container.read(phd2SettingsProvider.notifier);
-      n.setDitherPixels(-1);
-      n.setSettlePixels(-1);
+      n.setDitherMainPx(-1);
+      n.setSettleArcsec(-1);
       n.setSettleTimeSec(-1);
       final s = container.read(phd2SettingsProvider).value!;
-      expect(s.ditherPixels, 5.0);
-      expect(s.settlePixels, 1.5);
+      expect(s.ditherMainPx, 5.0);
+      expect(s.settleArcsec, 1.5);
       expect(s.settleTimeSec, 10);
       // Zero is allowed (instant settle).
       n.setSettleTimeSec(0);
@@ -217,7 +216,7 @@ void main() {
       expect(s.guideFocalLength, 0);
       expect(s.guidePixelSize, 0);
       expect(s.raAggressiveness, 0.7);
-      expect(s.decAggressiveness, 0.7);
+      expect(s.decAggressiveness, 1.0);
       expect(s.minimumMove, 0.15);
       expect(s.decMinimumMove, 0.15);
       expect(s.decGuideMode, 'auto');

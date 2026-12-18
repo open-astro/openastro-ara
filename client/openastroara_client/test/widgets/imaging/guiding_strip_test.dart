@@ -743,15 +743,16 @@ void main() {
     expect(find.text('RA minimum move (px)'), findsOneWidget);
     expect(find.text('Dec minimum move (px)'), findsOneWidget, reason: '#1156 — Dec has its own dead band');
     expect(find.text('Dec guide mode'), findsOneWidget);
-    expect(find.text('Dither pixels'), findsOneWidget);
+    expect(find.text('Dither (main-camera pixels)'), findsOneWidget);
     // Guide exposure (set_exposure, runtime-safe) — unset by default.
     expect(find.text('Guide exposure'), findsOneWidget);
     expect(find.text('Unset'), findsOneWidget);
     expect(find.text('Guide camera'), findsNothing);
     expect(find.text('Applies live — guiding is not interrupted.'),
         findsOneWidget);
-    // Default aggressiveness 0.7 renders as a percent.
-    expect(find.text('70%'), findsNWidgets(2));
+    // Default aggressiveness renders as a percent: RA Hysteresis 0.7, Dec Resist Switch 1.0.
+    expect(find.text('70%'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
 
     await _teardownPanel(tester, container);
   });
@@ -875,12 +876,13 @@ void main() {
     await tester.tap(find.byTooltip('Tune guiding…'));
     await tester.pumpAndSettle();
 
-    // Drag the RA slider: the DRAFT changes (dialog shows 100%), the shared
-    // provider does not — unapplied edits never sit in shared state, so no
-    // other surface's hydrate/save can leak or clobber them.
+    // Drag the RA slider: the DRAFT changes (dialog shows 100% for RA too, Dec
+    // is at its 100% default), the shared provider does not — unapplied edits
+    // never sit in shared state, so no other surface's hydrate/save can leak
+    // or clobber them.
     await tester.drag(find.byType(Slider).first, const Offset(400, 0));
     await tester.pump();
-    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('100%'), findsNWidgets(2));
     expect(container.read(phd2SettingsProvider).value!.raAggressiveness, 0.7,
         reason: 'provider unchanged until Apply');
 
@@ -890,7 +892,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Tune guiding…'));
     await tester.pumpAndSettle();
-    expect(find.text('70%'), findsNWidgets(2),
+    expect(find.text('70%'), findsOneWidget,
         reason: 'the discarded draft must not survive a reopen');
 
     await _teardownPanel(tester, container);

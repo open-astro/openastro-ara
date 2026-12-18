@@ -441,7 +441,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     public Task<OperationAcceptedDto> DitherAsync(double pixels, string? idempotencyKey, CancellationToken ct) {
         var guider = RequireConnectedGuider();
         // PHD2Guider.Dither reads the amplitude from the profile; honor the request's pixels.
-        _profileService.ActiveProfile.GuiderSettings.DitherPixels = pixels;
+        // The REST pixels are main-camera pixels, like the profile's; the guider converts them for its RPC.
+        _profileService.ActiveProfile.GuiderSettings.DitherMainPx = pixels;
+        PrepareDither(guider);
         var accepted = Accepted("guider.dither", idempotencyKey);
         _ = RunAndReportAsync(accepted, () => guider.Dither(_noProgress, CancellationToken.None), ditherGuider: guider);
         return Task.FromResult(accepted);

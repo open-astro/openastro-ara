@@ -70,7 +70,8 @@ internal static class ProfileSectionSamples {
         if (nudged) {
             var sample = ctor.Invoke(args);
             // #1589 — "Stop before meridian" heals onto its choices on write, so its nudge is the next choice.
-            return sample is SafetyPoliciesDto safety ? safety with { MeridianPauseMin = MeridianPause.Snap(safety.MeridianPauseMin) } : sample;
+            return sample is SafetyPoliciesDto safety ? safety with { MeridianPauseMin = MeridianPause.Snap(safety.MeridianPauseMin) }
+                : sample;
         }
         throw new InvalidOperationException($"No sample for section {section.Name}: add one to ProfileSectionSamples.Hand.");
     }

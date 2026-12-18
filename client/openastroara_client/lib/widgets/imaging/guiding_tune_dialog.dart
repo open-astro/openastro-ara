@@ -147,7 +147,7 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
               minimumMove: draft.minimumMove,
               decMinimumMove: draft.decMinimumMove,
               decGuideMode: draft.decGuideMode,
-              ditherPixels: draft.ditherPixels,
+              ditherMainPx: draft.ditherMainPx,
               guideExposureMs: draft.guideExposureMs,
               guideCameraGain: draft.guideCameraGain,
             ),
@@ -361,14 +361,14 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
                       ),
                       DecOneWayDitherHint(decGuideMode: phd2.decGuideMode),
                       EditableNumberRow(
-                        label: 'Dither pixels',
-                        currentValue: phd2.ditherPixels.toString(),
-                        getCanonical: () => (_current ?? phd2).ditherPixels.toString(),
+                        label: 'Dither (main-camera pixels)',
+                        currentValue: phd2.ditherMainPx.toString(),
+                        getCanonical: () => (_current ?? phd2).ditherMainPx.toString(),
                         parse: (s) {
-                          // Mirror setDitherPixels's bound (>= 0) — see above.
+                          // Mirror setDitherMainPx's bound (>= 0) — see above.
                           final v = double.tryParse(s);
                           if (v != null && v >= 0) {
-                            _edit((d) => d.copyWith(ditherPixels: v));
+                            _edit((d) => d.copyWith(ditherMainPx: v));
                           }
                         },
                       ),

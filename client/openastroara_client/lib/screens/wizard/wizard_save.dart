@@ -243,12 +243,9 @@ Phd2Settings applyDraftToPhd2(
   return base.copyWith(
     host: host,
     port: port,
-    ditherPixels: g.ditherPixels,
-    settlePixels: g.settleThresholdPx,
+    ditherMainPx: g.ditherMainPx,
+    settleArcsec: g.settleArcsec,
     settleTimeSec: g.settleDuration.inSeconds,
-    // Retired: the Checklist's Guiding step calibrates once a night and every
-    // target reuses it; the guider calibrates again only when it must.
-    forceCalibrationEachSession: false,
     // §63.17 — null (untouched picker) keeps the base profile's selection.
     guiderCamera: g.guiderPick?.camera,
     // #1308 — a picked camera brings its own UniqueID (or none): the base

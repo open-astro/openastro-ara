@@ -2519,5 +2519,8 @@
   "paDriftAgrees": "Concorda com o Alinhamento polar.",
   "paDriftHigher": "A deriva indica mais que o Alinhamento polar. A deriva também inclui folga, flexão e refração, então costuma indicar mais; a verificação do Alinhamento polar mede o eixo diretamente.",
   "paDriftLower": "A deriva indica menos que o Alinhamento polar. Um teste de deriva vê só parte do erro onde a montagem apontava; a verificação do Alinhamento polar mede o eixo inteiro.",
-  "paDriftOlder": "Medido antes deste alinhamento: rode o assistente da etapa Guiamento de novo para verificar."
+  "paDriftOlder": "Medido antes deste alinhamento: rode o assistente da etapa Guiamento de novo para verificar.",
+  "unitsDitherHint": "= {arcsec}″ no céu, {guidePx} px da câmera de guia",
+  "unitsSettleHint": "= {guidePx} px da câmera de guia",
+  "unitsNeedOptics": "Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia"
 }

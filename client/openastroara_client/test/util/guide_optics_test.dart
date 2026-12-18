@@ -35,4 +35,20 @@ void main() {
       expect(derivedOagGuideFocalLength(1000, -0.5), 0);
     });
   });
+
+  group('dither and settle in guide pixels', () {
+    test('a dither in main-camera pixels converts with both image scales', () {
+      // Main 3.76 µm / 775.5 mm = 1.0″/px, guide 4.0″/px: 8 main px = 2 guide px.
+      final main = imageScaleArcsecPerPx(3.76, 775.5)!;
+      expect(main, closeTo(1.0, 1e-3));
+      expect(ditherGuidePx(8, main, 4.0), closeTo(2.0, 1e-2));
+      expect(ditherGuidePx(8, null, 4.0), isNull);
+      expect(imageScaleArcsecPerPx(0, 500), isNull);
+    });
+
+    test('a settle tolerance in arc-seconds converts with the guide scale', () {
+      expect(settleGuidePx(1.5, 3.0), closeTo(0.5, 1e-9));
+      expect(settleGuidePx(1.5, null), isNull);
+    });
+  });
 }

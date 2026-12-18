@@ -174,17 +174,15 @@ void main() {
       final d = ProfileDraft();
       d.guider
         ..hostPort = 'guidepi:4401'
-        ..ditherPixels = 4
-        ..settleThresholdPx = 1.2
-        ..settleDuration = const Duration(seconds: 12)
-        ..calibrationCadence = CalibrationCadence.onceReuse;
+        ..ditherMainPx = 4
+        ..settleArcsec = 1.2
+        ..settleDuration = const Duration(seconds: 12);
       final out = applyDraftToPhd2(const TestPhd2Settings(), d);
       expect(out.host, 'guidepi');
       expect(out.port, 4401);
-      expect(out.ditherPixels, 4);
-      expect(out.settlePixels, 1.2);
+      expect(out.ditherMainPx, 4);
+      expect(out.settleArcsec, 1.2);
       expect(out.settleTimeSec, 12);
-      expect(out.forceCalibrationEachSession, isFalse);
     });
 
     test('applyDraftToPhd2 #1308: a new guide camera does not keep the old camera\'s UniqueID', () {
@@ -859,16 +857,6 @@ void main() {
       expect(out.onUnsafe, UnsafeAction.ignore);
       expect(out.resumeDelayMin, 20);
     });
-
-    test(
-      'applyDraftToPhd2 never asks for a calibration each session (retired)',
-      () {
-        final d = ProfileDraft();
-        d.guider.calibrationCadence = CalibrationCadence.eachSession;
-        final out = applyDraftToPhd2(const TestPhd2Settings(), d);
-        expect(out.forceCalibrationEachSession, isFalse);
-      },
-    );
 
     test(
       'applyDraftToPhd2 keeps a bracketed IPv6 host intact (last-colon split)',

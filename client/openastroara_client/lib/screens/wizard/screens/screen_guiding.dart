@@ -646,23 +646,23 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                   setState(() => _g.darkFrameCount = v ?? 5),
             ),
             WizardTextField(
-              label: 'Dither (pixels)',
-              initialValue: _g.ditherPixels.toString(),
+              label: 'Dither (main-camera pixels)',
+              initialValue: _g.ditherMainPx.toString(),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: WizardInput.unsignedDecimal,
               onChanged: (v) => _assignDouble(v, (d) {
-                if (d != null) _g.ditherPixels = d;
+                if (d != null) _g.ditherMainPx = d;
               }),
             ),
             WizardTextField(
-              label: 'Settle threshold (px)',
-              initialValue: _g.settleThresholdPx.toString(),
+              label: 'Settle tolerance (arc-seconds)',
+              initialValue: _g.settleArcsec.toString(),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: WizardInput.unsignedDecimal,
               onChanged: (v) => _assignDouble(v, (d) {
-                if (d != null) _g.settleThresholdPx = d;
+                if (d != null) _g.settleArcsec = d;
               }),
             ),
             WizardTextField(

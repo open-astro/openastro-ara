@@ -9331,6 +9331,20 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get paDriftOlder =>
       'Measured before this alignment: run the Guiding step\'s assistant again to check it.';
+
+  @override
+  String unitsDitherHint(String arcsec, String guidePx) {
+    return '= $arcsec″ on the sky, $guidePx guide-camera px';
+  }
+
+  @override
+  String unitsSettleHint(String guidePx) {
+    return '= $guidePx guide-camera px';
+  }
+
+  @override
+  String get unitsNeedOptics =>
+      'Enter the main and guide optics to see this in guide-camera pixels';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -18744,4 +18758,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get paDriftOlder =>
       'Medido antes deste alinhamento: rode o assistente da etapa Guiamento de novo para verificar.';
+
+  @override
+  String unitsDitherHint(String arcsec, String guidePx) {
+    return '= $arcsec″ no céu, $guidePx px da câmera de guia';
+  }
+
+  @override
+  String unitsSettleHint(String guidePx) {
+    return '= $guidePx px da câmera de guia';
+  }
+
+  @override
+  String get unitsNeedOptics =>
+      'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia';
 }

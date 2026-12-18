@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -276,12 +277,14 @@ internal static class ProfileSections {
         (st, v) => st.PutPhd2Settings(v!),
         new(
             Host: "localhost", Port: DefaultPhd2Port, Phd2Profile: "Default",
-            DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
-            SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-            ForceCalibrationEachSession: false,
+            DitherEnabled: true, DitherEveryNFrames: 1, DitherMainPx: GuidingUnits.DefaultDitherMainPx,
+            SettleArcsec: GuidingUnits.DefaultSettleArcsec, SettleTimeSec: 10, SettleTimeoutSec: 60,
             GuideFocalLength: 0, GuidePixelSize: 0, RaAggressiveness: 0.7,
-            DecAggressiveness: 0.7, MinimumMove: 0.15, DecGuideMode: "auto", DecMinimumMove: 0.15),
-        kept: ["DitherEnabled", "DitherEveryNFrames", "DitherPixels", "SettlePixels", "SettleTimeSec", "SettleTimeoutSec", "ForceCalibrationEachSession", "RaAggressiveness", "DecAggressiveness", "MinimumMove", "DecGuideMode", "GuideExposureMinMs", "GuideExposureMaxMs", "GuideExposureMs", "DecMinimumMove", "GuideCameraGain"],
+            // RA Hysteresis and Dec Resist Switch, PHD2's defaults. The minimum move is PHD2's floor until the
+            // guide optics are known; then it follows the guide image scale (GuidingUnits.DefaultMinMovePx).
+            DecAggressiveness: 1.0, MinimumMove: GuidingUnits.FallbackMinMovePx, DecGuideMode: "auto",
+            DecMinimumMove: GuidingUnits.FallbackMinMovePx),
+        kept: ["DitherEnabled", "DitherEveryNFrames", "DitherMainPx", "SettleArcsec", "SettleTimeSec", "SettleTimeoutSec", "RaAggressiveness", "DecAggressiveness", "MinimumMove", "DecGuideMode", "GuideExposureMinMs", "GuideExposureMaxMs", "GuideExposureMs", "DecMinimumMove", "GuideCameraGain"],
         stripped: ["Host", "Port", "Phd2Profile", "GuideFocalLength", "GuidePixelSize", "GuiderCamera", "GuiderCameraId", "GuiderCameraAlpacaUniqueId", "GuiderMount", "GuiderAuxMount", "GuiderRotator", "GuiderAlpacaHost", "GuiderAlpacaPort", "GuiderSetupType", "Phd2ProfileId"],
         strip: v => v with {
             Host = "",

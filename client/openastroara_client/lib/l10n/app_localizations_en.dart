@@ -9331,4 +9331,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get paDriftOlder =>
       'Measured before this alignment: run the Guiding step\'s assistant again to check it.';
+
+  @override
+  String unitsDitherHint(String arcsec, String guidePx) {
+    return '= $arcsec″ on the sky, $guidePx guide-camera px';
+  }
+
+  @override
+  String unitsSettleHint(String guidePx) {
+    return '= $guidePx guide-camera px';
+  }
+
+  @override
+  String get unitsNeedOptics =>
+      'Enter the main and guide optics to see this in guide-camera pixels';
 }

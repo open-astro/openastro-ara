@@ -1047,8 +1047,8 @@ void main() {
       'brings in, never from the shown value (ADR 0015)', (tester) async {
     const rigCopy = TestPhd2Settings(
       ditherEveryNFrames: 4,
-      ditherPixels: 12,
-      settlePixels: 3,
+      ditherMainPx: 12,
+      settleArcsec: 3,
       settleTimeSec: 30,
       settleTimeoutSec: 120,
       minimumMove: 0.4,

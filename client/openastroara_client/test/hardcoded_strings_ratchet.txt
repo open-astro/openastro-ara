@@ -42,7 +42,7 @@ lib/screens/settings/profile_management_screen.dart 17
 lib/screens/settings/settings_shell.dart 3
 lib/screens/simple/simple_device_windows.dart 1
 lib/screens/simple/simple_focus_panel.dart 1
-lib/screens/simple/simple_guide_panel.dart 5
+lib/screens/simple/simple_guide_panel.dart 4
 lib/screens/simple/simple_message_pills.dart 1
 lib/screens/tabs/imaging_tab.dart 1
 lib/screens/tabs/sequencer_tab.dart 9
