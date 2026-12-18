@@ -127,6 +127,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
       },
     RefusalCause.polarAlignMountParked => l.refusalPolarAlignMountParked,
     RefusalCause.polarAlignNotHome => l.refusalPolarAlignNotHome,
+    RefusalCause.polarAlignNotSafeHere => _notSafeHere(l, r.parameters['risks']),
     RefusalCause.polarAlignMovingMount => l.refusalPolarAlignMovingMount,
     RefusalCause.polarAlignMountBusy => l.refusalPolarAlignMountBusy,
     RefusalCause.firstFlipNotCompleted => l.refusalFirstFlipNotCompleted,
@@ -138,6 +139,19 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.hostBusy => l.refusalHostBusy,
     null => _firstLine(r.detail),
   };
+}
+
+/// A start from here the rig refused, from what its turn would break (the
+/// refusal's `risks`: `counterweight_up_now`, or `horizon`, `counterweight`,
+/// `clearance` joined by commas): the first that applies, and where to point.
+String _notSafeHere(AppLocalizations l, Object? risks) {
+  final parts = risks is String ? risks.split(',') : const <String>[];
+  if (parts.contains('counterweight_up_now')) return l.paHereRefusalCounterweightUp;
+  if (parts.contains('horizon')) return l.paHereRefusalHorizon;
+  if (parts.contains('counterweight')) return l.paHereRefusalCounterweight;
+  if (parts.contains('clearance')) return l.paHereRefusalClearance;
+  if (parts.contains('unread')) return l.paHereRefusalUnread;
+  return l.paHereRefusalGeneric;
 }
 
 /// A refusal's altitude or limit in degrees, one decimal; "?" when absent.

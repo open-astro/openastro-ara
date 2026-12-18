@@ -345,6 +345,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
         const SizedBox(height: 12),
       ],
       SizedBox(height: _short ? 8 : 24),
+      ..._startModeChoice(),
       // One button of a hand's width, not a bar across the pane.
       Center(
         child: ConstrainedBox(
@@ -361,6 +362,60 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
       // #1736 the routine's knobs, collapsed.
       const PolarAdvancedRow(),
     ]);
+  }
+
+  /// Where the run starts, the profile's last choice selected: From Home
+  /// (the pole in view) or From here (any clear sky; the rig checks its turn
+  /// first). Saved on change; nothing until the profile is in (ADR 0015).
+  List<Widget> _startModeChoice() {
+    final settings = ref.watch(polarAlignSettingsProvider).value;
+    if (settings == null) return const [];
+    final l10n = context.l10n;
+    final here = settings.startMode == PolarAlignStartModes.here;
+    final southern = (ref.watch(siteSettingsProvider).value?.latitudeDeg ?? 0) < 0;
+    return [
+      Center(
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(l10n.paHereModeLabel, style: const TextStyle(fontSize: _textFont, color: AraColors.textSecondary)),
+            SegmentedButton<String>(
+              key: const Key('polar-align-start-mode'),
+              showSelectedIcon: false,
+              style: const ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 44))),
+              segments: [
+                ButtonSegment(
+                  value: PolarAlignStartModes.home,
+                  label: Text(l10n.paHereModeHome),
+                  icon: const Icon(Icons.home_outlined),
+                ),
+                ButtonSegment(
+                  value: PolarAlignStartModes.here,
+                  label: Text(l10n.paHereModeHere),
+                  icon: const Icon(Icons.my_location),
+                ),
+              ],
+              selected: {settings.startMode},
+              onSelectionChanged: (selection) =>
+                  _saveSettings((s) => s.copyWith(startMode: selection.first)),
+            ),
+          ],
+        ),
+      ),
+      if (here) ...[
+        const SizedBox(height: 8),
+        Text(
+          southern ? l10n.paHerePointSouth : l10n.paHerePointNorth,
+          key: const Key('polar-align-start-here-hint'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: _textFont, color: AraColors.textSecondary),
+        ),
+      ],
+      const SizedBox(height: 12),
+    ];
   }
 
   /// A step that only needs watching (the measurement, the mount going Home,

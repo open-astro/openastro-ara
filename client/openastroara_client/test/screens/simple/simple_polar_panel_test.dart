@@ -24,11 +24,13 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/profile_management_state.dart';
-import 'package:openastroara/state/settings/loaded_section.dart' show Tagged;
 
 import 'package:openastroara/state/settings/polar_align_settings_state.dart';
 
+import 'package:openastroara/state/settings/site_settings_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart' show LoadedSection, SectionSource, Tagged;
 import '../../support/fake_mount.dart';
+import '../../support/settings_values.dart' show TestSiteSettings;
 import '../../support/imaging_sections.dart' show staleSave;
 import '../../support/polar_align_section.dart';
 
@@ -56,7 +58,7 @@ class _Api implements PolarAlignClient {
   @override
   Future<PolarAlignStatus?> getStatus() async => null;
   @override
-  Future<void> start() async => calls.add('start');
+  Future<void> start({String? mode}) async => calls.add(mode == null ? 'start' : 'start:$mode');
   @override
   Future<void> stop() async => calls.add('stop');
   @override
@@ -71,7 +73,7 @@ class _Api implements PolarAlignClient {
 
 class _FailingApi extends _Api {
   @override
-  Future<void> start() async => throw StateError('no camera');
+  Future<void> start({String? mode}) async => throw StateError('no camera');
 }
 
 /// A rig that refuses every start with [refusal].
@@ -79,14 +81,14 @@ class _RefusingApi extends _Api {
   _RefusingApi(this.refusal);
   final Refusal refusal;
   @override
-  Future<void> start() async => throw refusal;
+  Future<void> start({String? mode}) async => throw refusal;
 }
 
 /// A start that waits for [gate]: the shutter's call in flight, then refused.
 class _SlowFailingApi extends _Api {
   final gate = Completer<void>();
   @override
-  Future<void> start() async {
+  Future<void> start({String? mode}) async {
     await gate.future;
     throw StateError('no camera');
   }
@@ -97,6 +99,15 @@ class _SimplePrefs extends SimpleModePrefsService {
   Future<bool> load() async => true;
   @override
   Future<void> save(bool enabled) async {}
+}
+
+/// The site from the rig, at [latitudeDeg].
+class _Site extends SiteSettingsNotifier {
+  _Site(this.latitudeDeg);
+  final double latitudeDeg;
+  @override
+  LoadedSection<SiteSettings> build() =>
+      LoadedSection(value: TestSiteSettings(latitudeDeg: latitudeDeg), source: SectionSource.rig);
 }
 
 class _Live extends PolarAlignLiveNotifier {
@@ -151,6 +162,7 @@ Future<_Api?> _pump(WidgetTester tester, PolarAlignLive live,
     PolarAlignSettings rig = rigPolarAlign,
     FakeMount? mount,
     _Api? rigApi,
+    double? latitudeDeg,
     Widget child = const SimplePolarPanel()}) async {
   final api = server
       ? ((rigApi ?? _Api())
@@ -164,6 +176,7 @@ Future<_Api?> _pump(WidgetTester tester, PolarAlignLive live,
       polarAlignApiProvider.overrideWithValue(api),
       polarAlignLiveProvider.overrideWith(() => _Live(live)),
       mountProvider.overrideWith(() => mount ?? FakeMount.atHome()),
+      if (latitudeDeg != null) siteSettingsProvider.overrideWith(() => _Site(latitudeDeg)),
     ],
     child: MaterialApp(home: Scaffold(body: Center(child: child))),
   ));
@@ -183,6 +196,20 @@ final _measured = PolarAlignLive(
     agreement: PolarAlignDriftAgreement.driftHigher, afterAlignment: true),
 );
 
+/// Simple asks where the run starts before Home or Start goes: answers Yes
+/// (from Home) or No, then Start (from here).
+Future<void> _answer(WidgetTester tester, {bool poleInView = true}) async {
+  await tester.pumpAndSettle();
+  if (poleInView) {
+    await tester.tap(find.byKey(const Key('simple-pole-star-yes')));
+  } else {
+    await tester.tap(find.byKey(const Key('simple-pole-star-no')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('simple-pole-star-start')));
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('simplePolarSummary: the settings, tight enough for the 60 px chip', () {
     final en = lookupAppLocalizations(const Locale('en'));
@@ -198,7 +225,7 @@ void main() {
     expect(find.byKey(const Key('polar-align-start')), findsNothing, reason: 'Start waits for Home');
     expect(find.text('Polar alignment starts with the mount at Home.'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Home'));
-    await tester.pumpAndSettle();
+    await _answer(tester);
     expect(mount.calls, ['home']);
     expect(api!.calls, isEmpty);
   });
@@ -207,6 +234,8 @@ void main() {
     final mount = FakeMount.awayFromHome();
     await _pump(tester, const PolarAlignLive(), mount: mount);
     await tester.tap(find.byKey(const Key('polar-align-home')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('simple-pole-star-yes')));
     await tester.pump();
     mount.report(mountWire(atHome: false, runtime: 'slewing'));
     await tester.pump();
@@ -231,9 +260,9 @@ void main() {
       reason: "Simple Mode's go button",
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Start Polar Alignment'));
-    await tester.pumpAndSettle();
+    await _answer(tester);
     expect(find.byType(Dialog), findsNothing);
-    expect(api!.calls, ['start']);
+    expect(api!.calls, ['start:home']);
     expect(mount.calls, isEmpty);
   });
 
@@ -241,8 +270,68 @@ void main() {
     final api = await _pump(tester, const PolarAlignLive(), mount: FakeMount(mountWire(atHome: false, canFindHome: false)));
     expect(find.byKey(const Key('polar-align-home')), findsNothing);
     await tester.tap(find.byKey(const Key('polar-align-start')));
+    await _answer(tester);
+    expect(api!.calls, ['start:home']);
+  });
+
+  testWidgets('Simple asks if Polaris is in view; No says to point high in the south, then Start starts from here', (tester) async {
+    final mount = FakeMount.awayFromHome();
+    final api = await _pump(tester, const PolarAlignLive(), mount: mount, latitudeDeg: 45);
+    await tester.tap(find.byKey(const Key('polar-align-home')));
     await tester.pumpAndSettle();
-    expect(api!.calls, ['start']);
+    expect(find.text('Can you see Polaris from the scope?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('simple-pole-star-no')));
+    await tester.pumpAndSettle();
+    expect(find.text('Point the scope at clear sky, ideally high in the south, then press Start.'), findsOneWidget);
+    expect(api!.calls, isEmpty, reason: 'nothing starts before Start');
+    await tester.tap(find.byKey(const Key('simple-pole-star-start')));
+    await tester.pumpAndSettle();
+    expect(api.calls, ['start:here']);
+    expect(mount.calls, isEmpty, reason: 'a run from here never goes Home');
+  });
+
+  testWidgets('south of the equator Simple asks about Sigma Octantis and says to point high in the north', (tester) async {
+    await _pump(tester, const PolarAlignLive(), latitudeDeg: -33);
+    await tester.tap(find.byKey(const Key('polar-align-start')));
+    await tester.pumpAndSettle();
+    expect(find.text('Can you see Sigma Octantis from the scope?'), findsOneWidget);
+    expect(find.text('Point at clear sky, ideally north and high, then Start.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('simple-pole-star-no')));
+    await tester.pumpAndSettle();
+    expect(find.text('Point the scope at clear sky, ideally high in the north, then press Start.'), findsOneWidget);
+  });
+
+  testWidgets('Cancel on the pole-star question starts nothing and moves nothing', (tester) async {
+    final mount = FakeMount.awayFromHome();
+    final api = await _pump(tester, const PolarAlignLive(), mount: mount);
+    await tester.tap(find.byKey(const Key('polar-align-home')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('simple-pole-star-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(api!.calls, isEmpty);
+    expect(mount.calls, isEmpty);
+  });
+
+  testWidgets('on a 390 x 844 phone the pole-star question fits, each answer a full touch target', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pump(tester, const PolarAlignLive(), child: const SimplePolarShutter());
+    await tester.tap(find.byKey(const Key('simple-shutter')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    for (final key in ['simple-pole-star-yes', 'simple-pole-star-no', 'simple-pole-star-cancel']) {
+      final box = tester.getRect(find.byKey(Key(key)));
+      expect(box.height, greaterThanOrEqualTo(44), reason: key);
+      expect(box.left, greaterThanOrEqualTo(0), reason: key);
+      expect(box.right, lessThanOrEqualTo(390), reason: key);
+      expect(box.bottom, lessThanOrEqualTo(844), reason: key);
+    }
+    await tester.tap(find.byKey(const Key('simple-pole-star-no')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.byKey(const Key('simple-pole-star-start'))).bottom, lessThanOrEqualTo(844));
   });
 
   testWidgets("Ready keeps the routine's settings under the button: a pick saves", (tester) async {
@@ -259,7 +348,7 @@ void main() {
         cause: RefusalCause.polarAlignNotHome, reason: 'polar-align-not-home', detail: 'the daemon sentence', status: 409));
     await _pump(tester, const PolarAlignLive(), rigApi: api);
     await tester.tap(find.byKey(const Key('polar-align-start')));
-    await tester.pumpAndSettle();
+    await _answer(tester);
     expect(
       tester.widget<Text>(find.byKey(const Key('simple-polar-error'))).data,
       'The mount is not at Home. Send it Home first, then start polar alignment.',
@@ -816,15 +905,13 @@ void main() {
             {String loopMode = PolarAlignLoopModes.loop, bool server = true, FakeMount? mount}) =>
         _pump(tester, live, loopMode: loopMode, server: server, mount: mount, child: const SimplePolarShutter());
 
-    testWidgets('the mount away from Home: the shutter is off, and a tap says Home comes first', (tester) async {
-      final api = await shutter(tester, const PolarAlignLive(), mount: FakeMount.awayFromHome());
-      final c = ProviderScope.containerOf(tester.element(find.byKey(const Key('simple-shutter'))));
-      expect(tester.widget<SimpleShutterButton>(find.byType(SimpleShutterButton)).onPressed, isNull);
+    testWidgets('the mount away from Home: the shutter asks, and Yes sends the mount Home first', (tester) async {
+      final mount = FakeMount.awayFromHome();
+      final api = await shutter(tester, const PolarAlignLive(), mount: mount);
       await tester.tap(find.byKey(const Key('simple-shutter')));
-      await tester.pump();
-      expect(api!.calls, isEmpty);
-      expect(c.read(simpleMessagesProvider).single.title, 'Polar alignment starts with the mount at Home.');
-      await tester.pump(const Duration(seconds: 11));
+      await _answer(tester);
+      expect(api!.calls, isEmpty, reason: 'its Start comes once it is Home');
+      expect(mount.calls, ['home']);
     });
 
     testWidgets('the mount going Home: the square stops the mount', (tester) async {
@@ -869,7 +956,7 @@ void main() {
       ));
       await tester.pump(); // the mount's state is in
         await tester.tap(find.byKey(const Key('simple-shutter')));
-      await tester.pump();
+      await _answer(tester);
       expect(c.read(simpleMessagesProvider).single.kind, SimpleMessageKind.error);
       expect(find.byType(SnackBar), findsNothing);
     });
@@ -895,7 +982,7 @@ void main() {
         ));
         await tester.pump(); // the mount's state is in
         await tester.tap(find.byKey(const Key('simple-shutter')));
-        await tester.pumpAndSettle();
+        await _answer(tester);
         final pill = c.read(simpleMessagesProvider).single;
         expect(pill.kind, SimpleMessageKind.error);
         expect('${pill.title} ${pill.detail ?? ''}', contains(words));
@@ -916,6 +1003,9 @@ void main() {
       ));
       await tester.pump(); // the mount's state is in
         await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('simple-pole-star-yes')));
+      await tester.pump();
       await tester.pump();
       expect(c.read(polarAlignActionProvider).busy, isTrue, reason: 'the module knows the start is in flight');
       expect(tester.widget<SimpleShutterButton>(find.byType(SimpleShutterButton)).onPressed, isNull,
@@ -954,9 +1044,9 @@ void main() {
       expect(find.descendant(of: find.byKey(const Key('simple-shutter')), matching: find.byIcon(Icons.play_arrow)),
           findsOneWidget, reason: 'a routine starts with play');
       await tester.tap(find.byKey(const Key('simple-shutter')));
-      await tester.pumpAndSettle();
+      await _answer(tester);
       expect(find.byType(Dialog), findsNothing);
-      expect(api!.calls, ['start']);
+      expect(api!.calls, ['start:home']);
     });
     testWidgets('Single running: the square stops it too', (tester) async {
       final api = await shutter(tester, _adjusting, loopMode: PolarAlignLoopModes.single);

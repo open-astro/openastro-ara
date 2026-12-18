@@ -9608,6 +9608,81 @@ class AppLocalizationsPt extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get paHereRefusalCounterweightUp =>
+      'Polar Align can\'t start from here: the counterweight is above level where the scope points now. Point the scope on the other side of the meridian, with the counterweight down, then start again.';
+
+  @override
+  String get paHereRefusalHorizon =>
+      'Polar Align can\'t turn the mount safely from here: its turns would take the scope under your horizon. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalCounterweight =>
+      'Polar Align can\'t turn the mount safely from here: its turns would lift the counterweight above level. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalClearance =>
+      'Polar Align can\'t turn the mount safely from here: its turns would take the scope past the clearance limit. Point lower in the sky, nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalUnread =>
+      'Polar Align can\'t start from here: the mount didn\'t say where it points. Check the mount\'s connection, then start again.';
+
+  @override
+  String get paHereRefusalGeneric =>
+      'Polar Align can\'t turn the mount safely from here. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHerePoleTitleNorth => 'Can you see Polaris from the scope?';
+
+  @override
+  String get paHerePoleTitleSouth =>
+      'Can you see Sigma Octantis from the scope?';
+
+  @override
+  String get paHerePoleBody =>
+      'Polar Align works best from Home, pointing at the pole. If trees or a house are in the way, it can start from any clear patch of sky instead.';
+
+  @override
+  String get paHerePoleYes => 'Yes, start from Home';
+
+  @override
+  String get paHerePoleYesSub => 'The usual way. Nothing to aim.';
+
+  @override
+  String get paHerePoleNo => 'No, start from where it points';
+
+  @override
+  String get paHerePoleNoSubNorth =>
+      'Point at clear sky, ideally south and high, then Start.';
+
+  @override
+  String get paHerePoleNoSubSouth =>
+      'Point at clear sky, ideally north and high, then Start.';
+
+  @override
+  String get paHerePointTitle => 'Start from where it points';
+
+  @override
+  String get paHerePointNorth =>
+      'Point the scope at clear sky, ideally high in the south, then press Start.';
+
+  @override
+  String get paHerePointSouth =>
+      'Point the scope at clear sky, ideally high in the north, then press Start.';
+
+  @override
+  String get paHereCancel => 'Cancel';
+
+  @override
+  String get paHereModeLabel => 'Start from';
+
+  @override
+  String get paHereModeHome => 'Home';
+
+  @override
+  String get paHereModeHere => 'Here';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -19302,4 +19377,80 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     );
     return '$_temp0';
   }
+
+  @override
+  String get paHereRefusalCounterweightUp =>
+      'O Alinhamento Polar não pode começar daqui: o contrapeso está acima do nível onde o telescópio aponta agora. Aponte o telescópio para o outro lado do meridiano, com o contrapeso para baixo, e comece de novo.';
+
+  @override
+  String get paHereRefusalHorizon =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui: os giros levariam o telescópio abaixo do seu horizonte. Aponte mais alto no leste ou mais perto do meridiano e comece de novo.';
+
+  @override
+  String get paHereRefusalCounterweight =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui: os giros levantariam o contrapeso acima do nível. Aponte mais alto no leste ou mais perto do meridiano e comece de novo.';
+
+  @override
+  String get paHereRefusalClearance =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui: os giros levariam o telescópio além do limite de folga. Aponte mais baixo no céu, mais perto do meridiano, e comece de novo.';
+
+  @override
+  String get paHereRefusalUnread =>
+      'O Alinhamento Polar não pode começar daqui: a montagem não informou para onde aponta. Verifique a conexão da montagem e comece de novo.';
+
+  @override
+  String get paHereRefusalGeneric =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui. Aponte mais alto no leste ou mais perto do meridiano e comece de novo.';
+
+  @override
+  String get paHerePoleTitleNorth =>
+      'Você consegue ver a Polaris pelo telescópio?';
+
+  @override
+  String get paHerePoleTitleSouth =>
+      'Você consegue ver a Sigma Octantis pelo telescópio?';
+
+  @override
+  String get paHerePoleBody =>
+      'O Alinhamento Polar funciona melhor a partir da posição Home, apontando para o polo. Se árvores ou uma casa estiverem no caminho, ele pode começar de qualquer trecho de céu limpo.';
+
+  @override
+  String get paHerePoleYes => 'Sim, começar da Home';
+
+  @override
+  String get paHerePoleYesSub => 'O jeito comum. Nada para apontar.';
+
+  @override
+  String get paHerePoleNo => 'Não, começar de onde ele aponta';
+
+  @override
+  String get paHerePoleNoSubNorth =>
+      'Aponte para um céu limpo, de preferência alto ao sul, e depois Iniciar.';
+
+  @override
+  String get paHerePoleNoSubSouth =>
+      'Aponte para um céu limpo, de preferência alto ao norte, e depois Iniciar.';
+
+  @override
+  String get paHerePointTitle => 'Começar de onde ele aponta';
+
+  @override
+  String get paHerePointNorth =>
+      'Aponte o telescópio para um céu limpo, de preferência alto ao sul, e toque em Iniciar.';
+
+  @override
+  String get paHerePointSouth =>
+      'Aponte o telescópio para um céu limpo, de preferência alto ao norte, e toque em Iniciar.';
+
+  @override
+  String get paHereCancel => 'Cancelar';
+
+  @override
+  String get paHereModeLabel => 'Começar de';
+
+  @override
+  String get paHereModeHome => 'Home';
+
+  @override
+  String get paHereModeHere => 'Aqui';
 }
