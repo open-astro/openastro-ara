@@ -1233,6 +1233,66 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
+    /// <summary>The sidereal rate in degrees per second (ASCOM's guide-rate unit): 15.0411″/s.</summary>
+    internal const double SiderealDegPerSec = 15.0410686 / 3600.0;
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read for the Guiding step's check: a mount that does not answer is 'does not say' (null).")]
+    public async Task<(double Ra, double Dec, bool CanSet)?> ReadGuideRatesAsync(CancellationToken ct) {
+        ITelescopeDevice? client;
+        lock (_gate) {
+            client = _lifecycle.Live;
+        }
+        if (client is null) {
+            return null;
+        }
+        try {
+            return await Task.Run<(double Ra, double Dec, bool CanSet)?>(() => {
+                var ra = client.GuideRateRightAscension;
+                var dec = client.GuideRateDeclination;
+                bool canSet;
+                try {
+                    canSet = client.CanSetGuideRates;
+                } catch (Exception) {
+                    canSet = false;
+                }
+                return ra > 0 && double.IsFinite(ra)
+                    ? (ra / SiderealDegPerSec, (dec > 0 && double.IsFinite(dec) ? dec : ra) / SiderealDegPerSec, canSet)
+                    : null;
+            }, ct).ConfigureAwait(false);
+        } catch (OperationCanceledException) {
+            throw;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The Guiding step's best-effort write: a mount that refuses it is reported to the user, not thrown.")]
+    public async Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct) {
+        ITelescopeDevice? client;
+        lock (_gate) {
+            client = _lifecycle.Live;
+        }
+        if (client is null || !(siderealFraction > 0)) {
+            return false;
+        }
+        try {
+            return await Task.Run(() => {
+                if (!client.CanSetGuideRates) {
+                    return false;
+                }
+                client.GuideRateRightAscension = siderealFraction * SiderealDegPerSec;
+                client.GuideRateDeclination = siderealFraction * SiderealDegPerSec;
+                return true;
+            }, ct).ConfigureAwait(false);
+        } catch (OperationCanceledException) {
+            throw;
+        } catch (Exception) {
+            return false;
+        }
+    }
+
     /// <summary>The shared §57 abort flow — the user panic stop (<c>user_request</c>, throwing)
     /// and the flip watchdog's internal abort (<c>watchdog</c>, fire-and-forget) both run it, so
     /// every abort source gets the same watch-noting races and lifecycle guarantees.</summary>

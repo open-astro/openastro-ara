@@ -645,7 +645,10 @@ public sealed record GuiderAdvancedSettingsDto(
     double? DitherScaleFactor = null,
     bool? DitherRaOnly = null,
     string? RaAlgorithm = null,
-    string? DecAlgorithm = null);
+    string? DecAlgorithm = null,
+    // Ara's own, never sent to the guider: the guide camera shows strong fixed-pattern noise, so the Guiding step
+    // keeps dithering in both axes (RA-only dither would let the pattern stack up) even with a one-way Dec mode.
+    bool? GuideCameraFixedPatternNoise = null);
 
 /// <summary>#1264 — Imaging → Unguided (profile section <c>unguided</c>): the knobs behind the
 /// Tracking Probe, the Unguided Exposure Guard and Center After Drift on a rig without a guider.
