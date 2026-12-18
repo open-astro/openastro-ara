@@ -1,6 +1,6 @@
 # File and the number of hard-coded user-visible literals still allowed (#1751).
 # Counts only go down. See test/hardcoded_strings_test.dart.
-lib/help/registry.dart 224
+lib/help/registry.dart 223
 lib/main.dart 2
 lib/models/sequence/condition_catalog.dart 5
 lib/models/sequence/instruction_catalog.dart 30
@@ -16,7 +16,7 @@ lib/screens/settings/panels/equipment_dome_panel.dart 19
 lib/screens/settings/panels/equipment_filter_wheel_panel.dart 9
 lib/screens/settings/panels/equipment_flat_panel.dart 17
 lib/screens/settings/panels/equipment_focuser_panel.dart 14
-lib/screens/settings/panels/equipment_guider_panel.dart 50
+lib/screens/settings/panels/equipment_guider_panel.dart 49
 lib/screens/settings/panels/equipment_mount_panel.dart 26
 lib/screens/settings/panels/equipment_rotator_panel.dart 12
 lib/screens/settings/panels/equipment_safety_monitor_panel.dart 8
@@ -48,10 +48,10 @@ lib/screens/tabs/imaging_tab.dart 1
 lib/screens/tabs/sequencer_tab.dart 9
 lib/screens/tabs/setup_tab.dart 25
 lib/screens/tabs/support_tab.dart 10
-lib/screens/wizard/screens/screen_guiding.dart 41
+lib/screens/wizard/screens/screen_guiding.dart 37
 lib/screens/wizard/screens/screen_your_equipment.dart 49
 lib/services/target_resolve_api.dart 1
-lib/settings/registry.dart 412
+lib/settings/registry.dart 410
 lib/state/diagnostics/diagnostics_state.dart 1
 lib/state/sequencer/create_imaging_run.dart 7
 lib/state/settings/settings_nav.dart 40

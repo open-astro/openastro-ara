@@ -18272,11 +18272,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get gsPart3Needed =>
-      'Ainda não rodou para este equipamento, então roda esta noite. Mede a deriva por 10 minutos, depois a folga, e sugere ajustes. Cerca de 12 minutos.';
+      'Ainda não rodou para este setup, então roda esta noite. Mede a deriva por 10 minutos, depois a folga, e sugere ajustes. Cerca de 12 minutos.';
 
   @override
   String gsPart3Skipped(String date) {
-    return 'Última vez em $date. Pulado esta noite, pois nada mudou no equipamento.';
+    return 'Última vez em $date. Pulado esta noite, pois nada mudou no setup.';
   }
 
   @override
@@ -18371,7 +18371,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get gsApplyNote =>
-      'Aplicar salva no perfil deste equipamento. Depois inicie seu plano ou escolha um alvo.';
+      'Aplicar salva no perfil deste setup. Depois inicie seu plano ou escolha um alvo.';
 
   @override
   String get gsDone => 'Concluir';
@@ -18386,7 +18386,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String gsReadyAssistantSkipped(String date) {
-    return 'Assistente de guiagem: última vez em $date. Pulado esta noite, pois nada mudou no equipamento.';
+    return 'Assistente de guiagem: última vez em $date. Pulado esta noite, pois nada mudou no setup.';
   }
 
   @override

@@ -87,7 +87,7 @@ class SetupTab extends ConsumerWidget {
                   _ChecklistRow(
                     step: SetupStep.guiding,
                     selected: shown,
-                    title: 'Guiding',
+                    title: context.l10n.gsTitle,
                     onTap: select,
                   ),
                   _ChecklistRow(
