@@ -15011,6 +15011,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.'**
   String get guideDecOneWayDitherHint;
+
+  /// Simple Guide panel: guiding numbers are set by Ara, not by sliders
+  ///
+  /// In en, this message translates to:
+  /// **'Ara sets guiding itself in the Guiding step.'**
+  String get simpleGuideSetsItself;
+
+  /// Simple Guide panel: link to Standard's guider settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Expert settings'**
+  String get simpleGuideExpertSettings;
 }
 
 class _AppLocalizationsDelegate

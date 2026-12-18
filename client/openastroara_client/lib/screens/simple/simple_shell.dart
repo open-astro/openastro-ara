@@ -1238,6 +1238,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _closeSheet();
       }),
       onSeeAll: _openBest,
+      onGuiderPage: _openGuiderPage,
     );
     final sheet = screen.overlay(screenHost);
     final runActive =

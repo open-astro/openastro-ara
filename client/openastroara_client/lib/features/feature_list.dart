@@ -1129,7 +1129,12 @@ const features = <Feature>[
   ),
   Feature(
     'Tune guiding',
-    simple: Way(['section:guide'], shows: '#simple-guide-aggressiveness-ra'),
+    // Simple has no guiding sliders: Ara sets them in the Guiding step, and
+    // an expert's way in is a link to Standard's guider page (ADR 0027).
+    simple: Way([
+      'section:guide',
+      '#simple-guide-expert-settings',
+    ], shows: 'RA aggressiveness (0–1)'),
     full: Way(['Live', 'tip:Tune guiding'], shows: 'RA aggressiveness'),
     covers: ['GuidingTuneDialog'],
   ),

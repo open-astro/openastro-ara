@@ -17,7 +17,6 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/equipment/guider_chip.dart' show guiderStatusLevel;
-import '../../widgets/settings/section_load_state.dart';
 import '../../widgets/status_indicator.dart'
     show StatusBlink, StatusDot;
 import '../../util/friendly_error.dart';
@@ -25,19 +24,15 @@ import 'simple_preflight.dart'
     show SimplePreflightStep, simplePreflightProvider, simplePreflightNext;
 import 'simple_device_windows.dart'
     show
-        SimpleGuideGainSlider,
         simpleSaveGuider,
-        simpleSliderRow,
         simpleWindowRow,
         simpleWindowStepper;
 import 'simple_preview_panel.dart'
     show
-        SimplePresetTile,
         SimpleShutterButton,
         formatExposure,
         kSimpleText;
 import 'simple_shell.dart' show SimplePanel, SimpleSegments, kSimpleGoStyle;
-import '../../widgets/adaptive_controls.dart';
 import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
 import '../../widgets/guider/guide_suggestion_text.dart';
 import '../../widgets/guider/guiding_step_card.dart';
@@ -58,7 +53,8 @@ class SimpleGuiderPending extends Notifier<bool?> {
 final simpleGuiderPendingProvider =
     NotifierProvider<SimpleGuiderPending, bool?>(SimpleGuiderPending.new);
 
-/// The Guider panel's open tab: 0 Guide, 1 Tuning, 2 Tools (#1722).
+/// The Guider panel's open tab: 0 Guide, 1 Tools (#1722). Guiding's numbers
+/// are Ara's to set (the Checklist's Guiding step), so Simple has no Tuning tab.
 class SimpleGuiderTab extends Notifier<int> {
   @override
   int build() => 0;
@@ -174,7 +170,10 @@ Future<void> simpleGuideRun(
 /// Guide mode's panel: what the guider is doing, the RMS, and how often
 /// the plans dither.
 class SimpleGuidePanel extends ConsumerWidget {
-  const SimpleGuidePanel({super.key});
+  const SimpleGuidePanel({super.key, this.onExpertSettings});
+
+  /// Opens Standard's guider settings page, where the guiding numbers are.
+  final VoidCallback? onExpertSettings;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -185,10 +184,9 @@ class SimpleGuidePanel extends ConsumerWidget {
     final guiding = g?.isCorrecting ?? false;
     final calibrating = connected && g.runtimeState == GuiderRuntimeState.calibrating;
     final pending = ref.watch(simpleGuiderPendingProvider);
-    // Not in from the rig yet: no value shows (ADR 0015: "—", and the
-    // sliders say not loaded). A change loads the rig's copy first and steps
-    // from it, never from the shown value, or is refused when that load fails
-    // too.
+    // Not in from the rig yet: no value shows (ADR 0015: "—"). A change
+    // loads the rig's copy first and steps from it, never from the shown
+    // value, or is refused when that load fails too.
     final phd2 = ref.watch(phd2SettingsProvider).value;
     final tab = ref.watch(simpleGuiderTabProvider);
     final every = phd2 == null
@@ -235,15 +233,14 @@ class SimpleGuidePanel extends ConsumerWidget {
             // its top where Guide put it and scrolls a taller tab past the
             // room above the bottom row (#1875 slice 3, #1884 audit).
             switch (tab) {
-              1 => const _SimpleGuiderTuning(),
-              2 => const _SimpleGuiderTools(),
+              1 => const _SimpleGuiderTools(),
               _ => Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 4,
                   children: [
             // While the guider calibrates, its steps take the place of the
-            // RMS and Exposure figures, as the guider's own plot, in the same
+            // RMS figure, as the guider's own plot, in the same
             // room (#1875 slice 3, #1884 audit); the plot keeps 160 pt over
             // its key, so the panel grows down from its held top
             // (#1884 re-audit).
@@ -279,7 +276,6 @@ class SimpleGuidePanel extends ConsumerWidget {
                 ],
               ),
             ),
-            const SimpleGuiderExposureTile(),
                     ],
                   ),
                 ),
@@ -289,47 +285,6 @@ class SimpleGuidePanel extends ConsumerWidget {
                   ),
               ],
             ),
-            const SimpleGuideGainSlider(oneLine: true),
-            Text(l10n.guideAggressiveness, style: AraText.caption),
-            // A slider needs a value: none until the rig's copy is in.
-            if (phd2 == null)
-              SectionNotLoadedRows(phd2SettingsProvider, padding: EdgeInsets.zero)
-            else ...[
-              _SimpleAggressiveness(
-                id: 'ra',
-                axis: l10n.guideAxisRa,
-                label: l10n.guideRaAggressiveness,
-                value: phd2.raAggressiveness,
-                set: (p, v) => p.copyWith(raAggressiveness: v.clamp(0.0, 1.0)),
-              ),
-              _SimpleAggressiveness(
-                id: 'dec',
-                axis: l10n.guideAxisDec,
-                label: l10n.guideDecAggressiveness,
-                value: phd2.decAggressiveness,
-                set: (p, v) => p.copyWith(decAggressiveness: v.clamp(0.0, 1.0)),
-              ),
-            ],
-            // Four named choices: one row of segments, no list to open.
-            Text(l10n.guideDecMode, style: AraText.caption),
-            SimpleSegments<String>(
-              key: const Key('simple-guide-dec-mode'),
-              keyPrefix: 'simple-guide-dec-mode',
-              group: l10n.guideDecMode,
-              shrinkToFit: true,
-              selected: phd2?.decGuideMode,
-              options: [
-                for (final m in const ['auto', 'north', 'south', 'off'])
-                  (m, guideDecModeName(l10n, m) ?? l10n.guideDecAuto, m),
-              ],
-              onPick: (m) => simpleSaveGuider(
-                context,
-                ref,
-                (p) => p.copyWith(decGuideMode: m),
-                live: true,
-              ),
-            ),
-            DecOneWayDitherHint(decGuideMode: phd2?.decGuideMode),
             simpleWindowRow(
               l10n.deviceDither,
               id: 'Dither',
@@ -344,6 +299,9 @@ class SimpleGuidePanel extends ConsumerWidget {
                 onMore: () => _stepDither(context, ref, 1),
               ),
             ),
+            // Guiding just works: no sliders here (maintainer, 2026-12-17);
+            // an expert's numbers are on Standard's guider page (ADR 0027).
+            SimpleGuidingExpertLine(onOpen: onExpertSettings),
                   ],
                 ),
             },
@@ -444,127 +402,10 @@ class _SimpleGuiderTabs extends ConsumerWidget {
       group: l10n.guideTabsGroup,
       options: [
         (0, l10n.guideTabGuide, 'guide'),
-        (1, l10n.guideTabTuning, 'tuning'),
-        (2, l10n.guideTabTools, 'tools'),
+        (1, l10n.guideTabTools, 'tools'),
       ],
       selected: selected,
       onPick: ref.read(simpleGuiderTabProvider.notifier).set,
-    );
-  }
-}
-
-/// The Guider's numbers that are worth changing only when guiding is poor.
-/// Minimum move reaches the Guider live; settle applies from the next dither.
-class _SimpleGuiderTuning extends ConsumerWidget {
-  const _SimpleGuiderTuning();
-
-  // In hundredths, so repeated taps don't drift by floating-point error.
-  static double _stepped(double v, double by) => ((v + by) * 100).round() / 100;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    // Not in from the rig yet: "—" for each value (ADR 0015); a step loads
-    // the rig's copy first and steps from it.
-    final phd2 = ref.watch(phd2SettingsProvider).value;
-    final px = phd2?.ditherPixels;
-    // Label beside a narrower stepper: this tab has six of them to fit on an iPad.
-    // Read whole, because "For" or "RA" means nothing without its group.
-    Widget row(String label, Widget stepper, {required String id, String? group}) => Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: group == null ? label : '$group, $label',
-      child: Row(
-        key: Key('simple-window-row-$id'),
-        spacing: AraSpace.s8,
-        children: [
-          Expanded(child: ExcludeSemantics(child: Text(label, style: kSimpleText))),
-          SizedBox(width: 176, child: stepper),
-        ],
-      ),
-    );
-    void live(Phd2Settings Function(Phd2Settings) change) =>
-        simpleSaveGuider(context, ref, change, live: true);
-    void save(Phd2Settings Function(Phd2Settings) change) =>
-        simpleSaveGuider(context, ref, change);
-    // Each step is worked out from the rig's copy the save goes over, not the
-    // shown value: that may be the class value while the load is retried.
-    Widget minMove(String axis, String label, String id, double Function(Phd2Settings) v,
-            Phd2Settings Function(Phd2Settings, double) set) =>
-        row(
-          axis,
-          id: label,
-          group: l10n.guideMinimumMoveName,
-          simpleWindowStepper(
-            name: '${l10n.guideMinimumMoveName}, $axis',
-            id: 'simple-guider-min-move-$id',
-            text: phd2 == null ? '—' : '${v(phd2).toStringAsFixed(2)} px',
-            onLess: () => live((p) => v(p) > 0 ? set(p, math.max(0, _stepped(v(p), -0.05))) : p),
-            onMore: () => live((p) => set(p, _stepped(v(p), 0.05))),
-          ),
-        );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 2,
-      children: [
-        Text(l10n.guideMinimumMove, style: AraText.caption),
-        minMove(l10n.guideAxisRa, 'RA minimum move', 'ra', (p) => p.minimumMove, (p, v) => p.copyWith(minimumMove: v)),
-        minMove(l10n.guideAxisDec, 'Dec minimum move', 'dec', (p) => p.decMinimumMove, (p, v) => p.copyWith(decMinimumMove: v)),
-        if (phd2 == null || phd2.ditherEnabled)
-          row(
-            l10n.deviceDitherBy,
-            id: 'Dither by',
-            simpleWindowStepper(
-              id: 'simple-guider-dither-px',
-              name: l10n.deviceDitherBy,
-              text: px == null
-                  ? '—'
-                  : '${px == px.roundToDouble() ? px.round() : px} px',
-              onLess: () => save((p) => p.ditherPixels > 1 ? p.copyWith(ditherPixels: p.ditherPixels - 1) : p),
-              onMore: () => save((p) => p.ditherPixels < 30 ? p.copyWith(ditherPixels: p.ditherPixels + 1) : p),
-            ),
-          ),
-        Text(l10n.guideSettle, style: AraText.caption),
-        row(
-          l10n.guideSettleWithin,
-          id: 'Settle within',
-          group: l10n.guideSettle,
-          simpleWindowStepper(
-            id: 'simple-guider-settle-px',
-            name: '${l10n.guideSettle}, ${l10n.guideSettleWithin}',
-            text: phd2 == null ? '—' : '${phd2.settlePixels.toStringAsFixed(1)} px',
-            onLess: () => save((p) =>
-                p.settlePixels > 0.1 ? p.copyWith(settlePixels: _stepped(p.settlePixels, -0.1)) : p),
-            onMore: () => save((p) => p.copyWith(settlePixels: _stepped(p.settlePixels, 0.1))),
-          ),
-        ),
-        row(
-          l10n.guideSettleFor,
-          id: 'Settle for',
-          group: l10n.guideSettle,
-          simpleWindowStepper(
-            id: 'simple-guider-settle-time',
-            name: '${l10n.guideSettle}, ${l10n.guideSettleFor}',
-            text: phd2 == null ? '—' : '${phd2.settleTimeSec} s',
-            onLess: () => save((p) => p.settleTimeSec > 1 ? p.copyWith(settleTimeSec: p.settleTimeSec - 1) : p),
-            onMore: () => save((p) => p.copyWith(settleTimeSec: p.settleTimeSec + 1)),
-          ),
-        ),
-        row(
-          l10n.guideSettleGiveUp,
-          id: 'Settle give up',
-          group: l10n.guideSettle,
-          simpleWindowStepper(
-            id: 'simple-guider-settle-timeout',
-            name: '${l10n.guideSettle}, ${l10n.guideSettleGiveUp}',
-            text: phd2 == null ? '—' : '${phd2.settleTimeoutSec} s',
-            onLess: () => save((p) =>
-                p.settleTimeoutSec > 5 ? p.copyWith(settleTimeoutSec: p.settleTimeoutSec - 5) : p),
-            onMore: () => save((p) => p.copyWith(settleTimeoutSec: p.settleTimeoutSec + 5)),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -993,67 +834,6 @@ class _ToolStatusState extends State<SimpleToolStatus> {
   }
 }
 
-/// How strongly the guider corrects one axis: 0-100 % in 5s, set when the
-/// thumb is let go and sent to the guider live, so guiding goes on.
-class _SimpleAggressiveness extends ConsumerStatefulWidget {
-  const _SimpleAggressiveness({
-    required this.id,
-    required this.axis,
-    required this.label,
-    required this.value,
-    required this.set,
-  });
-
-  final String id;
-  final String axis;
-  final String label;
-  final double value;
-  final Phd2Settings Function(Phd2Settings, double) set;
-
-  @override
-  ConsumerState<_SimpleAggressiveness> createState() =>
-      _SimpleAggressivenessState();
-}
-
-class _SimpleAggressivenessState extends ConsumerState<_SimpleAggressiveness> {
-  double? _drag;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = _drag ?? widget.value;
-    final percent = '${(value * 100).round()} %';
-    return simpleSliderRow(
-      context,
-      widget.axis,
-      // Merged: Slider's own node carries the value as its label.
-      MergeSemantics(
-        child: Semantics(
-          label: widget.label,
-          child: AdaptiveSlider(
-            key: Key('simple-guide-aggressiveness-${widget.id}'),
-            min: 0,
-            max: 1,
-            divisions: 20,
-            value: value.clamp(0, 1),
-            label: percent,
-            onChanged: (v) => setState(() => _drag = v),
-            onChangeEnd: (v) {
-              setState(() => _drag = null);
-              simpleSaveGuider(
-                context,
-                ref,
-                (p) => widget.set(p, v),
-                live: true,
-              );
-            },
-          ),
-        ),
-      ),
-      percent,
-    );
-  }
-}
-
 /// "2 s", or "The guider's own" while none is set: the guider's exposure as
 /// Simple Mode writes it.
 /// "—" while the guider settings are not loaded (null).
@@ -1063,33 +843,31 @@ String simpleGuiderExposureText(AppLocalizations l10n, int? ms) => ms == null
     ? l10n.guideExposureOwn
     : formatExposure(Duration(milliseconds: ms));
 
-/// The guider's exposure, set live: what its loop and its guiding run at.
-/// Shared by Guide and Preview › Guide, whose shutter loops the guider
-/// (#1884 review).
-class SimpleGuiderExposureTile extends ConsumerWidget {
-  const SimpleGuiderExposureTile({super.key});
+/// Where Simple's guiding numbers went: one plain line, and a link to
+/// Standard's guider settings page for an expert (ADR 0027: in Simple a rare
+/// expert feature is a link to the page Full uses). No link without a way to
+/// open that page.
+class SimpleGuidingExpertLine extends StatelessWidget {
+  const SimpleGuidingExpertLine({super.key, required this.onOpen});
+
+  final VoidCallback? onOpen;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
-    // Null ("—") while the guider settings are not loaded.
-    return SimplePresetTile<int?>(
-      key: const Key('simple-guide-exposure'),
-      label: l10n.previewExposure,
-      value: ref.watch(
-        phd2SettingsProvider.select((p) => p.value?.guideExposureMs),
-      ),
-      options: [
-        for (final ms in guideExposureChoicesMs)
-          if (ms >= 200 && ms <= 15000) ms,
+    return Row(
+      key: const Key('simple-guide-sets-itself'),
+      spacing: AraSpace.s8,
+      children: [
+        Expanded(child: Text(l10n.simpleGuideSetsItself, style: AraText.caption)),
+        if (onOpen != null)
+          TextButton(
+            key: const Key('simple-guide-expert-settings'),
+            style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+            onPressed: onOpen,
+            child: Text(l10n.simpleGuideExpertSettings),
+          ),
       ],
-      format: (ms) => simpleGuiderExposureText(l10n, ms),
-      onSelected: (ms) => simpleSaveGuider(
-        context,
-        ref,
-        (p) => p.copyWith(guideExposureMs: ms),
-        live: true,
-      ),
     );
   }
 }
