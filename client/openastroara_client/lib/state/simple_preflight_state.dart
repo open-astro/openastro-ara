@@ -141,6 +141,31 @@ final simpleShowingProvider =
       SimpleShowingNotifier.new,
     );
 
+/// A mode asked to open with its panel from outside the shell (a pill's
+/// answer): the shell opens it as a tap on its tab would. A null [mode]
+/// asks a phone held upright to close what is open, so a question's pill,
+/// which never shows over an open panel there, can be seen. A new object
+/// each time, so the same ask twice is done twice.
+class SimpleOpenMode {
+  SimpleOpenMode(this.mode);
+  final SimpleModeScreen? mode;
+}
+
+class SimpleOpenModeNotifier extends Notifier<SimpleOpenMode?> {
+  @override
+  SimpleOpenMode? build() => null;
+
+  void open(SimpleModeScreen m) => state = SimpleOpenMode(m);
+
+  /// Clear the way for a question's pill (a phone held upright).
+  void showQuestion() => state = SimpleOpenMode(null);
+}
+
+final simpleOpenModeProvider =
+    NotifierProvider<SimpleOpenModeNotifier, SimpleOpenMode?>(
+      SimpleOpenModeNotifier.new,
+    );
+
 /// Preflight's steps, in the night's order: tonight's targets first, then
 /// focus (polar alignment plate-solves and fails on a soft focus), then polar
 /// align, then guide (user, 2026-11-04); the last one's Done starts

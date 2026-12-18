@@ -26,16 +26,31 @@ class SolveResult extends AsyncNotifier<PlateSolveResult?> {
   // solve — can't overwrite the state with a result for the wrong frame.
   int _generation = 0;
 
+  /// The frame the result (or the solve on its way) is for: Simple Mode shows
+  /// a result only beside the frame it was solved from.
+  String? get frameId => _frameId;
+  String? _frameId;
+
+  /// How long the rig took to answer the last solve that came back.
+  Duration? get took => _took;
+  Duration? _took;
+
   @override
   FutureOr<PlateSolveResult?> build() => null;
 
   Future<void> solve(AraServer server, String frameId) async {
     final gen = ++_generation;
+    _frameId = frameId;
+    _took = null;
+    final clock = Stopwatch()..start();
     state = const AsyncLoading();
     try {
       final result =
           await ref.read(plateSolveApiFactoryProvider)(server).solve(frameId);
-      if (gen == _generation) state = AsyncData(result);
+      if (gen == _generation) {
+        _took = clock.elapsed;
+        state = AsyncData(result);
+      }
     } catch (e, st) {
       if (gen == _generation) state = AsyncError(e, st);
     }
@@ -45,6 +60,8 @@ class SolveResult extends AsyncNotifier<PlateSolveResult?> {
   /// in-flight solve so its late result is dropped.
   void clear() {
     _generation++;
+    _frameId = null;
+    _took = null;
     state = const AsyncData(null);
   }
 }

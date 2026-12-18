@@ -31,6 +31,8 @@ import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/guider/guider_build_activity_state.dart';
 import 'simple_calibration.dart' show simpleCalibrationProgress;
+import 'simple_solve_panel.dart';
+import 'companion_portrait_shell.dart' show companionPortrait;
 import '../../state/simple_preflight_state.dart'
     show SimpleModeScreen, SimplePreflightStep, SimplePreflightStepLabel, simplePreflightProvider, simpleShowingProvider;
 import '../../models/sequence/sequence_summary.dart';
@@ -371,7 +373,8 @@ class SimpleInfoPanel extends ConsumerWidget {
       (l10n.previewGainOffset, gainOffset),
       (l10n.previewClipped, clipped),
     ];
-    return SimpleFactTiles(facts: facts);
+    // Solve frame beside the numbers, on the frame shown (ADR 0027).
+    return SimpleSolvePanel(facts: facts, phone: companionPortrait(context, ref));
   }
 }
 

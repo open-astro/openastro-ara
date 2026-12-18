@@ -1,18 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/stats/stats_target.dart';
 import '../../services/tonight_sky_api.dart';
 import '../../state/sequencer/create_imaging_run.dart';
-import '../../state/settings/autofocus_settings_state.dart';
 import '../../state/settings/optics_settings_state.dart';
-import '../../state/settings/phd2_settings_state.dart';
+import '../../state/sky_atlas/session_plan_maker.dart';
 import '../../state/sky_atlas/session_plan_state.dart';
 import '../../state/sky_atlas/sky_atlas_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart';
-import '../../state/stats/stats_targets_state.dart';
 import '../../theme/ara_colors.dart';
-import '../../util/banked_hours.dart';
 import '../../util/imaging_regions.dart' show regionAwareName;
 import '../../util/mosaic_geometry.dart';
 import '../../util/session_planner.dart';
@@ -43,114 +39,14 @@ class _SessionPlanDialogState extends ConsumerState<SessionPlanDialog> {
   bool _planning = false;
   bool _adding = false;
 
-  /// The next occurrence of [t] from now, local — an end time "earlier" than
-  /// the start rolls to the next day (22:00 → 01:00 spans midnight).
-  DateTime _nextLocal(TimeOfDay t, {DateTime? after}) {
-    final now = DateTime.now();
-    var candidate = DateTime(now.year, now.month, now.day, t.hour, t.minute);
-    final floor = after ?? now;
-    while (!candidate.isAfter(floor)) {
-      candidate = candidate.add(const Duration(days: 1));
-    }
-    return candidate;
-  }
-
-  /// The library's stats, waited for briefly so a dialog opened before any
-  /// other screen fetched them still plans with the banked hours; null when
-  /// the fetch is slow, failed or there is no server.
-  Future<List<StatsTarget>?> _statsBestEffort() async {
-    try {
-      return await ref
-          .read(statsTargetsProvider.future)
-          .timeout(const Duration(seconds: 3));
-    } catch (_) {
-      return ref.read(statsTargetsProvider).value;
-    }
-  }
-
+  /// The plan itself is the one both looks make ([makeSessionPlan]).
   Future<void> _makePlan() async {
-    final s = ref.read(sessionPlanProvider);
-    final start = _nextLocal(s.start);
-    final end = _nextLocal(s.end, after: start);
     setState(() => _planning = true);
-    // Rank around the WINDOW's midpoint, not "now": the base list centres its
-    // ±12 h dark-window scan on the current instant, so a plan made in the
-    // afternoon would intersect tonight's window with LAST night's windows
-    // and find nothing shootable. Rounded to 5 min for a stable family key.
-    final midMs =
-        (start.millisecondsSinceEpoch + end.millisecondsSinceEpoch) ~/ 2;
-    final mid = DateTime.fromMillisecondsSinceEpoch(
-        midMs - midMs % (5 * 60 * 1000),
-        isUtc: false);
-    final List<TonightSkyObject> ranked;
-    // Hold a subscription for the await: a bare read of an autoDispose family
-    // doesn't keep it alive, so the provider was disposed mid-computation and
-    // the future errored ("could not rank" on every plan).
-    final keepAlive =
-        ref.listenManual(tonightSkyAtProvider(mid.toUtc()), (_, _) {});
     try {
-      ranked = await ref.read(tonightSkyAtProvider(mid.toUtc()).future);
-    } catch (e) {
-      debugPrint('[session-plan] ranking failed: $e');
-      if (!mounted) return;
-      setState(() => _planning = false);
-      ref.read(sessionPlanProvider.notifier).setPlan(
-            const SessionPlan(targets: [], plannedHours: 0, notes: [
-              'Could not rank the sky for that window — try again.'
-            ]),
-            ranked: const [],
-            overheads: const SessionOverheads(),
-          );
-      return;
+      await makeSessionPlan(ref, alive: () => mounted);
     } finally {
-      keepAlive.close();
+      if (mounted) setState(() => _planning = false);
     }
-    if (!mounted) return;
-    // Charge the night's REAL overheads from the user's own settings, so the
-    // sub counts describe a session with dithering, guiding settles, plate
-    // solving and autofocus in it — not an idealized shutter-open number.
-    // A section not loaded charges nothing for what it would set, and the
-    // plan says so: never an assumed cadence standing in for the rig's
-    // (ADR 0015).
-    final phd2 = ref.read(phd2SettingsProvider.notifier).saved;
-    final af = ref.read(autofocusSettingsProvider.notifier).saved;
-    final overheads = SessionOverheads(
-      ditherEnabled: phd2?.ditherEnabled ?? false,
-      ditherEveryNFrames: phd2?.ditherEveryNFrames ?? 0,
-      ditherSettleSec: phd2?.settleTimeSec.toDouble() ?? 0,
-      autofocusEveryHours: af?.everyNHours.toDouble() ?? 0,
-    );
-    final notLoaded = [
-      if (phd2 == null)
-        'Guider settings not loaded: dither settles are not counted.',
-      if (af == null)
-        'Autofocus settings not loaded: refocus runs are not counted.',
-    ];
-    // §Integration Budget P5 — what the library already holds, so the plan
-    // favours finishing a tier tonight over re-shooting a done one. Awaited
-    // (bounded) rather than read: the dialog may open before anything else
-    // has fetched the stats; a slow or failed fetch plans on tonight alone.
-    final banked = bankedHoursByObjectId(await _statsBestEffort(), ranked);
-    if (!mounted) return;
-    setState(() => _planning = false);
-    final plan = planImagingSession(
-      ranked: ranked,
-      windowStartUtc: start.toUtc(),
-      windowEndUtc: end.toUtc(),
-      targetCount: s.targetCount,
-      overheads: overheads,
-      bankedHours: banked,
-    );
-    ref.read(sessionPlanProvider.notifier).setPlan(
-          SessionPlan(
-            targets: plan.targets,
-            plannedHours: plan.plannedHours,
-            notes: [...plan.notes, ...notLoaded],
-          ),
-          ranked: ranked,
-          overheads: overheads,
-          bankedHours: banked,
-        );
   }
 
   Future<void> _pick(bool isStart) async {

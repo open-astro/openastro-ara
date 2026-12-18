@@ -14351,6 +14351,240 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
   String get shutdownMountWaiting;
+
+  /// Simple Mode, beside the last frame's numbers (Info): plate-solves the frame on screen
+  ///
+  /// In en, this message translates to:
+  /// **'Solve frame'**
+  String get solveFrameButton;
+
+  /// Simple Mode Solve frame button once a solve came back
+  ///
+  /// In en, this message translates to:
+  /// **'Solve again'**
+  String get solveFrameAgain;
+
+  /// Simple Mode Solve frame: while the rig solves the frame
+  ///
+  /// In en, this message translates to:
+  /// **'Solving…'**
+  String get solveFrameSolving;
+
+  /// Simple Mode Solve frame: the solve worked (no time known)
+  ///
+  /// In en, this message translates to:
+  /// **'Solved'**
+  String get solveFrameSolved;
+
+  /// Simple Mode Solve frame: the solve worked, and how long it took. seconds has one decimal
+  ///
+  /// In en, this message translates to:
+  /// **'Solved in {seconds} s'**
+  String solveFrameSolvedIn(String seconds);
+
+  /// Simple Mode Solve frame: the camera's angle on the sky
+  ///
+  /// In en, this message translates to:
+  /// **'Angle'**
+  String get solveFrameAngle;
+
+  /// Simple Mode Solve frame: arc-seconds per pixel
+  ///
+  /// In en, this message translates to:
+  /// **'Scale'**
+  String get solveFrameScale;
+
+  /// Simple Mode Solve frame: how far the solved centre is from the plan's target ("2.1′ from M 42, the plan's target.")
+  ///
+  /// In en, this message translates to:
+  /// **'{separation} from {target}, the plan\'s target.'**
+  String solveFrameFromTarget(String separation, String target);
+
+  /// Simple Mode Solve frame: the solver ran but found no solution
+  ///
+  /// In en, this message translates to:
+  /// **'No solution: too few stars or the wrong part of the sky. Try a longer exposure.'**
+  String get solveFrameNoSolution;
+
+  /// Simple Mode Solve frame pressed with no frame (or no rig) to solve
+  ///
+  /// In en, this message translates to:
+  /// **'Take a frame first, then solve it.'**
+  String get solveFrameNoFrame;
+
+  /// Simple Mode on a phone: heading of the card with the last frame's numbers and Solve frame
+  ///
+  /// In en, this message translates to:
+  /// **'LAST FRAME'**
+  String get solveFrameLastFrame;
+
+  /// Simple Mode: screen-reader name of the Guider strip along the bottom; a tap opens the bigger guiding graph
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding graph'**
+  String get guideGraphOpen;
+
+  /// Simple Mode guiding graph: RMS error in right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'RMS RA'**
+  String get guideGraphRmsRa;
+
+  /// Simple Mode guiding graph: RMS error in declination
+  ///
+  /// In en, this message translates to:
+  /// **'RMS Dec'**
+  String get guideGraphRmsDec;
+
+  /// Simple Mode guiding graph: largest error in right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'Peak RA'**
+  String get guideGraphPeakRa;
+
+  /// Simple Mode guiding graph: largest error in declination
+  ///
+  /// In en, this message translates to:
+  /// **'Peak Dec'**
+  String get guideGraphPeakDec;
+
+  /// Simple Mode guiding graph: PHD2's RA oscillation index
+  ///
+  /// In en, this message translates to:
+  /// **'RA osc.'**
+  String get guideGraphRaOsc;
+
+  /// Simple Mode guiding graph: frames counted in the figures, of the frames kept
+  ///
+  /// In en, this message translates to:
+  /// **'{shown} of {total} frames'**
+  String guideGraphFramesShown(int shown, int total);
+
+  /// Simple Mode guiding graph: how many guide frames the graph shows (50, 100, 200)
+  ///
+  /// In en, this message translates to:
+  /// **'Frames shown'**
+  String get guideGraphShow;
+
+  /// Simple Mode guiding graph: the graph's vertical range (Auto, ±1″, ±2″, ±4″)
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get guideGraphHeight;
+
+  /// Simple Mode guiding graph: arc-seconds or pixels
+  ///
+  /// In en, this message translates to:
+  /// **'Units'**
+  String get guideGraphUnits;
+
+  /// Simple Mode guiding graph: units choice, arc-seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Arc-sec'**
+  String get guideGraphArcsec;
+
+  /// Simple Mode guiding graph: units choice, pixels
+  ///
+  /// In en, this message translates to:
+  /// **'Pixels'**
+  String get guideGraphPixels;
+
+  /// Simple Mode guiding graph: show the guide pulses as bars
+  ///
+  /// In en, this message translates to:
+  /// **'Corrections'**
+  String get guideGraphCorrections;
+
+  /// Simple Mode guiding graph: empty the graph (also ends a log replay)
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get guideGraphClear;
+
+  /// Simple Mode guiding graph: play a saved PHD2 guide log through the graph (desktop only)
+  ///
+  /// In en, this message translates to:
+  /// **'Load log…'**
+  String get guideGraphLoadLog;
+
+  /// Simple Mode: under planNotPolarAligned in the question asked when the plan starts and polar alignment is not done tonight
+  ///
+  /// In en, this message translates to:
+  /// **'On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.'**
+  String get planNotPolarAlignedDetail;
+
+  /// Simple Mode: answer to the not-polar-aligned question; opens Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Polar align first'**
+  String get planPolarAlignFirst;
+
+  /// Simple Mode: answer to the not-polar-aligned question; starts the plan
+  ///
+  /// In en, this message translates to:
+  /// **'Start anyway'**
+  String get planStartAnyway;
+
+  /// Simple Mode Plan sheet: button under Tonight's best, and the title of what it opens: plan the hours you can image across the best targets
+  ///
+  /// In en, this message translates to:
+  /// **'Plan my night'**
+  String get planMyNight;
+
+  /// Simple Mode Plan my night: under its title
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the hours you can image. Ara shares them between the best targets for your gear.'**
+  String get nightPlanIntro;
+
+  /// Simple Mode Plan my night: when the window starts; a tap folds out a time wheel
+  ///
+  /// In en, this message translates to:
+  /// **'From {time}'**
+  String nightPlanFrom(String time);
+
+  /// Simple Mode Plan my night: when the window ends; a tap folds out a time wheel
+  ///
+  /// In en, this message translates to:
+  /// **'To {time}'**
+  String nightPlanTo(String time);
+
+  /// Simple Mode Plan my night: how many targets to share the window between (1 to 4)
+  ///
+  /// In en, this message translates to:
+  /// **'Targets'**
+  String get nightPlanTargets;
+
+  /// Simple Mode Plan my night: while Ara works out the suggestion
+  ///
+  /// In en, this message translates to:
+  /// **'Planning…'**
+  String get nightPlanPlanning;
+
+  /// Simple Mode Plan my night: heading over the suggested time slots
+  ///
+  /// In en, this message translates to:
+  /// **'ARA SUGGESTS'**
+  String get nightPlanSuggests;
+
+  /// Simple Mode Plan my night: frames and sub length of a slot ("30 × 5 min")
+  ///
+  /// In en, this message translates to:
+  /// **'{count} × {sub}'**
+  String nightPlanFrames(int count, String sub);
+
+  /// Simple Mode Plan my night: adds the suggested targets to Simple's plan
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Add it to the plan} =2{Add both to the plan} other{Add all {count} to the plan}}'**
+  String nightPlanAdd(int count);
+
+  /// Simple Mode Plan my night: while the targets are added to the plan
+  ///
+  /// In en, this message translates to:
+  /// **'Adding…'**
+  String get nightPlanAdding;
 }
 
 class _AppLocalizationsDelegate

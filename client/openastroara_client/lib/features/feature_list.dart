@@ -739,9 +739,13 @@ const features = <Feature>[
   ),
   Feature(
     'Plate-solve the last frame',
-    simple: Gap('It takes a fresh photo, and shows no solve figures.'),
+    simple: Way([
+      '#simple-settings',
+      '#simple-info-on',
+    ], shows: '#simple-solve-frame'),
+    phone: Way(['#simple-info'], shows: '#simple-solve-frame'),
     full: Way(['Live'], shows: 'Solve frame'),
-    covers: ['SolvePanel'],
+    covers: ['SolvePanel', 'SimpleSolvePanel'],
   ),
   Feature(
     'Lowest altitude',
@@ -1113,8 +1117,9 @@ const features = <Feature>[
   ),
   Feature(
     'Guiding graph controls: scale, units, old logs',
-    simple: Gap('A fixed trace only (#1874).'),
+    simple: Way(['#simple-guide-bar'], shows: '#simple-guide-graph-load'),
     full: Way(['Live'], shows: 'Load log…'),
+    covers: ['SimpleGuideGraphPanel'],
   ),
   Feature(
     'Tune guiding',
@@ -1282,9 +1287,12 @@ const features = <Feature>[
   ),
   Feature(
     'Plan my night across several targets',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way([
+      'section:plan',
+      '#simple-night-plan-open',
+    ], shows: '#simple-night-plan'),
     full: Way(['Plan tonight'], shows: 'Plan it'),
-    covers: ['SessionPlanDialog'],
+    covers: ['SessionPlanDialog', 'SimpleNightPlanForm'],
   ),
 
   // ------------------------------------------------------- Running the night
@@ -1301,7 +1309,12 @@ const features = <Feature>[
   ),
   Feature(
     'Be asked before a run starts with polar alignment not done',
-    simple: Gap('The plan says so in a line, and starts.'),
+    simple: ByItself(
+      'you press the Plan shutter',
+      provenBy: 'test/both_looks/polar_question_test.dart',
+      test:
+          r'${look.title}: the Plan shutter asks before an unaligned start, and each answer does what it says',
+    ),
     full: ByItself(
       'you press Run',
       provenBy: 'test/widgets/sequencer/sequencer_run_controls_test.dart',

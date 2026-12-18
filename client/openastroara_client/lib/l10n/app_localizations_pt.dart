@@ -8760,6 +8760,147 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get shutdownMountWaiting =>
       'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+
+  @override
+  String get solveFrameButton => 'Solve frame';
+
+  @override
+  String get solveFrameAgain => 'Solve again';
+
+  @override
+  String get solveFrameSolving => 'Solving…';
+
+  @override
+  String get solveFrameSolved => 'Solved';
+
+  @override
+  String solveFrameSolvedIn(String seconds) {
+    return 'Solved in $seconds s';
+  }
+
+  @override
+  String get solveFrameAngle => 'Angle';
+
+  @override
+  String get solveFrameScale => 'Scale';
+
+  @override
+  String solveFrameFromTarget(String separation, String target) {
+    return '$separation from $target, the plan\'s target.';
+  }
+
+  @override
+  String get solveFrameNoSolution =>
+      'No solution: too few stars or the wrong part of the sky. Try a longer exposure.';
+
+  @override
+  String get solveFrameNoFrame => 'Take a frame first, then solve it.';
+
+  @override
+  String get solveFrameLastFrame => 'LAST FRAME';
+
+  @override
+  String get guideGraphOpen => 'Guiding graph';
+
+  @override
+  String get guideGraphRmsRa => 'RMS RA';
+
+  @override
+  String get guideGraphRmsDec => 'RMS Dec';
+
+  @override
+  String get guideGraphPeakRa => 'Peak RA';
+
+  @override
+  String get guideGraphPeakDec => 'Peak Dec';
+
+  @override
+  String get guideGraphRaOsc => 'RA osc.';
+
+  @override
+  String guideGraphFramesShown(int shown, int total) {
+    return '$shown of $total frames';
+  }
+
+  @override
+  String get guideGraphShow => 'Frames shown';
+
+  @override
+  String get guideGraphHeight => 'Height';
+
+  @override
+  String get guideGraphUnits => 'Units';
+
+  @override
+  String get guideGraphArcsec => 'Arc-sec';
+
+  @override
+  String get guideGraphPixels => 'Pixels';
+
+  @override
+  String get guideGraphCorrections => 'Corrections';
+
+  @override
+  String get guideGraphClear => 'Clear';
+
+  @override
+  String get guideGraphLoadLog => 'Load log…';
+
+  @override
+  String get planNotPolarAlignedDetail =>
+      'On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.';
+
+  @override
+  String get planPolarAlignFirst => 'Polar align first';
+
+  @override
+  String get planStartAnyway => 'Start anyway';
+
+  @override
+  String get planMyNight => 'Plan my night';
+
+  @override
+  String get nightPlanIntro =>
+      'Pick the hours you can image. Ara shares them between the best targets for your gear.';
+
+  @override
+  String nightPlanFrom(String time) {
+    return 'From $time';
+  }
+
+  @override
+  String nightPlanTo(String time) {
+    return 'To $time';
+  }
+
+  @override
+  String get nightPlanTargets => 'Targets';
+
+  @override
+  String get nightPlanPlanning => 'Planning…';
+
+  @override
+  String get nightPlanSuggests => 'ARA SUGGESTS';
+
+  @override
+  String nightPlanFrames(int count, String sub) {
+    return '$count × $sub';
+  }
+
+  @override
+  String nightPlanAdd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Add all $count to the plan',
+      two: 'Add both to the plan',
+      one: 'Add it to the plan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get nightPlanAdding => 'Adding…';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17601,4 +17742,145 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get shutdownMountWaiting =>
       'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
+
+  @override
+  String get solveFrameButton => 'Resolver quadro';
+
+  @override
+  String get solveFrameAgain => 'Resolver de novo';
+
+  @override
+  String get solveFrameSolving => 'Resolvendo…';
+
+  @override
+  String get solveFrameSolved => 'Resolvido';
+
+  @override
+  String solveFrameSolvedIn(String seconds) {
+    return 'Resolvido em $seconds s';
+  }
+
+  @override
+  String get solveFrameAngle => 'Ângulo';
+
+  @override
+  String get solveFrameScale => 'Escala';
+
+  @override
+  String solveFrameFromTarget(String separation, String target) {
+    return '$separation de $target, o alvo do plano.';
+  }
+
+  @override
+  String get solveFrameNoSolution =>
+      'Sem solução: poucas estrelas ou a parte errada do céu. Tente uma exposição mais longa.';
+
+  @override
+  String get solveFrameNoFrame => 'Faça um quadro primeiro e depois resolva.';
+
+  @override
+  String get solveFrameLastFrame => 'ÚLTIMO QUADRO';
+
+  @override
+  String get guideGraphOpen => 'Gráfico de guiagem';
+
+  @override
+  String get guideGraphRmsRa => 'RMS AR';
+
+  @override
+  String get guideGraphRmsDec => 'RMS Dec';
+
+  @override
+  String get guideGraphPeakRa => 'Pico AR';
+
+  @override
+  String get guideGraphPeakDec => 'Pico Dec';
+
+  @override
+  String get guideGraphRaOsc => 'Osc. AR';
+
+  @override
+  String guideGraphFramesShown(int shown, int total) {
+    return '$shown de $total quadros';
+  }
+
+  @override
+  String get guideGraphShow => 'Quadros exibidos';
+
+  @override
+  String get guideGraphHeight => 'Altura';
+
+  @override
+  String get guideGraphUnits => 'Unidades';
+
+  @override
+  String get guideGraphArcsec => 'Arcseg';
+
+  @override
+  String get guideGraphPixels => 'Pixels';
+
+  @override
+  String get guideGraphCorrections => 'Correções';
+
+  @override
+  String get guideGraphClear => 'Limpar';
+
+  @override
+  String get guideGraphLoadLog => 'Abrir log…';
+
+  @override
+  String get planNotPolarAlignedDetail =>
+      'Numa montagem montada hoje à noite, o apontamento e as exposições longas sofrem sem ele. Se a montagem já está alinhada, num pilar fixo, é só iniciar.';
+
+  @override
+  String get planPolarAlignFirst => 'Alinhar primeiro';
+
+  @override
+  String get planStartAnyway => 'Iniciar mesmo assim';
+
+  @override
+  String get planMyNight => 'Planejar minha noite';
+
+  @override
+  String get nightPlanIntro =>
+      'Escolha as horas em que pode fotografar. O Ara as divide entre os melhores alvos para o seu equipamento.';
+
+  @override
+  String nightPlanFrom(String time) {
+    return 'De $time';
+  }
+
+  @override
+  String nightPlanTo(String time) {
+    return 'Até $time';
+  }
+
+  @override
+  String get nightPlanTargets => 'Alvos';
+
+  @override
+  String get nightPlanPlanning => 'Planejando…';
+
+  @override
+  String get nightPlanSuggests => 'O ARA SUGERE';
+
+  @override
+  String nightPlanFrames(int count, String sub) {
+    return '$count × $sub';
+  }
+
+  @override
+  String nightPlanAdd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Adicionar os $count ao plano',
+      two: 'Adicionar os dois ao plano',
+      one: 'Adicionar ao plano',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get nightPlanAdding => 'Adicionando…';
 }
