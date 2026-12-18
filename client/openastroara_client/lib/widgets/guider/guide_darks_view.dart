@@ -208,18 +208,22 @@ class GuideDarksFlow extends ConsumerWidget {
       );
       children.add(
         Text(
-          d.cover == 'device' ? l10n.darksCoverAuto : l10n.darksCapNote,
+          d.cover == 'device' // l10n-ok
+              ? l10n.darksCoverAuto
+              : l10n.darksCapNote,
           style: caption,
         ),
       );
-      if (d.state != 'done' || d.missing) {
+      if (d.state != 'done' || d.missing) { // l10n-ok
         buttons.add(
           FilledButton(
             key: const Key('guide-darks-build'),
             style: FilledButton.styleFrom(minimumSize: minTap),
             onPressed: s.busy ? null : notifier.startBuild,
             child: Text(
-              d.state == 'failed' ? l10n.darksTryAgain : l10n.darksBuild,
+              d.state == 'failed' // l10n-ok
+                  ? l10n.darksTryAgain
+                  : l10n.darksBuild,
             ),
           ),
         );
@@ -232,7 +236,7 @@ class GuideDarksFlow extends ConsumerWidget {
           style: TextButton.styleFrom(minimumSize: minTap),
           onPressed: onLater,
           child: Text(
-            d.state == 'done' || d.isRunning
+            d.state == 'done' || d.isRunning // l10n-ok
                 ? l10n.darksClose
                 : l10n.darksLater,
           ),

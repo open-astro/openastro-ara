@@ -516,25 +516,19 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
         ? "Guider's (${f.format(guiderValue)})"
         : "Guider's";
     final Widget editor = switch (f.kind) {
-      GuiderAdvancedKind.toggle when f.araOnly => DropdownButton<bool>(
-        key: Key('ga-${f.key}'),
-        isDense: true,
-        value: _draft[f.key] as bool? ?? false,
-        items: const [
-          DropdownMenuItem<bool>(value: true, child: Text('On')),
-          DropdownMenuItem<bool>(value: false, child: Text('Off')),
-        ],
-        onChanged: (v) => setState(() => _draft = _draft.withValue(f.key, v)),
-      ),
+      // An Ara-only setting has no guider's value: unset reads as Off.
       GuiderAdvancedKind.toggle => DropdownButton<bool?>(
         key: Key('ga-${f.key}'),
         isDense: true,
-        value: _draft[f.key] as bool?,
+        value: f.araOnly
+            ? (_draft[f.key] as bool? ?? false)
+            : _draft[f.key] as bool?,
         items: [
-          DropdownMenuItem<bool?>(
-            value: null,
-            child: Text(f.unsetLabel ?? guiderLabel),
-          ),
+          if (!f.araOnly)
+            DropdownMenuItem<bool?>(
+              value: null,
+              child: Text(f.unsetLabel ?? guiderLabel),
+            ),
           const DropdownMenuItem<bool?>(value: true, child: Text('On')),
           const DropdownMenuItem<bool?>(value: false, child: Text('Off')),
         ],

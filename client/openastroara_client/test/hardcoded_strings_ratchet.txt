@@ -42,13 +42,12 @@ lib/screens/settings/profile_management_screen.dart 17
 lib/screens/settings/settings_shell.dart 3
 lib/screens/simple/simple_device_windows.dart 1
 lib/screens/simple/simple_focus_panel.dart 1
-lib/screens/simple/simple_guide_panel.dart 4
 lib/screens/simple/simple_message_pills.dart 1
 lib/screens/tabs/imaging_tab.dart 1
 lib/screens/tabs/sequencer_tab.dart 9
 lib/screens/tabs/setup_tab.dart 25
 lib/screens/tabs/support_tab.dart 10
-lib/screens/wizard/screens/screen_guiding.dart 37
+lib/screens/wizard/screens/screen_guiding.dart 33
 lib/screens/wizard/screens/screen_your_equipment.dart 49
 lib/services/target_resolve_api.dart 1
 lib/settings/registry.dart 410
@@ -80,7 +79,7 @@ lib/widgets/focus/focusing_pane.dart 25
 lib/widgets/focus/guide_focus_card.dart 16
 lib/widgets/focus/hfr_trend_chart.dart 4
 lib/widgets/focus/v_curve_chart.dart 1
-lib/widgets/guider/guider_setup_wizard.dart 65
+lib/widgets/guider/guider_setup_wizard.dart 53
 lib/widgets/help_icon.dart 2
 lib/widgets/imaging/capture_progress_card.dart 5
 lib/widgets/imaging/exposure_controls_panel.dart 12
