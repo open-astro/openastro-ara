@@ -9181,4 +9181,113 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get guideDecOneWayDitherHint =>
       'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.';
+
+  @override
+  String get frameGuidingTitle => 'Guiding';
+
+  @override
+  String frameGuidingRms(String total, String ra, String dec, String peak) {
+    return 'Guiding $total″ (RA $ra″, Dec $dec″), peak $peak″';
+  }
+
+  @override
+  String get frameGuidingNone => 'Nothing was guided during this frame';
+
+  @override
+  String frameStretchRa(String rms) {
+    return 'Stars stretched along RA: RA guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchDec(String rms) {
+    return 'Stars stretched along Dec: Dec guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchBetween(String rms) {
+    return 'Stars stretched between RA and Dec: guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchPicture(String angle) {
+    return 'Stars stretched at $angle° in the picture (no plate solve yet to tell RA from Dec)';
+  }
+
+  @override
+  String frameGuidingHigh(String median) {
+    return 'Guiding far worse than tonight\'s usual $median″';
+  }
+
+  @override
+  String get frameStretchHigh =>
+      'Stars far more stretched than tonight\'s usual';
+
+  @override
+  String get frameStartedUnsettled => 'Started before guiding settled';
+
+  @override
+  String get frameNightTitle => 'Guiding tonight';
+
+  @override
+  String get frameNightTuningOff => 'Ara tunes guiding is off.';
+
+  @override
+  String get frameNightNoChanges => 'Ara has not changed guiding tonight.';
+
+  @override
+  String get frameNightAxisRa => 'RA';
+
+  @override
+  String get frameNightAxisDec => 'Dec';
+
+  @override
+  String frameNightRaised(String axis, String pct) {
+    return '$axis correction raised to $pct%';
+  }
+
+  @override
+  String frameNightLowered(String axis, String pct) {
+    return '$axis correction lowered to $pct%';
+  }
+
+  @override
+  String frameNightExposure(String sec) {
+    return 'guide exposure changed to $sec s';
+  }
+
+  @override
+  String frameNightLine(String time, String change, String outcome) {
+    return '$time guiding: $change$outcome';
+  }
+
+  @override
+  String get frameNightRounder => ', stars rounder after';
+
+  @override
+  String get frameNightBetter => ', guiding better after';
+
+  @override
+  String get frameNightNoWorse => ', no worse after';
+
+  @override
+  String get frameNightReverted => ', put back: frames got worse';
+
+  @override
+  String get frameNightChecking => ', checking the next frames';
+
+  @override
+  String get frameNightNoneFlagged => 'No frame stood out tonight.';
+
+  @override
+  String frameNightFlaggedCount(String count, String total) {
+    return '$count of $total frames stood out';
+  }
+
+  @override
+  String frameNightFlaggedLine(String time, String target, String reason) {
+    return '$time $target: $reason';
+  }
+
+  @override
+  String get frameNightNoFrames => 'No guided frames tonight yet.';
 }

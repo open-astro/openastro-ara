@@ -64,6 +64,10 @@ class GuiderAdvancedField {
   /// Shown value = stored value × this (#1748: mass change is entered as a
   /// percentage and stored as the guider's fraction).
   final double scale;
+
+  /// What an unset value means when it is Ara's own setting, not the
+  /// guider's (shown instead of "Guider's").
+  final String? unsetLabel;
   const GuiderAdvancedField(
     this.key,
     this.label,
@@ -76,6 +80,7 @@ class GuiderAdvancedField {
     this.min,
     this.max,
     this.scale = 1,
+    this.unsetLabel,
   });
 
   Object? parse(Object? v) => switch (kind) {
@@ -339,6 +344,14 @@ class GuiderAdvancedField {
       GuiderAdvancedKind.decimal,
       help: 'Multiplies every dither the run asks for.',
       max: 100,
+    ),
+    GuiderAdvancedField(
+      'ara_tunes_guiding',
+      'Ara tunes guiding',
+      'Algorithms & limits',
+      GuiderAdvancedKind.toggle,
+      unsetLabel: 'On (default)',
+      help: 'Between frames, at a dither, Ara may nudge RA/Dec aggressiveness by 10% or the guide exposure by one step when guiding corrects too little or too much, and puts it back if the next frames get worse. Each change is listed on the Stats page.',
     ),
     GuiderAdvancedField(
       'dither_ra_only',
