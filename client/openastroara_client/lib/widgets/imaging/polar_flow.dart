@@ -119,10 +119,37 @@ Future<void> polarStopGoingHome(WidgetRef ref) async {
   await ref.read(mountProvider.notifier).abortSlew();
 }
 
+/// A run started the chosen way ([PolarAlignStartModes]; null = the
+/// profile's last choice): from Home on a mount that can find Home and is not
+/// there, Home first (its Start comes once it is there); otherwise the start.
+/// [run] is the caller's command runner, which words a failure.
+Future<void> polarStartAs(
+  WidgetRef ref,
+  AppLocalizations l10n,
+  String? mode,
+  Future<void> Function(String verb, Future<void> Function(PolarAlignClient api) op) run,
+) {
+  final mount = ref.read(mountProvider).value;
+  final awayFromHome =
+      (mount?.capabilities?.canFindHome ?? false) && !(mount?.atHome ?? true);
+  if (mode == PolarAlignStartModes.home && awayFromHome) {
+    return run(
+      l10n.polarActionHome,
+      (_) => ref.read(mountHomeProvider.notifier).home(),
+    );
+  }
+  return run(l10n.polarActionStart, (api) => api.start(mode: mode));
+}
+
 /// The Ready step's one action and its one quiet line: Home while the mount
-/// can find Home and is not there (Going Home… with Stop while it moves),
-/// then Start Polar Alignment. A failure shows as the routine's action error
-/// ([polarAlignActionProvider]), where the panel around this says it.
+/// can find Home and is not there and the run starts from Home (Going Home…
+/// with Stop while it moves), then Start Polar Alignment. A failure shows as
+/// the routine's action error ([polarAlignActionProvider]), where the panel
+/// around this says it.
+///
+/// [askStartMode] (Simple): Home and Start ask first where the run starts
+/// (the pole-star question), and go the way chosen; null asks nothing and
+/// starts the profile's way (Standard: its own From Home / From here choice).
 class PolarReadyControl extends ConsumerWidget {
   const PolarReadyControl({
     super.key,
@@ -133,7 +160,11 @@ class PolarReadyControl extends ConsumerWidget {
       height: 1.4,
     ),
     this.startBlocked,
+    this.askStartMode,
   });
+
+  /// Asks where the run starts ([PolarAlignStartModes]); null = cancelled.
+  final Future<String?> Function(BuildContext context)? askStartMode;
 
   /// The primary button's style; the theme's filled button when null.
   final ButtonStyle? primaryStyle;
@@ -148,7 +179,8 @@ class PolarReadyControl extends ConsumerWidget {
     final l10n = context.l10n;
     final busy = ref.watch(polarAlignActionProvider).busy;
     // The profile's own turn: unsaid until it is in from the rig (ADR 0015).
-    final turn = ref.watch(polarAlignSettingsProvider).value?.turnSpreadDeg;
+    final settings = ref.watch(polarAlignSettingsProvider).value;
+    final turn = settings?.turnSpreadDeg;
 
     Future<void> run(
       String verb,
@@ -164,6 +196,18 @@ class PolarReadyControl extends ConsumerWidget {
           ),
           describe: (e) => friendlyError(l10n, e, action: verb),
         );
+
+    // Simple asks first; Standard starts its own choice.
+    Future<void> go(VoidCallback orHome) async {
+      final ask = askStartMode;
+      if (ask == null) {
+        orHome();
+        return;
+      }
+      final mode = await ask(context);
+      if (mode == null || !context.mounted) return;
+      await polarStartAs(ref, l10n, mode, run);
+    }
 
     Widget primary(Key key, String label, VoidCallback? onPressed) =>
         FilledButton(
@@ -185,12 +229,18 @@ class PolarReadyControl extends ConsumerWidget {
         const Key('polar-align-start'),
         l10n.polarStart,
         enabled && !busy && startBlocked == null
-            ? () => run(l10n.polarActionStart, (api) => api.start())
+            ? () => go(
+                () => run(
+                  l10n.polarActionStart,
+                  (api) => api.start(mode: settings?.startMode),
+                ),
+              )
             : null,
       ),
       if (why ?? startBlocked case final text?)
         line(text)
-      else if (turn != null)
+      // Its words are a run from Home's.
+      else if (turn != null && settings?.startMode != PolarAlignStartModes.here)
         line(l10n.paStartHint(turn.toStringAsFixed(0))),
     ]);
 
@@ -224,9 +274,11 @@ class PolarReadyControl extends ConsumerWidget {
             l10n.polarHome,
             busy
                 ? null
-                : () => run(
-                    l10n.polarActionHome,
-                    (_) => ref.read(mountHomeProvider.notifier).home(),
+                : () => go(
+                    () => run(
+                      l10n.polarActionHome,
+                      (_) => ref.read(mountHomeProvider.notifier).home(),
+                    ),
                   ),
           ),
           line(l10n.polarHomeHint),

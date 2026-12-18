@@ -24,6 +24,7 @@ const rigPolarAlign = PolarAlignSettings(
   camera: PolarAlignCameras.guide,
   framesPerPoint: 3,
   eastDirection: null,
+  startMode: PolarAlignStartModes.home,
 );
 
 /// The profile's polar-align section for a widget test, with no HTTP (a Dio

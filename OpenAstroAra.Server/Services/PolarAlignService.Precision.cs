@@ -60,13 +60,19 @@ namespace OpenAstroAra.Server.Services {
         private int _lastPrecisionLoad;
 
         /// <summary>Begin a repeat test from Home: the same start checks and refusals as <see cref="StartAsync"/>.</summary>
-        public Task<OperationAcceptedDto> StartPrecisionAsync(int? count, string? idempotencyKey, CancellationToken ct) {
+        public Task<OperationAcceptedDto> StartPrecisionAsync(int? count, string? idempotencyKey, CancellationToken ct) =>
+            StartPrecisionFromAsync(count, mode: null, idempotencyKey, ct);
+
+        /// <summary>The repeat test from where <paramref name="mode"/> says (null = the profile's last choice): from here
+        /// every measurement turns from where the mount points, and none goes Home.</summary>
+        public Task<OperationAcceptedDto> StartPrecisionFromAsync(int? count, string? mode, string? idempotencyKey, CancellationToken ct) {
             var k = count ?? DefaultPrecisionCount;
             if (k is < MinPrecisionCount or > MaxPrecisionCount) {
                 throw new ArgumentOutOfRangeException(nameof(count), k,
                     string.Create(CultureInfo.InvariantCulture, $"count must be {MinPrecisionCount}–{MaxPrecisionCount}"));
             }
-            return StartRunAsync(k, idempotencyKey, ct);
+            ThrowIfUnknownMode(mode);
+            return StartRunAsync(k, mode, idempotencyKey, ct);
         }
 
         /// <summary>The repeat test's result from its measurements: the means, the spread (sample standard deviation per
@@ -111,7 +117,8 @@ namespace OpenAstroAra.Server.Services {
         private async Task<PolarAlignPrecisionDto> RunPrecisionStagesAsync(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, SiteSettingsDto site,
                 PolarAlignSettingsDto settings, Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
-            var findsHome = _mount.GetInfo().CanFindHome;
+            // From here a run never goes Home: it turns back the way it came, as on a mount that cannot find Home.
+            var findsHome = HomeFlow(settings);
             int count;
             lock (_gate) {
                 count = _precision?.Count ?? DefaultPrecisionCount;
@@ -129,7 +136,7 @@ namespace OpenAstroAra.Server.Services {
                 await renewLeaseIfDue().ConfigureAwait(false);
                 LogPrecisionMeasurement(k, count);
                 var verdict = await RunVerifyStageAsync(guiderClient, mainCamera, workDir, site, settings, way * turn,
-                    adjustReadout: null, gen, ct).ConfigureAwait(false);
+                    adjustReadout: null, gen, ct, firstOfRun: k == 1).ConfigureAwait(false);
                 lock (_gate) {
                     if (_generation == gen) {
                         _precision?.Results.Add(verdict);

@@ -268,10 +268,11 @@ public static class PolarAlignGeometry {
     /// point) and 0.25′ in the other.</para>
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A negative or non-finite σ, or the fit's own refusals.</exception>
+    /// <param name="refracted">A start from here: the fit is <see cref="FitAxisThreePointRefracted"/>'s, as the run's.</param>
     public static (double AltSigmaArcmin, double AzSigmaArcmin, double TotalSigmaArcmin) AxisErrorSigma(
             (double RaDeg, double DecDeg, double SigmaArcsec) p1, (double RaDeg, double DecDeg, double SigmaArcsec) p2,
             (double RaDeg, double DecDeg, double SigmaArcsec) p3, bool northernHemisphere,
-            double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
+            double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc, bool refracted = false) {
         var points = new[] { p1, p2, p3 };
         foreach (var p in points) {
             if (!(double.IsFinite(p.SigmaArcsec) && p.SigmaArcsec >= 0)) {
@@ -284,7 +285,9 @@ public static class PolarAlignGeometry {
             for (var i = 0; i < 3; i++) {
                 q[i] = i == moved ? Offset(points[i].RaDeg, points[i].DecDeg, eastArcsec, northArcsec) : (points[i].RaDeg, points[i].DecDeg);
             }
-            var axis = FitAxisThreePoint(q[0].RaDeg, q[0].DecDeg, q[1].RaDeg, q[1].DecDeg, q[2].RaDeg, q[2].DecDeg, northernHemisphere);
+            var axis = refracted
+                ? FitAxisThreePointRefracted(q[0], q[1], q[2], northernHemisphere, latitudeDeg, longitudeDeg, atUtc).Axis
+                : FitAxisThreePoint(q[0].RaDeg, q[0].DecDeg, q[1].RaDeg, q[1].DecDeg, q[2].RaDeg, q[2].DecDeg, northernHemisphere);
             var (alt, az) = AxisError(axis.RaDeg, axis.DecDeg, latitudeDeg, longitudeDeg, atUtc);
             return (alt, az);
         }
@@ -382,6 +385,66 @@ public static class PolarAlignGeometry {
         }
         var argDeg = apparentAltDeg + 7.31 / (apparentAltDeg + 4.4);
         return 1.0 / Math.Tan(Deg2Rad(argDeg));
+    }
+
+    /// <summary>The apparent altitude (degrees) of a direction at TRUE altitude <paramref name="trueAltDeg"/>: Bennett's
+    /// refraction solved for the altitude it is seen at (<c>h_a = h_t + R(h_a)</c>, a few fixed-point steps; R changes
+    /// slowly with h). Held in [0°, 90°].</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A direction more than half a degree under the horizon.</exception>
+    public static double ApparentAltitudeDeg(double trueAltDeg) {
+        if (!(double.IsFinite(trueAltDeg) && trueAltDeg >= -0.5 && trueAltDeg <= 90.0)) {
+            throw new ArgumentOutOfRangeException(nameof(trueAltDeg), "a point of the measurement is under the horizon");
+        }
+        var apparent = Math.Max(0.0, trueAltDeg);
+        for (var i = 0; i < 6; i++) {
+            apparent = Math.Clamp(trueAltDeg + BennettRefractionArcmin(Math.Clamp(apparent, 0.0, 90.0)) / 60.0, 0.0, 90.0);
+        }
+        return apparent;
+    }
+
+    /// <summary>A pointing's direction as the tube really points to see it (apparent-of-date RA/Dec, degrees): the solve
+    /// (a true, unrefracted direction) raised by the refraction at its altitude at <paramref name="atUtc"/>.</summary>
+    public static (double RaDeg, double DecDeg) Refracted(double raDeg, double decDeg, double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
+        var lst = SiteAstrometry.LocalSiderealTimeDeg(atUtc, longitudeDeg);
+        var (alt, az) = AltAz(decDeg, latitudeDeg, lst - raDeg);
+        var (ha, dec) = HaDec(ApparentAltitudeDeg(alt), az, latitudeDeg);
+        return (Wrap360(lst - ha), dec);
+    }
+
+    /// <summary>The direction seen at apparent altitude lowered to its true one (the inverse of <see cref="Refracted"/>,
+    /// with Bennett's formula as is: it takes the apparent altitude).</summary>
+    public static (double RaDeg, double DecDeg) Unrefracted(double raDeg, double decDeg, double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
+        var lst = SiteAstrometry.LocalSiderealTimeDeg(atUtc, longitudeDeg);
+        var (alt, az) = AltAz(decDeg, latitudeDeg, lst - raDeg);
+        var lowered = alt - BennettRefractionArcmin(Math.Clamp(alt, 0.0, 90.0)) / 60.0;
+        var (ha, dec) = HaDec(lowered, az, latitudeDeg);
+        return (Wrap360(lst - ha), dec);
+    }
+
+    /// <summary>
+    /// The three-point fit for a measurement started from here (any pointing, the points maybe low in the sky). Near the
+    /// pole all three points share about the same refraction, so the circle through the solves is the tube's circle moved
+    /// down by it, and <see cref="FitAxisThreePoint"/> on the solves is right as is. Low down the three points are bent by
+    /// different amounts and the circle through the solves is not the tube's. So each solve (moved to
+    /// <paramref name="atUtc"/> by the caller) is raised to the direction the tube really pointed (<see cref="Refracted"/>):
+    /// those lie on a circle about the mechanical axis, which is fitted there. The fitted axis is then lowered by the
+    /// refraction at its own altitude (<see cref="Unrefracted"/>), the same convention as a fit of solves near the pole, so
+    /// <see cref="AxisError"/> reads it as it reads a start from Home.
+    /// </summary>
+    /// <returns>The axis in the solves' convention, the cone half-angle, and the mechanical axis with the three raised
+    /// points (for the turn cross-check, which must use one frame).</returns>
+    public static ((double RaDeg, double DecDeg, double ConeHalfAngleDeg) Axis, (double RaDeg, double DecDeg) MechanicalAxis,
+            (double RaDeg, double DecDeg)[] RaisedPoints) FitAxisThreePointRefracted(
+            (double RaDeg, double DecDeg) p1, (double RaDeg, double DecDeg) p2, (double RaDeg, double DecDeg) p3,
+            bool northernHemisphere, double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
+        var raised = new[] { p1, p2, p3 };
+        for (var i = 0; i < 3; i++) {
+            raised[i] = Refracted(raised[i].RaDeg, raised[i].DecDeg, latitudeDeg, longitudeDeg, atUtc);
+        }
+        var fit = FitAxisThreePoint(raised[0].RaDeg, raised[0].DecDeg, raised[1].RaDeg, raised[1].DecDeg,
+            raised[2].RaDeg, raised[2].DecDeg, northernHemisphere);
+        var (ra, dec) = Unrefracted(fit.RaDeg, fit.DecDeg, latitudeDeg, longitudeDeg, atUtc);
+        return ((ra, dec, fit.ConeHalfAngleDeg), (fit.RaDeg, fit.DecDeg), raised);
     }
 
     /// <summary>
@@ -536,6 +599,20 @@ public static class PolarAlignGeometry {
         }
         return (alt * 180.0 / Math.PI, az);
     }
+
+    // Hour angle and declination (degrees) from altitude, azimuth (from north through east) and latitude.
+    private static (double HaDeg, double DecDeg) HaDec(double altDeg, double azDeg, double latDeg) {
+        var alt = Deg2Rad(altDeg);
+        var az = Deg2Rad(azDeg);
+        var lat = Deg2Rad(latDeg);
+        var sinDec = Math.Sin(alt) * Math.Sin(lat) + Math.Cos(alt) * Math.Cos(lat) * Math.Cos(az);
+        var dec = Math.Asin(Math.Clamp(sinDec, -1.0, 1.0));
+        var y = -Math.Cos(alt) * Math.Sin(az);
+        var x = Math.Sin(alt) * Math.Cos(lat) - Math.Cos(alt) * Math.Sin(lat) * Math.Cos(az);
+        return (Math.Atan2(y, x) * 180.0 / Math.PI, dec * 180.0 / Math.PI);
+    }
+
+    private static double Wrap360(double deg) => ((deg % 360.0) + 360.0) % 360.0;
 
     private static double Deg2Rad(double deg) => deg * Math.PI / 180.0;
 

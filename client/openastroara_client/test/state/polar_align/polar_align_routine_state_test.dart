@@ -27,7 +27,7 @@ class _Api implements PolarAlignClient {
   @override
   Future<PolarAlignStatus?> getStatus() async => status;
   @override
-  Future<void> start() async {}
+  Future<void> start({String? mode}) async {}
   @override
   Future<void> stop() async {}
   @override

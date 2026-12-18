@@ -520,6 +520,19 @@ public interface IPolarAlignService {
     /// range.</summary>
     Task<OperationAcceptedDto> StartPrecisionAsync(int? count, string? idempotencyKey, CancellationToken ct) =>
         throw new InvalidOperationException("this daemon has no repeat test");
+    /// <summary>Begin a run from where <paramref name="mode"/> says (<see cref="PolarAlignStartModes"/>; null = the profile's
+    /// last choice, which a named mode replaces): <c>home</c> is <see cref="StartAsync"/>; <c>here</c> starts wherever the
+    /// user pointed the mount, checks the whole planned turn first and never goes Home. <see cref="ArgumentException"/>
+    /// (→ 400) for an unknown mode.</summary>
+    Task<OperationAcceptedDto> StartFromAsync(string? mode, string? idempotencyKey, CancellationToken ct) =>
+        mode is null or PolarAlignStartModes.Home
+            ? StartAsync(idempotencyKey, ct)
+            : throw new InvalidOperationException("this daemon starts Polar Align from Home only");
+    /// <summary>The repeat test from where <paramref name="mode"/> says, as <see cref="StartFromAsync"/>.</summary>
+    Task<OperationAcceptedDto> StartPrecisionFromAsync(int? count, string? mode, string? idempotencyKey, CancellationToken ct) =>
+        mode is null or PolarAlignStartModes.Home
+            ? StartPrecisionAsync(count, idempotencyKey, ct)
+            : throw new InvalidOperationException("this daemon starts Polar Align from Home only");
     /// <summary>#1971 — stop the Polar Aligner's motors; the routine carries on by hand. Throws
     /// <see cref="InvalidOperationException"/> (→ 409) when no routine is running with a Polar Aligner.</summary>
     Task<OperationAcceptedDto> StopAlignerAsync(string? idempotencyKey, CancellationToken ct);

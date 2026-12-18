@@ -51,6 +51,7 @@ namespace OpenAstroAra.Test {
             new object[] { "mount-position-unverified", 409, new[] { "position_unverified_reason", "home_is_sensor_search" } },
             new object[] { "polar-align-mount-parked", 409, Array.Empty<string>() },
             new object[] { "polar-align-not-home", 409, Array.Empty<string>() },
+            new object[] { "polar-align-not-safe-here", 409, new[] { "risks" } },
             new object[] { "polar-align-moving-mount", 409, Array.Empty<string>() },
             new object[] { "polar-align-mount-busy", 409, Array.Empty<string>() },
             new object[] { "first-flip-not-completed", 409, Array.Empty<string>() },

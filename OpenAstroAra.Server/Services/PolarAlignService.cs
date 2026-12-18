@@ -180,6 +180,11 @@ namespace OpenAstroAra.Server.Services {
         private readonly IMountClockGate? _mountClock;
         // This routine's hold on the Guide Camera (ADR 0016); null when it holds none. Guarded by _gate.
         private GuideCameraCustody.Claim? _claim;
+        // L.2 — the plate-solve position check a start from here runs on its first point when the mount's position is
+        // unverified; null where none is wired (then such a start is refused as from Home).
+        private readonly Func<IPoseSolveCheckService?>? _poseCheck;
+        // Where the current (or last) run started (PolarAlignStartModes); null before the first run. Guarded by _gate.
+        private string? _startMode;
 
         internal PolarAlignService(
                 IGuideCapture guider,
@@ -193,8 +198,10 @@ namespace OpenAstroAra.Server.Services {
                 IPolarAlignFrameFetcher? frameFetcher = null,
                 IPolarAlignMainCameraSolver? mainCamera = null,
                 IPolarAlignerSource? aligner = null,
-                IMountClockGate? mountClock = null) {
+                IMountClockGate? mountClock = null,
+                Func<IPoseSolveCheckService?>? poseCheck = null) {
             _guider = guider;
+            _poseCheck = poseCheck;
             _mountClock = mountClock;
             _alignerSource = aligner;
             _mainCamera = mainCamera;
@@ -247,7 +254,8 @@ namespace OpenAstroAra.Server.Services {
                     Steady: _steady,
                     Precision: PrecisionDtoLocked(),
                     LastPrecision: _lastPrecision,
-                    DriftCheck: DriftCheckLocked(assistant)));
+                    DriftCheck: DriftCheckLocked(assistant),
+                    StartMode: _startMode));
             }
         }
 
@@ -329,7 +337,9 @@ namespace OpenAstroAra.Server.Services {
         /// clock verified (<see cref="IMountClockGate"/>), the mount's position trusted (the mount layer's own refusal,
         /// which the run's motor commands would meet anyway), and a guider that neither guides nor calibrates.
         /// </summary>
-        private async Task ThrowIfStartRefusedAsync(CancellationToken ct) {
+        /// <param name="fromHere">A start from here: an unverified position is not refused when the plate-solve check is
+        /// wired, because the run's first solve checks it before any turn (<see cref="SolveFirstPointFromHereAsync"/>).</param>
+        private async Task ThrowIfStartRefusedAsync(CancellationToken ct, bool fromHere = false) {
             var info = _mount.GetInfo();
             if (info is not { Connected: true }) {
                 throw new InvalidOperationException(MountNotConnectedMessage);
@@ -344,7 +354,8 @@ namespace OpenAstroAra.Server.Services {
             if (_mountClock?.MountClockMotionRefusal() is { } clockRefusal) {
                 throw new RefusalException(RefusalCatalog.MountClockNotVerified, clockRefusal);
             }
-            if (await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } reason) {
+            if (await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } reason
+                    && !(fromHere && reason != MountPoseTrust.NotReadYet && _poseCheck?.Invoke() is not null)) {
                 throw TelescopeService.PositionUnverifiedRefusal(reason, info.CanFindHome, _motionControl.HomeIsSensorSearch);
             }
             ThrowIfGuiderBusy();
@@ -371,11 +382,25 @@ namespace OpenAstroAra.Server.Services {
         /// custody module before the guider's capture idles and its loop stops; when either fails, the lease is given back.
         /// </summary>
         public Task<OperationAcceptedDto> StartAsync(string? idempotencyKey, CancellationToken ct) =>
-            StartRunAsync(precisionCount: null, idempotencyKey, ct);
+            StartRunAsync(precisionCount: null, mode: null, idempotencyKey, ct);
+
+        /// <inheritdoc />
+        public Task<OperationAcceptedDto> StartFromAsync(string? mode, string? idempotencyKey, CancellationToken ct) {
+            ThrowIfUnknownMode(mode);
+            return StartRunAsync(precisionCount: null, mode, idempotencyKey, ct);
+        }
+
+        private static void ThrowIfUnknownMode(string? mode) {
+            if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+                throw new ArgumentException("mode must be \"home\" or \"here\"", nameof(mode));
+            }
+        }
 
         /// <summary>A run of either kind: the align run (<paramref name="precisionCount"/> null) or a repeat test of that many
         /// verify measurements (<see cref="StartPrecisionAsync"/>). The same checks, hold and camera for both.</summary>
-        private async Task<OperationAcceptedDto> StartRunAsync(int? precisionCount, string? idempotencyKey, CancellationToken ct) {
+        /// <param name="mode">Where the run starts (<see cref="PolarAlignStartModes"/>); null = the profile's last choice. A
+        /// named mode becomes the profile's choice once the run is launched.</param>
+        private async Task<OperationAcceptedDto> StartRunAsync(int? precisionCount, string? mode, string? idempotencyKey, CancellationToken ct) {
             var precision = precisionCount is int;
             var acceptedAs = precision ? "polar-align.precision" : "polar-align.start";
             // The run's one reading of the mount's stop count, taken at the call like a REST GoTo's: a Stop Mount,
@@ -423,20 +448,34 @@ namespace OpenAstroAra.Server.Services {
                 priorEnd?.ReleaseHold(); // a run that never unwound gives the mount's motion owner back here
                 priorCts?.Dispose();
                 var guiderClient = _guider.ConnectedLink();
-                await ThrowIfStartRefusedAsync(ct).ConfigureAwait(false);
+                var startMode = mode ?? PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings()).StartMode;
+                var fromHere = startMode == PolarAlignStartModes.Here;
+                await ThrowIfStartRefusedAsync(ct, fromHere).ConfigureAwait(false);
                 // The mount's motion owner for the whole run, the adjust loop included: a GoTo, Center, Park or Home is
                 // refused from here until the run's exit has stopped the mount (the run lends it to its own Find Home,
                 // GoHomeAsync). Taken before Home is checked, so nothing of the daemon's moves the mount off Home after
                 // the check. Given back (the catch below) when the start fails before the run takes it over.
                 startHold = AcquireMountForRun();
-                ThrowIfNotAtHome();
+                if (!fromHere) {
+                    ThrowIfNotAtHome();
+                }
                 var site = _profileStore.GetSiteSettings();
-                var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings());
-                // The run's spread, cut so the counterweight stays at or under level (PolarAlignService.Spread.cs). On a mount
-                // that cannot find Home all of the run's measurements turn from one start, and their tracking adds up.
-                var findsHome = _mount.GetInfo().CanFindHome;
-                var (spreadDeg, spreadNote) = SafeTurnSpread(settings, findsHome ? 1 : precisionCount ?? 2);
-                settings = settings with { TurnSpreadDeg = spreadDeg };
+                var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings()) with { StartMode = startMode };
+                double spreadDeg;
+                string? spreadNote;
+                if (fromHere) {
+                    // From here: the whole planned turn checked from where the mount points (PolarAlignService.FromHere.cs),
+                    // every measurement of the run from this one start; the plan sets the way and the spread.
+                    var plan = await PlanFromHereNowAsync(settings, site, precisionCount ?? 2, ct).ConfigureAwait(false);
+                    (spreadDeg, spreadNote) = (plan.SpreadDeg, plan.Note);
+                    settings = settings with { TurnSpreadDeg = spreadDeg, EastDirection = plan.East };
+                } else {
+                    // The run's spread, cut so the counterweight stays at or under level (PolarAlignService.Spread.cs). On a
+                    // mount that cannot find Home all of the run's measurements turn from one start, and their tracking adds up.
+                    var findsHome = _mount.GetInfo().CanFindHome;
+                    (spreadDeg, spreadNote) = SafeTurnSpread(settings, findsHome ? 1 : precisionCount ?? 2);
+                    settings = settings with { TurnSpreadDeg = spreadDeg };
+                }
                 if (spreadNote is not null) {
                     LogSpreadCut(settings.TurnSpreadDeg, spreadNote);
                 }
@@ -496,6 +535,7 @@ namespace OpenAstroAra.Server.Services {
                         NoteTurnSpreadLocked(spreadDeg, spreadNote);
                         ClearLiveNoiseLocked();
                         _camera = camera;
+                        _startMode = startMode;
                         _measurementNoisy = false;
                         _checkSolvesDone = 0;
                         _checkResult = null;
@@ -550,7 +590,9 @@ namespace OpenAstroAra.Server.Services {
                     ["mode"] = precision ? "precision" : "align",
                     ["turn_spread_deg"] = spreadDeg,
                     ["turn_spread_note"] = spreadNote,
+                    ["start_mode"] = startMode,
                 }).ConfigureAwait(false);
+                RememberStartMode(mode);
                 _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, settings, camera, gen, startSeq, runEnd, runToken), CancellationToken.None);
                 return Accepted(acceptedAs, idempotencyKey);
             } catch {
@@ -944,7 +986,7 @@ namespace OpenAstroAra.Server.Services {
                 await RunAlignStageAsync(guiderClient, main, site, settings, workDir, renew, end, gen, ct).ConfigureAwait(false);
                 // Done: the adjust readout is recorded, then the mount and the Polar Aligner (#2069) are stopped and
                 // confirmed before the mount moves again.
-                var done = await BeginVerifyAsync(gen).ConfigureAwait(false);
+                var done = await BeginVerifyAsync(settings, gen).ConfigureAwait(false);
                 var alignerStopping = EndAlignerOnceAsync();
                 await StopMountOrFailAsync("done", runGoesOn: true).ConfigureAwait(false);
                 if (!await alignerStopping.ConfigureAwait(false)) {

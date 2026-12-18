@@ -49,6 +49,16 @@ abstract final class PolarAlignCameras {
   static const main = 'main';
 }
 
+/// Where a run starts (`PolarAlignSettingsDto.start_mode`, and `?mode=` on a
+/// start): Home, pointing at the pole, or wherever the mount points now.
+abstract final class PolarAlignStartModes {
+  /// From Home (the default): the mount at Home, the pole in view.
+  static const home = 'home';
+
+  /// From here: any clear sky, no view of the pole needed.
+  static const here = 'here';
+}
+
 /// The two halves of a run (`PolarAlignStateDto.stage`): align (the
 /// three-point measurement from Home, then the live adjust loop) and verify
 /// (from Done: Home, three solves around two RA turns, Home again). Both use
@@ -683,6 +693,10 @@ class PolarAlignSettings {
   /// in the south).
   final bool? eastDirection;
 
+  /// The last start the user chose ([PolarAlignStartModes]): a start that
+  /// names none starts this way.
+  final String startMode;
+
   const PolarAlignSettings({
     required this.exposureSeconds,
     required this.binning,
@@ -696,6 +710,7 @@ class PolarAlignSettings {
     required this.camera,
     required this.framesPerPoint,
     required this.eastDirection,
+    required this.startMode,
   });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -711,6 +726,7 @@ class PolarAlignSettings {
         'camera': camera,
         'frames_per_point': framesPerPoint,
         'east_direction': eastDirection,
+        'start_mode': startMode,
       };
 
   PolarAlignSettings copyWith({
@@ -725,6 +741,7 @@ class PolarAlignSettings {
     bool? polarAlignerAuto,
     String? camera,
     int? framesPerPoint,
+    String? startMode,
   }) =>
       PolarAlignSettings(
         exposureSeconds: exposureSeconds ?? this.exposureSeconds,
@@ -741,6 +758,7 @@ class PolarAlignSettings {
         camera: camera ?? this.camera,
         framesPerPoint: framesPerPoint ?? this.framesPerPoint,
         eastDirection: eastDirection,
+        startMode: startMode ?? this.startMode,
       );
 
   /// This copy with [eastDirection] set, null (by hemisphere) included:
@@ -758,5 +776,6 @@ class PolarAlignSettings {
         camera: camera,
         framesPerPoint: framesPerPoint,
         eastDirection: value,
+        startMode: startMode,
       );
 }

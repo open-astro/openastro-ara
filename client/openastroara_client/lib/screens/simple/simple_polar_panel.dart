@@ -21,6 +21,7 @@ import '../../widgets/imaging/polar_accuracy.dart';
 import '../../widgets/imaging/polar_align_readout.dart';
 import '../../widgets/imaging/polar_aligner_block.dart';
 import '../../widgets/imaging/polar_flow.dart';
+import 'simple_pole_star_question.dart';
 import 'simple_preflight.dart'
     show SimplePreflightStep, simplePreflightProvider, simplePreflightNext;
 import 'simple_preview_panel.dart'
@@ -66,7 +67,10 @@ class SimplePolarShutter extends ConsumerWidget {
     final gate = read.value;
     final goingHome = !active && gate == PolarReadyGate.goingHome;
     // A mount that could not be read: the rig judges the start, as in the panel.
-    final startable = gate == PolarReadyGate.start || (gate == null && read is AsyncError);
+    // Away from Home it still asks: the answer may be to start from here.
+    final startable = gate == PolarReadyGate.start ||
+        gate == PolarReadyGate.home ||
+        (gate == null && read is AsyncError);
     final notify = userNotifier(context, origin: SimpleStatusOrigin.polar);
     final l10n = context.l10n;
     final action = ref.read(polarAlignActionProvider.notifier);
@@ -104,11 +108,24 @@ class SimplePolarShutter extends ConsumerWidget {
           ? () => run(l10n.polarActionStopMount, (_) => polarStopGoingHome(ref))
           // It turns the mount: never under the main camera's frame.
           : startable && !busy && !ref.watch(mainCameraBusyProvider)
-          ? () => run(l10n.polarActionStart, (api) => api.start())
+          ? () async {
+              final mode = await simpleAskStartMode(context, ref);
+              if (mode != null && context.mounted) {
+                await polarStartAs(ref, l10n, mode, run);
+              }
+            }
           : null,
     );
   }
 }
+
+/// Simple's pole-star question for the site's hemisphere (Polaris north of
+/// the equator, Sigma Octantis south of it): the start mode, or null.
+Future<String?> simpleAskStartMode(BuildContext context, WidgetRef ref) =>
+    askPoleStar(
+      context,
+      southern: (ref.read(siteSettingsProvider).value?.latitudeDeg ?? 0) < 0,
+    );
 
 /// Polar align's panel beside the right rail, one step at a time
 /// ([PolarFlowStep]): Home then Start with the routine's settings (exposure,
@@ -305,6 +322,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           ),
         ?failure,
         PolarReadyControl(
+          askStartMode: (context) => simpleAskStartMode(context, ref),
           primaryStyle: kSimpleGoStyle,
           lineStyle: kSimpleCaption,
           // It turns the mount: never under the main camera's frame.

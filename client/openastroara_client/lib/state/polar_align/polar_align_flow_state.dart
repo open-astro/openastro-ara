@@ -4,6 +4,7 @@ import '../../models/mount_status.dart';
 import '../../models/polar_align.dart';
 import '../equipment/mount_home_state.dart';
 import '../equipment/mount_state.dart';
+import '../settings/polar_align_settings_state.dart';
 import 'polar_align_state.dart';
 
 /// The Polar Align screen, one step at a time. Both presentations (the Setup
@@ -48,7 +49,8 @@ PolarFlowStep polarFlowStep(PolarAlignLive live) => switch (live.phase) {
   _ => PolarFlowStep.ready,
 };
 
-/// What the Ready step offers, from the mount: every run starts from Home.
+/// What the Ready step offers, from the mount: a run from Home starts at Home;
+/// a run from here starts wherever the mount points.
 enum PolarReadyGate {
   /// No mount is connected.
   noMount,
@@ -65,28 +67,38 @@ enum PolarReadyGate {
   /// Home was asked here (or in the Mount window) and the mount is on its way.
   goingHome,
 
-  /// The mount is at Home, or cannot find Home by itself: Start.
+  /// The mount is at Home, cannot find Home by itself, or the run starts
+  /// from here: Start.
   start,
 }
 
-/// The Ready step's gate for [mount]; [homing] is [mountHomeProvider]. Pure —
-/// unit-tested.
-PolarReadyGate polarReadyGate(MountStatus? mount, {required bool homing}) {
+/// The Ready step's gate for [mount]; [homing] is [mountHomeProvider];
+/// [fromHere] a start from where the mount points, which never needs Home.
+/// Pure — unit-tested.
+PolarReadyGate polarReadyGate(
+  MountStatus? mount, {
+  required bool homing,
+  bool fromHere = false,
+}) {
   if (mount == null || !mount.isConnected) return PolarReadyGate.noMount;
   if (homing) return PolarReadyGate.goingHome;
   if (mount.parked) return PolarReadyGate.parked;
   if (mount.isBusy) return PolarReadyGate.moving;
   final canFindHome = mount.capabilities?.canFindHome ?? false;
-  return canFindHome && !mount.atHome
+  return canFindHome && !mount.atHome && !fromHere
       ? PolarReadyGate.home
       : PolarReadyGate.start;
 }
 
-/// The Ready step's gate from the live mount; loading and error are the
-/// mount read's own.
+/// The Ready step's gate from the live mount and the profile's start mode
+/// (from Home until the profile is in); loading and error are the mount
+/// read's own.
 final polarReadyGateProvider = Provider<AsyncValue<PolarReadyGate>>((ref) {
   final homing = ref.watch(mountHomeProvider);
+  final fromHere =
+      ref.watch(polarAlignSettingsProvider).value?.startMode ==
+      PolarAlignStartModes.here;
   return ref
       .watch(mountProvider)
-      .whenData((m) => polarReadyGate(m, homing: homing));
+      .whenData((m) => polarReadyGate(m, homing: homing, fromHere: fromHere));
 });

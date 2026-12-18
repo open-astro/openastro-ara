@@ -1087,6 +1087,14 @@ const features = <Feature>[
     ],
   ),
   Feature(
+    'Polar align from where the scope points, with no view of the pole',
+    simple: Way([
+      'section:polarAlign',
+      '#polar-align-home',
+    ], shows: '#simple-pole-star-no'),
+    full: Way(['Checklist', 'Polar align'], shows: '#polar-align-start-mode'),
+  ),
+  Feature(
     'Get guiding ready for the night',
     simple: Way(['section:guide'], shows: '#guiding-step-card'),
     full: Way(['Checklist', 'Guiding'], shows: '#guiding-step-card'),

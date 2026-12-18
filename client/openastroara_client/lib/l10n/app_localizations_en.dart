@@ -9790,4 +9790,79 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeAskNotSure => 'Not sure';
+
+  @override
+  String get paHereRefusalCounterweightUp =>
+      'Polar Align can\'t start from here: the counterweight is above level where the scope points now. Point the scope on the other side of the meridian, with the counterweight down, then start again.';
+
+  @override
+  String get paHereRefusalHorizon =>
+      'Polar Align can\'t turn the mount safely from here: its turns would take the scope under your horizon. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalCounterweight =>
+      'Polar Align can\'t turn the mount safely from here: its turns would lift the counterweight above level. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalClearance =>
+      'Polar Align can\'t turn the mount safely from here: its turns would take the scope past the clearance limit. Point lower in the sky, nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalUnread =>
+      'Polar Align can\'t start from here: the mount didn\'t say where it points. Check the mount\'s connection, then start again.';
+
+  @override
+  String get paHereRefusalGeneric =>
+      'Polar Align can\'t turn the mount safely from here. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHerePoleTitleNorth => 'Can you see Polaris from the scope?';
+
+  @override
+  String get paHerePoleTitleSouth =>
+      'Can you see Sigma Octantis from the scope?';
+
+  @override
+  String get paHerePoleBody =>
+      'Polar Align works best from Home, pointing at the pole. If trees or a house are in the way, it can start from any clear patch of sky instead.';
+
+  @override
+  String get paHerePoleYes => 'Yes, start from Home';
+
+  @override
+  String get paHerePoleYesSub => 'The usual way. Nothing to aim.';
+
+  @override
+  String get paHerePoleNo => 'No, start from where it points';
+
+  @override
+  String get paHerePoleNoSubNorth =>
+      'Point at clear sky, ideally south and high, then Start.';
+
+  @override
+  String get paHerePoleNoSubSouth =>
+      'Point at clear sky, ideally north and high, then Start.';
+
+  @override
+  String get paHerePointTitle => 'Start from where it points';
+
+  @override
+  String get paHerePointNorth =>
+      'Point the scope at clear sky, ideally high in the south, then press Start.';
+
+  @override
+  String get paHerePointSouth =>
+      'Point the scope at clear sky, ideally high in the north, then press Start.';
+
+  @override
+  String get paHereCancel => 'Cancel';
+
+  @override
+  String get paHereModeLabel => 'Start from';
+
+  @override
+  String get paHereModeHome => 'Home';
+
+  @override
+  String get paHereModeHere => 'Here';
 }

@@ -1021,22 +1021,28 @@ public static partial class EquipmentEndpoints {
     internal static void MapPolarAlign(IEndpointRouteBuilder polar) {
         polar.MapGet("/status", async (IPolarAlignService svc, CancellationToken ct) =>
             Results.Ok(await svc.GetStatusAsync(ct)));
-        // No body: the handler binds none, so whatever a caller sends is ignored. The run starts from the mount's Home
-        // position: a mount that can find Home and is not there is the polar-align-not-home Refusal, a parked mount
-        // polar-align-mount-parked, a guider that guides or another routine moving the mount polar-align-mount-busy.
-        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignStartAsync(svc, key, ct))
-            .WithSummary("Start polar alignment from the mount's Home position: measure, adjust, then Done.");
-        // The repeat test: the verify measurement `count` times from Home (2–5, default 3), nothing adjusted between them;
-        // the same refusals as /start, 400 for a count out of range.
-        polar.MapPost("/precision", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromBody] PolarAlignPrecisionRequestDto? request,
+        // No body: the handler binds none, so whatever a caller sends is ignored. The query's `mode` names where the run
+        // starts ("home" or "here"; none = the profile's last choice; 400 for any other). From Home a mount that can find
+        // Home and is not there is the polar-align-not-home Refusal; from here a turn that is not safe from where the mount
+        // points is polar-align-not-safe-here. A parked mount is polar-align-mount-parked, a guider that guides or another
+        // routine moving the mount polar-align-mount-busy.
+        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromQuery] string? mode,
                 IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignPrecisionAsync(svc, request?.Count, key, ct))
+            await PolarAlignStartAsync(svc, key, ct, mode))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Start polar alignment from the mount's Home position, or from where it points (mode=here): measure, adjust, then Done.");
+        // The repeat test: the verify measurement `count` times from Home, or from here with the query's mode=here (2–5,
+        // default 3), nothing adjusted between them; the same refusals as /start, 400 for a count or mode out of range.
+        polar.MapPost("/precision", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromBody] PolarAlignPrecisionRequestDto? request,
+                [FromQuery] string? mode, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignPrecisionAsync(svc, request?.Count, key, ct, mode))
             .Accepts<PolarAlignPrecisionRequestDto>(isOptional: true, "application/json")
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithSummary("Measure Polar Align's precision: the verify measurement repeated from Home, nothing adjusted.");
+            .WithSummary("Measure Polar Align's precision: the verify measurement repeated from Home (or from here), nothing adjusted.");
         polar.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.StopAsync(key, ct)))
             .WithSummary("Stop polar alignment and the mount where it is, a Find Home in flight included.");
@@ -1320,10 +1326,13 @@ public static partial class EquipmentEndpoints {
     // InvalidOperationException → 409 (typed, same as the guide ops), and a daemon-rejected lease (e.g.
     // "starting rejected while guiding") throws GuiderRpcException → 422 — rather than a raw 500. Stop is
     // best-effort about the lease (it never throws not-connected), so it needs no such mapping.
-    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct) {
+    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct, string? mode = null) {
         ArgumentNullException.ThrowIfNull(svc);
+        if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+            return Results.Problem("mode must be \"home\" or \"here\"", statusCode: StatusCodes.Status400BadRequest);
+        }
         try {
-            return Results.Accepted(value: await svc.StartAsync(idempotencyKey, ct));
+            return Results.Accepted(value: mode is null ? await svc.StartAsync(idempotencyKey, ct) : await svc.StartFromAsync(mode, idempotencyKey, ct));
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
@@ -1333,10 +1342,15 @@ public static partial class EquipmentEndpoints {
     }
 
     /// <summary>POST /polaralign/precision: the start's answers, and 400 for a count out of range.</summary>
-    public static async Task<IResult> PolarAlignPrecisionAsync(IPolarAlignService svc, int? count, string? idempotencyKey, CancellationToken ct) {
+    public static async Task<IResult> PolarAlignPrecisionAsync(IPolarAlignService svc, int? count, string? idempotencyKey, CancellationToken ct, string? mode = null) {
         ArgumentNullException.ThrowIfNull(svc);
+        if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+            return Results.Problem("mode must be \"home\" or \"here\"", statusCode: StatusCodes.Status400BadRequest);
+        }
         try {
-            return Results.Accepted(value: await svc.StartPrecisionAsync(count, idempotencyKey, ct));
+            return Results.Accepted(value: mode is null
+                ? await svc.StartPrecisionAsync(count, idempotencyKey, ct)
+                : await svc.StartPrecisionFromAsync(count, mode, idempotencyKey, ct));
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {

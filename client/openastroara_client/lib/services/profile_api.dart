@@ -956,7 +956,17 @@ class ProfileApi {
       camera: camera as String,
       framesPerPoint: (j['frames_per_point'] as num).toInt(),
       eastDirection: _eastDirectionFromRig(j),
+      startMode: _startModeFromRig(j),
     );
+  }
+
+  // Strict like the rest: home or here, nothing else.
+  static String _startModeFromRig(Map<String, dynamic> j) {
+    final mode = j['start_mode'];
+    if (mode != PolarAlignStartModes.home && mode != PolarAlignStartModes.here) {
+      throw FormatException('unknown start_mode', mode);
+    }
+    return mode as String;
   }
 
   // #2081 strict too: the key must be there; null is "by the site's

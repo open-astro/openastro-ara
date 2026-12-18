@@ -37,7 +37,7 @@ class _PolarApi implements PolarAlignClient {
   Future<void> measurePrecision({int count = 3}) async => calls.add('precision:$count');
   final calls = <String>[];
   @override
-  Future<void> start() async => calls.add('start');
+  Future<void> start({String? mode}) async => calls.add(mode == null ? 'start' : 'start:$mode');
   @override
   Future<void> stop() async => calls.add('stop');
   @override

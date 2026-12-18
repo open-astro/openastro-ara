@@ -29,6 +29,23 @@ void main() {
     );
   });
 
+  test('the polar-align section reads start_mode, an unknown one fails the read, and a save sends it', () async {
+    final rig = FakeSectionRig({
+      'polar-align': {...rigDefaults['polar-align']!, 'start_mode': 'here'},
+    });
+    final api = rig.api();
+    final here = await api.getPolarAlignSection();
+    expect(here.value.startMode, 'here');
+
+    await api.putPolarAlignSection(here.value.copyWith(startMode: 'home'), ifMatch: here.etag);
+    expect((rig.puts.single.body! as Map)['start_mode'], 'home');
+
+    final odd = FakeSectionRig({
+      'polar-align': {...rigDefaults['polar-align']!, 'start_mode': 'there'},
+    });
+    await expectLater(odd.api().getPolarAlignSection(), throwsA(isA<FormatException>()));
+  });
+
   test('a profile that still carries check_step_deg and stop_tracking_when_done reads, and a save sends neither', () async {
     final rig = FakeSectionRig({
       'polar-align': {

@@ -107,7 +107,9 @@ namespace OpenAstroAra.Server.Services {
             var sigma = PolarAlignGeometry.MeanStandardErrorArcsec(scatter, solves.Count);
             // The point's frames come from one camera: its pixel scale sets the point's floor.
             var scale = solves.Select(p => p.S.PixelScaleArcsec).FirstOrDefault(v => v is double x && double.IsFinite(x) && x > 0);
-            return (new PolarAlignSolveOutcome(true, ra, dec, SigmaArcsec: sigma, Solves: solves.Count, PixelScaleArcsec: scale), meanAt, scatter);
+            // The frames' position angle (the first that has one): a start from here checks the mount's pier side with it.
+            var angle = solves.Select(p => p.S.PositionAngleDeg).FirstOrDefault(v => v is double x && double.IsFinite(x));
+            return (new PolarAlignSolveOutcome(true, ra, dec, angle, SigmaArcsec: sigma, Solves: solves.Count, PixelScaleArcsec: scale), meanAt, scatter);
         }
 
         /// <summary>The uncertainty of the three-point fit of <see cref="FitThreePointOrFail"/>:
@@ -115,16 +117,17 @@ namespace OpenAstroAra.Server.Services {
         /// the fit to the axis error at the last point's time.</summary>
         /// <exception cref="RoutineFailedException"><c>axis_fit_failed</c>, as the fit itself (a fit that just
         /// succeeded on these points does not refuse 1″ away from them).</exception>
+        /// <param name="refracted">A start from here: the fit is the refracted one (<see cref="FitThreePointOrFail"/>).</param>
         internal static FitUncertainty FitUncertaintyFor(
                 (PolarAlignSolveOutcome S, DateTimeOffset At) p1, (PolarAlignSolveOutcome S, DateTimeOffset At) p2,
-                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, bool north, SiteSettingsDto site) {
+                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, bool north, SiteSettingsDto site, bool refracted = false) {
             ArgumentNullException.ThrowIfNull(site);
             (double RaDeg, double DecDeg, double SigmaArcsec) ToRef((PolarAlignSolveOutcome S, DateTimeOffset At) p) =>
                 (p.S.RaDegJnow + (p3.At - p.At).TotalSeconds * SiderealDegPerSecond, p.S.DecDegJnow, PointSigmaArcsec(p.S));
             var (a, b, c) = (ToRef(p1), ToRef(p2), ToRef(p3));
             (double Alt, double Az, double Total) sigma;
             try {
-                sigma = PolarAlignGeometry.AxisErrorSigma(a, b, c, north, site.LatitudeDeg, site.LongitudeDeg, p3.At);
+                sigma = PolarAlignGeometry.AxisErrorSigma(a, b, c, north, site.LatitudeDeg, site.LongitudeDeg, p3.At, refracted);
             } catch (ArgumentOutOfRangeException ex) {
                 throw new RoutineFailedException("axis_fit_failed", ex.Message);
             }

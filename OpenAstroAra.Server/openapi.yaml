@@ -2590,23 +2590,47 @@ paths:
     post:
       tags:
         - Equipment
-      summary: 'Start polar alignment from the mount''s Home position: measure, adjust, then Done.'
+      summary: 'Start polar alignment from the mount''s Home position, or from where it points (mode=here): measure, adjust, then Done.'
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
+        - name: mode
+          in: query
+          schema:
+            type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaralign/precision:
     post:
       tags:
         - Equipment
-      summary: 'Measure Polar Align''s precision: the verify measurement repeated from Home, nothing adjusted.'
+      summary: 'Measure Polar Align''s precision: the verify measurement repeated from Home (or from here), nothing adjusted.'
       parameters:
         - name: Idempotency-Key
           in: header
+          schema:
+            type: string
+        - name: mode
+          in: query
           schema:
             type: string
       requestBody:
@@ -15793,6 +15817,9 @@ components:
           type:
             - 'null'
             - boolean
+        start_mode:
+          type: string
+          default: home
     PoseSolveAvailabilityDto:
       required:
         - available
@@ -16434,6 +16461,7 @@ components:
         - counterweight-limit
         - polar-align-mount-parked
         - polar-align-not-home
+        - polar-align-not-safe-here
         - polar-align-moving-mount
         - polar-align-mount-busy
         - first-flip-not-completed

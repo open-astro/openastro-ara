@@ -15965,6 +15965,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not sure'**
   String get homeAskNotSure;
+
+  /// Refusal (polar-align-not-safe-here, risks counterweight_up_now): a Polar Align start from where the mount points, refused because the counterweight is already above level
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t start from here: the counterweight is above level where the scope points now. Point the scope on the other side of the meridian, with the counterweight down, then start again.'**
+  String get paHereRefusalCounterweightUp;
+
+  /// Refusal (polar-align-not-safe-here, risks horizon): even the smallest Polar Align turn from here would go under the horizon
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here: its turns would take the scope under your horizon. Point higher in the east or nearer the meridian, then start again.'**
+  String get paHereRefusalHorizon;
+
+  /// Refusal (polar-align-not-safe-here, risks counterweight): even the smallest Polar Align turn from here would lift the counterweight above level
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here: its turns would lift the counterweight above level. Point higher in the east or nearer the meridian, then start again.'**
+  String get paHereRefusalCounterweight;
+
+  /// Refusal (polar-align-not-safe-here, risks clearance): even the smallest Polar Align turn from here would pass the clearance (zenith) limit
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here: its turns would take the scope past the clearance limit. Point lower in the sky, nearer the meridian, then start again.'**
+  String get paHereRefusalClearance;
+
+  /// Refusal (polar-align-not-safe-here, risks unread): the mount's pointing could not be read for a start from here
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t start from here: the mount didn\'t say where it points. Check the mount\'s connection, then start again.'**
+  String get paHereRefusalUnread;
+
+  /// Refusal (polar-align-not-safe-here) with no reason given
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here. Point higher in the east or nearer the meridian, then start again.'**
+  String get paHereRefusalGeneric;
+
+  /// Simple Polar Align: question before Start, northern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Can you see Polaris from the scope?'**
+  String get paHerePoleTitleNorth;
+
+  /// Simple Polar Align: question before Start, southern hemisphere (the southern pole star)
+  ///
+  /// In en, this message translates to:
+  /// **'Can you see Sigma Octantis from the scope?'**
+  String get paHerePoleTitleSouth;
+
+  /// Simple Polar Align: the pole star question's explanation
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align works best from Home, pointing at the pole. If trees or a house are in the way, it can start from any clear patch of sky instead.'**
+  String get paHerePoleBody;
+
+  /// Simple Polar Align: answer Yes to the pole star question
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, start from Home'**
+  String get paHerePoleYes;
+
+  /// Simple Polar Align: second line under the Yes answer
+  ///
+  /// In en, this message translates to:
+  /// **'The usual way. Nothing to aim.'**
+  String get paHerePoleYesSub;
+
+  /// Simple Polar Align: answer No to the pole star question
+  ///
+  /// In en, this message translates to:
+  /// **'No, start from where it points'**
+  String get paHerePoleNo;
+
+  /// Simple Polar Align: second line under the No answer, northern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point at clear sky, ideally south and high, then Start.'**
+  String get paHerePoleNoSubNorth;
+
+  /// Simple Polar Align: second line under the No answer, southern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point at clear sky, ideally north and high, then Start.'**
+  String get paHerePoleNoSubSouth;
+
+  /// Simple Polar Align: title of the step after answering No
+  ///
+  /// In en, this message translates to:
+  /// **'Start from where it points'**
+  String get paHerePointTitle;
+
+  /// Polar Align from here: where to point first, northern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point the scope at clear sky, ideally high in the south, then press Start.'**
+  String get paHerePointNorth;
+
+  /// Polar Align from here: where to point first, southern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point the scope at clear sky, ideally high in the north, then press Start.'**
+  String get paHerePointSouth;
+
+  /// Simple Polar Align: closes the pole star question without starting
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get paHereCancel;
+
+  /// Polar Align panel (Standard): label of the From Home / From here choice
+  ///
+  /// In en, this message translates to:
+  /// **'Start from'**
+  String get paHereModeLabel;
+
+  /// Polar Align panel (Standard): start from Home, pointing at the pole
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get paHereModeHome;
+
+  /// Polar Align panel (Standard): start from where the mount points now
+  ///
+  /// In en, this message translates to:
+  /// **'Here'**
+  String get paHereModeHere;
 }
 
 class _AppLocalizationsDelegate

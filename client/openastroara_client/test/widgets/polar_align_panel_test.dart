@@ -47,14 +47,18 @@ class _FakePolarAlignClient implements PolarAlignClient {
   Object? refuseStart;
 
   @override
-  Future<void> start() async {
+  Future<void> start({String? mode}) async {
     if (refuseStart case final e?) throw e;
     if (refuseOnce case final e?) {
       refuseOnce = null;
       throw e;
     }
     calls.add('start');
+    modes.add(mode);
   }
+
+  /// Each start's mode, in order.
+  final modes = <String?>[];
   @override
   Future<void> stop() async => calls.add('stop');
   @override
@@ -498,6 +502,48 @@ void main() {
       await tester.tap(find.byKey(const Key('polar-align-start')));
       await tester.pumpAndSettle();
       expect(api.calls, ['start']);
+    });
+
+    testWidgets('Standard: the start choice shows the profile\'s last one, and a pick of Here saves it', (tester) async {
+      final api = _FakePolarAlignClient();
+      await tester.pumpWidget(_harness(api, const PolarAlignLive(), mount: FakeMount.awayFromHome()));
+      await tester.pumpAndSettle();
+      final choice = tester.widget<SegmentedButton<String>>(find.byKey(const Key('polar-align-start-mode')));
+      expect(choice.selected, {PolarAlignStartModes.home});
+      expect(tester.getSize(find.text(_en.paHereModeHere)).height, greaterThan(0));
+      await tester.tap(find.text(_en.paHereModeHere));
+      await tester.pumpAndSettle();
+      expect(api.section.puts.single.startMode, PolarAlignStartModes.here);
+    });
+
+    testWidgets('Standard, From here on a mount away from Home: Start with where to point, no Home, and the start says here', (tester) async {
+      final api = _FakePolarAlignClient()..settings = rigPolarAlign.copyWith(startMode: PolarAlignStartModes.here);
+      final mount = FakeMount.awayFromHome();
+      await tester.pumpWidget(_harness(api, const PolarAlignLive(), mount: mount));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('polar-align-home')), findsNothing, reason: 'a run from here never needs Home');
+      expect(find.text(_en.paHerePointNorth), findsOneWidget);
+      expect(find.text('The mount turns 60° in all from Home, in two halves, and measures its axis.'), findsNothing);
+      await tester.tap(find.byKey(const Key('polar-align-start')));
+      await tester.pumpAndSettle();
+      expect(api.modes, [PolarAlignStartModes.here]);
+      expect(mount.calls, isEmpty);
+    });
+
+    testWidgets('Standard, a start refused as not safe from here says why in the app\'s words', (tester) async {
+      final api = _FakePolarAlignClient()
+        ..settings = rigPolarAlign.copyWith(startMode: PolarAlignStartModes.here)
+        ..refuseStart = const Refusal(
+            cause: RefusalCause.polarAlignNotSafeHere,
+            reason: 'polar-align-not-safe-here',
+            detail: 'the daemon sentence',
+            parameters: {'risks': 'horizon'},
+            status: 409);
+      await tester.pumpWidget(_harness(api, const PolarAlignLive(), mount: FakeMount.awayFromHome()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('polar-align-start')));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.paHereRefusalHorizon), findsOneWidget);
     });
 
     testWidgets('Ready, a parked mount: Unpark is the one button; with no mount Start is off and says why', (tester) async {
