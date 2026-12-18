@@ -14453,6 +14453,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Load log…'**
   String get guideGraphLoadLog;
+
+  /// Simple Mode: under planNotPolarAligned in the question asked when the plan starts and polar alignment is not done tonight
+  ///
+  /// In en, this message translates to:
+  /// **'On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.'**
+  String get planNotPolarAlignedDetail;
+
+  /// Simple Mode: answer to the not-polar-aligned question; opens Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Polar align first'**
+  String get planPolarAlignFirst;
+
+  /// Simple Mode: answer to the not-polar-aligned question; starts the plan
+  ///
+  /// In en, this message translates to:
+  /// **'Start anyway'**
+  String get planStartAnyway;
 }
 
 class _AppLocalizationsDelegate

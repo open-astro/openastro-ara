@@ -2389,5 +2389,8 @@
   "guideGraphPixels": "Pixels",
   "guideGraphCorrections": "Correções",
   "guideGraphClear": "Limpar",
-  "guideGraphLoadLog": "Abrir log…"
+  "guideGraphLoadLog": "Abrir log…",
+  "planNotPolarAlignedDetail": "Numa montagem montada hoje à noite, o apontamento e as exposições longas sofrem sem ele. Se a montagem já está alinhada, num pilar fixo, é só iniciar.",
+  "planPolarAlignFirst": "Alinhar primeiro",
+  "planStartAnyway": "Iniciar mesmo assim"
 }

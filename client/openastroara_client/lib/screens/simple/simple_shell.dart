@@ -1115,6 +1115,22 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     });
     // Fetched once per rig, so the Ara sheet has its versions on its first frame.
     ref.listen(daemonVersionsProvider, (_, _) {});
+    // A pill's answer opens a mode with its panel (Polar align first).
+    ref.listen(simpleOpenModeProvider, (_, next) {
+      switch (next?.mode) {
+        case final mode?:
+          _pickTab(mode);
+        // Upright, a pill never shows over an open panel: close it.
+        case null when next != null && companionPortrait(context, ref):
+          setState(() {
+            _device = null;
+            _popover = _Popover.none;
+            _closeSheet();
+          });
+        case null:
+          break;
+      }
+    });
     // Preflight opens each step on its panel, and ends on the plan.
     ref.listen(simplePreflightProvider, (previous, next) {
       if (previous == null && next == null) return;

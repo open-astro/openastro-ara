@@ -1293,7 +1293,12 @@ const features = <Feature>[
   ),
   Feature(
     'Be asked before a run starts with polar alignment not done',
-    simple: Gap('The plan says so in a line, and starts.'),
+    simple: ByItself(
+      'you press the Plan shutter',
+      provenBy: 'test/both_looks/polar_question_test.dart',
+      test:
+          r'${look.title}: the Plan shutter asks before an unaligned start, and each answer does what it says',
+    ),
     full: ByItself(
       'you press Run',
       provenBy: 'test/widgets/sequencer/sequencer_run_controls_test.dart',

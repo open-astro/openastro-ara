@@ -8796,6 +8796,16 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get guideGraphLoadLog => 'Load log…';
+
+  @override
+  String get planNotPolarAlignedDetail =>
+      'On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.';
+
+  @override
+  String get planPolarAlignFirst => 'Polar align first';
+
+  @override
+  String get planStartAnyway => 'Start anyway';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17672,4 +17682,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guideGraphLoadLog => 'Abrir log…';
+
+  @override
+  String get planNotPolarAlignedDetail =>
+      'Numa montagem montada hoje à noite, o apontamento e as exposições longas sofrem sem ele. Se a montagem já está alinhada, num pilar fixo, é só iniciar.';
+
+  @override
+  String get planPolarAlignFirst => 'Alinhar primeiro';
+
+  @override
+  String get planStartAnyway => 'Iniciar mesmo assim';
 }

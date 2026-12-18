@@ -384,9 +384,12 @@ Future<ProviderContainer> _pump(
   List<PlanningFilter> filters = _lrgb,
   bool filtersLoaded = true,
   List<TonightSkyObject> tonight = const [],
+  // Aligned tonight, so a start asks no polar alignment question.
+  SetupStepState polar = SetupStepState.done,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      nightPolarAlignStateProvider.overrideWithValue(polar),
       filterWheelProvider.overrideWith(() => _Wheel(true)),
       ...overrides.cast(),
       tonightSkyProvider.overrideWith((ref) async => tonight),
@@ -2301,8 +2304,8 @@ void main() {
           (tester) async {
         await _pump(tester, _Seq(),
             SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+            polar: aligned,
             overrides: [
-              nightPolarAlignStateProvider.overrideWithValue(aligned),
               simplePermanentPierPrefsProvider.overrideWithValue(_Prefs(permanent)),
             ]);
         expect(find.text('Not polar aligned tonight'), shown ? findsOneWidget : findsNothing);

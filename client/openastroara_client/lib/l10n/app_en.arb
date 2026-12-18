@@ -10140,5 +10140,11 @@
   "guideGraphClear": "Clear",
   "@guideGraphClear": {"description": "Simple Mode guiding graph: empty the graph (also ends a log replay)"},
   "guideGraphLoadLog": "Load log…",
-  "@guideGraphLoadLog": {"description": "Simple Mode guiding graph: play a saved PHD2 guide log through the graph (desktop only)"}
+  "@guideGraphLoadLog": {"description": "Simple Mode guiding graph: play a saved PHD2 guide log through the graph (desktop only)"},
+  "planNotPolarAlignedDetail": "On a mount you set up tonight, pointing and long frames suffer without it. If the mount is already aligned, on a permanent pier, just start.",
+  "@planNotPolarAlignedDetail": {"description": "Simple Mode: under planNotPolarAligned in the question asked when the plan starts and polar alignment is not done tonight"},
+  "planPolarAlignFirst": "Polar align first",
+  "@planPolarAlignFirst": {"description": "Simple Mode: answer to the not-polar-aligned question; opens Polar align"},
+  "planStartAnyway": "Start anyway",
+  "@planStartAnyway": {"description": "Simple Mode: answer to the not-polar-aligned question; starts the plan"}
 }
