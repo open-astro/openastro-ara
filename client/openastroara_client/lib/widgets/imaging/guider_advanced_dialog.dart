@@ -531,7 +531,10 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
         isDense: true,
         value: _draft[f.key] as bool?,
         items: [
-          DropdownMenuItem<bool?>(value: null, child: Text(guiderLabel)),
+          DropdownMenuItem<bool?>(
+            value: null,
+            child: Text(f.unsetLabel ?? guiderLabel),
+          ),
           const DropdownMenuItem<bool?>(value: true, child: Text('On')),
           const DropdownMenuItem<bool?>(value: false, child: Text('Off')),
         ],

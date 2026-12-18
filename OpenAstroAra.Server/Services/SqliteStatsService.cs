@@ -203,13 +203,12 @@ public sealed class SqliteStatsService : IStatsService {
     }
 
     public async Task<StatsGuidingDto> GetGuidingAsync(DateTimeOffset? since, CancellationToken ct) {
-        // Guiding RMS per frame is captured (guiding_rms_arcsec column),
-        // but separated RA/Dec RMS columns don't exist yet — null those.
-        // Time series + summary stats are derivable.
+        // Guiding RMS per light frame, recorded while it was exposed (total, RA and Dec; RA/Dec are null on rows
+        // older than those columns). Time series + summary stats are derivable.
         await using var conn = _db.OpenConnection();
         await using var cmd = conn.CreateCommand();
         var sql = """
-            SELECT captured_utc, guiding_rms_arcsec
+            SELECT captured_utc, guiding_rms_arcsec, guiding_rms_ra_arcsec, guiding_rms_dec_arcsec
             FROM frames
             WHERE guiding_rms_arcsec IS NOT NULL
             """;
@@ -226,7 +225,9 @@ public sealed class SqliteStatsService : IStatsService {
             while (await reader.ReadAsync(ct)) {
                 var ts = DateTimeOffset.Parse(reader.GetString(0));
                 var rms = reader.GetDouble(1);
-                samples.Add(new GuidingRmsPointDto(Timestamp: ts, RmsArcsec: rms, RaRms: null, DecRms: null));
+                double? ra = await reader.IsDBNullAsync(2, ct) ? null : reader.GetDouble(2);
+                double? dec = await reader.IsDBNullAsync(3, ct) ? null : reader.GetDouble(3);
+                samples.Add(new GuidingRmsPointDto(Timestamp: ts, RmsArcsec: rms, RaRms: ra, DecRms: dec));
                 values.Add(rms);
             }
         }

@@ -9345,6 +9345,115 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get unitsNeedOptics =>
       'Enter the main and guide optics to see this in guide-camera pixels';
+
+  @override
+  String get frameGuidingTitle => 'Guiding';
+
+  @override
+  String frameGuidingRms(String total, String ra, String dec, String peak) {
+    return 'Guiding $total″ (RA $ra″, Dec $dec″), peak $peak″';
+  }
+
+  @override
+  String get frameGuidingNone => 'Nothing was guided during this frame';
+
+  @override
+  String frameStretchRa(String rms) {
+    return 'Stars stretched along RA: RA guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchDec(String rms) {
+    return 'Stars stretched along Dec: Dec guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchBetween(String rms) {
+    return 'Stars stretched between RA and Dec: guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchPicture(String angle) {
+    return 'Stars stretched at $angle° in the picture (no plate solve yet to tell RA from Dec)';
+  }
+
+  @override
+  String frameGuidingHigh(String median) {
+    return 'Guiding far worse than tonight\'s usual $median″';
+  }
+
+  @override
+  String get frameStretchHigh =>
+      'Stars far more stretched than tonight\'s usual';
+
+  @override
+  String get frameStartedUnsettled => 'Started before guiding settled';
+
+  @override
+  String get frameNightTitle => 'Guiding tonight';
+
+  @override
+  String get frameNightTuningOff => 'Ara tunes guiding is off.';
+
+  @override
+  String get frameNightNoChanges => 'Ara has not changed guiding tonight.';
+
+  @override
+  String get frameNightAxisRa => 'RA';
+
+  @override
+  String get frameNightAxisDec => 'Dec';
+
+  @override
+  String frameNightRaised(String axis, String pct) {
+    return '$axis correction raised to $pct%';
+  }
+
+  @override
+  String frameNightLowered(String axis, String pct) {
+    return '$axis correction lowered to $pct%';
+  }
+
+  @override
+  String frameNightExposure(String sec) {
+    return 'guide exposure changed to $sec s';
+  }
+
+  @override
+  String frameNightLine(String time, String change, String outcome) {
+    return '$time guiding: $change$outcome';
+  }
+
+  @override
+  String get frameNightRounder => ', stars rounder after';
+
+  @override
+  String get frameNightBetter => ', guiding better after';
+
+  @override
+  String get frameNightNoWorse => ', no worse after';
+
+  @override
+  String get frameNightReverted => ', put back: frames got worse';
+
+  @override
+  String get frameNightChecking => ', checking the next frames';
+
+  @override
+  String get frameNightNoneFlagged => 'No frame stood out tonight.';
+
+  @override
+  String frameNightFlaggedCount(String count, String total) {
+    return '$count of $total frames stood out';
+  }
+
+  @override
+  String frameNightFlaggedLine(String time, String target, String reason) {
+    return '$time $target: $reason';
+  }
+
+  @override
+  String get frameNightNoFrames => 'No guided frames tonight yet.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -18772,4 +18881,115 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get unitsNeedOptics =>
       'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia';
+
+  @override
+  String get frameGuidingTitle => 'Guiagem';
+
+  @override
+  String frameGuidingRms(String total, String ra, String dec, String peak) {
+    return 'Guiagem $total″ (RA $ra″, Dec $dec″), pico $peak″';
+  }
+
+  @override
+  String get frameGuidingNone => 'Nada foi guiado durante este quadro';
+
+  @override
+  String frameStretchRa(String rms) {
+    return 'Estrelas alongadas em RA: guiagem de RA $rms″ neste quadro';
+  }
+
+  @override
+  String frameStretchDec(String rms) {
+    return 'Estrelas alongadas em Dec: guiagem de Dec $rms″ neste quadro';
+  }
+
+  @override
+  String frameStretchBetween(String rms) {
+    return 'Estrelas alongadas entre RA e Dec: guiagem $rms″ neste quadro';
+  }
+
+  @override
+  String frameStretchPicture(String angle) {
+    return 'Estrelas alongadas a $angle° na imagem (ainda sem plate solve para separar RA de Dec)';
+  }
+
+  @override
+  String frameGuidingHigh(String median) {
+    return 'Guiagem bem pior que o normal desta noite, $median″';
+  }
+
+  @override
+  String get frameStretchHigh =>
+      'Estrelas bem mais alongadas que o normal desta noite';
+
+  @override
+  String get frameStartedUnsettled =>
+      'Começou antes de a guiagem se estabilizar';
+
+  @override
+  String get frameNightTitle => 'Guiagem desta noite';
+
+  @override
+  String get frameNightTuningOff =>
+      'O ajuste automático da guiagem está desligado.';
+
+  @override
+  String get frameNightNoChanges => 'O Ara não mudou a guiagem esta noite.';
+
+  @override
+  String get frameNightAxisRa => 'RA';
+
+  @override
+  String get frameNightAxisDec => 'Dec';
+
+  @override
+  String frameNightRaised(String axis, String pct) {
+    return 'correção de $axis aumentada para $pct%';
+  }
+
+  @override
+  String frameNightLowered(String axis, String pct) {
+    return 'correção de $axis reduzida para $pct%';
+  }
+
+  @override
+  String frameNightExposure(String sec) {
+    return 'exposição de guiagem mudada para $sec s';
+  }
+
+  @override
+  String frameNightLine(String time, String change, String outcome) {
+    return '$time guiagem: $change$outcome';
+  }
+
+  @override
+  String get frameNightRounder => ', estrelas mais redondas depois';
+
+  @override
+  String get frameNightBetter => ', guiagem melhor depois';
+
+  @override
+  String get frameNightNoWorse => ', sem piora depois';
+
+  @override
+  String get frameNightReverted => ', desfeito: os quadros pioraram';
+
+  @override
+  String get frameNightChecking => ', conferindo os próximos quadros';
+
+  @override
+  String get frameNightNoneFlagged => 'Nenhum quadro se destacou esta noite.';
+
+  @override
+  String frameNightFlaggedCount(String count, String total) {
+    return '$count de $total quadros se destacaram';
+  }
+
+  @override
+  String frameNightFlaggedLine(String time, String target, String reason) {
+    return '$time $target: $reason';
+  }
+
+  @override
+  String get frameNightNoFrames => 'Ainda não há quadros guiados esta noite.';
 }

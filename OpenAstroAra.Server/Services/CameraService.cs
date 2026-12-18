@@ -744,13 +744,13 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Catch-classify-rethrow boundary: any device/driver exception during expose/download is published as the §42.2 op_error fault and rethrown unchanged to the caller's existing boundary; genuine cancellation is filtered first. CA1031's catch-classify-rethrow boundary applies.")]
     private async Task<(ushort[] Pixels, int Width, int Height, DateTimeOffset CapturedAt)?> ExposeAndDownloadAsync(
-            ICameraDevice client, Guid frameId, ExposureRequestDto request, string kind, CancellationToken ct) {
+            ICameraDevice client, Guid frameId, ExposureRequestDto request, string kind, CancellationToken ct, FrameGuidingCapture? guiding = null) {
         // Entry checkpoint: ApplyExposureSettings is up to 18 synchronous Alpaca round-trips with no
         // ct hook, so honor a cancel that arrived before any device work begins. Inert for REST.
         ct.ThrowIfCancellationRequested();
         var announced = false;
         try {
-            return await ExposeAndDownloadCoreAsync(client, frameId, request, kind, () => announced = true, ct).ConfigureAwait(false);
+            return await ExposeAndDownloadCoreAsync(client, frameId, request, kind, () => announced = true, ct, guiding).ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             // genuine caller cancellation — not a device fault, but a client holding a timer for
             // the announced exposure still needs to hear it ended.
@@ -770,7 +770,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     }
 
     private async Task<(ushort[] Pixels, int Width, int Height, DateTimeOffset CapturedAt)?> ExposeAndDownloadCoreAsync(
-            ICameraDevice client, Guid frameId, ExposureRequestDto request, string kind, Action markAnnounced, CancellationToken ct) {
+            ICameraDevice client, Guid frameId, ExposureRequestDto request, string kind, Action markAnnounced, CancellationToken ct,
+            FrameGuidingCapture? guiding = null) {
         var timing = System.Diagnostics.Stopwatch.StartNew();
         ApplyExposureSettings(client, request);
         var settingsMs = timing.ElapsedMilliseconds;
@@ -788,6 +789,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         Interlocked.Exchange(ref _abortRequested, 0);
         // #1177 — DARK and BIAS close the shutter (light=false); everything else (light, flat,
         // snapshot, analysis, live view) exposes to the sky. `kind` is the lower-cased image type.
+        // A light's guiding is recorded from the shutter opening to ImageReady (the download is not the exposure).
+        guiding?.Begin();
         client.StartExposure(request.ExposureSec, IsLightExposure(kind));
         // Announce AFTER StartExposure returned: a driver that rejects the exposure throws here and
         // the caller's catch must not have to retract a start that never happened.
@@ -801,6 +804,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             TryAbortQuietly(client); // sequencer cancel mid-exposure: stop the camera, then propagate
             throw;
+        } finally {
+            guiding?.End();
         }
         switch (ready) {
             case ImageWait.Lost:
@@ -920,7 +925,13 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         if (!IsFilterIndependent(imageType)) {
             request = WithInstalledFilter(request);
         }
-        var exposed = await ExposeAndDownloadAsync(client, frameId, request, imageType.ToLowerInvariant(), ct).ConfigureAwait(false);
+        var guiding = NewFrameGuidingCapture(frameType);
+        (ushort[] Pixels, int Width, int Height, DateTimeOffset CapturedAt)? exposed;
+        try {
+            exposed = await ExposeAndDownloadAsync(client, frameId, request, imageType.ToLowerInvariant(), ct, guiding).ConfigureAwait(false);
+        } finally {
+            guiding?.End(); // a throw before ImageReady must not leave the recording open
+        }
         if (exposed is null) {
             return false; // abandoned (disconnect/supersede) or not-ready — already logged
         }
@@ -948,6 +959,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             FocuserPosition = focuserPos, RotatorDeg = rotatorDeg, Pointing = pointing, SensorTemp = sensorTemp,
             TempSetPoint = tempSetPoint, CoolerSetpointC = CoolerSetpointFrom(coolerOn, tempSetPoint), Conditions = conditions,
             Night = night, SessionId = CaptureSessionScope.Current, CcdTemperatureC = CachedCcdTemperature(),
+            Guiding = guiding?.Stats, StartedUnsettled = guiding?.StartedUnsettled, SkyNorthImageDeg = frameType == FrameType.Light ? SkyNorthFor(pointing) : null,
         };
         if (saveInBackground) {
             if (frameType == FrameType.Light) {
@@ -1045,6 +1057,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
 
     // Test seam: frame analysis without synthesizing a detectable star field.
     internal Func<ReadOnlyMemory<ushort>, int, int, (double Hfr, int Stars)>? AnalysisMetricOverride { get; set; }
+    // Test seam: the analysis with a star shape (eccentricity and the stars' common long axis).
+    internal Func<ReadOnlyMemory<ushort>, int, int, (double Hfr, int Stars, double Eccentricity, double? ElongationDeg)>? AnalysisShapeOverride { get; set; }
 
     private sealed record AnalysisJob(Guid FrameId, ushort[] Pixels, int Width, int Height, string? FilterName, double ExposureSec);
 
@@ -1100,10 +1114,13 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             double hfr, fwhm = double.NaN, eccentricity = double.NaN;
             int stars;
             int? clipped = null;
-            if (AnalysisMetricOverride is { } metric) {
+            double? elongation = null;
+            if (AnalysisShapeOverride is { } shape) {
+                (hfr, stars, eccentricity, elongation) = shape(pixels, width, height);
+            } else if (AnalysisMetricOverride is { } metric) {
                 (hfr, stars) = metric(pixels, width, height);
             } else {
-                (hfr, stars, fwhm, eccentricity, clipped) = DefaultAnalysisMetric(pixels, width, height);
+                (hfr, stars, fwhm, eccentricity, clipped, elongation) = DefaultAnalysisMetric(pixels, width, height);
             }
             // Before the too-few-stars return: a frame of nothing but clipped stars still reports them.
             if (_frames is not null && clipped is { } clippedStars) {
@@ -1124,6 +1141,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             }
             if (!double.IsNaN(eccentricity)) {
                 _frameQuality?.Record(frameId, eccentricity, fwhm, exposureSec);
+                GuidingObserver?.FrameShape(frameId, hfr, eccentricity);
+            }
+            if (_frames is not null && elongation is double axis) {
+                await _frames.UpdateStarElongationAsync(frameId, axis, CancellationToken.None).ConfigureAwait(false);
             }
             // The §59.5 HFR-drift trigger's data feed. The filter is the REQUESTED name — the
             // same name SwitchFilter drives the wheel by, so it matches the trigger's
@@ -1173,11 +1194,14 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     internal static StarDetectionParams AnalysisDetectionParams(int maxStars = 0) =>
         new() { Sensitivity = 8.0, NoiseReduction = 0, IsAutoFocus = false, MaxNumberOfStars = maxStars };
 
-    private static (double Hfr, int Stars, double FwhmPx, double Eccentricity, int ClippedStars) DefaultAnalysisMetric(ushort[] pixels, int width, int height) {
+    private static (double Hfr, int Stars, double FwhmPx, double Eccentricity, int ClippedStars, double? ElongationDeg) DefaultAnalysisMetric(ushort[] pixels, int width, int height) {
         var result = StarDetector.Detect(
             pixels, width, height, AnalysisDetectionParams(), CancellationToken.None);
         var features = FocusFeatureExtractor.Extract(result);
-        return (result.AverageHFR, result.DetectedStars, features.MedianFWHM, TrackingProbeService.Eccentricity(features.MedianRoundness), result.ClippedStars);
+        // The Guiding step: the direction the stars share, if they share one (guiding or tracking error stretches
+        // every star the same way; coma and tilt do not).
+        var elongation = StarElongation.CommonAxisDeg(result.StarList.Select(st => (st.ElongationAngleDeg, st.Roundness)));
+        return (result.AverageHFR, result.DetectedStars, features.MedianFWHM, TrackingProbeService.Eccentricity(features.MedianRoundness), result.ClippedStars, elongation);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -1376,7 +1400,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     /// Zstandard when the profile compresses) and return its path. <paramref name="options"/> is a
     /// test seam; null reads the profile.
     /// </summary>
-    internal string WriteFrame(Guid frameId, ushort[] pixels, int width, int height, ExposureRequestDto request, string imageType, DateTimeOffset capturedAt, int? focuserPosition = null, string? targetName = null, double? sensorTemp = null, double? tempSetPoint = null, ObservingConditionsDto? conditions = null, FramePointing? pointing = null, double? rotatorMechanicalDeg = null, DateOnly? night = null, FrameWriteOptions? options = null) {
+    internal string WriteFrame(Guid frameId, ushort[] pixels, int width, int height, ExposureRequestDto request, string imageType, DateTimeOffset capturedAt, int? focuserPosition = null, string? targetName = null, double? sensorTemp = null, double? tempSetPoint = null, ObservingConditionsDto? conditions = null, FramePointing? pointing = null, double? rotatorMechanicalDeg = null, DateOnly? night = null, FrameWriteOptions? options = null, GuidingFrameStats? guiding = null) {
         options ??= ResolveWriteOptions(imageType);
         var dir = ResolveFramesDir();
         Directory.CreateDirectory(dir);
@@ -1426,6 +1450,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             fits.SetHeader("YBAYROFF", 0, "Bayer Y offset (baked into BAYERPAT)");
         }
         WriteStandardHeaders(fits, request, targetName, sensorTemp, tempSetPoint, conditions, capturedAt, pointing);
+        WriteGuidingHeaders(fits, guiding);
         fits.Complete(); // §28.7 atomic finish
         return path;
     }

@@ -92,6 +92,7 @@ public sealed partial class GuiderService : IGuiderMediator {
             return false;
         }
         ThrowIfOutOfStep("A run's Start Guiding");
+        NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
         return await guider.StartGuiding(forceCalibration, progress ?? _noProgress, token).ConfigureAwait(false);
     }
@@ -237,6 +238,8 @@ public sealed partial class GuiderService : IGuiderMediator {
             LastDitherStartedUnsettled = false;
             return false;
         }
+        // "Ara tunes guiding": between frames, before the dither, so the dither's settle absorbs the change.
+        await SelfTuneAtDitherPointQuietlyAsync(token).ConfigureAwait(false);
         PrepareDither(guider);
         var sent = await guider.Dither(_noProgress, token).ConfigureAwait(false);
         // #1156 — the sequencer's dither reports its terminal status too (no operation id:
@@ -273,6 +276,7 @@ public sealed partial class GuiderService : IGuiderMediator {
         }
         // The verdict is set BEFORE the publish so a publish fault can't leave the previous one in place.
         LastDitherStartedUnsettled = startedUnsettled;
+        MarkNextFrameStartedUnsettled(startedUnsettled);
         LastDitherError = error;
         await PublishDitherCompleteAsync(operationId: null, ok: sent && error is null, error).ConfigureAwait(false);
         return sent;
@@ -350,11 +354,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     // instruction reads it, so return the inert origin rather than a deadlock-prone sync-over-async.
     public LockPosition GetLockPosition() => new(0f, 0f);
 
-    // Mediator-side RMS recording (handle-based) has no PHD2Guider counterpart and no registered
-    // headless instruction consumer; the live RMS is exposed via the REST GuiderStateDto instead.
-    public Guid StartRMSRecording() => Guid.Empty;
-    public RMS GetRMSRecording(Guid handle) => new();
-    public RMS StopRMSRecording(Guid handle) => new();
+    // Mediator-side RMS recording (handle-based): GuiderService.FrameGuiding.cs.
 
     // ── IDeviceMediator lifecycle (#1123) ──────────────────────────────────────────────────────────
 

@@ -1031,7 +1031,8 @@ namespace OpenAstroAra.Test {
 
             // RMS accumulates from GuideStep events.
             for (var i = 0; i < 5; i++) {
-                await fake.BroadcastAsync(PhdEvents.GuideStep(raDistanceRaw: 0.4, decDistanceRaw: -0.4)).ConfigureAwait(false);
+                var sign = i % 2 == 0 ? 1 : -1; // RMS around the mean: a swing, not a steady offset
+                await fake.BroadcastAsync(PhdEvents.GuideStep(raDistanceRaw: sign * 0.4, decDistanceRaw: -sign * 0.4)).ConfigureAwait(false);
             }
             Assert.That(await PollAsync(svc, d => d.Runtime?.RmsTotal is > 0).ConfigureAwait(false), Is.Not.Null,
                 "GuideStep events did not accumulate into a non-zero RMS");
@@ -3299,6 +3300,8 @@ namespace OpenAstroAra.Test {
             Assert.That(DateTime.UtcNow - started, Is.GreaterThan(TimeSpan.FromSeconds(1)), "it waited one more settle timeout");
             Assert.That(svc.LastDitherError, Is.EqualTo("timed-out waiting for guider to settle"));
             Assert.That(svc.LastDitherStartedUnsettled, Is.True);
+            Assert.That(svc.TakeStartedUnsettled(), Is.True, "the next light is marked");
+            Assert.That(svc.TakeStartedUnsettled(), Is.False, "only that one");
         }
 
         private const string RefusedSlot = "guide camera 'Alpaca Camera'";
@@ -3594,9 +3597,11 @@ namespace OpenAstroAra.Test {
         }
 
 
+        // The live RMS is measured around the mean (as PHD2 does): the errors swing ±raPx so the RMS reads raPx.
         private static async Task GuideStepsAsync(FakeGuider fake, int count, double raPx, double decPx = 0) {
             for (var i = 0; i < count; i++) {
-                await fake.BroadcastAsync(PhdEvents.GuideStep(raDistanceRaw: raPx, decDistanceRaw: decPx)).ConfigureAwait(false);
+                var sign = i % 2 == 0 ? 1 : -1;
+                await fake.BroadcastAsync(PhdEvents.GuideStep(raDistanceRaw: sign * raPx, decDistanceRaw: sign * decPx)).ConfigureAwait(false);
             }
         }
 

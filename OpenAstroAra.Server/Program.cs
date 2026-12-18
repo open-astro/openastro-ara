@@ -275,6 +275,8 @@ public partial class Program {
         // PlateSolveService wraps the image-in → solution-out path. The §28 centering loop + §58.4 flip
         // recenter build on this.
         builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolverFactory, OpenAstroAra.PlateSolving.PlateSolverFactoryProxy>();
+        // The main camera's orientation on the sky from its last solve: a light's star stretch reads in RA/Dec terms.
+        builder.Services.AddSingleton<OpenAstroAra.Server.Services.SkyOrientationMemo>();
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPlateSolveService, OpenAstroAra.Server.Services.PlateSolveService>();
         // §28 centering — slew → solve → sync → re-slew loop over live equipment (the §58.4 flip recenter uses it).
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.ICenteringService, OpenAstroAra.Server.Services.CenteringService>();
@@ -578,6 +580,15 @@ public partial class Program {
             guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
                 ? r.MechanicalPosition
                 : null;
+            // "Ara tunes guiding" changes nothing during an exposure or a meridian flip.
+            guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
+            guider.FlipInProgress = () => sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
+                is OpenAstroAra.Server.Services.MeridianFlipExecutor { InProgress: true };
+            // A guiding start on a new target starts the live RMS window over.
+            guider.MountRaDec = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
+                && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
+                ? (t.RightAscension, t.Declination)
+                : null;
             guider.MountPointing = () => {
                 var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
                 if (info is not { Connected: true } || !double.IsFinite(info.SiderealTime)) {
@@ -869,7 +880,7 @@ public partial class Program {
         // profileDir-scoped IFrameRepository/IProfileStore. One singleton backs the REST
         // ICameraService AND the Sequencer's ICameraMediator + IImagingMediator (§14e PRb), so the
         // TakeExposure instruction captures through the same pipeline as the REST endpoint.
-        builder.Services.AddSingleton<CameraService>(sp =>
+        builder.Services.AddSingleton<CameraService>(sp => WithFrameGuiding(sp,
             new CameraService(
                 sp.GetRequiredService<ILogger<CameraService>>(),
                 sp.GetRequiredService<IFrameRepository>(),
@@ -912,7 +923,7 @@ public partial class Program {
                 // rotate back to it. Func<>: registered later in this file.
                 rotator: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
                 // #1689 — a light waits for the dome to reach the scope while it follows the mount.
-                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>()));
+                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>())));
         builder.Services.AddSingleton<ICameraService>(sp => sp.GetRequiredService<CameraService>());
         // §59 — the autofocus sweep's probe-capture seam rides the same singleton (same device
         // path + same in-flight capture gate as real captures; probes are never persisted).
@@ -1926,6 +1937,15 @@ public partial class Program {
     }
 
     /// <summary>#1362 — the Ara device service that retains a selection for a type, for the identity reconciler.</summary>
+    // The Guiding step: each light records the guiding while it was exposed and where North-South ran in it.
+    private static CameraService WithFrameGuiding(IServiceProvider sp, CameraService camera) {
+        camera.FrameGuiding = new LazyFrameGuidingRecorder(() => sp.GetService<GuiderService>());
+        var orientation = sp.GetRequiredService<SkyOrientationMemo>();
+        camera.SkyNorthImageDeg = (ra, dec) => orientation.NorthAxisFor(ra, dec);
+        camera.GuidingObserver = new LazyFrameGuidingObserver(() => sp.GetService<GuiderService>()?.SelfTuner);
+        return camera;
+    }
+
     private static object? RetainedSourceFor(IServiceProvider sp, DeviceType type) => type.Canonical() switch {
         DeviceType.Camera => sp.GetService<ICameraService>(),
         DeviceType.Telescope => sp.GetService<ITelescopeService>(),

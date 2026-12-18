@@ -171,9 +171,25 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             IProgress<ApplicationStatus> progress, CancellationToken token) =>
         MeridianFlip(targetCoordinates, timeToFlip, recalibrateGuider: false, progress, token);
 
+    private int _flipping;
+
+    /// <summary>A meridian flip is running (from its flight check to its guiding resume). Ara's guiding self-tuning
+    /// changes nothing while it does.</summary>
+    public bool InProgress => Volatile.Read(ref _flipping) > 0;
+
+    public async Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, bool recalibrateGuider,
+            IProgress<ApplicationStatus> progress, CancellationToken token) {
+        Interlocked.Increment(ref _flipping);
+        try {
+            return await MeridianFlipCore(targetCoordinates, timeToFlip, recalibrateGuider, progress, token);
+        } finally {
+            Interlocked.Decrement(ref _flipping);
+        }
+    }
+
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Flip-recovery boundary: any step (mount slew/flip, tracking toggle, plate-solve recenter, guider resume) can throw arbitrary driver/HTTP/IO exceptions. A flip MUST fail safe on ANY of them — restore tracking + resume the guider, then halt the sequence (return false) — never let an escape leave the OTA mid-flip or fault the engine. CA1031's fail-safe boundary applies.")]
-    public async Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, bool recalibrateGuider,
+    private async Task<bool> MeridianFlipCore(Coordinates targetCoordinates, TimeSpan timeToFlip, bool recalibrateGuider,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(targetCoordinates);
 

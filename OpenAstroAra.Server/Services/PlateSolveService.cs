@@ -39,11 +39,14 @@ public class PlateSolveService : IPlateSolveService {
     private readonly IPlateSolverFactory plateSolverFactory;
     private readonly IProfileStore? profileStore;
 
+    private readonly SkyOrientationMemo? orientation;
+
     public PlateSolveService(IProfileService profileService, IPlateSolverFactory plateSolverFactory,
-            IProfileStore? profileStore = null) {
+            IProfileStore? profileStore = null, SkyOrientationMemo? orientation = null) {
         this.profileService = profileService;
         this.plateSolverFactory = plateSolverFactory;
         this.profileStore = profileStore;
+        this.orientation = orientation;
     }
 
     /// <summary>The solve geometry, ARA profile first: the user configures optics in the ARA store's
@@ -106,9 +109,16 @@ public class PlateSolveService : IPlateSolveService {
             BlindFailoverEnabled = settings.BlindFailoverEnabled,
         };
 
-        return RefusingSolverSetupFaults(() => learnOptics
+        return Remembered(RefusingSolverSetupFaults(() => learnOptics
             ? SolveAndLearnScale(imageSolver, image, parameter, progress, token)
-            : imageSolver.Solve(image, parameter, progress, token));
+            : imageSolver.Solve(image, parameter, progress, token)));
+    }
+
+    // The main camera's orientation on the sky, for the stars' stretch direction on the frames that follow.
+    private async Task<PlateSolveResult> Remembered(Task<PlateSolveResult> solve) {
+        var result = await solve.ConfigureAwait(false);
+        orientation?.Record(result);
+        return result;
     }
 
     /// <summary>The optics the solve geometry still lacks, as the wire names (<c>focal_length</c>,

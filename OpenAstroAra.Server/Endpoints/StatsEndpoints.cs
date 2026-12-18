@@ -90,6 +90,19 @@ public static class StatsEndpoints {
             .Produces<StatsGuidingDto>(StatusCodes.Status200OK)
             .WithName("GetStatsGuiding");
 
+        stats.MapGet("/guiding-night",
+                async (HttpContext http, CancellationToken ct) => {
+                    var frames = http.RequestServices.GetService(typeof(IFrameRepository)) as IFrameRepository;
+                    var guider = http.RequestServices.GetService(typeof(GuiderService)) as GuiderService;
+                    if (frames is null) {
+                        return Results.Ok(new StatsGuidingNightDto(false, [], 0, []));
+                    }
+                    return Results.Ok(await GuidingNightReport.BuildAsync(frames, guider?.SelfTuner.Changes() ?? [],
+                        guider is IGuidingTuningRig rig && rig.Enabled, DateTimeOffset.UtcNow, ct));
+                })
+            .Produces<StatsGuidingNightDto>(StatusCodes.Status200OK)
+            .WithName("GetStatsGuidingNight");
+
         stats.MapGet("/frame-quality",
                 async (string? filter, IStatsService svc, CancellationToken ct) =>
                     Results.Ok(await svc.GetFrameQualityAsync(filter, ct)))

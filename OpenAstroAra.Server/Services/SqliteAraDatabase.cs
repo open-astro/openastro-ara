@@ -171,6 +171,15 @@ public sealed partial class SqliteAraDatabase : IAraDatabase {
         // id): darks, bias and flats calibrate only that camera's lights. NULL on older rows (legacy: any camera).
         await AddColumnIfMissingAsync(conn, "frames", "camera_name", "TEXT", ct);
         await AddColumnIfMissingAsync(conn, "frames", "camera_id", "TEXT", ct);
+        // The Guiding step: a light frame's guiding while it was exposed (arcsec, RMS around the mean), whether it
+        // started before guiding settled, its stars' common long axis in the picture and where North-South ran in
+        // the picture (from the nearest plate solve). NULL on older rows and on frames nothing was measured for.
+        await AddColumnIfMissingAsync(conn, "frames", "guiding_rms_ra_arcsec", "REAL", ct);
+        await AddColumnIfMissingAsync(conn, "frames", "guiding_rms_dec_arcsec", "REAL", ct);
+        await AddColumnIfMissingAsync(conn, "frames", "guiding_peak_arcsec", "REAL", ct);
+        await AddColumnIfMissingAsync(conn, "frames", "guiding_started_unsettled", "INTEGER", ct);
+        await AddColumnIfMissingAsync(conn, "frames", "star_elongation_deg", "REAL", ct);
+        await AddColumnIfMissingAsync(conn, "frames", "sky_north_image_deg", "REAL", ct);
 
         await ExecAsync(conn, "CREATE INDEX IF NOT EXISTS idx_frames_session_id ON frames(session_id);", ct);
         await ExecAsync(conn, "CREATE INDEX IF NOT EXISTS idx_frames_captured_utc ON frames(captured_utc);", ct);

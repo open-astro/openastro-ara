@@ -68,6 +68,9 @@ class GuiderAdvancedField {
   /// Ara's own setting, never sent to the guider: it has no "Guider's"
   /// value, so unset reads as Off.
   final bool araOnly;
+  /// What an unset value means when it is Ara's own setting, not the
+  /// guider's (shown instead of "Guider's").
+  final String? unsetLabel;
   const GuiderAdvancedField(
     this.key,
     this.label,
@@ -81,6 +84,7 @@ class GuiderAdvancedField {
     this.max,
     this.scale = 1,
     this.araOnly = false,
+    this.unsetLabel,
   });
 
   Object? parse(Object? v) => switch (kind) {
@@ -344,6 +348,14 @@ class GuiderAdvancedField {
       GuiderAdvancedKind.decimal,
       help: 'Multiplies every dither the run asks for.',
       max: 100,
+    ),
+    GuiderAdvancedField(
+      'ara_tunes_guiding',
+      'Ara tunes guiding',
+      'Algorithms & limits',
+      GuiderAdvancedKind.toggle,
+      unsetLabel: 'On (default)',
+      help: 'Between frames, at a dither, Ara may nudge RA/Dec aggressiveness by 10% or the guide exposure by one step when guiding corrects too little or too much, and puts it back if the next frames get worse. Each change is listed on the Stats page.',
     ),
     GuiderAdvancedField(
       'dither_ra_only',

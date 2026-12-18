@@ -7,11 +7,13 @@ import '../../widgets/adaptive_refresh.dart';
 import '../../widgets/stats/achievements_section.dart';
 import '../../widgets/stats/best_frames_section.dart';
 import '../../widgets/stats/charts/calendar_heatmap.dart';
+import '../../widgets/stats/guiding_night_section.dart';
 import '../../widgets/stats/overview_section.dart';
 import '../../widgets/stats/stats_pull_refresh.dart';
 
-/// The Stats page, the same in both looks: Overview, the nights calendar, Best
-/// frames and Achievements, from the live daemon (`/api/v1/stats/*`).
+/// The Stats page, the same in both looks: Overview, the nights calendar,
+/// Guiding tonight, Best frames and Achievements, from the live daemon
+/// (`/api/v1/stats/*`).
 class StatsDashboardScreen extends ConsumerWidget {
   const StatsDashboardScreen({super.key});
 
@@ -57,6 +59,8 @@ class StatsDashboardScreen extends ConsumerWidget {
                 OverviewSection(),
                 SizedBox(height: 12),
                 CalendarHeatmap(),
+                SizedBox(height: 24),
+                GuidingNightSection(),
                 SizedBox(height: 24),
                 BestFramesSection(),
                 SizedBox(height: 24),

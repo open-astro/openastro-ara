@@ -15251,6 +15251,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter the main and guide optics to see this in guide-camera pixels'**
   String get unitsNeedOptics;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding'**
+  String get frameGuidingTitle;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding {total}″ (RA {ra}″, Dec {dec}″), peak {peak}″'**
+  String frameGuidingRms(String total, String ra, String dec, String peak);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was guided during this frame'**
+  String get frameGuidingNone;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched along RA: RA guiding {rms}″ during this frame'**
+  String frameStretchRa(String rms);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched along Dec: Dec guiding {rms}″ during this frame'**
+  String frameStretchDec(String rms);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched between RA and Dec: guiding {rms}″ during this frame'**
+  String frameStretchBetween(String rms);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched at {angle}° in the picture (no plate solve yet to tell RA from Dec)'**
+  String frameStretchPicture(String angle);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding far worse than tonight\'s usual {median}″'**
+  String frameGuidingHigh(String median);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars far more stretched than tonight\'s usual'**
+  String get frameStretchHigh;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Started before guiding settled'**
+  String get frameStartedUnsettled;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding tonight'**
+  String get frameNightTitle;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Ara tunes guiding is off.'**
+  String get frameNightTuningOff;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has not changed guiding tonight.'**
+  String get frameNightNoChanges;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'RA'**
+  String get frameNightAxisRa;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Dec'**
+  String get frameNightAxisDec;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{axis} correction raised to {pct}%'**
+  String frameNightRaised(String axis, String pct);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{axis} correction lowered to {pct}%'**
+  String frameNightLowered(String axis, String pct);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'guide exposure changed to {sec} s'**
+  String frameNightExposure(String sec);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{time} guiding: {change}{outcome}'**
+  String frameNightLine(String time, String change, String outcome);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', stars rounder after'**
+  String get frameNightRounder;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', guiding better after'**
+  String get frameNightBetter;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', no worse after'**
+  String get frameNightNoWorse;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', put back: frames got worse'**
+  String get frameNightReverted;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', checking the next frames'**
+  String get frameNightChecking;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'No frame stood out tonight.'**
+  String get frameNightNoneFlagged;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{count} of {total} frames stood out'**
+  String frameNightFlaggedCount(String count, String total);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{time} {target}: {reason}'**
+  String frameNightFlaggedLine(String time, String target, String reason);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'No guided frames tonight yet.'**
+  String get frameNightNoFrames;
 }
 
 class _AppLocalizationsDelegate

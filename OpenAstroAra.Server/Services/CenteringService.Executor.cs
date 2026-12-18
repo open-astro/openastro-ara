@@ -53,6 +53,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
                 return CenteringResult.Failed(CenteringStep.Slew);
             }
             var result = await CenterCoreAsync(target, solveProgress: null, progress, token);
+            orientation?.Record(result);
             return result.Success ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Centre);
         } finally {
             _centeringGate.Release();
@@ -79,6 +80,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
                 return CenteringResult.Failed(CenteringStep.Rotate);
             }
             var result = await CenterCoreAsync(target, solveProgress: null, progress, token);
+            orientation?.Record(result);
             return result.Success ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Centre);
         } finally {
             _centeringGate.Release();
