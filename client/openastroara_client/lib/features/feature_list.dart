@@ -1434,7 +1434,11 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_calibration_test.dart',
       test: 'with the twilight sky picked, the flats wait for it and nothing is asked',
     ),
-    full: Gap('Always a panel, unless you build the run by hand.'),
+    full: ByItself(
+      'a night in Calibration still needs flats',
+      provenBy: 'test/screens/calibration/calibration_screen_test.dart',
+      test: 'Standard flats: Twilight sky sends sky flats, says when twilight starts, and the button says Shoot at twilight',
+    ),
   ),
   Feature(
     'Build darks and bias',

@@ -5416,6 +5416,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Put the screen or light box over the scope, then press Resume to take the flats.';
 
   @override
+  String calibrationNextTwilightDusk(String time) {
+    return 'Next twilight: dusk, from $time.';
+  }
+
+  @override
+  String calibrationNextTwilightDawn(String time) {
+    return 'Next twilight: dawn, from $time.';
+  }
+
+  @override
+  String get calibrationTwilightNow => 'It is twilight now.';
+
+  @override
+  String get calibrationShootAtTwilight => 'Shoot at twilight';
+
+  @override
   String calibrationPillProgress(int done, int total) {
     return '$done of $total';
   }

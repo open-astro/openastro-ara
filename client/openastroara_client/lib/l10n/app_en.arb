@@ -6693,6 +6693,32 @@
   "@calibrationLightPrompt": {
     "description": "The calibration run's first step with no flat panel: the question its pill asks before the flats"
   },
+  "calibrationNextTwilightDusk": "Next twilight: dusk, from {time}.",
+  "@calibrationNextTwilightDusk": {
+    "description": "Standard's flats window, Twilight sky picked: when the next twilight starts, at dusk (HH:MM, local)",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "calibrationNextTwilightDawn": "Next twilight: dawn, from {time}.",
+  "@calibrationNextTwilightDawn": {
+    "description": "Standard's flats window, Twilight sky picked: when the next twilight starts, at dawn (HH:MM, local)",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "calibrationTwilightNow": "It is twilight now.",
+  "@calibrationTwilightNow": {
+    "description": "Standard's flats window, Twilight sky picked: the sun is in twilight now"
+  },
+  "calibrationShootAtTwilight": "Shoot at twilight",
+  "@calibrationShootAtTwilight": {
+    "description": "Standard's flats window: the main button with Twilight sky picked"
+  },
   "calibrationPillProgress": "{done} of {total}",
   "@calibrationPillProgress": {
     "description": "Calibration status pill: frames taken of planned in the calibration run",

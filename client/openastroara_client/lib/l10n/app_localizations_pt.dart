@@ -5416,6 +5416,22 @@ class AppLocalizationsPt extends AppLocalizations {
       'Put the screen or light box over the scope, then press Resume to take the flats.';
 
   @override
+  String calibrationNextTwilightDusk(String time) {
+    return 'Next twilight: dusk, from $time.';
+  }
+
+  @override
+  String calibrationNextTwilightDawn(String time) {
+    return 'Next twilight: dawn, from $time.';
+  }
+
+  @override
+  String get calibrationTwilightNow => 'It is twilight now.';
+
+  @override
+  String get calibrationShootAtTwilight => 'Shoot at twilight';
+
+  @override
   String calibrationPillProgress(int done, int total) {
     return '$done of $total';
   }
@@ -14195,6 +14211,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get calibrationLightPrompt =>
       'Coloque a tela ou caixa de luz sobre o telescópio e toque em Retomar para fazer os flats.';
+
+  @override
+  String calibrationNextTwilightDusk(String time) {
+    return 'Próximo crepúsculo: anoitecer, a partir das $time.';
+  }
+
+  @override
+  String calibrationNextTwilightDawn(String time) {
+    return 'Próximo crepúsculo: amanhecer, a partir das $time.';
+  }
+
+  @override
+  String get calibrationTwilightNow => 'Agora é crepúsculo.';
+
+  @override
+  String get calibrationShootAtTwilight => 'Fotografar no crepúsculo';
 
   @override
   String calibrationPillProgress(int done, int total) {

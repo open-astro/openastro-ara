@@ -406,6 +406,30 @@ class _SolarDarkness {
   bool isDark(DateTime utc) => hasSite && _belowLine(sunAltitudeAt(utc));
 }
 
+/// The next twilight at [site], for sky flats: the sun between the horizon
+/// and the site's twilight line. [dawn] when the sun rises through it, [from]
+/// to the minute, [now] when it is twilight already. Null with no site, or
+/// none within a day (a polar summer or winter).
+typedef Twilight = ({bool dawn, DateTime from, bool now});
+
+Twilight? nextTwilight(SiteSettings? site, DateTime nowUtc) {
+  final darkness = _SolarDarkness(site);
+  if (!darkness.hasSite) return null;
+  bool inTwilight(DateTime t) {
+    final sun = darkness.sunAltitudeAt(t);
+    return sun <= 0 && !darkness._belowLine(sun);
+  }
+
+  bool rising(DateTime t) =>
+      darkness.sunAltitudeAt(t.add(const Duration(minutes: 10))) >
+      darkness.sunAltitudeAt(t);
+  final now = _utcMinute(nowUtc);
+  if (inTwilight(now)) return (dawn: rising(now), from: now, now: true);
+  final from = _nextTransition(now, inTwilight);
+  if (from == null) return null;
+  return (dawn: rising(from), from: from, now: false);
+}
+
 /// Whether the sun is below the site's configured twilight line at [nowUtc].
 bool isDarkNow(SiteSettings? site, {required DateTime nowUtc}) =>
     _SolarDarkness(site).isDark(nowUtc);

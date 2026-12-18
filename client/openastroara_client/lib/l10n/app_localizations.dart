@@ -9168,6 +9168,30 @@ abstract class AppLocalizations {
   /// **'Put the screen or light box over the scope, then press Resume to take the flats.'**
   String get calibrationLightPrompt;
 
+  /// Standard's flats window, Twilight sky picked: when the next twilight starts, at dusk (HH:MM, local)
+  ///
+  /// In en, this message translates to:
+  /// **'Next twilight: dusk, from {time}.'**
+  String calibrationNextTwilightDusk(String time);
+
+  /// Standard's flats window, Twilight sky picked: when the next twilight starts, at dawn (HH:MM, local)
+  ///
+  /// In en, this message translates to:
+  /// **'Next twilight: dawn, from {time}.'**
+  String calibrationNextTwilightDawn(String time);
+
+  /// Standard's flats window, Twilight sky picked: the sun is in twilight now
+  ///
+  /// In en, this message translates to:
+  /// **'It is twilight now.'**
+  String get calibrationTwilightNow;
+
+  /// Standard's flats window: the main button with Twilight sky picked
+  ///
+  /// In en, this message translates to:
+  /// **'Shoot at twilight'**
+  String get calibrationShootAtTwilight;
+
   /// Calibration status pill: frames taken of planned in the calibration run
   ///
   /// In en, this message translates to:
