@@ -29,8 +29,22 @@ namespace OpenAstroAra.Test {
         private static readonly PolarAlignSettingsDto Settings = new(TurnSpreadDeg: 60.0);
 
         private static (PolarAlignService.FromHerePlan? Plan, string? Refusal) Plan(double haHours, double decDeg, PierSide side,
-                AlignmentMode? mode = AlignmentMode.GermanPolar, double? clearance = null, PolarAlignSettingsDto? settings = null) =>
-            PolarAlignService.PlanFromHere(haHours, decDeg, side, mode, North, _ => 0.0, clearance, settings ?? Settings, measurements: 2);
+                AlignmentMode? mode = AlignmentMode.GermanPolar, double? clearance = null, PolarAlignSettingsDto? settings = null) {
+            var (plan, refusal, _) = PolarAlignService.PlanFromHere(haHours, decDeg, side, mode, North, _ => 0.0, clearance,
+                settings ?? Settings, measurements: 2);
+            return (plan, refusal);
+        }
+
+        [TestCase(-5.0, -35.0, PierSide.pierWest, null, "horizon")]
+        [TestCase(-2.0, 30.0, PierSide.pierEast, null, "counterweight_up_now")]
+        [TestCase(0.5, 45.0, PierSide.pierEast, 70.0, "clearance")]
+        public void A_refused_plan_names_what_its_turn_would_break_for_the_app_to_word(
+                double haHours, double decDeg, PierSide side, double? clearance, string risks) {
+            var (_, _, why) = PolarAlignService.PlanFromHere(haHours, decDeg, side, AlignmentMode.GermanPolar, North, _ => 0.0,
+                clearance, Settings, measurements: 2);
+
+            Assert.That(PolarAlignService.RisksParameter(why).Split(','), Does.Contain(risks));
+        }
 
         [TestCase(-6.0, PierSide.pierWest, 0.0)]
         [TestCase(0.0, PierSide.pierWest, 90.0)]

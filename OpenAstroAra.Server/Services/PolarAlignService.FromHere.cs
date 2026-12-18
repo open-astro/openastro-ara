@@ -79,7 +79,7 @@ namespace OpenAstroAra.Server.Services {
         /// <param name="clearanceLimitDeg">The clearance limit when it is on.</param>
         /// <param name="measurements">How many measurements the run makes from this one start (align + verify = 2; a
         /// repeat test its count).</param>
-        internal static (FromHerePlan? Plan, string? Refusal) PlanFromHere(
+        internal static (FromHerePlan? Plan, string? Refusal, FromHereRisk Risks) PlanFromHere(
                 double haHours, double decDeg, PierSide side, AlignmentMode? mode, SiteSettingsDto site,
                 Func<double, double> horizonAtAzDeg, double? clearanceLimitDeg, PolarAlignSettingsDto settings, int measurements) {
             ArgumentNullException.ThrowIfNull(site);
@@ -91,7 +91,7 @@ namespace OpenAstroAra.Server.Services {
             var hasCounterweight = CounterweightGuard.HasCounterweight(mode);
             var theta0 = CounterweightThetaDeg(haHours, side);
             if (hasCounterweight && Math.Abs(theta0) > CounterweightLevelDeg + 1e-9) {
-                return (null, RefusalSentence(FromHereRisk.CounterweightUpNow));
+                return (null, RefusalSentence(FromHereRisk.CounterweightUpNow), FromHereRisk.CounterweightUpNow);
             }
             var spreads = new List<double> { requested };
             for (var s = Math.Floor(requested); s >= PolarAlignSettingsClamp.MinTurnSpreadDeg; s -= 1.0) {
@@ -128,11 +128,11 @@ namespace OpenAstroAra.Server.Services {
                     site, horizonAtAzDeg, clearanceLimitDeg, settings, measurements)
                     | TurnRisk(haHours, decDeg, theta0, hasCounterweight, !preferEast, PolarAlignSettingsClamp.MinTurnSpreadDeg,
                     site, horizonAtAzDeg, clearanceLimitDeg, settings, measurements);
-                return (null, RefusalSentence(risks));
+                return (null, RefusalSentence(risks), risks);
             }
             foreach (var c in candidates) {
                 if (c.Widest.AtRequested == FromHereRisk.None) {
-                    return (new FromHerePlan(c.East, requested, null), null);
+                    return (new FromHerePlan(c.East, requested, null), null, FromHereRisk.None);
                 }
             }
             var chosen = candidates[0];
@@ -142,7 +142,8 @@ namespace OpenAstroAra.Server.Services {
                 }
             }
             return (new FromHerePlan(chosen.East, chosen.Widest.Spread, string.Create(CultureInfo.InvariantCulture,
-                $"From here Ara turns {chosen.Widest.Spread:0}° in all, not the {requested:0}° set: a wider turn {RiskPhrase(chosen.Widest.AtRequested)}.")), null);
+                $"From here Ara turns {chosen.Widest.Spread:0}° in all, not the {requested:0}° set: a wider turn {RiskPhrase(chosen.Widest.AtRequested)}.")), null,
+                FromHereRisk.None);
         }
 
         /// <summary>θ, the signed counterweight angle (degrees, (−180, 180], 0 = down, ±90 = level) at hour angle
@@ -199,6 +200,26 @@ namespace OpenAstroAra.Server.Services {
                 ? "Point lower in the sky, nearer the meridian, then start again."
                 : "Point higher in the east or nearer the meridian, then start again.";
             return $"Polar Align cannot turn the mount safely from here: even its narrowest turn {RiskPhrase(risks)}. {where}";
+        }
+
+        /// <summary>The refusal's <c>risks</c> parameter, for the app to word it: <c>counterweight_up_now</c>, or the
+        /// comma-separated <c>horizon</c>, <c>counterweight</c>, <c>clearance</c> a turn would break; <c>unread</c> when the
+        /// mount did not say where it points.</summary>
+        internal static string RisksParameter(FromHereRisk risks) {
+            if (risks.HasFlag(FromHereRisk.CounterweightUpNow)) {
+                return "counterweight_up_now";
+            }
+            var parts = new List<string>();
+            if (risks.HasFlag(FromHereRisk.Horizon)) {
+                parts.Add("horizon");
+            }
+            if (risks.HasFlag(FromHereRisk.Counterweight)) {
+                parts.Add("counterweight");
+            }
+            if (risks.HasFlag(FromHereRisk.Clearance)) {
+                parts.Add("clearance");
+            }
+            return parts.Count == 0 ? "unread" : string.Join(',', parts);
         }
 
         /// <summary>What a turn would do, for the note and the refusal ("would take the scope under the horizon and …").</summary>
@@ -263,10 +284,11 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>The plan of a start from here from where the mount points now, or the refusal sentence.</summary>
-        private async Task<(FromHerePlan? Plan, string? Refusal)> PlanFromHereNowCoreAsync(
+        private async Task<(FromHerePlan? Plan, string? Refusal, FromHereRisk Risks)> PlanFromHereNowCoreAsync(
                 PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct) {
             if (await ReadPointingAsync(site, ct).ConfigureAwait(false) is not { } here) {
-                return (null, "Polar Align cannot start from here: the mount did not say where it points. Check the mount's connection, then start again.");
+                return (null, "Polar Align cannot start from here: the mount did not say where it points. Check the mount's connection, then start again.",
+                    FromHereRisk.None);
             }
             var plan = PlanFromHere(here.HaHours, here.DecDeg, here.Side, _motionControl.MountAlignmentMode, site,
                 az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),
@@ -278,8 +300,9 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>A start from here: the plan, or the <c>polar-align-not-safe-here</c> refusal with its reason and where
         /// to point instead. Nothing has moved.</summary>
         private async Task<FromHerePlan> PlanFromHereNowAsync(PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct) {
-            var (plan, refusal) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
-            return plan ?? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!);
+            var (plan, refusal, risks) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
+            return plan ?? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!,
+                new Dictionary<string, object?> { ["risks"] = RisksParameter(risks) });
         }
 
         /// <summary>A named start mode becomes the profile's last choice (best-effort: a store fault only leaves it out).</summary>
@@ -356,7 +379,7 @@ namespace OpenAstroAra.Server.Services {
             lock (_gate) {
                 measurements = _precision?.Count ?? 2;
             }
-            var (plan, refusal) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
+            var (plan, refusal, _) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
             if (plan is null || plan.Note is not null || plan.SpreadDeg != settings.TurnSpreadDeg
                     || plan.East != (PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) > 0)) {
                 throw new RoutineFailedException(NotSafeHere, refusal

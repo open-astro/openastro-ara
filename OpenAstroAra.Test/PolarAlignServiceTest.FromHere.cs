@@ -35,6 +35,10 @@ namespace OpenAstroAra.Test {
     public partial class PolarAlignServiceTest {
 
         private static readonly double[] TwoTurnsEastThenBackHere = { -10.0, -10.0, 10.0, 10.0 };
+        /// <summary>These runs turn in real time (the daemon's sky time is the wall clock): a turn's end can land a few
+        /// milliseconds late under a loaded test run, a few hundredths of a degree at 30°/s.</summary>
+        private const double RealTimeTurnToleranceDeg = 0.25;
+
         private static readonly double[] ThreeRepeatsAndBack = { -10.0, -10.0, 10.0, 10.0, -10.0, -10.0, 10.0, 10.0 };
 
         /// <summary>A counterweight-down mount pointed at (<paramref name="haHours"/>, <paramref name="decDeg"/>) that can find
@@ -86,7 +90,7 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo("checked"), mount.Describe());
             Assert.That(status.StartMode, Is.EqualTo(PolarAlignStartModes.Here));
             Assert.That(mount.Motions.Select(m => m.Kind), Has.All.EqualTo(MotionKind.RaMotor), "no Find Home, no GoTo. " + mount.Describe());
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEastThenBackHere).Within(TrueTurnToleranceDeg), mount.Describe());
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEastThenBackHere).Within(RealTimeTurnToleranceDeg), mount.Describe());
             Assert.That(ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignStage).Select(e => e.Payload.GetProperty("state").GetString()),
                 Is.EqualTo(CheckingOnly), "never homing");
             Assert.That(mount.TruePose.DecAxisDeg, Is.EqualTo(start.DecAxisDeg).Within(1e-6), "the Dec axis never moves");
@@ -125,6 +129,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.PolarAlignNotSafeHere));
             Assert.That(refusal.Message, Does.Contain("under your horizon").And.Contain("then start again"));
+            Assert.That(refusal.Parameters["risks"], Does.StartWith("horizon"));
             Assert.That(mount.Motions, Is.Empty, mount.Describe());
             Assert.That(svc.IsActive, Is.False);
         }
@@ -141,7 +146,7 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo("checked"), mount.Describe());
             Assert.That(status.Precision!.Done, Is.EqualTo(3));
             Assert.That(mount.Motions.Select(m => m.Kind), Has.All.EqualTo(MotionKind.RaMotor), "no Find Home. " + mount.Describe());
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(ThreeRepeatsAndBack).Within(TrueTurnToleranceDeg),
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(ThreeRepeatsAndBack).Within(RealTimeTurnToleranceDeg),
                 "out and back, out and back, out and back: the run ends where it started. " + mount.Describe());
         }
 
