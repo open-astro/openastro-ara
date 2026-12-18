@@ -110,7 +110,7 @@ void main() {
     expect(find.textContaining('left'), findsOneWidget);
   });
 
-  testWidgets('a light leak shows the daemon\'s plain reason and Try again', (
+  testWidgets("a light leak shows the daemon's plain reason and Try again", (
     tester,
   ) async {
     final darks = FakeGuideDarks()..state = 'failed';
