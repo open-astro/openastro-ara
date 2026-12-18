@@ -15,7 +15,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -41,23 +43,69 @@ public interface IGuidingTuneRig {
     Task<GuidingAssistantStatusDto> AssistantStatusAsync(CancellationToken ct);
     Task StopAssistantAsync();
     Task StopGuidingAsync();
+
+    /// <summary>The guide camera's pixel size (µm, unbinned), the guide focal length (mm) and the binning it runs at;
+    /// null when they are not known.</summary>
+    Task<GuideOptics?> ReadGuideOpticsAsync(CancellationToken ct);
+    /// <summary>The matching-darks check's seam: true when the guide camera has darks for this binning and exposure.
+    /// A binning without them is not switched to. The daemon answers true until that check exists.</summary>
+    bool HasMatchingDarks(int binning, double exposureSec);
+    Task SetGuideBinningAsync(int binning, CancellationToken ct);
+    /// <summary>The mount's guide rates as fractions of sidereal, and whether Ara may set them; null when it does not say.</summary>
+    Task<GuideRateReading?> ReadGuideRatesAsync(CancellationToken ct);
+    /// <summary>Set both guide rates to this fraction of sidereal; false when the mount refused.</summary>
+    Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct);
+    /// <summary>How many steps the calibration just made per direction, and the guider's step length; null when unknown.</summary>
+    Task<CalibrationStepCount?> ReadCalibrationStepsAsync(CancellationToken ct);
+    /// <summary>The guide star's SNR now; null when the guider does not say.</summary>
+    Task<double?> ReadStarSnrAsync(CancellationToken ct);
+    /// <summary>The guider's own advanced settings now (for values the profile leaves to the guider); null when not known.</summary>
+    Task<GuiderAdvancedSettingsDto?> ReadGuiderAdvancedAsync(CancellationToken ct);
+    /// <summary>Apply the named Guiding Assistant results (and Ara's <c>dither_ra_only</c>); the guider takes them and
+    /// they are written back into the profile (#1448). Returns what was applied.</summary>
+    Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct);
+    /// <summary>Send the profile's tuning values to the guider (exposure, min move, Dec mode, algorithms, backlash, dither).</summary>
+    Task PushTuningAsync(CancellationToken ct);
 }
 
+/// <summary>The guide camera's pixel size (µm, unbinned), the guide focal length (mm) and its binning now.</summary>
+public sealed record GuideOptics(double PixelUm, double FocalMm, int Binning);
+
+/// <summary>The mount's guide rates, × sidereal, and whether Ara may set them.</summary>
+public sealed record GuideRateReading(double RaSidereal, double DecSidereal, bool CanSet);
+
+/// <summary>The calibration's steps per direction (the RA leg west, the Dec leg north) and the guider's step, ms.</summary>
+public sealed record CalibrationStepCount(int RaSteps, int DecSteps, int? StepMs);
+
 /// <summary>
-/// The Checklist's Guiding step (decided 2026-12-18): one Start runs three parts in a row in the daemon, so a client
-/// that drops off does not break it. 1. Move to the tuning spot (<see cref="GuidingTuneSpot"/>) as a person's GoTo,
-/// only after the person pressed "Move the mount" (<see cref="GuidingTuneStartRequestDto.MoveConfirmed"/>).
-/// 2. Calibrate the guider there; every target tonight reuses it. 3. The Guiding Assistant with its backlash check,
-/// on the first night of a guide rig (or when asked); its suggestions then wait for Apply or Not now. Stop ends the
-/// part that runs: the slew is aborted, guiding or the assistant stopped.
+/// The Checklist's Guiding step (decided 2026-12-18; auto-apply 2026-12-19): one Start runs its parts in a row in the
+/// daemon, so a client that drops off does not break it. 1. Move to the tuning spot (<see cref="GuidingTuneSpot"/>) as
+/// a person's GoTo, only after the person pressed "Move the mount" (<see cref="GuidingTuneStartRequestDto.MoveConfirmed"/>).
+/// 2. Check the mount's guide rate (PHD2: 0.5–1× sidereal; set 0.5× when the mount allows) and the guide camera's binning
+/// (PHD2's Guiding Assistant rule: 2×2 below 0.5″/px, only with darks for it), then calibrate; every target tonight
+/// reuses the calibration. 3. The Guiding Assistant with its backlash check, on the first night of a guide rig (or when
+/// asked); Ara applies every value it works out itself, remembering the earlier ones for Undo. Stop ends the part that
+/// runs: the slew is aborted, guiding or the assistant stopped.
 /// </summary>
 public sealed partial class GuidingTuneService : IDisposable {
 
     public const string Idle = "idle", Moving = "moving", Calibrating = "calibrating", Assistant = "assistant",
-        Review = "review", Done = "done", Failed = "failed", Stopped = "stopped";
+        Done = "done", Failed = "failed", Stopped = "stopped";
 
     /// <summary>The assistant's drift leg, seconds: PHD2's own default.</summary>
     public const double AssistantDurationSec = 600;
+
+    /// <summary>PHD2's advice for the mount's guide rate, × sidereal, and what Ara sets when it is outside.</summary>
+    public const double GuideRateMin = 0.5, GuideRateMax = 1.0, GuideRateSet = 0.5;
+
+    /// <summary>PHD2's Guiding Assistant bins the guide camera 2×2 below this image scale, ″/px.</summary>
+    public const double BinBelowArcsecPerPx = 0.5;
+
+    /// <summary>PHD2's calibration wants about 12 steps per direction; fewer than 8 or more than 14 is worth a new step size.</summary>
+    public const int CalibrationStepsMin = 8, CalibrationStepsMax = 14, CalibrationStepsAim = 12;
+
+    /// <summary>PHD2: a guide star under this SNR guides poorly.</summary>
+    public const double SnrMin = 10;
 
     private readonly IGuidingTuneRig _rig;
     private readonly IProfileStore? _store;
@@ -70,6 +118,12 @@ public sealed partial class GuidingTuneService : IDisposable {
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
     private bool _disposed;
+    private GuidingTuneAppliedDto? _applied; // guarded by _gate
+    private UndoState? _undo; // guarded by _gate
+    private IReadOnlyList<GuidingTuneCheckDto> _checks = Array.Empty<GuidingTuneCheckDto>(); // guarded by _gate
+
+    /// <summary>The profile's values before an auto-apply, and the names it applied.</summary>
+    private sealed record UndoState(Phd2SettingsDto Phd2, GuiderAdvancedSettingsDto Advanced, IReadOnlyList<string> Applied);
 
     internal TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(1);
     /// <summary>The assistant's backlash test runs until the backlash is measured: ten minutes on a mount with a lot of it.</summary>
@@ -112,16 +166,20 @@ public sealed partial class GuidingTuneService : IDisposable {
         string state;
         string? error;
         bool assistantThisRun;
+        GuidingTuneAppliedDto? applied;
+        IReadOnlyList<GuidingTuneCheckDto> checks;
         lock (_gate) {
             state = _state;
             error = _error;
             assistantThisRun = _assistantThisRun;
+            applied = _applied;
+            checks = _checks;
         }
         var (spot, refusal) = SpotQuietly();
         var lastRun = ReadQuietly(() => _store?.GetCalibrationState().GuidingAssistant);
         var onThisRig = AssistantRunOnThisRig();
-        // The assistant's figures and suggestions while it runs and until they are applied or put aside.
-        var assistant = state is Assistant or Review ? await AssistantQuietlyAsync(ct).ConfigureAwait(false) : null;
+        // The assistant's progress while it runs.
+        var assistant = state is Assistant ? await AssistantQuietlyAsync(ct).ConfigureAwait(false) : null;
         return new GuidingTuneDto(
             State: state,
             AssistantThisRun: assistantThisRun,
@@ -132,8 +190,9 @@ public sealed partial class GuidingTuneService : IDisposable {
             AssistantNeeded: onThisRig is null,
             ReadyTonight: _rig.CalibrationTonightStale() is null && onThisRig is not null,
             Error: error,
-            Now: ReadNow(),
-            Assistant: assistant);
+            Assistant: assistant,
+            Applied: applied,
+            Checks: checks);
     }
 
     /// <summary>Start the step. Refused (400) without the person's "Move the mount", (409) while it runs, and (409)
@@ -166,6 +225,7 @@ public sealed partial class GuidingTuneService : IDisposable {
             _state = Moving;
             _error = null;
             _assistantThisRun = withAssistant;
+            _checks = Array.Empty<GuidingTuneCheckDto>();
             var token = _cts.Token;
             _run = Task.Run(() => RunAsync(spot, withAssistant, token), CancellationToken.None);
         }
@@ -190,29 +250,91 @@ public sealed partial class GuidingTuneService : IDisposable {
         await run.ConfigureAwait(false);
     }
 
-    /// <summary>Apply or Not now closed the assistant's suggestions: the step is done.</summary>
-    public void Finish() {
+    /// <summary>Undo the last auto-apply: the profile gets back the values it had before (the guider's own where the
+    /// profile left one to it) and they are sent to the guider. Refused (409) while the step runs or with nothing to undo.
+    /// A guider that is not connected gets them on its next connect, as every profile value.</summary>
+    public async Task<GuidingTuneDto> UndoAsync(CancellationToken ct) {
+        UndoState undo;
         lock (_gate) {
-            if (_state == Review) {
-                _state = Done;
+            if (_state is Moving or Calibrating or Assistant) {
+                throw new InvalidOperationException("The Guiding step is running: Undo once it has finished.");
+            }
+            undo = _undo ?? throw new InvalidOperationException("There is nothing to undo.");
+        }
+        if (_store is null) {
+            throw new InvalidOperationException("There is no profile to put the settings back in.");
+        }
+        _store.PutPhd2Settings(Restored(_store.GetPhd2Settings(), undo));
+        _store.PutGuiderAdvancedSettings(Restored(_store.GetGuiderAdvancedSettings(), undo));
+        try {
+            await _rig.PushTuningAsync(ct).ConfigureAwait(false);
+        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
+            LogUndoNotPushed(ex);
+        }
+        lock (_gate) {
+            _undo = null;
+            if (_applied is not null) {
+                _applied = _applied with { CanUndo = false, Undone = true };
             }
         }
+        LogUndone(undo.Applied);
+        return await GetAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The PHD2 block with the applied values put back. Pure.</summary>
+    private static Phd2SettingsDto Restored(Phd2SettingsDto now, UndoState undo) {
+        var was = undo.Phd2;
+        bool Did(string name) => undo.Applied.Contains(name, StringComparer.Ordinal);
+        return now with {
+            GuideExposureMs = Did("exposure") ? was.GuideExposureMs : now.GuideExposureMs,
+            MinimumMove = Did("min_move_ra") ? was.MinimumMove : now.MinimumMove,
+            DecMinimumMove = Did("min_move_dec") ? was.DecMinimumMove : now.DecMinimumMove,
+            DecGuideMode = Did("dec_guide_mode") ? was.DecGuideMode : now.DecGuideMode,
+        };
+    }
+
+    /// <summary>The advanced block with the applied values put back. RA-only dither that was unset goes back to off, so
+    /// the push turns it off in the guider. Pure.</summary>
+    private static GuiderAdvancedSettingsDto Restored(GuiderAdvancedSettingsDto now, UndoState undo) {
+        var was = undo.Advanced;
+        bool Did(string name) => undo.Applied.Contains(name, StringComparer.Ordinal);
+        var next = now;
+        if (Did("dec_algorithm")) {
+            next = next with { DecAlgorithm = was.DecAlgorithm };
+        }
+        if (Did("dec_backlash")) {
+            next = next with {
+                BacklashEnabled = was.BacklashEnabled ?? false,
+                BacklashPulseMs = was.BacklashPulseMs,
+                BacklashFloorMs = was.BacklashFloorMs,
+                BacklashCeilingMs = was.BacklashCeilingMs,
+            };
+        }
+        if (Did(GuiderLiveService.DitherRaOnlySuggestion)) {
+            next = next with { DitherRaOnly = was.DitherRaOnly ?? false };
+        }
+        return next;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The step's own boundary: any fault of the mount or the guider ends the step as failed with its reason, never the daemon.")]
     private async Task RunAsync(GuidingTuneSpotDto spot, bool withAssistant, CancellationToken ct) {
         var part = Moving;
+        var checks = new List<GuidingTuneCheckDto>();
         try {
             await _rig.SlewAsync(spot.RaHours, spot.DecDeg, ct).ConfigureAwait(false);
             part = Set(Calibrating);
+            await CheckGuideRateAsync(checks, ct).ConfigureAwait(false);
+            await CheckBinningAsync(checks, ct).ConfigureAwait(false);
             var (ok, error) = await _rig.CalibrateAsync(ct).ConfigureAwait(false);
             if (!ok) {
-                End(Failed, StartGuidingPlain(error));
+                End(Failed, StartGuidingPlain(error), checks);
                 return;
             }
+            await CheckCalibrationStepsAsync(checks, ct).ConfigureAwait(false);
             if (!withAssistant) {
-                End(Done, null);
+                await CheckSnrAsync(checks, null, ct).ConfigureAwait(false);
+                End(Done, null, checks);
                 return;
             }
             part = Set(Assistant);
@@ -222,26 +344,196 @@ public sealed partial class GuidingTuneService : IDisposable {
             while (status.State is not ("done" or "failed")) {
                 if (_clock() > deadline) {
                     await _rig.StopAssistantAsync().ConfigureAwait(false);
-                    End(Failed, "The Guiding Assistant did not finish in time.");
+                    End(Failed, "The Guiding Assistant did not finish in time.", checks);
                     return;
                 }
                 await Task.Delay(PollInterval, ct).ConfigureAwait(false);
                 status = await _rig.AssistantStatusAsync(ct).ConfigureAwait(false);
             }
             if (status.State == "failed") {
-                End(Failed, status.Error ?? "The Guiding Assistant failed.");
+                End(Failed, status.Error ?? "The Guiding Assistant failed.", checks);
                 return;
             }
             RecordAssistantRun(spot.DecDeg);
-            End(Review, null);
+            await ApplyAssistantResultsAsync(status, ct).ConfigureAwait(false);
+            await CheckSnrAsync(checks, status.Snr, ct).ConfigureAwait(false);
+            // Part 4 goes here: a short guided check (about 3 minutes) with the settings just applied. The step's
+            // words count it already ("About 18 minutes on a first night").
+            End(Done, null, checks);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             await UndoQuietlyAsync(part).ConfigureAwait(false);
-            End(Stopped, null);
+            End(Stopped, null, checks);
         } catch (Exception ex) {
             await UndoQuietlyAsync(part).ConfigureAwait(false);
             LogFailed(part, ex);
-            End(Failed, ex.Message);
+            End(Failed, ex.Message, checks);
         }
+    }
+
+    /// <summary>PHD2 advises a guide rate of 0.5–1× sidereal. Outside it, Ara sets 0.5× when the mount allows (the
+    /// calibration that follows measures the new rate); else the step says what to change on the mount.</summary>
+    private async Task CheckGuideRateAsync(List<GuidingTuneCheckDto> checks, CancellationToken ct) {
+        if (await _rig.ReadGuideRatesAsync(ct).ConfigureAwait(false) is not { } rates) {
+            return;
+        }
+        static bool Outside(double x) => x < GuideRateMin - 0.01 || x > GuideRateMax + 0.01;
+        if (!Outside(rates.RaSidereal) && !Outside(rates.DecSidereal)) {
+            return;
+        }
+        var off = Math.Round(Outside(rates.RaSidereal) ? rates.RaSidereal : rates.DecSidereal, 2);
+        if (rates.CanSet && await _rig.SetGuideRatesAsync(GuideRateSet, ct).ConfigureAwait(false)) {
+            checks.Add(new GuidingTuneCheckDto("guide_rate_set", off, GuideRateSet));
+            LogGuideRateSet(off, GuideRateSet);
+        } else {
+            checks.Add(new GuidingTuneCheckDto("guide_rate", off, GuideRateSet));
+        }
+    }
+
+    /// <summary>The guide image scale, ″/px: 206.265 × pixel size (µm) × binning / focal length (mm). Pure.</summary>
+    public static double ImageScale(double pixelUm, int binning, double focalMm) => 206.265 * pixelUm * binning / focalMm;
+
+    /// <summary>The binning PHD2's Guiding Assistant would pick: 2×2 when the unbinned scale is under 0.5″/px, else null
+    /// (keep what it is: Ara never bins down a camera someone binned on purpose). Pure.</summary>
+    public static int? WantedBinning(GuideOptics optics) {
+        ArgumentNullException.ThrowIfNull(optics);
+        if (!(optics.PixelUm > 0) || !(optics.FocalMm > 0) || optics.Binning >= 2) {
+            return null;
+        }
+        return ImageScale(optics.PixelUm, 1, optics.FocalMm) < BinBelowArcsecPerPx ? 2 : null;
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Binning is a tuning step: a guider that refuses it guides unbinned, as before; the fault is logged.")]
+    private async Task CheckBinningAsync(List<GuidingTuneCheckDto> checks, CancellationToken ct) {
+        if (await _rig.ReadGuideOpticsAsync(ct).ConfigureAwait(false) is not { } optics || WantedBinning(optics) is not int bin) {
+            return;
+        }
+        var phd2 = ReadQuietly(() => _store?.GetPhd2Settings());
+        var exposureSec = phd2 is { GuideExposureMs: > 0 } ? phd2.GuideExposureMs / 1000.0 : 1.0;
+        if (!_rig.HasMatchingDarks(bin, exposureSec)) {
+            checks.Add(new GuidingTuneCheckDto("binning_no_darks", bin));
+            return;
+        }
+        try {
+            await _rig.SetGuideBinningAsync(bin, ct).ConfigureAwait(false);
+            checks.Add(new GuidingTuneCheckDto("binning_set", bin));
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            LogBinningFailed(bin, ex);
+        }
+    }
+
+    /// <summary>A calibration step the guider should use for about 12 steps per direction, rounded to 50 ms. Pure.</summary>
+    public static int SuggestedCalibrationStepMs(int stepMs, int steps) =>
+        Math.Max(50, (int)Math.Round(stepMs * (double)steps / CalibrationStepsAim / 50.0) * 50);
+
+    private async Task CheckCalibrationStepsAsync(List<GuidingTuneCheckDto> checks, CancellationToken ct) {
+        if (await _rig.ReadCalibrationStepsAsync(ct).ConfigureAwait(false) is not { } c || c.RaSteps <= 0 || c.DecSteps <= 0) {
+            return;
+        }
+        var fewest = Math.Min(c.RaSteps, c.DecSteps);
+        var most = Math.Max(c.RaSteps, c.DecSteps);
+        var (id, steps) = fewest < CalibrationStepsMin ? ("calibration_steps_few", fewest)
+            : most > CalibrationStepsMax ? ("calibration_steps_many", most)
+            : (null, 0);
+        if (id is null) {
+            return;
+        }
+        double? suggested = c.StepMs is int ms and > 0 ? SuggestedCalibrationStepMs(ms, steps) : null;
+        checks.Add(new GuidingTuneCheckDto(id, steps, suggested));
+    }
+
+    private async Task CheckSnrAsync(List<GuidingTuneCheckDto> checks, double? measured, CancellationToken ct) {
+        var snr = measured ?? await _rig.ReadStarSnrAsync(ct).ConfigureAwait(false);
+        if (snr is double v && v > 0 && v < SnrMin) {
+            checks.Add(new GuidingTuneCheckDto("snr_low", Math.Round(v, 1)));
+        }
+    }
+
+    /// <summary>The names to apply from the assistant's results: every value it worked out, and Ara's RA-only dither when
+    /// the Dec mode it suggests is one-way (North or South), unless the guide camera is flagged for strong fixed-pattern
+    /// noise or dither is RA-only already. Pure.</summary>
+    public static IReadOnlyList<string> NamesToApply(GuidingAssistantRecommendationsDto? r, GuiderAdvancedSettingsDto advanced) {
+        ArgumentNullException.ThrowIfNull(advanced);
+        var which = new List<string>();
+        if (r is null) {
+            return which;
+        }
+        if (r.ExposureSec is > 0) {
+            which.Add("exposure");
+        }
+        if (r.MinMoveRaPx is > 0) {
+            which.Add("min_move_ra");
+        }
+        if (r.MinMoveDecPx is > 0) {
+            which.Add("min_move_dec");
+        }
+        if (r.DecBacklashMs is > 0) {
+            which.Add("dec_backlash");
+        }
+        if (!string.IsNullOrWhiteSpace(r.DecGuideMode)) {
+            which.Add("dec_guide_mode");
+        }
+        if (!string.IsNullOrWhiteSpace(r.DecAlgorithm)) {
+            which.Add("dec_algorithm");
+        }
+        var oneWay = r.DecGuideMode?.Trim().ToUpperInvariant() is "NORTH" or "SOUTH";
+        if (oneWay && advanced.GuideCameraFixedPatternNoise != true && advanced.DitherRaOnly != true) {
+            which.Add(GuiderLiveService.DitherRaOnlySuggestion);
+        }
+        return which;
+    }
+
+    /// <summary>Apply everything the assistant worked out, remembering the profile's values first for Undo. The values the
+    /// guider now holds are read back into the profile by the apply path (#1448); the summary is read from there.</summary>
+    private async Task ApplyAssistantResultsAsync(GuidingAssistantStatusDto status, CancellationToken ct) {
+        if (_store is null) {
+            return;
+        }
+        var phd2Before = _store.GetPhd2Settings();
+        var advancedBefore = _store.GetGuiderAdvancedSettings();
+        var which = NamesToApply(status.Recommendations, advancedBefore);
+        if (which.Count == 0) {
+            lock (_gate) {
+                _applied = null;
+                _undo = null;
+            }
+            return;
+        }
+        // Where the profile leaves a value to the guider, Undo puts back the guider's own.
+        var guider = await _rig.ReadGuiderAdvancedAsync(ct).ConfigureAwait(false);
+        var before = advancedBefore with {
+            DecAlgorithm = advancedBefore.DecAlgorithm ?? guider?.DecAlgorithm,
+            BacklashEnabled = advancedBefore.BacklashEnabled ?? guider?.BacklashEnabled,
+            BacklashPulseMs = advancedBefore.BacklashPulseMs ?? guider?.BacklashPulseMs,
+            BacklashFloorMs = advancedBefore.BacklashFloorMs ?? guider?.BacklashFloorMs,
+            BacklashCeilingMs = advancedBefore.BacklashCeilingMs ?? guider?.BacklashCeilingMs,
+            DitherRaOnly = advancedBefore.DitherRaOnly ?? guider?.DitherRaOnly,
+        };
+        IReadOnlyList<string> applied;
+        try {
+            applied = await _rig.ApplyAssistantAsync(which, ct).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            throw new InvalidOperationException($"The Guiding Assistant's settings could not be saved: {ex.Message}", ex);
+        }
+        var phd2 = _store.GetPhd2Settings();
+        var advanced = _store.GetGuiderAdvancedSettings();
+        bool Did(string name) => applied.Contains(name, StringComparer.Ordinal);
+        var summary = new GuidingTuneAppliedDto(
+            AtUtc: _clock(),
+            ExposureMs: Did("exposure") && phd2.GuideExposureMs > 0 ? phd2.GuideExposureMs : null,
+            MinMoveRaPx: Did("min_move_ra") ? phd2.MinimumMove : null,
+            MinMoveDecPx: Did("min_move_dec") ? phd2.DecMinimumMove ?? phd2.MinimumMove : null,
+            DecGuideMode: Did("dec_guide_mode") ? phd2.DecGuideMode : null,
+            BacklashEnabled: Did("dec_backlash") ? advanced.BacklashEnabled : null,
+            BacklashPulseMs: Did("dec_backlash") ? advanced.BacklashPulseMs : null,
+            DecAlgorithm: Did("dec_algorithm") ? advanced.DecAlgorithm : null,
+            DitherRaOnly: Did(GuiderLiveService.DitherRaOnlySuggestion),
+            CanUndo: applied.Count > 0);
+        lock (_gate) {
+            _applied = summary;
+            _undo = applied.Count > 0 ? new UndoState(phd2Before, before, applied.ToList()) : null;
+        }
+        LogApplied(applied);
     }
 
     private static string StartGuidingPlain(string? error) =>
@@ -288,17 +580,18 @@ public sealed partial class GuidingTuneService : IDisposable {
         return state;
     }
 
-    private void End(string state, string? error) {
+    private void End(string state, string? error, List<GuidingTuneCheckDto> checks) {
         lock (_gate) {
             _state = state;
             _error = error;
+            _checks = checks.ToArray();
         }
         LogEnded(state, error);
     }
 
     private GuidingTuneDto Snapshot() {
         lock (_gate) {
-            return new GuidingTuneDto(_state, _assistantThisRun, null, null, null, null, false, false, _error, ReadNow(), null);
+            return new GuidingTuneDto(_state, _assistantThisRun, null, null, null, null, false, false, _error, null, _applied, _checks);
         }
     }
 
@@ -320,20 +613,6 @@ public sealed partial class GuidingTuneService : IDisposable {
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             return null;
         }
-    }
-
-    private GuidingTuneNowDto ReadNow() {
-        var phd2 = ReadQuietly(() => _store?.GetPhd2Settings());
-        var advanced = ReadQuietly(() => _store?.GetGuiderAdvancedSettings());
-        return new GuidingTuneNowDto(
-            ExposureMs: phd2 is { GuideExposureMs: > 0 } ? phd2.GuideExposureMs : null,
-            MinMoveRaPx: phd2?.MinimumMove,
-            MinMoveDecPx: phd2 is null ? null : phd2.DecMinimumMove ?? phd2.MinimumMove,
-            DecGuideMode: phd2?.DecGuideMode,
-            BacklashEnabled: advanced?.BacklashEnabled,
-            BacklashPulseMs: advanced?.BacklashPulseMs,
-            DecAlgorithm: advanced?.DecAlgorithm,
-            DitherRaOnly: advanced?.DitherRaOnly);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -370,24 +649,43 @@ public sealed partial class GuidingTuneService : IDisposable {
 
     [LoggerMessage(EventId = 6398, Level = LogLevel.Warning, Message = "Guiding step: could not end {Part} cleanly")]
     private partial void LogUndoFailed(string part, Exception ex);
+
+    [LoggerMessage(EventId = 6399, Level = LogLevel.Information, Message = "Guiding step applied the Guiding Assistant's results: {Applied}")]
+    private partial void LogApplied(IReadOnlyList<string> applied);
+
+    [LoggerMessage(EventId = 6400, Level = LogLevel.Information, Message = "Guiding step: Undo put back the earlier {Applied}")]
+    private partial void LogUndone(IReadOnlyList<string> applied);
+
+    [LoggerMessage(EventId = 6401, Level = LogLevel.Information, Message = "Guiding step: the guider is not connected; the restored settings reach it on its next connect")]
+    private partial void LogUndoNotPushed(Exception ex);
+
+    [LoggerMessage(EventId = 6402, Level = LogLevel.Information, Message = "Guiding step: the mount's guide rate was {Old}× sidereal; set {New}×")]
+    private partial void LogGuideRateSet(double old, double @new);
+
+    [LoggerMessage(EventId = 6403, Level = LogLevel.Warning, Message = "Guiding step: the guide camera could not be set to bin {Binning}×{Binning}; it guides as it was")]
+    private partial void LogBinningFailed(int binning, Exception ex);
 }
 
 /// <summary>The rig's side of the Guiding step: the person's GoTo through the Telescope service (Move Admission's
-/// person row, record 0026), and the guider's own calibration and Guiding Assistant paths.</summary>
+/// person row, record 0026), the mount's guide rates, and the guider's own calibration, binning and Guiding Assistant paths.</summary>
 public sealed class GuidingTuneRig : IGuidingTuneRig {
     private readonly GuiderService _guider;
     private readonly IGuiderLiveService _live;
     private readonly ITelescopeService _telescope;
     private readonly IProfileStore _store;
+    private readonly Func<int, double, bool> _hasMatchingDarks;
 
     /// <summary>How long a GoTo may take before the step gives up on it.</summary>
     internal static readonly TimeSpan SlewTimeout = TimeSpan.FromMinutes(5);
 
-    public GuidingTuneRig(GuiderService guider, IGuiderLiveService live, ITelescopeService telescope, IProfileStore store) {
+    /// <param name="hasMatchingDarks">The matching-darks check (binning, exposure seconds); null answers true.</param>
+    public GuidingTuneRig(GuiderService guider, IGuiderLiveService live, ITelescopeService telescope, IProfileStore store,
+            Func<int, double, bool>? hasMatchingDarks = null) {
         _guider = guider ?? throw new ArgumentNullException(nameof(guider));
         _live = live ?? throw new ArgumentNullException(nameof(live));
         _telescope = telescope ?? throw new ArgumentNullException(nameof(telescope));
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _hasMatchingDarks = hasMatchingDarks ?? ((_, _) => true);
     }
 
     public (GuidingTuneSpotDto? Spot, string? Refusal) PickSpot(DateTimeOffset atUtc) {
@@ -453,4 +751,67 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
     public Task StopAssistantAsync() => _live.StopGuidingAssistantAsync(CancellationToken.None);
 
     public Task StopGuidingAsync() => _guider.StopGuiding(CancellationToken.None);
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read for a tuning check: a guider that cannot say its binning leaves the binning as it is.")]
+    public async Task<GuideOptics?> ReadGuideOpticsAsync(CancellationToken ct) {
+        if (_guider.ConnectedGuiderOrNull() is not { } guider) {
+            return null;
+        }
+        int binning;
+        try {
+            binning = await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) ?? 1;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return null;
+        }
+        var phd2 = _store.GetPhd2Settings();
+        if (phd2.GuidePixelSize > 0 && phd2.GuideFocalLength > 0) {
+            return new GuideOptics(phd2.GuidePixelSize, phd2.GuideFocalLength, binning);
+        }
+        // The profile does not say: the guider's own pixel size and unbinned scale give the focal length.
+        if (await _guider.TryGetGuideOpticsAsync(ct).ConfigureAwait(false) is { } optics && optics.PixelScaleArcsec > 0) {
+            return new GuideOptics(optics.PixelSizeUm, 206.265 * optics.PixelSizeUm / optics.PixelScaleArcsec, binning);
+        }
+        return null;
+    }
+
+    public bool HasMatchingDarks(int binning, double exposureSec) => _hasMatchingDarks(binning, exposureSec);
+
+    public Task SetGuideBinningAsync(int binning, CancellationToken ct) => _guider.RequireConnectedGuider().SetCameraBinningAsync(binning, ct);
+
+    public async Task<GuideRateReading?> ReadGuideRatesAsync(CancellationToken ct) =>
+        await _telescope.ReadGuideRatesAsync(ct).ConfigureAwait(false) is { } r ? new GuideRateReading(r.Ra, r.Dec, r.CanSet) : null;
+
+    public Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct) => _telescope.SetGuideRatesAsync(siderealFraction, ct);
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read for a tuning check: a guider that cannot say its step leaves the suggestion out.")]
+    public async Task<CalibrationStepCount?> ReadCalibrationStepsAsync(CancellationToken ct) {
+        if (_guider.ConnectedGuiderOrNull() is not { } guider) {
+            return null;
+        }
+        var (state, steps, _) = guider.CalibrationRun;
+        if (state != "complete" || steps.Count == 0) {
+            return null;
+        }
+        static int Most(IReadOnlyList<OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.PhdEvents.PhdEventCalibrating> steps, string dir) =>
+            steps.Where(s => string.Equals(s.Direction, dir, StringComparison.OrdinalIgnoreCase)).Select(s => s.Step).DefaultIfEmpty(0).Max();
+        int? stepMs;
+        try {
+            stepMs = await guider.GetCalibrationStepMsAsync(ct).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            stepMs = null;
+        }
+        return new CalibrationStepCount(Most(steps, "West"), Most(steps, "North"), stepMs);
+    }
+
+    public async Task<double?> ReadStarSnrAsync(CancellationToken ct) => (await _live.GetAsync(ct).ConfigureAwait(false)).Snr;
+
+    public async Task<GuiderAdvancedSettingsDto?> ReadGuiderAdvancedAsync(CancellationToken ct) =>
+        await _live.GetAdvancedAsync(ct).ConfigureAwait(false) is { Connected: true } view ? view.Current : null;
+
+    public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) =>
+        _live.ApplyGuidingAssistantAsync(which, ct);
+
+    public Task PushTuningAsync(CancellationToken ct) => _guider.PushGuiderTuningAsync(null, ct);
 }

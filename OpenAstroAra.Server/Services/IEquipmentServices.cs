@@ -160,6 +160,15 @@ public interface ITelescopeService : IMountMotionControl {
     /// fails. A routine that stops the mount confirms the stop on it.</summary>
     Task<bool?> ReadSlewingNowAsync(CancellationToken ct) => Task.FromResult<bool?>(null);
 
+    /// <summary>The Guiding step: the mount's guide rates as fractions of the sidereal rate, and whether the mount lets Ara
+    /// set them; null when not connected or the mount does not say.</summary>
+    Task<(double Ra, double Dec, bool CanSet)?> ReadGuideRatesAsync(CancellationToken ct) =>
+        Task.FromResult<(double Ra, double Dec, bool CanSet)?>(null);
+
+    /// <summary>The Guiding step: set both guide rates to <paramref name="siderealFraction"/> × sidereal. False when not
+    /// connected, the mount does not allow it, or the write failed.</summary>
+    Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct) => Task.FromResult(false);
+
     /// <summary>The mount's RA (hours) and Dec (degrees) read from the driver now, not the 2 s refresh, in the
     /// mount's own frame (<see cref="OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator.GetCurrentPosition"/>'s);
     /// null when not connected or the read fails. Polar Align reads <see cref="IMountMotionControl.ReadNowAsync"/>.</summary>

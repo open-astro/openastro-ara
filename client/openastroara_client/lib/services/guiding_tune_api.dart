@@ -13,8 +13,8 @@ abstract interface class GuidingTuneClient {
   Future<GuidingTune> start({required String assistant});
   Future<void> stop();
 
-  /// Apply or Not now closed the suggestions: the step is done.
-  Future<void> finish();
+  /// Put back the guider settings the last run replaced.
+  Future<GuidingTune> undo();
   void close();
 }
 
@@ -54,7 +54,8 @@ class GuidingTuneApi implements GuidingTuneClient {
   Future<void> stop() async => _dio.post<dynamic>('$_base/stop');
 
   @override
-  Future<void> finish() async => _dio.post<dynamic>('$_base/finish');
+  Future<GuidingTune> undo() async =>
+      _parse((await _dio.post<dynamic>('$_base/undo')).data);
 
   @override
   void close() => _dio.close(force: true);

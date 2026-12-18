@@ -2204,7 +2204,7 @@ paths:
     post:
       tags:
         - Equipment
-      summary: 'Move the mount to the tuning spot (move_confirmed must be true), calibrate, then the Guiding Assistant (auto, always or skip).'
+      summary: 'Move the mount to the tuning spot (move_confirmed must be true), check the guide rate and binning, calibrate, then the Guiding Assistant (auto, always or skip), whose results are applied.'
       operationId: StartGuidingTune
       requestBody:
         content:
@@ -2240,15 +2240,25 @@ paths:
       responses:
         '204':
           description: No Content
-  /api/v1/equipment/guider/tuning/finish:
+  /api/v1/equipment/guider/tuning/undo:
     post:
       tags:
         - Equipment
-      summary: 'The Guiding Assistant''s suggestions were applied or put aside: the step is done.'
-      operationId: FinishGuidingTune
+      summary: 'Put back the guider settings the Guiding step''s last auto-apply replaced, and send them to the guider.'
+      operationId: UndoGuidingTune
       responses:
-        '204':
-          description: No Content
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidingTuneDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/guider/live/deselect:
     post:
       tags:
@@ -12670,6 +12680,10 @@ components:
           type:
             - 'null'
             - string
+        guide_camera_fixed_pattern_noise:
+          type:
+            - 'null'
+            - boolean
     GuiderAdvancedViewDto:
       required:
         - connected
@@ -13486,57 +13500,9 @@ components:
             - number
             - string
           format: double
-    GuidingTuneDto:
+    GuidingTuneAppliedDto:
       required:
-        - state
-        - assistant_this_run
-        - spot
-        - spot_refusal
-        - calibrated_tonight
-        - assistant_last_run
-        - assistant_needed
-        - ready_tonight
-        - error
-        - now
-        - assistant
-      type: object
-      properties:
-        state:
-          type: string
-        assistant_this_run:
-          type: boolean
-        spot:
-          oneOf:
-            - type: 'null'
-            - $ref: '#/components/schemas/GuidingTuneSpotDto'
-        spot_refusal:
-          type:
-            - 'null'
-            - string
-        calibrated_tonight:
-          oneOf:
-            - type: 'null'
-            - $ref: '#/components/schemas/GuidingTuneRecordDto'
-        assistant_last_run:
-          oneOf:
-            - type: 'null'
-            - $ref: '#/components/schemas/GuidingTuneRecordDto'
-        assistant_needed:
-          type: boolean
-        ready_tonight:
-          type: boolean
-        error:
-          type:
-            - 'null'
-            - string
-        now:
-          $ref: '#/components/schemas/GuidingTuneNowDto'
-        assistant:
-          oneOf:
-            - type: 'null'
-            - $ref: '#/components/schemas/GuidingAssistantStatusDto'
-    GuidingTuneNowDto:
-      required:
+        - at_utc
         - exposure_ms
         - min_move_ra_px
         - min_move_dec_px
@@ -13544,8 +13510,13 @@ components:
         - backlash_enabled
         - backlash_pulse_ms
         - dec_algorithm
+        - dither_ra_only
+        - can_undo
       type: object
       properties:
+        at_utc:
+          type: string
+          format: date-time
         exposure_ms:
           pattern: '^-?(?:0|[1-9]\d*)$'
           type:
@@ -13587,9 +13558,89 @@ components:
             - 'null'
             - string
         dither_ra_only:
+          type: boolean
+        can_undo:
+          type: boolean
+        undone:
+          type: boolean
+          default: false
+    GuidingTuneCheckDto:
+      required:
+        - id
+      type: object
+      properties:
+        id:
+          type: string
+        value:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
             - 'null'
-            - boolean
+            - number
+            - string
+          format: double
+        suggested:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+    GuidingTuneDto:
+      required:
+        - state
+        - assistant_this_run
+        - spot
+        - spot_refusal
+        - calibrated_tonight
+        - assistant_last_run
+        - assistant_needed
+        - ready_tonight
+        - error
+        - assistant
+        - applied
+        - checks
+      type: object
+      properties:
+        state:
+          type: string
+        assistant_this_run:
+          type: boolean
+        spot:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneSpotDto'
+        spot_refusal:
+          type:
+            - 'null'
+            - string
+        calibrated_tonight:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        assistant_last_run:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        assistant_needed:
+          type: boolean
+        ready_tonight:
+          type: boolean
+        error:
+          type:
+            - 'null'
+            - string
+        assistant:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingAssistantStatusDto'
+        applied:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneAppliedDto'
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuidingTuneCheckDto'
     GuidingTuneRecordDto:
       required:
         - at_utc

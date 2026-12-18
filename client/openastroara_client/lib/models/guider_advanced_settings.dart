@@ -64,6 +64,10 @@ class GuiderAdvancedField {
   /// Shown value = stored value × this (#1748: mass change is entered as a
   /// percentage and stored as the guider's fraction).
   final double scale;
+
+  /// Ara's own setting, never sent to the guider: it has no "Guider's"
+  /// value, so unset reads as Off.
+  final bool araOnly;
   const GuiderAdvancedField(
     this.key,
     this.label,
@@ -76,6 +80,7 @@ class GuiderAdvancedField {
     this.min,
     this.max,
     this.scale = 1,
+    this.araOnly = false,
   });
 
   Object? parse(Object? v) => switch (kind) {
@@ -346,6 +351,14 @@ class GuiderAdvancedField {
       'Dither & delay',
       GuiderAdvancedKind.toggle,
       help: 'Dither along RA only (useful with Dec backlash).',
+    ),
+    GuiderAdvancedField(
+      'guide_camera_fixed_pattern_noise',
+      'Guide camera has strong fixed-pattern noise',
+      'Dither & delay',
+      GuiderAdvancedKind.toggle,
+      help: 'Ara keeps dithering in both axes, even when Dec guides one way only. Off unless you turn it on.',
+      araOnly: true,
     ),
     GuiderAdvancedField(
       'variable_delay_enabled',

@@ -14697,7 +14697,7 @@ abstract class AppLocalizations {
   /// Checklist Guiding step / Get guiding ready card
   ///
   /// In en, this message translates to:
-  /// **'Gets guiding ready for the whole night: one calibration that every target reuses. About 15 minutes on a first night, 3 after.'**
+  /// **'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 18 minutes on a first night, 3 after.'**
   String get gsIntro;
 
   /// Checklist Guiding step / Get guiding ready card
@@ -14745,7 +14745,7 @@ abstract class AppLocalizations {
   /// Checklist Guiding step / Get guiding ready card
   ///
   /// In en, this message translates to:
-  /// **'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and suggests settings. About 12 minutes.'**
+  /// **'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and sets guiding up from what it finds. About 12 minutes.'**
   String get gsPart3Needed;
 
   /// Checklist Guiding step / Get guiding ready card
@@ -14847,60 +14847,6 @@ abstract class AppLocalizations {
   /// Checklist Guiding step / Get guiding ready card
   ///
   /// In en, this message translates to:
-  /// **'Moved ✓ · Calibrated ✓ · Guiding Assistant ✓'**
-  String get gsStepsDone;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =0{Done. Nothing to change.} =1{Done. 1 suggestion to apply.} other{Done. {count} suggestions to apply.}}'**
-  String gsReviewDone(int count);
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'Setting'**
-  String get gsColSetting;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'Now'**
-  String get gsColNow;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'Suggested'**
-  String get gsColSuggested;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'Measured: drift {decDrift} a minute in Dec, RA swings {raPeak} peak to peak, Dec backlash {backlash}.'**
-  String gsMeasured(String decDrift, String raPeak, String backlash);
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'Not now'**
-  String get gsNotNow;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'Apply saves them to this rig\'s profile. Then start your plan or pick a target.'**
-  String get gsApplyNote;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'Done'**
-  String get gsDone;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
   /// **'Guiding ready for tonight'**
   String get gsReadyTitle;
 
@@ -14967,12 +14913,6 @@ abstract class AppLocalizations {
   /// Checklist Guiding step / Get guiding ready card
   ///
   /// In en, this message translates to:
-  /// **'Part 3 of 3: waiting for you'**
-  String get gsRowReview;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
   /// **'Ready for tonight'**
   String get gsRowReady;
 
@@ -14981,12 +14921,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Calibrate and tune once tonight'**
   String get gsRowNotReady;
-
-  /// Checklist Guiding step / Get guiding ready card
-  ///
-  /// In en, this message translates to:
-  /// **'On, {ms} ms'**
-  String gsBacklashOn(String ms);
 
   /// Guiding Assistant suggestion or Dec mode hint
   ///
@@ -14999,12 +14933,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'RA only'**
   String get guideDitherRaOnly;
-
-  /// Guiding Assistant suggestion or Dec mode hint
-  ///
-  /// In en, this message translates to:
-  /// **'Both axes'**
-  String get guideDitherBothAxes;
 
   /// Guiding Assistant suggestion or Dec mode hint
   ///
@@ -15023,6 +14951,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Expert settings'**
   String get simpleGuideExpertSettings;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding tuned for this rig: {items}.'**
+  String stepTuned(String items);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant done: nothing needed changing.'**
+  String get stepTunedNothing;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s exposures'**
+  String stepExposure(String seconds);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec north only'**
+  String get stepDecNorth;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec south only'**
+  String get stepDecSouth;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec both ways'**
+  String get stepDecBoth;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec guiding off'**
+  String get stepDecOff;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'backlash {ms} ms'**
+  String stepBacklash(String ms);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'backlash compensation off'**
+  String get stepBacklashOff;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'dither in RA only'**
+  String get stepDitherRaOnly;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Put back the guider settings from before.'**
+  String get stepUndone;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get stepUndo;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get stepDetails;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The mount\'s guide rate was {rate}× sidereal, so Ara set it to 0.5× before calibrating.'**
+  String stepCheckGuideRateSet(String rate);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The mount\'s guide rate is {rate}× sidereal. Set it between 0.5× and 1× on the mount\'s hand controller or app, then press Calibrate again.'**
+  String stepCheckGuideRate(String rate);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera now bins {bin}×{bin}: its pixels are finer than guiding needs.'**
+  String stepCheckBinningSet(String bin);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Binning the guide camera {bin}×{bin} would suit this rig. Take guide darks at {bin}×{bin} first.'**
+  String stepCheckBinningNoDarks(String bin);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration took only {steps} steps each way; 8 to 14 is best. Use a shorter calibration step.'**
+  String stepCheckCalFew(String steps);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration took {steps} steps each way; 8 to 14 is best. Use a longer calibration step.'**
+  String stepCheckCalMany(String steps);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'About {ms} ms suits this mount.'**
+  String stepCheckCalStep(String ms);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The guide star is faint (SNR {snr}; 10 or more is best). Try a longer guide exposure or a brighter star.'**
+  String stepCheckSnr(String snr);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off the mount\'s own backlash compensation; the guider handles it.'**
+  String get stepTipMountBacklash;
 }
 
 class _AppLocalizationsDelegate

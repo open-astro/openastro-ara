@@ -10,16 +10,20 @@
 */
 #endregion "copyright"
 
+using System;
+using System.Collections.Generic;
+
 namespace OpenAstroAra.Server.Contracts;
 
 /// <summary>The Checklist's Guiding step: the tuning spot, near the meridian and the equator, as J2000 RA/Dec and
 /// where it is in the sky now.</summary>
 public sealed record GuidingTuneSpotDto(double RaHours, double DecDeg, double AltitudeDeg, double AzimuthDeg);
 
-/// <summary>The guider settings the Guiding Assistant may suggest, as the profile holds them now (the "now" column
-/// beside each suggestion). Null = not set in the profile. <c>DitherRaOnly</c> backs Ara's own row: with a one-way Dec mode
-/// suggested (North or South), "Dither: both axes → RA only" is offered as <c>dither_ra_only</c> in Apply.</summary>
-public sealed record GuidingTuneNowDto(
+/// <summary>What the Guiding step set on its own when the Guiding Assistant finished (no Apply press): the values the
+/// profile and the guider hold now. Null = the assistant did not change it. <c>DitherRaOnly</c> true = Ara turned on RA-only
+/// dither for a one-way Dec mode. <c>Undone</c> true once Undo put the earlier values back; <c>CanUndo</c> false then.</summary>
+public sealed record GuidingTuneAppliedDto(
+    DateTimeOffset AtUtc,
     int? ExposureMs,
     double? MinMoveRaPx,
     double? MinMoveDecPx,
@@ -27,15 +31,26 @@ public sealed record GuidingTuneNowDto(
     bool? BacklashEnabled,
     int? BacklashPulseMs,
     string? DecAlgorithm,
-    bool? DitherRaOnly = null);
+    bool DitherRaOnly,
+    bool CanUndo,
+    bool Undone = false);
+
+/// <summary>One thing the step found, from PHD2's own advice, for a plain line under the result. <c>Id</c>:
+/// <c>guide_rate_set</c> (the mount's guide rate was outside 0.5–1× sidereal and Ara set 0.5×; <c>Value</c> = the old
+/// rate, × sidereal), <c>guide_rate</c> (outside that range and the mount does not let Ara set it; <c>Value</c> = the
+/// rate), <c>binning_set</c> (the guide camera now bins <c>Value</c>×<c>Value</c>: the guide image scale was under
+/// 0.5″/px), <c>binning_no_darks</c> (2×2 would suit, but there are no darks for it), <c>calibration_steps_few</c> /
+/// <c>calibration_steps_many</c> (<c>Value</c> = steps per direction, under 8 or over 14; <c>Suggested</c> = a
+/// calibration step in ms, when the guider said its own), <c>snr_low</c> (<c>Value</c> = the guide star's SNR, under 10).</summary>
+public sealed record GuidingTuneCheckDto(string Id, double? Value = null, double? Suggested = null);
 
 /// <summary>
-/// <c>GET /equipment/guider/tuning</c> — the Checklist's Guiding step. One Start runs three parts in a row: move to
-/// the tuning spot, calibrate the guider there, then the Guiding Assistant with its backlash check (skipped when it
-/// already ran on this guide rig). <c>State</c>: <c>idle</c> | <c>moving</c> | <c>calibrating</c> |
-/// <c>assistant</c> | <c>review</c> (the assistant's suggestions wait for Apply or Not now) | <c>done</c> |
-/// <c>failed</c> | <c>stopped</c>. <c>ReadyTonight</c>: calibrated tonight on this guide rig, and the assistant has
-/// run on it.
+/// <c>GET /equipment/guider/tuning</c> — the Checklist's Guiding step. One Start runs its parts in a row: move to the
+/// tuning spot, check the guide rate and the guide camera's binning and calibrate there, then the Guiding Assistant
+/// with its backlash check (skipped when it already ran on this guide rig), whose results Ara applies itself.
+/// <c>State</c>: <c>idle</c> | <c>moving</c> | <c>calibrating</c> | <c>assistant</c> | <c>done</c> | <c>failed</c> |
+/// <c>stopped</c>. <c>ReadyTonight</c>: calibrated tonight on this guide rig, and the assistant has run on it.
+/// <c>Applied</c>: what the last run set (null when it set nothing); <c>Checks</c>: what it found.
 /// </summary>
 public sealed record GuidingTuneDto(
     string State,
@@ -47,8 +62,9 @@ public sealed record GuidingTuneDto(
     bool AssistantNeeded,
     bool ReadyTonight,
     string? Error,
-    GuidingTuneNowDto Now,
-    GuidingAssistantStatusDto? Assistant);
+    GuidingAssistantStatusDto? Assistant,
+    GuidingTuneAppliedDto? Applied,
+    IReadOnlyList<GuidingTuneCheckDto> Checks);
 
 /// <summary><c>POST /equipment/guider/tuning/start</c>. <c>MoveConfirmed</c> must be true: the person pressed
 /// "Move the mount" (the step moves the mount, so it never starts without that press). <c>Assistant</c>:

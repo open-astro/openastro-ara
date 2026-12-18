@@ -186,7 +186,7 @@ class _ChecklistRow extends ConsumerWidget {
 
   SetupStepState _guidingState(WidgetRef ref) {
     final tune = ref.watch(guidingTuneProvider).tune;
-    if (tune.isRunning || tune.inReview) return SetupStepState.inProgress;
+    if (tune.isRunning) return SetupStepState.inProgress;
     if (tune.readyTonight) return SetupStepState.done;
     if (tune.state == 'failed') return SetupStepState.problem;
     return SetupStepState.pending;

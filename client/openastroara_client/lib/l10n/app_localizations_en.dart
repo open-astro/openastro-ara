@@ -8980,7 +8980,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gsIntro =>
-      'Gets guiding ready for the whole night: one calibration that every target reuses. About 15 minutes on a first night, 3 after.';
+      'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 18 minutes on a first night, 3 after.';
 
   @override
   String get gsCardIntro =>
@@ -9010,7 +9010,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gsPart3Needed =>
-      'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and suggests settings. About 12 minutes.';
+      'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and sets guiding up from what it finds. About 12 minutes.';
 
   @override
   String gsPart3Skipped(String date) {
@@ -9076,45 +9076,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get gsMeasuringBacklash => 'Checking backlash…';
 
   @override
-  String get gsStepsDone => 'Moved ✓ · Calibrated ✓ · Guiding Assistant ✓';
-
-  @override
-  String gsReviewDone(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Done. $count suggestions to apply.',
-      one: 'Done. 1 suggestion to apply.',
-      zero: 'Done. Nothing to change.',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get gsColSetting => 'Setting';
-
-  @override
-  String get gsColNow => 'Now';
-
-  @override
-  String get gsColSuggested => 'Suggested';
-
-  @override
-  String gsMeasured(String decDrift, String raPeak, String backlash) {
-    return 'Measured: drift $decDrift a minute in Dec, RA swings $raPeak peak to peak, Dec backlash $backlash.';
-  }
-
-  @override
-  String get gsNotNow => 'Not now';
-
-  @override
-  String get gsApplyNote =>
-      'Apply saves them to this rig\'s profile. Then start your plan or pick a target.';
-
-  @override
-  String get gsDone => 'Done';
-
-  @override
   String get gsReadyTitle => 'Guiding ready for tonight';
 
   @override
@@ -9156,27 +9117,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get gsRowReview => 'Part 3 of 3: waiting for you';
-
-  @override
   String get gsRowReady => 'Ready for tonight';
 
   @override
   String get gsRowNotReady => 'Calibrate and tune once tonight';
 
   @override
-  String gsBacklashOn(String ms) {
-    return 'On, $ms ms';
-  }
-
-  @override
   String get guideSuggestDither => 'Dither';
 
   @override
   String get guideDitherRaOnly => 'RA only';
-
-  @override
-  String get guideDitherBothAxes => 'Both axes';
 
   @override
   String get guideDecOneWayDitherHint =>
@@ -9188,4 +9138,94 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get simpleGuideExpertSettings => 'Expert settings';
+
+  @override
+  String stepTuned(String items) {
+    return 'Guiding tuned for this rig: $items.';
+  }
+
+  @override
+  String get stepTunedNothing =>
+      'Guiding Assistant done: nothing needed changing.';
+
+  @override
+  String stepExposure(String seconds) {
+    return '$seconds s exposures';
+  }
+
+  @override
+  String get stepDecNorth => 'Dec north only';
+
+  @override
+  String get stepDecSouth => 'Dec south only';
+
+  @override
+  String get stepDecBoth => 'Dec both ways';
+
+  @override
+  String get stepDecOff => 'Dec guiding off';
+
+  @override
+  String stepBacklash(String ms) {
+    return 'backlash $ms ms';
+  }
+
+  @override
+  String get stepBacklashOff => 'backlash compensation off';
+
+  @override
+  String get stepDitherRaOnly => 'dither in RA only';
+
+  @override
+  String get stepUndone => 'Put back the guider settings from before.';
+
+  @override
+  String get stepUndo => 'Undo';
+
+  @override
+  String get stepDetails => 'Details';
+
+  @override
+  String stepCheckGuideRateSet(String rate) {
+    return 'The mount\'s guide rate was $rate× sidereal, so Ara set it to 0.5× before calibrating.';
+  }
+
+  @override
+  String stepCheckGuideRate(String rate) {
+    return 'The mount\'s guide rate is $rate× sidereal. Set it between 0.5× and 1× on the mount\'s hand controller or app, then press Calibrate again.';
+  }
+
+  @override
+  String stepCheckBinningSet(String bin) {
+    return 'The guide camera now bins $bin×$bin: its pixels are finer than guiding needs.';
+  }
+
+  @override
+  String stepCheckBinningNoDarks(String bin) {
+    return 'Binning the guide camera $bin×$bin would suit this rig. Take guide darks at $bin×$bin first.';
+  }
+
+  @override
+  String stepCheckCalFew(String steps) {
+    return 'Calibration took only $steps steps each way; 8 to 14 is best. Use a shorter calibration step.';
+  }
+
+  @override
+  String stepCheckCalMany(String steps) {
+    return 'Calibration took $steps steps each way; 8 to 14 is best. Use a longer calibration step.';
+  }
+
+  @override
+  String stepCheckCalStep(String ms) {
+    return 'About $ms ms suits this mount.';
+  }
+
+  @override
+  String stepCheckSnr(String snr) {
+    return 'The guide star is faint (SNR $snr; 10 or more is best). Try a longer guide exposure or a brighter star.';
+  }
+
+  @override
+  String get stepTipMountBacklash =>
+      'Turn off the mount\'s own backlash compensation; the guider handles it.';
 }

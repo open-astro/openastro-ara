@@ -97,6 +97,43 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             ThrowOnError("set_dither_settings", response);
         }
 
+        /// <summary>The guider's calibration step, ms (<c>get_profile_setup</c> calibration_duration); null when it does not say.</summary>
+        public async Task<int?> GetCalibrationStepMsAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return null;
+            }
+            var token = (await ReadProfileSetupAsync().ConfigureAwait(false))?["calibration_duration"];
+            return token is { Type: JTokenType.Integer or JTokenType.Float } && token.Value<double>() > 0
+                ? (int)Math.Round(token.Value<double>()) : null;
+        }
+
+        /// <summary>The Guiding step: set the guide camera's binning (<c>set_profile_setup</c> camera_binning). The guider
+        /// takes it only with its equipment disconnected, so it is refused (<see cref="GuiderBusyException"/>) while guiding;
+        /// otherwise the equipment is released, the binning written and the equipment reconnected. The next calibration
+        /// is made at the new binning.</summary>
+        public async Task SetCameraBinningAsync(int binning, CancellationToken ct) {
+            ArgumentOutOfRangeException.ThrowIfLessThan(binning, 1);
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                throw new InvalidOperationException("guider is not connected");
+            }
+            var state = State;
+            if (state == PhdAppState.GUIDING || state == PhdAppState.CALIBRATING || state == PhdAppState.LOSTLOCK || state == PhdAppState.PAUSED) {
+                throw new GuiderBusyException("The guide camera's binning is set with the guider's equipment disconnected: stop guiding first.");
+            }
+            await DisconnectPHD2Equipment(ct).ConfigureAwait(false);
+            var response = await SendMessage(new Phd2SetProfileSetup { Parameters = new() { CameraBinning = binning } }).ConfigureAwait(false);
+            var reconnected = await EnsurePHD2EquipmentConnected().ConfigureAwait(false);
+            if (response.error != null) {
+                throw new GuiderRpcException("set_profile_setup", -1, response.error.ToString());
+            }
+            if (!reconnected) {
+                throw new GuiderRpcException("set_connected", -1, "the binning was set, but the guider's equipment did not reconnect.");
+            }
+            await SetPixelScale().ConfigureAwait(false);
+        }
+
         /// <summary>Drop the stored calibration so the next guide start calibrates again.</summary>
         public async Task ClearCalibrationAsync(CancellationToken ct) {
             ct.ThrowIfCancellationRequested();

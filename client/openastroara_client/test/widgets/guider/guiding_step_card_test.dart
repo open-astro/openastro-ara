@@ -1,0 +1,235 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n/app_localizations_en.dart';
+import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/guider_status.dart';
+import 'package:openastroara/models/guiding_tune.dart';
+import 'package:openastroara/services/guiding_tune_api.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/guider/guiding_tune_state.dart';
+import 'package:openastroara/widgets/guider/guiding_step_card.dart';
+import 'package:openastroara/widgets/imaging/guider_advanced_dialog.dart';
+
+final _l10n = AppLocalizationsEn();
+
+const _applied = GuidingTuneApplied(
+  exposureMs: 1000,
+  minMoveRaPx: 0.2,
+  decGuideMode: 'north',
+  backlashEnabled: true,
+  backlashPulseMs: 420,
+  decAlgorithm: 'Lowpass2',
+  ditherRaOnly: true,
+  canUndo: true,
+);
+
+const _done = GuidingTune(
+  state: 'done',
+  readyTonight: true,
+  assistantNeeded: false,
+  spot: GuidingTuneSpot(5.5, 3, 58, 170),
+  applied: _applied,
+  checks: [GuidingTuneCheck('snr_low', value: 6.4)],
+);
+
+class _Api implements GuidingTuneClient {
+  GuidingTune tune;
+  int undos = 0;
+  _Api(this.tune);
+
+  @override
+  Future<GuidingTune> get() async => tune;
+
+  @override
+  Future<GuidingTune> start({required String assistant}) async => tune;
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<GuidingTune> undo() async {
+    undos++;
+    tune = GuidingTune(
+      state: 'done',
+      readyTonight: true,
+      assistantNeeded: false,
+      spot: tune.spot,
+      applied: const GuidingTuneApplied(exposureMs: 1000, undone: true),
+    );
+    return tune;
+  }
+
+  @override
+  void close() {}
+}
+
+class _Guider extends GuiderStatusNotifier {
+  @override
+  Future<GuiderStatus?> build() async => GuiderStatus.fromJson({
+    'device_id': 'g',
+    'name': 'PHD2',
+    'state': 'connected',
+    'runtime': {'state': 'stopped'},
+  });
+}
+
+Future<_Api> _show(
+  WidgetTester tester, {
+  required bool standard,
+  Size size = const Size(1280, 800),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final api = _Api(_done);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        guidingTuneApiProvider.overrideWithValue(api),
+        guiderStatusProvider.overrideWith(_Guider.new),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: GuidingStepCard(
+              standard: standard,
+              show: standard ? GuidingStepShow.all : GuidingStepShow.whenReady,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump();
+  return api;
+}
+
+void _onScreenAndTappable(WidgetTester tester, Finder f, Size screen) {
+  final r = tester.getRect(f);
+  expect(
+    r.left >= 0 && r.right <= screen.width,
+    isTrue,
+    reason: '$r off screen',
+  );
+  expect(
+    r.top >= 0 && r.bottom <= screen.height,
+    isTrue,
+    reason: '$r off screen',
+  );
+  expect(r.height, greaterThanOrEqualTo(44));
+}
+
+void main() {
+  test('the summary names the exposure, the Dec mode, backlash and dither', () {
+    expect(
+      guidingStepSummary(_l10n, _applied),
+      'Guiding tuned for this rig: 1 s exposures, Dec north only, '
+      'backlash 420 ms, dither in RA only.',
+    );
+    expect(
+      guidingStepSummary(_l10n, const GuidingTuneApplied(exposureMs: 1500)),
+      'Guiding tuned for this rig: 1.5 s exposures.',
+    );
+    expect(
+      guidingStepSummary(_l10n, const GuidingTuneApplied(undone: true)),
+      _l10n.stepUndone,
+    );
+  });
+
+  test('each check reads as one plain warning line', () {
+    expect(
+      guidingStepCheckText(
+        _l10n,
+        const GuidingTuneCheck('guide_rate_set', value: 0.25),
+      ),
+      contains('0.25× sidereal'),
+    );
+    expect(
+      guidingStepCheckText(
+        _l10n,
+        const GuidingTuneCheck(
+          'calibration_steps_few',
+          value: 5,
+          suggested: 400,
+        ),
+      ),
+      allOf(contains('only 5 steps'), contains('About 400 ms')),
+    );
+    expect(
+      guidingStepCheckText(
+        _l10n,
+        const GuidingTuneCheck('snr_low', value: 6.4),
+      ),
+      contains('SNR 6.4'),
+    );
+    expect(
+      guidingStepCheckText(_l10n, const GuidingTuneCheck('new_one')),
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'Standard: the done card shows the summary, Undo puts the settings back, Details opens Guider settings',
+    (tester) async {
+      final api = await _show(tester, standard: true);
+      expect(find.text(guidingStepSummary(_l10n, _applied)), findsOneWidget);
+      expect(find.textContaining('SNR 6.4'), findsOneWidget);
+      expect(find.text(_l10n.stepTipMountBacklash), findsOneWidget);
+      expect(
+        find.byKey(const Key('guiding-step-calibrate-again')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('guiding-step-run-assistant')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('guiding-step-undo')));
+      await tester.pump();
+      await tester.pump();
+      expect(api.undos, 1);
+      expect(find.text(_l10n.stepUndone), findsOneWidget);
+      expect(find.byKey(const Key('guiding-step-undo')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('guiding-step-details')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(GuiderAdvancedPanel), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Simple on a phone: the summary, Undo and Details fit 390×844 and Details opens the same page',
+    (tester) async {
+      const phone = Size(390, 844);
+      await _show(tester, standard: false, size: phone);
+      final summary = find.byKey(const Key('guiding-step-summary'));
+      expect(summary, findsOneWidget);
+      final r = tester.getRect(summary);
+      expect(r.right <= phone.width && r.bottom <= phone.height, isTrue);
+      _onScreenAndTappable(
+        tester,
+        find.byKey(const Key('guiding-step-undo')),
+        phone,
+      );
+      _onScreenAndTappable(
+        tester,
+        find.byKey(const Key('guiding-step-details')),
+        phone,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('guiding-step-details')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(Dialog), findsNothing, reason: 'a page, not a dialog');
+      expect(find.byType(GuiderAdvancedPanel), findsOneWidget);
+    },
+  );
+}

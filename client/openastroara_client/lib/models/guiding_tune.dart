@@ -5,7 +5,7 @@ import 'guiding_assistant.dart';
 /// then runs the Guiding Assistant. The daemon runs the parts; the client
 /// shows them.
 class GuidingTune {
-  /// idle | moving | calibrating | assistant | review | done | failed | stopped.
+  /// idle | moving | calibrating | assistant | done | failed | stopped.
   final String state;
 
   /// This run includes the Guiding Assistant.
@@ -23,8 +23,13 @@ class GuidingTune {
   /// Calibrated tonight and the assistant has run on this rig.
   final bool readyTonight;
   final String? error;
-  final GuidingTuneNow now;
   final GuidingAssistantStatus? assistant;
+
+  /// What the last run set on its own; null when it set nothing.
+  final GuidingTuneApplied? applied;
+
+  /// What the last run found, from PHD2's own advice.
+  final List<GuidingTuneCheck> checks;
 
   const GuidingTune({
     this.state = 'idle',
@@ -36,21 +41,21 @@ class GuidingTune {
     this.assistantNeeded = true,
     this.readyTonight = false,
     this.error,
-    this.now = const GuidingTuneNow(),
     this.assistant,
+    this.applied,
+    this.checks = const [],
   });
 
   static const empty = GuidingTune();
 
   bool get isRunning =>
       state == 'moving' || state == 'calibrating' || state == 'assistant';
-  bool get inReview => state == 'review';
 
-  /// 1, 2 or 3 while a part runs (or waits for review: part 3).
+  /// 1, 2 or 3 while a part runs.
   int? get part => switch (state) {
     'moving' => 1,
     'calibrating' => 2,
-    'assistant' || 'review' => 3,
+    'assistant' => 3,
     _ => null,
   };
 
@@ -64,8 +69,8 @@ class GuidingTune {
     final spot = obj('spot');
     final cal = obj('calibrated_tonight');
     final last = obj('assistant_last_run');
-    final now = obj('now');
     final assistant = obj('assistant');
+    final applied = obj('applied');
     return GuidingTune(
       state: str('state') ?? 'idle',
       assistantThisRun: json['assistant_this_run'] == true,
@@ -76,10 +81,16 @@ class GuidingTune {
       assistantNeeded: json['assistant_needed'] != false,
       readyTonight: json['ready_tonight'] == true,
       error: str('error'),
-      now: now == null ? const GuidingTuneNow() : GuidingTuneNow.fromJson(now),
       assistant: assistant == null
           ? null
           : GuidingAssistantStatus.fromJson(assistant),
+      applied: applied == null ? null : GuidingTuneApplied.fromJson(applied),
+      checks: [
+        if (json['checks'] is List)
+          for (final c in json['checks'] as List)
+            if (c is Map<String, dynamic> && c['id'] is String)
+              GuidingTuneCheck.fromJson(c),
+      ],
     );
   }
 }
@@ -125,8 +136,9 @@ class GuidingTuneRecord {
       );
 }
 
-/// The guider settings as the profile holds them now: the "Now" column.
-class GuidingTuneNow {
+/// What the step set when the Guiding Assistant finished: the values the
+/// profile and the guider hold now. Null = not changed.
+class GuidingTuneApplied {
   final int? exposureMs;
   final double? minMoveRaPx;
   final double? minMoveDecPx;
@@ -134,8 +146,12 @@ class GuidingTuneNow {
   final bool? backlashEnabled;
   final int? backlashPulseMs;
   final String? decAlgorithm;
-  final bool? ditherRaOnly;
-  const GuidingTuneNow({
+  final bool ditherRaOnly;
+  final bool canUndo;
+
+  /// Undo put the earlier values back.
+  final bool undone;
+  const GuidingTuneApplied({
     this.exposureMs,
     this.minMoveRaPx,
     this.minMoveDecPx,
@@ -143,25 +159,45 @@ class GuidingTuneNow {
     this.backlashEnabled,
     this.backlashPulseMs,
     this.decAlgorithm,
-    this.ditherRaOnly,
+    this.ditherRaOnly = false,
+    this.canUndo = false,
+    this.undone = false,
   });
 
-  factory GuidingTuneNow.fromJson(Map<String, dynamic> json) => GuidingTuneNow(
-    exposureMs: _num(json, 'exposure_ms')?.round(),
-    minMoveRaPx: _num(json, 'min_move_ra_px'),
-    minMoveDecPx: _num(json, 'min_move_dec_px'),
-    decGuideMode: json['dec_guide_mode'] is String
-        ? json['dec_guide_mode'] as String
-        : null,
-    backlashEnabled: json['backlash_enabled'] is bool
-        ? json['backlash_enabled'] as bool
-        : null,
-    backlashPulseMs: _num(json, 'backlash_pulse_ms')?.round(),
-    decAlgorithm: json['dec_algorithm'] is String
-        ? json['dec_algorithm'] as String
-        : null,
-    ditherRaOnly: json['dither_ra_only'] is bool
-        ? json['dither_ra_only'] as bool
-        : null,
-  );
+  factory GuidingTuneApplied.fromJson(Map<String, dynamic> json) =>
+      GuidingTuneApplied(
+        exposureMs: _num(json, 'exposure_ms')?.round(),
+        minMoveRaPx: _num(json, 'min_move_ra_px'),
+        minMoveDecPx: _num(json, 'min_move_dec_px'),
+        decGuideMode: json['dec_guide_mode'] is String
+            ? json['dec_guide_mode'] as String
+            : null,
+        backlashEnabled: json['backlash_enabled'] is bool
+            ? json['backlash_enabled'] as bool
+            : null,
+        backlashPulseMs: _num(json, 'backlash_pulse_ms')?.round(),
+        decAlgorithm: json['dec_algorithm'] is String
+            ? json['dec_algorithm'] as String
+            : null,
+        ditherRaOnly: json['dither_ra_only'] == true,
+        canUndo: json['can_undo'] == true,
+        undone: json['undone'] == true,
+      );
+}
+
+/// One thing the step found: guide_rate_set | guide_rate | binning_set |
+/// binning_no_darks | calibration_steps_few | calibration_steps_many |
+/// snr_low, with its number and (for the calibration) a suggested step, ms.
+class GuidingTuneCheck {
+  final String id;
+  final double? value;
+  final double? suggested;
+  const GuidingTuneCheck(this.id, {this.value, this.suggested});
+
+  factory GuidingTuneCheck.fromJson(Map<String, dynamic> json) =>
+      GuidingTuneCheck(
+        json['id'] as String,
+        value: _num(json, 'value'),
+        suggested: _num(json, 'suggested'),
+      );
 }

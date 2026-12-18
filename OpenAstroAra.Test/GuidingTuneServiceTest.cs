@@ -28,7 +28,7 @@ namespace OpenAstroAra.Test {
 
         private static readonly DateTimeOffset Now = new(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
         private static readonly GuidingTuneSpotDto Spot = new(5.5, 3, 58, 170);
-        private static readonly string[] AllThreeParts = ["slew 5.5 3", "calibrate", "prepare", "assistant"];
+        private static readonly string[] AllThreeParts = ["slew 5.5 3", "calibrate", "prepare", "assistant", "apply"];
         private static readonly string[] MoveAndCalibrate = ["slew 5.5 3", "calibrate"];
         private static readonly string[] MoveThenAbort = ["slew 5.5 3", "abort"];
 
@@ -40,6 +40,22 @@ namespace OpenAstroAra.Test {
             public string? CalibrateError;
             public TaskCompletionSource? SlewGate;
             public Queue<string> AssistantStates = new(["measuring", "measuring_backlash", "done"]);
+            public InMemoryProfileStore? Store;
+            public GuidingAssistantRecommendationsDto? Recommendations = new(
+                MinMoveRaPx: 0.2, MinMoveDecPx: 0.3, MinMoveSeeingBased: true, ExposureSec: 1, ExposureMaxSec: 2,
+                DriftLimitingExposureSec: null, DecBacklashMs: 420, DecGuideMode: "North", DecAlgorithm: "Lowpass2",
+                Messages: Array.Empty<GuidingAssistantMessageDto>());
+            public double? AssistantSnr = 40;
+            public double? LiveSnr = 40;
+            public GuideOptics? Optics;
+            public bool Darks = true;
+            public GuideRateReading? Rates;
+            public bool SetRatesOk = true;
+            public CalibrationStepCount? Steps;
+            public GuiderAdvancedSettingsDto? GuiderAdvanced;
+            public IReadOnlyList<string>? AppliedWhich;
+
+            private void Note(string call) { lock (Calls) { Calls.Add(call); } }
 
             public (GuidingTuneSpotDto? Spot, string? Refusal) PickSpot(DateTimeOffset atUtc) => (Spot, null);
             public GuidingTuneRecordDto? CalibrationTonight() => Tonight;
@@ -47,45 +63,89 @@ namespace OpenAstroAra.Test {
             public string RigKey() => Key;
 
             public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct) {
-                lock (Calls) { Calls.Add($"slew {raHours} {decDeg}"); }
+                Note($"slew {raHours} {decDeg}");
                 if (SlewGate is { } gate) {
                     await gate.Task.WaitAsync(ct).ConfigureAwait(false);
                 }
             }
 
-            public Task AbortSlewAsync() { lock (Calls) { Calls.Add("abort"); } return Task.CompletedTask; }
+            public Task AbortSlewAsync() { Note("abort"); return Task.CompletedTask; }
 
             public Task<(bool Ok, string? Error)> CalibrateAsync(CancellationToken ct) {
-                lock (Calls) { Calls.Add("calibrate"); }
+                Note("calibrate");
                 if (CalibrateOk) {
                     Tonight = new GuidingTuneRecordDto(Now, Key, 3);
                 }
                 return Task.FromResult((CalibrateOk, CalibrateError));
             }
 
-            public Task PrepareAssistantAsync(CancellationToken ct) { lock (Calls) { Calls.Add("prepare"); } return Task.CompletedTask; }
+            public Task PrepareAssistantAsync(CancellationToken ct) { Note("prepare"); return Task.CompletedTask; }
 
             public Task<GuidingAssistantStatusDto> StartAssistantAsync(CancellationToken ct) {
-                lock (Calls) { Calls.Add("assistant"); }
+                Note("assistant");
                 return Task.FromResult(Status("measuring"));
             }
 
             public Task<GuidingAssistantStatusDto> AssistantStatusAsync(CancellationToken ct) =>
                 Task.FromResult(Status(AssistantStates.Count > 1 ? AssistantStates.Dequeue() : AssistantStates.Peek()));
 
-            public Task StopAssistantAsync() { lock (Calls) { Calls.Add("stop-assistant"); } return Task.CompletedTask; }
-            public Task StopGuidingAsync() { lock (Calls) { Calls.Add("stop-guiding"); } return Task.CompletedTask; }
+            public Task StopAssistantAsync() { Note("stop-assistant"); return Task.CompletedTask; }
+            public Task StopGuidingAsync() { Note("stop-guiding"); return Task.CompletedTask; }
 
-            private static GuidingAssistantStatusDto Status(string state) => new(true, state, 120, true, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            public Task<GuideOptics?> ReadGuideOpticsAsync(CancellationToken ct) => Task.FromResult(Optics);
+            public bool HasMatchingDarks(int binning, double exposureSec) => Darks;
+            public Task SetGuideBinningAsync(int binning, CancellationToken ct) { Note($"bin {binning}"); return Task.CompletedTask; }
+            public Task<GuideRateReading?> ReadGuideRatesAsync(CancellationToken ct) => Task.FromResult(Rates);
+            public Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct) {
+                Note($"guide-rate {siderealFraction}");
+                return Task.FromResult(SetRatesOk);
+            }
+            public Task<CalibrationStepCount?> ReadCalibrationStepsAsync(CancellationToken ct) => Task.FromResult(Steps);
+            public Task<double?> ReadStarSnrAsync(CancellationToken ct) => Task.FromResult(LiveSnr);
+            public Task<GuiderAdvancedSettingsDto?> ReadGuiderAdvancedAsync(CancellationToken ct) => Task.FromResult(GuiderAdvanced);
+
+            /// <summary>As the daemon's apply path: the guider takes the values, and they are written back into the profile.</summary>
+            public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) {
+                Note("apply");
+                AppliedWhich = which;
+                if (Store is { } store) {
+                    var p = store.GetPhd2Settings();
+                    store.PutPhd2Settings(p with {
+                        GuideExposureMs = which.Contains("exposure") ? 1000 : p.GuideExposureMs,
+                        MinimumMove = which.Contains("min_move_ra") ? 0.2 : p.MinimumMove,
+                        DecMinimumMove = which.Contains("min_move_dec") ? 0.3 : p.DecMinimumMove,
+                        DecGuideMode = which.Contains("dec_guide_mode") ? "north" : p.DecGuideMode,
+                    });
+                    var a = store.GetGuiderAdvancedSettings();
+                    store.PutGuiderAdvancedSettings(a with {
+                        BacklashEnabled = which.Contains("dec_backlash") ? true : a.BacklashEnabled,
+                        BacklashPulseMs = which.Contains("dec_backlash") ? 420 : a.BacklashPulseMs,
+                        DecAlgorithm = which.Contains("dec_algorithm") ? "Lowpass2" : a.DecAlgorithm,
+                        DitherRaOnly = which.Contains("dither_ra_only") ? true : a.DitherRaOnly,
+                    });
+                }
+                return Task.FromResult(which);
+            }
+
+            public Task PushTuningAsync(CancellationToken ct) { Note("push"); return Task.CompletedTask; }
+
+            private GuidingAssistantStatusDto Status(string state) => new(true, state, 120, true, null, null, null, null, null,
+                null, null, null, null, null, null, null, state == "done" ? AssistantSnr : null, null, null, null, null, null, null, null, null,
+                state == "done" ? Recommendations : null,
                 state == "failed" ? "lost the star" : null);
         }
 
         private static (GuidingTuneService Svc, FakeRig Rig, InMemoryProfileStore Store) Make() {
-            var rig = new FakeRig();
             var store = new InMemoryProfileStore();
+            var rig = new FakeRig { Store = store };
             var svc = new GuidingTuneService(rig, store, () => Now) { PollInterval = TimeSpan.FromMilliseconds(1) };
             return (svc, rig, store);
+        }
+
+        private static async Task<GuidingTuneDto> RunAsync(GuidingTuneService svc, string assistant = "auto") {
+            svc.Start(new GuidingTuneStartRequestDto(MoveConfirmed: true, Assistant: assistant));
+            await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            return await svc.GetAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
         [Test]
@@ -98,28 +158,15 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task One_start_moves_to_the_spot_calibrates_then_runs_the_assistant_and_waits_for_review() {
+        public async Task One_start_moves_to_the_spot_calibrates_then_runs_the_assistant_and_is_done() {
             var (svc, rig, store) = Make();
             using (svc) {
-                svc.Start(new GuidingTuneStartRequestDto(MoveConfirmed: true));
-                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+                var dto = await RunAsync(svc).ConfigureAwait(false);
 
                 Assert.That(rig.Calls, Is.EqualTo(AllThreeParts));
-                var dto = await svc.GetAsync(CancellationToken.None).ConfigureAwait(false);
-                Assert.That(dto.State, Is.EqualTo(GuidingTuneService.Review), "the suggestions wait for Apply or Not now");
+                Assert.That(dto.State, Is.EqualTo(GuidingTuneService.Done), "no Apply press: the step ends done");
                 Assert.That(store.GetCalibrationState().GuidingAssistant?.RigKey, Is.EqualTo("rig-A"));
                 Assert.That(dto.ReadyTonight, Is.True);
-            }
-        }
-
-        [Test]
-        public async Task Finish_after_the_suggestions_marks_the_step_done() {
-            var (svc, _, _) = Make();
-            using (svc) {
-                svc.Start(new GuidingTuneStartRequestDto(MoveConfirmed: true));
-                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
-                svc.Finish();
-                Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).State, Is.EqualTo(GuidingTuneService.Done));
             }
         }
 
@@ -213,6 +260,157 @@ namespace OpenAstroAra.Test {
                 rig.Key = "rig-B";
                 Assert.That(svc.ReadyTonight(), Is.False, "a new guide rig");
                 Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).ReadyTonight, Is.False);
+            }
+        }
+
+        private static readonly string[] EveryResult =
+            ["exposure", "min_move_ra", "min_move_dec", "dec_backlash", "dec_guide_mode", "dec_algorithm", "dither_ra_only"];
+        private static readonly string[] EveryResultButDither =
+            ["exposure", "min_move_ra", "min_move_dec", "dec_backlash", "dec_guide_mode", "dec_algorithm"];
+
+        [Test]
+        public async Task The_assistants_results_are_applied_without_a_press_and_summed_up() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                store.PutPhd2Settings(store.GetPhd2Settings() with { GuideExposureMs = 2000, DecGuideMode = "auto" });
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(rig.AppliedWhich, Is.EqualTo(EveryResult), "every value, and RA-only dither for one-way Dec");
+                Assert.That(store.GetPhd2Settings().GuideExposureMs, Is.EqualTo(1000));
+                var a = dto.Applied!;
+                Assert.That(a.ExposureMs, Is.EqualTo(1000), "the exposure is always in the summary");
+                Assert.That(a.DecGuideMode, Is.EqualTo("north"));
+                Assert.That(a.BacklashEnabled, Is.True);
+                Assert.That(a.BacklashPulseMs, Is.EqualTo(420));
+                Assert.That(a.DecAlgorithm, Is.EqualTo("Lowpass2"));
+                Assert.That(a.MinMoveRaPx, Is.EqualTo(0.2));
+                Assert.That(a.DitherRaOnly, Is.True);
+                Assert.That(a.CanUndo, Is.True);
+            }
+        }
+
+        [Test]
+        public async Task Undo_puts_back_the_earlier_values_and_sends_them_to_the_guider() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                store.PutPhd2Settings(store.GetPhd2Settings() with { GuideExposureMs = 2000, MinimumMove = 0.15, DecGuideMode = "auto" });
+                store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { DecAlgorithm = "ResistSwitch", MultiStarEnabled = false });
+                rig.GuiderAdvanced = new GuiderAdvancedSettingsDto(BacklashEnabled: false, BacklashPulseMs: 100);
+                await RunAsync(svc).ConfigureAwait(false);
+
+                var dto = await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+
+                var phd2 = store.GetPhd2Settings();
+                var advanced = store.GetGuiderAdvancedSettings();
+                Assert.That(phd2.GuideExposureMs, Is.EqualTo(2000));
+                Assert.That(phd2.MinimumMove, Is.EqualTo(0.15));
+                Assert.That(phd2.DecGuideMode, Is.EqualTo("auto"));
+                Assert.That(advanced.DecAlgorithm, Is.EqualTo("ResistSwitch"));
+                Assert.That(advanced.BacklashEnabled, Is.False, "the guider's own backlash setting, as it was");
+                Assert.That(advanced.BacklashPulseMs, Is.EqualTo(100));
+                Assert.That(advanced.DitherRaOnly, Is.False, "RA-only dither goes back off, so the push turns it off");
+                Assert.That(advanced.MultiStarEnabled, Is.False, "what the step did not touch stays");
+                Assert.That(rig.Calls[^1], Is.EqualTo("push"));
+                Assert.That(dto.Applied!.Undone, Is.True);
+                Assert.That(dto.Applied.CanUndo, Is.False);
+                Assert.That(() => svc.UndoAsync(CancellationToken.None), Throws.InvalidOperationException, "once only");
+            }
+        }
+
+        [Test]
+        public async Task Ra_only_dither_is_left_out_when_the_guide_camera_has_fixed_pattern_noise() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { GuideCameraFixedPatternNoise = true });
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(rig.AppliedWhich, Is.EqualTo(EveryResultButDither));
+                Assert.That(dto.Applied!.DitherRaOnly, Is.False);
+                Assert.That(store.GetGuiderAdvancedSettings().DitherRaOnly, Is.Null);
+            }
+        }
+
+        [Test]
+        public void The_guide_camera_bins_2x2_below_half_an_arcsecond_a_pixel() {
+            // 206.265 × 2.9 µm / 1500 mm = 0.40″/px; 3.75 µm at 400 mm = 1.93″/px.
+            Assert.That(GuidingTuneService.ImageScale(2.9, 1, 1500), Is.EqualTo(0.399).Within(0.001));
+            Assert.That(GuidingTuneService.WantedBinning(new GuideOptics(2.9, 1500, 1)), Is.EqualTo(2));
+            Assert.That(GuidingTuneService.WantedBinning(new GuideOptics(3.75, 400, 1)), Is.Null);
+            Assert.That(GuidingTuneService.WantedBinning(new GuideOptics(2.9, 1500, 2)), Is.Null, "already binned");
+        }
+
+        [Test]
+        public async Task The_step_bins_the_guide_camera_before_calibrating_only_with_darks_for_it() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Optics = new GuideOptics(2.9, 1500, 1);
+                var dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(BinThenCalibrate));
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "binning_set" && c.Value == 2));
+
+                rig.Calls.Clear();
+                rig.Darks = false;
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(MoveAndCalibrate), "no darks at 2×2: no switch");
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "binning_no_darks"));
+            }
+        }
+
+        private static readonly string[] BinThenCalibrate = ["slew 5.5 3", "bin 2", "calibrate"];
+        private static readonly string[] RateThenCalibrate = ["slew 5.5 3", "guide-rate 0.5", "calibrate"];
+
+        [Test]
+        public async Task A_guide_rate_outside_half_to_one_sidereal_is_set_to_half_or_reported() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Rates = new GuideRateReading(0.25, 0.25, CanSet: true);
+                var dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(RateThenCalibrate), "set before the calibration");
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "guide_rate_set" && c.Value == 0.25));
+
+                rig.Calls.Clear();
+                rig.Rates = new GuideRateReading(0.9, 1.5, CanSet: false);
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(MoveAndCalibrate));
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "guide_rate" && c.Value == 1.5));
+
+                rig.Calls.Clear();
+                rig.Rates = new GuideRateReading(0.5, 0.5, CanSet: true);
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(MoveAndCalibrate), "inside the range: left alone");
+                Assert.That(dto.Checks, Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task Too_few_or_too_many_calibration_steps_suggest_a_step_size() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Steps = new CalibrationStepCount(5, 6, 1000);
+                var dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "calibration_steps_few" && c.Value == 5 && c.Suggested == 400));
+
+                rig.Steps = new CalibrationStepCount(12, 30, 600);
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "calibration_steps_many" && c.Value == 30 && c.Suggested == 1500));
+
+                rig.Steps = new CalibrationStepCount(11, 12, 600);
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(dto.Checks, Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task A_faint_guide_star_is_reported() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.AssistantSnr = 6.4;
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "snr_low" && c.Value == 6.4));
+
+                rig.LiveSnr = 25;
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(dto.Checks, Has.None.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "snr_low"));
             }
         }
     }

@@ -51,8 +51,8 @@ class GuidingTuneState {
 }
 
 /// Polls the step every second while a part runs and every 10 s otherwise
-/// (autoDispose: leaving the card stops it), and runs Start / Stop / Apply /
-/// Not now, re-reading after each.
+/// (autoDispose: leaving the card stops it), and runs Start / Stop / Undo,
+/// re-reading after each.
 class GuidingTuneNotifier extends Notifier<GuidingTuneState> {
   Timer? _timer;
   int _generation = 0;
@@ -122,20 +122,11 @@ class GuidingTuneNotifier extends Notifier<GuidingTuneState> {
 
   Future<void> stop() => _act((api) => api.stop());
 
-  /// Apply the ticked suggestions (the assistant's Apply and its write-back,
-  /// #1448), then close the step.
-  Future<void> apply(List<String> which) => _act((api) async {
-    final assistant = ref.read(guidingAssistantApiProvider);
-    if (assistant != null && which.isNotEmpty) {
-      final marks = ref.read(guidingAssistantAppliedProvider.notifier);
-      final server = ref.read(activeServerProvider);
-      marks.set(await assistant.apply(which), writtenTo: server);
-    }
-    await api.finish();
+  /// Put back the guider settings the last run applied on its own.
+  Future<void> undo() => _act((api) async {
+    final tune = await api.undo();
+    if (ref.mounted) state = state.copyWith(tune: tune);
   });
-
-  /// Not now: keep the settings, close the step.
-  Future<void> notNow() => _act((api) => api.finish());
 }
 
 final guidingTuneProvider =
