@@ -8901,6 +8901,76 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get nightPlanAdding => 'Adding…';
+
+  @override
+  String get skyGoTo => 'Go to';
+
+  @override
+  String skyGoToAsk(String name) {
+    return 'Move the mount to $name?';
+  }
+
+  @override
+  String skyGoToTurns(int degrees, String name) {
+    return 'The mount turns about $degrees° and tracks $name when it gets there. Nothing is taken or saved.';
+  }
+
+  @override
+  String skyGoToTracks(String name) {
+    return 'The mount tracks $name when it gets there. Nothing is taken or saved.';
+  }
+
+  @override
+  String get skyGoToPlanPauses =>
+      'A plan is running. Moving the mount stops guiding and pauses the plan until you resume it.';
+
+  @override
+  String get skyGoToMove => 'Move the mount';
+
+  @override
+  String skyGoToGoing(String name) {
+    return 'Going to $name';
+  }
+
+  @override
+  String skyGoToLeft(int degrees) {
+    return '$degrees° to go';
+  }
+
+  @override
+  String skyGoToTracksThere(String name) {
+    return 'It tracks $name when it gets there.';
+  }
+
+  @override
+  String get skyGoToStop => 'Stop the mount';
+
+  @override
+  String skyGoToNeverRises(String name) {
+    return '$name never rises above your horizon here.';
+  }
+
+  @override
+  String skyGoToBelowHorizon(String name) {
+    return '$name is below your horizon now.';
+  }
+
+  @override
+  String get skyGoToBusy =>
+      'The mount is busy with another move. Try again when it has stopped.';
+
+  @override
+  String skyGoToArrived(String name) {
+    return 'The mount is at $name.';
+  }
+
+  @override
+  String skyMosaicAdded(int count, String name) {
+    return '$count panels of $name are in the plan.';
+  }
+
+  @override
+  String get skyMosaicAddPanels => 'Add panels';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17883,4 +17953,74 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get nightPlanAdding => 'Adicionando…';
+
+  @override
+  String get skyGoTo => 'Ir até';
+
+  @override
+  String skyGoToAsk(String name) {
+    return 'Mover a montagem até $name?';
+  }
+
+  @override
+  String skyGoToTurns(int degrees, String name) {
+    return 'A montagem gira cerca de $degrees° e acompanha $name quando chegar. Nada é fotografado nem salvo.';
+  }
+
+  @override
+  String skyGoToTracks(String name) {
+    return 'A montagem acompanha $name quando chegar. Nada é fotografado nem salvo.';
+  }
+
+  @override
+  String get skyGoToPlanPauses =>
+      'Um plano está em andamento. Mover a montagem para a guiagem e pausa o plano até você retomá-lo.';
+
+  @override
+  String get skyGoToMove => 'Mover a montagem';
+
+  @override
+  String skyGoToGoing(String name) {
+    return 'Indo até $name';
+  }
+
+  @override
+  String skyGoToLeft(int degrees) {
+    return 'faltam $degrees°';
+  }
+
+  @override
+  String skyGoToTracksThere(String name) {
+    return 'Ela acompanha $name quando chegar.';
+  }
+
+  @override
+  String get skyGoToStop => 'Parar a montagem';
+
+  @override
+  String skyGoToNeverRises(String name) {
+    return '$name nunca nasce acima do seu horizonte aqui.';
+  }
+
+  @override
+  String skyGoToBelowHorizon(String name) {
+    return '$name está abaixo do seu horizonte agora.';
+  }
+
+  @override
+  String get skyGoToBusy =>
+      'A montagem está ocupada com outro movimento. Tente de novo quando ela parar.';
+
+  @override
+  String skyGoToArrived(String name) {
+    return 'A montagem está em $name.';
+  }
+
+  @override
+  String skyMosaicAdded(int count, String name) {
+    return '$count painéis de $name estão no plano.';
+  }
+
+  @override
+  String get skyMosaicAddPanels => 'Adicionar painéis';
 }

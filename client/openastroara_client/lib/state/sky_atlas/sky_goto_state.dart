@@ -1,0 +1,256 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../l10n/l10n.dart';
+import '../../models/mount_status.dart';
+import '../../services/equipment_device_api.dart' show isRunInProgressRefusal;
+import '../../services/refusal.dart';
+import '../../util/friendly_error.dart';
+import '../../util/sky_tonight.dart' show altitudeDegAt, angularSeparationDeg;
+import '../app_locale_state.dart';
+import '../equipment/mount_state.dart';
+import '../polar_align/polar_align_state.dart';
+import '../sequencer/sequence_list_state.dart' show planRunsOnRig;
+import '../settings/site_settings_state.dart';
+import '../simple_messages_state.dart';
+import 'planetarium_selection_state.dart';
+import 'tonight_sky_state.dart' show clockProvider;
+
+/// Where Simple Mode's Go to on the sky's pick stands (ADR 0027, gap 8).
+enum SkyGoToPhase {
+  /// The card asks once: "Move the mount to M 42?".
+  asking,
+
+  /// The mount is on its way; the card shows how far it has to go.
+  going,
+
+  /// The rig or the app said no, and why.
+  refused,
+}
+
+/// One Go to, of the object it was pressed on: [raHours] and [decDeg] are
+/// JNOW, as the mount takes them.
+@immutable
+class SkyGoTo {
+  const SkyGoTo({
+    required this.name,
+    required this.raHours,
+    required this.decDeg,
+    required this.phase,
+    this.planRuns = false,
+    this.why,
+  });
+
+  final String name;
+  final double raHours;
+  final double decDeg;
+  final SkyGoToPhase phase;
+
+  /// A plan runs on the rig: the question says it pauses, and the move is
+  /// sent forced, as the full UI's "Slew anyway" sends it.
+  final bool planRuns;
+
+  /// Why it was refused, in the app's words or the rig's.
+  final String? why;
+
+  SkyGoTo to(SkyGoToPhase phase, {bool? planRuns, String? why}) => SkyGoTo(
+    name: name,
+    raHours: raHours,
+    decDeg: decDeg,
+    phase: phase,
+    planRuns: planRuns ?? this.planRuns,
+    why: why,
+  );
+}
+
+/// How far the mount has to turn to [to], in degrees; null while its place is
+/// not known.
+double? skyGoToDegrees(MountStatus? mount, SkyGoTo to) {
+  final ra = mount?.rightAscensionHours, dec = mount?.declinationDegrees;
+  if (ra == null || dec == null) return null;
+  return angularSeparationDeg(ra * 15, dec, to.raHours * 15, to.decDeg);
+}
+
+/// Why the mount cannot go to [sel] now, or null when it may: the full UI's
+/// checks before a GoTo (the sky page's horizon check, the rig's refusals it
+/// knows ahead). The rig still has the last word when the move is sent.
+String? skyGoToRefusal(
+  AppLocalizations l, {
+  required PlanetariumSelection sel,
+  required MountStatus? mount,
+  required bool polarAligning,
+  required SiteSettings? site,
+  required DateTime utc,
+}) {
+  if (sel.neverRises) return l.skyGoToNeverRises(sel.name);
+  final known =
+      site != null && (site.latitudeDeg != 0 || site.longitudeDeg != 0);
+  final alt = known
+      ? altitudeDegAt(
+          sel.raHours * 15,
+          sel.decDeg,
+          latitudeDeg: site.latitudeDeg,
+          longitudeDeg: site.longitudeDeg,
+          utc: utc,
+        )
+      : sel.altDeg;
+  if (alt != null && alt <= 0) return l.skyGoToBelowHorizon(sel.name);
+  if (mount == null || !mount.isConnected) return l.refusalMountNotConnected;
+  if (polarAligning) return l.refusalPolarAlignMovingMount;
+  if (mount.positionUnverified) return l.refusalMountPositionUnverified;
+  return null;
+}
+
+/// [skyGoToRefusal] for the sky's pick now; null with nothing picked.
+final skyGoToRefusalProvider = Provider<String?>((ref) {
+  final sel = ref.watch(planetariumSelectionProvider);
+  if (sel == null) return null;
+  return skyGoToRefusal(
+    l10nFor(ref.watch(appLocaleProvider)),
+    sel: sel,
+    mount: ref.watch(mountProvider).value,
+    polarAligning: ref.watch(polarAlignLiveProvider.select((p) => p.isActive)),
+    site: ref.watch(siteSettingsProvider).value,
+    utc: ref.read(clockProvider)().toUtc(),
+  );
+});
+
+/// Simple Mode's Go to: the full UI's GoTo of the sky's object card (its
+/// "Slew anyway" while a plan runs) with the card's one question first. It
+/// sends what the full UI sends: an unpark when the mount is parked, then
+/// `slew`, forced only once the person said yes to the plan pausing. Nothing is
+/// taken or saved.
+class SkyGoToNotifier extends Notifier<SkyGoTo?> {
+  Timer? _giveUp;
+  bool _sawSlewing = false;
+
+  /// How long the progress card waits for a mount that never says it arrived.
+  static const longest = Duration(minutes: 3);
+
+  @override
+  SkyGoTo? build() {
+    ref.onDispose(() => _giveUp?.cancel());
+    // Another pick ends a question or a refusal; a move goes on, and Stop with it.
+    ref.listen(planetariumSelectionProvider, (_, sel) {
+      final now = state;
+      if (now != null &&
+          now.phase != SkyGoToPhase.going &&
+          sel?.name != now.name) {
+        state = null;
+      }
+    });
+    ref.listen(mountProvider, (_, next) => _follow(next.value));
+    return null;
+  }
+
+  AppLocalizations get _l => l10nFor(ref.read(appLocaleProvider));
+
+  /// Go to pressed on the pick: refused at once with the reason, or asked.
+  Future<void> ask() async {
+    final sel = ref.read(planetariumSelectionProvider);
+    if (sel == null || state?.phase == SkyGoToPhase.going) return;
+    final to = SkyGoTo(
+      name: sel.name,
+      raHours: sel.raHours,
+      decDeg: sel.decDeg,
+      phase: SkyGoToPhase.asking,
+    );
+    final why = ref.read(skyGoToRefusalProvider);
+    if (why != null) {
+      state = to.to(SkyGoToPhase.refused, why: why);
+      return;
+    }
+    final runs = await planRunsOnRig(ref.container);
+    if (!ref.mounted ||
+        ref.read(planetariumSelectionProvider)?.name != sel.name) {
+      return;
+    }
+    state = to.to(SkyGoToPhase.asking, planRuns: runs);
+  }
+
+  /// Cancel: nothing moves.
+  void cancel() {
+    if (state?.phase != SkyGoToPhase.going) state = null;
+  }
+
+  /// Move the mount: what the person said yes to.
+  Future<void> go() async {
+    final asked = state;
+    if (asked == null || asked.phase != SkyGoToPhase.asking) return;
+    // The question may have waited: what was true then is asked again.
+    final why = ref.read(skyGoToRefusalProvider);
+    if (why != null) {
+      state = asked.to(SkyGoToPhase.refused, why: why);
+      return;
+    }
+    final going = asked.to(SkyGoToPhase.going);
+    state = going;
+    _sawSlewing = false;
+    _giveUp?.cancel();
+    _giveUp = Timer(longest, () {
+      if (identical(state, going)) state = null;
+    });
+    final mount = ref.read(mountProvider.notifier);
+    try {
+      // A parked mount ignores a slew, so the full UI unparks first too.
+      if (ref.read(mountProvider).value?.parked ?? false) await mount.unpark();
+      final sent = await mount.slewTo(
+        asked.raHours,
+        asked.decDeg,
+        force: asked.planRuns,
+      );
+      if (!sent && identical(state, going)) {
+        _end(asked.to(SkyGoToPhase.refused, why: _l.skyGoToBusy));
+      }
+    } catch (e) {
+      if (!ref.mounted || !identical(state, going)) return;
+      // A run the check did not see: the rig asks, so the card asks again.
+      if (isRunInProgressRefusal(e) && !asked.planRuns) {
+        _end(asked.to(SkyGoToPhase.asking, planRuns: true));
+        return;
+      }
+      final refusal = e is DioException ? Refusal.fromDio(e) : null;
+      _end(
+        asked.to(
+          SkyGoToPhase.refused,
+          why: failureReason(_l, refusal?.cause != null ? refusal! : e),
+        ),
+      );
+    }
+  }
+
+  /// The card's own Stop the mount: the mount stops, as with the big STOP.
+  Future<void> stop() async {
+    _end(null);
+    await ref.read(mountProvider.notifier).abortSlew();
+  }
+
+  void _end(SkyGoTo? next) {
+    _giveUp?.cancel();
+    state = next;
+  }
+
+  // The mount said it is slewing and then that it stopped: it is there.
+  void _follow(MountStatus? mount) {
+    final now = state;
+    if (now == null || now.phase != SkyGoToPhase.going || mount == null) return;
+    if (mount.runtimeState == 'slewing') {
+      _sawSlewing = true;
+      return;
+    }
+    final left = skyGoToDegrees(mount, now);
+    if (_sawSlewing || (left != null && left < 0.25)) {
+      _end(null);
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(SimpleMessageKind.result, _l.skyGoToArrived(now.name));
+    }
+  }
+}
+
+final skyGoToProvider = NotifierProvider<SkyGoToNotifier, SkyGoTo?>(
+  SkyGoToNotifier.new,
+);

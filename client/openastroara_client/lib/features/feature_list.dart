@@ -1197,15 +1197,12 @@ const features = <Feature>[
   ),
   Feature(
     'Sky layers and catalogues on the map',
-    simple: Gap(
-      'Simple draws the layers and rings picked in Standard, with no control of '
-      'its own yet.',
-    ),
+    simple: Way(['#simple-sky'], shows: 'sky:l-bare'),
     full: Way(['Planning'], shows: 'sky:display-btn'),
   ),
   Feature(
     'Move the map in time',
-    simple: Gap('The map shows the sky as it is now.'),
+    simple: Way(['#simple-sky'], shows: 'sky:t-1h'),
     full: Way(['Planning'], shows: 'sky:t-1h'),
   ),
   Feature(
@@ -1243,12 +1240,16 @@ const features = <Feature>[
   ),
   Feature(
     'Send the mount to a point without a plan',
-    simple: Gap('Only a plan moves the mount to a target.'),
+    simple: ByItself(
+      'an object is picked on the sky map',
+      provenBy: 'test/both_looks/sky_goto_test.dart',
+      test: r'${look.title}: Go to on the picked object asks once, then moves the mount',
+    ),
     full: Way(['Planning'], shows: 'sky:i-goto'),
   ),
   Feature(
     'Mosaics',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way(['#simple-sky'], shows: 'sky:f-col+'),
     full: Way(['Planning'], shows: 'sky:f-col+'),
   ),
   Feature(

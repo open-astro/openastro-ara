@@ -20,6 +20,7 @@ import '../prefs_sync.dart';
 import '../profile_cache_state.dart';
 import '../saved_server_state.dart';
 import '../simple_mode_state.dart';
+import '../simple_run_state.dart' show SimpleMosaic, simpleRunProvider;
 import 'dso_catalog_state.dart';
 import 'plan_framing_state.dart';
 import 'planetarium_prefs_sync.dart';
@@ -504,6 +505,19 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
           _unsent({...event, 'what': 'Create Run', 'why': why});
         } else {
           _toSequence.add(event);
+        }
+      // Simple Mode's Framing card: a mosaic's panels for its plan, also for
+      // the look and the rig it was pressed in only.
+      case 'addMosaic':
+        final mosaic = SimpleMosaic.fromEvent(event);
+        if (_changedSince(event) case final why?) {
+          _unsent({
+            ...event,
+            'what': l10nFor(ref.read(appLocaleProvider)).skyMosaicAddPanels,
+            'why': why,
+          });
+        } else if (mosaic != null) {
+          unawaited(ref.read(simpleRunProvider.notifier).addMosaic(mosaic));
         }
       case 'move':
         _waits(event);
