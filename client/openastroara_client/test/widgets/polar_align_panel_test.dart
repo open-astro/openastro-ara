@@ -504,7 +504,7 @@ void main() {
       expect(api.calls, ['start']);
     });
 
-    testWidgets('Standard: the start choice shows the profile\'s last one, and a pick of Here saves it', (tester) async {
+    testWidgets("Standard: the start choice shows the profile's last one, and a pick of Here saves it", (tester) async {
       final api = _FakePolarAlignClient();
       await tester.pumpWidget(_harness(api, const PolarAlignLive(), mount: FakeMount.awayFromHome()));
       await tester.pumpAndSettle();
@@ -530,7 +530,7 @@ void main() {
       expect(mount.calls, isEmpty);
     });
 
-    testWidgets('Standard, a start refused as not safe from here says why in the app\'s words', (tester) async {
+    testWidgets("Standard, a start refused as not safe from here says why in the app's words", (tester) async {
       final api = _FakePolarAlignClient()
         ..settings = rigPolarAlign.copyWith(startMode: PolarAlignStartModes.here)
         ..refuseStart = const Refusal(

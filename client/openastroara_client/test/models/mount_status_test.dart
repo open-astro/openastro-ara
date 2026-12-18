@@ -129,7 +129,7 @@ void main() {
   });
 
   // Item L — where the mount points on the sky, and its pier side.
-  test('reads the mount\'s Alt/Az, pier side and the decoded reason', () {
+  test("reads the mount's Alt/Az, pier side and the decoded reason", () {
     final m = MountStatus.fromJson(const {
       'state': 'connected',
       'runtime': {
