@@ -46,7 +46,8 @@ internal static class ProfileSectionSamples {
         ["TrackingCalibration"] = new TrackingCalibrationDto(CeilingSeconds: 45, MeasuredUtc: Now, PolarAlignErrorArcmin: 3,
             PixelScaleArcsec: 1.2, SeeingFwhmArcsec: 2.5, PriorSeconds: null, Source: "measured", Rungs: []),
         ["SkyModelCalibration"] = new SkyModelCalibrationDto(Now, 5, []),
-        ["CalibrationState"] = new CalibrationStateDto(new GuiderCalibrationEntryDto(true, Now), new GuiderCalibrationEntryDto(true, Now)),
+        ["CalibrationState"] = new CalibrationStateDto(new GuiderCalibrationEntryDto(true, Now), new GuiderCalibrationEntryDto(true, Now),
+            new GuidingTuneRecordDto(Now, "rig", 3), new GuidingTuneRecordDto(Now, "rig", 3)),
         ["EquipmentIdentity"] = new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { ["camera"] = new("uid-1", "Sample cam", Now) }),
         ["SavedTargets"] = new SavedTargetsDto([new SavedTargetDto("M31", ["Andromeda"], 10.5, 41.25, "typed", Now)]),
         ["FilterFocusOffsets"] = new FilterFocusOffsetsDto([new FilterFocusOffsetDto(2, 14)]),
@@ -69,7 +70,10 @@ internal static class ProfileSectionSamples {
         if (nudged) {
             var sample = ctor.Invoke(args);
             // #1589 — "Stop before meridian" heals onto its choices on write, so its nudge is the next choice.
-            return sample is SafetyPoliciesDto safety ? safety with { MeridianPauseMin = MeridianPause.Snap(safety.MeridianPauseMin) } : sample;
+            // The retired "calibrate every session" heals to false on load (Checklist's Guiding step), so it is not nudged.
+            return sample is SafetyPoliciesDto safety ? safety with { MeridianPauseMin = MeridianPause.Snap(safety.MeridianPauseMin) }
+                : sample is Phd2SettingsDto phd2 ? phd2 with { ForceCalibrationEachSession = false }
+                : sample;
         }
         throw new InvalidOperationException($"No sample for section {section.Name}: add one to ProfileSectionSamples.Hand.");
     }
@@ -97,6 +101,15 @@ internal static class ProfileSectionSamples {
 
 [TestFixture]
 public class ProfileSectionTableTest {
+
+    [Test]
+    public void An_old_profile_that_calibrated_every_session_loads_with_the_setting_off() {
+        // Retired by the Checklist's Guiding step (2026-12-18): tonight's calibration is reused by every target.
+        var old = ProfileSnapshotNormalizer.Defaults with {
+            Phd2 = ProfileSnapshotNormalizer.Defaults.Phd2! with { ForceCalibrationEachSession = true },
+        };
+        Assert.That(ProfileSnapshotNormalizer.Normalize(old).Phd2!.ForceCalibrationEachSession, Is.False);
+    }
 
     [Test]
     public void The_table_declares_every_section_of_the_snapshot_once() {

@@ -75,7 +75,18 @@ public sealed partial class GuiderService : IGuiderMediator {
     public Func<OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderAdvancedSettings?>? AdvancedSettings { get; set; }
 
     // ── Guider ops drive the live device ───────────────────────────────────────────────────────────
-    public async Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    /// <summary>Every guiding (re)start goes through here: a Dither's restart, guiding restore, star-lost recovery,
+    /// a slew's resume and the flip's resume as well as a run's Start Guiding. Without a forced calibration it keeps
+    /// the Guiding step's rule (<see cref="StartGuidingOnThisPierSide"/>): tonight's calibration is reused unless the
+    /// guide rig changed, an off-axis guider's rotator turned, or it is from the other pier side while the flip's
+    /// Dec direction is unknown.</summary>
+    public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        forceCalibration
+            ? StartGuidingCore(forceCalibration: true, progress, token)
+            : StartGuidingOnThisPierSide(forceCalibration: false, progress, token);
+
+    /// <summary>The guider's own start: no reuse rule.</summary>
+    private async Task<bool> StartGuidingCore(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
         var guider = MediatorGuider();
         if (guider is null) {
             return false;
@@ -89,10 +100,9 @@ public sealed partial class GuiderService : IGuiderMediator {
 
     private const string CalibrationFailedEvent = "guider.calibration.failed";
 
-    private DateTimeOffset? _calibratedNight; // guarded by _gate
-
     public async Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (await StartGuiding(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+        if (await StartGuidingCore(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+            RecordCalibratedTonight();
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
             return true;
         }
@@ -100,29 +110,25 @@ public sealed partial class GuiderService : IGuiderMediator {
         var guider = MediatorGuider();
         if (guider is null
             || !await guider.RestoreCalibrationAsync(token).ConfigureAwait(false)
-            || !await StartGuiding(forceCalibration: false, progress, token).ConfigureAwait(false)) {
+            // The calibration just put back, as it is: the rule would only calibrate again.
+            || !await StartGuidingCore(forceCalibration: false, progress, token).ConfigureAwait(false)) {
             return false;
         }
         await RecordCalibrationOutcomeQuietlyAsync(failed: true).ConfigureAwait(false);
         return true;
     }
 
+    /// <summary>The Checklist's Guiding step: tonight's calibration (the step's, or the night's first start's) is
+    /// reused while the guide rig is the same and an off-axis guider's rotator has not turned; otherwise the guider
+    /// calibrates again here.</summary>
     public async Task<bool> StartGuidingCalibratedTonight(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        var night = PreflightChecklistService.NightStart(CalibrationNightClock());
-        bool calibrated;
-        lock (_gate) {
-            calibrated = _calibratedNight == night;
-        }
-        if (calibrated) {
+        if (CalibrationTonightStale() is not { } stale) {
             return await StartGuidingOnThisPierSide(forceCalibration: false, progress, token).ConfigureAwait(false);
         }
-        var started = await RecalibrateAndGuide(progress, token).ConfigureAwait(false);
-        if (started) {
-            lock (_gate) {
-                _calibratedNight = night;
-            }
+        if (stale != "none") {
+            LogCalibrationTonightStale(stale);
         }
-        return started;
+        return await RecalibrateAndGuide(progress, token).ConfigureAwait(false);
     }
 
     /// <summary>#1589 field report — the mount's side of the pier, "East" or "West"; null when it is unknown or
@@ -133,17 +139,30 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// calibration. The guider's "Meridian flip reverses Dec" was off, so it flipped the calibration wrong and
     /// Dec ran away at full pulses. A calibration from the other side is never reused: the guider calibrates
     /// again. If that fails the run does not fall back to the other side's calibration.</summary>
+    /// <para>The Checklist's Guiding step (2026-12-18): once a flip has taught Ara whether it reverses Dec on this
+    /// mount (<c>CalFlipRequiresDecFlip</c>), the guider flips the calibration itself and the other side's is reused.
+    /// A calibration made tonight is not reused after the guide rig changed or an off-axis guider's rotator turned.</para>
     public async Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
-            && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide) {
-            LogCalibrationFromOtherPierSide(calSide, mountSide);
-            if (!await StartGuiding(forceCalibration: true, progress, token).ConfigureAwait(false)) {
-                return false;
-            }
-            await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
-            return true;
+        if (!forceCalibration && CalibrationTonight() is not null && CalibrationTonightStale() is { } stale) {
+            LogCalibrationTonightStale(stale);
+            return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
         }
-        return await StartGuiding(forceCalibration, progress, token).ConfigureAwait(false);
+        if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
+            && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide && FlipDecDirectionUnknown()) {
+            LogCalibrationFromOtherPierSide(calSide, mountSide);
+            return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
+        }
+        return await StartGuidingCore(forceCalibration, progress, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Calibrate again and guide; a failed calibration does not fall back to the earlier one (#1589).</summary>
+    internal async Task<bool> CalibrateForTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        if (!await StartGuidingCore(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+            return false;
+        }
+        RecordCalibratedTonight();
+        await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
+        return true;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

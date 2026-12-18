@@ -876,6 +876,10 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             guider = _guider!;
         }
         if (marker.Kind == "calibration_complete") {
+            // The Checklist's Guiding step: whoever started it, a calibration that completed is tonight's.
+            // Off the guider's event thread, and in memory only: a profile write in the middle of a guide start
+            // re-hydrates the guider settings under it. The start's own path keeps it in the profile once it guides.
+            _ = Task.Run(() => RecordCalibratedTonight(keep: false));
             _ = RecordCalibrationOutcomeQuietlyAsync(failed: false); // #1716: whoever started it, the warning is over
         }
         if (_ws is not null) {

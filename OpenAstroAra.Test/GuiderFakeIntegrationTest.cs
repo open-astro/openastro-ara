@@ -2875,6 +2875,144 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True"), "the night's first start, then the other side");
         }
 
+        private static GuiderService StoreBackedService(IProfileStore store) =>
+            new(new HeadlessProfileService(), NewRecovery(), NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(),
+                profileStore: store, diagnostics: Mock.Of<IDiagnosticsService>(), araProfileResolver: () => (Guid.NewGuid(), "Rig A"));
+
+        /// <summary>A fake guider that records each guide request's recalibrate flag and reports the given pier side.</summary>
+        private static (FakeGuider Fake, List<bool> Recalibrate, Action Stop) RecordingGuider(string calibrationSide = "West") {
+            var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var guiding = 0;
+            var recalibrate = new List<bool>();
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = calibrationSide });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("guide", p => {
+                lock (recalibrate) { recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false); }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            return (fake, recalibrate, () => Volatile.Write(ref guiding, 0));
+        }
+
+        [Test]
+        public async Task A_calibration_from_the_other_pier_side_is_reused_once_the_flip_Dec_direction_is_known() {
+            // The Checklist's Guiding step (2026-12-18): a flip taught Ara whether it reverses Dec, so the guider
+            // flips the calibration itself and the other side's calibration is reused.
+            var (fake, recalibrate, _) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = true });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "East";
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("False"), "the West calibration is reused on the East side");
+        }
+
+        [Test]
+        public async Task Tonights_calibration_is_reused_by_every_target_and_survives_a_daemon_restart() {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini" });
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+            using (var first = StoreBackedService(store)) {
+                await ConnectToAsync(first, fake).ConfigureAwait(false);
+                first.CalibrationNightClock = () => now;
+                first.MountPierSide = () => "West";
+                Assert.That(await SettlingAsync(fake, first.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+                stop();
+                Assert.That(await SettlingAsync(fake, first.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+                stop();
+            }
+            using var restarted = StoreBackedService(store);
+            await ConnectToAsync(restarted, fake).ConfigureAwait(false);
+            restarted.CalibrationNightClock = () => now.AddHours(2);
+            restarted.MountPierSide = () => "West";
+            Assert.That(await SettlingAsync(fake, restarted.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False,False"), "one calibration for the night, kept across the restart");
+        }
+
+        [Test]
+        public async Task Tonights_calibration_is_not_reused_after_the_guide_camera_changed() {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini" });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            svc.MountPierSide = () => "West";
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            stop();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "QHY5III585M" });
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True"), "a new guide camera calibrates again");
+        }
+
+        [Test]
+        public async Task A_restart_by_a_dither_or_a_recovery_keeps_the_same_rule_as_a_runs_start() {
+            // Dither, guiding restore, star-lost recovery and a slew's resume call StartGuiding(false): tonight's
+            // calibration is reused there too, and a changed guide camera calibrates again there too.
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini" });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            svc.MountPierSide = () => "West";
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            stop();
+            Assert.That(await SettlingAsync(fake, svc.StartGuiding(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            stop();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "QHY5III585M" });
+            Assert.That(await SettlingAsync(fake, svc.StartGuiding(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False,True"));
+        }
+
+        [Test]
+        public async Task An_off_axis_guiders_rotator_that_turned_calibrates_again() {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini", GuiderSetupType = "oag" });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            svc.MountPierSide = () => "West";
+            double rotator = 10;
+            svc.RotatorMechanicalDeg = () => rotator;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            stop();
+            rotator = 10.5;
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            stop();
+            rotator = 40;
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False,True"), "half a degree is the same framing; 30° calibrates again");
+        }
+
         [Test]
         public async Task A_failed_calibration_on_the_other_pier_side_does_not_fall_back_to_the_old_one() {
             // #1589 field report — the earlier calibration is the one that ran away; guiding on it is worse than

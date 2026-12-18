@@ -154,14 +154,28 @@ public sealed record GuiderCalibrationEntryDto(
     bool Valid = false,
     DateTimeOffset? LastBuiltAt = null);
 
+/// <summary>The Checklist's Guiding step: when a guider calibration or a Guiding Assistant run was made, on which
+/// guide rig (guide camera, guide optics, guider mount: <c>GuidingRigKey</c>), where the mount pointed (Dec) and,
+/// for an off-axis guider, the rotator's angle then. Daemon-owned derived state.</summary>
+public sealed record GuidingTuneRecordDto(
+    DateTimeOffset AtUtc,
+    string RigKey,
+    double? DecDeg = null,
+    double? RotatorDeg = null);
+
 /// <summary>§30.7.4 calibration-state block, guider slice (e-4b-2): the §63.6 dark-library and
 /// defect-map builds stamp their entry on completion, so "when did I last build darks for this
 /// rig?" is answerable from the profile instead of the guider daemon's filesystem. Future §30.7
 /// subsystems (smart_focus, backlash, phd2_cal, …) extend this record; the §63.7
 /// equipment-change invalidation flips <c>Valid</c> back to false.</summary>
+/// <para>The Checklist's Guiding step adds two records: the night's guider calibration and the last
+/// Guiding Assistant run, each with the guide rig it was made on (<see cref="GuidingTuneRecordDto.RigKey"/>).
+/// Null = none yet. A new guide camera or mount drops both.</para>
 public sealed record CalibrationStateDto(
     GuiderCalibrationEntryDto DarkLibrary,
-    GuiderCalibrationEntryDto DefectMap) {
+    GuiderCalibrationEntryDto DefectMap,
+    GuidingTuneRecordDto? GuiderCalibration = null,
+    GuidingTuneRecordDto? GuidingAssistant = null) {
 
     /// <summary>The never-calibrated default (both entries invalid, no timestamps).</summary>
     public static CalibrationStateDto Empty { get; } = new(new GuiderCalibrationEntryDto(), new GuiderCalibrationEntryDto());
@@ -495,6 +509,10 @@ public sealed record Phd2SettingsDto(
     double SettlePixels,
     int SettleTimeSec,
     int SettleTimeoutSec,
+    // Retired 2026-12-18 by the Checklist's Guiding step: a calibration made tonight is reused by every target, and
+    // Ara calibrates again only when the guide rig changes, an off-axis guider's rotator turns or a flip's Dec
+    // direction is unknown. Kept on the wire so older clients and profiles still load; it is always false (the
+    // store heals it on load and the endpoint writes false) and nothing reads it.
     bool ForceCalibrationEachSession,
     // §63.5 guider-engine config — pushed to the guider daemon on connect (guider-e-2). These carry default
     // values so an existing profile.json written before this field set deserializes to the correct PHD2

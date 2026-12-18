@@ -860,6 +860,8 @@ public static partial class ProfileEndpoints {
         return body with {
             GuiderSetupType = setupType,
             GuiderRotator = GuiderSettings.UsesGuideCameraRotator(setupType) ? body.GuiderRotator : string.Empty,
+            // Retired by the Checklist's Guiding step: the setting is always false on the wire.
+            ForceCalibrationEachSession = false,
         };
     }
 
