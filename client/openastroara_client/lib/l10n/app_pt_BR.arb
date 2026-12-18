@@ -2510,6 +2510,6 @@
   "darksRigSetupMissing": "Ainda não feitos. Tampe a luneta de guiagem e faça-os.",
   "darksWizardToggle": "Fazer darks de guiagem agora",
   "darksWizardToggleHint": "Depois de Salvar, o Ara pede que você tampe a luneta de guiagem (ou fecha a tampa dela) e faz darks para cada binning que pode usar. Você pode pular.",
-  "darksWizardNotStarted": "Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do equipamento ou pela etapa de Guiagem.",
+  "darksWizardNotStarted": "Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do setup ou pela etapa de Guiagem.",
   "darksWizardDoneBody": "Seu perfil está salvo e ativo. Agora os darks de guiagem: depois de iniciados, terminam no servidor mesmo se você sair."
 }

@@ -18657,7 +18657,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksWizardNotStarted =>
-      'Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do equipamento ou pela etapa de Guiagem.';
+      'Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do setup ou pela etapa de Guiagem.';
 
   @override
   String get darksWizardDoneBody =>
