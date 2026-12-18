@@ -1,0 +1,6 @@
+### Added
+- **Guiding step in the Checklist** (both looks): after Polar align, one Start moves the mount (after you press Move the mount) to a spot near the meridian and Dec 0, calibrates the guider there, then on a new guide rig runs the Guiding Assistant for 10 minutes with its backlash check. Standard has a Guiding row; Simple and the phone show a Get guiding ready card at the top of the Guider section until guiding is ready tonight. Before you sleep gets a Guiding line.
+
+### Changed
+- **One calibration a night, reused by every target**: guiding no longer calibrates again for each target. Ara calibrates again by itself only when the guide camera or guide optics change, the rotator turns a camera on an off-axis guider, or a calibration from the other pier side meets a mount whose flip behaviour is not known yet. The rule holds for every guiding restart (dither, star-lost recovery, guiding restore, slews, flips), and tonight's calibration survives a daemon restart. The unused "Force calibration each session" setting is gone.
+- **RA-only dither with one-way Dec**: when the Guiding Assistant suggests guiding Dec north or south only, Ara offers dithering in RA only (recommended; leave it off if your camera has strong fixed-pattern noise), and a hint says so when you pick a one-way Dec mode by hand.
