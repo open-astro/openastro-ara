@@ -603,10 +603,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           padding: const EdgeInsets.only(bottom: 4),
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Build dark library now'),
-            subtitle: const Text(
-                'Cover the guide scope first. Runs in the background after '
-                'Save — you can walk away.'),
+            title: Text(context.l10n.darksWizardToggle),
+            subtitle: Text(context.l10n.darksWizardToggleHint),
             value: _g.buildDarksOnFinish,
             onChanged: (v) =>
                 setState(() => _g.buildDarksOnFinish = v),
@@ -635,16 +633,6 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 onChanged: (v) =>
                     _assignDouble(v, (d) => _g.guidePixelSizeUm = d),
               ),
-            WizardDropdown<int>(
-              label: 'Dark frames per exposure',
-              value: _g.darkFrameCount,
-              entries: [
-                for (var n = 1; n <= 20; n++)
-                  DropdownMenuEntry(value: n, label: '$n'),
-              ],
-              onChanged: (v) =>
-                  setState(() => _g.darkFrameCount = v ?? 5),
-            ),
             WizardTextField(
               label: 'Dither (pixels)',
               initialValue: _g.ditherPixels.toString(),

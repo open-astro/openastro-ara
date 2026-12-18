@@ -10,6 +10,7 @@ import '../../state/guider/guiding_tune_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
+import 'guide_darks_view.dart' show showGuideDarksDialog;
 import 'guide_suggestion_text.dart';
 
 /// Which part of the Guiding step a [GuidingStepCard] shows.
@@ -79,6 +80,21 @@ class GuidingStepCard extends ConsumerWidget {
         body.add(_Line(l10n.gsConnectGuider, warn: true));
       } else if (tune.spot == null && tune.spotRefusal != null) {
         body.add(_Line(tune.spotRefusal!, warn: true));
+      }
+      // A skipped or failed guide dark build is offered again here.
+      if (connected && tune.darksMissing) {
+        body.add(_Line(l10n.darksMissingLine, warn: true));
+        body.add(
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              key: const Key('guiding-step-darks'),
+              style: OutlinedButton.styleFrom(minimumSize: minTap),
+              onPressed: () => showGuideDarksDialog(context),
+              child: Text(l10n.darksBuild),
+            ),
+          ),
+        );
       }
       body.add(
         Align(

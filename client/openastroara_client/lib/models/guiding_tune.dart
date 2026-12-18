@@ -26,6 +26,10 @@ class GuidingTune {
   final GuidingTuneNow now;
   final GuidingAssistantStatus? assistant;
 
+  /// The guide darks Ara may guide with are not all built: the card offers
+  /// the build.
+  final bool darksMissing;
+
   const GuidingTune({
     this.state = 'idle',
     this.assistantThisRun = false,
@@ -38,6 +42,7 @@ class GuidingTune {
     this.error,
     this.now = const GuidingTuneNow(),
     this.assistant,
+    this.darksMissing = false,
   });
 
   static const empty = GuidingTune();
@@ -80,6 +85,7 @@ class GuidingTune {
       assistant: assistant == null
           ? null
           : GuidingAssistantStatus.fromJson(assistant),
+      darksMissing: json['darks_missing'] == true,
     );
   }
 }
