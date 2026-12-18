@@ -111,7 +111,6 @@ Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
       'dither_pixels': d.guider.ditherPixels,
       'settle_threshold_px': d.guider.settleThresholdPx,
       'settle_seconds': d.guider.settleDuration.inSeconds,
-      'calibration_cadence': d.guider.calibrationCadence.name,
       'dark_min_exposure_ms': d.guider.darkMinExposureMs,
       'dark_max_exposure_ms': d.guider.darkMaxExposureMs,
       'build_darks_on_finish': d.guider.buildDarksOnFinish,
@@ -325,9 +324,6 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
       dbl(g, 'settle_threshold_px') ?? d.guider.settleThresholdPx;
   final gs = integer(g, 'settle_seconds');
   if (gs != null) d.guider.settleDuration = Duration(seconds: gs);
-  d.guider.calibrationCadence =
-      enumByName(CalibrationCadence.values, str(g, 'calibration_cadence')) ??
-      d.guider.calibrationCadence;
   d.guider.darkMinExposureMs =
       integer(g, 'dark_min_exposure_ms') ?? d.guider.darkMinExposureMs;
   d.guider.darkMaxExposureMs =

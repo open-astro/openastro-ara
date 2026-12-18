@@ -278,10 +278,9 @@ internal static class ProfileSections {
             Host: "localhost", Port: DefaultPhd2Port, Phd2Profile: "Default",
             DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
             SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-            ForceCalibrationEachSession: false,
             GuideFocalLength: 0, GuidePixelSize: 0, RaAggressiveness: 0.7,
             DecAggressiveness: 0.7, MinimumMove: 0.15, DecGuideMode: "auto", DecMinimumMove: 0.15),
-        kept: ["DitherEnabled", "DitherEveryNFrames", "DitherPixels", "SettlePixels", "SettleTimeSec", "SettleTimeoutSec", "ForceCalibrationEachSession", "RaAggressiveness", "DecAggressiveness", "MinimumMove", "DecGuideMode", "GuideExposureMinMs", "GuideExposureMaxMs", "GuideExposureMs", "DecMinimumMove", "GuideCameraGain"],
+        kept: ["DitherEnabled", "DitherEveryNFrames", "DitherPixels", "SettlePixels", "SettleTimeSec", "SettleTimeoutSec", "RaAggressiveness", "DecAggressiveness", "MinimumMove", "DecGuideMode", "GuideExposureMinMs", "GuideExposureMaxMs", "GuideExposureMs", "DecMinimumMove", "GuideCameraGain"],
         stripped: ["Host", "Port", "Phd2Profile", "GuideFocalLength", "GuidePixelSize", "GuiderCamera", "GuiderCameraId", "GuiderCameraAlpacaUniqueId", "GuiderMount", "GuiderAuxMount", "GuiderRotator", "GuiderAlpacaHost", "GuiderAlpacaPort", "GuiderSetupType", "Phd2ProfileId"],
         strip: v => v with {
             Host = "",
@@ -301,9 +300,7 @@ internal static class ProfileSections {
             GuiderAlpacaHost = "",
             GuiderAlpacaPort = 0,
             GuiderSetupType = "guide_scope",
-        },
-        // Retired by the Checklist's Guiding step (2026-12-18): an old profile's "calibrate every session" reads false.
-        heal: (v, _) => v.ForceCalibrationEachSession ? v with { ForceCalibrationEachSession = false } : v);
+        });
 
     /// <summary>Every type auto-connects by default: auto-connect only tries devices the user connected before, so all-on is safe for unconfigured types and a working rig comes back after a reboot. A share keeps the booleans.</summary>
     public static readonly ProfileSection<EquipmentConnectionDto> EquipmentConnection = new(

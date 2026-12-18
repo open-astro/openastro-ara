@@ -98,7 +98,6 @@ namespace OpenAstroAra.Test {
                 Host: "astro-pi.local", Port: 4400, Phd2Profile: "main",
                 DitherEnabled: true, DitherEveryNFrames: 3, DitherPixels: 4.5,
                 SettlePixels: 1.25, SettleTimeSec: 9, SettleTimeoutSec: 77,
-                ForceCalibrationEachSession: false,
                 GuideFocalLength: 250, GuidePixelSize: 2.9, RaAggressiveness: 0.8,
                 DecAggressiveness: 0.65, MinimumMove: 0.2, DecGuideMode: "north",
                 GuideExposureMs: 500, GuideCameraGain: 35));
@@ -143,7 +142,6 @@ namespace OpenAstroAra.Test {
                 Host: "localhost", Port: 4400, Phd2Profile: "main",
                 DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
                 SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
                 GuiderCamera: "Alpaca Camera [localhost:6800/1]", GuiderRotator: Rotator);
 
             store.PutPhd2Settings(dto with { GuiderSetupType = "oag" });
@@ -170,7 +168,7 @@ namespace OpenAstroAra.Test {
             using var svc = new StoreBackedProfileService(store);
             store.PutPhd2Settings(new Phd2SettingsDto(
                 Host: "h", Port: 4400, Phd2Profile: "p", DitherEnabled: false, DitherEveryNFrames: 1,
-                DitherPixels: 1, SettlePixels: 1, SettleTimeSec: 1, SettleTimeoutSec: 1, ForceCalibrationEachSession: false,
+                DitherPixels: 1, SettlePixels: 1, SettleTimeSec: 1, SettleTimeoutSec: 1,
                 GuiderCamera: "Alpaca Camera [127.0.0.1:6800/1]", GuiderCameraAlpacaUniqueId: " ZWO_0 "));
             Assert.That(svc.ActiveProfile.GuiderSettings.GuiderCameraAlpacaUniqueId, Is.EqualTo("ZWO_0"));
             Assert.That(JsonSerializer.Deserialize("{\"host\":\"h\",\"port\":1,\"phd2_profile\":\"p\"}",
@@ -186,7 +184,6 @@ namespace OpenAstroAra.Test {
                 Host: "x", Port: 4400, Phd2Profile: "main",
                 DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5,
                 SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
                 GuideFocalLength: -250, GuidePixelSize: -2.9,    // negative
                 RaAggressiveness: 1.5, DecAggressiveness: -0.2,  // out of [0,1]
                 MinimumMove: -1.0,                               // negative

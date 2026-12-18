@@ -22,7 +22,6 @@ void main() {
       expect(s.settlePixels, 1.5);
       expect(s.settleTimeSec, 10);
       expect(s.settleTimeoutSec, 60);
-      expect(s.forceCalibrationEachSession, isFalse);
       // §63.19 — guide-scope setup by default (focal length user-entered).
       expect(s.guiderSetupType, 'guide_scope');
       // §63.17 guider equipment selection — "" / 0 = unset.

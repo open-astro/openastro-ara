@@ -14661,7 +14661,6 @@ components:
         - settle_pixels
         - settle_time_sec
         - settle_timeout_sec
-        - force_calibration_each_session
       type: object
       properties:
         host:
@@ -14706,8 +14705,6 @@ components:
             - integer
             - string
           format: int32
-        force_calibration_each_session:
-          type: boolean
         guide_focal_length:
           pattern: '^-?(?:0|[1-9]\d*)$'
           type:

@@ -1272,7 +1272,6 @@ class ProfileApi {
       settlePixels: (j['settle_pixels'] as num).toDouble(),
       settleTimeSec: (j['settle_time_sec'] as num).toInt(),
       settleTimeoutSec: (j['settle_timeout_sec'] as num).toInt(),
-      forceCalibrationEachSession: j['force_calibration_each_session'] as bool,
       guiderSetupType: Phd2SettingsNotifier.normalizeGuiderSetupType(
         j['guider_setup_type'] as String,
       ),
@@ -1311,7 +1310,6 @@ class ProfileApi {
     'settle_pixels': v.settlePixels,
     'settle_time_sec': v.settleTimeSec,
     'settle_timeout_sec': v.settleTimeoutSec,
-    'force_calibration_each_session': v.forceCalibrationEachSession,
     'guider_setup_type': v.guiderSetupType,
     'guide_focal_length': v.guideFocalLength,
     'guide_pixel_size': v.guidePixelSize,

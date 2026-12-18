@@ -88,7 +88,7 @@ namespace OpenAstroAra.Test {
         public async Task The_guide_camera_route_answers_the_guiders_alpaca_camera_with_its_name() {
             var profiles = new Mock<IProfileStore>();
             profiles.Setup(p => p.GetPhd2Settings()).Returns(new Phd2SettingsDto(
-                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, false, GuiderCamera: "Alpaca Camera [192.0.2.10:6800/1]"));
+                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, GuiderCamera: "Alpaca Camera [192.0.2.10:6800/1]"));
             var alpaca = new Mock<IAlpacaManagementClient>();
             alpaca.Setup(a => a.GetConfiguredDevicesAsync("192.0.2.10", 6800, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(AlpacaManagementClient.ParseConfiguredDevices(Devices));
@@ -105,7 +105,7 @@ namespace OpenAstroAra.Test {
         public async Task A_guide_camera_that_is_not_an_alpaca_pick_and_a_guider_that_cannot_say_is_404() {
             var profiles = new Mock<IProfileStore>();
             profiles.Setup(p => p.GetPhd2Settings()).Returns(new Phd2SettingsDto(
-                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, false, GuiderCamera: "ZWO ASI Camera (1)"));
+                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, GuiderCamera: "ZWO ASI Camera (1)"));
             var result = await EquipmentEndpoints.GetGuideCameraDriverAsync(profiles.Object, new Mock<IAlpacaManagementClient>().Object,
                 Mock.Of<IGuiderService>(), CancellationToken.None);
             Assert.That((result as IStatusCodeHttpResult)?.StatusCode, Is.EqualTo(StatusCodes.Status404NotFound));
@@ -116,7 +116,7 @@ namespace OpenAstroAra.Test {
             // What the rig's guider really answers: its Alpaca selection, with the server in the middle.
             var profiles = new Mock<IProfileStore>();
             profiles.Setup(p => p.GetPhd2Settings()).Returns(new Phd2SettingsDto(
-                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, false, GuiderCamera: ""));
+                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, GuiderCamera: ""));
             var guider = new Mock<IGuiderService>();
             guider.Setup(g => g.TryGetGuideCameraNameAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync("Alpaca Camera [127.0.0.1:6800/1] - ZWO ASI120MM Mini (ZWO ASI Camera Driver)");
@@ -136,7 +136,7 @@ namespace OpenAstroAra.Test {
         public async Task A_guider_camera_its_alpaca_server_does_not_list_is_named_by_its_model_only() {
             var profiles = new Mock<IProfileStore>();
             profiles.Setup(p => p.GetPhd2Settings()).Returns(new Phd2SettingsDto(
-                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, false, GuiderCamera: ""));
+                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, GuiderCamera: ""));
             var guider = new Mock<IGuiderService>();
             guider.Setup(g => g.TryGetGuideCameraNameAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync("Alpaca Camera [127.0.0.1:6800/0] - ZWO ASI120MM Mini (ZWO ASI Camera Driver)");
@@ -156,7 +156,7 @@ namespace OpenAstroAra.Test {
             // The rig's profile leaves the guide camera blank; the guider still knows what it opened.
             var profiles = new Mock<IProfileStore>();
             profiles.Setup(p => p.GetPhd2Settings()).Returns(new Phd2SettingsDto(
-                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, false, GuiderCamera: ""));
+                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, GuiderCamera: ""));
             var guider = new Mock<IGuiderService>();
             guider.Setup(g => g.TryGetGuideCameraNameAsync(It.IsAny<CancellationToken>())).ReturnsAsync("ZWO ASI120MM Mini");
             var result = await EquipmentEndpoints.GetGuideCameraDriverAsync(profiles.Object, new Mock<IAlpacaManagementClient>().Object,

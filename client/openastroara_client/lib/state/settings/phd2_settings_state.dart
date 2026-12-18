@@ -43,9 +43,6 @@ class Phd2Settings {
   final int settleTimeSec;
   final int settleTimeoutSec;
 
-  // Calibration.
-  final bool forceCalibrationEachSession;
-
   // §63.19 guide setup type: 'guide_scope' (separate guide scope, focal
   // length user-entered) or 'oag' (off-axis guider — the guide focal length
   // is DERIVED from the main optics: focal_length_mm × reducer_factor).
@@ -109,7 +106,6 @@ class Phd2Settings {
     required this.settlePixels,
     required this.settleTimeSec,
     required this.settleTimeoutSec,
-    required this.forceCalibrationEachSession,
     required this.guiderSetupType,
     required this.guideFocalLength,
     required this.guidePixelSize,
@@ -143,7 +139,6 @@ class Phd2Settings {
     double? settlePixels,
     int? settleTimeSec,
     int? settleTimeoutSec,
-    bool? forceCalibrationEachSession,
     String? guiderSetupType,
     int? guideFocalLength,
     double? guidePixelSize,
@@ -176,8 +171,6 @@ class Phd2Settings {
         settlePixels: settlePixels ?? this.settlePixels,
         settleTimeSec: settleTimeSec ?? this.settleTimeSec,
         settleTimeoutSec: settleTimeoutSec ?? this.settleTimeoutSec,
-        forceCalibrationEachSession:
-            forceCalibrationEachSession ?? this.forceCalibrationEachSession,
         guiderSetupType: guiderSetupType ?? this.guiderSetupType,
         guideFocalLength: guideFocalLength ?? this.guideFocalLength,
         guidePixelSize: guidePixelSize ?? this.guidePixelSize,

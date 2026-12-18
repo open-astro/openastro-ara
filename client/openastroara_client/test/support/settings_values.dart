@@ -145,7 +145,6 @@ class TestPhd2Settings extends Phd2Settings {
     super.settlePixels = 1.5,
     super.settleTimeSec = 10,
     super.settleTimeoutSec = 60,
-    super.forceCalibrationEachSession = false,
     super.guiderSetupType = 'guide_scope',
     super.guideFocalLength = 0,
     super.guidePixelSize = 0,

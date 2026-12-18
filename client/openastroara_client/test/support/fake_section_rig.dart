@@ -306,7 +306,6 @@ const rigDefaults = <String, Map<String, Object?>>{
     'settle_pixels': 1.5,
     'settle_time_sec': 10,
     'settle_timeout_sec': 60,
-    'force_calibration_each_session': false,
     'guide_focal_length': 0,
     'guide_pixel_size': 0.0,
     'ra_aggressiveness': 0.7,

@@ -61,7 +61,7 @@ namespace OpenAstroAra.Test {
 
         private static Phd2SettingsDto Phd2(string guiderCamera) => new(
             Host: "localhost", Port: 4400, Phd2Profile: "Default", DitherEnabled: true, DitherEveryNFrames: 1,
-            DitherPixels: 5, SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60, ForceCalibrationEachSession: false,
+            DitherPixels: 5, SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
             GuiderCamera: guiderCamera);
 
         private static DiscoveredDeviceDto Device(string host, string ip, int port, int number) =>

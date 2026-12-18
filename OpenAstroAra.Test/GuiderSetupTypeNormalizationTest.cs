@@ -45,7 +45,6 @@ namespace OpenAstroAra.Test {
                 Host: "localhost", Port: 4400, Phd2Profile: "Default",
                 DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
                 SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
                 GuiderRotator: rotator, GuiderSetupType: setupType)).GuiderRotator;
 
         // §76.2 — the guide exposure range gate at the same write boundary: min/max must be
@@ -61,7 +60,6 @@ namespace OpenAstroAra.Test {
                 Host: "localhost", Port: 4400, Phd2Profile: "Default",
                 DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
                 SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
                 GuideExposureMinMs: minMs, GuideExposureMaxMs: maxMs)) is null;
 
         [TestCase(0, ExpectedResult = true)]
@@ -72,7 +70,6 @@ namespace OpenAstroAra.Test {
                 Host: "localhost", Port: 4400, Phd2Profile: "Default",
                 DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
                 SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
                 GuideExposureMs: exposureMs)) is null;
 
         [TestCase(0, ExpectedResult = true)]
@@ -85,7 +82,6 @@ namespace OpenAstroAra.Test {
                 Host: "localhost", Port: 4400, Phd2Profile: "Default",
                 DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
                 SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
                 GuideCameraGain: gain)) is null;
     }
 }
