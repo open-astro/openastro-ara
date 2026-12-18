@@ -6,7 +6,11 @@ import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/guiding_tune.dart';
+import 'package:openastroara/models/mount_status.dart';
+import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/guiding_tune_api.dart';
+import 'package:openastroara/services/refusal.dart';
+import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/widgets/guider/guiding_step_card.dart';
@@ -42,8 +46,24 @@ class _Api implements GuidingTuneClient {
   @override
   Future<GuidingTune> get() async => tune;
 
+  /// Starts refused for an unverified mount before one goes (item L).
+  int refusals = 0;
+  int starts = 0;
+
   @override
-  Future<GuidingTune> start({required String assistant}) async => tune;
+  Future<GuidingTune> start({required String assistant}) async {
+    starts++;
+    if (starts <= refusals) {
+      throw const Refusal(
+        cause: RefusalCause.mountPositionUnverified,
+        reason: 'mount-position-unverified',
+        detail: 'Mount position unverified.',
+        parameters: {'position_unverified_reason': 'at_home_on_connect'},
+        status: 409,
+      );
+    }
+    return tune;
+  }
 
   @override
   Future<void> stop() async {}
@@ -63,6 +83,32 @@ class _Api implements GuidingTuneClient {
 
   @override
   void close() {}
+}
+
+/// Connected and at Home, its position unverified (item L).
+class _Mount extends MountNotifier {
+  int confirms = 0;
+  @override
+  Future<MountStatus?> build() async => MountStatus.fromJson(const {
+    'device_id': 'm',
+    'name': 'Test mount',
+    'state': 'connected',
+    'runtime': {
+      'state': 'idle',
+      'at_home': true,
+      'position_unverified': true,
+      'position_unverified_reason': 'at_home_on_connect',
+    },
+  });
+
+  @override
+  Future<void> refresh([EquipmentDeviceClient<MountStatus>? client]) async {}
+
+  @override
+  Future<bool> confirmHome() async {
+    confirms++;
+    return true;
+  }
 }
 
 class _Guider extends GuiderStatusNotifier {
@@ -288,4 +334,55 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  // Item L — the move to the spot is refused for an unverified mount: the
+  // card asks "Is the mount at Home?" and starts once more after a yes.
+  testWidgets('a start refused for an unverified mount asks, and Yes starts it again', (
+    tester,
+  ) async {
+    final api = _Api(
+      const GuidingTune(state: 'idle', spot: GuidingTuneSpot(5.5, 3, 58, 170)),
+    )..refusals = 1;
+    final mount = _Mount();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          guidingTuneApiProvider.overrideWithValue(api),
+          guiderStatusProvider.overrideWith(_Guider.new),
+          mountProvider.overrideWith(() => mount),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                ref.watch(guidingTuneProvider);
+                return TextButton(
+                  key: const Key('go'),
+                  onPressed: () => GuidingStepCard.askThenStart(
+                    context,
+                    ref,
+                    assistant: 'auto',
+                  ),
+                  child: const Text('go'),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('go')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('guiding-step-ask-move')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(_l10n.homeAskTitle), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-ask-yes')));
+    await tester.pumpAndSettle();
+    expect(mount.confirms, 1);
+    expect(api.starts, 2, reason: 'started again after the yes');
+  });
 }

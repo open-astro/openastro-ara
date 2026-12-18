@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/center_api.dart';
 import 'package:openastroara/services/plate_solve_api.dart';
+import 'package:openastroara/services/mount_pose_reason.dart';
 import 'package:openastroara/services/refusal.dart';
 
 /// ADR 0022 — the app decodes a Refusal once, in its API layer: a 4xx problem
@@ -156,5 +157,28 @@ void main() {
       _solver(d).verifyPosition(),
       throwsA(_refusal(null, detail: 'Plate-solver executable not found.')),
     );
+  });
+
+  // Item L — a raw 409 from a mount command reads as the mount-position-
+  // unverified refusal with its reason; any other answer is not one.
+  test('a raw 409 decodes as the unverified-position refusal with its reason', () {
+    final request = RequestOptions(path: '/slew');
+    DioException answer(Map<String, Object?> body) => DioException.badResponse(
+      statusCode: 409,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: body),
+    );
+    final r = Refusal.mountPoseOf(
+      answer({
+        'reason': 'mount-position-unverified',
+        'detail': 'x',
+        'position_unverified_reason': 'pose_jump_on_reconnect',
+        'home_is_sensor_search': true,
+      }),
+    );
+    expect(r?.mountPoseReason, MountPoseReason.poseJumpOnReconnect);
+    expect(r?.homeIsSensorSearch, isTrue);
+    expect(Refusal.mountPoseOf(answer({'reason': 'camera-busy'})), isNull);
+    expect(Refusal.mountPoseOf(StateError('no')), isNull);
   });
 }

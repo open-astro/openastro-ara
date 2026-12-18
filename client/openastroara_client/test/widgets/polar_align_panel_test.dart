@@ -23,7 +23,16 @@ import '../support/polar_align_section.dart';
 /// settings are a profile section (ADR 0015): [section], with no HTTP.
 class _FakePolarAlignClient implements PolarAlignClient {
   @override
-  Future<void> measurePrecision({int count = 3}) async => calls.add('precision:$count');
+  Future<void> measurePrecision({int count = 3}) async {
+    if (refuseOnce case final e?) {
+      refuseOnce = null;
+      throw e;
+    }
+    calls.add('precision:$count');
+  }
+
+  /// Item L — refuses the next start or repeat test once, then takes it.
+  Object? refuseOnce;
   final calls = <String>[];
   PolarAlignStatus? status;
   final section = FakePolarAlignSection();
@@ -40,6 +49,10 @@ class _FakePolarAlignClient implements PolarAlignClient {
   @override
   Future<void> start() async {
     if (refuseStart case final e?) throw e;
+    if (refuseOnce case final e?) {
+      refuseOnce = null;
+      throw e;
+    }
     calls.add('start');
   }
   @override
@@ -57,6 +70,25 @@ class _FakePolarAlignClient implements PolarAlignClient {
   @override
   void close() {}
 }
+
+/// At Home and able to find it; records a confirmed Home (item L).
+class _HomeMount extends FakeMount {
+  _HomeMount() : super(mountWire());
+  @override
+  Future<bool> confirmHome() async {
+    calls.add('confirm-home');
+    return true;
+  }
+}
+
+/// The rig's answer while the mount's position is unverified (item L).
+const _unverified = Refusal(
+  cause: RefusalCause.mountPositionUnverified,
+  reason: 'mount-position-unverified',
+  detail: 'Mount position unverified.',
+  parameters: {'position_unverified_reason': 'at_home_on_connect'},
+  status: 409,
+);
 
 /// Overridable live-state stub: exposes a setter, never touches the WS stream.
 class _StubLiveNotifier extends PolarAlignLiveNotifier {
@@ -483,6 +515,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(find.byKey(const Key('polar-align-start'))).enabled, isFalse);
       expect(find.text(_en.refusalMountNotConnected), findsOneWidget);
+    });
+
+    testWidgets('a start refused for an unverified mount asks Is the mount at Home, and Yes starts it', (tester) async {
+      final api = _FakePolarAlignClient()..refuseOnce = _unverified;
+      final mount = _HomeMount();
+      await tester.pumpWidget(_harness(api, const PolarAlignLive(), mount: mount));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('polar-align-start')));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.homeAskTitle), findsOneWidget, reason: 'asked here, no other page');
+      await tester.tap(find.byKey(const Key('home-ask-yes')));
+      await tester.pumpAndSettle();
+      expect(mount.calls, ['confirm-home']);
+      expect(api.calls, ['start']);
     });
 
     testWidgets('a start the rig refuses for a mount away from Home shows that sentence', (tester) async {
@@ -1213,6 +1259,22 @@ void main() {
       expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
       await tester.tap(button);
       await tester.pumpAndSettle();
+      expect(api.calls, ['precision:3']);
+    });
+
+    testWidgets('a repeat test refused for an unverified mount asks, and Yes runs it', (tester) async {
+      final api = _FakePolarAlignClient()..refuseOnce = _unverified;
+      final mount = _HomeMount();
+      await tester.pumpWidget(_harness(api, _measured, mount: mount));
+      await _expand(tester);
+      final button = find.byKey(const Key('polar-measure-precision'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('home-ask-yes')));
+      await tester.pumpAndSettle();
+      expect(mount.calls, ['confirm-home']);
       expect(api.calls, ['precision:3']);
     });
 
