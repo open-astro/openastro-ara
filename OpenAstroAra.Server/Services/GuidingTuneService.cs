@@ -75,7 +75,13 @@ public sealed partial class GuidingTuneService : IDisposable {
     /// <summary>The assistant's backlash test runs until the backlash is measured: ten minutes on a mount with a lot of it.</summary>
     internal TimeSpan AssistantTimeout { get; set; } = TimeSpan.FromMinutes(25);
 
-    public GuidingTuneService(IGuidingTuneRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuidingTuneService>? logger = null) {
+    private readonly Func<CancellationToken, Task<string?>>? _guideDarksMissing;
+
+    /// <param name="guideDarksMissing">Why guide darks are missing (<see cref="GuideDarksService.MissingReasonAsync(CancellationToken)"/>),
+    /// null when they are there; the step's card offers the build.</param>
+    public GuidingTuneService(IGuidingTuneRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuidingTuneService>? logger = null,
+            Func<CancellationToken, Task<string?>>? guideDarksMissing = null) {
+        _guideDarksMissing = guideDarksMissing;
         _rig = rig ?? throw new ArgumentNullException(nameof(rig));
         _store = store;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -122,6 +128,7 @@ public sealed partial class GuidingTuneService : IDisposable {
         var onThisRig = AssistantRunOnThisRig();
         // The assistant's figures and suggestions while it runs and until they are applied or put aside.
         var assistant = state is Assistant or Review ? await AssistantQuietlyAsync(ct).ConfigureAwait(false) : null;
+        var darksMissing = await DarksMissingQuietlyAsync(ct).ConfigureAwait(false);
         return new GuidingTuneDto(
             State: state,
             AssistantThisRun: assistantThisRun,
@@ -133,7 +140,21 @@ public sealed partial class GuidingTuneService : IDisposable {
             ReadyTonight: _rig.CalibrationTonightStale() is null && onThisRig is not null,
             Error: error,
             Now: ReadNow(),
-            Assistant: assistant);
+            Assistant: assistant,
+            DarksMissing: darksMissing);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The darks line is advisory: a fault reading it hides the line, never the step.")]
+    private async Task<bool> DarksMissingQuietlyAsync(CancellationToken ct) {
+        if (_guideDarksMissing is null) {
+            return false;
+        }
+        try {
+            return await _guideDarksMissing(ct).ConfigureAwait(false) is not null;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return false;
+        }
     }
 
     /// <summary>Start the step. Refused (400) without the person's "Move the mount", (409) while it runs, and (409)

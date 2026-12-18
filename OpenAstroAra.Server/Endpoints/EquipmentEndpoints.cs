@@ -808,6 +808,26 @@ public static partial class EquipmentEndpoints {
         guider.MapPost("/tuning/finish", (GuidingTuneService tune) => GuiderLiveActionAsync(() => { tune.Finish(); return Task.CompletedTask; }))
             .Produces(StatusCodes.Status204NoContent)
             .WithName("FinishGuidingTune").WithSummary("The Guiding Assistant's suggestions were applied or put aside: the step is done.");
+        // Guide darks: what exists and whether a build is needed, a build (with the cover closed by Ara or the cap
+        // the person puts on: continue), stop, and the match question every guide binning/exposure switch asks.
+        guider.MapGet("/guide-darks", async (GuideDarksService darks, CancellationToken ct) => Results.Ok(await darks.GetAsync(ct)))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK)
+            .WithName("GetGuideDarks")
+            .WithSummary("The guide darks Ara built per binning, whether any are missing, and the build's progress.");
+        guider.MapGet("/guide-darks/match", async ([FromQuery] int binning, [FromQuery(Name = "exposure_ms")] int exposureMs,
+                GuideDarksService darks, CancellationToken ct) => Results.Ok(await darks.MatchAsync(binning, exposureMs, ct)))
+            .Produces<GuideDarksMatchDto>(StatusCodes.Status200OK)
+            .WithName("MatchGuideDarks")
+            .WithSummary("Are there guide darks for this binning and exposure on the guide camera, gain and cooler setpoint now?");
+        guider.MapPost("/guide-darks/build", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Start())))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("BuildGuideDarks").WithSummary("Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).");
+        guider.MapPost("/guide-darks/continue", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Continue())))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("ContinueGuideDarks").WithSummary("The cap is on the guide scope: the guide dark build goes on.");
+        guider.MapPost("/guide-darks/stop", (GuideDarksService darks) => GuiderLiveActionAsync(darks.StopAsync))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("StopGuideDarks").WithSummary("Stop the guide dark build; a cover Ara closed is opened again.");
         guider.MapPost("/live/deselect", (IGuiderLiveService live, CancellationToken ct) => GuiderLiveActionAsync(() => live.DeselectStarAsync(ct)))
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("GuiderLiveDeselectStar").WithSummary("Drop the guider's selected star.");

@@ -171,11 +171,13 @@ public sealed record GuidingTuneRecordDto(
 /// <para>The Checklist's Guiding step adds two records: the night's guider calibration and the last
 /// Guiding Assistant run, each with the guide rig it was made on (<see cref="GuidingTuneRecordDto.RigKey"/>).
 /// Null = none yet. A new guide camera or mount drops both.</para>
+/// <para><c>GuideDarks</c>: the guide darks Ara built per binning (<see cref="GuideDarksRecordDto"/>); null = none.</para>
 public sealed record CalibrationStateDto(
     GuiderCalibrationEntryDto DarkLibrary,
     GuiderCalibrationEntryDto DefectMap,
     GuidingTuneRecordDto? GuiderCalibration = null,
-    GuidingTuneRecordDto? GuidingAssistant = null) {
+    GuidingTuneRecordDto? GuidingAssistant = null,
+    GuideDarksRecordDto? GuideDarks = null) {
 
     /// <summary>The never-calibrated default (both entries invalid, no timestamps).</summary>
     public static CalibrationStateDto Empty { get; } = new(new GuiderCalibrationEntryDto(), new GuiderCalibrationEntryDto());

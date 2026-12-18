@@ -423,14 +423,15 @@ internal static class ProfileSections {
         (st, v) => st.PutCalibrationState(v!),
         CalibrationStateDto.Empty,
         kept: [],
-        stripped: ["DarkLibrary", "DefectMap", "GuiderCalibration", "GuidingAssistant"],
+        stripped: ["DarkLibrary", "DefectMap", "GuiderCalibration", "GuidingAssistant", "GuideDarks"],
         strip: _ => CalibrationStateDto.Empty,
         heal: // e-4b-2 - back-fill missing entries too; never-calibrated is the safe default for any hole.
             (v, _) => new CalibrationStateDto(
                 DarkLibrary: (GuiderCalibrationEntryDto?)v.DarkLibrary ?? new GuiderCalibrationEntryDto(),
                 DefectMap: (GuiderCalibrationEntryDto?)v.DefectMap ?? new GuiderCalibrationEntryDto(),
                 GuiderCalibration: v.GuiderCalibration,
-                GuidingAssistant: v.GuidingAssistant));
+                GuidingAssistant: v.GuidingAssistant,
+                GuideDarks: v.GuideDarks));
 
     /// <summary>Polar-alignment tuning (exposure, tolerance, loop cadence); no path, network or identity.</summary>
     public static readonly ProfileSection<PolarAlignSettingsDto> PolarAlign = new(

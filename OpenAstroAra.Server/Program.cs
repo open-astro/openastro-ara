@@ -638,6 +638,17 @@ public partial class Program {
                 sp.GetRequiredService<ILogger<GuiderLiveService>>()));
         // The Checklist's Guiding step: the daemon runs move → calibrate → Guiding Assistant, so a client that drops
         // off does not break it.
+        // Guide darks: built per binning Ara may guide with, behind a cover or a cap, and the rule every guide binning
+        // or exposure switch asks first (GuideDarksService.BeforeSwitchAsync).
+        builder.Services.AddSingleton(sp => new GuideDarksService(
+            new GuideDarksRig(
+                sp.GetRequiredService<GuiderService>(),
+                sp.GetRequiredService<IPolarAlignFrameFetcher>(),
+                sp.GetRequiredService<IGuideFrameDecoder>(),
+                sp.GetRequiredService<IFlatDeviceService>(),
+                sp.GetRequiredService<IProfileStore>()),
+            sp.GetRequiredService<IProfileStore>(),
+            logger: sp.GetRequiredService<ILogger<GuideDarksService>>()));
         builder.Services.AddSingleton(sp => new GuidingTuneService(
             new GuidingTuneRig(
                 sp.GetRequiredService<GuiderService>(),
@@ -645,7 +656,8 @@ public partial class Program {
                 sp.GetRequiredService<ITelescopeService>(),
                 sp.GetRequiredService<IProfileStore>()),
             sp.GetRequiredService<IProfileStore>(),
-            logger: sp.GetRequiredService<ILogger<GuidingTuneService>>()));
+            logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
+            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control
