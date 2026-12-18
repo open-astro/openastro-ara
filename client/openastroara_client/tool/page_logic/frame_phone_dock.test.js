@@ -17,6 +17,8 @@ const STATUS_BOTTOM = INSET * 2 + 56 + 48;
 const DECK_AND_ROW = INSET + 192 + 8 + 56 + 8;
 
 function mediaMatches(cond, w, h) {
+  // A list of queries matches when any of them does.
+  if (cond.includes(',')) return cond.split(',').some((one) => mediaMatches(one.trim(), w, h));
   return cond.split(/\s+and\s+/).every((part) => {
     if (part === '(prefers-reduced-motion: reduce)') return false;
     const m = part.match(/^\((max-width|min-width|max-height|orientation):\s*([a-z0-9]+?)(px)?\)$/);
