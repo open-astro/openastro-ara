@@ -97,3 +97,49 @@ test("Simple Mode's page shows the time bar and its line; on a phone an open car
   for (const id of ['timebar', 't-note', 'bare-tools', 'l-card', 'frame']) assert.ok(shown.includes(`:not(#${id})`), id);
   assert.match(css, /\.bare\.carded #timebar \{ display: none !important; \}/);
 });
+
+// ---- gap 9: mosaics ------------------------------------------------------------
+
+async function framed() {
+  const p = await simple();
+  await p.pick('M 31');
+  await p.click('f-bare');
+  return p;
+}
+
+test("Simple Mode's Framing card: Across and Down draw a mosaic and say what it covers", async () => {
+  const p = await framed();
+  assert.equal(p.el('f-panels').style.display, 'none', 'one frame: Plan takes it');
+  await p.click('f-col+');
+  await p.click('f-row+');
+  assert.deepEqual([p.w.frameCols, p.w.frameRows], [2, 2]);
+  assert.match(p.el('f-mosaic').textContent, /^4 panels · covers \d+\.\d° × \d+\.\d°$/);
+  assert.equal(p.el('f-panels').textContent, 'Add 4 panels to the plan');
+  assert.deepEqual([p.el('f-panels').style.display, p.el('f-panels').disabled], ['', false]);
+});
+
+test("Simple Mode's mosaic has the full UI's limits", async () => {
+  const p = await framed();
+  for (let i = 0; i < 10; i++) { await p.click('f-col+'); await p.click('f-row+'); }
+  for (let i = 0; i < 60; i++) p.el('f-ov+').fire('pointerdown'), p.el('f-ov+').fire('pointerup');
+  assert.deepEqual([p.w.frameCols, p.w.frameRows, p.w.frameOverlap], [8, 8, 50]);
+});
+
+test('Add 4 panels to the plan sends the panels drawn on the sky to the app', async () => {
+  const p = await framed();
+  await p.click('f-col+');
+  await p.click('f-row+');
+  await p.click('f-panels');
+  const sent = p.said('addMosaic').at(-1);
+  assert.equal(sent.name, 'M 31');
+  assert.deepEqual([sent.cols, sent.rows, sent.overlapPercent, sent.panels.length], [2, 2, 10, 4]);
+  assert.deepEqual(sent.panels, JSON.parse(JSON.stringify(p.w.mosaicPanels())));
+  assert.equal(sent.turn, 0);
+});
+
+test('a new Target in Simple Mode starts with one frame again', async () => {
+  const p = await framed();
+  await p.click('f-col+');
+  await p.pick('M 42');
+  assert.deepEqual([p.w.frameCols, p.w.frameRows], [1, 1]);
+});

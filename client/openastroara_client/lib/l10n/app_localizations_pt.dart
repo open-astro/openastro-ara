@@ -8773,6 +8773,14 @@ class AppLocalizationsPt extends AppLocalizations {
   String skyGoToArrived(String name) {
     return 'The mount is at $name.';
   }
+
+  @override
+  String skyMosaicAdded(int count, String name) {
+    return '$count panels of $name are in the plan.';
+  }
+
+  @override
+  String get skyMosaicAddPanels => 'Add panels';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17626,4 +17634,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String skyGoToArrived(String name) {
     return 'A montagem está em $name.';
   }
+
+  @override
+  String skyMosaicAdded(int count, String name) {
+    return '$count painéis de $name estão no plano.';
+  }
+
+  @override
+  String get skyMosaicAddPanels => 'Adicionar painéis';
 }

@@ -2377,5 +2377,7 @@
   "skyGoToNeverRises": "{name} nunca nasce acima do seu horizonte aqui.",
   "skyGoToBelowHorizon": "{name} está abaixo do seu horizonte agora.",
   "skyGoToBusy": "A montagem está ocupada com outro movimento. Tente de novo quando ela parar.",
-  "skyGoToArrived": "A montagem está em {name}."
+  "skyGoToArrived": "A montagem está em {name}.",
+  "skyMosaicAdded": "{count} painéis de {name} estão no plano.",
+  "skyMosaicAddPanels": "Adicionar painéis"
 }

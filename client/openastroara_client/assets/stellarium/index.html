@@ -61,6 +61,18 @@
   .bare #frame .dial { width: 110px; height: 110px; }
   .bare #frame .dial-hand { height: 46px; }
   .bare #bare-tools button, .bare #frame #f-snap { min-height: 44px; font-size: 14px; }
+  /* Simple Mode's mosaic (same steppers as the full UI's): 44 px targets. */
+  .bare #frame .stp button { width: 44px; height: 44px; font-size: 18px; }
+  .bare #frame .stp .val { min-width: 48px; font-size: 14px; }
+  .bare #frame .mos-head { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--dim); margin: 10px 0 2px; }
+  .bare #frame #f-mosaic { font-size: 14px; color: var(--dim); margin-top: 6px; }
+  .bare #frame #f-panels { width: 100%; min-height: 44px; margin-top: 8px; font-size: 14px; font-weight: 600;
+    border-radius: 10px; background: var(--accent); color: #04222e; }
+  .bare #frame #f-panels:disabled { opacity: .4; cursor: default; }
+  #frame .bare-only { display: none; }
+  .bare #frame span.bare-only { display: inline; }
+  .bare #frame div.bare-only, .bare #frame button.bare-only { display: block; }
   /* An upright phone (the shell's #1775 deck: under 600 px wide, portrait) has
      no right rail, and the deck and the bottom row (16 + 192 + 8 + 56 + 8 px)
      leave no room under the box. The card docks as a strip under the status
@@ -75,6 +87,9 @@
     .bare #frame .dial-hand { height: 27px; }
     .bare #frame #f-snap { float: right; width: calc(100% - 178px); min-height: 66px; margin: 0; padding: 8px 10px; }
     .bare #frame #f-msg, .bare #frame #f-dss { clear: both; }
+    /* The mosaic's rows stand under the dial, one under the other. */
+    .bare #frame .frow.mos { position: static; height: auto; padding: 2px 0; }
+    .bare #frame .mos-head { clear: both; }
   }
   /* Simple Mode's Layers and Framing buttons, side by side; Framing only with a
      picked Target. Fixed widths, so the time bar beside them knows its place. */
@@ -387,15 +402,18 @@
     <button id="f-rot+" title="+1°">+</button>
   </div>
   <button id="f-snap" title="Turn the box so its long side lies along this object's catalogue position angle">Snap to catalogue angle</button>
-  <div class="frow full-only"><span class="k">Columns</span>
+  <div class="mos-head bare-only">Mosaic</div>
+  <div class="frow mos"><span class="k"><span class="full-only">Columns</span><span class="bare-only">Across</span></span>
     <div class="stp"><button id="f-col-">−</button><span class="val" id="f-col">1</span><button id="f-col+">+</button></div>
   </div>
-  <div class="frow full-only"><span class="k">Rows</span>
+  <div class="frow mos"><span class="k"><span class="full-only">Rows</span><span class="bare-only">Down</span></span>
     <div class="stp"><button id="f-row-">−</button><span class="val" id="f-row">1</span><button id="f-row+">+</button></div>
   </div>
-  <div class="frow full-only"><span class="k">Overlap</span>
+  <div class="frow mos"><span class="k">Overlap</span>
     <div class="stp"><button id="f-ov-">−</button><span class="val" id="f-ov">10%</span><button id="f-ov+">+</button></div>
   </div>
+  <div id="f-mosaic" class="bare-only"></div>
+  <button id="f-panels" class="bare-only">Add the panels to the plan</button>
   <div class="frow full-only"><span class="k">Field</span><span id="f-fov">—</span></div>
   <button id="f-add" class="full-only">Create Run</button>
   <button id="f-rotcam" class="full-only" title="Plate-solve the camera against this framing angle so you can turn it by hand">Rotate camera by hand</button>
@@ -1235,8 +1253,8 @@ function syncSelection() {
 // - the hour chosen on the time bar: a sky of another hour, seen in a look
 //   that did not choose it, would show an object as up that is not.
 // - the framing box is put away. Simple Mode's Add to queue takes the box that
-//   is on, and it has no control for a mosaic, so a box left on by the full UI
-//   would turn or shift a Target nobody framed. Framing opens a new one.
+//   is on, so a box or a mosaic left on by the full UI would turn or shift a
+//   Target nobody framed. Framing opens a new one.
 // - Simple Mode's pick is what its Plan shutter starts, so it stays its own: it
 //   is still the one to frame on the way back, and a pick made in the full UI
 //   meanwhile is put down.
@@ -1914,7 +1932,7 @@ function setFrameTarget(raDeg, decDeg, name, catPaDeg) {
   var next = name || '';
   frameCatPaDeg = catPaDeg == null ? null : catPaDeg;
   if (CHART && next !== frameTargetName) {
-    frameRotDeg = 0;
+    frameRotDeg = 0; frameCols = frameRows = 1;
     if (frameOn) toggleFrame(false);
   }
   frameRaDeg = raDeg; frameDecDeg = decDeg; frameTargetName = next;
@@ -2218,6 +2236,21 @@ function renderFramePanel() {
   bareBtn.classList.toggle('on', frameOn);
   bareBtn.setAttribute('aria-pressed', frameOn ? 'true' : 'false');
   document.getElementById('f-add').disabled = !(frameRaDeg != null && optics && optics.ok);
+  // Simple Mode's mosaic: how many panels and the sky they cover, and the
+  // button that adds them to its plan (a single frame is Plan's own Image this).
+  var panels = frameCols * frameRows, okOptics = !!(optics && optics.ok);
+  var deg = function (x) { return x >= 1 ? x.toFixed(1) + '°' : Math.round(x * 60) + "'"; };
+  var cover = '';
+  if (okOptics) {
+    var step = 1 - frameOverlap / 100;
+    cover = ' · covers ' + deg(optics.fovWDeg * (1 + (frameCols - 1) * step)) + ' × '
+      + deg(optics.fovHDeg * (1 + (frameRows - 1) * step));
+  }
+  document.getElementById('f-mosaic').textContent = panels > 1 ? panels + ' panels' + cover : '';
+  var panelsBtn = document.getElementById('f-panels');
+  panelsBtn.style.display = panels > 1 ? '' : 'none';
+  panelsBtn.textContent = 'Add ' + panels + ' panels to the plan';
+  panelsBtn.disabled = !(frameOn && frameRaDeg != null && okOptics);
   // The readout needs the daemon (camera + solver): offline the button stays quiet.
   document.getElementById('f-rotcam').disabled = !(API && frameRaDeg != null);
   setFrameCoordText();
@@ -2359,6 +2392,7 @@ function wireFrame() {
   holdRepeat('f-ov-', function () { frameOverlap = Math.max(0, frameOverlap - 1); updateFrame(); });
   holdRepeat('f-ov+', function () { frameOverlap = Math.min(50, frameOverlap + 1); updateFrame(); });
   document.getElementById('f-add').onclick = addFrameToSequence;
+  document.getElementById('f-panels').onclick = function () { addMosaicToPlan(); };
   document.getElementById('f-rotcam').onclick = openRotateCamera;
   document.getElementById('f-snap').onclick = snapToCatalogueAngle;
   // Pick up optics edited in Options → Imaging → Optics without reopening Frame.
@@ -2374,25 +2408,7 @@ function addFrameToSequence() {
   if (CHART || frameRaDeg == null) return;
   var btn = document.getElementById('f-add');
   btn.disabled = true; btn.textContent = 'Creating…';
-  // Per-panel J2000 centres (row-major), same grid + gnomonic deprojection as
-  // the drawn overlay (`mosaicData`) — so the run's panels are EXACTLY the
-  // rectangles on screen. A 1×1 frame sends a single panel; Flutter treats
-  // that as the ordinary single-target run.
-  var panels = [];
-  if (optics && optics.ok) {
-    var th = frameRotDeg * D2R, cosT = Math.cos(th), sinT = Math.sin(th);
-    var ov = Math.max(0, Math.min(90, frameOverlap)) / 100;
-    var stepW = optics.fovWDeg * (1 - ov), stepH = optics.fovHDeg * (1 - ov);
-    for (var iy = 0; iy < frameRows; iy++) {
-      for (var ix = 0; ix < frameCols; ix++) {
-        var gx = (ix - (frameCols - 1) / 2) * stepW;
-        var gy = (iy - (frameRows - 1) / 2) * stepH;
-        var d = upAxisTurn(gx, gy, cosT, sinT);
-        var c = tanToRaDec(d[0], d[1], frameRaDeg, frameDecDeg);
-        panels.push({ raDeg: c[0], decDeg: c[1] });
-      }
-    }
-  }
+  var panels = mosaicPanels();
   fetch('/araevent', {
     method: 'POST', headers: araHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
@@ -2411,6 +2427,43 @@ function addFrameToSequence() {
   }).then(function () {
     setTimeout(function () { renderFramePanel(); }, 1800);
   });
+}
+
+// Per-panel J2000 centres (row-major), same grid + gnomonic deprojection as
+// the drawn overlay (`mosaicData`) — so the run's panels are EXACTLY the
+// rectangles on screen. A 1×1 frame is a single panel; Flutter treats that as
+// the ordinary single-target run. None without optics.
+function mosaicPanels() {
+  var panels = [];
+  if (optics && optics.ok) {
+    var th = frameRotDeg * D2R, cosT = Math.cos(th), sinT = Math.sin(th);
+    var ov = Math.max(0, Math.min(90, frameOverlap)) / 100;
+    var stepW = optics.fovWDeg * (1 - ov), stepH = optics.fovHDeg * (1 - ov);
+    for (var iy = 0; iy < frameRows; iy++) {
+      for (var ix = 0; ix < frameCols; ix++) {
+        var gx = (ix - (frameCols - 1) / 2) * stepW;
+        var gy = (iy - (frameRows - 1) / 2) * stepH;
+        var d = upAxisTurn(gx, gy, cosT, sinT);
+        var c = tanToRaDec(d[0], d[1], frameRaDeg, frameDecDeg);
+        panels.push({ raDeg: c[0], decDeg: c[1] });
+      }
+    }
+  }
+  return panels;
+}
+
+// Simple Mode's "Add 4 panels to the plan": the panels drawn on the sky go to
+// the app, which adds them to Simple Mode's plan with its filters and times. For
+// the look and the rig it was pressed in only, as Create Run.
+function addMosaicToPlan() {
+  if (!CHART || !frameOn || frameRaDeg == null || frameCols * frameRows < 2 || !optics || !optics.ok) return;
+  var btn = document.getElementById('f-panels');
+  btn.disabled = true;
+  say({
+    type: 'addMosaic', name: cleanName(frameTargetName) || 'Target',
+    raDeg: frameRaDeg, decDeg: frameDecDeg, rotationDeg: frameRotDeg, panels: mosaicPanels(),
+    cols: frameCols, rows: frameRows, overlapPercent: frameOverlap, turn: LOOK_TURN, api: API,
+  }).then(function () { setTimeout(function () { renderFramePanel(); }, 1500); });
 }
 
 // On-screen zoom for touch platforms (Android/iOS tablets have no wheel or

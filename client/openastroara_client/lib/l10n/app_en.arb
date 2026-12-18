@@ -10116,5 +10116,9 @@
   "skyGoToBusy": "The mount is busy with another move. Try again when it has stopped.",
   "@skyGoToBusy": {"description": "Simple Mode, Go to refused: another mount command is still in flight"},
   "skyGoToArrived": "The mount is at {name}.",
-  "@skyGoToArrived": {"description": "Simple Mode, a result pill: Go to has brought the mount to the object", "placeholders": {"name": {"type": "String"}}}
+  "@skyGoToArrived": {"description": "Simple Mode, a result pill: Go to has brought the mount to the object", "placeholders": {"name": {"type": "String"}}},
+  "skyMosaicAdded": "{count} panels of {name} are in the plan.",
+  "@skyMosaicAdded": {"description": "Simple Mode, a result pill: the Framing card's Add panels to the plan worked", "placeholders": {"count": {"type": "int"}, "name": {"type": "String"}}},
+  "skyMosaicAddPanels": "Add panels",
+  "@skyMosaicAddPanels": {"description": "Simple Mode, what was pressed when a mosaic's panels did not reach the plan (the look or rig changed): the button's short name"}
 }

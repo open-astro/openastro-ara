@@ -8773,4 +8773,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String skyGoToArrived(String name) {
     return 'The mount is at $name.';
   }
+
+  @override
+  String skyMosaicAdded(int count, String name) {
+    return '$count panels of $name are in the plan.';
+  }
+
+  @override
+  String get skyMosaicAddPanels => 'Add panels';
 }

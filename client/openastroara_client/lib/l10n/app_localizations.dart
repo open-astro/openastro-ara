@@ -14381,6 +14381,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The mount is at {name}.'**
   String skyGoToArrived(String name);
+
+  /// Simple Mode, a result pill: the Framing card's Add panels to the plan worked
+  ///
+  /// In en, this message translates to:
+  /// **'{count} panels of {name} are in the plan.'**
+  String skyMosaicAdded(int count, String name);
+
+  /// Simple Mode, what was pressed when a mosaic's panels did not reach the plan (the look or rig changed): the button's short name
+  ///
+  /// In en, this message translates to:
+  /// **'Add panels'**
+  String get skyMosaicAddPanels;
 }
 
 class _AppLocalizationsDelegate

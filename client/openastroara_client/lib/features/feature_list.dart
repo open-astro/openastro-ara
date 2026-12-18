@@ -1231,7 +1231,7 @@ const features = <Feature>[
   ),
   Feature(
     'Mosaics',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way(['#simple-sky'], shows: 'sky:f-col+'),
     full: Way(['Planning'], shows: 'sky:f-col+'),
   ),
   Feature(

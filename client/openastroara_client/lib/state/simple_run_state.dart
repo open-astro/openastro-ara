@@ -618,6 +618,61 @@ int simpleCurrentTarget(List<SimpleTarget> targets, int captured) {
   return math.max(0, targets.length - 1);
 }
 
+/// A mosaic from Simple Mode's Framing card, as the sky page sends it: its
+/// target, the box's centre and angle, and each panel's J2000 centre in the
+/// order they are shot (row by row), with the grid behind them.
+class SimpleMosaic {
+  const SimpleMosaic({
+    required this.name,
+    required this.raDeg,
+    required this.decDeg,
+    required this.rotationDeg,
+    required this.panels,
+    this.grid,
+  });
+
+  final String name;
+  final double raDeg;
+  final double decDeg;
+  final double rotationDeg;
+  final List<({double raDeg, double decDeg})> panels;
+  final ({int cols, int rows, double overlapPercent})? grid;
+
+  /// The page's `addMosaic` event, or null when it holds no mosaic. Pure.
+  static SimpleMosaic? fromEvent(Map<String, Object?> event) {
+    final ra = (event['raDeg'] as num?)?.toDouble();
+    final dec = (event['decDeg'] as num?)?.toDouble();
+    final panels = [
+      if (event['panels'] case final List<Object?> raw)
+        for (final p in raw)
+          if (p is Map && p['raDeg'] is num && p['decDeg'] is num)
+            (
+              raDeg: (p['raDeg'] as num).toDouble(),
+              decDeg: (p['decDeg'] as num).toDouble(),
+            ),
+    ];
+    if (ra == null || dec == null || panels.length < 2) return null;
+    final cols = (event['cols'] as num?)?.toInt();
+    final rows = (event['rows'] as num?)?.toInt();
+    final name = (event['name'] as String?)?.trim() ?? '';
+    return SimpleMosaic(
+      name: name.isEmpty ? 'Target' : name,
+      raDeg: ra,
+      decDeg: dec,
+      rotationDeg: (event['rotationDeg'] as num?)?.toDouble() ?? 0,
+      panels: panels,
+      grid: cols != null && rows != null && cols * rows == panels.length
+          ? (
+              cols: cols,
+              rows: rows,
+              overlapPercent: ((event['overlapPercent'] as num?) ?? 0)
+                  .toDouble(),
+            )
+          : null,
+    );
+  }
+}
+
 /// Simple Mode's queue on the rig: one sequence holding its targets in order,
 /// whether it has started, a call in flight, a pause asked for but not
 /// reached yet, and why the last call failed.
@@ -1189,6 +1244,141 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         );
       }
       if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
+      return true;
+    } catch (e) {
+      _fail(_why(e, (l) => l.planActionCreate));
+      return false;
+    }
+  }
+
+  /// The Framing card's "Add 4 panels to the plan" (ADR 0027, gap 9): the
+  /// mosaic's panels join the end of the queue as one target each, named as the
+  /// full UI's Create Run names them ("M 31 1/4" … "M 31 4/4") and shot in
+  /// turn, each with the plan's rows (filters, times), gain, flats and guiding,
+  /// centred and turned to the box's angle. The rig keeps them as a mosaic, as
+  /// it keeps the full UI's. True once on the rig.
+  Future<bool> addMosaic(SimpleMosaic mosaic) async {
+    final steps = ref.read(simpleRunPlanProvider);
+    final gain = ref.read(simpleRunGainProvider);
+    final flats = ref.read(simpleRunFlatsProvider);
+    final guide = ref.read(simpleRunGuideProvider);
+    final l = l10nFor(ref.read(appLocaleProvider));
+    final n = mosaic.panels.length;
+    if (state.busy || n < 2) return false;
+    if (steps.isEmpty) {
+      state = state.copyWith(error: l.settingsSectionNotLoaded);
+      return false;
+    }
+    final names = [for (var i = 0; i < n; i++) '${mosaic.name} ${i + 1}/$n'];
+    // One block per name: a mosaic already queued is not added again.
+    if (state.targets.any((t) => names.contains(t.name))) {
+      state = state.copyWith(error: l.planAlreadyQueued(mosaic.name));
+      return false;
+    }
+    final queue = state.sequenceId;
+    final dawn = queue != null
+        ? state.dawnStop
+        : dawnStopFor(
+            ref.read(siteSettingsProvider).value,
+            ((ref.read(simpleScheduleAllowedProvider)
+                        ? ref.read(simpleDarkStartProvider)
+                        : null) ??
+                    ref.read(clockProvider)())
+                .toUtc(),
+          );
+    // Queued below the horizon, it waits for the rise, as a pick does.
+    final sel = ref.read(planetariumSelectionProvider);
+    final rise = sel != null && sel.belowHorizon && sel.name == mosaic.name
+        ? sel.rise
+        : null;
+    state = state.copyWith(busy: true);
+    try {
+      if (queue != null) {
+        ref.read(selectedSequenceIdProvider.notifier).select(queue);
+      }
+      final r = await createImagingRun(
+        null,
+        container: ref.container,
+        raDeg: mosaic.raDeg,
+        decDeg: mosaic.decDeg,
+        positionAngleDeg: mosaic.rotationDeg,
+        targetName: mosaic.name,
+        mosaicPanels: mosaic.panels,
+        mosaicGrid: mosaic.grid,
+        jumpToRun: false,
+        alwaysCenter: true,
+        appendToOpen: queue != null,
+        filterPlan: steps.first.filterName.isEmpty ? null : steps,
+        exposureSeconds: steps.first.exposureSeconds,
+        frameCount: steps.first.frameCount,
+        gain: gain,
+        stopAtDawn: dawn,
+        recalibrateGuider: true,
+        parkAtEnd: true,
+        pauseForFilterSwap: false,
+        flatsAfterTarget: flats == SimpleTargetFlats.afterTarget,
+        flatsAtNightEnd: flats == SimpleTargetFlats.endOfNight,
+        guiding: guide,
+        description: kSimpleQueueDescription,
+      );
+      if (r == null || r.draft) {
+        _fail(l.planRigUnreachable);
+        return false;
+      }
+      if (queue != null && r.sequenceId != queue) {
+        try {
+          await ref.read(sequenceApiProvider)?.deleteSequence(r.sequenceId);
+        } catch (_) {}
+        state = state.copyWith(busy: false, error: l.planRunEnding);
+        return false;
+      }
+      final panels = [
+        for (var i = 0; i < n; i++)
+          SimpleTarget(
+            name: names[i],
+            tag: simpleTargetTag(mosaic.name, const []),
+            steps: steps,
+            raDeg: mosaic.panels[i].raDeg,
+            decDeg: mosaic.panels[i].decDeg,
+            rise: rise,
+            gain: gain,
+            flats: flats,
+            guide: guide,
+            positionAngleDeg: mosaic.rotationDeg,
+            framingRaDeg: mosaic.panels[i].raDeg,
+            framingDecDeg: mosaic.panels[i].decDeg,
+          ),
+      ];
+      if (queue == null) {
+        state = SimpleRun(
+          sequenceId: r.sequenceId,
+          targets: panels,
+          dawnStop: dawn,
+        );
+      } else if (state.targets.indexWhere((t) => t.calibration)
+          case final trailing when trailing >= 0) {
+        // The blocks after the targets stay after the last panel.
+        for (final p in panels) {
+          await _moveBefore(queue, p.name, state.targets[trailing].name);
+        }
+        state = state.copyWith(
+          targets: [...state.targets]..insertAll(trailing, panels),
+          busy: false,
+        );
+      } else {
+        state = state.copyWith(
+          targets: [...state.targets, ...panels],
+          busy: false,
+        );
+      }
+      if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(
+            SimpleMessageKind.result,
+            l.skyMosaicAdded(n, mosaic.name),
+            origin: SimpleStatusOrigin.plan,
+          );
       return true;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
