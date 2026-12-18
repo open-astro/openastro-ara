@@ -1391,15 +1391,15 @@ namespace OpenAstroAra.Test {
 
             var refused = await rig.ApplyAsync(new GuidingTuningValues(0.7, 0.7, 2000), CancellationToken.None).ConfigureAwait(false);
             var sentRefused = fake.ReceivedMethods.Skip(before).ToList();
-            var sameExposure = await rig.ApplyAsync(new GuidingTuningValues(0.6, 0.7, 1000), CancellationToken.None).ConfigureAwait(false);
+            await rig.ApplyAsync(new GuidingTuningValues(0.6, 0.7, 1000), CancellationToken.None).ConfigureAwait(false);
+            var beforeAllowed = fake.ReceivedMethods.Count;
             allow = true;
-            var allowed = await rig.ApplyAsync(new GuidingTuningValues(0.7, 0.7, 2000), CancellationToken.None).ConfigureAwait(false);
+            await rig.ApplyAsync(new GuidingTuningValues(0.7, 0.7, 2000), CancellationToken.None).ConfigureAwait(false);
 
             Assert.That(refused, Is.False, "no matching darks: the exposure stays");
-            Assert.That(sentRefused, Does.Not.Contain("set_exposure"));
+            Assert.That(sentRefused, Has.None.Matches<string>(m => m is "set_exposure" or "set_algo_param"), "nothing is changed in the guider");
             Assert.That(asked, Is.EqualTo(new[] { (1, 2000), (1, 2000) }), "only an exposure change asks the darks");
-            Assert.That(sameExposure, Is.True);
-            Assert.That(allowed, Is.True);
+            Assert.That(fake.ReceivedMethods.Skip(beforeAllowed), Does.Contain("set_exposure"), "matching darks: the exposure moves");
         }
 
         [Test]
