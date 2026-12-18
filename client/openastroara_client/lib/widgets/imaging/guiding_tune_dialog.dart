@@ -16,6 +16,7 @@ import '../settings/editable_field.dart';
 import '../settings/section_load_state.dart';
 import 'guider_advanced_dialog.dart';
 import '../adaptive_controls.dart';
+import '../guider/guide_suggestion_text.dart' show DecOneWayDitherHint;
 
 /// Open the §63.18 guiding-tune dialog (the quick-adjust controls that used to
 /// live inline in the Imaging tab's Guiding panel — moved to a focused dialog
@@ -358,6 +359,7 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
                           if (v != null) _edit((d) => d.copyWith(decGuideMode: v));
                         },
                       ),
+                      DecOneWayDitherHint(decGuideMode: phd2.decGuideMode),
                       EditableNumberRow(
                         label: 'Dither pixels',
                         currentValue: phd2.ditherPixels.toString(),

@@ -208,10 +208,8 @@ void main() {
     test('boolean toggles assign directly', () {
       final n = container.read(phd2SettingsProvider.notifier);
       n.setDitherEnabled(false);
-      n.setForceCalibrationEachSession(true);
       final s = container.read(phd2SettingsProvider).value!;
       expect(s.ditherEnabled, isFalse);
-      expect(s.forceCalibrationEachSession, isTrue);
     });
 
     test('§63.5 guider-engine defaults', () {

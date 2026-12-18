@@ -259,9 +259,6 @@ class Phd2SettingsNotifier extends SelfLoadingSection<Phd2Settings> {
     edit((c) => c.copyWith(settleTimeoutSec: v));
   }
 
-  void setForceCalibrationEachSession(bool v) =>
-      edit((c) => c.copyWith(forceCalibrationEachSession: v));
-
   // §63.5 — guider-engine config. Ranges mirror the server's ApplyPhd2 normalization
   // (aggressiveness ∈ [0,1], non-negative focal/pixel/min-move, dec-mode in the known set).
   static const decGuideModes = ['auto', 'north', 'south', 'off'];

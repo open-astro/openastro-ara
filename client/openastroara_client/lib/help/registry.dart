@@ -1414,14 +1414,6 @@ const Map<String, Help> helpRegistry = {
       'safety.policies.guider_retry_timeout',
     ],
   ),
-  'eq.guider.force_calibration_each_session': Help(
-    key: 'eq.guider.force_calibration_each_session',
-    title: 'Force calibration each session',
-    body:
-        'OpenAstro Guider caches calibration data (guide-pulse direction, ratio, backlash) and reuses it across sessions by default. Forcing a fresh calibration each session is safer if your guide-scope orientation can shift overnight (loose dovetail, scope swap, etc) but adds 2-5 min to every startup.\n\n'
-        'Recommended **off** for permanent setups (observatory rig); **on** for portable setups (grab-and-go scope, traveling kit).',
-    relatedSettings: ['safety.policies.meridian_guider_recal'],
-  ),
   // §63.5 guider-engine config — pushed to the guider daemon on connect.
   'eq.guider.guide_focal_length': Help(
     key: 'eq.guider.guide_focal_length',

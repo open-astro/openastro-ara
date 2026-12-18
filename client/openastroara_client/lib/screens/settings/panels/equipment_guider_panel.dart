@@ -29,6 +29,7 @@ import '../../../widgets/settings/section_load_state.dart';
 import '../../../widgets/settings/section_panel.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../../../widgets/adaptive_controls.dart';
+import '../../../widgets/guider/guide_suggestion_text.dart' show DecOneWayDitherHint;
 
 /// The guider Profile picker's entries: Automatic first, naming the profile the
 /// guider is on when nothing is pinned, then the guider's own profiles. A pinned
@@ -449,12 +450,6 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
         ),
         const SettingsSectionHeader('Calibration'),
         const GuiderCalibrationSection(),
-        SettingsSwitchRow(
-          label: 'Force calibration each session',
-          helpKey: 'eq.guider.force_calibration_each_session',
-          value: phd2.forceCalibrationEachSession,
-          onChanged: phd2N.setForceCalibrationEachSession,
-        ),
         const SettingsRow(
           label: 'Re-calibrate on meridian flip',
           helpKey: 'eq.guider.recal_on_flip',
@@ -603,6 +598,10 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           onChanged: (v) {
             if (v != null) phd2N.setDecGuideMode(v);
           },
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: DecOneWayDitherHint(decGuideMode: phd2.decGuideMode),
         ),
         const SettingsSectionHeader('Guider equipment'),
         ..._equipmentSection(context),

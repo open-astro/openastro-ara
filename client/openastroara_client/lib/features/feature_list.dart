@@ -1085,6 +1085,12 @@ const features = <Feature>[
     ],
   ),
   Feature(
+    'Get guiding ready for the night',
+    simple: Way(['section:guide'], shows: '#guiding-step-card'),
+    full: Way(['Checklist', 'Guiding'], shows: '#guiding-step-card'),
+    covers: ['_GuidingPane'],
+  ),
+  Feature(
     'Polar align settings',
     simple: Way([
       'tip:Settings',

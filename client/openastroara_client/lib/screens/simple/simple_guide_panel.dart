@@ -39,6 +39,8 @@ import 'simple_preview_panel.dart'
 import 'simple_shell.dart' show SimplePanel, SimpleSegments, kSimpleGoStyle;
 import '../../widgets/adaptive_controls.dart';
 import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
+import '../../widgets/guider/guide_suggestion_text.dart';
+import '../../widgets/guider/guiding_step_card.dart';
 
 /// Guide mode: the guider's routine (loop, pick a star, calibrate when
 /// needed, settle, guide) runs from the shutter; its red square stops it.
@@ -226,6 +228,8 @@ class SimpleGuidePanel extends ConsumerWidget {
                 onPressed: ref.read(simplePreflightProvider.notifier).next,
                 child: Text(l10n.preflightDoneStartImaging),
               ),
+            // The Checklist's Guiding step, until guiding is ready tonight.
+            const GuidingStepCard(show: GuidingStepShow.untilReady),
             _SimpleGuiderTabs(selected: tab),
             // The panel takes the height of the tab it shows; the shell keeps
             // its top where Guide put it and scrolls a taller tab past the
@@ -316,7 +320,7 @@ class SimpleGuidePanel extends ConsumerWidget {
               selected: phd2?.decGuideMode,
               options: [
                 for (final m in const ['auto', 'north', 'south', 'off'])
-                  (m, _decModeName(l10n, m) ?? l10n.guideDecAuto, m),
+                  (m, guideDecModeName(l10n, m) ?? l10n.guideDecAuto, m),
               ],
               onPick: (m) => simpleSaveGuider(
                 context,
@@ -325,6 +329,7 @@ class SimpleGuidePanel extends ConsumerWidget {
                 live: true,
               ),
             ),
+            DecOneWayDitherHint(decGuideMode: phd2?.decGuideMode),
             simpleWindowRow(
               l10n.deviceDither,
               id: 'Dither',
@@ -715,6 +720,11 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Ready tonight: when it calibrated, and Calibrate again / Run assistant.
+        const Padding(
+          padding: EdgeInsets.only(bottom: AraSpace.s8),
+          child: GuidingStepCard(show: GuidingStepShow.whenReady),
+        ),
         if (shared != null)
           Padding(
             padding: const EdgeInsets.only(bottom: AraSpace.s8),
@@ -816,8 +826,8 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
                                     _unticked.add(s.key);
                                   }
                                 }),
-                          title: Text(_suggestionName(l10n, s), style: kSimpleText),
-                          secondary: Text(_suggestionValue(l10n, s), style: kSimpleText),
+                          title: Text(guideSuggestionName(l10n, s), style: kSimpleText),
+                          secondary: Text(guideSuggestionValue(l10n, s), style: kSimpleText),
                         ),
                       ),
                     FilledButton(
@@ -834,32 +844,6 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
     );
   }
 }
-
-/// A suggestion's setting name in the user's language; the model's names are English.
-String _suggestionName(AppLocalizations l10n, GuidingAssistantSuggestion s) => switch (s.key) {
-  'exposure' => l10n.guideSuggestExposure,
-  'min_move_ra' => l10n.guideSuggestMinMoveRa,
-  'min_move_dec' => l10n.guideSuggestMinMoveDec,
-  'dec_backlash' => l10n.guideSuggestDecBacklash,
-  'dec_guide_mode' => l10n.guideDecMode,
-  'dec_algorithm' => l10n.guideSuggestDecAlgorithm,
-  _ => s.label,
-};
-
-/// A suggestion's value; the guider names its Dec guide mode in English ("North").
-String _suggestionValue(AppLocalizations l10n, GuidingAssistantSuggestion s) => switch (s.key) {
-  'dec_guide_mode' => _decModeName(l10n, s.value.toLowerCase()) ?? s.value,
-  _ => s.value,
-};
-
-/// A Dec guide mode (auto, north, south, off) in the user's language; null for any other word.
-String? _decModeName(AppLocalizations l10n, String mode) => switch (mode) {
-  'north' => l10n.guideDecNorth,
-  'south' => l10n.guideDecSouth,
-  'off' => l10n.deviceOff,
-  'auto' => l10n.guideDecAuto,
-  _ => null,
-};
 
 /// One tool: its name and quiet button, what it does, where it stands (and
 /// anything extra under it, such as a refusal, or the suggestions and Apply).

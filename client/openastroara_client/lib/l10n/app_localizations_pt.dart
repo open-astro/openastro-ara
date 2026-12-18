@@ -8971,6 +8971,216 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get skyMosaicAddPanels => 'Add panels';
+
+  @override
+  String get gsTitle => 'Guiding';
+
+  @override
+  String get gsCardTitle => 'Get guiding ready';
+
+  @override
+  String get gsIntro =>
+      'Gets guiding ready for the whole night: one calibration that every target reuses. About 15 minutes on a first night, 3 after.';
+
+  @override
+  String get gsCardIntro =>
+      'Once a night, after Polar align. Every target tonight uses this calibration.';
+
+  @override
+  String get gsPart1 => 'Move to the tuning spot';
+
+  @override
+  String gsPart1What(String dec, String alt) {
+    return 'Near the meridian: Dec $dec, $alt up.';
+  }
+
+  @override
+  String get gsPart2 => 'Calibrate';
+
+  @override
+  String get gsPart2What => 'Every night. About 2 minutes.';
+
+  @override
+  String gsPart2Last(String date, String dec) {
+    return 'Every night. About 2 minutes. Last: $date, at Dec $dec.';
+  }
+
+  @override
+  String get gsPart3 => 'Guiding Assistant';
+
+  @override
+  String get gsPart3Needed =>
+      'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and suggests settings. About 12 minutes.';
+
+  @override
+  String gsPart3Skipped(String date) {
+    return 'Last run $date. Skipped tonight, as nothing on the rig changed.';
+  }
+
+  @override
+  String get gsStart => 'Start';
+
+  @override
+  String get gsRunning => 'Running…';
+
+  @override
+  String get gsStop => 'Stop';
+
+  @override
+  String gsAsk(String side, String dec, String alt) {
+    String _temp0 = intl.Intl.selectLogic(side, {
+      'north': 'north',
+      'other': 'south',
+    });
+    return 'Move the mount to the tuning spot? It is near the meridian, high in the $_temp0: Dec $dec, $alt up. Guiding is off while it moves.';
+  }
+
+  @override
+  String get gsMoveTheMount => 'Move the mount';
+
+  @override
+  String get gsMoving => 'Moving to the tuning spot…';
+
+  @override
+  String get gsMoved => 'Moved to the tuning spot';
+
+  @override
+  String gsMovedAt(String dec, String alt) {
+    return 'Dec $dec, $alt up, near the meridian';
+  }
+
+  @override
+  String get gsCalibrating => 'Calibrating… about 2 minutes';
+
+  @override
+  String get gsCalibrated => 'Calibrated';
+
+  @override
+  String gsCalibratedAt(String dec) {
+    return 'Calibrated at Dec $dec';
+  }
+
+  @override
+  String gsMeasuring(String left) {
+    return 'Measuring drift… $left left';
+  }
+
+  @override
+  String get gsMeasuringStart => 'Measuring drift…';
+
+  @override
+  String get gsBacklashNext =>
+      'Then it checks backlash, which nudges the mount north and back a little.';
+
+  @override
+  String get gsMeasuringBacklash => 'Checking backlash…';
+
+  @override
+  String get gsStepsDone => 'Moved ✓ · Calibrated ✓ · Guiding Assistant ✓';
+
+  @override
+  String gsReviewDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Done. $count suggestions to apply.',
+      one: 'Done. 1 suggestion to apply.',
+      zero: 'Done. Nothing to change.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get gsColSetting => 'Setting';
+
+  @override
+  String get gsColNow => 'Now';
+
+  @override
+  String get gsColSuggested => 'Suggested';
+
+  @override
+  String gsMeasured(String decDrift, String raPeak, String backlash) {
+    return 'Measured: drift $decDrift a minute in Dec, RA swings $raPeak peak to peak, Dec backlash $backlash.';
+  }
+
+  @override
+  String get gsNotNow => 'Not now';
+
+  @override
+  String get gsApplyNote =>
+      'Apply saves them to this rig\'s profile. Then start your plan or pick a target.';
+
+  @override
+  String get gsDone => 'Done';
+
+  @override
+  String get gsReadyTitle => 'Guiding ready for tonight';
+
+  @override
+  String gsReadyCalibrated(String time, String dec) {
+    return 'Calibrated at $time at Dec $dec. Every target tonight uses it.';
+  }
+
+  @override
+  String gsReadyAssistantSkipped(String date) {
+    return 'Guiding Assistant: last run $date. Skipped tonight, as nothing on the rig changed.';
+  }
+
+  @override
+  String get gsReadyAssistantTonight => 'Guiding Assistant: run tonight.';
+
+  @override
+  String get gsThen => 'Then start your plan or pick a target.';
+
+  @override
+  String get gsCalibrateAgain => 'Calibrate again';
+
+  @override
+  String get gsRunAssistant => 'Run assistant';
+
+  @override
+  String get gsStopped => 'Stopped. The mount stays where it is.';
+
+  @override
+  String gsFailed(String reason) {
+    return 'Did not finish: $reason';
+  }
+
+  @override
+  String get gsConnectGuider => 'Connect the guider first.';
+
+  @override
+  String gsRowRunning(int part) {
+    return 'Part $part of 3: running';
+  }
+
+  @override
+  String get gsRowReview => 'Part 3 of 3: waiting for you';
+
+  @override
+  String get gsRowReady => 'Ready for tonight';
+
+  @override
+  String get gsRowNotReady => 'Calibrate and tune once tonight';
+
+  @override
+  String gsBacklashOn(String ms) {
+    return 'On, $ms ms';
+  }
+
+  @override
+  String get guideSuggestDither => 'Dither';
+
+  @override
+  String get guideDitherRaOnly => 'RA only';
+
+  @override
+  String get guideDitherBothAxes => 'Both axes';
+
+  @override
+  String get guideDecOneWayDitherHint =>
+      'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -18023,4 +18233,215 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get skyMosaicAddPanels => 'Adicionar painéis';
+
+  @override
+  String get gsTitle => 'Guiagem';
+
+  @override
+  String get gsCardTitle => 'Preparar a guiagem';
+
+  @override
+  String get gsIntro =>
+      'Prepara a guiagem para a noite toda: uma calibração que todos os alvos reutilizam. Cerca de 15 minutos na primeira noite, 3 depois.';
+
+  @override
+  String get gsCardIntro =>
+      'Uma vez por noite, depois do alinhamento polar. Todos os alvos desta noite usam esta calibração.';
+
+  @override
+  String get gsPart1 => 'Ir para o ponto de ajuste';
+
+  @override
+  String gsPart1What(String dec, String alt) {
+    return 'Perto do meridiano: Dec $dec, $alt de altura.';
+  }
+
+  @override
+  String get gsPart2 => 'Calibrar';
+
+  @override
+  String get gsPart2What => 'Toda noite. Cerca de 2 minutos.';
+
+  @override
+  String gsPart2Last(String date, String dec) {
+    return 'Toda noite. Cerca de 2 minutos. Última: $date, em Dec $dec.';
+  }
+
+  @override
+  String get gsPart3 => 'Assistente de guiagem';
+
+  @override
+  String get gsPart3Needed =>
+      'Ainda não rodou para este equipamento, então roda esta noite. Mede a deriva por 10 minutos, depois a folga, e sugere ajustes. Cerca de 12 minutos.';
+
+  @override
+  String gsPart3Skipped(String date) {
+    return 'Última vez em $date. Pulado esta noite, pois nada mudou no equipamento.';
+  }
+
+  @override
+  String get gsStart => 'Iniciar';
+
+  @override
+  String get gsRunning => 'Em andamento…';
+
+  @override
+  String get gsStop => 'Parar';
+
+  @override
+  String gsAsk(String side, String dec, String alt) {
+    String _temp0 = intl.Intl.selectLogic(side, {
+      'north': 'norte',
+      'other': 'sul',
+    });
+    return 'Mover a montagem para o ponto de ajuste? Fica perto do meridiano, alto no $_temp0: Dec $dec, $alt de altura. A guiagem fica desligada enquanto ela se move.';
+  }
+
+  @override
+  String get gsMoveTheMount => 'Mover a montagem';
+
+  @override
+  String get gsMoving => 'Indo para o ponto de ajuste…';
+
+  @override
+  String get gsMoved => 'Movida para o ponto de ajuste';
+
+  @override
+  String gsMovedAt(String dec, String alt) {
+    return 'Dec $dec, $alt de altura, perto do meridiano';
+  }
+
+  @override
+  String get gsCalibrating => 'Calibrando… cerca de 2 minutos';
+
+  @override
+  String get gsCalibrated => 'Calibrado';
+
+  @override
+  String gsCalibratedAt(String dec) {
+    return 'Calibrado em Dec $dec';
+  }
+
+  @override
+  String gsMeasuring(String left) {
+    return 'Medindo a deriva… faltam $left';
+  }
+
+  @override
+  String get gsMeasuringStart => 'Medindo a deriva…';
+
+  @override
+  String get gsBacklashNext =>
+      'Depois verifica a folga, o que move a montagem um pouco para o norte e de volta.';
+
+  @override
+  String get gsMeasuringBacklash => 'Verificando a folga…';
+
+  @override
+  String get gsStepsDone => 'Movida ✓ · Calibrado ✓ · Assistente de guiagem ✓';
+
+  @override
+  String gsReviewDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Pronto. $count sugestões para aplicar.',
+      one: 'Pronto. 1 sugestão para aplicar.',
+      zero: 'Pronto. Nada a mudar.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get gsColSetting => 'Ajuste';
+
+  @override
+  String get gsColNow => 'Agora';
+
+  @override
+  String get gsColSuggested => 'Sugerido';
+
+  @override
+  String gsMeasured(String decDrift, String raPeak, String backlash) {
+    return 'Medido: deriva de $decDrift por minuto em Dec, RA oscila $raPeak de pico a pico, folga em Dec $backlash.';
+  }
+
+  @override
+  String get gsNotNow => 'Agora não';
+
+  @override
+  String get gsApplyNote =>
+      'Aplicar salva no perfil deste equipamento. Depois inicie seu plano ou escolha um alvo.';
+
+  @override
+  String get gsDone => 'Concluir';
+
+  @override
+  String get gsReadyTitle => 'Guiagem pronta para esta noite';
+
+  @override
+  String gsReadyCalibrated(String time, String dec) {
+    return 'Calibrado às $time em Dec $dec. Todos os alvos desta noite usam esta calibração.';
+  }
+
+  @override
+  String gsReadyAssistantSkipped(String date) {
+    return 'Assistente de guiagem: última vez em $date. Pulado esta noite, pois nada mudou no equipamento.';
+  }
+
+  @override
+  String get gsReadyAssistantTonight =>
+      'Assistente de guiagem: rodou esta noite.';
+
+  @override
+  String get gsThen => 'Depois inicie seu plano ou escolha um alvo.';
+
+  @override
+  String get gsCalibrateAgain => 'Calibrar de novo';
+
+  @override
+  String get gsRunAssistant => 'Rodar o assistente';
+
+  @override
+  String get gsStopped => 'Parado. A montagem fica onde está.';
+
+  @override
+  String gsFailed(String reason) {
+    return 'Não terminou: $reason';
+  }
+
+  @override
+  String get gsConnectGuider => 'Conecte o guia primeiro.';
+
+  @override
+  String gsRowRunning(int part) {
+    return 'Parte $part de 3: em andamento';
+  }
+
+  @override
+  String get gsRowReview => 'Parte 3 de 3: esperando você';
+
+  @override
+  String get gsRowReady => 'Pronta para esta noite';
+
+  @override
+  String get gsRowNotReady => 'Calibrar e ajustar uma vez esta noite';
+
+  @override
+  String gsBacklashOn(String ms) {
+    return 'Ligada, $ms ms';
+  }
+
+  @override
+  String get guideSuggestDither => 'Dither';
+
+  @override
+  String get guideDitherRaOnly => 'Só RA';
+
+  @override
+  String get guideDitherBothAxes => 'Os dois eixos';
+
+  @override
+  String get guideDecOneWayDitherHint =>
+      'Com Dec em um só sentido, recomenda-se dither só em RA. Deixe desligado se sua câmera tem ruído de padrão fixo forte.';
 }

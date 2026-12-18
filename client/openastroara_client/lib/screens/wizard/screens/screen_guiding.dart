@@ -675,23 +675,6 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 if (s != null) _g.settleDuration = Duration(seconds: s);
               },
             ),
-            WizardDropdown<CalibrationCadence>(
-              label: 'Calibration cadence',
-              value: _g.calibrationCadence,
-              entries: const [
-                DropdownMenuEntry(
-                    value: CalibrationCadence.eachSession,
-                    label: 'Each session'),
-                DropdownMenuEntry(
-                    value: CalibrationCadence.onceReuse,
-                    label: 'Once, then reuse'),
-                DropdownMenuEntry(
-                    value: CalibrationCadence.neverRecalibrate,
-                    label: 'Never recalibrate'),
-              ],
-              onChanged: (v) => setState(() =>
-                  _g.calibrationCadence = v ?? CalibrationCadence.eachSession),
-            ),
           ],
         ),
       ],

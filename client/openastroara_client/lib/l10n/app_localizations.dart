@@ -14681,6 +14681,336 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add panels'**
   String get skyMosaicAddPanels;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding'**
+  String get gsTitle;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Get guiding ready'**
+  String get gsCardTitle;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Gets guiding ready for the whole night: one calibration that every target reuses. About 15 minutes on a first night, 3 after.'**
+  String get gsIntro;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Once a night, after Polar align. Every target tonight uses this calibration.'**
+  String get gsCardIntro;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Move to the tuning spot'**
+  String get gsPart1;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Near the meridian: Dec {dec}, {alt} up.'**
+  String gsPart1What(String dec, String alt);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrate'**
+  String get gsPart2;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Every night. About 2 minutes.'**
+  String get gsPart2What;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Every night. About 2 minutes. Last: {date}, at Dec {dec}.'**
+  String gsPart2Last(String date, String dec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant'**
+  String get gsPart3;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and suggests settings. About 12 minutes.'**
+  String get gsPart3Needed;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Last run {date}. Skipped tonight, as nothing on the rig changed.'**
+  String gsPart3Skipped(String date);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get gsStart;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Running…'**
+  String get gsRunning;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get gsStop;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount to the tuning spot? It is near the meridian, high in the {side, select, north{north} other{south}}: Dec {dec}, {alt} up. Guiding is off while it moves.'**
+  String gsAsk(String side, String dec, String alt);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount'**
+  String get gsMoveTheMount;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Moving to the tuning spot…'**
+  String get gsMoving;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to the tuning spot'**
+  String get gsMoved;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Dec {dec}, {alt} up, near the meridian'**
+  String gsMovedAt(String dec, String alt);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrating… about 2 minutes'**
+  String get gsCalibrating;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrated'**
+  String get gsCalibrated;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrated at Dec {dec}'**
+  String gsCalibratedAt(String dec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring drift… {left} left'**
+  String gsMeasuring(String left);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring drift…'**
+  String get gsMeasuringStart;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Then it checks backlash, which nudges the mount north and back a little.'**
+  String get gsBacklashNext;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Checking backlash…'**
+  String get gsMeasuringBacklash;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Moved ✓ · Calibrated ✓ · Guiding Assistant ✓'**
+  String get gsStepsDone;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Done. Nothing to change.} =1{Done. 1 suggestion to apply.} other{Done. {count} suggestions to apply.}}'**
+  String gsReviewDone(int count);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Setting'**
+  String get gsColSetting;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get gsColNow;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested'**
+  String get gsColSuggested;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Measured: drift {decDrift} a minute in Dec, RA swings {raPeak} peak to peak, Dec backlash {backlash}.'**
+  String gsMeasured(String decDrift, String raPeak, String backlash);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get gsNotNow;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Apply saves them to this rig\'s profile. Then start your plan or pick a target.'**
+  String get gsApplyNote;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get gsDone;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding ready for tonight'**
+  String get gsReadyTitle;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrated at {time} at Dec {dec}. Every target tonight uses it.'**
+  String gsReadyCalibrated(String time, String dec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant: last run {date}. Skipped tonight, as nothing on the rig changed.'**
+  String gsReadyAssistantSkipped(String date);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant: run tonight.'**
+  String get gsReadyAssistantTonight;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Then start your plan or pick a target.'**
+  String get gsThen;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrate again'**
+  String get gsCalibrateAgain;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Run assistant'**
+  String get gsRunAssistant;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped. The mount stays where it is.'**
+  String get gsStopped;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Did not finish: {reason}'**
+  String gsFailed(String reason);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Connect the guider first.'**
+  String get gsConnectGuider;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Part {part} of 3: running'**
+  String gsRowRunning(int part);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Part 3 of 3: waiting for you'**
+  String get gsRowReview;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Ready for tonight'**
+  String get gsRowReady;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrate and tune once tonight'**
+  String get gsRowNotReady;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'On, {ms} ms'**
+  String gsBacklashOn(String ms);
+
+  /// Guiding Assistant suggestion or Dec mode hint
+  ///
+  /// In en, this message translates to:
+  /// **'Dither'**
+  String get guideSuggestDither;
+
+  /// Guiding Assistant suggestion or Dec mode hint
+  ///
+  /// In en, this message translates to:
+  /// **'RA only'**
+  String get guideDitherRaOnly;
+
+  /// Guiding Assistant suggestion or Dec mode hint
+  ///
+  /// In en, this message translates to:
+  /// **'Both axes'**
+  String get guideDitherBothAxes;
+
+  /// Guiding Assistant suggestion or Dec mode hint
+  ///
+  /// In en, this message translates to:
+  /// **'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.'**
+  String get guideDecOneWayDitherHint;
 }
 
 class _AppLocalizationsDelegate

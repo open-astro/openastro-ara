@@ -7,6 +7,7 @@ import '../../state/app_shell_state.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
+import '../../state/guider/guiding_tune_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/preflight/preflight_state.dart';
 import '../../state/settings/equipment_connection_state.dart'
@@ -19,6 +20,7 @@ import '../../theme/ara_metrics.dart';
 import '../../widgets/fit_pane.dart';
 import '../../widgets/focus/focusing_pane.dart';
 import '../../widgets/guider/guider_setup_wizard.dart';
+import '../../widgets/guider/guiding_step_card.dart';
 import '../../widgets/imaging/polar_align_panel.dart';
 import '../../widgets/page_with_stop.dart';
 import '../../widgets/preflight/pre_sleep_check.dart';
@@ -27,7 +29,7 @@ import '../calibration/calibration_screen.dart';
 
 /// Setup tab — the dusk ritual as a two-pane surface (§25 flow redesign).
 /// Left: the checklist (Connect equipment → Smart Focus → Polar align →
-/// Calibration frames → Before you sleep), each row with a live readiness glyph. Right: the selected step's
+/// Guiding → Calibration frames → Before you sleep), each row with a live readiness glyph. Right: the selected step's
 /// instrument. Gates are checkmarks, not dams — nothing here blocks; the rail
 /// order just reads as the night (Planning → Checklist → Sequence → Live).
 class SetupTab extends ConsumerWidget {
@@ -83,6 +85,12 @@ class SetupTab extends ConsumerWidget {
                     onTap: select,
                   ),
                   _ChecklistRow(
+                    step: SetupStep.guiding,
+                    selected: shown,
+                    title: 'Guiding',
+                    onTap: select,
+                  ),
+                  _ChecklistRow(
                     step: SetupStep.calibration,
                     selected: shown,
                     title: 'Calibration frames',
@@ -104,6 +112,7 @@ class SetupTab extends ConsumerWidget {
             SetupStep.connect => const _ConnectPane(),
             SetupStep.focus => const FocusingPane(),
             SetupStep.polarAlign => const _PolarAlignPane(),
+            SetupStep.guiding => const _GuidingPane(),
             SetupStep.calibration => const _CalibrationPane(),
             SetupStep.preSleep => const _PreSleepPane(),
           },
@@ -140,6 +149,13 @@ class _ChecklistRow extends ConsumerWidget {
         ref.watch(setupPolarAlignStateProvider),
         _polarAlignSubtitle(ref),
       ),
+      SetupStep.guiding => (
+        _guidingState(ref),
+        GuidingStepCard.rowSubtitle(
+          context.l10n,
+          ref.watch(guidingTuneProvider).tune,
+        ),
+      ),
       // No completion signal for calibration frames yet — the library is
       // reusable across nights, so the row stays a neutral shortcut.
       SetupStep.calibration => (
@@ -166,6 +182,14 @@ class _ChecklistRow extends ConsumerWidget {
       ),
       onTap: () => onTap(step),
     );
+  }
+
+  SetupStepState _guidingState(WidgetRef ref) {
+    final tune = ref.watch(guidingTuneProvider).tune;
+    if (tune.isRunning || tune.inReview) return SetupStepState.inProgress;
+    if (tune.readyTonight) return SetupStepState.done;
+    if (tune.state == 'failed') return SetupStepState.problem;
+    return SetupStepState.pending;
   }
 
   String _connectSubtitle(WidgetRef ref) {
@@ -442,6 +466,24 @@ class _PolarAlignPane extends StatelessWidget {
       child: const PolarAlignPanel(),
     );
   }
+}
+
+/// Guiding step — move to the tuning spot, calibrate, then the Guiding
+/// Assistant: one calibration that every target tonight reuses.
+class _GuidingPane extends StatelessWidget {
+  const _GuidingPane();
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.all(24),
+    child: Align(
+      alignment: Alignment.topLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: const GuidingStepCard(standard: true),
+      ),
+    ),
+  );
 }
 
 /// Calibration step — shortcut into the full-screen §39.10 calibration

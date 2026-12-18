@@ -3194,17 +3194,6 @@ const List<Setting> settingsRegistry = [
     defaultValue: null,
     profilePath: 'phd2.settle_timeout_sec',
   ),
-  Setting(
-    id: 'eq.guider.force_calibration_each_session',
-    tier: SettingTier.advanced,
-    label: 'Force calibration each session',
-    description: 'Re-run OpenAstro Guider calibration at every session start instead of reusing the previous calibration. Slower but safer for setups where guide-scope orientation may have shifted.',
-    keywords: ['calibration', 'force', 'session', 'phd2', 'recalibrate'],
-    path: ['Settings', 'Equipment', 'Guider'],
-    type: SettingType.bool(),
-    defaultValue: null,
-    profilePath: 'phd2.force_calibration_each_session',
-  ),
   // §63.19 guide setup type — guide scope (focal length user-entered) vs
   // off-axis guider (focal length derived from the main optics).
   Setting(

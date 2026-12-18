@@ -861,12 +861,12 @@ void main() {
     });
 
     test(
-      'applyDraftToPhd2 sets forceCalibrationEachSession for each-session',
+      'applyDraftToPhd2 never asks for a calibration each session (retired)',
       () {
         final d = ProfileDraft();
         d.guider.calibrationCadence = CalibrationCadence.eachSession;
         final out = applyDraftToPhd2(const TestPhd2Settings(), d);
-        expect(out.forceCalibrationEachSession, isTrue);
+        expect(out.forceCalibrationEachSession, isFalse);
       },
     );
 

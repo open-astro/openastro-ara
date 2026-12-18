@@ -202,11 +202,6 @@ class ScreenReview extends ConsumerWidget {
           ('Host:port', reviewValue(g.hostPort)),
           ('Dither', _unit(g.ditherPixels, 'px')),
           ('Settle threshold', _unit(g.settleThresholdPx, 'px')),
-          ('Calibration', switch (g.calibrationCadence) {
-            CalibrationCadence.eachSession => 'Each session',
-            CalibrationCadence.onceReuse => 'Once, then reuse',
-            CalibrationCadence.neverRecalibrate => 'Never recalibrate',
-          }),
         ]),
         // §36.10 — the star database(s) this rig needs, from the optics above
         // (and the guide camera, which solves polar-alignment frames). Chosen
