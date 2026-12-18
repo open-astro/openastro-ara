@@ -69,8 +69,9 @@ namespace OpenAstroAra.Server.Services {
         /// and the run enters its verify stage — <c>homing</c> on a mount that finds Home by itself, <c>checking</c> on
         /// one that does not. A run that a Stop ended meanwhile records nothing.
         /// </summary>
-        private async Task<DoneAt> BeginVerifyAsync(int gen) {
-            var findsHome = _mount.GetInfo().CanFindHome;
+        private async Task<DoneAt> BeginVerifyAsync(PolarAlignSettingsDto settings, int gen) {
+            // From here a run never goes Home: its verify measurement turns back the way the align measurement came.
+            var findsHome = HomeFlow(settings);
             DoneAt done;
             PolarAlignmentRecord row;
             lock (_gate) {

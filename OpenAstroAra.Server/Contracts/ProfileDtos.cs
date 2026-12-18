@@ -614,7 +614,10 @@ public sealed record PolarAlignSettingsDto(
     int FramesPerPoint = 3,
     // The way a run's two RA turns go (NINA's EastDirection): true = a positive motor rate (east by ASCOM's convention),
     // false = a negative one (west), null = by the site's hemisphere (east in the north, west in the south).
-    bool? EastDirection = null);
+    bool? EastDirection = null,
+    // Where a run starts (PolarAlignStartModes): "home" (the mount's Home, tube at the pole) or "here" (wherever the
+    // user pointed it, for a site with no view of the pole). The last start's choice; a start that names none uses it.
+    string StartMode = PolarAlignStartModes.Home);
 
 /// <summary>
 /// #1364 — the guider's settings beyond Tune Guiding (profile section <c>guider_advanced</c>, endpoint
@@ -710,6 +713,16 @@ public static class PolarAlignCameras {
     /// <summary>The main camera with its own solver and optics, at <see cref="PolarAlignSettingsDto.CoarseExposureSeconds"/>.</summary>
     public const string Main = "main";
     public static bool IsValid(string? camera) => camera is Guide or Main;
+}
+
+/// <summary><see cref="PolarAlignSettingsDto.StartMode"/>: where a polar-align run starts.</summary>
+public static class PolarAlignStartModes {
+    /// <summary>From the mount's Home position (tube at the pole, counterweight down): the default.</summary>
+    public const string Home = "home";
+    /// <summary>From wherever the user pointed the mount at clear sky (NINA's three-point method from any spot): for a
+    /// site with no view of the pole. The run never goes Home; it turns back the way it came.</summary>
+    public const string Here = "here";
+    public static bool IsValid(string? mode) => mode is Home or Here;
 }
 
 /// <summary><see cref="PolarAlignSettingsDto.EastDirection"/>: the way a run's RA turns go.</summary>

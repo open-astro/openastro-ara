@@ -103,6 +103,31 @@ namespace OpenAstroAra.Test {
             store.Verify(s => s.PutPolarAlignSettings(It.IsAny<PolarAlignSettingsDto>()), Times.Never);
         }
 
+        [TestCase("there")]
+        [TestCase("Here")]
+        [TestCase(null)]
+        public void Unknown_start_mode_is_400_and_not_stored(string? startMode) {
+            // Where a run starts is home or here: a typo must not start a run from somewhere unchecked.
+            var store = new Mock<IProfileStore>();
+
+            var result = ProfileEndpoints.PutPolarAlignSettings(
+                new PolarAlignSettingsDto(StartMode: startMode!), store.Object);
+
+            Assert.That((result as ProblemHttpResult)?.StatusCode, Is.EqualTo(StatusCodes.Status400BadRequest));
+            store.Verify(s => s.PutPolarAlignSettings(It.IsAny<PolarAlignSettingsDto>()), Times.Never);
+        }
+
+        [Test]
+        public void The_start_mode_here_is_stored() {
+            var store = new Mock<IProfileStore>();
+
+            var result = ProfileEndpoints.PutPolarAlignSettings(
+                new PolarAlignSettingsDto(StartMode: PolarAlignStartModes.Here), store.Object);
+
+            Assert.That(result, Is.InstanceOf<Ok<PolarAlignSettingsDto>>());
+            store.Verify(s => s.PutPolarAlignSettings(It.Is<PolarAlignSettingsDto>(d => d.StartMode == "here")), Times.Once);
+        }
+
         [TestCase(0, 1)]
         [TestCase(-3, 1)]
         [TestCase(1, 1)]

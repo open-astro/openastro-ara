@@ -1040,7 +1040,10 @@ public sealed record PolarAlignStateDto(
     // The newest stored repeat test, of any session: for a before/after comparison. Null when none was stored.
     PolarAlignPrecisionSummaryDto? LastPrecision = null,
     // The last Guiding Assistant drift measurement of 10 minutes or more, beside this result; null when there is none.
-    PolarAlignDriftCheckDto? DriftCheck = null);
+    PolarAlignDriftCheckDto? DriftCheck = null,
+    // Where this run started (PolarAlignStartModes: "home" or "here"); null before the first run. From here a run never
+    // goes Home: its verify measurement and its repeat test turn back the way they came.
+    string? StartMode = null);
 
 /// <summary>One measurement of a repeat test: the verify measurement's errors and its stated 1σ (arcmin).</summary>
 public sealed record PolarAlignPrecisionMeasurementDto(

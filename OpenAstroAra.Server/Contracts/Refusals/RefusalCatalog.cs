@@ -70,6 +70,10 @@ public static class RefusalCatalog {
     // Polar Align starts from the mount's Home position: a mount that can find Home by itself and is not there is refused.
     // Send it Home first, then start again.
     public static readonly RefusalCause PolarAlignNotHome = new("polar-align-not-home", 409, "The mount is not at Home");
+    // A start from here (polar_align.start_mode "here") whose planned RA turns are not safe from where the mount points:
+    // under the horizon, past the clearance limit, or the counterweight above level, even at the narrowest turn. The
+    // detail says why and where to point instead; point there and start again.
+    public static readonly RefusalCause PolarAlignNotSafeHere = new("polar-align-not-safe-here", 409, "Polar Align cannot turn the mount safely from here");
     // #2066 — Polar Align holds the mount's motion owner for its whole run (its solves and the adjust loop included): a GoTo,
     // a sync, Center, Park or Home meanwhile is refused, a REST Park or Home whose checks were still running when it took the
     // mount too. A pad move is refused only while a turn runs (or its stop is not confirmed yet). Stop Polar Align first. A
@@ -97,7 +101,7 @@ public static class RefusalCatalog {
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
         EndNightInProgress, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
-        PolarAlignMountParked, PolarAlignNotHome, PolarAlignMovingMount, PolarAlignMountBusy,
+        PolarAlignMountParked, PolarAlignNotHome, PolarAlignNotSafeHere, PolarAlignMovingMount, PolarAlignMountBusy,
         FirstFlipNotCompleted, MountClockNotVerified,
         AboveClearanceLimit,
         PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,

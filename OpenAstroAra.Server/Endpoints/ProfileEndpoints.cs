@@ -1005,6 +1005,10 @@ public static partial class ProfileEndpoints {
             return Results.Problem(detail: "camera must be \"guide\" or \"main\"",
                 statusCode: StatusCodes.Status400BadRequest);
         }
+        if (!PolarAlignStartModes.IsValid(body.StartMode)) {
+            return Results.Problem(detail: "start_mode must be \"home\" or \"here\"",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
         // The turn and main-camera exposure knobs have no control in the app yet (#1736), and an older build
         // stored any value: a stored value outside the range must not make the panel's own edits (the
         // whole DTO comes back on every PUT) fail over a field the user cannot reach. Clamp, don't refuse

@@ -37,7 +37,7 @@ public static class PolarAlignSettingsClamp {
     /// <summary>The same settings with the knobs in range: a non-finite or out-of-range spread is
     /// clamped (a non-finite one takes the default), a main-camera exposure that is not positive takes
     /// the default — one meaning for "no value", never "use the guide exposure on the main camera" —, the frames
-    /// per point are held to 1–5, and an unknown camera is the guide camera (#2082).</summary>
+    /// per point are held to 1–5, an unknown camera is the guide camera (#2082), and an unknown start mode is Home.</summary>
     public static PolarAlignSettingsDto Apply(PolarAlignSettingsDto settings) {
         ArgumentNullException.ThrowIfNull(settings);
         return settings with {
@@ -51,6 +51,8 @@ public static class PolarAlignSettingsClamp {
             // an older or hand-edited profile.json may still hold it).
             FramesPerPoint = Math.Clamp(settings.FramesPerPoint, MinFramesPerPoint, MaxFramesPerPoint),
             Camera = PolarAlignCameras.IsValid(settings.Camera) ? settings.Camera : PolarAlignCameras.Guide,
+            // A start mode the daemon does not know (a hand-edited profile.json) is Home: the start that needs nothing new.
+            StartMode = PolarAlignStartModes.IsValid(settings.StartMode) ? settings.StartMode : PolarAlignStartModes.Home,
         };
     }
 }

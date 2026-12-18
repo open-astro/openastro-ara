@@ -633,7 +633,10 @@ public partial class Program {
                 sp.GetRequiredService<IPolarAlignFrameFetcher>(),
                 mainCamera: sp.GetRequiredService<IPolarAlignMainCameraSolver>(),
                 aligner: sp.GetRequiredService<IPolarAlignerSource>(),
-                mountClock: sp.GetRequiredService<IMountClockGate>()));
+                mountClock: sp.GetRequiredService<IMountClockGate>(),
+                // L.2 — a start from here checks an unverified position with its first solve (resolved late: the check
+                // service depends on the mount and camera services).
+                poseCheck: () => sp.GetService<OpenAstroAra.Server.Services.IPoseSolveCheckService>()));
         // Setup → Smart Focus: the guide-camera focus loop (frames through the guider, measured here).
         builder.Services.AddSingleton<IGuideFrameDecoder, CfitsioGuideFrameDecoder>();
         builder.Services.AddSingleton<IGuideFocusService>(sp =>
