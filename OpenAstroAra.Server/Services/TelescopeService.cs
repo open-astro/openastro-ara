@@ -197,7 +197,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 : IdleRuntime;
             var caps = connected ? _capabilities : null;
             return Task.FromResult<TelescopeDto?>(new TelescopeDto(device.UniqueId, device.Name, state, caps,
-                connected ? WithAltAz(runtime, _profileStore?.GetSiteSettings(), PoseClock.GetUtcNow()) : runtime,
+                connected ? WithAltAz(runtime, SiteOrNull(), PoseClock.GetUtcNow()) : runtime,
                 WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
@@ -212,6 +212,15 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// <summary>Item L — <paramref name="runtime"/> with the altitude and azimuth of its RA/Dec seen from
     /// <paramref name="site"/> at <paramref name="atUtc"/>; unchanged without a site (latitude and longitude both 0)
     /// or a position.</summary>
+    /// <summary>The site for Alt/Az, or null when the profile cannot be read: the status never fails for it.</summary>
+    private SiteSettingsDto? SiteOrNull() {
+        try {
+            return _profileStore?.GetSiteSettings();
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return null;
+        }
+    }
+
     internal static TelescopeStateDto WithAltAz(TelescopeStateDto runtime, SiteSettingsDto? site, DateTimeOffset atUtc) {
         if (site is null || (site.LatitudeDeg == 0 && site.LongitudeDeg == 0)
                 || runtime.RightAscensionHours is not double ra || runtime.DeclinationDegrees is not double dec) {

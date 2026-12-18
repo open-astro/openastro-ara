@@ -145,11 +145,10 @@ Refusal _refusal([String reason = 'at_home_on_connect']) => Refusal(
   status: 409,
 );
 
-/// A refused action: throws [refusal] [refusals] times, then answers 'done'.
+/// A refused action: throws [refusal] once, then answers 'done'.
 class _Action {
-  _Action({this.refusals = 1, Refusal? refusal})
-    : refusal = refusal ?? _refusal();
-  final int refusals;
+  _Action({Refusal? refusal}) : refusal = refusal ?? _refusal();
+  final int refusals = 1;
   final Refusal refusal;
   int runs = 0;
   Object? outcome;
@@ -486,8 +485,9 @@ void main() {
         greaterThanOrEqualTo(44),
         reason: '$k is a 44 px target',
       );
-      if (lastTop != null)
+      if (lastTop != null) {
         expect(r.top, greaterThan(lastTop), reason: 'stacked');
+      }
       lastTop = r.top;
     }
     expect(tester.takeException(), isNull);
