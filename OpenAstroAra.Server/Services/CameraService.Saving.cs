@@ -52,6 +52,9 @@ internal sealed class FrameSaveJob {
     // The sensor temperature for the catalog row, from the status cache at capture time.
     public double? CcdTemperatureC { get; init; }
     public ObservingConditionsDto? Conditions { get; init; }
+    // A light's guiding while it was exposed (null: nothing guided) and where North-South ran in the picture.
+    public GuidingFrameStats? Guiding { get; init; }
+    public double? SkyNorthImageDeg { get; init; }
     public DateOnly? Night { get; init; }
     public Guid? SessionId { get; init; }
     public string? FilePath { get; set; }
@@ -122,7 +125,8 @@ public sealed partial class CameraService {
         lock (_saveWriteGate) {
             path = job.FilePath ??= WriteFrame(job.FrameId, job.Pixels, job.Width, job.Height, job.Applied, job.ImageType, job.CapturedAt,
                 job.FocuserPosition, targetName: job.TargetName, sensorTemp: job.SensorTemp, tempSetPoint: job.TempSetPoint,
-                conditions: job.Conditions, pointing: job.Pointing, rotatorMechanicalDeg: job.RotatorDeg, night: job.Night);
+                conditions: job.Conditions, pointing: job.Pointing, rotatorMechanicalDeg: job.RotatorDeg, night: job.Night,
+                guiding: job.Guiding);
         }
         var writeMs = timing.ElapsedMilliseconds;
         if (!job.Registered) {
@@ -131,6 +135,7 @@ public sealed partial class CameraService {
                 coolerSetpointC: job.CoolerSetpointC, sessionId: job.SessionId, ccdTemperatureC: job.CcdTemperatureC,
                 pointing: job.Pointing).ConfigureAwait(false);
             job.Registered = true;
+            await RecordFrameGuidingBestEffortAsync(job).ConfigureAwait(false);
         }
         job.Saved.TrySetResult();
         LogCaptureComplete(job.FrameId, job.Width, job.Height, path);

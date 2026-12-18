@@ -11954,6 +11954,86 @@ components:
           type:
             - 'null'
             - string
+        guiding:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/FrameGuidingDto'
+    FrameGuidingDto:
+      required:
+        - ra_rms_arcsec
+        - dec_rms_arcsec
+        - total_rms_arcsec
+        - peak_arcsec
+        - started_unsettled
+        - elongation_angle_deg
+        - elongation_axis
+        - rms_high
+        - elongation_high
+        - night_median_rms_arcsec
+        - night_median_eccentricity
+      type: object
+      properties:
+        ra_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dec_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        total_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        peak_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        started_unsettled:
+          type:
+            - 'null'
+            - boolean
+        elongation_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        elongation_axis:
+          type:
+            - 'null'
+            - string
+        rms_high:
+          type: boolean
+        elongation_high:
+          type: boolean
+        night_median_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        night_median_eccentricity:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
     FrameHistogramDto:
       required:
         - bins

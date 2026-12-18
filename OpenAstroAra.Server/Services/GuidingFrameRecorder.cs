@@ -99,3 +99,11 @@ public sealed class GuidingFrameRecorder {
             Steps: s.N);
     }
 }
+
+/// <summary>Resolves the recorder on first use, so the camera and the guider can be built in either order.</summary>
+public sealed class LazyFrameGuidingRecorder(Func<IFrameGuidingRecorder?> resolve) : IFrameGuidingRecorder {
+    public Guid StartFrameRecording() => resolve()?.StartFrameRecording() ?? Guid.Empty;
+
+    public GuidingFrameStats? StopFrameRecording(Guid handle) =>
+        handle == Guid.Empty ? null : resolve()?.StopFrameRecording(handle);
+}

@@ -408,6 +408,80 @@ public sealed partial class SqliteFrameRepository : IFrameRepository {
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task UpdateFrameGuidingAsync(Guid frameId, GuidingFrameStats? guiding, bool? startedUnsettled, double? skyNorthImageDeg, CancellationToken ct) {
+        await using var conn = _db.OpenConnection();
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE frames SET guiding_rms_arcsec = $total, guiding_rms_ra_arcsec = $ra, guiding_rms_dec_arcsec = $dec,
+                guiding_peak_arcsec = $peak, guiding_started_unsettled = $unsettled, sky_north_image_deg = $north
+            WHERE id = $id
+            """;
+        cmd.Parameters.AddWithValue("$total", DbValue(guiding?.TotalRmsArcsec));
+        cmd.Parameters.AddWithValue("$ra", DbValue(guiding?.RaRmsArcsec));
+        cmd.Parameters.AddWithValue("$dec", DbValue(guiding?.DecRmsArcsec));
+        cmd.Parameters.AddWithValue("$peak", DbValue(guiding?.PeakArcsec));
+        cmd.Parameters.AddWithValue("$unsettled", startedUnsettled is bool u ? (u ? 1 : 0) : DBNull.Value);
+        cmd.Parameters.AddWithValue("$north", DbValue(skyNorthImageDeg));
+        cmd.Parameters.AddWithValue("$id", frameId.ToString("D"));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task UpdateStarElongationAsync(Guid frameId, double elongationAngleDeg, CancellationToken ct) {
+        if (!double.IsFinite(elongationAngleDeg)) {
+            return;
+        }
+        await using var conn = _db.OpenConnection();
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE frames SET star_elongation_deg = $deg WHERE id = $id";
+        cmd.Parameters.AddWithValue("$deg", elongationAngleDeg);
+        cmd.Parameters.AddWithValue("$id", frameId.ToString("D"));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FrameGuidingRow>> ListLightGuidingAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, Guid? sessionId, CancellationToken ct) {
+        await using var conn = _db.OpenConnection();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, session_id, captured_utc, target_name, guiding_rms_ra_arcsec, guiding_rms_dec_arcsec,
+                   guiding_rms_arcsec, guiding_peak_arcsec, guiding_started_unsettled, eccentricity,
+                   star_elongation_deg, sky_north_image_deg
+            FROM frames
+            WHERE frame_type = 'light' AND captured_utc >= $from AND captured_utc <= $to
+              AND ($session IS NULL OR session_id = $session)
+            ORDER BY captured_utc ASC;
+            """;
+        // captured_utc is stored as round-trip ISO-8601 with its offset; Ara writes UTC, so text order is time order.
+        cmd.Parameters.AddWithValue("$from", fromUtc.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$to", toUtc.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        cmd.Parameters.AddWithValue("$session", sessionId is Guid sid ? sid.ToString() : DBNull.Value);
+        var rows = new List<FrameGuidingRow>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false)) {
+            var d = new double?[12];
+            foreach (var i in new[] { 4, 5, 6, 7, 9, 10, 11 }) {
+                d[i] = await reader.IsDBNullAsync(i, ct).ConfigureAwait(false) ? null : reader.GetDouble(i);
+            }
+            bool? unsettled = await reader.IsDBNullAsync(8, ct).ConfigureAwait(false) ? null : reader.GetInt32(8) != 0;
+            rows.Add(new FrameGuidingRow(
+                Id: Guid.Parse(reader.GetString(0)),
+                SessionId: Guid.Parse(reader.GetString(1)),
+                CapturedUtc: DateTimeOffset.Parse(reader.GetString(2), System.Globalization.CultureInfo.InvariantCulture),
+                TargetName: reader.GetString(3),
+                RaRmsArcsec: d[4],
+                DecRmsArcsec: d[5],
+                TotalRmsArcsec: d[6],
+                PeakArcsec: d[7],
+                StartedUnsettled: unsettled,
+                Eccentricity: d[9],
+                ElongationAngleDeg: d[10],
+                SkyNorthImageDeg: d[11]));
+        }
+        return rows;
+    }
+
     // §59.5 frame.analyzed — the post-capture star analysis landed; live listeners (library
     // strips showing the HFR badge) refresh the row without polling. Same raw-JSON posture
     // as frame.complete: numbers + a Guid are literal-safe.
@@ -715,7 +789,7 @@ public sealed partial class SqliteFrameRepository : IFrameRepository {
                 ?? Array.Empty<string>();
         } catch (JsonException) { /* corrupt tags → empty */ }
 
-        return new FrameDto(
+        var frame = new FrameDto(
             Id: Guid.Parse(reader.GetString(0)),
             SessionId: Guid.Parse(reader.GetString(1)),
             TargetName: reader.GetString(2),
@@ -751,6 +825,15 @@ public sealed partial class SqliteFrameRepository : IFrameRepository {
             CapturedByAra: await reader.IsDBNullAsync(32, ct) ? null : reader.GetInt32(32) != 0,
             CameraName: await reader.IsDBNullAsync(33, ct) ? null : reader.GetString(33),
             CameraId: await reader.IsDBNullAsync(34, ct) ? null : reader.GetString(34));
+        return frame.FrameType == FrameType.Light ? frame with { Guiding = await GuidingGradeAsync(frame, ct) } : frame;
+    }
+
+    // The frame's guiding grade against the rest of its night: the same session, within 12 hours of it.
+    private async Task<FrameGuidingDto?> GuidingGradeAsync(FrameDto frame, CancellationToken ct) {
+        var night = await ListLightGuidingAsync(frame.CapturedUtc - FrameGuidingGrade.NightWindow,
+            frame.CapturedUtc + FrameGuidingGrade.NightWindow, frame.SessionId, ct).ConfigureAwait(false);
+        var row = night.FirstOrDefault(r => r.Id == frame.Id);
+        return row is null ? null : FrameGuidingGrade.Build(row, night);
     }
 
     /// <inheritdoc />

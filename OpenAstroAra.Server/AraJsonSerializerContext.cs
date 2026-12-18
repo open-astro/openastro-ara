@@ -146,6 +146,7 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(FocuserStateDto))]
 [JsonSerializable(typeof(FocusTempPointDto))]
 [JsonSerializable(typeof(FrameDto))]
+[JsonSerializable(typeof(FrameGuidingDto))]
 [JsonSerializable(typeof(FrameListItemDto))]
 [JsonSerializable(typeof(FrameHistogramDto))]
 [JsonSerializable(typeof(FramePreviewRequestDto))]
