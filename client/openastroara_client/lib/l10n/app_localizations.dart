@@ -2394,6 +2394,24 @@ abstract class AppLocalizations {
   /// **'Hide controls'**
   String get shellHideControls;
 
+  /// Standard's Live tab with the controls hidden: frames the run has taken, in the status line in the corner
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 frame} other{{count} frames}}'**
+  String liveCleanFrames(int count);
+
+  /// Standard's Live tab with the controls hidden: the guiding RMS in the status line in the corner (0.62″)
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding {rms}'**
+  String liveCleanGuiding(String rms);
+
+  /// Standard's Live tab with the controls hidden: how to bring them back
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the picture to bring the controls back'**
+  String get liveCleanHint;
+
   /// Simple Mode hint in the middle of the screen before the first frame
   ///
   /// In en, this message translates to:

@@ -1349,6 +1349,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellHideControls => 'Hide controls';
 
   @override
+  String liveCleanFrames(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count frames',
+      one: '1 frame',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String liveCleanGuiding(String rms) {
+    return 'Guiding $rms';
+  }
+
+  @override
+  String get liveCleanHint => 'Tap the picture to bring the controls back';
+
+  @override
   String get shellTapShutter => 'Tap the shutter to take a frame';
 
   @override

@@ -971,7 +971,11 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_shell_test.dart',
       test: 'a tap on the image hides everything (Stop too); the status stays and drops into the corner',
     ),
-    full: Gap('The controls beside the picture always show.'),
+    full: ByItself(
+      'you tap the picture',
+      provenBy: 'test/screens/tabs/imaging_tab_test.dart',
+      test: 'Standard: a tap on the picture hides the rail, the header and the guiding strip; the status stays in the corner, and another tap brings them back',
+    ),
   ),
   Feature(
     'Live Stack',

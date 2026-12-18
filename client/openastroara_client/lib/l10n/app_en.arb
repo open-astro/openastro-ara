@@ -1787,6 +1787,28 @@
   "@shellHideControls": {
     "description": "Simple Mode screen reader label of the image when the controls are shown"
   },
+  "liveCleanFrames": "{count, plural, =1{1 frame} other{{count} frames}}",
+  "@liveCleanFrames": {
+    "description": "Standard's Live tab with the controls hidden: frames the run has taken, in the status line in the corner",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "liveCleanGuiding": "Guiding {rms}",
+  "@liveCleanGuiding": {
+    "description": "Standard's Live tab with the controls hidden: the guiding RMS in the status line in the corner (0.62″)",
+    "placeholders": {
+      "rms": {
+        "type": "String"
+      }
+    }
+  },
+  "liveCleanHint": "Tap the picture to bring the controls back",
+  "@liveCleanHint": {
+    "description": "Standard's Live tab with the controls hidden: how to bring them back"
+  },
   "shellTapShutter": "Tap the shutter to take a frame",
   "@shellTapShutter": {
     "description": "Simple Mode hint in the middle of the screen before the first frame"
