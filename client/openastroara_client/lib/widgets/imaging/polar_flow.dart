@@ -18,6 +18,7 @@ import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../util/polar_align_error_text.dart';
 import '../adaptive_controls.dart';
+import 'polar_accuracy.dart';
 import 'polar_align_readout.dart';
 
 // The Polar Align flow's shared pieces, drawn the same in the Setup panel and
@@ -36,15 +37,29 @@ String? polarFlowLine(AppLocalizations l, PolarAlignLive live) =>
         live.phase == PolarAlignStates.paused
             ? l.polarPhasePaused
             : l.polarPhaseAdjusting,
-      PolarFlowStep.goingHome => l.polarPhaseHoming,
+      PolarFlowStep.goingHome => _withPrecision(l, live, l.polarPhaseHoming),
       // The solve being taken, not the count behind it.
-      PolarFlowStep.checking => l.polarPhaseChecking(
-        math.min(live.checkSolvesDone + 1, live.checkSolvesTotal),
-        live.checkSolvesTotal,
+      PolarFlowStep.checking => _withPrecision(
+        l,
+        live,
+        l.polarPhaseChecking(
+          math.min(live.checkSolvesDone + 1, live.checkSolvesTotal),
+          live.checkSolvesTotal,
+        ),
       ),
-      PolarFlowStep.returningHome => l.polarReturningHome,
+      PolarFlowStep.returningHome => _withPrecision(l, live, l.polarReturningHome),
       PolarFlowStep.ready || PolarFlowStep.result => null,
     };
+
+/// P4 a repeat test's step: which measurement, then what it does now.
+String _withPrecision(AppLocalizations l, PolarAlignLive live, String line) =>
+    switch (polarPrecisionProgressText(l, live)) {
+      final precision? => '$precision · $line',
+      null => line,
+    };
+
+String _axisWithSigma(AppLocalizations l, double value, double? sigma) =>
+    sigma == null ? formatArcmin(value) : polarErrorWithSigmaText(l, formatArcmin(value), sigma);
 
 /// A verdict token's word (`excellent` … `far_off`).
 String polarVerdictLabel(AppLocalizations l, String token) => switch (token) {
@@ -132,7 +147,7 @@ class PolarReadyControl extends ConsumerWidget {
     final l10n = context.l10n;
     final busy = ref.watch(polarAlignActionProvider).busy;
     // The profile's own turn: unsaid until it is in from the rig (ADR 0015).
-    final turn = ref.watch(polarAlignSettingsProvider).value?.seedRotationDeg;
+    final turn = ref.watch(polarAlignSettingsProvider).value?.turnSpreadDeg;
 
     Future<void> run(
       String verb,
@@ -167,7 +182,7 @@ class PolarReadyControl extends ConsumerWidget {
       if (why ?? startBlocked case final text?)
         line(text)
       else if (turn != null)
-        line(l10n.polarStartHint(turn.toStringAsFixed(0))),
+        line(l10n.paStartHint(turn.toStringAsFixed(0))),
     ]);
 
     return switch (ref.watch(polarReadyGateProvider)) {
@@ -358,9 +373,11 @@ class PolarVerdictView extends ConsumerWidget {
             ),
           ),
           Text(
+            // P3 each axis with its 1σ too, when the rig gave one (the total
+            // above says when it did not).
             l10n.polarVerdictAxes(
-              formatArcmin(result.altErrorArcmin),
-              formatArcmin(result.azErrorArcmin),
+              _axisWithSigma(l10n, result.altErrorArcmin, result.altSigmaArcmin),
+              _axisWithSigma(l10n, result.azErrorArcmin, result.azSigmaArcmin),
             ),
             key: const Key('polar-align-verdict-axes'),
             textAlign: TextAlign.center,

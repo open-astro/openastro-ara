@@ -15,7 +15,7 @@ const rigPolarAlign = PolarAlignSettings(
   exposureSeconds: 1.0,
   binning: 0,
   targetToleranceArcmin: 1.0,
-  seedRotationDeg: 10.0,
+  turnSpreadDeg: 60.0,
   loopCadenceMs: 1000,
   settleSeconds: 2.0,
   loopMode: PolarAlignLoopModes.loop,

@@ -347,7 +347,7 @@ const rigDefaults = <String, Map<String, Object?>>{
     'exposure_seconds': 1.0,
     'binning': 0,
     'target_tolerance_arcmin': 1.0,
-    'seed_rotation_deg': 10.0,
+    'turn_spread_deg': 60.0,
     'loop_cadence_ms': 1000,
     'settle_seconds': 2.0,
     'loop_mode': 'loop',

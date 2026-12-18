@@ -37,6 +37,10 @@ class PolarAlignLive {
   /// on. Null with no readout and from an older daemon.
   final double? totalSigmaArcmin;
 
+  /// The 1σ of [altErrorArcmin] and [azErrorArcmin]; null when not said.
+  final double? altSigmaArcmin;
+  final double? azSigmaArcmin;
+
   /// `red` | `yellow` | `green` from the last progress event.
   final String? zone;
 
@@ -107,6 +111,30 @@ class PolarAlignLive {
   /// huge-error warnings; null before it and after a hydrate.
   final double? initialErrorArcmin;
 
+  /// P3 readings in the smoothed live readout (0 before the first).
+  final int liveSamples;
+
+  /// P3 the smoothed live readout has settled: the knobs are still and the
+  /// readings agree.
+  final bool steady;
+
+  /// P1 the spread this run measures with, and the daemon's sentence when it
+  /// cut it below the setting.
+  final double? turnSpreadDeg;
+  final String? turnSpreadNote;
+
+  /// P4 this run is a repeat test (`started.mode` = `precision`).
+  final bool precisionRun;
+
+  /// P4 the repeat test's progress and result; null outside one.
+  final PolarAlignPrecision? precision;
+
+  /// P4 the newest stored repeat test (from the status).
+  final PolarAlignPrecisionSummary? lastPrecision;
+
+  /// P5 the last 10-minute Guiding Assistant drift result (from the status).
+  final PolarAlignDriftCheck? driftCheck;
+
   const PolarAlignLive({
     this.phase = PolarAlignStates.idle,
     this.iteration = 0,
@@ -114,6 +142,8 @@ class PolarAlignLive {
     this.azErrorArcmin,
     this.totalErrorArcmin,
     this.totalSigmaArcmin,
+    this.altSigmaArcmin,
+    this.azSigmaArcmin,
     this.zone,
     this.consecutiveSolveFailures = 0,
     this.errorReason,
@@ -134,6 +164,14 @@ class PolarAlignLive {
     this.camera,
     this.measurementNoisy = false,
     this.initialErrorArcmin,
+    this.liveSamples = 0,
+    this.steady = false,
+    this.turnSpreadDeg,
+    this.turnSpreadNote,
+    this.precisionRun = false,
+    this.precision,
+    this.lastPrecision,
+    this.driftCheck,
   });
 
   /// #2082 the run shoots the main camera (the profile's `polar_align.camera`):
@@ -154,6 +192,8 @@ class PolarAlignLive {
     double? totalErrorArcmin,
     double? totalSigmaArcmin,
     bool clearSigma = false,
+    double? altSigmaArcmin,
+    double? azSigmaArcmin,
     String? zone,
     int? consecutiveSolveFailures,
     String? errorReason,
@@ -178,6 +218,11 @@ class PolarAlignLive {
     bool clearReadoutCaution = false,
     bool? measurementNoisy,
     double? initialErrorArcmin,
+    int? liveSamples,
+    bool? steady,
+    double? turnSpreadDeg,
+    String? turnSpreadNote,
+    PolarAlignPrecision? precision,
   }) =>
       PolarAlignLive(
         phase: phase ?? this.phase,
@@ -186,6 +231,8 @@ class PolarAlignLive {
         azErrorArcmin: clearReadout ? null : azErrorArcmin ?? this.azErrorArcmin,
         totalErrorArcmin: clearReadout ? null : totalErrorArcmin ?? this.totalErrorArcmin,
         totalSigmaArcmin: clearReadout || clearSigma ? null : totalSigmaArcmin ?? this.totalSigmaArcmin,
+        altSigmaArcmin: clearReadout || clearSigma ? null : altSigmaArcmin ?? this.altSigmaArcmin,
+        azSigmaArcmin: clearReadout || clearSigma ? null : azSigmaArcmin ?? this.azSigmaArcmin,
         zone: clearReadout ? null : zone ?? this.zone,
         consecutiveSolveFailures:
             consecutiveSolveFailures ?? this.consecutiveSolveFailures,
@@ -215,6 +262,14 @@ class PolarAlignLive {
         measurementNoisy: clearReadout ? false : measurementNoisy ?? this.measurementNoisy,
         // A new stage's readout starts afresh: so does its first readout.
         initialErrorArcmin: clearReadout ? null : initialErrorArcmin ?? this.initialErrorArcmin,
+        liveSamples: clearReadout ? 0 : liveSamples ?? this.liveSamples,
+        steady: clearReadout ? false : steady ?? this.steady,
+        turnSpreadDeg: turnSpreadDeg ?? this.turnSpreadDeg,
+        turnSpreadNote: turnSpreadNote ?? this.turnSpreadNote,
+        precisionRun: precisionRun,
+        precision: precision ?? this.precision,
+        lastPrecision: lastPrecision,
+        driftCheck: driftCheck,
       );
 }
 
@@ -248,6 +303,12 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
             ? event.payload['stage'] as String
             : PolarAlignStages.align,
         camera: _str(event.payload, 'camera'),
+        turnSpreadDeg: _num(event.payload, 'turn_spread_deg'),
+        turnSpreadNote: _str(event.payload, 'turn_spread_note'),
+        precisionRun: event.payload['mode'] == 'precision',
+        // What the status said about earlier sessions still stands.
+        lastPrecision: current.lastPrecision,
+        driftCheck: current.driftCheck,
       );
     case PolarAlignWsEvents.stopped:
       // The run's end clears the correction without an event of its own.
@@ -279,12 +340,17 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azErrorArcmin: result?.azErrorArcmin,
         totalErrorArcmin: result?.totalErrorArcmin,
         totalSigmaArcmin: result?.totalSigmaArcmin,
+        altSigmaArcmin: result?.altSigmaArcmin,
+        azSigmaArcmin: result?.azSigmaArcmin,
         clearSigma: result != null && result.totalSigmaArcmin == null,
         zone: polarAlignZone(result?.totalErrorArcmin),
         clearFrameInProgress: true,
         // A new stage measures afresh: the adjust loop's readout (and its
         // green) must not stand for the verify stage before its verdict.
         clearReadout: result == null && nextStage != current.stage,
+        precision: PolarAlignPrecision.tryParse(event.payload['precision']),
+        turnSpreadDeg: _num(event.payload, 'turn_spread_deg'),
+        turnSpreadNote: _str(event.payload, 'turn_spread_note'),
       );
     case PolarAlignWsEvents.checked:
       return current.copyWith(
@@ -295,11 +361,14 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azErrorArcmin: _num(event.payload, 'azimuth_error_arcmin'),
         totalErrorArcmin: _num(event.payload, 'total_error_arcmin'),
         totalSigmaArcmin: _num(event.payload, 'total_sigma_arcmin'),
+        altSigmaArcmin: _num(event.payload, 'altitude_sigma_arcmin'),
+        azSigmaArcmin: _num(event.payload, 'azimuth_sigma_arcmin'),
         // #2072 review — each readout says its σ afresh: one without (an older
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
         zone: polarAlignZone(_num(event.payload, 'total_error_arcmin')),
         clearFrameInProgress: true,
+        precision: PolarAlignPrecision.tryParse(event.payload['precision']),
       );
     case PolarAlignWsEvents.progress:
       final iteration = (event.payload['iteration'] as num?)?.toInt();
@@ -315,6 +384,8 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azErrorArcmin: _num(event.payload, 'azimuth_error_arcmin'),
         totalErrorArcmin: _num(event.payload, 'total_error_arcmin'),
         totalSigmaArcmin: _num(event.payload, 'total_sigma_arcmin'),
+        altSigmaArcmin: _num(event.payload, 'altitude_sigma_arcmin'),
+        azSigmaArcmin: _num(event.payload, 'azimuth_sigma_arcmin'),
         // #2072 review — each readout says its σ afresh: one without (an older
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
@@ -324,6 +395,8 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         readoutCaution: _str(event.payload, 'readout_caution'),
         clearReadoutCaution: _str(event.payload, 'readout_caution') == null,
         measurementNoisy: event.payload['measurement_noisy'] == true,
+        liveSamples: (event.payload['live_samples'] as num?)?.toInt() ?? 0,
+        steady: event.payload['steady'] == true,
       );
     case PolarAlignWsEvents.frameStarted:
       return current.copyWith(
@@ -440,6 +513,8 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       azErrorArcmin: status.azimuthAdjustmentArcmin,
       totalErrorArcmin: status.currentErrorArcmin,
       totalSigmaArcmin: status.currentSigmaArcmin,
+      altSigmaArcmin: status.altitudeSigmaArcmin,
+      azSigmaArcmin: status.azimuthSigmaArcmin,
       zone: polarAlignZone(status.currentErrorArcmin),
       lastFrame: status.lastFrame,
       stage: status.stage,
@@ -450,6 +525,14 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       readoutCaution: status.readoutCaution,
       camera: status.camera,
       measurementNoisy: status.measurementNoisy,
+      liveSamples: status.liveSamples,
+      steady: status.steady,
+      turnSpreadDeg: status.turnSpreadDeg,
+      turnSpreadNote: status.turnSpreadNote,
+      precisionRun: status.precision != null,
+      precision: status.precision,
+      lastPrecision: status.lastPrecision,
+      driftCheck: status.driftCheck,
     );
 
 /// The zone for a total error, by the daemon's own rule (PolarAlignService

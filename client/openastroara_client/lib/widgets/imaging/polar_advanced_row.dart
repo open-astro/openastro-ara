@@ -14,7 +14,7 @@ import '../help_icon.dart';
 import '../settings/section_load_state.dart';
 
 /// #1736 The Ready step's collapsed Advanced row: the routine's two knobs
-/// (`seed_rotation_deg`, `coarse_exposure_seconds`), edited
+/// (`turn_spread_deg`, `coarse_exposure_seconds`), edited
 /// through the same module as the Settings panel
 /// ([polarAlignSettingsProvider], ADR 0013 rule 3): nothing shows or saves
 /// until the rig's copy is loaded, each edit saves at once, a failed save puts
@@ -105,8 +105,8 @@ class _PolarAdvancedRowState extends ConsumerState<PolarAdvancedRow> {
                       const Spacer(),
                       Flexible(
                         child: Text(
-                          l10n.polarAdvancedSummary(
-                            polarKnobText(s.seedRotationDeg),
+                          l10n.paAdvancedSummary(
+                            polarKnobText(s.turnSpreadDeg),
                             polarKnobText(s.coarseExposureSeconds),
                           ),
                           overflow: TextOverflow.ellipsis,
@@ -136,11 +136,11 @@ class _PolarAdvancedRowState extends ConsumerState<PolarAdvancedRow> {
     final fields = [
       _numberField(
         const Key('polar-advanced-seed'),
-        l10n.polarKnobTurn,
-        'img.polar.seed_rotation_deg',
-        polarSeedRotationRange,
-        (x) => x.seedRotationDeg,
-        (x, v) => x.copyWith(seedRotationDeg: v),
+        l10n.paKnobSpread,
+        'img.polar.turn_spread_deg',
+        polarTurnSpreadRange,
+        (x) => x.turnSpreadDeg,
+        (x, v) => x.copyWith(turnSpreadDeg: v),
         l10n,
       ),
       _numberField(

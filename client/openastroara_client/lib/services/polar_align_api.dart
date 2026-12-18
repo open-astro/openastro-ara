@@ -15,6 +15,10 @@ abstract interface class PolarAlignClient {
   /// then the live adjust loop.
   Future<void> start();
 
+  /// P4 the repeat test: from Home, the verify measurement [count] times
+  /// without adjusting, to show how far the results spread.
+  Future<void> measurePrecision({int count = 3});
+
   /// Stop the run where it is, at any time (the mount going Home included).
   Future<void> stop();
 
@@ -67,6 +71,19 @@ class PolarAlignApi implements PolarAlignClient {
   Future<void> start() async {
     try {
       await _dio.post<void>('/api/v1/equipment/polaralign/start');
+    } on DioException catch (e) {
+      final refusal = Refusal.fromDio(e);
+      if (refusal != null) throw refusal;
+      rethrow;
+    }
+  }
+
+  /// P4 the repeat test (`POST …/polaralign/precision`, body `{count}`).
+  /// 202-Accepted; refused like [start] (a mount not at Home, parked …).
+  @override
+  Future<void> measurePrecision({int count = 3}) async {
+    try {
+      await _dio.post<void>('/api/v1/equipment/polaralign/precision', data: {'count': count});
     } on DioException catch (e) {
       final refusal = Refusal.fromDio(e);
       if (refusal != null) throw refusal;

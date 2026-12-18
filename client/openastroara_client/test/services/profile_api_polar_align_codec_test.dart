@@ -35,18 +35,18 @@ void main() {
         ...rigDefaults['polar-align']!,
         'check_step_deg': 15.0,
         'stop_tracking_when_done': false,
-        'seed_rotation_deg': 20.0,
+        'turn_spread_deg': 40.0,
       },
     });
     final api = rig.api();
     final read = await api.getPolarAlignSection();
-    expect(read.value.seedRotationDeg, 20.0);
+    expect(read.value.turnSpreadDeg, 40.0);
 
     await api.putPolarAlignSection(read.value, ifMatch: read.etag);
     final sent = rig.puts.single.body! as Map;
     expect(sent.containsKey('check_step_deg'), isFalse);
     expect(sent.containsKey('stop_tracking_when_done'), isFalse);
-    expect(sent['seed_rotation_deg'], 20.0);
+    expect(sent['turn_spread_deg'], 40.0);
   });
 
   test('a profile from the rig without check_step_deg and stop_tracking_when_done reads', () async {
