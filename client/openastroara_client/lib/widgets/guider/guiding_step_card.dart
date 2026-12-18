@@ -1,24 +1,26 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
-import '../../models/guiding_assistant.dart';
 import '../../models/guiding_tune.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/guider/guiding_tune_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
-import 'guide_suggestion_text.dart';
+import '../page_with_stop.dart' show AraPageRoute;
+import '../imaging/guider_advanced_dialog.dart';
 
 /// Which part of the Guiding step a [GuidingStepCard] shows.
 enum GuidingStepShow {
   /// Everything: the Checklist's Guiding pane (Standard).
   all,
 
-  /// Until guiding is ready tonight (and while it runs or waits for review):
-  /// the top of Simple's Guider section.
+  /// Until guiding is ready tonight (and while it runs): the top of Simple's
+  /// Guider section.
   untilReady,
 
   /// Only once it is ready tonight: Simple's Guider Tools tab.
@@ -27,7 +29,8 @@ enum GuidingStepShow {
 
 /// The Checklist's Guiding step, in both looks: one Start moves the mount to
 /// the tuning spot (after the person's "Move the mount"), calibrates the
-/// guider there, then runs the Guiding Assistant and shows its suggestions.
+/// guider there, then runs the Guiding Assistant; the daemon applies what it
+/// works out, and the card says what in one line, with Undo and Details.
 /// The daemon runs the parts ([guidingTuneProvider] polls it).
 class GuidingStepCard extends ConsumerWidget {
   final GuidingStepShow show;
@@ -50,7 +53,7 @@ class GuidingStepCard extends ConsumerWidget {
     final tune = s.tune;
     final g = ref.watch(guiderStatusProvider).value;
     final connected = g != null && g.isConnected;
-    final ready = tune.readyTonight && !tune.isRunning && !tune.inReview;
+    final ready = tune.readyTonight && !tune.isRunning;
     switch (show) {
       case GuidingStepShow.untilReady:
         if (!s.loaded || !connected || ready) return const SizedBox.shrink();
@@ -63,10 +66,15 @@ class GuidingStepCard extends ConsumerWidget {
     final body = <Widget>[];
     if (tune.isRunning) {
       body.add(_Running(tune: tune));
-    } else if (tune.inReview) {
-      body.add(_Review(tune: tune, busy: s.busy));
     } else if (ready) {
-      body.add(_Ready(tune: tune, busy: s.busy, connected: connected));
+      body.add(
+        _Ready(
+          tune: tune,
+          busy: s.busy,
+          connected: connected,
+          standard: standard,
+        ),
+      );
     } else {
       body.add(_Parts(tune: tune));
       final problem = tune.state == 'failed'
@@ -75,6 +83,7 @@ class GuidingStepCard extends ConsumerWidget {
           ? l10n.gsStopped
           : null;
       if (problem != null) body.add(_Line(problem, warn: true));
+      body.add(_Checks(tune: tune));
       if (!connected) {
         body.add(_Line(l10n.gsConnectGuider, warn: true));
       } else if (tune.spot == null && tune.spotRefusal != null) {
@@ -176,8 +185,6 @@ class GuidingStepCard extends ConsumerWidget {
   static String rowSubtitle(AppLocalizations l10n, GuidingTune tune) =>
       tune.isRunning
       ? l10n.gsRowRunning(tune.part ?? 1)
-      : tune.inReview
-      ? l10n.gsRowReview
       : tune.readyTonight
       ? l10n.gsRowReady
       : l10n.gsRowNotReady;
@@ -402,215 +409,106 @@ class _Running extends ConsumerWidget {
   }
 }
 
-/// The suggestions the step shows: the assistant's, less an RA-only dither
-/// row when dither is RA-only already. Pure — tested.
-List<GuidingAssistantSuggestion> guidingStepSuggestions(GuidingTune tune) => [
-  for (final s
-      in tune.assistant?.recommendations?.suggestions ??
-          const <GuidingAssistantSuggestion>[])
-    if (!(s.key == GuidingAssistantRecommendations.ditherRaOnlyKey &&
-        tune.now.ditherRaOnly == true))
-      s,
-];
+/// The one-line summary of what the step set on its own, e.g. "Guiding tuned
+/// for this rig: 1 s exposures, Dec north only, backlash 420 ms". The
+/// exposure is always in it when the step set one. Pure — tested.
+String guidingStepSummary(AppLocalizations l10n, GuidingTuneApplied a) {
+  if (a.undone) return l10n.stepUndone;
+  final ms = a.exposureMs;
+  final mode = a.decGuideMode?.trim().toLowerCase();
+  final items = [
+    if (ms != null)
+      l10n.stepExposure(
+        (ms / 1000).toStringAsFixed(ms % 1000 == 0 ? 0 : 1),
+      ),
+    if (mode != null)
+      switch (mode) {
+        'north' => l10n.stepDecNorth,
+        'south' => l10n.stepDecSouth,
+        'off' => l10n.stepDecOff,
+        _ => l10n.stepDecBoth,
+      },
+    if (a.backlashEnabled == true && a.backlashPulseMs != null)
+      l10n.stepBacklash('${a.backlashPulseMs}'),
+    if (a.backlashEnabled == false) l10n.stepBacklashOff,
+    if (a.ditherRaOnly) l10n.stepDitherRaOnly,
+  ];
+  return items.isEmpty
+      ? l10n.stepTunedNothing
+      : l10n.stepTuned(items.join(', '));
+}
 
-/// The "Now" column for one suggestion: what the profile holds today.
-String guidingStepNow(AppLocalizations l10n, GuidingTuneNow now, String key) {
-  String px(double? v) => v == null ? '—' : '${v.toStringAsFixed(2)} px';
-  return switch (key) {
-    'exposure' =>
-      now.exposureMs == null
-          ? '—'
-          : '${(now.exposureMs! / 1000).toStringAsFixed(now.exposureMs! % 1000 == 0 ? 0 : 1)} s',
-    'min_move_ra' => px(now.minMoveRaPx),
-    'min_move_dec' => px(now.minMoveDecPx),
-    'dec_backlash' =>
-      now.backlashEnabled == true && now.backlashPulseMs != null
-          ? l10n.gsBacklashOn('${now.backlashPulseMs}')
-          : l10n.deviceOff,
-    'dec_guide_mode' =>
-      now.decGuideMode == null
-          ? '—'
-          : guideDecModeName(l10n, now.decGuideMode!.toLowerCase()) ??
-                now.decGuideMode!,
-    'dec_algorithm' => now.decAlgorithm ?? '—',
-    GuidingAssistantRecommendations.ditherRaOnlyKey =>
-      now.ditherRaOnly == true
-          ? l10n.guideDitherRaOnly
-          : l10n.guideDitherBothAxes,
-    _ => '—',
+/// One plain warning line for a check the step made; null for an unknown id.
+/// Pure — tested.
+String? guidingStepCheckText(AppLocalizations l10n, GuidingTuneCheck c) {
+  String n(double? v) => v == null
+      ? '—'
+      : v == v.roundToDouble()
+      ? v.toStringAsFixed(0)
+      : v.toStringAsFixed(v < 1 ? 2 : 1);
+  return switch (c.id) {
+    'guide_rate_set' => l10n.stepCheckGuideRateSet(n(c.value)),
+    'guide_rate' => l10n.stepCheckGuideRate(n(c.value)),
+    'binning_set' => l10n.stepCheckBinningSet(n(c.value)),
+    'binning_no_darks' => l10n.stepCheckBinningNoDarks(n(c.value)),
+    'calibration_steps_few' =>
+      c.suggested == null
+          ? l10n.stepCheckCalFew(n(c.value))
+          : '${l10n.stepCheckCalFew(n(c.value))} ${l10n.stepCheckCalStep(n(c.suggested))}',
+    'calibration_steps_many' =>
+      c.suggested == null
+          ? l10n.stepCheckCalMany(n(c.value))
+          : '${l10n.stepCheckCalMany(n(c.value))} ${l10n.stepCheckCalStep(n(c.suggested))}',
+    'snr_low' => l10n.stepCheckSnr(n(c.value)),
+    _ => null,
   };
 }
 
-/// The assistant is done: the table (setting / now / suggested), what it
-/// measured, Not now and Apply.
-class _Review extends ConsumerStatefulWidget {
+/// The step's findings as warning lines, then the mount-backlash tip.
+class _Checks extends StatelessWidget {
   final GuidingTune tune;
-  final bool busy;
-  const _Review({required this.tune, required this.busy});
-
-  @override
-  ConsumerState<_Review> createState() => _ReviewState();
-}
-
-class _ReviewState extends ConsumerState<_Review> {
-  /// Rows the person unticked: every suggestion is a choice, none is forced.
-  final _off = <String>{};
+  final bool tip;
+  const _Checks({required this.tune, this.tip = false});
 
   @override
   Widget build(BuildContext context) {
-    final tune = widget.tune;
-    final busy = widget.busy;
     final l10n = context.l10n;
-    final notifier = ref.read(guidingTuneProvider.notifier);
-    final suggestions = guidingStepSuggestions(tune);
-    final ticked = [
-      for (final s in suggestions)
-        if (!_off.contains(s.key)) s.key,
+    final lines = [
+      for (final c in tune.checks) ?guidingStepCheckText(l10n, c),
     ];
-    final ditherRow = suggestions.any(
-      (s) => s.key == GuidingAssistantRecommendations.ditherRaOnlyKey,
-    );
-    final a = tune.assistant;
-    String arcsec(double? px) {
-      final v = a?.arcsec(px);
-      return v == null ? '—' : '${v.toStringAsFixed(1)}″';
-    }
-
-    final measured = a == null || a.raRmsPx == null
-        ? null
-        : l10n.gsMeasured(
-            arcsec(a.decDriftPxMin?.abs()),
-            arcsec(a.raPeakPeakPx),
-            a.backlashMs == null
-                ? '—'
-                : '${(a.backlashMs! / 1000).toStringAsFixed(1)} s',
-          );
-    final head = AraText.caption.copyWith(
-      color: AraColors.textSecondary,
-      fontWeight: FontWeight.w600,
-    );
+    if (lines.isEmpty && !tip) return const SizedBox.shrink();
     return Column(
+      key: const Key('guiding-step-checks'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
+      spacing: AraSpace.s4,
       children: [
-        Text(
-          l10n.gsStepsDone,
-          style: AraText.caption.copyWith(color: AraColors.accentConnected),
-        ),
-        Text(l10n.gsReviewDone(suggestions.length), style: AraText.body),
-        if (suggestions.isNotEmpty)
-          Table(
-            key: const Key('guiding-step-table'),
-            columnWidths: const {
-              0: FlexColumnWidth(4),
-              1: FlexColumnWidth(3),
-              2: FlexColumnWidth(3),
-            },
-            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-            children: [
-              TableRow(
-                children: [
-                  Text(l10n.gsColSetting.toUpperCase(), style: head),
-                  Text(l10n.gsColNow.toUpperCase(), style: head),
-                  Text(l10n.gsColSuggested.toUpperCase(), style: head),
-                ],
-              ),
-              for (final s in suggestions)
-                TableRow(
-                  key: ValueKey('guiding-step-row-${s.key}'),
-                  children: [
-                    InkWell(
-                      key: ValueKey('guiding-step-tick-${s.key}'),
-                      onTap: busy
-                          ? null
-                          : () => setState(() {
-                              if (!_off.remove(s.key)) _off.add(s.key);
-                            }),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Icon(
-                              _off.contains(s.key)
-                                  ? Icons.check_box_outline_blank
-                                  : Icons.check_box,
-                              size: 18,
-                              color: _off.contains(s.key)
-                                  ? AraColors.textSecondary
-                                  : AraColors.accentConnected,
-                            ),
-                            const SizedBox(width: AraSpace.s4),
-                            Expanded(
-                              child: Text(
-                                guideSuggestionName(l10n, s),
-                                style: AraText.caption,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: AraSpace.s4),
-                      child: Text(
-                        guidingStepNow(l10n, tune.now, s.key),
-                        style: AraText.caption.copyWith(
-                          color: AraColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: AraSpace.s4),
-                      child: Text(
-                        guideSuggestionValue(l10n, s),
-                        style: AraText.caption.copyWith(
-                          color: AraColors.accentConnected,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-        if (ditherRow) _Line(l10n.guideDecOneWayDitherHint),
-        if (measured != null) _Line(measured),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: AraSpace.s8,
-          runSpacing: AraSpace.s8,
-          children: [
-            if (suggestions.isNotEmpty)
-              OutlinedButton(
-                key: const Key('guiding-step-not-now'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: GuidingStepCard.minTap,
-                ),
-                onPressed: busy ? null : notifier.notNow,
-                child: Text(l10n.gsNotNow),
-              ),
-            FilledButton(
-              key: const Key('guiding-step-apply'),
-              style: FilledButton.styleFrom(
-                minimumSize: GuidingStepCard.minTap,
-              ),
-              onPressed: busy
-                  ? null
-                  : ticked.isEmpty
-                  ? notifier.notNow
-                  : () => notifier.apply(ticked),
-              child: Text(
-                ticked.isEmpty
-                    ? l10n.gsDone
-                    : l10n.guideAssistantApply(ticked.length),
-              ),
-            ),
-          ],
-        ),
-        if (suggestions.isNotEmpty) _Line(l10n.gsApplyNote),
+        for (final line in lines) _Line(line, warn: true),
+        if (tip) _Line(l10n.stepTipMountBacklash),
       ],
     );
   }
+}
+
+/// Opens the guider's expert settings: Standard's dialog, or in Simple the
+/// same panel as a page (the link Simple uses for expert settings).
+void openGuiderSettings(BuildContext context, {required bool standard}) {
+  if (standard) {
+    unawaited(showGuiderAdvancedDialog(context));
+    return;
+  }
+  unawaited(
+    Navigator.of(context).push(
+      AraPageRoute<void>(
+        builder: (_) => const Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: SizedBox(width: 760, child: GuiderAdvancedPanel()),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Ready tonight: when it calibrated, the assistant's last run, and the two
@@ -619,10 +517,12 @@ class _Ready extends ConsumerWidget {
   final GuidingTune tune;
   final bool busy;
   final bool connected;
+  final bool standard;
   const _Ready({
     required this.tune,
     required this.busy,
     required this.connected,
+    required this.standard,
   });
 
   @override
@@ -635,6 +535,7 @@ class _Ready extends ConsumerWidget {
     final lastTonight =
         last != null && today.difference(last.at) < const Duration(hours: 18);
     final canStart = connected && tune.spot != null && !busy;
+    final applied = tune.applied;
     return Column(
       key: const Key('guiding-step-ready'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -664,6 +565,40 @@ class _Ready extends ConsumerWidget {
                 ? l10n.gsReadyAssistantTonight
                 : l10n.gsReadyAssistantSkipped(_date(context, last.at)),
           ),
+        if (applied != null) ...[
+          Text(
+            guidingStepSummary(l10n, applied),
+            key: const Key('guiding-step-summary'),
+            style: AraText.body,
+          ),
+          Wrap(
+            spacing: AraSpace.s8,
+            runSpacing: AraSpace.s8,
+            children: [
+              if (applied.canUndo)
+                OutlinedButton(
+                  key: const Key('guiding-step-undo'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: GuidingStepCard.minTap,
+                  ),
+                  onPressed: busy
+                      ? null
+                      : ref.read(guidingTuneProvider.notifier).undo,
+                  child: Text(l10n.stepUndo),
+                ),
+              TextButton(
+                key: const Key('guiding-step-details'),
+                style: TextButton.styleFrom(
+                  minimumSize: GuidingStepCard.minTap,
+                ),
+                onPressed: () =>
+                    openGuiderSettings(context, standard: standard),
+                child: Text(l10n.stepDetails),
+              ),
+            ],
+          ),
+        ],
+        _Checks(tune: tune, tip: applied != null && !applied.undone),
         if (tune.state == 'done') _Line(l10n.gsThen),
         Wrap(
           spacing: AraSpace.s8,
