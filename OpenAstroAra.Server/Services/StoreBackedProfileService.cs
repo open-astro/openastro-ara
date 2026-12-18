@@ -155,6 +155,8 @@ internal static class ProfileStoreMapper {
     internal static void Apply(IProfileStore store, IProfile profile) {
         ApplySite(store.GetSiteSettings(), profile);
         ApplyPhd2(store.GetPhd2Settings(), profile);
+        // The dither RPC's raOnly; the guider ORs it with its own RaOnly (set_dither_settings, pushed from guider-advanced).
+        profile.GuiderSettings.DitherRAOnly = store.GetGuiderAdvancedSettings().DitherRaOnly ?? false;
         ApplyAutofocus(store.GetAutofocusSettings(), profile);
         ApplyImageFile(store.GetStorageSettings(), profile);
         ApplyPlateSolve(store.GetPlateSolveSettings(), profile);

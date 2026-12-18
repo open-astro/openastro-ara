@@ -2154,7 +2154,7 @@ paths:
     post:
       tags:
         - Equipment
-      summary: 'Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider''s profile.'
+      summary: 'Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider''s profile; dither_ra_only, Ara''s own, turns on RA-only dither.'
       operationId: ApplyGuidingAssistant
       requestBody:
         content:
@@ -2187,6 +2187,68 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/tuning:
+    get:
+      tags:
+        - Equipment
+      summary: 'The Guiding step: its part, the tuning spot, tonight''s calibration and the Guiding Assistant''s last run.'
+      operationId: GetGuidingTune
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidingTuneDto'
+  /api/v1/equipment/guider/tuning/start:
+    post:
+      tags:
+        - Equipment
+      summary: 'Move the mount to the tuning spot (move_confirmed must be true), calibrate, then the Guiding Assistant (auto, always or skip).'
+      operationId: StartGuidingTune
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuidingTuneStartRequestDto'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidingTuneDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/tuning/stop:
+    post:
+      tags:
+        - Equipment
+      summary: Stop the Guiding step's part that runs; the mount stays where it is.
+      operationId: StopGuidingTune
+      responses:
+        '204':
+          description: No Content
+  /api/v1/equipment/guider/tuning/finish:
+    post:
+      tags:
+        - Equipment
+      summary: 'The Guiding Assistant''s suggestions were applied or put aside: the step is done.'
+      operationId: FinishGuidingTune
+      responses:
+        '204':
+          description: No Content
   /api/v1/equipment/guider/live/deselect:
     post:
       tags:
@@ -9817,6 +9879,14 @@ components:
           $ref: '#/components/schemas/GuiderCalibrationEntryDto'
         defect_map:
           $ref: '#/components/schemas/GuiderCalibrationEntryDto'
+        guider_calibration:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        guiding_assistant:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
     CameraCoolerRequestDto:
       required:
         - enabled
@@ -13416,6 +13486,178 @@ components:
             - number
             - string
           format: double
+    GuidingTuneDto:
+      required:
+        - state
+        - assistant_this_run
+        - spot
+        - spot_refusal
+        - calibrated_tonight
+        - assistant_last_run
+        - assistant_needed
+        - ready_tonight
+        - error
+        - now
+        - assistant
+      type: object
+      properties:
+        state:
+          type: string
+        assistant_this_run:
+          type: boolean
+        spot:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneSpotDto'
+        spot_refusal:
+          type:
+            - 'null'
+            - string
+        calibrated_tonight:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        assistant_last_run:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        assistant_needed:
+          type: boolean
+        ready_tonight:
+          type: boolean
+        error:
+          type:
+            - 'null'
+            - string
+        now:
+          $ref: '#/components/schemas/GuidingTuneNowDto'
+        assistant:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingAssistantStatusDto'
+    GuidingTuneNowDto:
+      required:
+        - exposure_ms
+        - min_move_ra_px
+        - min_move_dec_px
+        - dec_guide_mode
+        - backlash_enabled
+        - backlash_pulse_ms
+        - dec_algorithm
+      type: object
+      properties:
+        exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        min_move_ra_px:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        min_move_dec_px:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dec_guide_mode:
+          type:
+            - 'null'
+            - string
+        backlash_enabled:
+          type:
+            - 'null'
+            - boolean
+        backlash_pulse_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        dec_algorithm:
+          type:
+            - 'null'
+            - string
+        dither_ra_only:
+          type:
+            - 'null'
+            - boolean
+    GuidingTuneRecordDto:
+      required:
+        - at_utc
+        - rig_key
+      type: object
+      properties:
+        at_utc:
+          type: string
+          format: date-time
+        rig_key:
+          type: string
+        dec_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        rotator_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+    GuidingTuneSpotDto:
+      required:
+        - ra_hours
+        - dec_deg
+        - altitude_deg
+        - azimuth_deg
+      type: object
+      properties:
+        ra_hours:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        dec_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        altitude_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        azimuth_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+    GuidingTuneStartRequestDto:
+      type: object
+      properties:
+        move_confirmed:
+          type: boolean
+          default: false
+        assistant:
+          type:
+            - 'null'
+            - string
+          default: auto
     HfrAnalysisDto:
       required:
         - session_id

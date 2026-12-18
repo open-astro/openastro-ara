@@ -87,6 +87,16 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             return response is not null && response.error is null;
         }
 
+        /// <summary>Dither in RA only (or not) on the running guider (<c>set_dither_settings</c> RaOnly). With a one-way Dec
+        /// guide mode a dither the "wrong" way in Dec cannot be guided back, so PHD2 advises RA-only dither then.</summary>
+        public async Task SetDitherRaOnlyAsync(bool raOnly, CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            RequireConnectedForLive();
+            var response = await SendMessage<GenericPhdMethodResponse>(
+                new Phd2NamedSetter("set_dither_settings", new() { ["RaOnly"] = raOnly }), LiveRpcTimeoutMs).ConfigureAwait(false);
+            ThrowOnError("set_dither_settings", response);
+        }
+
         /// <summary>Drop the stored calibration so the next guide start calibrates again.</summary>
         public async Task ClearCalibrationAsync(CancellationToken ct) {
             ct.ThrowIfCancellationRequested();
