@@ -9181,6 +9181,20 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get guideDecOneWayDitherHint =>
       'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.';
+
+  @override
+  String unitsDitherHint(String arcsec, String guidePx) {
+    return '= $arcsec″ on the sky, $guidePx guide-camera px';
+  }
+
+  @override
+  String unitsSettleHint(String guidePx) {
+    return '= $guidePx guide-camera px';
+  }
+
+  @override
+  String get unitsNeedOptics =>
+      'Enter the main and guide optics to see this in guide-camera pixels';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -18444,4 +18458,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get guideDecOneWayDitherHint =>
       'Com Dec em um só sentido, recomenda-se dither só em RA. Deixe desligado se sua câmera tem ruído de padrão fixo forte.';
+
+  @override
+  String unitsDitherHint(String arcsec, String guidePx) {
+    return '= $arcsec″ no céu, $guidePx px da câmera de guia';
+  }
+
+  @override
+  String unitsSettleHint(String guidePx) {
+    return '= $guidePx px da câmera de guia';
+  }
+
+  @override
+  String get unitsNeedOptics =>
+      'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia';
 }

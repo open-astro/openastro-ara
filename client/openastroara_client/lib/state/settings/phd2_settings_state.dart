@@ -38,8 +38,11 @@ class Phd2Settings {
   // Dithering.
   final bool ditherEnabled;
   final int ditherEveryNFrames;
-  final double ditherPixels;
-  final double settlePixels;
+  // Main-camera pixels: the daemon turns them into guide pixels with both
+  // image scales when it dithers (PHD2 counts a dither the same way).
+  final double ditherMainPx;
+  // Arc-seconds: the daemon turns them into guide pixels with the guide scale.
+  final double settleArcsec;
   final int settleTimeSec;
   final int settleTimeoutSec;
 
@@ -51,8 +54,8 @@ class Phd2Settings {
   // §63.5 guider-engine config (pushed to the guider daemon on connect).
   final int guideFocalLength; // mm, 0 = unset
   final double guidePixelSize; // µm, 0 = unset
-  final double raAggressiveness; // 0..1
-  final double decAggressiveness; // 0..1
+  final double raAggressiveness; // 0..1; PHD2's Hysteresis default 0.7
+  final double decAggressiveness; // 0..1; PHD2's Resist Switch default 1.0
   final double minimumMove; // px, RA (historical name — one value for both axes before #1156)
   final double decMinimumMove; // px, Dec (#1156)
   final String decGuideMode; // auto | north | south | off
@@ -102,8 +105,8 @@ class Phd2Settings {
     required this.phd2Profile,
     required this.ditherEnabled,
     required this.ditherEveryNFrames,
-    required this.ditherPixels,
-    required this.settlePixels,
+    required this.ditherMainPx,
+    required this.settleArcsec,
     required this.settleTimeSec,
     required this.settleTimeoutSec,
     required this.guiderSetupType,
@@ -135,8 +138,8 @@ class Phd2Settings {
     String? phd2Profile,
     bool? ditherEnabled,
     int? ditherEveryNFrames,
-    double? ditherPixels,
-    double? settlePixels,
+    double? ditherMainPx,
+    double? settleArcsec,
     int? settleTimeSec,
     int? settleTimeoutSec,
     String? guiderSetupType,
@@ -167,8 +170,8 @@ class Phd2Settings {
         phd2Profile: phd2Profile ?? this.phd2Profile,
         ditherEnabled: ditherEnabled ?? this.ditherEnabled,
         ditherEveryNFrames: ditherEveryNFrames ?? this.ditherEveryNFrames,
-        ditherPixels: ditherPixels ?? this.ditherPixels,
-        settlePixels: settlePixels ?? this.settlePixels,
+        ditherMainPx: ditherMainPx ?? this.ditherMainPx,
+        settleArcsec: settleArcsec ?? this.settleArcsec,
         settleTimeSec: settleTimeSec ?? this.settleTimeSec,
         settleTimeoutSec: settleTimeoutSec ?? this.settleTimeoutSec,
         guiderSetupType: guiderSetupType ?? this.guiderSetupType,
@@ -232,14 +235,14 @@ class Phd2SettingsNotifier extends SelfLoadingSection<Phd2Settings> {
     edit((c) => c.copyWith(ditherEveryNFrames: v));
   }
 
-  void setDitherPixels(double v) {
+  void setDitherMainPx(double v) {
     if (v < 0) return;
-    edit((c) => c.copyWith(ditherPixels: v));
+    edit((c) => c.copyWith(ditherMainPx: v));
   }
 
-  void setSettlePixels(double v) {
+  void setSettleArcsec(double v) {
     if (v < 0) return;
-    edit((c) => c.copyWith(settlePixels: v));
+    edit((c) => c.copyWith(settleArcsec: v));
   }
 
   void setSettleTimeSec(int v) {

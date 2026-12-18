@@ -1078,8 +1078,8 @@ void main() {
       'brings in, never from the shown value (ADR 0015)', (tester) async {
     const rigCopy = TestPhd2Settings(
       ditherEveryNFrames: 4,
-      ditherPixels: 12,
-      settlePixels: 3,
+      ditherMainPx: 12,
+      settleArcsec: 3,
       settleTimeSec: 30,
       settleTimeoutSec: 120,
       minimumMove: 0.4,
@@ -1089,8 +1089,8 @@ void main() {
       (null, 'simple-guider-dither-up', (p) => p.ditherEveryNFrames),
       ('tuning', 'simple-guider-min-move-ra-up', (p) => p.minimumMove),
       ('tuning', 'simple-guider-min-move-dec-down', (p) => p.decMinimumMove),
-      ('tuning', 'simple-guider-dither-px-up', (p) => p.ditherPixels),
-      ('tuning', 'simple-guider-settle-px-up', (p) => p.settlePixels),
+      ('tuning', 'simple-guider-dither-px-up', (p) => p.ditherMainPx),
+      ('tuning', 'simple-guider-settle-px-up', (p) => p.settleArcsec),
       ('tuning', 'simple-guider-settle-time-up', (p) => p.settleTimeSec),
       ('tuning', 'simple-guider-settle-timeout-down', (p) => p.settleTimeoutSec),
     ]) {
@@ -1238,14 +1238,14 @@ void main() {
     final c = await _pump(tester, _wire(), rig: [profileApiProvider.overrideWithValue(_Profile())]);
     c.read(phd2SettingsProvider.notifier)
       ..setDitherEnabled(true)
-      ..setDitherPixels(5);
+      ..setDitherMainPx(5);
     await tester.pump();
     await _tab(tester, 'tuning');
     expect(find.text('5 px'), findsOneWidget);
     await tester.tap(find.byKey(const Key('simple-guider-dither-px-up')));
     await tester.pump();
     await tester.pump();
-    expect(c.read(phd2SettingsProvider).value!.ditherPixels, 6);
+    expect(c.read(phd2SettingsProvider).value!.ditherMainPx, 6);
     c.read(phd2SettingsProvider.notifier).setDitherEnabled(false);
     await tester.pump();
     expect(find.byKey(const Key('simple-guider-dither-px-up')), findsNothing);

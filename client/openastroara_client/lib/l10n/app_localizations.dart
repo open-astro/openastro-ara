@@ -15011,6 +15011,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.'**
   String get guideDecOneWayDitherHint;
+
+  /// The dither size in other units under the main-camera pixels field; arcsec and guidePx are numbers
+  ///
+  /// In en, this message translates to:
+  /// **'= {arcsec}″ on the sky, {guidePx} guide-camera px'**
+  String unitsDitherHint(String arcsec, String guidePx);
+
+  /// The settle tolerance in guide-camera pixels under the arc-seconds field
+  ///
+  /// In en, this message translates to:
+  /// **'= {guidePx} guide-camera px'**
+  String unitsSettleHint(String guidePx);
+
+  /// Shown under the dither and settle fields while an image scale is unknown
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the main and guide optics to see this in guide-camera pixels'**
+  String get unitsNeedOptics;
 }
 
 class _AppLocalizationsDelegate

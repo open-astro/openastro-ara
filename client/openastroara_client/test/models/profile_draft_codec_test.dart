@@ -60,7 +60,7 @@ void main() {
       ..setupType = 'oag'
       ..guideFocalLengthMm = 250
       ..guidePixelSizeUm = 3.75
-      ..ditherPixels = 3
+      ..ditherMainPx = 3
       ..settleDuration = const Duration(seconds: 15)
       ..buildDarksOnFinish = false
       ..darkFrameCount = 7;

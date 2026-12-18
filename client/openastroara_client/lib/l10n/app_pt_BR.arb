@@ -2482,5 +2482,8 @@
   "guideSuggestDither": "Dither",
   "guideDitherRaOnly": "Só RA",
   "guideDitherBothAxes": "Os dois eixos",
-  "guideDecOneWayDitherHint": "Com Dec em um só sentido, recomenda-se dither só em RA. Deixe desligado se sua câmera tem ruído de padrão fixo forte."
+  "guideDecOneWayDitherHint": "Com Dec em um só sentido, recomenda-se dither só em RA. Deixe desligado se sua câmera tem ruído de padrão fixo forte.",
+  "unitsDitherHint": "= {arcsec}″ no céu, {guidePx} px da câmera de guia",
+  "unitsSettleHint": "= {guidePx} px da câmera de guia",
+  "unitsNeedOptics": "Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia"
 }

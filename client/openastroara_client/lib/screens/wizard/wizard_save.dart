@@ -243,8 +243,8 @@ Phd2Settings applyDraftToPhd2(
   return base.copyWith(
     host: host,
     port: port,
-    ditherPixels: g.ditherPixels,
-    settlePixels: g.settleThresholdPx,
+    ditherMainPx: g.ditherMainPx,
+    settleArcsec: g.settleArcsec,
     settleTimeSec: g.settleDuration.inSeconds,
     // §63.17 — null (untouched picker) keeps the base profile's selection.
     guiderCamera: g.guiderPick?.camera,

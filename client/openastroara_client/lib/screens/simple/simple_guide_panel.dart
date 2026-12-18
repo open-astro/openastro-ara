@@ -467,7 +467,7 @@ class _SimpleGuiderTuning extends ConsumerWidget {
     // Not in from the rig yet: "—" for each value (ADR 0015); a step loads
     // the rig's copy first and steps from it.
     final phd2 = ref.watch(phd2SettingsProvider).value;
-    final px = phd2?.ditherPixels;
+    final px = phd2?.ditherMainPx;
     // Label beside a narrower stepper: this tab has six of them to fit on an iPad.
     // Read whole, because "For" or "RA" means nothing without its group.
     Widget row(String label, Widget stepper, {required String id, String? group}) => Semantics(
@@ -521,8 +521,8 @@ class _SimpleGuiderTuning extends ConsumerWidget {
               text: px == null
                   ? '—'
                   : '${px == px.roundToDouble() ? px.round() : px} px',
-              onLess: () => save((p) => p.ditherPixels > 1 ? p.copyWith(ditherPixels: p.ditherPixels - 1) : p),
-              onMore: () => save((p) => p.ditherPixels < 30 ? p.copyWith(ditherPixels: p.ditherPixels + 1) : p),
+              onLess: () => save((p) => p.ditherMainPx > 1 ? p.copyWith(ditherMainPx: p.ditherMainPx - 1) : p),
+              onMore: () => save((p) => p.ditherMainPx < 30 ? p.copyWith(ditherMainPx: p.ditherMainPx + 1) : p),
             ),
           ),
         Text(l10n.guideSettle, style: AraText.caption),
@@ -533,10 +533,10 @@ class _SimpleGuiderTuning extends ConsumerWidget {
           simpleWindowStepper(
             id: 'simple-guider-settle-px',
             name: '${l10n.guideSettle}, ${l10n.guideSettleWithin}',
-            text: phd2 == null ? '—' : '${phd2.settlePixels.toStringAsFixed(1)} px',
+            text: phd2 == null ? '—' : '${phd2.settleArcsec.toStringAsFixed(1)}″',
             onLess: () => save((p) =>
-                p.settlePixels > 0.1 ? p.copyWith(settlePixels: _stepped(p.settlePixels, -0.1)) : p),
-            onMore: () => save((p) => p.copyWith(settlePixels: _stepped(p.settlePixels, 0.1))),
+                p.settleArcsec > 0.1 ? p.copyWith(settleArcsec: _stepped(p.settleArcsec, -0.1)) : p),
+            onMore: () => save((p) => p.copyWith(settleArcsec: _stepped(p.settleArcsec, 0.1))),
           ),
         ),
         row(

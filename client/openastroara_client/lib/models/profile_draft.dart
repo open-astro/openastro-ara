@@ -234,8 +234,8 @@ class GuiderSettings {
   String? setupType;
   int? guideFocalLengthMm;
   double? guidePixelSizeUm;
-  double ditherPixels = 5.0;
-  double settleThresholdPx = 1.5;
+  double ditherMainPx = 5.0;
+  double settleArcsec = 1.5;
   Duration settleDuration = const Duration(seconds: 10);
 
   // §76.2 screen 4 — the user's guide exposure range (Joey: mount-dependent —

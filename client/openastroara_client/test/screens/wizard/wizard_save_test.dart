@@ -174,14 +174,14 @@ void main() {
       final d = ProfileDraft();
       d.guider
         ..hostPort = 'guidepi:4401'
-        ..ditherPixels = 4
-        ..settleThresholdPx = 1.2
+        ..ditherMainPx = 4
+        ..settleArcsec = 1.2
         ..settleDuration = const Duration(seconds: 12);
       final out = applyDraftToPhd2(const TestPhd2Settings(), d);
       expect(out.host, 'guidepi');
       expect(out.port, 4401);
-      expect(out.ditherPixels, 4);
-      expect(out.settlePixels, 1.2);
+      expect(out.ditherMainPx, 4);
+      expect(out.settleArcsec, 1.2);
       expect(out.settleTimeSec, 12);
     });
 

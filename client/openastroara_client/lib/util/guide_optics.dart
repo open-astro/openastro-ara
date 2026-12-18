@@ -38,3 +38,23 @@ bool guideFocalLengthLooksCopiedFromMainScope(
       guideFocalLengthMm ==
           derivedOagGuideFocalLength(mainFocalLengthMm, reducerFactor);
 }
+
+/// Arc-seconds per pixel for [pixelSizeUm] behind [focalLengthMm], or null
+/// when either is unset (≤ 0). The daemon's GuidingUnits.ImageScale.
+double? imageScaleArcsecPerPx(double pixelSizeUm, double focalLengthMm) =>
+    pixelSizeUm > 0 && focalLengthMm > 0
+        ? 206.265 * pixelSizeUm / focalLengthMm
+        : null;
+
+/// The dither size in guide-camera pixels for [mainPx] main-camera pixels:
+/// × main scale ÷ guide scale, as the daemon sends it. Null when a scale is
+/// unknown (the daemon then sends the number as it is).
+double? ditherGuidePx(double mainPx, double? mainScale, double? guideScale) =>
+    mainScale != null && guideScale != null && guideScale > 0
+        ? mainPx * mainScale / guideScale
+        : null;
+
+/// A settle tolerance in arc-seconds as guide-camera pixels, or null when the
+/// guide scale is unknown.
+double? settleGuidePx(double arcsec, double? guideScale) =>
+    guideScale != null && guideScale > 0 ? arcsec / guideScale : null;

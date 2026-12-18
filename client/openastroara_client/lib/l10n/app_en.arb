@@ -10369,5 +10369,11 @@
   "guideDitherBothAxes": "Both axes",
   "@guideDitherBothAxes": {"description": "Guiding Assistant suggestion or Dec mode hint"},
   "guideDecOneWayDitherHint": "With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.",
-  "@guideDecOneWayDitherHint": {"description": "Guiding Assistant suggestion or Dec mode hint"}
+  "@guideDecOneWayDitherHint": {"description": "Guiding Assistant suggestion or Dec mode hint"},
+  "unitsDitherHint": "= {arcsec}″ on the sky, {guidePx} guide-camera px",
+  "@unitsDitherHint": {"description": "The dither size in other units under the main-camera pixels field; arcsec and guidePx are numbers", "placeholders": {"arcsec": {"type": "String"}, "guidePx": {"type": "String"}}},
+  "unitsSettleHint": "= {guidePx} guide-camera px",
+  "@unitsSettleHint": {"description": "The settle tolerance in guide-camera pixels under the arc-seconds field", "placeholders": {"guidePx": {"type": "String"}}},
+  "unitsNeedOptics": "Enter the main and guide optics to see this in guide-camera pixels",
+  "@unitsNeedOptics": {"description": "Shown under the dither and settle fields while an image scale is unknown"}
 }

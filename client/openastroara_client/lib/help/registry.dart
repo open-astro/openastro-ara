@@ -1378,26 +1378,25 @@ const Map<String, Help> helpRegistry = {
   // §63 OpenAstro Guider — help on the genuinely non-obvious controls. Host/port/profile
   // are self-explanatory; settle-time + force-calibration get help because
   // their behaviour interacts with §35 + §38 in non-obvious ways.
-  'eq.guider.dither_pixels': Help(
-    key: 'eq.guider.dither_pixels',
+  'eq.guider.dither_main_px': Help(
+    key: 'eq.guider.dither_main_px',
     title: 'Dither amplitude',
     body:
-        'How many guide-camera pixels to shift the mount between exposures. Larger amplitudes randomize fixed-pattern noise more aggressively but mean longer settle times.\n\n'
-        '* **3-5 px**: conservative. Settles fast on most mounts.\n'
+        'How far to shift the picture between exposures, in **main-camera pixels** (what moves in your frames). Ara turns it into guide-camera pixels with both image scales when it dithers, as PHD2 does. Larger amplitudes randomize fixed-pattern noise more but take longer to settle.\n\n'
+        '* **3-5 px**: conservative. Settles fast on most mounts. 5 is the default.\n'
         '* **5-10 px**: aggressive. Better noise reduction in stacks; needs a stable mount + good RMS.\n'
-        '* **>10 px**: usually overkill; can push the guide star off the chip on small guide scopes.',
+        '* **>10 px**: usually overkill.',
     relatedSettings: [
       'eq.guider.dither_every_n_frames',
-      'eq.guider.settle_pixels',
+      'eq.guider.settle_arcsec',
     ],
   ),
-  'eq.guider.settle_pixels': Help(
-    key: 'eq.guider.settle_pixels',
+  'eq.guider.settle_arcsec': Help(
+    key: 'eq.guider.settle_arcsec',
     title: 'Settle threshold',
     body:
-        'Once a dither completes, OpenAstro Guider considers the guider re-settled when guide-RMS error stays below this many pixels for `settle_time` seconds.\n\n'
-        'Tight thresholds (0.5-1.0 px) catch the last bit of motion but waste time on mounts that hover at 1 px RMS — they\'ll never converge.\n'
-        '1.5 px (default) is a sensible middle ground. Loosen to 2-3 px for slower mounts; tighten only if your guide RMS routinely sits below 1 px.',
+        'Once a dither completes, the guider is settled when the guide error stays inside this many **arc-seconds** for `settle_time` seconds. Arc-seconds mean the same on any guide scope; Ara turns them into guide-camera pixels when it dithers.\n\n'
+        '1.5″ is the default. On a night of poor seeing a dither uses twice the recent guiding RMS instead when that is larger (up to 4″), so it can still settle.',
     relatedSettings: [
       'eq.guider.settle_time_sec',
       'eq.guider.settle_timeout_sec',
@@ -1407,10 +1406,10 @@ const Map<String, Help> helpRegistry = {
     key: 'eq.guider.settle_timeout_sec',
     title: 'Settle timeout',
     body:
-        'Hard maximum on settle wait. If the threshold isn\'t met by this point, exposure resumes anyway. The plate-solve-failed notification (and guider-lost retry budget) take over from here if guide quality stays bad.\n\n'
+        'How long to wait for the settle. If the guider has not settled by then, Ara waits once more while it guides; still unsettled, the next exposure starts and is marked "started unsettled". The plate-solve-failed notification (and guider-lost retry budget) take over from here if guide quality stays bad.\n\n'
         '60s is the default. Bump to 120-180s on slow mounts; drop to 30s if you\'d rather skip frames than burn time on a stuck guider.',
     relatedSettings: [
-      'eq.guider.settle_pixels',
+      'eq.guider.settle_arcsec',
       'safety.policies.guider_retry_timeout',
     ],
   ),
