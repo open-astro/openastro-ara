@@ -2281,7 +2281,7 @@ void main() {
       expect(find.byIcon(Icons.refresh), findsNothing);
       final refreshers = ProviderScope.containerOf(tester.element(find.byType(StatsDashboardScreen)))
           .read(statsPullRefreshersProvider);
-      expect(refreshers, hasLength(4), reason: 'Overview, Best frames, Achievements and the Calendar heatmap');
+      expect(refreshers, hasLength(5), reason: 'Overview, Guiding tonight, Best frames, Achievements and the Calendar heatmap');
       var pulled = 0;
       Future<void> probe() async => pulled++;
       refreshers.add(probe);
