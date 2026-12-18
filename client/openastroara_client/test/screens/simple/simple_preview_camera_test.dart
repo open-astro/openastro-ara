@@ -260,8 +260,10 @@ void main() {
     expect(_c.read(previewCameraProvider), PreviewCamera.guide, reason: 'its stop is on that row');
   });
 
-  testWidgets('picking Guide swaps to its own exposure and gain, with no Filter or Loop / Single', (tester) async {
-    await _pump(tester, const SimpleSettingsPopover());
+  testWidgets("picking Guide swaps to its gain and a link to Standard's guider page, with no exposure, Filter or "
+      'Loop / Single', (tester) async {
+    var opened = 0;
+    await _pump(tester, SimpleSettingsPopover(onGuiderPage: () => opened++));
     await tester.tap(_row('guide'));
     await tester.pump();
     expect(_c.read(previewCameraProvider), PreviewCamera.guide);
@@ -269,10 +271,15 @@ void main() {
     expect(find.byType(FilterDropdown), findsNothing);
     expect(find.text('Loop'), findsNothing);
     expect(find.text('Single'), findsNothing);
-    expect(find.text("The guider's own"), findsOneWidget, reason: 'the guider keeps its own exposure until one is set');
+    // Ara sets the guide exposure in the Guiding step (maintainer, 2026-12-17).
+    expect(find.byKey(const Key('simple-guide-exposure')), findsNothing);
+    expect(find.byKey(const Key('simple-exposure')), findsNothing);
+    await tester.tap(find.byKey(const Key('simple-guide-expert-settings')));
+    expect(opened, 1);
   });
 
-  testWidgets("Preview › Guide's Exposure is the guider's, which its loop uses (#1884 review)", (tester) async {
+  testWidgets("Preview › Guide reads the guider's exposure, which its loop uses, and sets none (#1884 review)",
+      (tester) async {
     await _pump(tester, Column(children: [
       const SimpleSettingsPopover(),
       const SimpleInfoPanel(),
@@ -282,11 +289,10 @@ void main() {
     _c.read(previewCameraProvider.notifier).set(PreviewCamera.guide);
     await tester.pump();
     await tester.pump();
-    expect(find.descendant(of: find.byKey(const Key('simple-guide-exposure')), matching: find.text('4 s')),
-        findsOneWidget, reason: 'the tile shows and sets the exposure the plain loop runs at');
+    expect(find.byKey(const Key('simple-guide-exposure')), findsNothing, reason: 'Ara sets it, in the Guiding step');
     expect(find.byKey(const Key('simple-exposure')), findsNothing, reason: 'no focus-loop exposure beside this shutter');
     expect(tester.widget<Text>(find.byKey(const Key('caption'))).data, contains('4 s'));
-    expect(find.text('4 s'), findsNWidgets(2), reason: 'the tile and the Info tile agree');
+    expect(find.text('4 s'), findsOneWidget, reason: 'the Info tile reads the exposure the plain loop runs at');
   });
 
   testWidgets("the guider's own loop leaves the Guide row usable and locks Main (#1884 review)", (tester) async {

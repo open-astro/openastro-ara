@@ -1824,12 +1824,6 @@ void main() {
     expect(panel.bottom, lessThanOrEqualTo(768 - kSimpleInset));
     expect(panel.top, greaterThanOrEqualTo(kSimpleInset * 2 + kSimpleBarHeight + kSimpleStatusHeight),
         reason: 'under the status pill');
-    // #1722 — the longest other tab has to fit too.
-    await tester.tap(find.byKey(const Key('simple-guider-tab-tuning')));
-    await tester.pump();
-    expect(find.byKey(const Key('simple-window-row-RA minimum move')), findsOneWidget);
-    expect(scroll.position.maxScrollExtent, 0, reason: 'Tuning fits as well');
-    expect(tester.getRect(find.byKey(const Key('simple-guide-panel'))).bottom, lessThanOrEqualTo(768 - kSimpleInset));
     // #1759 — Tools with its longest lines: the shared refusal (guiding) above a failed run's reason, cut to
     // two lines. The test font is about twice as wide as the iPad's, so the prose wraps to five lines here
     // (two on the iPad): 1.3x text no longer stands in for it on this tab, and 1.0x does.
@@ -1838,8 +1832,14 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.0;
     await tester.pump();
     expect(find.textContaining('Last run failed'), findsOneWidget);
-    expect(scroll.position.maxScrollExtent, 0, reason: 'Tools fits as well');
-    expect(tester.getRect(find.byKey(const Key('simple-guide-panel'))).bottom, lessThanOrEqualTo(768 - kSimpleInset));
+    // Guide has no sliders now (maintainer, 2026-12-17), so it is shorter than Tools: Tools grows down from the
+    // top Guide was centred at and, with this wide test font, scrolls the rest, never past the bottom row.
+    final room = tester.getRect(
+        find.ancestor(of: find.byKey(const Key('simple-guide-panel')), matching: find.byType(Scrollable)).first);
+    expect(room.bottom, lessThanOrEqualTo(768 - kSimpleInset), reason: 'Tools stops above the bottom row');
+    await tester.ensureVisible(find.textContaining('Last run failed'));
+    await tester.pump();
+    expect(find.textContaining('Last run failed').hitTestable(), findsOneWidget);
   });
 
   testWidgets("with the histogram showing, Tools with every suggestion listed grows past Guide's height and scrolls "
@@ -3027,9 +3027,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final panel = find.byKey(const Key('simple-guide-panel'));
     final top = tester.getRect(panel).top;
-    await tester.tap(find.byKey(const Key('simple-guider-tab-tuning')));
-    await tester.pump();
-    expect(tester.getRect(panel).top, top, reason: 'Tuning');
     await tester.tap(find.byKey(const Key('simple-guider-tab-tools')));
     await tester.pump();
     expect(tester.getRect(panel).top, top, reason: 'Tools, every suggestion listed: the tallest tab');
