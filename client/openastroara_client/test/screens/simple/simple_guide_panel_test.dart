@@ -635,6 +635,22 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Apply 2 suggestions'), findsOneWidget, reason: 'the only filled control');
     });
 
+    testWidgets('a finished run that says to focus the guide scope shows it as a tip on its row, with no Apply',
+        (tester) async {
+      final a = _Assistant(_assistant('done', recs: {
+        'messages': [
+          {'id': 'StarHFD', 'text': 'Consider trying to improve focus on the guide camera'},
+        ],
+      }));
+      await _pump(tester, _wire(runtime: 'stopped'), rig: rig(_GuiderEquipment(), assistant: a));
+      await _tab(tester, 'tools');
+      expect(find.byKey(const Key('simple-guider-assistant-tip-focusGuideCamera')), findsOneWidget);
+      expect(find.text("Guide camera looks out of focus: adjust the guide scope's focus for smaller stars."),
+          findsOneWidget);
+      expect(find.text('Done. Nothing to apply.'), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing, reason: 'a tip has nothing to apply');
+    });
+
     testWidgets('a loop stops Recalibrate only, and says so on its row', (tester) async {
       await _pump(tester, _wire(runtime: 'looping'), rig: rig(_GuiderEquipment()));
       await _tab(tester, 'tools');

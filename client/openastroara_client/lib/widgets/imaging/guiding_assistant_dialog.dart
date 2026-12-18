@@ -12,6 +12,7 @@ import 'guide_camera_panel.dart' show GuideCameraView;
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 import '../adaptive_controls.dart';
+import '../guiding_assistant_tip_listener.dart' show guidingAssistantTipText;
 
 Future<void> showGuidingAssistantDialog(BuildContext context) =>
     showDialog<void>(
@@ -560,26 +561,40 @@ class _Suggestions extends StatelessWidget {
               'Min-move is set from the seeing, so guiding ignores the twinkle and chases the drift.',
               style: text.bodySmall?.copyWith(color: AraColors.textSecondary),
             ),
-          for (final m in recs.messages)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.info_outline,
-                    size: 14,
-                    color: AraColors.accentInfo,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(m.text, style: text.bodySmall)),
-                ],
-              ),
+          // What Ara cannot apply, in plain words; the guider's own line for the rest.
+          for (final tip in recs.tips)
+            _Note(
+              key: Key('ga-tip-${tip.name}'),
+              text: guidingAssistantTipText(context.l10n, tip),
             ),
+          for (final m in recs.messages)
+            if (GuidingAssistantTip.fromMessageId(m.id) == null)
+              _Note(text: m.text),
         ],
       ),
     );
   }
+}
+
+/// One line of advice under the suggestions.
+class _Note extends StatelessWidget {
+  final String text;
+  const _Note({super.key, required this.text});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.info_outline, size: 14, color: AraColors.accentInfo),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Table extends StatelessWidget {

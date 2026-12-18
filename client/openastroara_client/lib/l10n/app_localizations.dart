@@ -5700,6 +5700,36 @@ abstract class AppLocalizations {
   /// **'{count, plural, =0{Done. Nothing to apply.} =1{Done. 1 suggestion to apply.} other{Done. {count} suggestions to apply.}}'**
   String guideToolDone(int count);
 
+  /// A Guiding Assistant tip (not an alert): the guide star is wide, so the guide scope needs focusing by hand.
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera looks out of focus: adjust the guide scope\'s focus for smaller stars.'**
+  String get guideTipFocusGuideCamera;
+
+  /// No description provided for @guideTipBrighterStar.
+  ///
+  /// In en, this message translates to:
+  /// **'Guide star was faint: pick a brighter star or use a longer guide exposure.'**
+  String get guideTipBrighterStar;
+
+  /// No description provided for @guideTipPolarAlign.
+  ///
+  /// In en, this message translates to:
+  /// **'Polar alignment could be better: run Polar Align for steadier guiding.'**
+  String get guideTipPolarAlign;
+
+  /// No description provided for @guideTipRecalibrate.
+  ///
+  /// In en, this message translates to:
+  /// **'The last guider calibration had a problem: recalibrate the guider.'**
+  String get guideTipRecalibrate;
+
+  /// No description provided for @guideTipBinGuideCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera pixels are very small for this guide scope: try binning the guide camera.'**
+  String get guideTipBinGuideCamera;
+
   /// No description provided for @guideToolFailed.
   ///
   /// In en, this message translates to:
