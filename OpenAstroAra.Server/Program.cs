@@ -578,6 +578,11 @@ public partial class Program {
             guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
                 ? r.MechanicalPosition
                 : null;
+            // A guiding start on a new target starts the live RMS window over.
+            guider.MountRaDec = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
+                && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
+                ? (t.RightAscension, t.Declination)
+                : null;
             guider.MountPointing = () => {
                 var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
                 if (info is not { Connected: true } || !double.IsFinite(info.SiderealTime)) {
