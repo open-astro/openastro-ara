@@ -68,13 +68,14 @@ class _GuidingAssistantTipListenerState
       return;
     }
     if (!mounted || !status.isDone) return;
-    for (final tip
-        in status.recommendations?.tips ?? const <GuidingAssistantTip>[]) {
-      notify(
-        guidingAssistantTipText(l10n, tip),
-        snackBarDuration: kGuidingAssistantTipLife,
-      );
-    }
+    final tips = status.recommendations?.tips ?? const <GuidingAssistantTip>[];
+    if (tips.isEmpty) return;
+    // One notice for the run, however many tips: a queue of snackbars would
+    // take a minute to get through.
+    notify(
+      [for (final tip in tips) guidingAssistantTipText(l10n, tip)].join(' '),
+      snackBarDuration: kGuidingAssistantTipLife,
+    );
   }
 
   @override

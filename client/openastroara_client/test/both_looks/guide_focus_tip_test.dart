@@ -6,7 +6,8 @@ import 'looks.dart';
 
 const _assistant = '/api/v1/equipment/guider/live/assistant';
 const _tip =
-    "Guide camera looks out of focus: adjust the guide scope's focus for smaller stars.";
+    "Guide camera looks out of focus: adjust the guide scope's focus for smaller stars."
+    ' Polar alignment could be better: run Polar Align for steadier guiding.';
 
 /// A finished Guiding Assistant run whose guide star was wide.
 Map<String, Object?> _done() => {
@@ -22,6 +23,10 @@ Map<String, Object?> _done() => {
         {
           'id': 'StarHFD',
           'text': 'Consider trying to improve focus on the guide camera',
+        },
+        {
+          'id': 'PA',
+          'text': 'Polar alignment error > 5 arc-min; that could probably be improved.',
         },
       ],
     },
@@ -61,7 +66,11 @@ void main() {
           'state': 'done',
         });
         await settle(tester);
-        expect(find.text(_tip), findsOneWidget);
+        expect(
+          find.text(_tip),
+          findsOneWidget,
+          reason: 'one notice for the run',
+        );
         expect(
           rig.told.skip(told),
           isEmpty,
