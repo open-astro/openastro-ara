@@ -129,7 +129,8 @@ public static partial class EquipmentEndpoints {
             return result is IResult r ? r : Results.Ok(result);
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
+        } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
+            // A declared Refusal (ADR 0022) goes on to the refusal handler, with its reason.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
@@ -796,8 +797,8 @@ public static partial class EquipmentEndpoints {
             .Produces<GuidingTuneDto>(StatusCodes.Status200OK)
             .WithName("GetGuidingTune")
             .WithSummary("The Guiding step: its part, the tuning spot, tonight's calibration and the Guiding Assistant's last run.");
-        guider.MapPost("/tuning/start", ([FromBody] GuidingTuneStartRequestDto request, GuidingTuneService tune) =>
-                GuiderLiveResultAsync(() => Task.FromResult(tune.Start(request))))
+        guider.MapPost("/tuning/start", ([FromBody] GuidingTuneStartRequestDto request, GuidingTuneService tune, CancellationToken ct) =>
+                GuiderLiveResultAsync(() => tune.StartAsync(request, ct)))
             .Accepts<GuidingTuneStartRequestDto>("application/json")
             .Produces<GuidingTuneDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)

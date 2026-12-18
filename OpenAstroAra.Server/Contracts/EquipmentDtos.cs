@@ -315,7 +315,14 @@ public sealed record TelescopeStateDto(
     // are refused until the user confirms Home (#2173: for stop_unconfirmed only, a Home search that ends at Home is enough). The reason is one of
     // at_home_on_connect | pose_jump_on_reconnect | at_home_without_command | pose_jump_in_session.
     bool PositionUnverified = false,
-    string? PositionUnverifiedReason = null);
+    string? PositionUnverifiedReason = null,
+    // Item L — where the mount says it points, for the "Is the mount at Home?" question and the Mount page: the
+    // altitude and azimuth (degrees, azimuth from north through east) worked out from the mount's RA/Dec, the
+    // profile's site and the daemon's clock (null without a site or a position), and its pier side
+    // ("east" | "west", null when the mount cannot say).
+    double? AltitudeDegrees = null,
+    double? AzimuthDegrees = null,
+    string? SideOfPier = null);
 
 /// <summary>#2070 — one mount whose position is unverified, as the daemon keeps it across restarts.</summary>
 public sealed record MountPoseEntry(string DeviceId, string Reason);

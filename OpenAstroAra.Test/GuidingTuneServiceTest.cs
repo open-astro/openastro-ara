@@ -13,6 +13,7 @@
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
@@ -57,6 +58,9 @@ namespace OpenAstroAra.Test {
             public IReadOnlyList<string>? AppliedWhich;
 
             private void Note(string call) { lock (Calls) { Calls.Add(call); } }
+
+            public RefusalException? Unverified;
+            public Task<RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) => Task.FromResult(Unverified);
 
             public (GuidingTuneSpotDto? Spot, string? Refusal) PickSpot(DateTimeOffset atUtc) => (Spot, null);
             public GuidingTuneRecordDto? CalibrationTonight() => Tonight;
@@ -162,6 +166,22 @@ namespace OpenAstroAra.Test {
             using (svc) {
                 Assert.Throws<ArgumentOutOfRangeException>(() => svc.Start(new GuidingTuneStartRequestDto(MoveConfirmed: false)));
                 Assert.That(rig.Calls, Is.Empty, "no slew without the person's Move the mount");
+            }
+        }
+
+        // Item L — the move to the spot is refused before the step starts, with the reason the app asks about.
+        [Test]
+        public async Task A_start_while_the_mounts_position_is_unverified_is_refused_up_front_and_nothing_moves() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Unverified = TelescopeService.PositionUnverifiedRefusal(MountPoseTrust.AtHomeOnConnect, canFindHome: true);
+
+                var refusal = await Assert.ThrowsAsync<RefusalException>(() =>
+                    svc.StartAsync(new GuidingTuneStartRequestDto(MoveConfirmed: true), CancellationToken.None));
+
+                Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified));
+                Assert.That((await svc.GetAsync(CancellationToken.None)).State, Is.Not.EqualTo(GuidingTuneService.Moving));
+                Assert.That(rig.Calls, Is.Empty, "nothing moves");
             }
         }
 

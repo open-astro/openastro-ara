@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -35,6 +36,9 @@ public interface IGuidingTuneRig {
     /// <summary>A person's GoTo (the same path and refusals as the app's Go to), returning once the mount stopped.</summary>
     Task SlewAsync(double raHours, double decDeg, CancellationToken ct);
     Task AbortSlewAsync();
+    /// <summary>Item L — the ADR 0022 <c>mount-position-unverified</c> refusal a person's GoTo would get now, or null when
+    /// the mount's position may be trusted. Asked before the step starts, so the app can ask "Is the mount at Home?".</summary>
+    Task<RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) => Task.FromResult<RefusalException?>(null);
     /// <summary>Calibrate the guider here and guide; false with the guider's reason when it could not.</summary>
     Task<(bool Ok, string? Error)> CalibrateAsync(CancellationToken ct);
     /// <summary>Stop guiding, loop the guide camera and lock on a star, ready for the assistant.</summary>
@@ -222,6 +226,17 @@ public sealed partial class GuidingTuneService : IDisposable {
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             return false;
         }
+    }
+
+    /// <summary>Item L — <see cref="Start"/>, refused first with the mount-position-unverified refusal (ADR 0022) while the
+    /// mount's position is not trusted: the move to the spot would be refused inside the run, where the app could only
+    /// show a sentence.</summary>
+    public async Task<GuidingTuneDto> StartAsync(GuidingTuneStartRequestDto request, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.MoveConfirmed && await _rig.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified) {
+            throw unverified;
+        }
+        return Start(request);
     }
 
     /// <summary>Start the step. Refused (400) without the person's "Move the mount", (409) while it runs, and (409)
@@ -851,6 +866,9 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
     }
 
     public Task AbortSlewAsync() => _telescope.AbortSlewAsync(CancellationToken.None);
+
+    public Task<RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) =>
+        _telescope.PositionUnverifiedRefusalAsync(ct);
 
     public async Task<(bool Ok, string? Error)> CalibrateAsync(CancellationToken ct) {
         var ok = await _guider.CalibrateForTonightAsync(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), ct).ConfigureAwait(false);

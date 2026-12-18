@@ -189,11 +189,39 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             var connected = state == EquipmentConnectionState.Connected;
             // #2070 — read from the trust state itself, never a copy a tick old: a confirm shows at once.
             var runtime = connected
-                ? _runtime with { PositionUnverified = PoseTrust.Reason is not null, PositionUnverifiedReason = PoseTrust.Reason }
+                ? _runtime with {
+                    PositionUnverified = PoseTrust.Reason is not null,
+                    PositionUnverifiedReason = PoseTrust.Reason,
+                    SideOfPier = PierSideWord(_sideOfPier),
+                }
                 : IdleRuntime;
             var caps = connected ? _capabilities : null;
-            return Task.FromResult<TelescopeDto?>(new TelescopeDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
+            return Task.FromResult<TelescopeDto?>(new TelescopeDto(device.UniqueId, device.Name, state, caps,
+                connected ? WithAltAz(runtime, _profileStore?.GetSiteSettings(), PoseClock.GetUtcNow()) : runtime,
+                WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
+    }
+
+    /// <summary>Item L — the mount's pier side as the wire says it; null when it cannot say.</summary>
+    internal static string? PierSideWord(PierSide side) => side switch {
+        PierSide.pierEast => "east",
+        PierSide.pierWest => "west",
+        _ => null,
+    };
+
+    /// <summary>Item L — <paramref name="runtime"/> with the altitude and azimuth of its RA/Dec seen from
+    /// <paramref name="site"/> at <paramref name="atUtc"/>; unchanged without a site (latitude and longitude both 0)
+    /// or a position.</summary>
+    internal static TelescopeStateDto WithAltAz(TelescopeStateDto runtime, SiteSettingsDto? site, DateTimeOffset atUtc) {
+        if (site is null || (site.LatitudeDeg == 0 && site.LongitudeDeg == 0)
+                || runtime.RightAscensionHours is not double ra || runtime.DeclinationDegrees is not double dec) {
+            return runtime;
+        }
+        var hourAngle = SiteAstrometry.Mod360(SiteAstrometry.LocalSiderealTimeDeg(atUtc, site.LongitudeDeg) - ra * 15.0);
+        return runtime with {
+            AltitudeDegrees = SiteAstrometry.AltitudeFromHourAngleDeg(dec, site.LatitudeDeg, hourAngle),
+            AzimuthDegrees = SiteAstrometry.AzimuthFromHourAngleDeg(dec, site.LatitudeDeg, hourAngle),
+        };
     }
 
     public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
