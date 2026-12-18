@@ -1104,8 +1104,9 @@ const features = <Feature>[
   ),
   Feature(
     'Guiding graph controls: scale, units, old logs',
-    simple: Gap('A fixed trace only (#1874).'),
+    simple: Way(['#simple-guide-bar'], shows: '#simple-guide-graph-load'),
     full: Way(['Live'], shows: 'Load log…'),
+    covers: ['SimpleGuideGraphPanel'],
   ),
   Feature(
     'Tune guiding',

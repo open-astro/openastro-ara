@@ -2374,5 +2374,20 @@
   "solveFrameFromTarget": "{separation} de {target}, o alvo do plano.",
   "solveFrameNoSolution": "Sem solução: poucas estrelas ou a parte errada do céu. Tente uma exposição mais longa.",
   "solveFrameNoFrame": "Faça um quadro primeiro e depois resolva.",
-  "solveFrameLastFrame": "ÚLTIMO QUADRO"
+  "solveFrameLastFrame": "ÚLTIMO QUADRO",
+  "guideGraphOpen": "Gráfico de guiagem",
+  "guideGraphRmsRa": "RMS AR",
+  "guideGraphRmsDec": "RMS Dec",
+  "guideGraphPeakRa": "Pico AR",
+  "guideGraphPeakDec": "Pico Dec",
+  "guideGraphRaOsc": "Osc. AR",
+  "guideGraphFramesShown": "{shown} de {total} quadros",
+  "guideGraphShow": "Quadros exibidos",
+  "guideGraphHeight": "Altura",
+  "guideGraphUnits": "Unidades",
+  "guideGraphArcsec": "Arcseg",
+  "guideGraphPixels": "Pixels",
+  "guideGraphCorrections": "Correções",
+  "guideGraphClear": "Limpar",
+  "guideGraphLoadLog": "Abrir log…"
 }

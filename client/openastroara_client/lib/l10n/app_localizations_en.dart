@@ -8749,4 +8749,51 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get solveFrameLastFrame => 'LAST FRAME';
+
+  @override
+  String get guideGraphOpen => 'Guiding graph';
+
+  @override
+  String get guideGraphRmsRa => 'RMS RA';
+
+  @override
+  String get guideGraphRmsDec => 'RMS Dec';
+
+  @override
+  String get guideGraphPeakRa => 'Peak RA';
+
+  @override
+  String get guideGraphPeakDec => 'Peak Dec';
+
+  @override
+  String get guideGraphRaOsc => 'RA osc.';
+
+  @override
+  String guideGraphFramesShown(int shown, int total) {
+    return '$shown of $total frames';
+  }
+
+  @override
+  String get guideGraphShow => 'Frames shown';
+
+  @override
+  String get guideGraphHeight => 'Height';
+
+  @override
+  String get guideGraphUnits => 'Units';
+
+  @override
+  String get guideGraphArcsec => 'Arc-sec';
+
+  @override
+  String get guideGraphPixels => 'Pixels';
+
+  @override
+  String get guideGraphCorrections => 'Corrections';
+
+  @override
+  String get guideGraphClear => 'Clear';
+
+  @override
+  String get guideGraphLoadLog => 'Load log…';
 }

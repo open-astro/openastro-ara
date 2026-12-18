@@ -14,6 +14,7 @@ import 'simple_preview_screen.dart' show SimpleGuideStarFrame;
 import 'simple_screen.dart';
 import 'companion_portrait_shell.dart';
 import 'simple_search.dart';
+import 'simple_guide_graph.dart';
 import 'simple_rig_setup_sheet.dart';
 import 'simple_focus_panel.dart' show simpleOpenFocusOffsets;
 
@@ -1067,7 +1068,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       _device != null ||
       _popover != _Popover.none ||
       _adding ||
-      ref.read(simpleInfoShownProvider);
+      ref.read(simpleInfoShownProvider) ||
+      ref.read(simpleGuideGraphShownProvider);
 
   void _tapImage(bool hasFrame, {bool discarded = false}) {
     if (!discarded && _askDiscard(() => _tapImage(hasFrame, discarded: true))) {
@@ -1077,6 +1079,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       if (_anyOpen) {
         _device = null;
         ref.read(simpleInfoShownProvider.notifier).set(false);
+        ref.read(simpleGuideGraphShownProvider.notifier).set(false);
         _popover = _Popover.none;
         _closeSheet();
       } else if (hasFrame) {
@@ -1716,6 +1719,24 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   duration: motion,
                                   curve: Curves.easeOut,
                                   child: const SimpleInfoPanel(),
+                                ),
+                              // The bigger guiding graph, opened from the Guider
+                              // strip: above the bottom row, clear of the rails
+                              // (a card across the row on a phone).
+                              if (ref.watch(simpleGuideGraphShownProvider) &&
+                                  _guidingShown(ref))
+                                Positioned(
+                                  left: deck ? kSimpleInset : railGap,
+                                  right: deck ? kSimpleInset : railGap,
+                                  top: deck ? kSimpleInset * 2 + barHeight : railTop,
+                                  bottom: aboveRow,
+                                  child: Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(maxWidth: 900),
+                                      child: SimpleGuideGraphPanel(phone: deck),
+                                    ),
+                                  ),
                                 ),
                               // Guiding and the histogram along the bottom, each
                               // once it has data: 16 px from the edge and from Stop.
@@ -3525,6 +3546,25 @@ class _GuidingBar extends ConsumerWidget {
     final guiding = status?.runtimeState == GuiderRuntimeState.guiding;
     // Nothing to show until the guider has produced a step or is guiding.
     if (!guiding && steps.isEmpty) return const SizedBox.shrink();
+    // A tap opens the bigger graph with Standard's controls (ADR 0027).
+    return Semantics(
+      button: true,
+      label: context.l10n.guideGraphOpen,
+      child: GestureDetector(
+        key: const Key('simple-guide-bar'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => ref.read(simpleGuideGraphShownProvider.notifier).toggle(),
+        child: _guidingPanel(context, status, steps, guiding),
+      ),
+    );
+  }
+
+  Widget _guidingPanel(
+    BuildContext context,
+    GuiderStatus? status,
+    List<GuideStep> steps,
+    bool guiding,
+  ) {
     return SimplePanel(
       padding: const EdgeInsets.symmetric(
         horizontal: AraSpace.s16,

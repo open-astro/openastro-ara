@@ -80,23 +80,9 @@ class GuidingStrip extends ConsumerWidget {
     if (expanded) ref.watch(liveGuidingRmsProvider);
     final settings = ref.watch(guideGraphSettingsProvider);
     final replay = ref.watch(guideReplayProvider);
-    final steps = ref.watch(guideStepsProvider);
     // Watched collapsed too: the settle windows keep a dither's own frames
     // out of the header RMS, the one figure the collapsed strip shows.
-    final markers = ref.watch(guideMarkersProvider);
-    final phd2 = ref.watch(phd2SettingsProvider).value;
-    // Client-side arcsec/px from the §63.5 guide train — the fallback when
-    // the daemon has not reported the guider's own pixel scale yet (none
-    // while the guider settings are not loaded).
-    final fallbackScale = phd2 == null
-        ? null
-        : guiderArcsecPerPixel(phd2.guideFocalLength, phd2.guidePixelSize);
-    final model = GuideGraphModel(
-      steps: steps,
-      markers: markers,
-      settings: settings,
-      fallbackScale: fallbackScale,
-    );
+    final model = watchGuideGraphModel(ref);
     final stats = model.stats;
     final paResidual = ref.watch(paResidualProvider);
 
@@ -193,7 +179,7 @@ class GuidingStrip extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(
-                            child: _GraphArea(model: model, status: status),
+                            child: GuideGraphArea(model: model, status: status),
                           ),
                           const SizedBox(height: 4),
                           _ControlsRow(settings: settings, model: model),
@@ -255,6 +241,33 @@ class GuidingStrip extends ConsumerWidget {
   static String fmt(double? v, String unitSuffix) =>
       v == null ? _emDash : '${v.toStringAsFixed(2)}$unitSuffix';
 }
+
+/// The guide graph as both looks draw it: the steps and markers in view with
+/// the graph's settings, in arc-seconds from the guider's own pixel scale, or
+/// from the guide train's (§63.5) until the daemon reports one (none while
+/// the guider settings are not loaded). Watched, so a new step redraws it.
+GuideGraphModel watchGuideGraphModel(WidgetRef ref) {
+  final phd2 = ref.watch(phd2SettingsProvider).value;
+  return GuideGraphModel(
+    steps: ref.watch(guideStepsProvider),
+    markers: ref.watch(guideMarkersProvider),
+    settings: ref.watch(guideGraphSettingsProvider),
+    fallbackScale: phd2 == null
+        ? null
+        : guiderArcsecPerPixel(phd2.guideFocalLength, phd2.guidePixelSize),
+  );
+}
+
+/// Clear: an empty graph, which also ends a log replay.
+void clearGuideGraph(WidgetRef ref) {
+  ref.read(guideReplayProvider.notifier).stop();
+  ref.read(guideStepsProvider.notifier).clear();
+  ref.read(guideMarkersProvider.notifier).clear();
+}
+
+/// Load log… is offered on a desktop only: a phone has no PHD2 log to open.
+bool get guideLogLoadable =>
+    !kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows);
 
 /// Everything the graph, its controls and its stats derive from the raw
 /// history + settings, resolved once per build: which steps are in view,
@@ -466,21 +479,17 @@ class _ControlsRow extends ConsumerWidget {
           ),
           const SizedBox(width: 12),
           InkWell(
-            onTap: () {
-              // Also ends a log replay — Clear means "empty graph".
-              ref.read(guideReplayProvider.notifier).stop();
-              ref.read(guideStepsProvider.notifier).clear();
-              ref.read(guideMarkersProvider.notifier).clear();
-            },
+            // Also ends a log replay — Clear means "empty graph".
+            onTap: () => clearGuideGraph(ref),
             child: Text('Clear', style: small?.copyWith(color: AraColors.accentInfo)),
           ),
           // PHD2's log viewer, in miniature: play a saved guide log through
           // this graph to check it against a real night. Desktop only — a
           // phone has no PHD2 log to open.
-          if (!kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows)) ...[
+          if (guideLogLoadable) ...[
             const SizedBox(width: 12),
             InkWell(
-              onTap: () => _loadLog(context, ref),
+              onTap: () => loadGuideLog(context, ref),
               child: Text('Load log…', style: small?.copyWith(color: AraColors.accentInfo)),
             ),
           ],
@@ -491,7 +500,8 @@ class _ControlsRow extends ConsumerWidget {
   }
 }
 
-Future<void> _loadLog(BuildContext context, WidgetRef ref) async {
+/// Load log…: plays a saved PHD2 guide log through the graph.
+Future<void> loadGuideLog(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.of(context);
   final picked = await FilePicker.pickFiles(
     dialogTitle: 'Open a PHD2 guide log',
@@ -695,8 +705,9 @@ class _StatsColumn extends StatelessWidget {
   }
 }
 
-class _GraphArea extends StatelessWidget {
-  const _GraphArea({required this.model, required this.status});
+/// The graph itself, or why it is empty.
+class GuideGraphArea extends StatelessWidget {
+  const GuideGraphArea({super.key, required this.model, required this.status});
   final GuideGraphModel model;
   final GuiderStatus? status;
 

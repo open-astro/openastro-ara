@@ -14363,6 +14363,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'LAST FRAME'**
   String get solveFrameLastFrame;
+
+  /// Simple Mode: screen-reader name of the Guider strip along the bottom; a tap opens the bigger guiding graph
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding graph'**
+  String get guideGraphOpen;
+
+  /// Simple Mode guiding graph: RMS error in right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'RMS RA'**
+  String get guideGraphRmsRa;
+
+  /// Simple Mode guiding graph: RMS error in declination
+  ///
+  /// In en, this message translates to:
+  /// **'RMS Dec'**
+  String get guideGraphRmsDec;
+
+  /// Simple Mode guiding graph: largest error in right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'Peak RA'**
+  String get guideGraphPeakRa;
+
+  /// Simple Mode guiding graph: largest error in declination
+  ///
+  /// In en, this message translates to:
+  /// **'Peak Dec'**
+  String get guideGraphPeakDec;
+
+  /// Simple Mode guiding graph: PHD2's RA oscillation index
+  ///
+  /// In en, this message translates to:
+  /// **'RA osc.'**
+  String get guideGraphRaOsc;
+
+  /// Simple Mode guiding graph: frames counted in the figures, of the frames kept
+  ///
+  /// In en, this message translates to:
+  /// **'{shown} of {total} frames'**
+  String guideGraphFramesShown(int shown, int total);
+
+  /// Simple Mode guiding graph: how many guide frames the graph shows (50, 100, 200)
+  ///
+  /// In en, this message translates to:
+  /// **'Frames shown'**
+  String get guideGraphShow;
+
+  /// Simple Mode guiding graph: the graph's vertical range (Auto, ±1″, ±2″, ±4″)
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get guideGraphHeight;
+
+  /// Simple Mode guiding graph: arc-seconds or pixels
+  ///
+  /// In en, this message translates to:
+  /// **'Units'**
+  String get guideGraphUnits;
+
+  /// Simple Mode guiding graph: units choice, arc-seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Arc-sec'**
+  String get guideGraphArcsec;
+
+  /// Simple Mode guiding graph: units choice, pixels
+  ///
+  /// In en, this message translates to:
+  /// **'Pixels'**
+  String get guideGraphPixels;
+
+  /// Simple Mode guiding graph: show the guide pulses as bars
+  ///
+  /// In en, this message translates to:
+  /// **'Corrections'**
+  String get guideGraphCorrections;
+
+  /// Simple Mode guiding graph: empty the graph (also ends a log replay)
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get guideGraphClear;
+
+  /// Simple Mode guiding graph: play a saved PHD2 guide log through the graph (desktop only)
+  ///
+  /// In en, this message translates to:
+  /// **'Load log…'**
+  String get guideGraphLoadLog;
 }
 
 class _AppLocalizationsDelegate
