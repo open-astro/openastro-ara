@@ -789,7 +789,25 @@ public static partial class EquipmentEndpoints {
                 GuiderLiveResultAsync(async () => new GuidingAssistantApplyResultDto(await live.ApplyGuidingAssistantAsync(request.Which ?? Array.Empty<string>(), ct))))
             .Produces<GuidingAssistantApplyResultDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile.");
+            .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile; dither_ra_only, Ara's own, turns on RA-only dither.");
+        // The Checklist's Guiding step (2026-12-18): move to the tuning spot, calibrate, then the Guiding Assistant, run
+        // by the daemon. Start needs the person's "Move the mount" (400 without it), 409 while it runs or with no spot.
+        guider.MapGet("/tuning", async (GuidingTuneService tune, CancellationToken ct) => Results.Ok(await tune.GetAsync(ct)))
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK)
+            .WithName("GetGuidingTune")
+            .WithSummary("The Guiding step: its part, the tuning spot, tonight's calibration and the Guiding Assistant's last run.");
+        guider.MapPost("/tuning/start", ([FromBody] GuidingTuneStartRequestDto request, GuidingTuneService tune) =>
+                GuiderLiveResultAsync(() => Task.FromResult(tune.Start(request))))
+            .Accepts<GuidingTuneStartRequestDto>("application/json")
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("StartGuidingTune").WithSummary("Move the mount to the tuning spot (move_confirmed must be true), calibrate, then the Guiding Assistant (auto, always or skip).");
+        guider.MapPost("/tuning/stop", (GuidingTuneService tune) => GuiderLiveActionAsync(tune.StopAsync))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("StopGuidingTune").WithSummary("Stop the Guiding step's part that runs; the mount stays where it is.");
+        guider.MapPost("/tuning/finish", (GuidingTuneService tune) => GuiderLiveActionAsync(() => { tune.Finish(); return Task.CompletedTask; }))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("FinishGuidingTune").WithSummary("The Guiding Assistant's suggestions were applied or put aside: the step is done.");
         guider.MapPost("/live/deselect", (IGuiderLiveService live, CancellationToken ct) => GuiderLiveActionAsync(() => live.DeselectStarAsync(ct)))
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("GuiderLiveDeselectStar").WithSummary("Drop the guider's selected star.");

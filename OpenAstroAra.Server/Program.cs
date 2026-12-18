@@ -574,6 +574,10 @@ public partial class Program {
                     _ => null,
                 }
                 : null;
+            // The Guiding step: an off-axis guider's rotator that turned since tonight's calibration calibrates again.
+            guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
+                ? r.MechanicalPosition
+                : null;
             guider.MountPointing = () => {
                 var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
                 if (info is not { Connected: true } || !double.IsFinite(info.SiderealTime)) {
@@ -632,6 +636,16 @@ public partial class Program {
                 sp.GetRequiredService<GuiderService>(),
                 sp.GetRequiredService<IPolarAlignFrameFetcher>(),
                 sp.GetRequiredService<ILogger<GuiderLiveService>>()));
+        // The Checklist's Guiding step: the daemon runs move → calibrate → Guiding Assistant, so a client that drops
+        // off does not break it.
+        builder.Services.AddSingleton(sp => new GuidingTuneService(
+            new GuidingTuneRig(
+                sp.GetRequiredService<GuiderService>(),
+                sp.GetRequiredService<IGuiderLiveService>(),
+                sp.GetRequiredService<ITelescopeService>(),
+                sp.GetRequiredService<IProfileStore>()),
+            sp.GetRequiredService<IProfileStore>(),
+            logger: sp.GetRequiredService<ILogger<GuidingTuneService>>()));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control
@@ -1079,7 +1093,12 @@ public partial class Program {
             sp.GetService<ISequencerService>(),
             sp.GetService<ClientSessionService>(),
             sp.GetService<INotificationService>(),
-            sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()));
+            sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()) {
+            // The Checklist's Guiding step: a line once the rig has a guide camera.
+            GuidingReadyTonight = () => string.IsNullOrWhiteSpace(sp.GetRequiredService<IProfileStore>().GetPhd2Settings().GuiderCamera)
+                ? null
+                : sp.GetRequiredService<GuidingTuneService>().ReadyTonight(),
+        });
 
         builder.Services.AddSingleton<SequencerService>(sp =>
             new SequencerService(
