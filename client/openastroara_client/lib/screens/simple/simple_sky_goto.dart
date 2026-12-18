@@ -7,6 +7,7 @@ import '../../state/sky_atlas/planetarium_selection_state.dart';
 import '../../state/sky_atlas/sky_goto_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../widgets/equipment/mount_home_question.dart';
 
 /// Go to on the sky's object card (ADR 0027, gap 8): greyed out while the
 /// mount may not go there, with the reason under the card.
@@ -97,7 +98,10 @@ class SimpleSkyGoToPart extends ConsumerWidget {
                   ),
                   FilledButton(
                     key: const Key('simple-sky-goto-move'),
-                    onPressed: notifier.go,
+                    // Item L — an unverified mount asks "Is the mount at Home?" here.
+                    onPressed: () => notifier.go(
+                      askHome: mountHomeAsk(context, MountHomeAction.goTo),
+                    ),
                     child: Text(l10n.skyGoToMove),
                   ),
                 ],

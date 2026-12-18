@@ -29,6 +29,7 @@ import 'polar_align_readout.dart';
 import 'polar_aligner_block.dart';
 import 'polar_flow.dart';
 import '../settings/section_load_state.dart';
+import '../equipment/mount_home_question.dart';
 
 export 'polar_align_readout.dart';
 
@@ -172,7 +173,9 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     final l10n = context.l10n;
     return ref
         .read(polarAlignActionProvider.notifier)
-        .run(op, describe: (e) => friendlyError(l10n, e, action: action));
+        // Item L — a start refused for an unverified mount asks "Is the mount at Home?" here.
+        .run((api) => retryAfterHomeQuestion(context, MountHomeAction.polarAlign, () => op(api)),
+            describe: (e) => friendlyError(l10n, e, action: action));
   }
 
   /// Persist [change] on the rig's copy of the profile section; the module

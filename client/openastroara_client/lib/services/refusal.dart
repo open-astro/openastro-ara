@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'mount_pose_reason.dart';
+
 /// The causes the daemon declares for a refusal (ADR 0022): the `reason` of a
 /// 409 or 422 problem. The list must equal the `RefusalReason` schema in
 /// `openapi.yaml` (`refusal_openapi_drift_test.dart`).
@@ -105,6 +107,28 @@ class Refusal implements Exception {
       status: status,
     );
   }
+
+  /// Item L — [error] as the mount-position-unverified refusal (decoded from
+  /// a raw 409 too); null for anything else.
+  static Refusal? mountPoseOf(Object? error) {
+    final r = switch (error) {
+      final Refusal r => r,
+      final DioException e => fromDio(e),
+      _ => null,
+    };
+    return r?.cause == RefusalCause.mountPositionUnverified ? r : null;
+  }
+
+  /// Why the mount's position is unverified, for a
+  /// [RefusalCause.mountPositionUnverified]; null otherwise.
+  MountPoseReason? get mountPoseReason =>
+      cause == RefusalCause.mountPositionUnverified
+      ? MountPoseReason.fromToken(parameters['position_unverified_reason']) ??
+            MountPoseReason.poseJumpInSession
+      : null;
+
+  /// The driver says its Home is a real home-sensor search (#2173).
+  bool get homeIsSensorSearch => parameters['home_is_sensor_search'] == true;
 
   @override
   String toString() => detail ?? reason ?? 'Refusal';

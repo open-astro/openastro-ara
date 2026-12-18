@@ -9608,6 +9608,188 @@ class AppLocalizationsPt extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get homeAskTitle => 'Is the mount at Home?';
+
+  @override
+  String get homeAskCheckedTitle => 'Mount position checked';
+
+  @override
+  String get homeAskWhyAtHomeOnConnect =>
+      'It said Home as soon as it connected. It also does that after a power cut, wherever it really points, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyPoseJumpOnReconnect =>
+      'Its position moved while it was disconnected, as after a power cut, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyAtHomeWithoutCommand =>
+      'It started saying Home with nothing asked of it, as after a power blip, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyPoseJumpInSession =>
+      'Its position jumped with nothing asked of it, as after a power blip, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyStopUnconfirmed =>
+      'Ara could not confirm the mount stopped after Polar Align moved it, so it may have moved on. Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyNotReadYet =>
+      'It was just connected and Ara is still reading where it points. Try again in a few seconds.';
+
+  @override
+  String get homeAskWhere => 'Where the mount says it points';
+
+  @override
+  String get homeAskWhereShort => 'The mount says';
+
+  @override
+  String get homeAskLive => '● live from the mount';
+
+  @override
+  String get homeAskRa => 'RA';
+
+  @override
+  String get homeAskDec => 'Dec';
+
+  @override
+  String get homeAskAlt => 'Alt';
+
+  @override
+  String get homeAskAz => 'Az';
+
+  @override
+  String get homeAskPierSide => 'Pier side';
+
+  @override
+  String get homeAskEast => 'East';
+
+  @override
+  String get homeAskWest => 'West';
+
+  @override
+  String get homeAskAtHome => 'At Home';
+
+  @override
+  String get homeAskNotAtHome => 'Not at Home';
+
+  @override
+  String get homeAskTracking => 'Tracking';
+
+  @override
+  String get homeAskNotTracking => 'Not tracking';
+
+  @override
+  String homeAskPole(String dec, String alt) {
+    return 'Home is the pole: Dec $dec, Alt $alt (your latitude), counterweights down.';
+  }
+
+  @override
+  String homeAskPoleNoSite(String dec) {
+    return 'Home is the pole: Dec $dec, counterweights down.';
+  }
+
+  @override
+  String get homeAskYes => 'Yes, it\'s at Home';
+
+  @override
+  String get homeAskPhoto => 'Check with a photo';
+
+  @override
+  String get homeAskSendHome => 'Send it Home';
+
+  @override
+  String get homeAskCancel => 'Cancel';
+
+  @override
+  String get homeAskTryAgain => 'Try again';
+
+  @override
+  String get homeAskSayNotHome =>
+      'It does not say Home now: send it Home first, then answer.';
+
+  @override
+  String get homeAskGoingHome => 'Going Home…';
+
+  @override
+  String get homeAskAtHomeNow => 'It says Home now. Is it really at the pole?';
+
+  @override
+  String get homeAskPhotoRunning => 'Taking a photo to see where it points…';
+
+  @override
+  String get homeAskPhotoTook =>
+      'Ara took one photo and found where it points.';
+
+  @override
+  String get homeAskPhotoAgrees =>
+      'The photo agrees with where the mount says it points.';
+
+  @override
+  String get homeAskPhotoDisagrees => 'The photo disagrees';
+
+  @override
+  String homeAskCompare(String photo, String mount, String apart) {
+    return 'Photo: Dec $photo · Mount: Dec $mount · $apart apart';
+  }
+
+  @override
+  String get homeAskLostTrackHome =>
+      'The mount lost track of where it is. Send it Home, then check again.';
+
+  @override
+  String get homeAskLostTrackHand =>
+      'The mount lost track of where it is. Send it Home with its hand controller, or turn it to the pole by hand, then check again.';
+
+  @override
+  String get homeAskCheckAgain => 'Check again';
+
+  @override
+  String homeAskCarryOn(String action) {
+    return 'Carry on with $action';
+  }
+
+  @override
+  String get homeAskActionPolarAlign => 'Polar Align';
+
+  @override
+  String get homeAskActionRepeatTest => 'the repeat test';
+
+  @override
+  String get homeAskActionGuiding => 'the Guiding step';
+
+  @override
+  String get homeAskActionGoTo => 'the GoTo';
+
+  @override
+  String get homeAskActionPark => 'Park';
+
+  @override
+  String get homeAskActionHome => 'Home';
+
+  @override
+  String get homeAskActionCenter => 'Center';
+
+  @override
+  String get homeAskActionPlan => 'the plan';
+
+  @override
+  String get homeAskConnectTitle => 'Mount connected. Is it at Home?';
+
+  @override
+  String homeAskConnectBody(String dec, String alt) {
+    return 'It says Dec $dec, Alt $alt. Answer now and Polar Align won\'t need to ask.';
+  }
+
+  @override
+  String homeAskConnectBodyNoAlt(String dec) {
+    return 'It says Dec $dec. Answer now and Polar Align won\'t need to ask.';
+  }
+
+  @override
+  String get homeAskNotSure => 'Not sure';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -19302,4 +19484,187 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     );
     return '$_temp0';
   }
+
+  @override
+  String get homeAskTitle => 'A montagem está em Home?';
+
+  @override
+  String get homeAskCheckedTitle => 'Posição da montagem verificada';
+
+  @override
+  String get homeAskWhyAtHomeOnConnect =>
+      'Ela disse Home assim que conectou. Ela também faz isso depois de uma queda de energia, para onde quer que aponte, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyPoseJumpOnReconnect =>
+      'A posição dela mudou enquanto estava desconectada, como depois de uma queda de energia, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyAtHomeWithoutCommand =>
+      'Ela passou a dizer Home sem que nada fosse pedido, como depois de uma piscada de energia, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyPoseJumpInSession =>
+      'A posição dela pulou sem que nada fosse pedido, como depois de uma piscada de energia, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyStopUnconfirmed =>
+      'O Ara não conseguiu confirmar que a montagem parou depois que o Alinhamento polar a moveu, então ela pode ter continuado. O Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyNotReadYet =>
+      'Ela acabou de conectar e o Ara ainda está lendo para onde aponta. Tente de novo em alguns segundos.';
+
+  @override
+  String get homeAskWhere => 'Para onde a montagem diz que aponta';
+
+  @override
+  String get homeAskWhereShort => 'A montagem diz';
+
+  @override
+  String get homeAskLive => '● ao vivo da montagem';
+
+  @override
+  String get homeAskRa => 'AR';
+
+  @override
+  String get homeAskDec => 'Dec';
+
+  @override
+  String get homeAskAlt => 'Alt';
+
+  @override
+  String get homeAskAz => 'Az';
+
+  @override
+  String get homeAskPierSide => 'Lado do pilar';
+
+  @override
+  String get homeAskEast => 'Leste';
+
+  @override
+  String get homeAskWest => 'Oeste';
+
+  @override
+  String get homeAskAtHome => 'Em Home';
+
+  @override
+  String get homeAskNotAtHome => 'Fora de Home';
+
+  @override
+  String get homeAskTracking => 'Rastreando';
+
+  @override
+  String get homeAskNotTracking => 'Sem rastrear';
+
+  @override
+  String homeAskPole(String dec, String alt) {
+    return 'Home é o polo: Dec $dec, Alt $alt (sua latitude), contrapesos para baixo.';
+  }
+
+  @override
+  String homeAskPoleNoSite(String dec) {
+    return 'Home é o polo: Dec $dec, contrapesos para baixo.';
+  }
+
+  @override
+  String get homeAskYes => 'Sim, está em Home';
+
+  @override
+  String get homeAskPhoto => 'Conferir com uma foto';
+
+  @override
+  String get homeAskSendHome => 'Mandar para Home';
+
+  @override
+  String get homeAskCancel => 'Cancelar';
+
+  @override
+  String get homeAskTryAgain => 'Tentar de novo';
+
+  @override
+  String get homeAskSayNotHome =>
+      'Ela não diz Home agora: mande-a para Home primeiro e depois responda.';
+
+  @override
+  String get homeAskGoingHome => 'Indo para Home…';
+
+  @override
+  String get homeAskAtHomeNow => 'Ela diz Home agora. Está mesmo no polo?';
+
+  @override
+  String get homeAskPhotoRunning =>
+      'Tirando uma foto para ver para onde aponta…';
+
+  @override
+  String get homeAskPhotoTook =>
+      'O Ara tirou uma foto e achou para onde aponta.';
+
+  @override
+  String get homeAskPhotoAgrees =>
+      'A foto concorda com para onde a montagem diz que aponta.';
+
+  @override
+  String get homeAskPhotoDisagrees => 'A foto discorda';
+
+  @override
+  String homeAskCompare(String photo, String mount, String apart) {
+    return 'Foto: Dec $photo · Montagem: Dec $mount · $apart de diferença';
+  }
+
+  @override
+  String get homeAskLostTrackHome =>
+      'A montagem perdeu a noção de onde está. Mande-a para Home e confira de novo.';
+
+  @override
+  String get homeAskLostTrackHand =>
+      'A montagem perdeu a noção de onde está. Mande-a para Home pelo controle de mão, ou gire-a até o polo com a mão, e confira de novo.';
+
+  @override
+  String get homeAskCheckAgain => 'Conferir de novo';
+
+  @override
+  String homeAskCarryOn(String action) {
+    return 'Continuar com $action';
+  }
+
+  @override
+  String get homeAskActionPolarAlign => 'Alinhamento polar';
+
+  @override
+  String get homeAskActionRepeatTest => 'o teste de repetição';
+
+  @override
+  String get homeAskActionGuiding => 'a etapa de Guiagem';
+
+  @override
+  String get homeAskActionGoTo => 'o GoTo';
+
+  @override
+  String get homeAskActionPark => 'Estacionar';
+
+  @override
+  String get homeAskActionHome => 'Home';
+
+  @override
+  String get homeAskActionCenter => 'Centralizar';
+
+  @override
+  String get homeAskActionPlan => 'o plano';
+
+  @override
+  String get homeAskConnectTitle => 'Montagem conectada. Ela está em Home?';
+
+  @override
+  String homeAskConnectBody(String dec, String alt) {
+    return 'Ela diz Dec $dec, Alt $alt. Responda agora e o Alinhamento polar não vai precisar perguntar.';
+  }
+
+  @override
+  String homeAskConnectBodyNoAlt(String dec) {
+    return 'Ela diz Dec $dec. Responda agora e o Alinhamento polar não vai precisar perguntar.';
+  }
+
+  @override
+  String get homeAskNotSure => 'Não sei';
 }

@@ -20,6 +20,7 @@ import '../../util/polar_align_error_text.dart';
 import '../adaptive_controls.dart';
 import 'polar_accuracy.dart';
 import 'polar_align_readout.dart';
+import '../equipment/mount_home_question.dart';
 
 // The Polar Align flow's shared pieces, drawn the same in the Setup panel and
 // Simple Mode (ADR 0013 rule 3): the words for each step, the Ready step's
@@ -154,7 +155,15 @@ class PolarReadyControl extends ConsumerWidget {
       Future<void> Function(PolarAlignClient api) op,
     ) => ref
         .read(polarAlignActionProvider.notifier)
-        .run(op, describe: (e) => friendlyError(l10n, e, action: verb));
+        // Item L — a start refused for an unverified mount asks "Is the mount at Home?" here.
+        .run(
+          (api) => retryAfterHomeQuestion(
+            context,
+            MountHomeAction.polarAlign,
+            () => op(api),
+          ),
+          describe: (e) => friendlyError(l10n, e, action: verb),
+        );
 
     Widget primary(Key key, String label, VoidCallback? onPressed) =>
         FilledButton(

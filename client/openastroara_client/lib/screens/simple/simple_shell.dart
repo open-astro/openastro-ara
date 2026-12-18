@@ -161,6 +161,7 @@ import 'simple_preview_panel.dart';
 import 'simple_rig_card.dart';
 import 'simple_sky_goto.dart';
 import 'simple_wallpaper.dart';
+import '../../widgets/equipment/mount_home_question.dart';
 
 /// Inset from the frame edge and between panels.
 const double kSimpleInset = 16;
@@ -343,9 +344,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   // mounted (as AppShell does).
   final _focus = FocusNode(debugLabel: 'SimpleShell');
 
+  /// Item L — the run's start asks "Is the mount at Home?" over this shell.
+  late final SimpleRunNotifier _runAsks = ref.read(simpleRunProvider.notifier);
+
   @override
   void initState() {
     super.initState();
+    _runAsks.askHome = mountHomeAsk(context, MountHomeAction.plan);
     // Coming from the other look, or after a restart: the Sky Map over a frame
     // that is there already, and the Settings page or device window.
     final place = ref.read(lastPlaceProvider).takeArrival();
@@ -467,6 +472,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
 
   @override
   void dispose() {
+    _runAsks.askHome = null;
     _skyWait?.cancel();
     _publishOnTop(false);
     WidgetsBinding.instance.addPostFrameCallback((_) => _messages.dismissQuestions());

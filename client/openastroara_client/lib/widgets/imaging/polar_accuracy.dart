@@ -10,6 +10,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import 'polar_align_readout.dart';
+import '../equipment/mount_home_question.dart';
 
 // How sure a Polar Align number is, drawn the same in the Setup panel and
 // Simple Mode (ADR 0013 rule 3): the live readout's steadiness (P3), the
@@ -224,7 +225,12 @@ class PolarMeasurePrecisionButton extends ConsumerWidget {
         onPressed: busy || blocked != null
             ? null
             : () => ref.read(polarAlignActionProvider.notifier).run(
-                  (api) => api.measurePrecision(),
+                  // Item L — refused for an unverified mount: ask here, then go again.
+                  (api) => retryAfterHomeQuestion(
+                    context,
+                    MountHomeAction.repeatTest,
+                    api.measurePrecision,
+                  ),
                   describe: (e) => friendlyError(l, e, action: l.paActionPrecision),
                 ),
       ),

@@ -27,6 +27,7 @@ import 'sequence_export.dart';
 import 'sequence_import.dart';
 import 'sequence_load_dialog.dart';
 import 'sequence_new_dialog.dart';
+import '../equipment/mount_home_question.dart';
 
 /// §25.5.3 sequencer toolbar. New opens the §38.7 template picker; Load opens
 /// the §38 sequence picker; Run / Pause / Resume / Skip / Abort drive the
@@ -702,7 +703,17 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
       !context.mounted) {
     return;
   }
-  await runSequenceLifecycle(context, read, (api, id) => api.start(id));
+  // Item L — a plan that moves an unverified mount asks "Is the mount at
+  // Home?" here, then starts once more after a yes.
+  await runSequenceLifecycle(
+    context,
+    read,
+    (api, id) => retryAfterHomeQuestion(
+      context,
+      MountHomeAction.plan,
+      () => api.start(id),
+    ),
+  );
 }
 
 /// The editor's copy of the plan [id], or null when it holds another one.

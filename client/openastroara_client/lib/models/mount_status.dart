@@ -1,3 +1,4 @@
+import '../services/mount_pose_reason.dart';
 import '../util/slew_rates.dart';
 import 'mount_spec_sheet.dart';
 import 'equipment_device_status.dart';
@@ -188,6 +189,19 @@ class MountStatus extends EquipmentDeviceStatus {
   /// null when trusted.
   final String? positionUnverifiedReason;
 
+  /// [positionUnverifiedReason], decoded (ADR 0022 rule 5); null when trusted.
+  MountPoseReason? get poseReason => positionUnverified
+      ? MountPoseReason.fromToken(positionUnverifiedReason) ??
+            MountPoseReason.poseJumpInSession
+      : null;
+
+  /// Item L — where the mount points on the sky, from the rig: altitude and
+  /// azimuth (degrees, azimuth from north through east; null without a site),
+  /// and the pier side ('east' | 'west'; null when the mount cannot say).
+  final double? altitudeDegrees;
+  final double? azimuthDegrees;
+  final String? sideOfPier;
+
   /// #2066: the position is unverified because polar alignment could not
   /// confirm the mount stopped (or the mount reconnected while it ran), not
   /// because of a power loss.
@@ -214,6 +228,9 @@ class MountStatus extends EquipmentDeviceStatus {
     this.trackingRate,
     this.positionUnverified = false,
     this.positionUnverifiedReason,
+    this.altitudeDegrees,
+    this.azimuthDegrees,
+    this.sideOfPier,
   });
 
   /// The mount is mid-slew (the only long-running motion; tracking is steady).
@@ -243,6 +260,9 @@ class MountStatus extends EquipmentDeviceStatus {
       trackingRate: r['tracking_rate'] as String?,
       positionUnverified: r['position_unverified'] as bool? ?? false,
       positionUnverifiedReason: r['position_unverified_reason'] as String?,
+      altitudeDegrees: (r['altitude_degrees'] as num?)?.toDouble(),
+      azimuthDegrees: (r['azimuth_degrees'] as num?)?.toDouble(),
+      sideOfPier: r['side_of_pier'] as String?,
     );
   }
 
@@ -264,13 +284,17 @@ class MountStatus extends EquipmentDeviceStatus {
           other.atHome == atHome &&
           other.trackingRate == trackingRate &&
           other.positionUnverified == positionUnverified &&
-          other.positionUnverifiedReason == positionUnverifiedReason);
+          other.positionUnverifiedReason == positionUnverifiedReason &&
+          other.altitudeDegrees == altitudeDegrees &&
+          other.azimuthDegrees == azimuthDegrees &&
+          other.sideOfPier == sideOfPier);
 
   @override
   int get hashCode => Object.hash(deviceId, name, connectionState, capabilities,
       runtimeState, rightAscensionHours, declinationDegrees,
       targetRightAscensionHours, targetDeclinationDegrees, tracking, parked,
-      atHome, trackingRate, positionUnverified, positionUnverifiedReason);
+      atHome, trackingRate, positionUnverified, positionUnverifiedReason,
+      altitudeDegrees, azimuthDegrees, sideOfPier);
 }
 
 /// Format right ascension (decimal hours, [0, 24)) as `HHh MMm SSs`. Clamped to

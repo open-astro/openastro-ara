@@ -23,6 +23,7 @@ import '../state/sky_atlas/sky_atlas_state.dart';
 import '../state/sky_atlas/tonight_sky_state.dart';
 import '../theme/ara_colors.dart';
 import 'backup/backup_restore_modal.dart';
+import 'equipment/mount_home_question.dart';
 import 'equipment/ask_before_gear_moves.dart';
 import 'help_icon.dart';
 import 'notifications/notification_center.dart';
@@ -247,13 +248,16 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
       case 'action.look':
         unawaited(switchLook(rootContext));
       case 'action.mount.park':
+        // Item L — refused for an unverified mount: ask "Is the mount at Home?" here.
         unawaited(_gearMove(rootContext, GearMove.parkMount, 'park the mount',
-            () => container.read(mountProvider.notifier).park()));
+            () => retryAfterHomeQuestion(rootContext, MountHomeAction.park,
+                () => container.read(mountProvider.notifier).park())));
       case 'action.mount.unpark':
         _equipmentOp(rootContext, 'unpark the mount', () => container.read(mountProvider.notifier).unpark());
       case 'action.mount.home':
         unawaited(_gearMove(rootContext, GearMove.homeMount, 'find the mount\'s home',
-            () => container.read(mountProvider.notifier).findHome()));
+            () => retryAfterHomeQuestion(rootContext, MountHomeAction.home,
+                () => container.read(mountProvider.notifier).findHome())));
       case 'action.mount.tracking_on':
         _equipmentOp(rootContext, 'start tracking', () => container.read(mountProvider.notifier).setTracking(true));
       case 'action.mount.tracking_off':

@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../models/mount_status.dart';
 import '../../models/verify_position_result.dart';
 import '../../services/center_api.dart';
+import '../../services/mount_pose_reason.dart';
 import '../../services/refusal.dart';
 import '../../services/autofocus_api.dart' show AutofocusJob;
 import '../../state/app_locale_state.dart';
@@ -27,6 +28,7 @@ import '../../theme/ara_metrics.dart';
 import '../../util/apparent_place.dart';
 import '../../util/friendly_error.dart';
 import '../../util/slew_rates.dart';
+import '../../widgets/equipment/mount_home_question.dart';
 import '../../widgets/status_indicator.dart' show StatusBlink;
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_preview_panel.dart' show SimpleStopSquare, kSimpleStopSquare;
@@ -657,8 +659,13 @@ class SimplePointingNotifier extends Notifier<SimplePointing> {
   }
 
   /// Slews and centres on [raDeg] / [decDeg] (J2000) by repeated solves, then
-  /// checks again.
-  Future<void> centre(double raDeg, double decDeg) async {
+  /// checks again. [askHome] asks "Is the mount at Home?" when the rig refuses
+  /// because the mount's position is unverified; after a yes it goes again.
+  Future<void> centre(
+    double raDeg,
+    double decDeg, {
+    MountHomeAsk? askHome,
+  }) async {
     final api = ref.read(centerApiProvider);
     if (api == null || state.working) return;
     final l10n = _l10n;
@@ -673,6 +680,15 @@ class SimplePointingNotifier extends Notifier<SimplePointing> {
       _poll = Timer.periodic(const Duration(seconds: 1), (_) => _follow(api));
     } catch (e) {
       if (!ref.mounted) return;
+      if (askHome != null && Refusal.mountPoseOf(e) != null) {
+        final before = state.result;
+        state = SimplePointing(result: before);
+        if (await askHome(e)) {
+          if (ref.mounted) await centre(raDeg, decDeg);
+          return;
+        }
+        if (!ref.mounted) return;
+      }
       state = SimplePointing(
         phase: SimplePointingPhase.error,
         error: '${l10n.pointingCouldntCentre}: ${failureReason(l10n, e)}',
@@ -1002,9 +1018,17 @@ class SimpleMountPointingResult extends ConsumerWidget {
               label: l10n.pointingCentre,
               onTap: busy != null
                   ? null
+                  // Item L — an unverified mount asks "Is the mount at Home?" here.
                   : () => ref
                         .read(simplePointingProvider.notifier)
-                        .centre(target.raDeg, target.decDeg),
+                        .centre(
+                          target.raDeg,
+                          target.decDeg,
+                          askHome: mountHomeAsk(
+                            context,
+                            MountHomeAction.center,
+                          ),
+                        ),
             ),
         ],
       ),

@@ -33,6 +33,7 @@ import 'simple_preview_panel.dart'
 import 'simple_shell.dart'
     show SimplePanel, SimpleSegments, kSimpleGoStyle, simpleStackText;
 import '../../state/simple_messages_state.dart';
+import '../../widgets/equipment/mount_home_question.dart';
 
 Duration _exposure(PolarAlignSettings s) =>
     Duration(milliseconds: (s.exposureSeconds * 1000).round());
@@ -73,7 +74,9 @@ class SimplePolarShutter extends ConsumerWidget {
     // a pill only: the panel's line would say it a second time.
     Future<void> run(String verb, Future<void> Function(PolarAlignClient api) op) async {
       String? failure;
-      await action.run(op, describe: (e) {
+      // Item L — a start refused for an unverified mount asks "Is the mount at Home?" here.
+      await action.run((api) => retryAfterHomeQuestion(context, MountHomeAction.polarAlign, () => op(api)),
+          describe: (e) {
         failure = friendlyError(l10n, e, action: verb);
         return null;
       });
@@ -146,7 +149,14 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     final l10n = context.l10n;
     return ref
         .read(polarAlignActionProvider.notifier)
-        .run(op, describe: (e) => friendlyError(l10n, e, action: action));
+        .run(
+          (api) => retryAfterHomeQuestion(
+            context,
+            MountHomeAction.polarAlign,
+            () => op(api),
+          ),
+          describe: (e) => friendlyError(l10n, e, action: action),
+        );
   }
 
   /// [change] on the rig's copy of the profile section (ADR 0015): refused,

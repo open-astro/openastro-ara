@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../models/guiding_tune.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/guider/guiding_tune_state.dart';
+import '../equipment/mount_home_question.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
@@ -187,7 +188,16 @@ class GuidingStepCard extends ConsumerWidget {
         ],
       ),
     );
-    if (go == true) await notifier.start(assistant: assistant);
+    if (go != true) return;
+    await notifier.start(assistant: assistant);
+    // Item L — refused for an unverified mount: ask "Is the mount at Home?"
+    // here, then start once more after a yes.
+    final error = ref.read(guidingTuneProvider).error;
+    if (error != null &&
+        context.mounted &&
+        await askMountHome(context, error, action: MountHomeAction.guiding)) {
+      await notifier.start(assistant: assistant);
+    }
   }
 
   /// A Dec in whole degrees with its sign: "+3°", "0°", "-12°".

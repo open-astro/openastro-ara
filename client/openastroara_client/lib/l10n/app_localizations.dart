@@ -15647,6 +15647,324 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{n, plural, =1{dither every frame} other{dither every {n} frames}}'**
   String stepDitherEvery(int n);
+
+  /// Item L: the "Is the mount at Home?" question: title
+  ///
+  /// In en, this message translates to:
+  /// **'Is the mount at Home?'**
+  String get homeAskTitle;
+
+  /// Item L: the "Is the mount at Home?" question: title after the photo check
+  ///
+  /// In en, this message translates to:
+  /// **'Mount position checked'**
+  String get homeAskCheckedTitle;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason at_home_on_connect
+  ///
+  /// In en, this message translates to:
+  /// **'It said Home as soon as it connected. It also does that after a power cut, wherever it really points, so Ara checks with you before it moves.'**
+  String get homeAskWhyAtHomeOnConnect;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason pose_jump_on_reconnect
+  ///
+  /// In en, this message translates to:
+  /// **'Its position moved while it was disconnected, as after a power cut, so Ara checks with you before it moves.'**
+  String get homeAskWhyPoseJumpOnReconnect;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason at_home_without_command
+  ///
+  /// In en, this message translates to:
+  /// **'It started saying Home with nothing asked of it, as after a power blip, so Ara checks with you before it moves.'**
+  String get homeAskWhyAtHomeWithoutCommand;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason pose_jump_in_session (and any reason this app does not know)
+  ///
+  /// In en, this message translates to:
+  /// **'Its position jumped with nothing asked of it, as after a power blip, so Ara checks with you before it moves.'**
+  String get homeAskWhyPoseJumpInSession;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason stop_unconfirmed
+  ///
+  /// In en, this message translates to:
+  /// **'Ara could not confirm the mount stopped after Polar Align moved it, so it may have moved on. Ara checks with you before it moves.'**
+  String get homeAskWhyStopUnconfirmed;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason not_read_yet
+  ///
+  /// In en, this message translates to:
+  /// **'It was just connected and Ara is still reading where it points. Try again in a few seconds.'**
+  String get homeAskWhyNotReadYet;
+
+  /// Item L: the "Is the mount at Home?" question: heading of the live position box
+  ///
+  /// In en, this message translates to:
+  /// **'Where the mount says it points'**
+  String get homeAskWhere;
+
+  /// Item L: the "Is the mount at Home?" question: heading of the live position box on a phone
+  ///
+  /// In en, this message translates to:
+  /// **'The mount says'**
+  String get homeAskWhereShort;
+
+  /// Item L: the "Is the mount at Home?" question: the live position box's note
+  ///
+  /// In en, this message translates to:
+  /// **'● live from the mount'**
+  String get homeAskLive;
+
+  /// Item L: the "Is the mount at Home?" question: label, right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'RA'**
+  String get homeAskRa;
+
+  /// Item L: the "Is the mount at Home?" question: label, declination
+  ///
+  /// In en, this message translates to:
+  /// **'Dec'**
+  String get homeAskDec;
+
+  /// Item L: the "Is the mount at Home?" question: label, altitude
+  ///
+  /// In en, this message translates to:
+  /// **'Alt'**
+  String get homeAskAlt;
+
+  /// Item L: the "Is the mount at Home?" question: label, azimuth
+  ///
+  /// In en, this message translates to:
+  /// **'Az'**
+  String get homeAskAz;
+
+  /// Item L: the "Is the mount at Home?" question: label, the mount's pier side
+  ///
+  /// In en, this message translates to:
+  /// **'Pier side'**
+  String get homeAskPierSide;
+
+  /// Item L: the "Is the mount at Home?" question: pier side east
+  ///
+  /// In en, this message translates to:
+  /// **'East'**
+  String get homeAskEast;
+
+  /// Item L: the "Is the mount at Home?" question: pier side west
+  ///
+  /// In en, this message translates to:
+  /// **'West'**
+  String get homeAskWest;
+
+  /// Item L: the "Is the mount at Home?" question: chip, the mount reports Home
+  ///
+  /// In en, this message translates to:
+  /// **'At Home'**
+  String get homeAskAtHome;
+
+  /// Item L: the "Is the mount at Home?" question: chip, the mount does not report Home
+  ///
+  /// In en, this message translates to:
+  /// **'Not at Home'**
+  String get homeAskNotAtHome;
+
+  /// Item L: the "Is the mount at Home?" question: chip, tracking on
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking'**
+  String get homeAskTracking;
+
+  /// Item L: the "Is the mount at Home?" question: chip, tracking off
+  ///
+  /// In en, this message translates to:
+  /// **'Not tracking'**
+  String get homeAskNotTracking;
+
+  /// Item L: the "Is the mount at Home?" question: what Home looks like at this site (dec is +90° north, -90° south)
+  ///
+  /// In en, this message translates to:
+  /// **'Home is the pole: Dec {dec}, Alt {alt} (your latitude), counterweights down.'**
+  String homeAskPole(String dec, String alt);
+
+  /// Item L: the "Is the mount at Home?" question: what Home looks like, no site set
+  ///
+  /// In en, this message translates to:
+  /// **'Home is the pole: Dec {dec}, counterweights down.'**
+  String homeAskPoleNoSite(String dec);
+
+  /// Item L: the "Is the mount at Home?" question: button, confirms Home then does the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, it\'s at Home'**
+  String get homeAskYes;
+
+  /// Item L: the "Is the mount at Home?" question: button, one plate solve compared with the mount
+  ///
+  /// In en, this message translates to:
+  /// **'Check with a photo'**
+  String get homeAskPhoto;
+
+  /// Item L: the "Is the mount at Home?" question: button, the mount's Find Home
+  ///
+  /// In en, this message translates to:
+  /// **'Send it Home'**
+  String get homeAskSendHome;
+
+  /// Item L: the "Is the mount at Home?" question: button
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get homeAskCancel;
+
+  /// Item L: the "Is the mount at Home?" question: button, reason not_read_yet
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get homeAskTryAgain;
+
+  /// Item L: the "Is the mount at Home?" question: the mount can find Home but does not report Home
+  ///
+  /// In en, this message translates to:
+  /// **'It does not say Home now: send it Home first, then answer.'**
+  String get homeAskSayNotHome;
+
+  /// Item L: the "Is the mount at Home?" question: after Send it Home
+  ///
+  /// In en, this message translates to:
+  /// **'Going Home…'**
+  String get homeAskGoingHome;
+
+  /// Item L: the "Is the mount at Home?" question: after Send it Home, when a Home alone does not trust the position
+  ///
+  /// In en, this message translates to:
+  /// **'It says Home now. Is it really at the pole?'**
+  String get homeAskAtHomeNow;
+
+  /// Item L: the "Is the mount at Home?" question: photo check running
+  ///
+  /// In en, this message translates to:
+  /// **'Taking a photo to see where it points…'**
+  String get homeAskPhotoRunning;
+
+  /// Item L: the "Is the mount at Home?" question: photo check done
+  ///
+  /// In en, this message translates to:
+  /// **'Ara took one photo and found where it points.'**
+  String get homeAskPhotoTook;
+
+  /// Item L: the "Is the mount at Home?" question: photo check, trusted
+  ///
+  /// In en, this message translates to:
+  /// **'The photo agrees with where the mount says it points.'**
+  String get homeAskPhotoAgrees;
+
+  /// Item L: the "Is the mount at Home?" question: photo check, mismatch or another pier side
+  ///
+  /// In en, this message translates to:
+  /// **'The photo disagrees'**
+  String get homeAskPhotoDisagrees;
+
+  /// Item L: the "Is the mount at Home?" question: photo check, both positions and the angle between
+  ///
+  /// In en, this message translates to:
+  /// **'Photo: Dec {photo} · Mount: Dec {mount} · {apart} apart'**
+  String homeAskCompare(String photo, String mount, String apart);
+
+  /// Item L: the "Is the mount at Home?" question: photo disagrees, a mount that can find Home
+  ///
+  /// In en, this message translates to:
+  /// **'The mount lost track of where it is. Send it Home, then check again.'**
+  String get homeAskLostTrackHome;
+
+  /// Item L: the "Is the mount at Home?" question: photo disagrees, a mount that cannot find Home from Ara
+  ///
+  /// In en, this message translates to:
+  /// **'The mount lost track of where it is. Send it Home with its hand controller, or turn it to the pole by hand, then check again.'**
+  String get homeAskLostTrackHand;
+
+  /// Item L: the "Is the mount at Home?" question: button after a photo that disagrees
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get homeAskCheckAgain;
+
+  /// Item L: the "Is the mount at Home?" question: button after a photo that agrees; action is one of the homeAskAction* words
+  ///
+  /// In en, this message translates to:
+  /// **'Carry on with {action}'**
+  String homeAskCarryOn(String action);
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align'**
+  String get homeAskActionPolarAlign;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the repeat test'**
+  String get homeAskActionRepeatTest;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the Guiding step'**
+  String get homeAskActionGuiding;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the GoTo'**
+  String get homeAskActionGoTo;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Park'**
+  String get homeAskActionPark;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get homeAskActionHome;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Center'**
+  String get homeAskActionCenter;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the plan'**
+  String get homeAskActionPlan;
+
+  /// Item L: the banner right after the mount connects: title
+  ///
+  /// In en, this message translates to:
+  /// **'Mount connected. Is it at Home?'**
+  String get homeAskConnectTitle;
+
+  /// Item L: the banner right after the mount connects: where it says it points
+  ///
+  /// In en, this message translates to:
+  /// **'It says Dec {dec}, Alt {alt}. Answer now and Polar Align won\'t need to ask.'**
+  String homeAskConnectBody(String dec, String alt);
+
+  /// Item L: the banner right after the mount connects: where it says it points, no site set
+  ///
+  /// In en, this message translates to:
+  /// **'It says Dec {dec}. Answer now and Polar Align won\'t need to ask.'**
+  String homeAskConnectBodyNoAlt(String dec);
+
+  /// Item L: the banner right after the mount connects: button, closes the banner for this connection
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure'**
+  String get homeAskNotSure;
 }
 
 class _AppLocalizationsDelegate
