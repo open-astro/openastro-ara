@@ -73,18 +73,15 @@ namespace OpenAstroAra.Test {
             return ToRaDec(alt - (PolarAlignGeometry.BennettRefractionArcmin(alt) / 60.0), az);
         }
 
-        // The known error as AxisError reads a fit of solves near the pole: the axis lowered by refraction at its altitude,
-        // against the apparent pole (the convention a start from Home already has).
+        // The known error: the mechanical axis against the true pole (refraction is in the solves, not in the target).
         private static (double Alt, double Az) TrueError((double X, double Y, double Z) axis) {
             var (alt, az) = ToAltAz(axis);
-            var lowered = alt - (PolarAlignGeometry.BennettRefractionArcmin(alt) / 60.0);
-            var apparentPole = Lat + (PolarAlignGeometry.BennettRefractionArcmin(Lat) / 60.0);
             var dAz = ((az + 540.0) % 360.0) - 180.0;
-            return ((lowered - apparentPole) * 60.0, dAz * Math.Cos(Rad(lowered)) * 60.0);
+            return ((alt - Lat) * 60.0, dAz * Math.Cos(Rad(alt)) * 60.0);
         }
 
         private static (double X, double Y, double Z) KnownAxis() =>
-            FromAltAz(Lat + (PolarAlignGeometry.BennettRefractionArcmin(Lat) / 60.0) + (AxisAltOffArcmin / 60.0), AxisAzOffArcmin / 60.0);
+            FromAltAz(Lat + (AxisAltOffArcmin / 60.0), AxisAzOffArcmin / 60.0);
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5394:Do not use insecure randomness",
             Justification = "Seeded synthetic solve noise for a repeatable test, not security.")]
@@ -124,7 +121,7 @@ namespace OpenAstroAra.Test {
                 alts.Add(alt);
                 azs.Add(az);
                 if (i < 20) {
-                    var sigma = PolarAlignService.FitUncertaintyFor(points[0], points[1], points[2], north: true, Site, refracted);
+                    var sigma = PolarAlignService.FitUncertaintyFor(points[0], points[1], points[2], north: true, Site);
                     stated.Add((sigma.AltSigmaArcmin, sigma.AzSigmaArcmin));
                 }
             }

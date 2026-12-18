@@ -581,9 +581,10 @@ namespace OpenAstroAra.Test {
             var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
 
             Assert.That(status.State, Is.EqualTo("adjusting"));
-            // Axis fitted at the true pole → alt error = −refraction at the pole altitude (~1.0′ at
+            // Solves on a circle about the true pole come from a tube turning about the REFRACTED pole (the tube points
+            // where the stars appear, a refraction higher) → alt error = +refraction at the pole altitude (~1.0′ at
             // lat 45°), az error ~0. The live loop re-solving the same pointing must not change it.
-            Assert.That(status.AltitudeAdjustmentArcmin, Is.Not.Null.And.EqualTo(-1.0).Within(0.2));
+            Assert.That(status.AltitudeAdjustmentArcmin, Is.Not.Null.And.EqualTo(1.0).Within(0.2));
             Assert.That(status.AzimuthAdjustmentArcmin, Is.Not.Null.And.EqualTo(0.0).Within(0.2));
             Assert.That(status.CurrentErrorArcmin, Is.Not.Null.And.EqualTo(1.0).Within(0.2));
             Assert.That(status.FramesCaptured, Is.GreaterThanOrEqualTo(3), "all three seed frames captured");
@@ -597,7 +598,7 @@ namespace OpenAstroAra.Test {
             // Progress events stream with the live payload shape the client renders.
             await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, 2).WaitAsync(SignalTimeout).ConfigureAwait(false);
             var progress = ws.Events.First(e => e.Type == WsEventCatalog.PolarAlignProgress).Payload;
-            Assert.That(progress.GetProperty("altitude_error_arcmin").GetDouble(), Is.EqualTo(-1.0).Within(0.2));
+            Assert.That(progress.GetProperty("altitude_error_arcmin").GetDouble(), Is.EqualTo(1.0).Within(0.2));
             Assert.That(progress.GetProperty("zone").GetString(), Is.EqualTo("green"));
 
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -1283,7 +1284,10 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             Assert.That(status.State, Is.EqualTo("adjusting"));
-            var (alt, az) = PolarAlignGeometry.AxisError(AxisRaDeg, axisDecDeg, latitudeDeg, SiteLonDeg, DateTimeOffset.UtcNow);
+            // The solves' circle is about axisDecDeg; the tube turned about that direction raised by refraction.
+            var now = DateTimeOffset.UtcNow;
+            var mechanical = PolarAlignGeometry.Refracted(AxisRaDeg, axisDecDeg, latitudeDeg, SiteLonDeg, now);
+            var (alt, az) = PolarAlignGeometry.AxisError(mechanical.RaDeg, mechanical.DecDeg, latitudeDeg, SiteLonDeg, now);
             Assert.That(status.CurrentErrorArcmin, Is.EqualTo(Math.Sqrt(alt * alt + az * az)).Within(0.5));
             Assert.That(targets, Has.Count.EqualTo(2), "two RA turns, nothing else");
             Assert.That(gotos, Is.Zero, "the turns are motor moves, never a GoTo the firmware could route over the pier");

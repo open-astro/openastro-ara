@@ -12,4 +12,5 @@
 - **RA-only dither with one-way Dec**: when the Guiding Assistant suggests guiding Dec north or south only, Ara turns on dithering in RA only, unless you said the guide camera has strong fixed-pattern noise; a hint says so when you pick a one-way Dec mode by hand.
 - **Guiding units**: dither is set in main-camera pixels and settle tolerance in arc-seconds; defaults follow the guide algorithm and the guide image scale. When a dither does not settle in time, Ara waits one more timeout and marks the next frame if it still started unsettled.
 - **Live guiding RMS** is measured around the mean, as PHD2 does, and starts over on a new target.
+- **Polar Align counts refraction once**: the altitude target was two refractions too high, about 2.4′ at a 40° site (2.8′ at 35°, 2.0′ at 45°), from Home and from here alike. Ara now fits the axis from where the tube really pointed and aims it at the true pole, as NINA's Three Point Polar Alignment does with its refraction adjustment on. Expect the altitude reading of an aligned mount to move by that much once.
 - **Simple's Guider** has no guiding numbers to tune: Ara sets them, and a link opens Standard's expert settings.

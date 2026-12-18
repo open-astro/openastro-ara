@@ -117,17 +117,16 @@ namespace OpenAstroAra.Server.Services {
         /// the fit to the axis error at the last point's time.</summary>
         /// <exception cref="RoutineFailedException"><c>axis_fit_failed</c>, as the fit itself (a fit that just
         /// succeeded on these points does not refuse 1″ away from them).</exception>
-        /// <param name="refracted">A start from here: the fit is the refracted one (<see cref="FitThreePointOrFail"/>).</param>
         internal static FitUncertainty FitUncertaintyFor(
                 (PolarAlignSolveOutcome S, DateTimeOffset At) p1, (PolarAlignSolveOutcome S, DateTimeOffset At) p2,
-                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, bool north, SiteSettingsDto site, bool refracted = false) {
+                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, bool north, SiteSettingsDto site) {
             ArgumentNullException.ThrowIfNull(site);
             (double RaDeg, double DecDeg, double SigmaArcsec) ToRef((PolarAlignSolveOutcome S, DateTimeOffset At) p) =>
                 (p.S.RaDegJnow + (p3.At - p.At).TotalSeconds * SiderealDegPerSecond, p.S.DecDegJnow, PointSigmaArcsec(p.S));
             var (a, b, c) = (ToRef(p1), ToRef(p2), ToRef(p3));
             (double Alt, double Az, double Total) sigma;
             try {
-                sigma = PolarAlignGeometry.AxisErrorSigma(a, b, c, north, site.LatitudeDeg, site.LongitudeDeg, p3.At, refracted);
+                sigma = PolarAlignGeometry.AxisErrorSigma(a, b, c, north, site.LatitudeDeg, site.LongitudeDeg, p3.At);
             } catch (ArgumentOutOfRangeException ex) {
                 throw new RoutineFailedException("axis_fit_failed", ex.Message);
             }

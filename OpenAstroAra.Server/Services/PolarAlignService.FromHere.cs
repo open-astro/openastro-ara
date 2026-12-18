@@ -252,10 +252,6 @@ namespace OpenAstroAra.Server.Services {
         /// from Home. From here, as on a mount that cannot find Home, each measurement turns back the way the last came.</summary>
         private bool HomeFlow(PolarAlignSettingsDto settings) => _mount.GetInfo().CanFindHome && !IsFromHere(settings);
 
-        /// <summary>The site for the refracted fit of a run from here; null from Home (the solves as they are).</summary>
-        private static SiteSettingsDto? RefractAt(PolarAlignSettingsDto settings, SiteSettingsDto site) =>
-            IsFromHere(settings) ? site : null;
-
         /// <summary>Where the mount says it points now: RA (degrees, of date) and Dec folded to ±90°, its pier side, and its
         /// hour angle by its own sidereal time (else the site's). A fresh read; the cached state when that fails; null when
         /// neither says.</summary>
