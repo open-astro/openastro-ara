@@ -45,7 +45,7 @@ namespace OpenAstroAra.Test {
         /// <summary>NINA's 10° steps.</summary>
         private static InMemoryProfileStore TenDegreeStore() {
             var store = NewStore();
-            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { SeedRotationDeg = 10.0 });
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { TurnSpreadDeg = 20.0 });
             return store;
         }
 
@@ -215,7 +215,7 @@ namespace OpenAstroAra.Test {
             Directory.CreateDirectory(dir);
             try {
                 var first = new FileProfileStore(dir);
-                first.PutPolarAlignSettings(first.GetPolarAlignSettings() with { SeedRotationDeg = 12.0, ExposureSeconds = 2.5 });
+                first.PutPolarAlignSettings(first.GetPolarAlignSettings() with { TurnSpreadDeg = 24.0, ExposureSeconds = 2.5 });
                 var path = Directory.GetFiles(dir, "*.json", SearchOption.AllDirectories).Single(f => File.ReadAllText(f).Contains("\"polar_align\"", StringComparison.Ordinal));
                 var json = File.ReadAllText(path);
                 var withRemoved = Regex.Replace(json, "\"polar_align\"\\s*:\\s*\\{", m => m.Value + removed, RegexOptions.None, TimeSpan.FromSeconds(1));
@@ -224,7 +224,7 @@ namespace OpenAstroAra.Test {
 
                 var reloaded = new FileProfileStore(dir).GetPolarAlignSettings();
 
-                Assert.That((reloaded.SeedRotationDeg, reloaded.ExposureSeconds), Is.EqualTo((12.0, 2.5)), "the section loaded, not reset to defaults");
+                Assert.That((reloaded.TurnSpreadDeg, reloaded.ExposureSeconds), Is.EqualTo((24.0, 2.5)), "the section loaded, not reset to defaults");
             } finally {
                 Directory.Delete(dir, recursive: true);
             }
@@ -240,10 +240,10 @@ namespace OpenAstroAra.Test {
         public void A_polar_align_settings_body_with_use_home_deserializes_and_ignores_it() {
             // An older app PUTs the section with use_home: the daemon's JSON setup must take it, not answer 400.
             var dto = System.Text.Json.JsonSerializer.Deserialize<PolarAlignSettingsDto>(
-                "{\"exposure_seconds\": 2.5, \"use_home\": true, \"seed_rotation_deg\": 11}", ApiJson);
+                "{\"exposure_seconds\": 2.5, \"use_home\": true, \"seed_rotation_deg\": 11, \"turn_spread_deg\": 22}", ApiJson);
 
             Assert.That(dto, Is.Not.Null);
-            Assert.That((dto!.ExposureSeconds, dto.SeedRotationDeg), Is.EqualTo((2.5, 11.0)));
+            Assert.That((dto!.ExposureSeconds, dto.TurnSpreadDeg), Is.EqualTo((2.5, 22.0)), "the removed seed_rotation_deg is ignored");
         }
     }
 }

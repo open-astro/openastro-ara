@@ -1006,6 +1006,16 @@ public static partial class EquipmentEndpoints {
         polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
             await PolarAlignStartAsync(svc, key, ct))
             .WithSummary("Start polar alignment from the mount's Home position: measure, adjust, then Done.");
+        // The repeat test: the verify measurement `count` times from Home (2–5, default 3), nothing adjusted between them;
+        // the same refusals as /start, 400 for a count out of range.
+        polar.MapPost("/precision", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromBody] PolarAlignPrecisionRequestDto? request,
+                IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignPrecisionAsync(svc, request?.Count, key, ct))
+            .Accepts<PolarAlignPrecisionRequestDto>(isOptional: true, "application/json")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Measure Polar Align's precision: the verify measurement repeated from Home, nothing adjusted.");
         polar.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.StopAsync(key, ct)))
             .WithSummary("Stop polar alignment and the mount where it is, a Find Home in flight included.");
@@ -1297,6 +1307,20 @@ public static partial class EquipmentEndpoints {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             // A declared Refusal (parked, not at Home, #2070's unverified mount position, #2071's mount-clock-not-verified) keeps its own answer (RefusalHandler, ADR 0022).
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
+        }
+    }
+
+    /// <summary>POST /polaralign/precision: the start's answers, and 400 for a count out of range.</summary>
+    public static async Task<IResult> PolarAlignPrecisionAsync(IPolarAlignService svc, int? count, string? idempotencyKey, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(svc);
+        try {
+            return Results.Accepted(value: await svc.StartPrecisionAsync(count, idempotencyKey, ct));
+        } catch (ArgumentOutOfRangeException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+        } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
         }
     }

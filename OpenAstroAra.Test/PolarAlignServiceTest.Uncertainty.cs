@@ -233,25 +233,24 @@ namespace OpenAstroAra.Test {
         private const double SiderealRate = 360.98564736629 / 86400.0;
 
         [Test]
-        public void The_default_settings_floor_keeps_two_sigma_over_the_default_tolerance_and_20_degree_turns_cut_it_four_times() {
-            // #2072 review: the trade-off at the defaults, pinned. 1′ tolerance, 10° turns, 3 frames per point whose solves
-            // agree, no pixel scale: the floor alone (1″ / √3 per point) keeps "aligned" from being confirmed however small
-            // the error.
+        public void NINAs_20_degree_spread_cannot_confirm_alignment_and_the_default_60_degree_spread_cuts_sigma_nine_times() {
+            // #2072 review, then the 2026-12-16 rig: 1′ tolerance, 3 frames per point whose solves agree, no pixel scale. At
+            // NINA's 20° spread the floor alone (1″ / √3 per point) keeps "aligned" from being confirmed however small the
+            // error; the default 60° spread cuts the σ about nine times, and a small error is then confirmed.
             var defaults = PolarAlignSettingsClamp.Apply(new PolarAlignSettingsDto());
             var at = new DateTimeOffset(2026, 11, 20, 4, 0, 0, TimeSpan.Zero);
             var floor = PolarAlignService.PointSigmaArcsec(new PolarAlignSolveOutcome(true, 0.0, PoleMountDecDeg, SigmaArcsec: 0.0, Solves: defaults.FramesPerPoint));
-            double SigmaAt(double stepDeg) => PolarAlignGeometry.AxisErrorSigma(
-                (30.0, PoleMountDecDeg, floor), (30.0 + stepDeg, PoleMountDecDeg, floor), (30.0 + 2 * stepDeg, PoleMountDecDeg, floor),
+            double SigmaAt(double spreadDeg) => PolarAlignGeometry.AxisErrorSigma(
+                (30.0, PoleMountDecDeg, floor), (30.0 + spreadDeg / 2, PoleMountDecDeg, floor), (30.0 + spreadDeg, PoleMountDecDeg, floor),
                 northernHemisphere: true, SiteLatDeg, SiteLonDeg, at).TotalSigmaArcmin;
 
-            var atDefault = SigmaAt(defaults.SeedRotationDeg);
-            Assert.That(defaults.SeedRotationDeg, Is.EqualTo(10.0));
-            Assert.That(PolarAlignService.RatedErrorArcmin(0.0, atDefault), Is.GreaterThan(defaults.TargetToleranceArcmin),
-                $"a zero error ± {atDefault:F2}′ cannot be confirmed inside {defaults.TargetToleranceArcmin}′");
-            // The cure the unconfirmed text names: 20° turns cut the σ about four times, and a small error is then confirmed.
-            var atTwenty = SigmaAt(20.0);
-            Assert.That(atDefault / atTwenty, Is.InRange(3.5, 4.5));
-            Assert.That(PolarAlignService.RatedErrorArcmin(0.3, atTwenty), Is.LessThanOrEqualTo(defaults.TargetToleranceArcmin));
+            Assert.That(defaults.TurnSpreadDeg, Is.EqualTo(60.0));
+            var atNina = SigmaAt(20.0);
+            Assert.That(PolarAlignService.RatedErrorArcmin(0.0, atNina), Is.GreaterThan(defaults.TargetToleranceArcmin),
+                $"a zero error ± {atNina:F2}′ cannot be confirmed inside {defaults.TargetToleranceArcmin}′");
+            var atDefault = SigmaAt(defaults.TurnSpreadDeg);
+            Assert.That(atNina / atDefault, Is.InRange(7.0, 11.0));
+            Assert.That(PolarAlignService.RatedErrorArcmin(0.3, atDefault), Is.LessThanOrEqualTo(defaults.TargetToleranceArcmin));
         }
 
         [Test]

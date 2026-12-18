@@ -59,6 +59,11 @@ public sealed partial class GuidingTuneService : IDisposable {
     /// <summary>The assistant's drift leg, seconds: PHD2's own default.</summary>
     public const double AssistantDurationSec = 600;
 
+    /// <summary>The shortest drift (seconds) whose polar error is kept and shown beside Polar Align: 10 minutes, less 6 s for
+    /// the guider's sampling (its elapsed time ends on the last frame before the 600 s mark). A two-minute drift never
+    /// counts.</summary>
+    public const double MinDriftSeconds = AssistantDurationSec - 6.0;
+
     private readonly IGuidingTuneRig _rig;
     private readonly IProfileStore? _store;
     private readonly Func<DateTimeOffset> _clock;
@@ -232,7 +237,7 @@ public sealed partial class GuidingTuneService : IDisposable {
                 End(Failed, status.Error ?? "The Guiding Assistant failed.");
                 return;
             }
-            RecordAssistantRun(spot.DecDeg);
+            RecordAssistantRun(spot.DecDeg, status);
             End(Review, null);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             await UndoQuietlyAsync(part).ConfigureAwait(false);
@@ -269,16 +274,39 @@ public sealed partial class GuidingTuneService : IDisposable {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile-store fault only means the assistant runs again next night.")]
-    private void RecordAssistantRun(double decDeg) {
+    private void RecordAssistantRun(double decDeg, GuidingAssistantStatusDto status) {
         if (_store is null) {
             return;
         }
         try {
-            var record = new GuidingTuneRecordDto(_clock(), _rig.RigKey(), DecDeg: decDeg);
+            var now = _clock();
+            var record = new GuidingTuneRecordDto(now, _rig.RigKey(), DecDeg: decDeg);
+            var prior = _store.GetCalibrationState().GuidingAssistant;
+            record = WithDrift(record, status, now, decDeg) ?? (prior is { DriftPolarErrorArcmin: not null } p
+                // A short run keeps the last long run's drift: only 10 minutes or more say something about the polar axis.
+                ? record with {
+                    DriftPolarErrorArcmin = p.DriftPolarErrorArcmin, DriftPolarLowerBound = p.DriftPolarLowerBound,
+                    DriftSeconds = p.DriftSeconds, DriftAtUtc = p.DriftAtUtc ?? p.AtUtc, DriftDecDeg = p.DriftDecDeg ?? p.DecDeg,
+                }
+                : record);
             _store.PutCalibrationState(_store.GetCalibrationState() with { GuidingAssistant = record });
         } catch (Exception ex) {
             LogUndoFailed("record", ex);
         }
+    }
+
+    /// <summary>The record with the assistant's drift-based polar error, when the drift ran <see cref="MinDriftSeconds"/>
+    /// or more and the guider gave one; null otherwise.</summary>
+    internal static GuidingTuneRecordDto? WithDrift(GuidingTuneRecordDto record, GuidingAssistantStatusDto status, DateTimeOffset at, double decDeg) {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(status);
+        return status is { PolarAlignErrorArcmin: double error, ElapsedSec: double seconds }
+                && double.IsFinite(error) && error >= 0 && seconds >= MinDriftSeconds
+            ? record with {
+                DriftPolarErrorArcmin = error, DriftPolarLowerBound = status.PolarAlignErrorIsLowerBound,
+                DriftSeconds = seconds, DriftAtUtc = at, DriftDecDeg = decDeg,
+            }
+            : null;
     }
 
     private string Set(string state) {

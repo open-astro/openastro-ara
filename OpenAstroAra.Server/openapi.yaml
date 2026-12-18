@@ -2497,6 +2497,42 @@ paths:
       responses:
         '200':
           description: OK
+  /api/v1/equipment/polaralign/precision:
+    post:
+      tags:
+        - Equipment
+      summary: 'Measure Polar Align''s precision: the verify measurement repeated from Home, nothing adjusted.'
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/PolarAlignPrecisionRequestDto'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaralign/stop:
     post:
       tags:
@@ -13615,6 +13651,36 @@ components:
             - number
             - string
           format: double
+        drift_polar_error_arcmin:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        drift_polar_lower_bound:
+          type:
+            - 'null'
+            - boolean
+        drift_seconds:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        drift_at_utc:
+          type:
+            - 'null'
+            - string
+          format: date-time
+        drift_dec_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
     GuidingTuneSpotDto:
       required:
         - ra_hours
@@ -15119,6 +15185,16 @@ components:
           type:
             - 'null'
             - string
+    PolarAlignPrecisionRequestDto:
+      type: object
+      properties:
+        count:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
     PolarAlignSettingsDto:
       type: object
       properties:
@@ -15143,13 +15219,13 @@ components:
             - string
           format: double
           default: 1
-        seed_rotation_deg:
+        turn_spread_deg:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
             - number
             - string
           format: double
-          default: 10
+          default: 60
         loop_cadence_ms:
           pattern: '^-?(?:0|[1-9]\d*)$'
           type:

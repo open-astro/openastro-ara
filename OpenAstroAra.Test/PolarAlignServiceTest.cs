@@ -68,7 +68,7 @@ namespace OpenAstroAra.Test {
         private const double SiteLonDeg = -75.0;
         private static readonly PolarAlignSolveOutcome SolveA = new(true, 0.0, 85.0);
         private static readonly PolarAlignSolveOutcome SolveB = new(true, 30.0, 85.0);
-        // The third seed solve: one more 30° step around the pole (the bench store's SeedRotationDeg).
+        // The third seed solve: one more 30° step around the pole (half the bench store's TurnSpreadDeg).
         private static readonly PolarAlignSolveOutcome SolveC = new(true, 60.0, 85.0);
         private static readonly PolarAlignSolveOutcome Unsolved = new(false, 0, 0);
 
@@ -295,7 +295,7 @@ namespace OpenAstroAra.Test {
             // Bench cadences: the real §45.12 defaults would make loop tests take minutes. One frame per point (#2082): a
             // scripted solver's answers map one to one onto the measurement's points.
             store.PutPolarAlignSettings(new PolarAlignSettingsDto(
-                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, SeedRotationDeg: 30.0, FramesPerPoint: 1));
+                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, TurnSpreadDeg: 60.0, FramesPerPoint: 1));
             return store;
         }
 
@@ -1260,7 +1260,7 @@ namespace OpenAstroAra.Test {
             var camera = Turn(axis, Unit(AxisRaDeg + 90.0, 0.0), 5.0); // 5° off the axis, as after Home → Dec 85°
             var store = NewStore();
             store.PutSiteSettings(store.GetSiteSettings() with { LatitudeDeg = latitudeDeg });
-            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { SeedRotationDeg = 10.0 });
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { TurnSpreadDeg = 20.0 });
             var mount = NewMount();
             var position = new Coordinates(0.0, Math.CopySign(85.0, latitudeDeg), Epoch.JNOW, Coordinates.RAType.Degrees);
             var targets = new List<Coordinates>();
@@ -2067,7 +2067,7 @@ namespace OpenAstroAra.Test {
             Assert.That(defaults.ExposureSeconds, Is.EqualTo(1.0));
             Assert.That(defaults.Binning, Is.EqualTo(PolarAlignBinning.Auto), "§45.12: binning is auto by default");
             Assert.That(defaults.TargetToleranceArcmin, Is.EqualTo(1.0));
-            Assert.That(defaults.SeedRotationDeg, Is.EqualTo(10.0));
+            Assert.That(defaults.TurnSpreadDeg, Is.EqualTo(60.0));
             Assert.That(defaults.CoarseExposureSeconds, Is.EqualTo(3.0));
             Assert.That(defaults.PolarAlignerAuto, Is.True, "#1971: a rig with a Polar Aligner uses it unless told not to");
             Assert.That(defaults.LoopCadenceMs, Is.EqualTo(1000));

@@ -44,10 +44,10 @@ namespace OpenAstroAra.Server.Services {
         /// (0.15 px at about 3–5″/px is about 0.5–0.75″; 1″ errs on the safe side). The mount's own jitter between frames
         /// (5–30″ by the same budget) can be far larger, so a single-frame fit is at least this uncertain. A point
         /// averaged from n solves is floored at its single-solve floor over √n.
-        /// <para>The trade-off at the defaults (1′ tolerance, 10° turns, 3 frames per point): the fit amplifies a point's
-        /// noise about 80-fold along the middle point, so this floor alone gives about 0.8′ of 1σ and error + 2σ stays
-        /// over 1′ however small the error ("can't confirm"); 20° turns cut the σ about four times. Pinned by
-        /// <c>PolarAlignServiceTest.The_default_settings_floor_keeps_two_sigma_over_the_default_tolerance_and_20_degree_turns_cut_it_four_times</c>.</para></summary>
+        /// <para>The trade-off (1′ tolerance, 3 frames per point): at NINA's 20° spread the fit amplifies a point's noise
+        /// about 80-fold along the middle point, so this floor alone gives about 0.8′ of 1σ and error + 2σ stays over 1′
+        /// however small the error ("can't confirm"); the default 60° spread cuts the σ about nine times. Pinned by
+        /// <c>PolarAlignServiceTest.NINAs_20_degree_spread_cannot_confirm_alignment_and_the_default_60_degree_spread_cuts_sigma_nine_times</c>.</para></summary>
         internal const double SingleSolveSigmaFloorArcsec = 1.0;
 
         /// <summary>One solve's floor per axis (arcseconds): <see cref="SolvePrecisionPx"/> × the frame's pixel scale, or
