@@ -20,6 +20,7 @@ enum RefusalCause {
   counterweightLimit('counterweight-limit'),
   polarAlignMountParked('polar-align-mount-parked'),
   polarAlignNotHome('polar-align-not-home'),
+  polarAlignNotSafeHere('polar-align-not-safe-here'),
   polarAlignMovingMount('polar-align-moving-mount'),
   polarAlignMountBusy('polar-align-mount-busy'),
   firstFlipNotCompleted('first-flip-not-completed'),

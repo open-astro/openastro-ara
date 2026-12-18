@@ -355,6 +355,7 @@ const rigDefaults = <String, Map<String, Object?>>{
     'camera': 'guide',
     'frames_per_point': 3,
     'east_direction': null,
+    'start_mode': 'home',
   },
   // The daemon sends null for a profile's unset guider mode and a blank
   // unattended window; the keys are there.
