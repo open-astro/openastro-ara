@@ -12,7 +12,7 @@ void main() {
 
   for (final look in [Look.simple, Look.phone, Look.full]) {
     testWidgets(
-      '${look.title}: a frame\'s info reads its guiding and why its stars are stretched',
+      "${look.title}: a frame's info reads its guiding and why its stars are stretched",
       (tester) async {
         final rig = FakeRig({
           '/api/v1/frames/frame': {

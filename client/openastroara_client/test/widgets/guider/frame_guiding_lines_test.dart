@@ -131,7 +131,7 @@ void main() {
   );
 
   testWidgets(
-    'tonight\'s guiding on Stats lists the changes and the frames that stood out, on a phone',
+    "tonight's guiding on Stats lists the changes and the frames that stood out, on a phone",
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
