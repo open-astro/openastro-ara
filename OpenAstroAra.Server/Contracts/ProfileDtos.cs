@@ -509,10 +509,7 @@ public sealed record Phd2SettingsDto(
     double SettlePixels,
     int SettleTimeSec,
     int SettleTimeoutSec,
-    // Retired 2026-12-18 by the Checklist's Guiding step: a calibration made tonight is reused by every target, and
-    // Ara calibrates again only when the guide rig changes, an off-axis guider's rotator turns or a flip's Dec
-    // direction is unknown. Kept on the wire so older clients and profiles still load; it is always false (the
-    // store heals it on load and the endpoint writes false) and nothing reads it.
+    // Unused: the Checklist's Guiding step decides when to calibrate. Being removed with the profile rework.
     bool ForceCalibrationEachSession,
     // §63.5 guider-engine config — pushed to the guider daemon on connect (guider-e-2). These carry default
     // values so an existing profile.json written before this field set deserializes to the correct PHD2

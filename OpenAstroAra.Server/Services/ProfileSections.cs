@@ -301,9 +301,7 @@ internal static class ProfileSections {
             GuiderAlpacaHost = "",
             GuiderAlpacaPort = 0,
             GuiderSetupType = "guide_scope",
-        },
-        // Retired by the Checklist's Guiding step (2026-12-18): an old profile's "calibrate every session" reads false.
-        heal: (v, _) => v.ForceCalibrationEachSession ? v with { ForceCalibrationEachSession = false } : v);
+        });
 
     /// <summary>Every type auto-connects by default: auto-connect only tries devices the user connected before, so all-on is safe for unconfigured types and a working rig comes back after a reboot. A share keeps the booleans.</summary>
     public static readonly ProfileSection<EquipmentConnectionDto> EquipmentConnection = new(
