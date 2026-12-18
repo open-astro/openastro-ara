@@ -1184,7 +1184,7 @@ const features = <Feature>[
   ),
   Feature(
     'Move the map in time',
-    simple: Gap('The map shows the sky as it is now.'),
+    simple: Way(['#simple-sky'], shows: 'sky:t-1h'),
     full: Way(['Planning'], shows: 'sky:t-1h'),
   ),
   Feature(

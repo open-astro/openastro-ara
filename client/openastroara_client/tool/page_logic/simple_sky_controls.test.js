@@ -66,3 +66,34 @@ test('the Layers card goes with Simple Mode', async () => {
   assert.equal(p.el('l-card').style.display, 'none');
   assert.equal(p.root.classList.contains('carded'), false);
 });
+
+// ---- gap 7: the map in time --------------------------------------------------
+
+test('Simple Mode: the time bar moves the sky, an amber line says so, and Now puts it back', async () => {
+  const p = await simple();
+  await p.click('t+1h');
+  assert.ok(p.root.classList.contains('pinned'));
+  assert.match(p.el('t-note').textContent, /^The sky at .+, not now$/);
+  await p.click('t-now');
+  assert.equal(p.root.classList.contains('pinned'), false);
+  assert.equal(p.el('t-note').textContent, '');
+});
+
+test('Simple Mode: whatever hour the sky shows, the app hears how high the pick is now', async () => {
+  const p = await simple();
+  p.w.altitudeAt = () => -12;
+  await p.pick('M 42');
+  const live = p.said('selection').at(-1).object.altDeg;
+  assert.notEqual(live, -12, 'the hour of now: the engine says it');
+  await p.click('t-tonight');
+  await p.pick(null);
+  await p.pick('M 42');
+  assert.equal(p.said('selection').at(-1).object.altDeg, -12);
+});
+
+test("Simple Mode's page shows the time bar and its line; on a phone an open card takes the bar's place", () => {
+  const css = pageSource().match(/<style>([\s\S]*?)<\/style>/)[1];
+  const shown = css.match(/\.bare \.ui((?::not\(#[\w-]+\))+) \{ display: none !important; \}/)[1];
+  for (const id of ['timebar', 't-note', 'bare-tools', 'l-card', 'frame']) assert.ok(shown.includes(`:not(#${id})`), id);
+  assert.match(css, /\.bare\.carded #timebar \{ display: none !important; \}/);
+});

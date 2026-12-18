@@ -41,8 +41,9 @@
   .ui { position: absolute; z-index: 10; }
   /* ?bare=1 (Simple Mode): sky only, the app's own panels float over it. The
      exceptions are the page's own controls Simple Mode has: Layers and Framing
-     (#bare-tools) with their cards (#l-card, #frame). */
-  .bare .ui:not(#frame):not(#bare-tools):not(#l-card) { display: none !important; }
+     (#bare-tools) with their cards (#l-card, #frame), and the time bar with its
+     line saying the sky is not now (#timebar, #t-note). */
+  .bare .ui:not(#frame):not(#bare-tools):not(#l-card):not(#timebar):not(#t-note) { display: none !important; }
   /* Simple Mode's own panel scrim (AraColors.overlayScrim): the text reads
      over a bright nebula in a sky photo too. */
   :root.bare:not(.no-glass) { --mat: rgba(26,26,26,0.90); }
@@ -109,11 +110,32 @@
   #l-card #l-cat-msg:empty { display: none; }
   #l-card [hidden] { display: none; }
 
+  /* Simple Mode's time bar, left of Layers and Framing; under it, amber, while
+     the sky shows another hour: the line that says so (#t-note). The hour only
+     moves the drawing (the page's top-line `pinnedMs`). */
+  .bare #timebar { top: 88px !important; left: auto; right: 312px; transform: none; gap: 4px; }
+  .bare #timebar button { min-height: 44px; min-width: 52px; font-size: 14px; font-weight: 600; color: var(--txt); }
+  .bare #timebar #t-now.on { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .bare #clock { display: none; }
+  #t-note { display: none; }
+  .bare.pinned #t-note { display: flex; align-items: center; gap: 8px; top: 144px; left: auto; right: 386px;
+    min-height: 36px; box-sizing: border-box; padding: 6px 12px; border-radius: 10px; background: var(--mat);
+    font-size: 14px; color: #ffd54f; }
+  .bare.pinned #t-note::before { content: ''; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #ffb300; }
   /* An upright phone: no right rail. Layers and Framing on the right under the
-     strip, and the Layers card across under the status card. */
+     strip; the time bar across, under the status card, and the line under it.
+     An open card (Framing, Layers) takes the time bar's place; the line then
+     stands under the card, which stops short of it, clear of the view centre. */
   @media (max-width: 599px) and (orientation: portrait) {
     .bare #bare-tools { right: 16px; }
+    .bare #timebar { top: 144px !important; left: 16px; right: 16px; }
+    .bare #timebar button { flex: 1; min-width: 0; padding: 6px 4px; }
+    .bare.carded #timebar { display: none !important; }
+    .bare.pinned #t-note { top: 204px; left: 16px; right: 16px; }
+    .bare.pinned.carded #t-note { top: calc(50% - 52px); }
     .bare #l-card { top: 144px; left: 16px; right: 16px; width: auto; max-height: calc(50% - 160px); }
+    .bare.pinned.carded #l-card { max-height: calc(50% - 212px); }
+    .bare.pinned.carded #frame { max-height: calc(50% - 212px); }
   }
   button { font: inherit; font-size: 13px; font-weight: 500; color: var(--txt); background: transparent;
     border: none; border-radius: 8px; padding: 6px 11px; cursor: pointer;
@@ -306,6 +328,8 @@
   </div>
 </div>
 
+<!-- Simple Mode only: the sky shows another hour than now. -->
+<div id="t-note" class="ui" role="status"></div>
 
 <div id="timebar" class="ui" style="display:none; top: 10px;">
   <button id="t-1h">−1h</button>
@@ -496,7 +520,7 @@ function mjdFromUnixMs(ms) { return ms / 86400000.0 + 40587.0; }
 function qp(name, dflt) { var v = new URLSearchParams(location.search).get(name); return v === null ? dflt : v; }
 if (qp('bare', '0') === '1') document.documentElement.classList.add('bare');
 // Simple Mode: the app's own cards, pick, search and framing flow, and of the
-// page's panels only its own few (Layers, Framing). The sky it
+// page's panels only its own few (Layers, Framing, the time bar). The sky it
 // draws is the full UI's, with the same saved layer choices, which its Layers
 // card changes for both looks. (The name is from the dark chart it drew until
 // 2026-12-16.) The URL holds the look the page loads
@@ -605,6 +629,21 @@ function renderClock() {
   var d = new Date(ms);
   var s = d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   el.textContent = (pinnedMs === null ? '● ' : '') + s;   // ● = live
+  renderTimeNote();
+}
+// Simple Mode's amber line while the sky shows another hour than now, so nobody
+// takes it for the sky as it is (the `pinned` class shows it).
+function renderTimeNote() {
+  var pinned = pinnedMs !== null;
+  document.documentElement.classList.toggle('pinned', pinned);
+  document.getElementById('t-note').textContent = pinned ? timeNote(pinnedMs, Date.now()) : '';
+}
+// "The sky at 01:00, not now"; with the day too when it is a day or more away.
+function timeNote(ms, now) {
+  var d = new Date(ms);
+  var at = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  var day = Math.abs(ms - now) < 86400000 ? '' : ' on ' + d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return 'The sky at ' + at + day + ', not now';
 }
 // Apply a `{layer|cat:id: bool}` map: from the load URL at boot (`boot`: an off
 // catalog needs nothing), or pushed live when another device changed a toggle
@@ -674,8 +713,11 @@ function bestName(names) {
 // the app's: post it to Flutter instead (null when nothing is selected). [again]:
 // nobody picked anything, the same pick stands elsewhere now. The app may have a
 // newer pick of its own, which that must not replace.
+// The hour on the time bar only moves the drawing: the app's card and its Plan
+// and Go to start only what is up, so they get the height of now.
 function postSelection(obj, again) {
   if (!document.documentElement.classList.contains('bare')) return;
+  if (obj && pinnedMs !== null) obj.altDeg = altitudeAt(obj.raHours, obj.decDeg, Date.now());
   say({ type: 'selection', object: obj, again: again });
 }
 // What is picked, seen from another place or at another hour: its card, and the
@@ -1190,8 +1232,8 @@ function syncSelection() {
 
 // Switch look: the same sky at the same place, zoom and layers, under the other
 // look's controls. What was being done there ends there:
-// - the hour chosen on the time bar: only the full UI has one, and a sky of
-//   another hour would show an object as up that is not.
+// - the hour chosen on the time bar: a sky of another hour, seen in a look
+//   that did not choose it, would show an object as up that is not.
 // - the framing box is put away. Simple Mode's Add to queue takes the box that
 //   is on, and it has no control for a mosaic, so a box left on by the full UI
 //   would turn or shift a Target nobody framed. Framing opens a new one.
@@ -2239,7 +2281,7 @@ function toggleFrame(on) {
   // Explicit 'block' — these cards default to display:none in CSS, so clearing
   // the inline style to '' would just fall back to hidden.
   document.getElementById('frame').style.display = frameOn ? 'block' : 'none';
-  // An open card is marked on the root (markCards).
+  // An open card takes the time bar's place on a phone (markCards).
   var root = document.documentElement;
   if (root) root.classList.toggle('carded', frameOn || document.getElementById('l-card').style.display === 'block');
   if (frameOn) {
