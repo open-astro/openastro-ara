@@ -35,7 +35,7 @@ namespace OpenAstroAra.Profile {
 
         protected override void SetDefaultValues() {
             lastDeviceName = string.Empty;
-            ditherPixels = 5;
+            ditherMainPx = 5;
             ditherRAOnly = false;
             settleTime = 10;
             pHD2ServerUrl = "localhost";
@@ -44,8 +44,8 @@ namespace OpenAstroAra.Profile {
             pHD2LargeHistorySize = 100;
             pHD2GuiderScale = GuiderScale.PIXELS;
             phd2ROIPct = 100;
-            settlePixels = 1.5;
-            settleTimeout = 40;
+            settleArcsec = 1.5;
+            settleTimeout = 60;
             autoRetryStartGuiding = false;
             autoRetryStartGuidingTimeoutSeconds = 300;
             maxY = 4;
@@ -86,7 +86,7 @@ namespace OpenAstroAra.Profile {
             guideFocalLength = 0;
             guidePixelSize = 0;
             raAggressiveness = 0.7;
-            decAggressiveness = 0.7;
+            decAggressiveness = 1.0; // PHD2's Resist Switch, its default Dec algorithm
             minimumMove = 0.15;
             decGuideMode = "auto";
             guideExposureMs = 0;
@@ -106,14 +106,14 @@ namespace OpenAstroAra.Profile {
             }
         }
 
-        private double ditherPixels;
+        private double ditherMainPx;
 
         [DataMember]
-        public double DitherPixels {
-            get => ditherPixels;
+        public double DitherMainPx {
+            get => ditherMainPx;
             set {
-                if (ditherPixels != value) {
-                    ditherPixels = value;
+                if (ditherMainPx != value) {
+                    ditherMainPx = value;
                     RaisePropertyChanged();
                 }
             }
@@ -223,15 +223,15 @@ namespace OpenAstroAra.Profile {
             }
         }
 
-        private double settlePixels;
+        private double settleArcsec;
 
         [DataMember]
-        public double SettlePixels {
-            get => settlePixels;
+        public double SettleArcsec {
+            get => settleArcsec;
 
             set {
-                if (settlePixels != value) {
-                    settlePixels = value;
+                if (settleArcsec != value) {
+                    settleArcsec = value;
                     RaisePropertyChanged();
                 }
             }

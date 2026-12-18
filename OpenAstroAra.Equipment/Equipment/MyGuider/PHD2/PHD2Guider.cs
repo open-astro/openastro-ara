@@ -628,14 +628,18 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
                 await WaitForSettling(progress, ct);
 
+                var settings = profileService.ActiveProfile.GuiderSettings;
+                var (amountPx, settleArcsec, settlePx) = DitherInGuidePixels();
+                LastDitherSettleArcsec = settleArcsec;
+                Logger.Info($"Phd2 - dither {settings.DitherMainPx:0.##} main px = {amountPx:0.##} guide px; settle inside {settleArcsec:0.##}″ = {settlePx:0.##} guide px");
                 var ditherMsg = new Phd2Dither() {
                     Parameters = new Phd2DitherParameter() {
-                        Amount = profileService.ActiveProfile.GuiderSettings.DitherPixels,
-                        RaOnly = profileService.ActiveProfile.GuiderSettings.DitherRAOnly,
+                        Amount = amountPx,
+                        RaOnly = settings.DitherRAOnly,
                         Settle = new Phd2Settle() {
-                            Pixels = profileService.ActiveProfile.GuiderSettings.SettlePixels,
-                            Time = profileService.ActiveProfile.GuiderSettings.SettleTime,
-                            Timeout = profileService.ActiveProfile.GuiderSettings.SettleTimeout
+                            Pixels = settlePx,
+                            Time = settings.SettleTime,
+                            Timeout = settings.SettleTimeout
                         }
                     }
                 };
@@ -658,6 +662,31 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 await WaitForSettling(progress, ct);
             }
             return true;
+        }
+
+        /// <summary>The guiding RMS (arc-seconds) just before a dither, set by the daemon's guider service; a
+        /// dither widens its settle tolerance to twice this (at most 4″). Null = unknown, the setting stands.</summary>
+        public double? RecentGuideRmsArcsec { get; set; }
+
+        /// <summary>The settle tolerance (arc-seconds) the latest dither asked the guider for.</summary>
+        public double LastDitherSettleArcsec { get; private set; }
+
+        /// <summary>The guide image scale: the guider's own reported scale, else the profile's guide optics.</summary>
+        public double? GuideImageScale() {
+            var settings = profileService.ActiveProfile.GuiderSettings;
+            return PixelScale > 0 ? PixelScale : GuidingUnits.ImageScale(settings.GuidePixelSize, settings.GuideFocalLength);
+        }
+
+        /// <summary>The profile's dither (main-camera pixels) and settle tolerance (arc-seconds) as the guide-camera
+        /// pixels the dither RPC wants, with the tolerance the dither uses in arc-seconds.</summary>
+        public (double AmountPx, double SettleArcsec, double SettlePx) DitherInGuidePixels() {
+            var profile = profileService.ActiveProfile;
+            var settings = profile.GuiderSettings;
+            var guideScale = GuideImageScale();
+            var mainScale = GuidingUnits.ImageScale(profile.CameraSettings.PixelSize, profile.TelescopeSettings.FocalLength);
+            var tolerance = GuidingUnits.SettleToleranceArcsec(settings.SettleArcsec, RecentGuideRmsArcsec);
+            return (GuidingUnits.DitherGuidePx(settings.DitherMainPx, mainScale, guideScale), tolerance,
+                GuidingUnits.SettleGuidePx(tolerance, guideScale));
         }
 
         /// <summary>How long a dither waits for a lost guide star to come back before refusing. Static
@@ -1083,7 +1112,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             var guideMsg = new Phd2Guide() {
                 Parameters = new Phd2GuideParameter() {
                     Settle = new Phd2Settle() {
-                        Pixels = profileService.ActiveProfile.GuiderSettings.SettlePixels,
+                        Pixels = GuidingUnits.SettleGuidePx(profileService.ActiveProfile.GuiderSettings.SettleArcsec, GuideImageScale()),
                         Time = profileService.ActiveProfile.GuiderSettings.SettleTime,
                         Timeout = profileService.ActiveProfile.GuiderSettings.SettleTimeout
                     },

@@ -14657,8 +14657,8 @@ components:
         - phd2_profile
         - dither_enabled
         - dither_every_n_frames
-        - dither_pixels
-        - settle_pixels
+        - dither_main_px
+        - settle_arcsec
         - settle_time_sec
         - settle_timeout_sec
       type: object
@@ -14681,13 +14681,13 @@ components:
             - integer
             - string
           format: int32
-        dither_pixels:
+        dither_main_px:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
             - number
             - string
           format: double
-        settle_pixels:
+        settle_arcsec:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
             - number
@@ -14732,7 +14732,7 @@ components:
             - number
             - string
           format: double
-          default: 0.7
+          default: 1
         minimum_move:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:

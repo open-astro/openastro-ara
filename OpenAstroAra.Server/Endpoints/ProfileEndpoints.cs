@@ -467,7 +467,10 @@ public static partial class ProfileEndpoints {
                 RaAlgorithm = body.RaAlgorithm?.Trim(),
                 DecAlgorithm = body.DecAlgorithm?.Trim(),
             };
+            var before = store.GetGuiderAdvancedSettings();
             store.PutGuiderAdvancedSettings(normalized);
+            // An aggressiveness still at the old algorithm's default takes the new algorithm's (PHD2's own defaults).
+            store.UpdatePhd2Settings(now => GuidingDefaults.FollowAlgorithms(now, before, normalized) is var next && next != now ? next : null);
             return Results.Ok(normalized);
         })
             .Accepts<GuiderAdvancedSettingsDto>("application/json")
@@ -527,6 +530,8 @@ public static partial class ProfileEndpoints {
             if (rangeError is not null) {
                 return Results.Problem(detail: rangeError, statusCode: StatusCodes.Status400BadRequest);
             }
+            // New guide optics bring PHD2's minimum move for their image scale, unless the user set their own.
+            normalized = GuidingDefaults.FollowGuideOptics(store.GetPhd2Settings(), normalized);
             store.PutPhd2Settings(normalized);
             return Results.Ok(normalized);
         })

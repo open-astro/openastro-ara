@@ -494,7 +494,7 @@ public sealed record DiagnosticsModeDto(string Mode);
 
 /// <summary>
 /// §63 PHD2 / guider settings — connection (host/port/profile) +
-/// dithering knobs + per-session calibration policy. The §35 meridian-
+/// dithering knobs. The §35 meridian-
 /// flip re-cal-guider toggle lives in <see cref="SafetyPoliciesDto"/>
 /// (crosses §35/§63 boundary, belongs with the rest of meridian
 /// behavior).
@@ -505,8 +505,12 @@ public sealed record Phd2SettingsDto(
     string Phd2Profile,
     bool DitherEnabled,
     int DitherEveryNFrames,
-    double DitherPixels,
-    double SettlePixels,
+    // The dither size in MAIN-camera pixels (what moves between frames, as PHD2 counts it); the daemon turns it
+    // into guide-camera pixels with both image scales when it dithers (GuidingUnits.DitherGuidePx).
+    double DitherMainPx,
+    // The settle tolerance in arc-seconds; a dither widens it to twice the recent guiding RMS, at most 4″, and
+    // turns it into guide-camera pixels with the guide image scale (GuidingUnits.SettleGuidePx).
+    double SettleArcsec,
     int SettleTimeSec,
     int SettleTimeoutSec,
     // §63.5 guider-engine config — pushed to the guider daemon on connect (guider-e-2). These carry default
@@ -515,8 +519,9 @@ public sealed record Phd2SettingsDto(
     // null / 0.0 — otherwise an upgrade would leave aggressiveness at 0 ("never correct") and DecGuideMode null.
     int GuideFocalLength = 0,
     double GuidePixelSize = 0,
+    // PHD2's defaults for its default algorithms: RA Hysteresis 0.7, Dec Resist Switch 1.0 (GuidingUnits).
     double RaAggressiveness = 0.7,
-    double DecAggressiveness = 0.7,
+    double DecAggressiveness = 1.0,
     double MinimumMove = 0.15,
     string DecGuideMode = "auto",
     // §63.17 guider equipment selection — pushed to the daemon inside the §63.5 disconnected window

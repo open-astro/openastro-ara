@@ -3214,6 +3214,93 @@ namespace OpenAstroAra.Test {
             Assert.That(ws.Of("guider.operation_complete"), Is.Empty, "operation_complete is the REST 202's terminal event only");
         }
 
+        private static async Task<GuiderService> ConnectedWithProfileAsync(FakeGuider fake, HeadlessProfileService profile, RecordingBroadcaster ws) {
+            var svc = new GuiderService(profile, NewRecovery(),
+                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), ws: ws,
+                araProfileResolver: () => (Guid.NewGuid(), "Rig A"));
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(await PollAsync(svc, d => d.State == EquipmentConnectionState.Connected).ConfigureAwait(false),
+                Is.Not.Null, "the guider never reached Connected against the fake");
+            return svc;
+        }
+
+        [Test]
+        public async Task A_dither_sends_the_main_pixel_amount_and_arcsec_settle_as_guide_pixels() {
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_pixel_scale", JsonValue.Create(4.0)); // guide camera 4″/px
+            fake.OnRpc("get_app_state", JsonValue.Create("Guiding"));
+            JsonObject? dither = null;
+            fake.OnRpc("dither", req => { dither = req; return JsonValue.Create(0); });
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.CameraSettings.PixelSize = 3.76;
+            profile.ActiveProfile.TelescopeSettings.FocalLength = 775.5; // main camera 1.0″/px
+            profile.ActiveProfile.GuiderSettings.DitherMainPx = 8;
+            profile.ActiveProfile.GuiderSettings.SettleArcsec = 2.0;
+            var ws = new RecordingBroadcaster();
+            using var svc = await ConnectedWithProfileAsync(fake, profile, ws).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.AppState("Guiding")).ConfigureAwait(false);
+
+            var task = svc.Dither(CancellationToken.None);
+            Assert.That(await WaitUntilAsync(() => dither is not null).ConfigureAwait(false), Is.True);
+            await fake.BroadcastAsync(PhdEvents.SettleDone(status: 0)).ConfigureAwait(false);
+            Assert.That(await task.ConfigureAwait(false), Is.True);
+
+            var p = dither!["params"]!;
+            Assert.That(p["amount"]!.GetValue<double>(), Is.EqualTo(2.0).Within(0.01), "8 main px × 1.0″ ÷ 4.0″ = 2 guide px");
+            Assert.That(p["settle"]!["pixels"]!.GetValue<double>(), Is.EqualTo(0.5).Within(1e-6), "2″ ÷ 4″/px");
+        }
+
+        private static async Task<(GuiderService Svc, RecordingBroadcaster Ws)> TimedOutDitherAsync(FakeGuider fake, HeadlessProfileService profile) {
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_app_state", JsonValue.Create("Guiding"));
+            var dithers = 0;
+            fake.OnRpc("dither", _ => { Interlocked.Increment(ref dithers); return JsonValue.Create(0); });
+            profile.ActiveProfile.GuiderSettings.SettleTimeout = 2;
+            profile.ActiveProfile.GuiderSettings.SettleTime = 0;
+            profile.ActiveProfile.GuiderSettings.SettleArcsec = 1.5; // the fake reports no scale: 1.5 guide px
+            var ws = new RecordingBroadcaster();
+            var svc = await ConnectedWithProfileAsync(fake, profile, ws).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.AppState("Guiding")).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => svc.RequireConnectedGuider().AppState?.State == "Guiding").ConfigureAwait(false), Is.True);
+            return (svc, ws);
+        }
+
+        [Test]
+        public async Task A_settle_timeout_waits_once_more_and_a_late_settle_is_a_settled_dither() {
+            await using var fake = FakeGuider.Start();
+            var (svc, ws) = await TimedOutDitherAsync(fake, new HeadlessProfileService()).ConfigureAwait(false);
+            using var _svc = svc;
+            var task = svc.Dither(CancellationToken.None);
+            await Task.Delay(300).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.SettleDone(status: 1, error: "timed-out waiting for guider to settle")).ConfigureAwait(false);
+            await Task.Delay(300).ConfigureAwait(false);
+            Assert.That(task.IsCompleted, Is.False, "the second wait is running");
+            await fake.BroadcastAsync(PhdEvents.GuideStep(0.3, 0.2)).ConfigureAwait(false); // inside 1.5 px
+
+            Assert.That(await task.ConfigureAwait(false), Is.True);
+            Assert.That(svc.LastDitherError, Is.Null, "settled in the second wait");
+            Assert.That(svc.LastDitherStartedUnsettled, Is.False);
+        }
+
+        [Test]
+        public async Task A_dither_still_unsettled_after_the_second_wait_marks_the_frame_started_unsettled() {
+            await using var fake = FakeGuider.Start();
+            var (svc, ws) = await TimedOutDitherAsync(fake, new HeadlessProfileService()).ConfigureAwait(false);
+            using var _svc = svc;
+            var task = svc.Dither(CancellationToken.None);
+            await Task.Delay(300).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.SettleDone(status: 1, error: "timed-out waiting for guider to settle")).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.GuideStep(4.0, 3.0)).ConfigureAwait(false); // 5 px off: not settled
+            var started = DateTime.UtcNow;
+
+            Assert.That(await task.ConfigureAwait(false), Is.True);
+            Assert.That(DateTime.UtcNow - started, Is.GreaterThan(TimeSpan.FromSeconds(1)), "it waited one more settle timeout");
+            Assert.That(svc.LastDitherError, Is.EqualTo("timed-out waiting for guider to settle"));
+            Assert.That(svc.LastDitherStartedUnsettled, Is.True);
+        }
+
         private const string RefusedSlot = "guide camera 'Alpaca Camera'";
 
         private static void SelectBareAlpaca(OpenAstroAra.Profile.Interfaces.IGuiderSettings settings) {
