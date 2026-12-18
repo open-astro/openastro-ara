@@ -40,8 +40,9 @@
   @media (prefers-reduced-motion: reduce) { #stel-canvas { transition: none; } }
   .ui { position: absolute; z-index: 10; }
   /* ?bare=1 (Simple Mode): sky only, the app's own panels float over it. The
-     one exception is the framing box's own controls (#f-bare, #frame). */
-  .bare .ui:not(#frame):not(#f-bare) { display: none !important; }
+     exceptions are the page's own controls Simple Mode has: Layers and Framing
+     (#bare-tools) with their cards (#l-card, #frame). */
+  .bare .ui:not(#frame):not(#bare-tools):not(#l-card) { display: none !important; }
   /* Simple Mode's own panel scrim (AraColors.overlayScrim): the text reads
      over a bright nebula in a sky photo too. */
   :root.bare:not(.no-glass) { --mat: rgba(26,26,26,0.90); }
@@ -58,7 +59,7 @@
   .bare #frame .frot button { width: 44px; height: 44px; }
   .bare #frame .dial { width: 110px; height: 110px; }
   .bare #frame .dial-hand { height: 46px; }
-  .bare #f-bare, .bare #frame #f-snap { min-height: 44px; font-size: 14px; }
+  .bare #bare-tools button, .bare #frame #f-snap { min-height: 44px; font-size: 14px; }
   /* An upright phone (the shell's #1775 deck: under 600 px wide, portrait) has
      no right rail, and the deck and the bottom row (16 + 192 + 8 + 56 + 8 px)
      leave no room under the box. The card docks as a strip under the status
@@ -74,10 +75,46 @@
     .bare #frame #f-snap { float: right; width: calc(100% - 178px); min-height: 66px; margin: 0; padding: 8px 10px; }
     .bare #frame #f-msg, .bare #frame #f-dss { clear: both; }
   }
-  #f-bare { display: none; left: auto; right: 104px; top: 88px; padding: 8px 14px; background: var(--mat);
+  /* Simple Mode's Layers and Framing buttons, side by side; Framing only with a
+     picked Target. Fixed widths, so the time bar beside them knows its place. */
+  #bare-tools { display: none; left: auto; right: 104px; top: 88px; gap: 8px; }
+  .bare #bare-tools { display: flex; }
+  #bare-tools button { min-width: 96px; padding: 8px 14px; background: var(--mat);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 0.5px solid var(--hair);
     border-radius: 10px; box-shadow: var(--shadow); }
-  #f-bare.on { color: var(--accent); }
+  #f-bare { display: none; }
+  #bare-tools button.on { color: var(--accent); }
+
+  /* Simple Mode's Layers card, in the Framing card's place: Sky (the full UI's
+     Display) and Catalogues (its Catalogs), one set of choices for both looks. */
+  #l-card { display: none; left: auto; right: 104px; top: 136px; box-sizing: border-box; width: 274px;
+    max-height: calc(100% - 224px); overflow-y: auto; padding: 10px 15px 15px;
+    background: var(--mat); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    border: 0.5px solid var(--hair); border-radius: 14px; box-shadow: var(--shadow); }
+  #l-card .card-title { font-size: 16px; margin-bottom: 6px; }
+  #l-card .card-title .close { min-width: 44px; min-height: 44px; font-size: 16px; }
+  #l-card .l-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,0.07); margin-bottom: 4px; }
+  #l-card .l-tabs button { flex: 1; min-height: 44px; font-size: 14px; color: var(--dim); }
+  #l-card .l-tabs button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  #l-card .cat-group { font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase;
+    letter-spacing: .06em; margin: 10px 0 2px; }
+  #l-card .l-row { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 0 4px; font-size: 14px; text-align: left; font-weight: 400; }
+  #l-card .l-row .sw { position: relative; flex: 0 0 auto; width: 40px; height: 22px; border-radius: 11px; background: #555; }
+  #l-card .l-row .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: left .15s ease; }
+  #l-card .l-row.on .sw { background: #1976d2; }
+  #l-card .l-row.on .sw::after { left: 21px; }
+  #l-card .l-note, #l-card #l-cat-msg { font-size: 13px; color: var(--dim); line-height: 1.35; margin: 6px 0; }
+  #l-card #l-cat-msg:empty { display: none; }
+  #l-card [hidden] { display: none; }
+
+  /* An upright phone: no right rail. Layers and Framing on the right under the
+     strip, and the Layers card across under the status card. */
+  @media (max-width: 599px) and (orientation: portrait) {
+    .bare #bare-tools { right: 16px; }
+    .bare #l-card { top: 144px; left: 16px; right: 16px; width: auto; max-height: calc(50% - 160px); }
+  }
   button { font: inherit; font-size: 13px; font-weight: 500; color: var(--txt); background: transparent;
     border: none; border-radius: 8px; padding: 6px 11px; cursor: pointer;
     transition: background .15s ease, color .15s ease; }
@@ -246,8 +283,29 @@
 
 <div id="searchmsg" class="ui"></div>
 
-<!-- Simple Mode (?bare=1) only: Framing Off/On for the picked Target (#1899). -->
-<button id="f-bare" class="ui" title="Camera box on the picked Target" aria-pressed="false">Framing</button>
+<!-- Simple Mode (?bare=1) only: its Layers card, and Framing Off/On for the
+     picked Target (#1899). -->
+<div id="bare-tools" class="ui">
+  <button id="l-bare" title="Sky layers and catalogue rings" aria-pressed="false">Layers</button>
+  <button id="f-bare" title="Camera box on the picked Target" aria-pressed="false">Framing</button>
+</div>
+
+<!-- Simple Mode's Layers card: the same switches as the full UI's Display and
+     Catalogs below, and the same choices (one sky for both looks). -->
+<div id="l-card" class="ui" role="region" aria-label="Layers">
+  <div class="card-title">Layers<button class="close" id="l-close" title="Hide">✕</button></div>
+  <div class="l-tabs">
+    <button id="l-tab-sky" class="on" aria-pressed="true">Sky</button>
+    <button id="l-tab-cat" aria-pressed="false">Catalogues</button>
+  </div>
+  <div id="l-sky"></div>
+  <div id="l-cat" hidden>
+    <div class="l-note">Rings on the sky for every object of a catalogue.</div>
+    <div id="l-cat-list"></div>
+    <div id="l-cat-msg"></div>
+  </div>
+</div>
+
 
 <div id="timebar" class="ui" style="display:none; top: 10px;">
   <button id="t-1h">−1h</button>
@@ -437,10 +495,11 @@ var D2R = Math.PI / 180.0;
 function mjdFromUnixMs(ms) { return ms / 86400000.0 + 40587.0; }
 function qp(name, dflt) { var v = new URLSearchParams(location.search).get(name); return v === null ? dflt : v; }
 if (qp('bare', '0') === '1') document.documentElement.classList.add('bare');
-// Simple Mode: the app's own cards, pick, search and framing flow, and no page
-// panels. The sky it draws is the full UI's, with the same saved layer choices;
-// it has no control for them, so it never writes them back. (The name is from the
-// dark chart it drew until 2026-12-16.) The URL holds the look the page loads
+// Simple Mode: the app's own cards, pick, search and framing flow, and of the
+// page's panels only its own few (Layers, Framing). The sky it
+// draws is the full UI's, with the same saved layer choices, which its Layers
+// card changes for both looks. (The name is from the dark chart it drew until
+// 2026-12-16.) The URL holds the look the page loads
 // in; Switch look changes it here (setLook), the page stays.
 var CHART = document.documentElement.classList.contains('bare');
 var LOOK_TURN = +qp('turn', '0') || 0;      // the app counts the switches; this is the last one seen here
@@ -1364,6 +1423,87 @@ function renderDisplayPanel() {
   Array.prototype.forEach.call(document.querySelectorAll('#display .cat-row'), function (row) {
     row.querySelector('.dot').classList.toggle('on', dispState(row.dataset.disp));
   });
+  renderLayerCard();
+}
+
+// ---- Simple Mode's Layers card --------------------------------------------
+// The full UI's Display and Catalogs in Simple Mode's size: a switch per layer
+// on its Sky tab, a switch per catalogue on its Catalogues tab. A switch is the
+// same toggle as the full UI's dot (dispToggle, catToggle), so the choice is
+// saved for both looks.
+function layerSwitch(label, on, press) {
+  var row = document.createElement('button');
+  row.className = on ? 'l-row on' : 'l-row';
+  row.setAttribute('role', 'switch');
+  row.setAttribute('aria-checked', on ? 'true' : 'false');
+  var name = document.createElement('span');
+  name.textContent = label;
+  var sw = document.createElement('span');
+  sw.className = 'sw';
+  row.appendChild(name);
+  row.appendChild(sw);
+  row.onclick = press;
+  return row;
+}
+function layerHead(text) {
+  var h = document.createElement('div');
+  h.className = 'cat-group';
+  h.textContent = text;
+  return h;
+}
+function renderLayerCard() {
+  var sky = document.getElementById('l-sky');
+  sky.textContent = '';
+  [['Sky', [['dsos', 'Deep-sky objects'], ['constellationLines', 'Constellation lines'],
+    ['constellationArt', 'Constellation art'], ['equatorialGrid', 'Equatorial grid'],
+    ['azimuthalGrid', 'Azimuthal grid']]],
+   ['Picture and horizon', [['dss', 'DSS2 sky survey'], ['atmosphere', 'Atmosphere'], ['landscape', 'Landscape']]],
+  ].forEach(function (group) {
+    sky.appendChild(layerHead(group[0]));
+    group[1].forEach(function (layer) {
+      var row = layerSwitch(layer[1], dispState(layer[0]), function () { dispToggle(layer[0]); });
+      row.dataset.disp = layer[0];
+      sky.appendChild(row);
+    });
+  });
+}
+function renderLayerCats() {
+  var list = document.getElementById('l-cat-list');
+  list.textContent = '';
+  var lastGroup = null;
+  (catInfos || []).forEach(function (info) {
+    if (info.group !== lastGroup) { lastGroup = info.group; list.appendChild(layerHead(info.group)); }
+    var row = layerSwitch(info.name + (catPending[info.id] ? ' …' : ''), !!catOn[info.id], function () { catToggle(info.id); });
+    row.dataset.cat = info.id;
+    list.appendChild(row);
+  });
+}
+function layersOpen() { return document.getElementById('l-card').style.display === 'block'; }
+// An open card (Framing, Layers) takes the time bar's place on a phone.
+function markCards() {
+  document.documentElement.classList.toggle('carded', !!frameOn || layersOpen());
+}
+function toggleLayerCard() {
+  var open = !layersOpen();
+  if (!open) { hideDisplay(); return; }
+  if (frameOn) toggleFrame(false);           // one card at a time
+  document.getElementById('l-card').style.display = 'block';
+  var btn = document.getElementById('l-bare');
+  btn.classList.add('on');
+  btn.setAttribute('aria-pressed', 'true');
+  loadCatalogs();
+  renderLayerCard();
+  renderLayerCats();
+  markCards();
+}
+function showLayerTab(cats) {
+  document.getElementById('l-sky').hidden = cats;
+  document.getElementById('l-cat').hidden = !cats;
+  [['l-tab-sky', !cats], ['l-tab-cat', cats]].forEach(function (t) {
+    var b = document.getElementById(t[0]);
+    b.classList.toggle('on', t[1]);
+    b.setAttribute('aria-pressed', t[1] ? 'true' : 'false');
+  });
 }
 
 // Report the full Display state to Flutter, which stores it (keyed locally, not in
@@ -1371,8 +1511,8 @@ function renderDisplayPanel() {
 // toggles are restored via the load URL next launch.
 var DISPLAY_LAYERS = ['dsos', 'constellationLines', 'constellationArt',
   'equatorialGrid', 'azimuthalGrid', 'dss', 'atmosphere', 'landscape'];
+// Both looks make the choices: Simple Mode's Layers card is this same sky's.
 function postDisplayPrefs() {
-  if (CHART) return;   // Simple Mode follows the choices, it never makes one
   var layers = {};
   DISPLAY_LAYERS.forEach(function (k) { layers[k] = dispState(k); });
   // Catalogs-overlay toggles ride the same channel, namespaced `cat:{id}` — the
@@ -1406,9 +1546,15 @@ function dispToggle(name) {
   postDisplayPrefs();
 }
 
+// Simple Mode's Layers card is this drawer in that look, and goes with it.
 function hideDisplay() {
   document.getElementById('display').style.display = 'none';
   document.getElementById('display-btn').classList.remove('on');
+  document.getElementById('l-card').style.display = 'none';
+  var btn = document.getElementById('l-bare');
+  btn.classList.remove('on');
+  btn.setAttribute('aria-pressed', 'false');
+  markCards();
 }
 
 function toggleDisplayPanel() {
@@ -1426,6 +1572,10 @@ function toggleDisplayPanel() {
 function wireDisplay() {
   document.getElementById('display-btn').onclick = function () { toggleDisplayPanel(); };
   document.getElementById('disp-close').onclick = hideDisplay;
+  document.getElementById('l-bare').onclick = function () { toggleLayerCard(); };
+  document.getElementById('l-close').onclick = function () { hideDisplay(); };
+  document.getElementById('l-tab-sky').onclick = function () { showLayerTab(false); };
+  document.getElementById('l-tab-cat').onclick = function () { showLayerTab(true); };
   Array.prototype.forEach.call(document.querySelectorAll('#display .cat-row'), function (row) {
     row.onclick = function () { dispToggle(row.dataset.disp); };
   });
@@ -1508,6 +1658,8 @@ function updateCatGeo(id) {
 function setCatMsg(text) {
   var el = document.getElementById('cat-msg');
   if (el) el.textContent = text || '';
+  var simple = document.getElementById('l-cat-msg');
+  if (simple) simple.textContent = text || '';
 }
 
 // Toggle one catalog's rings; rows fetch lazily on first enable and cache for
@@ -1604,6 +1756,7 @@ function renderCatPanel() {
     row.onclick = function () { catToggle(info.id); };
     list.appendChild(row);
   });
+  renderLayerCats();
 }
 
 function loadCatalogs() {
@@ -2086,6 +2239,9 @@ function toggleFrame(on) {
   // Explicit 'block' — these cards default to display:none in CSS, so clearing
   // the inline style to '' would just fall back to hidden.
   document.getElementById('frame').style.display = frameOn ? 'block' : 'none';
+  // An open card is marked on the root (markCards).
+  var root = document.documentElement;
+  if (root) root.classList.toggle('carded', frameOn || document.getElementById('l-card').style.display === 'block');
   if (frameOn) {
     // Only one left drawer at a time; unlock so the sky can be panned to move
     // the frame, and seed the box on the current view centre. (`= 0`, not

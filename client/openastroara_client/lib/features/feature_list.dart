@@ -1179,10 +1179,7 @@ const features = <Feature>[
   ),
   Feature(
     'Sky layers and catalogues on the map',
-    simple: Gap(
-      'Simple draws the layers and rings picked in Standard, with no control of '
-      'its own yet.',
-    ),
+    simple: Way(['#simple-sky'], shows: 'sky:l-bare'),
     full: Way(['Planning'], shows: 'sky:display-btn'),
   ),
   Feature(
