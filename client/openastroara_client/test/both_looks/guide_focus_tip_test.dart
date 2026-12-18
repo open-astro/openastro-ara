@@ -60,6 +60,18 @@ void main() {
           reason: 'not before the run ends',
         );
 
+        link.send('guider.event', {
+          'kind': 'guiding_assistant_done',
+          'state': 'failed',
+          'error': 'star lost',
+        });
+        await settle(tester);
+        expect(
+          find.text(_tip),
+          findsNothing,
+          reason: 'a failed run tells no tip',
+        );
+
         final told = rig.told.length;
         link.send('guider.event', {
           'kind': 'guiding_assistant_done',
