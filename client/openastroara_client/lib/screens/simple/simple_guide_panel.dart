@@ -855,15 +855,20 @@ class SimpleGuidingExpertLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Row(
+    // The line, then the link under it: side by side, a wide font or large
+    // text would squeeze the line to a column of single words.
+    return Column(
       key: const Key('simple-guide-sets-itself'),
-      spacing: AraSpace.s8,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(child: Text(l10n.simpleGuideSetsItself, style: AraText.caption)),
+        Text(l10n.simpleGuideSetsItself, style: AraText.caption),
         if (onOpen != null)
           TextButton(
             key: const Key('simple-guide-expert-settings'),
-            style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(44, 44),
+              padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
+            ),
             onPressed: onOpen,
             child: Text(l10n.simpleGuideExpertSettings),
           ),
