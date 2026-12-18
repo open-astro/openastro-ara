@@ -1603,6 +1603,8 @@
   "rigSetupProgress": "{done} de {total} prontos",
   "rigSetupNext": "Próximo: {item}",
   "rigSetupDonePill": "Setup configurado",
+  "rigSetupGuiderAction": "Abrir a guiagem",
+  "rigSetupAlsoInChecklist": "{count, plural, =2{Também no topo do Checklist até os dois ficarem prontos.} other{Também no topo do Checklist até os quatro ficarem prontos.}}",
   "faultGroupCount": "{count} vezes",
   "faultGroupSpan": "Primeira {first} · última {last}",
   "faultGroupUnresolved": "{count} sem solução",

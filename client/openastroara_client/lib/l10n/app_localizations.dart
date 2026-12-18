@@ -9714,6 +9714,18 @@ abstract class AppLocalizations {
   /// **'Rig set up'**
   String get rigSetupDonePill;
 
+  /// Standard's Rig setup window and Checklist: button that opens the guider's settings page, where the calibration is made
+  ///
+  /// In en, this message translates to:
+  /// **'Open the guider'**
+  String get rigSetupGuiderAction;
+
+  /// Standard's Rig setup window: the list also stays at the top of the Checklist tab until every item is done. The list has two items (no guider) or four
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =2{Also at the top of Checklist until both are done.} other{Also at the top of Checklist until all four are done.}}'**
+  String rigSetupAlsoInChecklist(int count);
+
   /// Fault log: how many times one device dropped within one run of faults, shown on the collapsed row
   ///
   /// In en, this message translates to:

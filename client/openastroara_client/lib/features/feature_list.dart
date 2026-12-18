@@ -541,7 +541,12 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_shell_test.dart',
       test: 'gaps and not dismissed: the sheet opens by itself, with the rails and Stop still up',
     ),
-    full: Gap('No list. You find out on each page.'),
+    full: ByItself(
+      'the rig has something missing',
+      provenBy: 'test/widgets/rig_setup_window_test.dart',
+      test: 'Standard: the Rig setup window opens by itself while something is missing, and a fix opens its page',
+    ),
+    covers: ['RigSetupWindow'],
   ),
   Feature(
     'Telescope and camera numbers',

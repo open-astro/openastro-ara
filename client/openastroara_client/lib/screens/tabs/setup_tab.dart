@@ -22,6 +22,7 @@ import '../../widgets/guider/guider_setup_wizard.dart';
 import '../../widgets/imaging/polar_align_panel.dart';
 import '../../widgets/page_with_stop.dart';
 import '../../widgets/preflight/pre_sleep_check.dart';
+import '../../widgets/rig_setup_window.dart';
 import '../calibration/calibration_screen.dart';
 
 /// Setup tab — the dusk ritual as a two-pane surface (§25 flow redesign).
@@ -56,6 +57,13 @@ class SetupTab extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
+                  // Gap 2 (ADR 0027): what the rig still needs, until done.
+                  RigSetupList(
+                    compact: true,
+                    onlyMissing: true,
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    onFix: (gap) => openStandardRigSetupFix(ref, gap),
+                  ),
                   _ChecklistRow(
                     step: SetupStep.connect,
                     selected: shown,

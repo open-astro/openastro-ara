@@ -5815,6 +5815,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rigSetupDonePill => 'Rig set up';
 
   @override
+  String get rigSetupGuiderAction => 'Open the guider';
+
+  @override
+  String rigSetupAlsoInChecklist(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Also at the top of Checklist until all four are done.',
+      two: 'Also at the top of Checklist until both are done.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String faultGroupCount(int count) {
     return '$count times';
   }

@@ -23,6 +23,7 @@ import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
 import 'package:openastroara/state/imaging/last_frame_state.dart';
 import 'package:openastroara/state/last_place_state.dart';
 import 'package:openastroara/state/pending_profile_drafts_state.dart';
+import 'package:openastroara/state/rig_setup_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart'
     show kRunTabIndex;
@@ -206,6 +207,8 @@ class RigLink {
 /// look was left, for a test that starts it again. [sky]: Simple Mode's sky, in
 /// a home that follows Switch look. [tab]: where the full UI stands. [size]:
 /// another window than [look]'s own. Without [frame] the rig took none yet.
+/// [rigSetup]: the Rig setup sheet or window may open by itself; without it
+/// "Not now" was chosen for the rig before, so it opens over nothing.
 Future<ProviderContainer> showLook(
   WidgetTester tester,
   Look look,
@@ -218,6 +221,7 @@ Future<ProviderContainer> showLook(
   Size? size,
   bool frame = true,
   DateTime Function()? clock,
+  bool rigSetup = false,
 }) async {
   HttpOverrides.global = rig;
   final report = FlutterError.onError;
@@ -249,6 +253,8 @@ Future<ProviderContainer> showLook(
       selectedTabIndexProvider.overrideWith(() => _StartOnTab(tab)),
       lastPlaceStoreProvider.overrideWithValue(_Places(places ?? {})),
       if (clock != null) clockProvider.overrideWithValue(clock),
+      if (!rigSetup)
+        rigSetupDismissedPrefsProvider.overrideWith((ref, key) => _Prefs(true)),
     ],
   );
   container.read(safetyAlarmProvider.notifier).playerFactory = _NoSound.new;

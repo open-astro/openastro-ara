@@ -99,7 +99,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
       return const SizedBox.shrink();
     }
     final l10n = context.l10n;
-    final items = _items(l10n, facts);
+    final items = rigSetupItems(l10n, facts);
     final lines = [
       for (final item in items)
         _Line(
@@ -144,7 +144,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
                   children: [
                     Expanded(
                       child: Text(
-                        _progress(l10n, items),
+                        rigSetupProgressText(l10n, items),
                         style: AraText.caption,
                       ),
                     ),
@@ -280,8 +280,9 @@ class _Line extends StatelessWidget {
 }
 
 /// One Rig setup item: its words, what is missing (null when done) and the
-/// fix's label, in the sheet's order.
-typedef _Item = ({
+/// fix's label, in the sheet's order. Standard's Rig setup window lists the
+/// same items.
+typedef RigSetupItem = ({
   RigSetupGap gap,
   String id,
   String label,
@@ -289,7 +290,7 @@ typedef _Item = ({
   String action,
 });
 
-List<_Item> _items(AppLocalizations l10n, RigSetupFacts facts) {
+List<RigSetupItem> rigSetupItems(AppLocalizations l10n, RigSetupFacts facts) {
   final gaps = rigSetupGaps(facts);
   return [
     (
@@ -333,7 +334,7 @@ List<_Item> _items(AppLocalizations l10n, RigSetupFacts facts) {
   ];
 }
 
-String _progress(AppLocalizations l10n, List<_Item> items) => l10n
+String rigSetupProgressText(AppLocalizations l10n, List<RigSetupItem> items) => l10n
     .rigSetupProgress(items.where((i) => i.missing == null).length, items.length);
 
 /// #1562 — Settings › Rig's header while the rig still lacks a fact: the count,
@@ -349,7 +350,7 @@ class SimpleRigSetupHeader extends ConsumerWidget {
     final facts = ref.watch(rigSetupFactsProvider);
     if (facts == null) return const SizedBox.shrink();
     final l10n = context.l10n;
-    final items = _items(l10n, facts);
+    final items = rigSetupItems(l10n, facts);
     final next = items.where((i) => i.missing != null).firstOrNull;
     if (next == null) return const SizedBox.shrink();
     final done = items.where((i) => i.missing == null).length;
@@ -377,7 +378,7 @@ class SimpleRigSetupHeader extends ConsumerWidget {
                     ),
                   ),
                 ),
-                Text(_progress(l10n, items), style: AraText.caption),
+                Text(rigSetupProgressText(l10n, items), style: AraText.caption),
               ],
             ),
             LinearProgressIndicator(

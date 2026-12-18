@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/polar_align.dart';
@@ -9,6 +10,9 @@ import 'package:openastroara/state/focus/guide_focus_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/models/preflight_checklist.dart';
 import 'package:openastroara/state/preflight/preflight_state.dart';
+import 'package:openastroara/state/rig_setup_state.dart';
+import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import 'package:openastroara/widgets/focus/focusing_pane.dart';
@@ -78,9 +82,11 @@ Widget _harness({
   bool guiderConfigured = false,
   AutofocusLive autofocus = AutofocusLive.idle,
   PreflightChecklist? checklist,
+  List<Override> more = const [],
 }) {
   return ProviderScope(
     overrides: [
+      ...more,
       preflightPromptProvider.overrideWith(_StubPrompt.new),
       preflightChecklistProvider.overrideWith(() => _StubChecklist(checklist)),
       polarAlignLiveProvider.overrideWith(() => _StubLiveNotifier(live)),
@@ -99,7 +105,48 @@ Widget _harness({
   );
 }
 
+/// What the rig says now, for a test that fixes it meanwhile.
+class _Facts extends Notifier<RigSetupFacts?> {
+  @override
+  RigSetupFacts? build() => const RigSetupFacts(
+    latitudeDeg: 0,
+    longitudeDeg: 0,
+    opticsConfigured: false,
+  );
+  void set(RigSetupFacts? facts) => state = facts;
+}
+
+final _facts = NotifierProvider<_Facts, RigSetupFacts?>(_Facts.new);
+
 void main() {
+  testWidgets('Standard: the Checklist heads with what the rig still needs, until all is done', (t) async {
+    await t.pumpWidget(_harness(more: [
+      rigSetupFactsProvider.overrideWith((ref) => ref.watch(_facts)),
+    ]));
+    await t.pump();
+    final list = find.byKey(const Key('rig-setup-checklist'));
+    expect(list, findsOneWidget);
+    expect(find.text('0 of 2 done'), findsOneWidget);
+    expect(find.byKey(const Key('rig-setup-site-missing')), findsOneWidget);
+    expect(find.byKey(const Key('rig-setup-optics-missing')), findsOneWidget);
+    // Above the steps.
+    expect(t.getTopLeft(list).dy, lessThan(t.getTopLeft(find.text('Polar align')).dy));
+
+    await t.tap(find.byKey(const Key('rig-setup-optics-action')));
+    await t.pump();
+    final container = ProviderScope.containerOf(t.element(list));
+    expect(container.read(selectedSettingsPanelProvider), 'img.optics');
+    expect(container.read(selectedTabIndexProvider), kOptionsTabIndex);
+
+    container.read(_facts.notifier).set(const RigSetupFacts(
+      latitudeDeg: 51.5,
+      longitudeDeg: -0.1,
+      opticsConfigured: true,
+    ));
+    await t.pump();
+    expect(list, findsNothing);
+  });
+
   testWidgets('shows the checklist with all four steps, no "Tonight" header', (t) async {
     await t.pumpWidget(_harness());
     await t.pump();
