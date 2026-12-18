@@ -163,3 +163,31 @@ public sealed record StatsRebuildCatalogResultDto(
     string? SkipReason,
     string? SavePath,
     int FramesRecovered);
+
+/// <summary>GET /api/v1/stats/guiding-night — tonight's guiding: what Ara changed ("Ara tunes guiding") and the
+/// frames whose guiding or star stretch was far above their night's median.</summary>
+/// <param name="TuningEnabled">The profile's "Ara tunes guiding" switch.</param>
+/// <param name="MeasuredFrames">Lights tonight with guiding or star shape measured.</param>
+public sealed record StatsGuidingNightDto(
+    bool TuningEnabled,
+    IReadOnlyList<GuidingTuningChangeDto> Changes,
+    int MeasuredFrames,
+    IReadOnlyList<GuidingNightFrameDto> FlaggedFrames);
+
+/// <summary>One change Ara made to guiding tonight. Setting: ra_aggressiveness, dec_aggressiveness (fractions 0..1)
+/// or exposure (ms). Reason: under_correcting / over_correcting. Outcome: trial, kept or reverted. Result (after the
+/// trial): stars_rounder, guiding_better, no_worse or worse.</summary>
+public sealed record GuidingTuningChangeDto(
+    DateTimeOffset AtUtc,
+    string Setting,
+    double From,
+    double To,
+    string Reason,
+    string Outcome,
+    string? Result);
+
+public sealed record GuidingNightFrameDto(
+    Guid FrameId,
+    DateTimeOffset CapturedUtc,
+    string TargetName,
+    FrameGuidingDto Guiding);

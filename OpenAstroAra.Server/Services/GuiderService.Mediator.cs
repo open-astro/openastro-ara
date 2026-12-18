@@ -237,6 +237,8 @@ public sealed partial class GuiderService : IGuiderMediator {
             LastDitherError = "refused";
             return false;
         }
+        // "Ara tunes guiding": between frames, before the dither, so the dither's settle absorbs the change.
+        await SelfTuneAtDitherPointQuietlyAsync(token).ConfigureAwait(false);
         var sent = await guider.Dither(_noProgress, token).ConfigureAwait(false);
         // #1156 — the sequencer's dither reports its terminal status too (no operation id:
         // nothing was accepted over REST), so the Live tab sees a settle failure as it happens.

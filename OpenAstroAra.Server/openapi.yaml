@@ -5547,6 +5547,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StatsGuidingDto'
+  /api/v1/stats/guiding-night:
+    get:
+      tags:
+        - Stats
+      operationId: GetStatsGuidingNight
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsGuidingNightDto'
   /api/v1/stats/frame-quality:
     get:
       tags:
@@ -12750,6 +12762,10 @@ components:
           type:
             - 'null'
             - string
+        ara_tunes_guiding:
+          type:
+            - 'null'
+            - boolean
     GuiderAdvancedViewDto:
       required:
         - connected
@@ -13535,6 +13551,24 @@ components:
           type:
             - 'null'
             - string
+    GuidingNightFrameDto:
+      required:
+        - frame_id
+        - captured_utc
+        - target_name
+        - guiding
+      type: object
+      properties:
+        frame_id:
+          type: string
+          format: uuid
+        captured_utc:
+          type: string
+          format: date-time
+        target_name:
+          type: string
+        guiding:
+          $ref: '#/components/schemas/FrameGuidingDto'
     GuidingRmsPointDto:
       required:
         - timestamp
@@ -13738,6 +13772,42 @@ components:
             - 'null'
             - string
           default: auto
+    GuidingTuningChangeDto:
+      required:
+        - at_utc
+        - setting
+        - from
+        - to
+        - reason
+        - outcome
+        - result
+      type: object
+      properties:
+        at_utc:
+          type: string
+          format: date-time
+        setting:
+          type: string
+        from:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        to:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        reason:
+          type: string
+        outcome:
+          type: string
+        result:
+          type:
+            - 'null'
+            - string
     HfrAnalysisDto:
       required:
         - session_id
@@ -17917,6 +17987,30 @@ components:
             - number
             - string
           format: double
+    StatsGuidingNightDto:
+      required:
+        - tuning_enabled
+        - changes
+        - measured_frames
+        - flagged_frames
+      type: object
+      properties:
+        tuning_enabled:
+          type: boolean
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuidingTuningChangeDto'
+        measured_frames:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        flagged_frames:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuidingNightFrameDto'
     StatsMilestoneDto:
       required:
         - id

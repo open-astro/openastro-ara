@@ -235,6 +235,28 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
         private const string CameraGainSetter = "set_camera_gain";
 
+        /// <summary>Ara's guiding self-tuning between frames: RA and Dec aggressiveness (0..1) and the guide exposure
+        /// (ms), sent with the runtime-safe RPCs only (set_algo_param, set_exposure), so guiding and its calibration
+        /// carry on and nothing moves the mount. True when every message landed. The profile is not changed, and the
+        /// last full push's "not applied" list is left as the user saw it.</summary>
+        public async Task<bool> ApplyLiveTuningAsync(double raAggressiveness, double decAggressiveness, int exposureMs, CancellationToken ct) {
+            if (!Connected) {
+                return false;
+            }
+            var messages = new List<Phd2Method> {
+                AlgoParam("ra", LogicalAggressiveness, raAggressiveness),
+                AlgoParam("dec", LogicalAggressiveness, decAggressiveness),
+            };
+            if (exposureMs > 0) {
+                messages.Add(new Phd2SetExposure { Parameters = new int[] { exposureMs } });
+            }
+            var userFacing = _lastPushNotApplied;
+            await SendEngineConfigMessagesAsync(messages, " (Ara tunes guiding)", ct);
+            var landed = _lastPushNotApplied.Count == 0;
+            _lastPushNotApplied = userFacing;
+            return landed;
+        }
+
         /// <summary>The guide camera gain as the guider's <c>set_camera_gain</c> expects it (percent of the
         /// camera's range, clamped to 0..100). Sent apart from the engine-config list: the daemon only knows
         /// whether the camera has gain control once it is connected, so the gain goes out after the equipment

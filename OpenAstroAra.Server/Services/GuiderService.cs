@@ -826,10 +826,12 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         }
         double pixelScale;
         PHD2Guider guider;
+        bool settling;
         lock (_gate) {
             if (!ReferenceEquals(sender, _guider)) {
                 return;
             }
+            settling = _guider!.Settling;
             // #1749 — settling frames are the dither's own move, not guiding error (the Full UI strip leaves them out).
             if (!_guider!.Settling) {
                 AddToRmsWindowLocked(step.RADistanceRaw, step.DECDistanceRaw);
@@ -846,6 +848,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         }
         // Every step counts for the frames being exposed, settling ones too: the picture saw them.
         FeedFrameRecordings(step, pixelScale);
+        FeedSelfTuner(step, settling, guider.GuidingAssistantActive);
         // #1311 — the first minutes of each guided run also measure the polar alignment residual.
         // Not during the Guiding Assistant: its frames are deliberately uncorrected drift.
         if (!guider.GuidingAssistantActive) {

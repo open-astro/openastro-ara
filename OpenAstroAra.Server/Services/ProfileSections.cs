@@ -462,7 +462,7 @@ internal static class ProfileSections {
         st => st.GetGuiderAdvancedSettings(),
         (st, v) => st.PutGuiderAdvancedSettings(v!),
         new(),
-        kept: ["MultiStarEnabled", "FastRecenter", "TolerateJumps", "TolerateJumpsThresholdPx", "MinStarHfd", "MaxStarHfd", "MinStarSnr", "MassChangeThresholdEnabled", "MassChangeThreshold", "SearchRegionPx", "AutoExposureMinMs", "AutoExposureMaxMs", "AutoExposureTargetSnr", "NoiseReduction", "UseSubframes", "MaxRaDurationMs", "MaxDecDurationMs", "BacklashEnabled", "BacklashPulseMs", "BacklashFloorMs", "BacklashCeilingMs", "AssumeOrthogonal", "StopGuidingWhenSlewing", "CalFlipRequiresDecFlip", "VariableDelayEnabled", "VariableDelayShortS", "VariableDelayLongS", "DitherScaleFactor", "DitherRaOnly", "RaAlgorithm", "DecAlgorithm"],
+        kept: ["MultiStarEnabled", "FastRecenter", "TolerateJumps", "TolerateJumpsThresholdPx", "MinStarHfd", "MaxStarHfd", "MinStarSnr", "MassChangeThresholdEnabled", "MassChangeThreshold", "SearchRegionPx", "AutoExposureMinMs", "AutoExposureMaxMs", "AutoExposureTargetSnr", "NoiseReduction", "UseSubframes", "MaxRaDurationMs", "MaxDecDurationMs", "BacklashEnabled", "BacklashPulseMs", "BacklashFloorMs", "BacklashCeilingMs", "AssumeOrthogonal", "StopGuidingWhenSlewing", "CalFlipRequiresDecFlip", "VariableDelayEnabled", "VariableDelayShortS", "VariableDelayLongS", "DitherScaleFactor", "DitherRaOnly", "RaAlgorithm", "DecAlgorithm", "AraTunesGuiding"],
         stripped: []);
 
     /// <summary>Home on first connect is on by default. Both fields are the donor's tuning judgement, so a share keeps them.</summary>

@@ -645,7 +645,10 @@ public sealed record GuiderAdvancedSettingsDto(
     double? DitherScaleFactor = null,
     bool? DitherRaOnly = null,
     string? RaAlgorithm = null,
-    string? DecAlgorithm = null);
+    string? DecAlgorithm = null,
+    // "Ara tunes guiding": between frames Ara may nudge aggressiveness and the guide exposure (GuidingSelfTuner).
+    // Ara's own setting, never sent to the guider. Null = on (the default); false turns it off.
+    bool? AraTunesGuiding = null);
 
 /// <summary>#1264 — Imaging → Unguided (profile section <c>unguided</c>): the knobs behind the
 /// Tracking Probe, the Unguided Exposure Guard and Center After Drift on a rig without a guider.

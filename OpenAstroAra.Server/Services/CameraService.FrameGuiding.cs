@@ -109,3 +109,11 @@ public sealed partial class CameraService {
         return hook(ra, dec);
     }
 }
+
+/// <summary>Resolves the observer on first use, so the camera and the guider can be built in either order.</summary>
+public sealed class LazyFrameGuidingObserver(Func<IFrameGuidingObserver?> resolve) : IFrameGuidingObserver {
+    public void FrameGuided(Guid frameId, DateTimeOffset capturedUtc, GuidingFrameStats? guiding) =>
+        resolve()?.FrameGuided(frameId, capturedUtc, guiding);
+
+    public void FrameShape(Guid frameId, double hfr, double eccentricity) => resolve()?.FrameShape(frameId, hfr, eccentricity);
+}

@@ -580,6 +580,10 @@ public partial class Program {
             guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
                 ? r.MechanicalPosition
                 : null;
+            // "Ara tunes guiding" changes nothing during an exposure or a meridian flip.
+            guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
+            guider.FlipInProgress = () => sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
+                is OpenAstroAra.Server.Services.MeridianFlipExecutor { InProgress: true };
             // A guiding start on a new target starts the live RMS window over.
             guider.MountRaDec = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
                 && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
@@ -1938,6 +1942,7 @@ public partial class Program {
         camera.FrameGuiding = new LazyFrameGuidingRecorder(() => sp.GetService<GuiderService>());
         var orientation = sp.GetRequiredService<SkyOrientationMemo>();
         camera.SkyNorthImageDeg = (ra, dec) => orientation.NorthAxisFor(ra, dec);
+        camera.GuidingObserver = new LazyFrameGuidingObserver(() => sp.GetService<GuiderService>()?.SelfTuner);
         return camera;
     }
 
