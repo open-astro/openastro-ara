@@ -487,8 +487,10 @@ public class ProfileShareServiceTest {
             ("Sky-model calibration", () =>
                 settings.GetProperty("sky_model_calibration").ValueKind == JsonValueKind.Null),
             ("calibration state", () =>
+                // The Guiding step's records (tonight's calibration, the assistant's last run) are dropped whole.
                 settings.GetProperty("calibration_state").EnumerateObject().All(entry =>
-                    entry.Value.EnumerateObject().All(f => f.Value.ValueKind != JsonValueKind.String || f.Value.GetString()!.Length == 0))),
+                    entry.Value.ValueKind == JsonValueKind.Null
+                    || entry.Value.EnumerateObject().All(f => f.Value.ValueKind != JsonValueKind.String || f.Value.GetString()!.Length == 0))),
         };
         foreach (var (keyword, stripped) in categories) {
             preview.DroppedFields.Should().Contain(
