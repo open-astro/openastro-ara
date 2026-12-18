@@ -20,6 +20,7 @@ import '../../../util/host_port.dart';
 import '../../../widgets/equipment/device_driver_rows.dart';
 import '../../../widgets/equipment/guider_calibration_dialog.dart';
 import '../../../widgets/equipment/guider_dialog.dart';
+import '../../../widgets/guider/guide_darks_view.dart' show GuideDarksLine;
 import '../../../widgets/guider/guider_setup_wizard.dart';
 import '../../../widgets/profile/profile_import_flow.dart'
     show friendlyDaemonError;
@@ -963,6 +964,11 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
             ),
           ],
         ),
+      ),
+      // What guide darks exist, and their build while any are missing.
+      const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: GuideDarksLine(),
       ),
       if (_equipmentStatus != null)
         Padding(

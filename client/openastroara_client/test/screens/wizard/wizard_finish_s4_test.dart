@@ -1,4 +1,5 @@
 import '../../support/storage_fixture.dart';
+import '../../support/fake_guide_darks.dart';
 import '../../support/wizard_sections.dart';
 
 import 'dart:convert';
@@ -14,6 +15,7 @@ import 'package:openastroara/screens/wizard/wizard_shell.dart';
 import 'package:openastroara/services/guider_calibration_api.dart';
 import 'package:openastroara/models/guider_equipment_choices.dart';
 import 'package:openastroara/services/guider_equipment_api.dart';
+import 'package:openastroara/state/guider/guide_darks_state.dart';
 import 'package:openastroara/state/guider/guider_calibration_state.dart';
 import 'package:openastroara/state/guider/guider_equipment_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -84,6 +86,8 @@ Future<ProviderContainer> _pump(
   required _FastProfileApi api,
   required _FakeGuiderEquipment guider,
   required _FakeCalibration calibration,
+  FakeGuideDarks? darks,
+  VoidCallback? onComplete,
   AraServer server = const AraServer(hostname: 'daemon', port: 5555),
 }) async {
   // Tall surface: the Done view stacks notes under the progress line.
@@ -95,6 +99,9 @@ Future<ProviderContainer> _pump(
       activeServerProvider.overrideWithValue(server),
       guiderEquipmentApiProvider.overrideWithValue(guider),
       guiderCalibrationApiFactoryProvider.overrideWithValue((_) => calibration),
+      guideDarksApiFactoryProvider.overrideWithValue(
+        (_) => darks ?? FakeGuideDarks(),
+      ),
       // The Done view watches guiderBuildActivityProvider, which would open a
       // real WS to 'daemon' and leave reconnect timers pending at teardown —
       // inert it (null stream = empty activity map, the pre-first-tick state).
@@ -111,7 +118,10 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        home: WizardShell(createApi: (_) => api, onComplete: (_) {}),
+        home: WizardShell(
+          createApi: (_) => api,
+          onComplete: (_) => onComplete?.call(),
+        ),
       ),
     ),
   );
@@ -121,46 +131,64 @@ Future<ProviderContainer> _pump(
 
 void main() {
   testWidgets(
-    'final Save provisions the guider, kicks darks over the chosen range, '
-    'and lands on the Done view instead of popping',
+    'final Save provisions the guider, starts guide darks and lands on the '
+    'Done view with the cap ask',
     (tester) async {
       final api = _FastProfileApi();
       final guider = _FakeGuiderEquipment();
       final calibration = _FakeCalibration();
+      final darks = FakeGuideDarks();
       final container = await _pump(
         tester,
         api: api,
         guider: guider,
         calibration: calibration,
+        darks: darks,
       );
 
       final g = container.read(wizardControllerProvider).draft.guider;
       g.darkMinExposureMs = 500;
       g.darkMaxExposureMs = 2000;
-      g.darkFrameCount = 8;
 
       await tester.tap(find.text('Save Profile'));
-      // Bounded pumps: the Done view's indeterminate darks bar animates
-      // forever, so pumpAndSettle would never settle.
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
 
       expect(guider.pushes, 1, reason: 'guider twin gets the final config');
-      expect(calibration.builds, 1);
-      expect(calibration.lastMinMs, 500);
-      expect(calibration.lastMaxMs, 2000);
-      expect(calibration.lastFrames, 8);
-      // The persisted phd2 section carries the same range (one choice, two
-      // consumers).
+      expect(darks.calls, ['build'], reason: 'guide darks, not a free range');
+      expect(calibration.builds, 0);
+      // The persisted phd2 section carries the guide exposure range.
       expect(api.lastPhd2Put?.guideExposureMinMs, 500);
       expect(api.lastPhd2Put?.guideExposureMaxMs, 2000);
-      // Done view with live darks progress, not an exit.
+      // Done view with the cap ask, not an exit.
       expect(find.text('You\'re all set'), findsOneWidget);
-      expect(find.textContaining('dark library'), findsWidgets);
-      expect(find.widgetWithText(FilledButton, 'Finish'), findsOneWidget);
+      expect(find.byKey(const Key('guide-darks-cap-ask')), findsOneWidget);
+      expect(find.byKey(const Key('guide-darks-later')), findsOneWidget);
     },
   );
+
+  testWidgets('the guide darks step is skippable: Later leaves without '
+      'building', (tester) async {
+    final darks = FakeGuideDarks();
+    var completed = false;
+    await _pump(
+      tester,
+      api: _FastProfileApi(),
+      guider: _FakeGuiderEquipment(),
+      calibration: _FakeCalibration(),
+      darks: darks,
+      onComplete: () => completed = true,
+    );
+    await tester.tap(find.text('Save Profile'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.byKey(const Key('guide-darks-later')));
+    await tester.pump();
+    expect(completed, isTrue, reason: 'Later finishes the wizard');
+    expect(darks.calls, ['build'], reason: 'no Continue: nothing was taken');
+  });
 
   testWidgets('darks toggle off: no build, wizard exits as before', (
     tester,
@@ -188,8 +216,15 @@ void main() {
       'never fails the wizard', (tester) async {
     final api = _FastProfileApi();
     final guider = _FakeGuiderEquipment();
-    final calibration = _FakeCalibration()..buildThrows = true;
-    await _pump(tester, api: api, guider: guider, calibration: calibration);
+    final calibration = _FakeCalibration();
+    final darks = FakeGuideDarks(buildThrows: true);
+    await _pump(
+      tester,
+      api: api,
+      guider: guider,
+      calibration: calibration,
+      darks: darks,
+    );
 
     await tester.tap(find.text('Save Profile'));
     for (var i = 0; i < 8; i++) {
@@ -202,7 +237,7 @@ void main() {
       reason: 'no Done view when the build never started',
     );
     expect(
-      find.textContaining('couldn\'t start'),
+      find.textContaining('Guide darks were not built'),
       findsOneWidget,
       reason: 'the degrade is surfaced in the exit snackbar',
     );

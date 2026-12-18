@@ -47,9 +47,9 @@ public interface IGuidingTuneRig {
     /// <summary>The guide camera's pixel size (µm, unbinned), the guide focal length (mm) and the binning it runs at;
     /// null when they are not known.</summary>
     Task<GuideOptics?> ReadGuideOpticsAsync(CancellationToken ct);
-    /// <summary>The matching-darks check's seam: true when the guide camera has darks for this binning and exposure.
-    /// A binning without them is not switched to. The daemon answers true until that check exists.</summary>
-    bool HasMatchingDarks(int binning, double exposureSec);
+    /// <summary>Asked before every binning switch (<see cref="GuideDarksService.BeforeSwitchAsync"/>): true when guide
+    /// darks match this binning and exposure, and puts them in place. False keeps the binning; a dark build waits.</summary>
+    Task<bool> AllowGuideSwitchAsync(int binning, int exposureMs, CancellationToken ct);
     Task SetGuideBinningAsync(int binning, CancellationToken ct);
     /// <summary>The mount's guide rates as fractions of sidereal, and whether Ara may set them; null when it does not say.</summary>
     Task<GuideRateReading?> ReadGuideRatesAsync(CancellationToken ct);
@@ -134,7 +134,13 @@ public sealed partial class GuidingTuneService : IDisposable {
     /// <summary>The assistant's backlash test runs until the backlash is measured: ten minutes on a mount with a lot of it.</summary>
     internal TimeSpan AssistantTimeout { get; set; } = TimeSpan.FromMinutes(25);
 
-    public GuidingTuneService(IGuidingTuneRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuidingTuneService>? logger = null) {
+    private readonly Func<CancellationToken, Task<string?>>? _guideDarksMissing;
+
+    /// <param name="guideDarksMissing">Why guide darks are missing (<see cref="GuideDarksService.MissingReasonAsync(CancellationToken)"/>),
+    /// null when they are there; the step's card offers the build.</param>
+    public GuidingTuneService(IGuidingTuneRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuidingTuneService>? logger = null,
+            Func<CancellationToken, Task<string?>>? guideDarksMissing = null) {
+        _guideDarksMissing = guideDarksMissing;
         _rig = rig ?? throw new ArgumentNullException(nameof(rig));
         _store = store;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -185,6 +191,7 @@ public sealed partial class GuidingTuneService : IDisposable {
         var onThisRig = AssistantRunOnThisRig();
         // The assistant's progress while it runs.
         var assistant = state is Assistant ? await AssistantQuietlyAsync(ct).ConfigureAwait(false) : null;
+        var darksMissing = await DarksMissingQuietlyAsync(ct).ConfigureAwait(false);
         return new GuidingTuneDto(
             State: state,
             AssistantThisRun: assistantThisRun,
@@ -197,7 +204,21 @@ public sealed partial class GuidingTuneService : IDisposable {
             Error: error,
             Assistant: assistant,
             Applied: applied,
-            Checks: checks);
+            Checks: checks,
+            DarksMissing: darksMissing);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The darks line is advisory: a fault reading it hides the line, never the step.")]
+    private async Task<bool> DarksMissingQuietlyAsync(CancellationToken ct) {
+        if (_guideDarksMissing is null) {
+            return false;
+        }
+        try {
+            return await _guideDarksMissing(ct).ConfigureAwait(false) is not null;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return false;
+        }
     }
 
     /// <summary>Start the step. Refused (400) without the person's "Move the mount", (409) while it runs, and (409)
@@ -414,8 +435,8 @@ public sealed partial class GuidingTuneService : IDisposable {
             return;
         }
         var phd2 = ReadQuietly(() => _store?.GetPhd2Settings());
-        var exposureSec = phd2 is { GuideExposureMs: > 0 } ? phd2.GuideExposureMs / 1000.0 : 1.0;
-        if (!_rig.HasMatchingDarks(bin, exposureSec)) {
+        var exposureMs = phd2 is { GuideExposureMs: > 0 } ? phd2.GuideExposureMs : 1000;
+        if (!await _rig.AllowGuideSwitchAsync(bin, exposureMs, ct).ConfigureAwait(false)) {
             checks.Add(new GuidingTuneCheckDto("binning_no_darks", bin));
             return;
         }
@@ -701,19 +722,19 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
     private readonly IGuiderLiveService _live;
     private readonly ITelescopeService _telescope;
     private readonly IProfileStore _store;
-    private readonly Func<int, double, bool> _hasMatchingDarks;
+    private readonly Func<int, int, CancellationToken, Task<bool>> _allowGuideSwitch;
 
     /// <summary>How long a GoTo may take before the step gives up on it.</summary>
     internal static readonly TimeSpan SlewTimeout = TimeSpan.FromMinutes(5);
 
-    /// <param name="hasMatchingDarks">The matching-darks check (binning, exposure seconds); null answers true.</param>
+    /// <param name="allowGuideSwitch">The guide darks' switch rule (binning, exposure ms); null allows every switch.</param>
     public GuidingTuneRig(GuiderService guider, IGuiderLiveService live, ITelescopeService telescope, IProfileStore store,
-            Func<int, double, bool>? hasMatchingDarks = null) {
+            Func<int, int, CancellationToken, Task<bool>>? allowGuideSwitch = null) {
         _guider = guider ?? throw new ArgumentNullException(nameof(guider));
         _live = live ?? throw new ArgumentNullException(nameof(live));
         _telescope = telescope ?? throw new ArgumentNullException(nameof(telescope));
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _hasMatchingDarks = hasMatchingDarks ?? ((_, _) => true);
+        _allowGuideSwitch = allowGuideSwitch ?? ((_, _, _) => Task.FromResult(true));
     }
 
     public (GuidingTuneSpotDto? Spot, string? Refusal) PickSpot(DateTimeOffset atUtc) {
@@ -803,7 +824,7 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         return null;
     }
 
-    public bool HasMatchingDarks(int binning, double exposureSec) => _hasMatchingDarks(binning, exposureSec);
+    public Task<bool> AllowGuideSwitchAsync(int binning, int exposureMs, CancellationToken ct) => _allowGuideSwitch(binning, exposureMs, ct);
 
     public Task SetGuideBinningAsync(int binning, CancellationToken ct) => _guider.RequireConnectedGuider().SetCameraBinningAsync(binning, ct);
 

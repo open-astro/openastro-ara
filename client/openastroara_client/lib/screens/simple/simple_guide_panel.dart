@@ -34,6 +34,7 @@ import 'simple_preview_panel.dart'
         kSimpleText;
 import 'simple_shell.dart' show SimplePanel, SimpleSegments, kSimpleGoStyle;
 import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
+import '../../widgets/guider/guide_darks_view.dart' show GuideDarksLine;
 import '../../widgets/guider/guide_suggestion_text.dart';
 import '../../widgets/guider/guiding_step_card.dart';
 
@@ -565,6 +566,12 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
         const Padding(
           padding: EdgeInsets.only(bottom: AraSpace.s8),
           child: GuidingStepCard(show: GuidingStepShow.whenReady),
+        ),
+        // What guide darks exist: a plain line (their build is the Guiding
+        // step's and Rig setup's).
+        const Padding(
+          padding: EdgeInsets.only(bottom: AraSpace.s8),
+          child: GuideDarksLine(offerBuild: false),
         ),
         if (shared != null)
           Padding(

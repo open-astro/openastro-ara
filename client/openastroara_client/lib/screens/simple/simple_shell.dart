@@ -38,6 +38,7 @@ import '../../models/guider_status.dart';
 import '../../models/discovered_device.dart';
 import '../../state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType, equipmentConnectionProvider;
+import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import '../../widgets/equipment/alpaca_chooser_dialog.dart';
 import '../../services/equipment_driver_api.dart';
 import '../../services/dso_catalog_service.dart' 
@@ -5552,6 +5553,8 @@ class _ThisRig extends ConsumerWidget {
                 _reveal(opticsKey, 0);
               case RigSetupGap.guiderCalibration:
                 onOpenGuider?.call();
+              case RigSetupGap.guideDarks:
+                showGuideDarksDialog(context);
             }
           },
         ),

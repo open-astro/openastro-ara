@@ -15419,6 +15419,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No guided frames tonight yet.'**
   String get frameNightNoFrames;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks'**
+  String get darksTitle;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks: none yet'**
+  String get darksLineNone;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks: {binnings}, {range}, built {date}'**
+  String darksLine(String binnings, String range, String date);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {second}'**
+  String darksTwoBinnings(String first, String second);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'about {n} min'**
+  String darksMinutes(int n);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'{n} s'**
+  String darksSeconds(int n);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara takes darks for {binnings}, {range}, so guide frames match what it guides with. It takes {time}.'**
+  String darksIntro(String binnings, String range, String time);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara closes the cover for this and opens it again after.'**
+  String get darksCoverAuto;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara asks you to cap the guide scope first.'**
+  String get darksCapNote;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Put the cap on the guide scope, then press Continue.'**
+  String get darksCapAsk;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Build guide darks'**
+  String get darksBuild;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get darksContinue;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get darksStop;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get darksLater;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get darksClose;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get darksTryAgain;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Closing the cover…'**
+  String get darksClosingCover;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Checking that no light gets in…'**
+  String get darksChecking;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Opening the cover…'**
+  String get darksOpeningCover;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Taking darks ({what})…'**
+  String darksBuilding(String what);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'{time} left'**
+  String darksTimeLeft(String time);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks are ready.'**
+  String get darksDone;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped. No new guide darks were kept.'**
+  String get darksStopped;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks are missing for what Ara may guide with.'**
+  String get darksMissingLine;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Not built yet. Cap the guide scope and build them.'**
+  String get darksRigSetupMissing;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Build guide darks now'**
+  String get darksWizardToggle;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'After Save, Ara asks you to cap the guide scope (or closes its cover), then takes darks for every binning it may guide with. You can skip it.'**
+  String get darksWizardToggleHint;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks were not built. Connect the guider, then build them from Rig setup or the Guiding step.'**
+  String get darksWizardNotStarted;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.'**
+  String get darksWizardDoneBody;
 }
 
 class _AppLocalizationsDelegate

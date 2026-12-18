@@ -2259,6 +2259,98 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/guide-darks:
+    get:
+      tags:
+        - Equipment
+      summary: 'The guide darks Ara built per binning, whether any are missing, and the build''s progress.'
+      operationId: GetGuideDarks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksDto'
+  /api/v1/equipment/guider/guide-darks/match:
+    get:
+      tags:
+        - Equipment
+      summary: 'Are there guide darks for this binning and exposure on the guide camera, gain and cooler setpoint now?'
+      operationId: MatchGuideDarks
+      parameters:
+        - name: binning
+          in: query
+          required: true
+          schema:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+        - name: exposure_ms
+          in: query
+          required: true
+          schema:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksMatchDto'
+  /api/v1/equipment/guider/guide-darks/build:
+    post:
+      tags:
+        - Equipment
+      summary: 'Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).'
+      operationId: BuildGuideDarks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/guide-darks/continue:
+    post:
+      tags:
+        - Equipment
+      summary: 'The cap is on the guide scope: the guide dark build goes on.'
+      operationId: ContinueGuideDarks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/guide-darks/stop:
+    post:
+      tags:
+        - Equipment
+      summary: Stop the guide dark build; a cover Ara closed is opened again.
+      operationId: StopGuideDarks
+      responses:
+        '204':
+          description: No Content
   /api/v1/equipment/guider/live/deselect:
     post:
       tags:
@@ -9945,6 +10037,10 @@ components:
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        guide_darks:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideDarksRecordDto'
     CameraCoolerRequestDto:
       required:
         - enabled
@@ -12481,6 +12577,193 @@ components:
             - integer
             - string
           format: int32
+    GuideDarksDto:
+      required:
+        - state
+        - cover
+        - binnings
+        - exposure_min_ms
+        - exposure_max_ms
+        - estimate_sec
+        - missing
+        - missing_reason
+        - record
+        - step
+        - steps
+        - started_at_utc
+        - message
+      type: object
+      properties:
+        state:
+          type: string
+        cover:
+          type: string
+        binnings:
+          type: array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+        exposure_min_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        exposure_max_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        estimate_sec:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        missing:
+          type: boolean
+        missing_reason:
+          type:
+            - 'null'
+            - string
+        record:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideDarksRecordDto'
+        step:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        steps:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        started_at_utc:
+          type:
+            - 'null'
+            - string
+          format: date-time
+        message:
+          type:
+            - 'null'
+            - string
+    GuideDarkSetDto:
+      required:
+        - binning
+        - min_exposure_ms
+        - max_exposure_ms
+        - built_at_utc
+      type: object
+      properties:
+        binning:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        min_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        max_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        built_at_utc:
+          type: string
+          format: date-time
+        kept:
+          type: boolean
+          default: false
+    GuideDarksMatchDto:
+      required:
+        - matching
+        - reason
+        - binning
+        - exposure_ms
+      type: object
+      properties:
+        matching:
+          type: boolean
+        reason:
+          type:
+            - 'null'
+            - string
+        binning:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+    GuideDarksRecordDto:
+      required:
+        - camera_key
+        - gain
+        - cooler_setpoint_c
+        - sets
+      type: object
+      properties:
+        camera_key:
+          type: string
+        gain:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        cooler_setpoint_c:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        sets:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuideDarkSetDto'
+        live_binning:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+          default: 1
+        library_path:
+          type:
+            - 'null'
+            - string
+        bin_two_unsupported:
+          type: boolean
+          default: false
+        pending_binnings:
+          type:
+            - 'null'
+            - array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
     GuideFocusSampleDto:
       required:
         - seq
@@ -13791,6 +14074,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GuidingTuneCheckDto'
+        darks_missing:
+          type: boolean
+          default: false
     GuidingTuneRecordDto:
       required:
         - at_utc

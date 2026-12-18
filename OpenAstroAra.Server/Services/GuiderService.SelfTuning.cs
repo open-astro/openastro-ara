@@ -83,10 +83,23 @@ public sealed partial class GuiderService : IGuidingTuningRig {
         : exposing ? "exposing"
         : null;
 
+    /// <summary>Asked before the guide exposure changes (binning, exposure ms): true when guide darks match it. Program.cs
+    /// wires it to <see cref="GuideDarksService.BeforeSwitchAsync"/>; null allows the change.</summary>
+    public Func<int, int, CancellationToken, Task<bool>>? GuideSwitchAllowed { get; set; }
+
     async Task<bool> IGuidingTuningRig.ApplyAsync(GuidingTuningValues values, CancellationToken ct) {
         var guider = MediatorGuider();
-        return guider is not null
-            && await guider.ApplyLiveTuningAsync(values.RaAggressiveness, values.DecAggressiveness, values.ExposureMs, ct).ConfigureAwait(false);
+        if (guider is null) {
+            return false;
+        }
+        // J — the guide exposure moves only to one the guide darks cover; else it stays and a dark build waits.
+        if (values.ExposureMs != _profileService.ActiveProfile.GuiderSettings.GuideExposureMs && GuideSwitchAllowed is { } allowed) {
+            var binning = await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) ?? 1;
+            if (!await allowed(binning, values.ExposureMs, ct).ConfigureAwait(false)) {
+                return false;
+            }
+        }
+        return await guider.ApplyLiveTuningAsync(values.RaAggressiveness, values.DecAggressiveness, values.ExposureMs, ct).ConfigureAwait(false);
     }
 
     private sealed record PHD2GuiderState(string State, bool Settling, bool GuidingAssistant);

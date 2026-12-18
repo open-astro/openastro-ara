@@ -64,7 +64,7 @@ class SetupTab extends ConsumerWidget {
                     compact: true,
                     onlyMissing: true,
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    onFix: (gap) => openStandardRigSetupFix(ref, gap),
+                    onFix: (gap) => openStandardRigSetupFix(context, ref, gap),
                   ),
                   _ChecklistRow(
                     step: SetupStep.connect,

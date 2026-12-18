@@ -9454,4 +9454,112 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get frameNightNoFrames => 'No guided frames tonight yet.';
+
+  @override
+  String get darksTitle => 'Guide darks';
+
+  @override
+  String get darksLineNone => 'Guide darks: none yet';
+
+  @override
+  String darksLine(String binnings, String range, String date) {
+    return 'Guide darks: $binnings, $range, built $date';
+  }
+
+  @override
+  String darksTwoBinnings(String first, String second) {
+    return '$first and $second';
+  }
+
+  @override
+  String darksMinutes(int n) {
+    return 'about $n min';
+  }
+
+  @override
+  String darksSeconds(int n) {
+    return '$n s';
+  }
+
+  @override
+  String darksIntro(String binnings, String range, String time) {
+    return 'Ara takes darks for $binnings, $range, so guide frames match what it guides with. It takes $time.';
+  }
+
+  @override
+  String get darksCoverAuto =>
+      'Ara closes the cover for this and opens it again after.';
+
+  @override
+  String get darksCapNote => 'Ara asks you to cap the guide scope first.';
+
+  @override
+  String get darksCapAsk =>
+      'Put the cap on the guide scope, then press Continue.';
+
+  @override
+  String get darksBuild => 'Build guide darks';
+
+  @override
+  String get darksContinue => 'Continue';
+
+  @override
+  String get darksStop => 'Stop';
+
+  @override
+  String get darksLater => 'Later';
+
+  @override
+  String get darksClose => 'Close';
+
+  @override
+  String get darksTryAgain => 'Try again';
+
+  @override
+  String get darksClosingCover => 'Closing the cover…';
+
+  @override
+  String get darksChecking => 'Checking that no light gets in…';
+
+  @override
+  String get darksOpeningCover => 'Opening the cover…';
+
+  @override
+  String darksBuilding(String what) {
+    return 'Taking darks ($what)…';
+  }
+
+  @override
+  String darksTimeLeft(String time) {
+    return '$time left';
+  }
+
+  @override
+  String get darksDone => 'Guide darks are ready.';
+
+  @override
+  String get darksStopped => 'Stopped. No new guide darks were kept.';
+
+  @override
+  String get darksMissingLine =>
+      'Guide darks are missing for what Ara may guide with.';
+
+  @override
+  String get darksRigSetupMissing =>
+      'Not built yet. Cap the guide scope and build them.';
+
+  @override
+  String get darksWizardToggle => 'Build guide darks now';
+
+  @override
+  String get darksWizardToggleHint =>
+      'After Save, Ara asks you to cap the guide scope (or closes its cover), then takes darks for every binning it may guide with. You can skip it.';
+
+  @override
+  String get darksWizardNotStarted =>
+      'Guide darks were not built. Connect the guider, then build them from Rig setup or the Guiding step.';
+
+  @override
+  String get darksWizardDoneBody =>
+      'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.';
 }

@@ -584,6 +584,10 @@ public partial class Program {
             guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
             guider.FlipInProgress = () => sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
                 is OpenAstroAra.Server.Services.MeridianFlipExecutor { InProgress: true };
+            // A guide exposure change waits for matching guide darks (GuideDarksService.BeforeSwitchAsync).
+            guider.GuideSwitchAllowed = async (binning, exposureMs, ct) =>
+                sp.GetService<GuideDarksService>() is not { } darks
+                || (await darks.BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed;
             // A guiding start on a new target starts the live RMS window over.
             guider.MountRaDec = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
                 && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
@@ -649,14 +653,28 @@ public partial class Program {
                 sp.GetRequiredService<ILogger<GuiderLiveService>>()));
         // The Checklist's Guiding step: the daemon runs move → calibrate → Guiding Assistant, so a client that drops
         // off does not break it.
+        // Guide darks: built per binning Ara may guide with, behind a cover or a cap, and the rule every guide binning
+        // or exposure switch asks first (GuideDarksService.BeforeSwitchAsync).
+        builder.Services.AddSingleton(sp => new GuideDarksService(
+            new GuideDarksRig(
+                sp.GetRequiredService<GuiderService>(),
+                sp.GetRequiredService<IPolarAlignFrameFetcher>(),
+                sp.GetRequiredService<IGuideFrameDecoder>(),
+                sp.GetRequiredService<IFlatDeviceService>(),
+                sp.GetRequiredService<IProfileStore>()),
+            sp.GetRequiredService<IProfileStore>(),
+            logger: sp.GetRequiredService<ILogger<GuideDarksService>>()));
         builder.Services.AddSingleton(sp => new GuidingTuneService(
             new GuidingTuneRig(
                 sp.GetRequiredService<GuiderService>(),
                 sp.GetRequiredService<IGuiderLiveService>(),
                 sp.GetRequiredService<ITelescopeService>(),
-                sp.GetRequiredService<IProfileStore>()),
+                sp.GetRequiredService<IProfileStore>(),
+                allowGuideSwitch: async (binning, exposureMs, ct) =>
+                    (await sp.GetRequiredService<GuideDarksService>().BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed),
             sp.GetRequiredService<IProfileStore>(),
-            logger: sp.GetRequiredService<ILogger<GuidingTuneService>>()));
+            logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
+            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control

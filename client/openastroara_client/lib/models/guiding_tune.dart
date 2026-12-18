@@ -31,6 +31,10 @@ class GuidingTune {
   /// What the last run found, from PHD2's own advice.
   final List<GuidingTuneCheck> checks;
 
+  /// The guide darks Ara may guide with are not all built: the card offers
+  /// the build.
+  final bool darksMissing;
+
   const GuidingTune({
     this.state = 'idle',
     this.assistantThisRun = false,
@@ -44,6 +48,8 @@ class GuidingTune {
     this.assistant,
     this.applied,
     this.checks = const [],
+
+    this.darksMissing = false,
   });
 
   static const empty = GuidingTune();
@@ -91,6 +97,8 @@ class GuidingTune {
             if (c is Map<String, dynamic> && c['id'] is String)
               GuidingTuneCheck.fromJson(c),
       ],
+
+      darksMissing: json['darks_missing'] == true,
     );
   }
 }

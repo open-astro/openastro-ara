@@ -111,8 +111,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// <summary>The Guiding step: set the guide camera's binning (<c>set_profile_setup</c> camera_binning). The guider
         /// takes it only with its equipment disconnected, so it is refused (<see cref="GuiderBusyException"/>) while guiding;
         /// otherwise the equipment is released, the binning written and the equipment reconnected. The next calibration
-        /// is made at the new binning.</summary>
-        public async Task SetCameraBinningAsync(int binning, CancellationToken ct) {
+        /// is made at the new binning. Returns the binning the guider runs at afterwards (null when it cannot say): a
+        /// camera that cannot bin answers 1.</summary>
+        public async Task<int?> SetCameraBinningAsync(int binning, CancellationToken ct) {
             ArgumentOutOfRangeException.ThrowIfLessThan(binning, 1);
             ct.ThrowIfCancellationRequested();
             if (!Connected) {
@@ -132,6 +133,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 throw new GuiderRpcException("set_connected", -1, "the binning was set, but the guider's equipment did not reconnect.");
             }
             await SetPixelScale().ConfigureAwait(false);
+            return await GetCameraBinningAsync(ct).ConfigureAwait(false);
         }
 
         /// <summary>Drop the stored calibration so the next guide start calibrates again.</summary>

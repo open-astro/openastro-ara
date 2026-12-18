@@ -93,7 +93,7 @@ namespace OpenAstroAra.Test {
             public Task StopGuidingAsync() { Note("stop-guiding"); return Task.CompletedTask; }
 
             public Task<GuideOptics?> ReadGuideOpticsAsync(CancellationToken ct) => Task.FromResult(Optics);
-            public bool HasMatchingDarks(int binning, double exposureSec) => Darks;
+            public Task<bool> AllowGuideSwitchAsync(int binning, int exposureMs, CancellationToken ct) => Task.FromResult(Darks);
             public Task SetGuideBinningAsync(int binning, CancellationToken ct) { Note($"bin {binning}"); return Task.CompletedTask; }
             public Task<GuideRateReading?> ReadGuideRatesAsync(CancellationToken ct) => Task.FromResult(Rates);
             public Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct) {

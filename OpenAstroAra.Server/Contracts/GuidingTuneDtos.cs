@@ -51,6 +51,8 @@ public sealed record GuidingTuneCheckDto(string Id, double? Value = null, double
 /// <c>State</c>: <c>idle</c> | <c>moving</c> | <c>calibrating</c> | <c>assistant</c> | <c>done</c> | <c>failed</c> |
 /// <c>stopped</c>. <c>ReadyTonight</c>: calibrated tonight on this guide rig, and the assistant has run on it.
 /// <c>Applied</c>: what the last run set (null when it set nothing); <c>Checks</c>: what it found.
+/// <c>DarksMissing</c>: the guide darks Ara may guide with are not all built (<c>GET
+/// /equipment/guider/guide-darks</c>); the card offers the build.
 /// </summary>
 public sealed record GuidingTuneDto(
     string State,
@@ -64,7 +66,8 @@ public sealed record GuidingTuneDto(
     string? Error,
     GuidingAssistantStatusDto? Assistant,
     GuidingTuneAppliedDto? Applied,
-    IReadOnlyList<GuidingTuneCheckDto> Checks);
+    IReadOnlyList<GuidingTuneCheckDto> Checks,
+    bool DarksMissing = false);
 
 /// <summary><c>POST /equipment/guider/tuning/start</c>. <c>MoveConfirmed</c> must be true: the person pressed
 /// "Move the mount" (the step moves the mount, so it never starts without that press). <c>Assistant</c>:

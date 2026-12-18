@@ -1369,6 +1369,40 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Ara_tunes_guiding_keeps_the_guide_exposure_when_no_guide_darks_match_the_new_one() {
+            await using var fake = FakeGuider.Start();
+            fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Guiding"));
+            fake.OnRpc("get_connected", JsonValue.Create(true));
+            var profiles = new HeadlessProfileService();
+            profiles.ActiveProfile.GuiderSettings.GuideExposureMs = 1000;
+            using var svc = new GuiderService(profiles, NewRecovery(),
+                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), Mock.Of<IWsBroadcaster>());
+            var asked = new List<(int Binning, int ExposureMs)>();
+            var allow = false;
+            svc.GuideSwitchAllowed = (binning, exposureMs, _) => {
+                asked.Add((binning, exposureMs));
+                return Task.FromResult(allow);
+            };
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(await PollAsync(svc, d => d.State == EquipmentConnectionState.Connected).ConfigureAwait(false), Is.Not.Null);
+            IGuidingTuningRig rig = svc;
+            var before = fake.ReceivedMethods.Count;
+
+            var refused = await rig.ApplyAsync(new GuidingTuningValues(0.7, 0.7, 2000), CancellationToken.None).ConfigureAwait(false);
+            var sentRefused = fake.ReceivedMethods.Skip(before).ToList();
+            var sameExposure = await rig.ApplyAsync(new GuidingTuningValues(0.6, 0.7, 1000), CancellationToken.None).ConfigureAwait(false);
+            allow = true;
+            var allowed = await rig.ApplyAsync(new GuidingTuningValues(0.7, 0.7, 2000), CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(refused, Is.False, "no matching darks: the exposure stays");
+            Assert.That(sentRefused, Does.Not.Contain("set_exposure"));
+            Assert.That(asked, Is.EqualTo(new[] { (1, 2000), (1, 2000) }), "only an exposure change asks the darks");
+            Assert.That(sameExposure, Is.True);
+            Assert.That(allowed, Is.True);
+        }
+
+        [Test]
         public async Task Tuning_push_sends_only_runtime_safe_rpcs_and_reports_scope_tuning() {
             // The 07:09 incident: Tune Guiding's Apply ran the FULL push, whose stop_capture +
             // set_connected(false) window stopped guiding mid-run. The tuning push must never open it.

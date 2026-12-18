@@ -9454,6 +9454,114 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get frameNightNoFrames => 'No guided frames tonight yet.';
+
+  @override
+  String get darksTitle => 'Guide darks';
+
+  @override
+  String get darksLineNone => 'Guide darks: none yet';
+
+  @override
+  String darksLine(String binnings, String range, String date) {
+    return 'Guide darks: $binnings, $range, built $date';
+  }
+
+  @override
+  String darksTwoBinnings(String first, String second) {
+    return '$first and $second';
+  }
+
+  @override
+  String darksMinutes(int n) {
+    return 'about $n min';
+  }
+
+  @override
+  String darksSeconds(int n) {
+    return '$n s';
+  }
+
+  @override
+  String darksIntro(String binnings, String range, String time) {
+    return 'Ara takes darks for $binnings, $range, so guide frames match what it guides with. It takes $time.';
+  }
+
+  @override
+  String get darksCoverAuto =>
+      'Ara closes the cover for this and opens it again after.';
+
+  @override
+  String get darksCapNote => 'Ara asks you to cap the guide scope first.';
+
+  @override
+  String get darksCapAsk =>
+      'Put the cap on the guide scope, then press Continue.';
+
+  @override
+  String get darksBuild => 'Build guide darks';
+
+  @override
+  String get darksContinue => 'Continue';
+
+  @override
+  String get darksStop => 'Stop';
+
+  @override
+  String get darksLater => 'Later';
+
+  @override
+  String get darksClose => 'Close';
+
+  @override
+  String get darksTryAgain => 'Try again';
+
+  @override
+  String get darksClosingCover => 'Closing the cover…';
+
+  @override
+  String get darksChecking => 'Checking that no light gets in…';
+
+  @override
+  String get darksOpeningCover => 'Opening the cover…';
+
+  @override
+  String darksBuilding(String what) {
+    return 'Taking darks ($what)…';
+  }
+
+  @override
+  String darksTimeLeft(String time) {
+    return '$time left';
+  }
+
+  @override
+  String get darksDone => 'Guide darks are ready.';
+
+  @override
+  String get darksStopped => 'Stopped. No new guide darks were kept.';
+
+  @override
+  String get darksMissingLine =>
+      'Guide darks are missing for what Ara may guide with.';
+
+  @override
+  String get darksRigSetupMissing =>
+      'Not built yet. Cap the guide scope and build them.';
+
+  @override
+  String get darksWizardToggle => 'Build guide darks now';
+
+  @override
+  String get darksWizardToggleHint =>
+      'After Save, Ara asks you to cap the guide scope (or closes its cover), then takes darks for every binning it may guide with. You can skip it.';
+
+  @override
+  String get darksWizardNotStarted =>
+      'Guide darks were not built. Connect the guider, then build them from Rig setup or the Guiding step.';
+
+  @override
+  String get darksWizardDoneBody =>
+      'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -18992,4 +19100,114 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get frameNightNoFrames => 'Ainda não há quadros guiados esta noite.';
+
+  @override
+  String get darksTitle => 'Darks de guiagem';
+
+  @override
+  String get darksLineNone => 'Darks de guiagem: nenhum ainda';
+
+  @override
+  String darksLine(String binnings, String range, String date) {
+    return 'Darks de guiagem: $binnings, $range, feitos em $date';
+  }
+
+  @override
+  String darksTwoBinnings(String first, String second) {
+    return '$first e $second';
+  }
+
+  @override
+  String darksMinutes(int n) {
+    return 'cerca de $n min';
+  }
+
+  @override
+  String darksSeconds(int n) {
+    return '$n s';
+  }
+
+  @override
+  String darksIntro(String binnings, String range, String time) {
+    return 'O Ara faz darks para $binnings, $range, para que os quadros de guiagem combinem com o que ele usa. Leva $time.';
+  }
+
+  @override
+  String get darksCoverAuto =>
+      'O Ara fecha a tampa para isso e a abre de novo depois.';
+
+  @override
+  String get darksCapNote =>
+      'O Ara pede que você tampe a luneta de guiagem antes.';
+
+  @override
+  String get darksCapAsk =>
+      'Coloque a tampa na luneta de guiagem e toque em Continuar.';
+
+  @override
+  String get darksBuild => 'Fazer darks de guiagem';
+
+  @override
+  String get darksContinue => 'Continuar';
+
+  @override
+  String get darksStop => 'Parar';
+
+  @override
+  String get darksLater => 'Depois';
+
+  @override
+  String get darksClose => 'Fechar';
+
+  @override
+  String get darksTryAgain => 'Tentar de novo';
+
+  @override
+  String get darksClosingCover => 'Fechando a tampa…';
+
+  @override
+  String get darksChecking => 'Verificando que não entra luz…';
+
+  @override
+  String get darksOpeningCover => 'Abrindo a tampa…';
+
+  @override
+  String darksBuilding(String what) {
+    return 'Fazendo darks ($what)…';
+  }
+
+  @override
+  String darksTimeLeft(String time) {
+    return 'faltam $time';
+  }
+
+  @override
+  String get darksDone => 'Os darks de guiagem estão prontos.';
+
+  @override
+  String get darksStopped =>
+      'Parado. Nenhum dark de guiagem novo foi guardado.';
+
+  @override
+  String get darksMissingLine =>
+      'Faltam darks de guiagem para o que o Ara pode usar.';
+
+  @override
+  String get darksRigSetupMissing =>
+      'Ainda não feitos. Tampe a luneta de guiagem e faça-os.';
+
+  @override
+  String get darksWizardToggle => 'Fazer darks de guiagem agora';
+
+  @override
+  String get darksWizardToggleHint =>
+      'Depois de Salvar, o Ara pede que você tampe a luneta de guiagem (ou fecha a tampa dela) e faz darks para cada binning que pode usar. Você pode pular.';
+
+  @override
+  String get darksWizardNotStarted =>
+      'Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do setup ou pela etapa de Guiagem.';
+
+  @override
+  String get darksWizardDoneBody =>
+      'Seu perfil está salvo e ativo. Agora os darks de guiagem: depois de iniciados, terminam no servidor mesmo se você sair.';
 }

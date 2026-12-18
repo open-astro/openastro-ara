@@ -4,6 +4,7 @@ import '../models/guider_calibration_view.dart';
 import '../models/server.dart';
 import '../services/simple_mode_prefs_service.dart';
 import 'guider/guider_live_state.dart' show guiderLiveApiProvider;
+import 'guider/guide_darks_state.dart';
 import 'guider/guider_state.dart';
 import 'profile_management_state.dart';
 import 'saved_server_state.dart';
@@ -15,7 +16,7 @@ import 'ws/ws_providers.dart' show serverLinkUpProvider;
 
 /// #1562 — what Simple Mode's first-time Rig setup sheet can ask for, in the
 /// order it lists them.
-enum RigSetupGap { site, mainOptics, guideScope, guiderCalibration }
+enum RigSetupGap { site, mainOptics, guideScope, guiderCalibration, guideDarks }
 
 /// The rig facts [rigSetupGaps] reads: a small value, so the rules are tested
 /// without a rig.
@@ -30,6 +31,7 @@ class RigSetupFacts {
     this.guiderConnected = false,
     this.calibrationHasData = false,
     this.calibrationVerdict = 'redo',
+    this.guideDarksMissing = false,
   });
 
   final double latitudeDeg;
@@ -51,6 +53,10 @@ class RigSetupFacts {
   final bool calibrationHasData;
   final String calibrationVerdict;
 
+  /// The guide darks Ara may guide with are not all built (the daemon's guide
+  /// darks view; a profile from before them has none).
+  final bool guideDarksMissing;
+
   /// The Guider calibration line cannot be judged: the Guider is not connected.
   bool get calibrationUnchecked => hasGuider && !guiderConnected;
 }
@@ -71,6 +77,7 @@ List<RigSetupGap> rigSetupGaps(RigSetupFacts f) => [
           !f.calibrationHasData ||
           f.calibrationVerdict == 'redo'))
     RigSetupGap.guiderCalibration,
+  if (f.hasGuider && f.guideDarksMissing) RigSetupGap.guideDarks,
 ];
 
 /// The profile's site, optics and guide values are read from the rig once the
@@ -152,6 +159,13 @@ final rigSetupFactsProvider = Provider.autoDispose<RigSetupFacts?>((ref) {
     // A failed read counts as fine: never nag about what could not be checked.
     calibrationHasData: calibration == null || calibration.data != null,
     calibrationVerdict: calibration?.verdict ?? 'good',
+    // Read while the Guider is connected (darks are taken through it); not
+    // read yet counts as fine: never nag about what could not be checked.
+    guideDarksMissing:
+        connected &&
+        ref.watch(
+          guideDarksProvider.select((s) => s.loaded && s.darks.missing),
+        ),
   );
 });
 
