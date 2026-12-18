@@ -10369,5 +10369,9 @@
   "guideDitherBothAxes": "Both axes",
   "@guideDitherBothAxes": {"description": "Guiding Assistant suggestion or Dec mode hint"},
   "guideDecOneWayDitherHint": "With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.",
-  "@guideDecOneWayDitherHint": {"description": "Guiding Assistant suggestion or Dec mode hint"}
+  "@guideDecOneWayDitherHint": {"description": "Guiding Assistant suggestion or Dec mode hint"},
+  "simpleGuideSetsItself": "Ara sets guiding itself in the Guiding step.",
+  "@simpleGuideSetsItself": {"description": "Simple Guide panel: guiding numbers are set by Ara, not by sliders"},
+  "simpleGuideExpertSettings": "Expert settings",
+  "@simpleGuideExpertSettings": {"description": "Simple Guide panel: link to Standard's guider settings page"}
 }

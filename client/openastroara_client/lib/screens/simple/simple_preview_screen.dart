@@ -25,8 +25,10 @@ class SimplePreviewScreen extends SimpleScreen {
   SimpleStatusOrigin get origin => SimpleStatusOrigin.preview;
 
   @override
-  Widget panel(SimpleScreenHost host) =>
-      const SizedBox(width: 280, child: SimpleSettingsPopover());
+  Widget panel(SimpleScreenHost host) => SizedBox(
+    width: 280,
+    child: SimpleSettingsPopover(onGuiderPage: host.onGuiderPage),
+  );
 
   @override
   Widget get shutter => const SimpleShutter();

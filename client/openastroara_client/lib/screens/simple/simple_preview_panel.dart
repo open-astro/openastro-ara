@@ -74,7 +74,7 @@ import '../../state/settings/site_settings_state.dart';
 import '../imaging_actions.dart';
 import 'simple_guide_panel.dart'
     show
-        SimpleGuiderExposureTile,
+        SimpleGuidingExpertLine,
         simpleGuiderColour,
         simpleGuiderExposureText,
         simpleGuiderPendingProvider;
@@ -528,7 +528,11 @@ Future<void> _stop(BuildContext context, WidgetRef ref) async {
 /// The mode's settings, opened from the rail's chip: Exposure (picked from a
 /// list), the Gain slider, Filter, and Loop / Single.
 class SimpleSettingsPopover extends ConsumerWidget {
-  const SimpleSettingsPopover({super.key});
+  const SimpleSettingsPopover({super.key, this.onGuiderPage});
+
+  /// On the guide camera: Standard's guider settings page, where the guide
+  /// exposure is (Ara sets it in the Guiding step).
+  final VoidCallback? onGuiderPage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -554,10 +558,12 @@ class SimpleSettingsPopover extends ConsumerWidget {
           // No title: the chip that opened it says what it is (user,
           // 2026-11-04).
           if (guide) ...[
-            // The shutter beside it loops the guider, at the guider's
-            // exposure (#1884 review).
-            const SimpleGuiderExposureTile(),
+            // The shutter beside it loops the guider, at the exposure Ara
+            // set for guiding: no exposure picker here (maintainer,
+            // 2026-12-17). The gain stays: a camera setting, so the guide
+            // camera sees its stars, not a guiding number.
             const SimpleGuideGainSlider(),
+            SimpleGuidingExpertLine(onOpen: onGuiderPage),
           ] else ...[
             SimplePresetTile<Duration>(
               key: const Key('simple-exposure'),

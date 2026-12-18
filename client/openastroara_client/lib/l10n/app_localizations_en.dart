@@ -9181,4 +9181,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get guideDecOneWayDitherHint =>
       'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.';
+
+  @override
+  String get simpleGuideSetsItself =>
+      'Ara sets guiding itself in the Guiding step.';
+
+  @override
+  String get simpleGuideExpertSettings => 'Expert settings';
 }

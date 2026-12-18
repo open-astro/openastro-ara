@@ -91,6 +91,7 @@ class SimpleScreenHost {
     this.onPickInSky,
     this.onSheetDone,
     this.onSeeAll,
+    this.onGuiderPage,
   });
 
   /// Queue: open the run sheet to add a target, or to edit row [i].
@@ -106,4 +107,7 @@ class SimpleScreenHost {
 
   /// Plan's Tonight's Best row: See all opens the Best page.
   final VoidCallback? onSeeAll;
+
+  /// Guide: Standard's guider settings page, for an expert's numbers.
+  final VoidCallback? onGuiderPage;
 }

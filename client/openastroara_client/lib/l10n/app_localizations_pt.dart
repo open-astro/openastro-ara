@@ -9181,6 +9181,13 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get guideDecOneWayDitherHint =>
       'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.';
+
+  @override
+  String get simpleGuideSetsItself =>
+      'Ara sets guiding itself in the Guiding step.';
+
+  @override
+  String get simpleGuideExpertSettings => 'Expert settings';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -18444,4 +18451,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get guideDecOneWayDitherHint =>
       'Com Dec em um só sentido, recomenda-se dither só em RA. Deixe desligado se sua câmera tem ruído de padrão fixo forte.';
+
+  @override
+  String get simpleGuideSetsItself =>
+      'O Ara ajusta a guiagem sozinho na etapa Guiagem.';
+
+  @override
+  String get simpleGuideExpertSettings => 'Ajustes avançados';
 }
