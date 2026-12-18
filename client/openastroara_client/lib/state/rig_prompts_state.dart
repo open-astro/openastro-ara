@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/camera_status.dart';
 import '../models/equipment_device_status.dart';
+import '../models/mount_status.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/switch_device.dart';
+import '../services/mount_pose_reason.dart';
 import 'diagnostics/diagnostics_state.dart';
 import 'equipment/camera_state.dart';
 import 'equipment/dome_state.dart';
@@ -48,6 +50,13 @@ enum RigPromptKind {
   /// Another device took the target being edited here off the list of the
   /// night, so the edit closed.
   planTargetGone,
+
+  /// Item L — the mount said Home as soon as it connected (its position is
+  /// unverified): asked once per connection, so the person answers before
+  /// they press Start. Shown as a banner in both looks
+  /// (`MountHomeConnectBanner`), never as the dialog or a pill; to drop it,
+  /// remove this kind, [RigPromptsNotifier.confirmHome] and that banner.
+  mountHomeOnConnect,
 }
 
 /// One open Prompt: its facts, and no sentence of the app's. The look that
@@ -117,6 +126,9 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
 
   final _reconnect = <EquipmentDeviceType, Future<bool> Function()>{};
 
+  /// [RigPromptKind.mountHomeOnConnect] was raised on this connection.
+  bool _homeAsked = false;
+
   @override
   List<RigPrompt> build() {
     ref.watch(activeServerProvider);
@@ -126,7 +138,9 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     _unpickedId = null;
     _unpicked = null;
     _unpickedStale = false;
+    _homeAsked = false;
     ref.listen(diagnosticsStateProvider, (_, next) => _onDiagnostics(next));
+    ref.listen(mountProvider, (_, next) => _onMountPose(next.value));
     ref.listen(cameraStatusProvider, (_, next) => _onCooler(next.value));
     ref.listen(sequenceRunStateProvider, (_, _) => _onRuns());
     ref.listen(simpleCalibrationRunStateProvider, (_, _) => _onRuns());
@@ -148,6 +162,7 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       _onCooler(ref.read(cameraStatusProvider).value);
       _onRuns();
       _onPlanEdit(ref.read(planEditLostProvider));
+      _onMountPose(ref.read(mountProvider).value);
     });
     return const [];
   }
@@ -311,6 +326,31 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
           state: SequenceRunState.pausedAwaitingUser,
         );
     _onRuns();
+  }
+
+  /// Item L — asked once per connection while the mount's position is
+  /// unverified because it said Home as it connected; gone once it is trusted
+  /// or the mount disconnects.
+  void _onMountPose(MountStatus? m) {
+    if (m == null || !m.isConnected) {
+      _homeAsked = false;
+      _withdrawKind(RigPromptKind.mountHomeOnConnect);
+      return;
+    }
+    if (m.poseReason != MountPoseReason.atHomeOnConnect) {
+      _withdrawKind(RigPromptKind.mountHomeOnConnect);
+      return;
+    }
+    if (_homeAsked) return;
+    _homeAsked = true;
+    _raise(const RigPrompt(RigPromptKind.mountHomeOnConnect));
+  }
+
+  /// Yes of a [RigPromptKind.mountHomeOnConnect]: the person says the mount
+  /// is at Home. Throws the rig's refusal (it does not report Home).
+  Future<void> confirmHome(RigPrompt prompt) async {
+    await ref.read(mountProvider.notifier).confirmHome();
+    close(prompt);
   }
 
   /// The person closed [prompt].

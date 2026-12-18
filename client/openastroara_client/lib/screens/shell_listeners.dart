@@ -5,6 +5,7 @@ import '../widgets/companion_resume_refresh_listener.dart';
 import '../widgets/companion_time_offer_listener.dart';
 import '../widgets/connection_policy_listener.dart';
 import '../widgets/cooling_fan_prompt_listener.dart';
+import '../widgets/equipment/mount_home_connect_banner.dart';
 import '../widgets/equipment/mount_pointing_check.dart';
 import '../widgets/manual_filter_swap_listener.dart';
 import '../widgets/monitor_trends_listener.dart';
@@ -66,11 +67,17 @@ class ShellListeners extends StatelessWidget {
                             // #1846 — the rig's live warnings over every tab;
                             // Simple Mode has them as pills.
                             child: MonitorTrendsListener(
-                              child: quiet
-                                  ? child
-                                  : RigPromptsListener(
-                                      child: MountPointingListener(child: child),
-                                    ),
+                              // Item L — "Is the mount at Home?" once after
+                              // it connects saying Home, in both looks.
+                              child: MountHomeConnectBanner(
+                                child: quiet
+                                    ? child
+                                    : RigPromptsListener(
+                                        child: MountPointingListener(
+                                          child: child,
+                                        ),
+                                      ),
+                              ),
                             ),
                           ),
                         ),
