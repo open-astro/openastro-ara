@@ -365,16 +365,18 @@ namespace OpenAstroAra.Server.Services {
                     var apartDeg = PolarAlignGeometry.SeparationDeg(read.RaDeg, read.DecDeg, point.Value.Point.RaDegJnow, point.Value.Point.DecDegJnow);
                     var toleranceDeg = Math.Max(PoseSolveCheckService.MinToleranceDeg, 2.0 * (point.Value.Point.PixelScaleArcsec ?? 0.0)
                         * PoseSolveCheckService.SolveUncertaintyPixels / 3600.0);
-                    if (apartDeg > toleranceDeg) {
+                    if (apartDeg > FromHereMaxPointingErrorDeg) {
                         throw new RoutineFailedException(PoseMismatch, string.Create(CultureInfo.InvariantCulture,
                             $"The first plate solve is {apartDeg:0.0}° from where the mount says it points, so Ara did not turn it: its position is wrong. Check the position by plate solve (and Sync), or send the mount Home, then start again."));
                     }
+                    if (apartDeg > toleranceDeg) {
+                        // A mount off the pole points off by about as much: that is what the run is here to fix, as NINA's
+                        // three-point method allows. The turn must then be safe from where the solve says the scope points too.
+                        CheckFromHereSafeAtSolve(read, point.Value.Point, apartDeg, settings, site, MeasurementsNow());
+                    }
                 }
             }
-            int measurements;
-            lock (_gate) {
-                measurements = _precision?.Count ?? 2;
-            }
+            var measurements = MeasurementsNow();
             var (plan, refusal, _) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
             if (plan is null || plan.Note is not null || plan.SpreadDeg != settings.TurnSpreadDeg
                     || plan.East != (PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) > 0)) {
@@ -383,6 +385,36 @@ namespace OpenAstroAra.Server.Services {
             }
             return point!.Value;
         }
+
+        /// <summary>How far the first solve may be from a trusted mount reading on a start from here (degrees). Within it the
+        /// mount is off by its own polar error (what the run fixes) and the turn is checked from the solve as well; past it the
+        /// mount is lost and nothing turns.</summary>
+        internal const double FromHereMaxPointingErrorDeg = 10.0;
+
+        private int MeasurementsNow() {
+            lock (_gate) {
+                return _precision?.Count ?? 2;
+            }
+        }
+
+        /// <summary>A first solve <paramref name="apartDeg"/> from a trusted mount reading: the planned turn must be safe from
+        /// where the solve says the scope points, at the same spread and way (<see cref="NotSafeHere"/> otherwise).</summary>
+        private void CheckFromHereSafeAtSolve((double RaDeg, double DecDeg, PierSide Side, double HaHours) read,
+                PolarAlignSolveOutcome solved, double apartDeg, PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements) {
+            var solvedHa = WrapHours(read.HaHours + (read.RaDeg - solved.RaDegJnow) / 15.0);
+            var (plan, refusal, _) = PlanFromHere(solvedHa, solved.DecDegJnow, read.Side, _motionControl.MountAlignmentMode, site,
+                az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),
+                ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), settings, measurements);
+            LogFromHereSolvePlan(apartDeg, solvedHa, solved.DecDegJnow, plan?.East, plan?.SpreadDeg, refusal ?? plan?.Note);
+            if (plan is null || plan.Note is not null || plan.SpreadDeg != PolarAlignSettingsClamp.Apply(settings).TurnSpreadDeg
+                    || plan.East != (PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) > 0)) {
+                throw new RoutineFailedException(NotSafeHere, string.Create(CultureInfo.InvariantCulture,
+                    $"The first plate solve is {apartDeg:0.0}° from where the mount says it points, and from where the scope really points the planned turn is not safe, so Ara did not turn it. Point the scope higher in the sky, or start from Home."));
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align from here: the first solve is {ApartDeg:F2}° from the mount's reading; the turn checked from the solve (HA {HaHours:F2} h, Dec {DecDeg:F1}°): east {East}, spread {SpreadDeg}°; {Note}")]
+        private partial void LogFromHereSolvePlan(double apartDeg, double haHours, double decDeg, bool? east, double? spreadDeg, string? note);
 
         /// <summary>The run's sentence for a position check of its first solve that did not trust the position.</summary>
         private static string PoseCheckSentence(PoseSolveCheckResultDto result) => result.Outcome == "mismatch"

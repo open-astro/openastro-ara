@@ -188,10 +188,24 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task From_here_a_first_solve_far_from_a_trusted_mount_reading_ends_the_run_before_any_turn() {
+        public async Task From_here_a_first_solve_a_few_degrees_from_a_trusted_mount_reading_still_turns() {
+            // 2026-12-18 rig: the first solve was 2.0° from the mount's reading, which a mount off the pole points off by
             var mount = GemHere(-2.0, 30.0);
             var ws = new WsRecorder();
             using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: new OffSkySolver(mount, 3.0));
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+
+            Assert.That(status.State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            Assert.That(mount.Motions, Is.Not.Empty, "the RA turns ran");
+        }
+
+        [Test]
+        public async Task From_here_a_first_solve_far_from_a_trusted_mount_reading_ends_the_run_before_any_turn() {
+            var mount = GemHere(-2.0, 30.0);
+            var ws = new WsRecorder();
+            using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: new OffSkySolver(mount, 15.0));
 
             await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
             var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
