@@ -459,7 +459,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task The_loop_keeps_running_while_the_median_sits_above_the_target_or_without_a_target() {
             var guider = NewGuider();
-            // Guide scope at 120 mm: target 1.2 × 1.3 = 1.56 px, the σ=1.8 stars read ~2 px → never in focus.
+            // Guide scope at 120 mm: target 1.0 × 1.3 = 1.30 px, the σ=1.8 stars read ~2 px → never in focus.
             using var svc = NewLoopService(guider, StarFrame, optics: () => (120, 3.75, 0));
             await svc.StartAsync(new GuideFocusStartRequestDto(GuideFocusService.MinExposureSec), CancellationToken.None);
             await guider.WhenCapturedAsync(GuideFocusService.InFocusHoldFrames + 3).WaitAsync(Timeout);
@@ -485,17 +485,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void A_sharp_undersampled_guide_scope_reaches_the_target_and_the_loop_ends() {
-            // stellavita, 2026-12-18: 6.45″/px, focuser untouched, median 1.31 px. Against the old 0.7 px floor
-            // (target 0.91) the loop never ended; it ends now.
+        public void A_sharp_undersampled_guide_scope_reaches_the_target_and_a_soft_one_does_not() {
+            // stellavita, 2026-12-18, 6.45″/px, hand focus. Against the old 0.7 px floor (target 0.91) even sharp
+            // never ended the loop.
             var expected = GuideFocusService.ExpectedInFocusHfr(120, 3.75, 0)!.Value.ExpectedHfrPx;
-            var guider = NewGuider();
-            using var svc = NewLoopService(guider, StarFrame);
-            var hfrs = new[] { 1.32, 1.35, 1.26, 1.31, 1.29, 1.26, 1.34, 1.26, 1.3, 1.34 };
-            for (int i = 0; i < hfrs.Length; i++) {
-                svc.Record(Sample(i + 1, hfrs[i], 25), null);
+            static bool Held(double expected, double[] hfrs) {
+                var guider = NewGuider();
+                using var svc = NewLoopService(guider, StarFrame);
+                for (int i = 0; i < hfrs.Length; i++) {
+                    svc.Record(Sample(i + 1, hfrs[i], 30), null);
+                }
+                return svc.InFocusHeld(expected);
             }
-            Assert.That(svc.InFocusHeld(expected), Is.True);
+            Assert.That(Held(expected, [1.139, 1.218, 1.115, 1.187, 1.181, 1.069, 1.186, 1.14, 1.2, 1.16]), Is.True, "sharp");
+            Assert.That(Held(expected, [1.32, 1.35, 1.26, 1.31, 1.29, 1.26, 1.34, 1.26, 1.3, 1.34]), Is.False,
+                "soft: PHD2's assistant asked for better focus");
         }
     }
 }
