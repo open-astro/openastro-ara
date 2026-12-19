@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Profile;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Contracts;
@@ -231,6 +232,37 @@ namespace OpenAstroAra.Test {
             ProfileStoreMapper.ApplyPhd2(dto, profile);
             Assert.That(profile.GuiderSettings.DitherMainPx, Is.EqualTo(5.0));
             Assert.That(profile.GuiderSettings.SettleArcsec, Is.EqualTo(1.5));
+        }
+
+        [Test]
+        public void A_phd2_section_from_before_the_new_units_heals_to_the_defaults_the_daemon_uses() {
+            // The stored section, not only the hydrated profile: GET /profile/phd2, the Guider settings page and a
+            // profile share all read the healed snapshot, so an upgrade must not show "Dither 0" and "Settle 0″"
+            // while the daemon dithers 5 main-camera pixels and settles at 1.5″.
+            const string oldJson = """
+                {"host":"astro-pi.local","port":4400,"phd2_profile":"Default","dither_enabled":true,
+                 "dither_every_n_frames":1,"dither_pixels":5,"settle_pixels":1.5,"settle_time_sec":10,
+                 "settle_timeout_sec":60,"force_calibration_each_session":false}
+                """;
+            var read = JsonSerializer.Deserialize(oldJson, AraJsonSerializerContext.Default.Phd2SettingsDto)!;
+
+            var healed = ProfileSnapshotNormalizer.Normalize(ProfileSnapshotNormalizer.Defaults with { Phd2 = read });
+
+            Assert.That(healed.Phd2.DitherMainPx, Is.EqualTo(GuidingUnits.DefaultDitherMainPx));
+            Assert.That(healed.Phd2.SettleArcsec, Is.EqualTo(GuidingUnits.DefaultSettleArcsec));
+            Assert.That(healed.Phd2.Host, Is.EqualTo("astro-pi.local"), "the heal leaves the stored values alone");
+        }
+
+        [Test]
+        public void A_set_dither_and_settle_tolerance_are_not_healed() {
+            var stored = ProfileSnapshotNormalizer.Defaults with {
+                Phd2 = ProfileSnapshotNormalizer.Defaults.Phd2 with { DitherMainPx = 12.5, SettleArcsec = 0.8 },
+            };
+
+            var healed = ProfileSnapshotNormalizer.Normalize(stored);
+
+            Assert.That(healed.Phd2.DitherMainPx, Is.EqualTo(12.5));
+            Assert.That(healed.Phd2.SettleArcsec, Is.EqualTo(0.8));
         }
 
         [Test]

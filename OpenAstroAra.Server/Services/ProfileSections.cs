@@ -304,7 +304,17 @@ internal static class ProfileSections {
             GuiderAlpacaHost = "",
             GuiderAlpacaPort = 0,
             GuiderSetupType = "guide_scope",
-        });
+        },
+        // #2249 - a section written before the dither and settle tolerance moved to main-camera pixels and
+        // arc-seconds has neither key, so both read 0, which the daemon already guides with as unset
+        // (StoreBackedProfileService's mapping). Heal them to those defaults, so the stored section,
+        // GET /profile/phd2 and a share say what the daemon does.
+        heal: (v, _) => v.DitherMainPx > 0 && v.SettleArcsec > 0
+            ? v
+            : v with {
+                DitherMainPx = v.DitherMainPx > 0 ? v.DitherMainPx : GuidingUnits.DefaultDitherMainPx,
+                SettleArcsec = v.SettleArcsec > 0 ? v.SettleArcsec : GuidingUnits.DefaultSettleArcsec,
+            });
 
     /// <summary>Every type auto-connects by default: auto-connect only tries devices the user connected before, so all-on is safe for unconfigured types and a working rig comes back after a reboot. A share keeps the booleans.</summary>
     public static readonly ProfileSection<EquipmentConnectionDto> EquipmentConnection = new(
