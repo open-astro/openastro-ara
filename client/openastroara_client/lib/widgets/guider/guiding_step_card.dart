@@ -16,6 +16,7 @@ import '../page_with_stop.dart' show AraPageRoute;
 import '../imaging/guide_camera_panel.dart'
     show GuideCameraView, showGuideCameraDialog;
 import '../imaging/guider_advanced_dialog.dart';
+import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
 import '../imaging/guiding_strip.dart'
     show GuideGraphArea, GuidingStrip, watchGuideGraphModel;
 import '../../state/guider/live_guiding_state.dart';
@@ -426,10 +427,6 @@ class _Running extends ConsumerWidget {
           ),
           _Line(l10n.gsBacklashNext),
         ],
-        // What the guider sees while it moves, calibrates and measures: the
-        // minutes are not spent looking at a still card.
-        const _GuidePicture(),
-        const _GuideGraph(),
         Wrap(
           spacing: AraSpace.s8,
           runSpacing: AraSpace.s8,
@@ -463,6 +460,15 @@ class _Running extends ConsumerWidget {
             ),
           ],
         ),
+        // Below Stop, so Stop stays in reach on a phone.
+        // What the guider sees while it moves, calibrates and measures: the
+        // minutes are not spent looking at a still card.
+        const _GuidePicture(),
+        // Calibration: the star stepping out and back on each axis (from part 2
+        // on, so its result stays in view); then the guide graph once the
+        // guider corrects (the Guiding Assistant and the guided check).
+        if (part >= 2) const _CalibrationPlot(),
+        if (part >= 3) const _GuideGraph(),
       ],
     );
   }
@@ -772,6 +778,68 @@ class _GuideGraph extends ConsumerWidget {
         SizedBox(
           height: 120,
           child: GuideGraphArea(model: model, status: status),
+        ),
+      ],
+    );
+  }
+}
+
+/// The calibration as it runs: each step's star position, RA legs in blue and
+/// Dec in red, the same plot as Simple's guider panel.
+class _CalibrationPlot extends ConsumerWidget {
+  const _CalibrationPlot();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final steps = ref.watch(
+      guiderLiveProvider.select((s) => s.calibration.steps),
+    );
+    Widget dot(Color color, String label) => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: AraSpace.s4,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        Text(label, style: AraText.caption),
+      ],
+    );
+    return Column(
+      key: const Key('guiding-step-calibration-plot'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s4,
+      children: [
+        SizedBox(
+          height: 160,
+          child: Semantics(
+            label: l10n.guideCalibrationPlot(steps.length),
+            image: true,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AraRadius.container),
+              child: ColoredBox(
+                color: AraColors.frameBackdrop,
+                child: steps.isEmpty
+                    ? Center(
+                        child: Text(
+                          l10n.guideCalibrationWaiting,
+                          style: AraText.caption,
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : CustomPaint(painter: CalibrationStepsPainter(steps)),
+              ),
+            ),
+          ),
+        ),
+        Wrap(
+          spacing: AraSpace.s12,
+          children: [
+            dot(AraColors.accentInfo, l10n.guideCalibrationKeyRa),
+            dot(AraColors.accentError, l10n.guideCalibrationKeyDec),
+          ],
         ),
       ],
     );

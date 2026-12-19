@@ -351,8 +351,9 @@ void main() {
           ),
         );
         expect(find.byKey(const Key('guiding-step-guide-picture')), findsOneWidget);
-        expect(find.byKey(const Key('guiding-step-guide-graph')), findsOneWidget);
-        expect(find.byKey(const Key('guiding-step-rms')), findsOneWidget);
+        // Calibrating: the calibration plot, not yet the guide graph.
+        expect(find.byKey(const Key('guiding-step-calibration-plot')), findsOneWidget);
+        expect(find.byKey(const Key('guiding-step-guide-graph')), findsNothing);
         expect(
           find.byKey(const Key('guiding-step-guide-camera')),
           standard ? findsOneWidget : findsNothing,
@@ -361,6 +362,23 @@ void main() {
       },
     );
   }
+
+  testWidgets('the guided check shows the calibration and the guide graph with its RMS', (tester) async {
+    await _show(
+      tester,
+      standard: true,
+      show: GuidingStepShow.all,
+      tune: const GuidingTune(
+        state: 'checking',
+        assistantThisRun: true,
+        spot: GuidingTuneSpot(5.5, 3, 58, 170),
+      ),
+    );
+    expect(find.byKey(const Key('guiding-step-calibration-plot')), findsOneWidget);
+    expect(find.byKey(const Key('guiding-step-guide-graph')), findsOneWidget);
+    expect(find.byKey(const Key('guiding-step-rms')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   // Item L — the move to the spot is refused for an unverified mount: the
   // card asks "Is the mount at Home?" and starts once more after a yes.
