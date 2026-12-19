@@ -65,6 +65,10 @@ public interface IGuidingTuneRig {
     Task<(int? StepMs, int? DistancePx)> ReadCalibrationSetupAsync(CancellationToken ct) => Task.FromResult<(int?, int?)>((null, null));
     /// <summary>Set the guider's calibration step, ms; it takes it with its equipment released and reconnected, as a binning.</summary>
     Task SetCalibrationStepMsAsync(int ms, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>The guider's stored calibration: its RA rate (px/s) and the declination it was made at; null when it
+    /// holds none.</summary>
+    Task<(double RaRatePxPerSec, double? DecDeg)?> ReadLastCalibrationRateAsync(CancellationToken ct) =>
+        Task.FromResult<(double, double?)?>(null);
     /// <summary>The guide star's SNR now; null when the guider does not say.</summary>
     Task<double?> ReadStarSnrAsync(CancellationToken ct);
     /// <summary>The guider's own advanced settings now (for values the profile leaves to the guider); null when not known.</summary>
@@ -499,18 +503,42 @@ public sealed partial class GuidingTuneService : IDisposable {
         return Math.Clamp((int)Math.Round(ms / 50.0) * 50, 100, 5000);
     }
 
+    /// <summary>The calibration step for about <see cref="CalibrationStepsAim"/> steps per direction from the star's
+    /// measured RA speed in the guider's last calibration — any mount, whatever it reports about its guide rate. The
+    /// rate is brought to the equator (RA motion shrinks with cos dec); null above 80° Dec or without a rate.
+    /// Rounded to 50 ms, 100–5000 ms. Pure.</summary>
+    public static int? LearnedCalibrationStepMs(double raRatePxPerSec, double? decDeg, int distancePx) {
+        var dec = decDeg ?? 0;
+        if (!(raRatePxPerSec > 0) || distancePx <= 0 || Math.Abs(dec) > 80) {
+            return null;
+        }
+        var atEquator = raRatePxPerSec / Math.Cos(dec * Math.PI / 180.0);
+        var ms = distancePx / atEquator / CalibrationStepsAim * 1000.0;
+        return Math.Clamp((int)Math.Round(ms / 50.0) * 50, 100, 5000);
+    }
+
     /// <summary>Ara sets the calibration step itself before it calibrates, so calibration takes about 12 steps each
     /// way instead of PHD2's fixed 750 ms default (32 steps, five minutes, on a 7″/px guide scope at 0.5×). Left as it
     /// is within 15% of the plan.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A tuning step: a guider that refuses the step calibrates with its own; the fault is logged.")]
     private async Task SetCalibrationStepAsync(List<GuidingTuneCheckDto> checks, CancellationToken ct) {
-        if (await _rig.ReadGuideOpticsAsync(ct).ConfigureAwait(false) is not { } optics
-            || await _rig.ReadGuideRatesAsync(ct).ConfigureAwait(false) is not { } rates) {
-            return;
-        }
         var (current, distance) = await _rig.ReadCalibrationSetupAsync(ct).ConfigureAwait(false);
-        if (PlannedCalibrationStepMs(optics, rates.RaSidereal, distance ?? DefaultCalibrationDistancePx) is not int ms) {
+        var px = distance ?? DefaultCalibrationDistancePx;
+        // First the guider's last calibration, measured on this mount; it is in the old pixels and speed when this
+        // run just changed the binning or the guide rate, so then the calculation.
+        int? learned = null;
+        if (!checks.Exists(c => c.Id is "binning_set" or "guide_rate_set")
+            && await _rig.ReadLastCalibrationRateAsync(ct).ConfigureAwait(false) is { } last) {
+            learned = LearnedCalibrationStepMs(last.RaRatePxPerSec, last.DecDeg, px);
+        }
+        int? planned = null;
+        if (learned is null
+            && await _rig.ReadGuideOpticsAsync(ct).ConfigureAwait(false) is { } optics
+            && await _rig.ReadGuideRatesAsync(ct).ConfigureAwait(false) is { } rates) {
+            planned = PlannedCalibrationStepMs(optics, rates.RaSidereal, px);
+        }
+        if ((learned ?? planned) is not int ms) {
             return;
         }
         if (current is int now && Math.Abs(now - ms) <= now * 0.15) {
@@ -1060,6 +1088,20 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     public Task SetCalibrationStepMsAsync(int ms, CancellationToken ct) =>
         _guider.RequireConnectedGuider().SetCalibrationStepMsAsync(ms, ct);
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read for a tuning step: without the stored calibration the step is calculated instead.")]
+    public async Task<(double RaRatePxPerSec, double? DecDeg)?> ReadLastCalibrationRateAsync(CancellationToken ct) {
+        if (_guider.ConnectedGuiderOrNull() is not { } guider) {
+            return null;
+        }
+        try {
+            return await guider.GetCalibrationDataAsync(ct).ConfigureAwait(false) is { Calibrated: true, XRatePxPerSec: double rate } d && rate > 0
+                ? (rate, d.DeclinationDeg) : null;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return null;
+        }
+    }
 
     public async Task<double?> ReadStarSnrAsync(CancellationToken ct) => (await _live.GetAsync(ct).ConfigureAwait(false)).Snr;
 

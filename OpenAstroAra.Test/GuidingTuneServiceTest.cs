@@ -109,6 +109,8 @@ namespace OpenAstroAra.Test {
             public (int? StepMs, int? DistancePx) CalSetup;
             public Task<(int? StepMs, int? DistancePx)> ReadCalibrationSetupAsync(CancellationToken ct) => Task.FromResult(CalSetup);
             public Task SetCalibrationStepMsAsync(int ms, CancellationToken ct) { Note($"cal-step {ms}"); return Task.CompletedTask; }
+            public (double RaRatePxPerSec, double? DecDeg)? LastRate;
+            public Task<(double RaRatePxPerSec, double? DecDeg)?> ReadLastCalibrationRateAsync(CancellationToken ct) => Task.FromResult(LastRate);
             public Task<double?> ReadStarSnrAsync(CancellationToken ct) => Task.FromResult(LiveSnr);
             public Task<GuiderAdvancedSettingsDto?> ReadGuiderAdvancedAsync(CancellationToken ct) => Task.FromResult(GuiderAdvanced);
 
@@ -509,6 +511,37 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        [Test]
+        public void The_learned_calibration_step_comes_from_the_last_calibration_s_measured_speed() {
+            // The stellavita rig: 32 steps of 750 ms for 25 px at Dec 0 → 25 px / 24 s ≈ 1.04 px/s.
+            Assert.That(GuidingTuneService.LearnedCalibrationStepMs(25.0 / 24.0, 0, 25), Is.EqualTo(2000));
+            Assert.That(GuidingTuneService.LearnedCalibrationStepMs(25.0 / 24.0 * 0.5, 60, 25), Is.EqualTo(2000), "Dec 60°: half the speed, same mount");
+            Assert.That(GuidingTuneService.LearnedCalibrationStepMs(1, 85, 25), Is.Null, "too near the pole to trust");
+            Assert.That(GuidingTuneService.LearnedCalibrationStepMs(0, 0, 25), Is.Null);
+        }
+
+        [Test]
+        public async Task The_step_learns_the_calibration_step_from_the_last_calibration_on_any_mount() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                // A mount that does not report its guide rate: only the measurement can size the step.
+                rig.LastRate = (25.0 / 24.0, 0);
+                rig.CalSetup = (750, 25);
+                var dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(StepThenCalibrate));
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "calibration_step_set" && c.Value == 2000));
+
+                // The measurement wins over a mount that reports a wrong rate.
+                rig.Calls.Clear();
+                rig.Optics = new GuideOptics(3.75, 107.4, 1);
+                rig.Rates = new GuideRateReading(0.5, 0.5, CanSet: false);
+                rig.LastRate = (25.0 / 12.0, 0);
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(FasterStepThenCalibrate));
+            }
+        }
+
+        private static readonly string[] FasterStepThenCalibrate = ["slew 5.5 3", "cal-step 1000", "calibrate"];
         private static readonly string[] StepThenCalibrate = ["slew 5.5 3", "cal-step 2000", "calibrate"];
         private static readonly string[] BinThenCalibrate = ["slew 5.5 3", "bin 2", "calibrate"];
         private static readonly string[] RateThenCalibrate = ["slew 5.5 3", "guide-rate 0.5", "calibrate"];
