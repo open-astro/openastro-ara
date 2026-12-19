@@ -239,6 +239,13 @@ void main() {
     expect(
       guidingStepCheckText(
         _l10n,
+        const GuidingTuneCheck('calibration_step_set', value: 2000),
+      ),
+      contains('set to 2000 ms'),
+    );
+    expect(
+      guidingStepCheckText(
+        _l10n,
         const GuidingTuneCheck('snr_low', value: 6.4),
       ),
       contains('SNR 6.4'),

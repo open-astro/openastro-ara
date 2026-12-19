@@ -9193,6 +9193,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String stepCheckCalStepSet(String ms) {
+    return 'Calibration step set to $ms ms, for about 12 steps each way.';
+  }
+
+  @override
   String stepCheckCalFew(String steps) {
     return 'Calibration took only $steps steps each way; 8 to 14 is best. Use a shorter calibration step.';
   }

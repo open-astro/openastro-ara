@@ -10374,6 +10374,8 @@
   "@stepCheckBinningSet": {"description": "Checklist Guiding step: what it set on its own, and what it found", "placeholders": {"bin": {"type": "String"}}},
   "stepCheckBinningNoDarks": "Binning the guide camera {bin}×{bin} would suit this rig. Take guide darks at {bin}×{bin} first.",
   "@stepCheckBinningNoDarks": {"description": "Checklist Guiding step: what it set on its own, and what it found", "placeholders": {"bin": {"type": "String"}}},
+  "stepCheckCalStepSet": "Calibration step set to {ms} ms, for about 12 steps each way.",
+  "@stepCheckCalStepSet": {"description": "Checklist Guiding step: what it set on its own, and what it found", "placeholders": {"ms": {"type": "String"}}},
   "stepCheckCalFew": "Calibration took only {steps} steps each way; 8 to 14 is best. Use a shorter calibration step.",
   "@stepCheckCalFew": {"description": "Checklist Guiding step: what it set on its own, and what it found", "placeholders": {"steps": {"type": "String"}}},
   "stepCheckCalMany": "Calibration took {steps} steps each way; 8 to 14 is best. Use a longer calibration step.",

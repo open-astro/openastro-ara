@@ -2485,6 +2485,7 @@
   "stepCheckGuideRate": "A taxa de guiagem da montagem é {rate}× sideral. Ajuste-a entre 0,5× e 1× no controle ou app da montagem, depois toque em Calibrar de novo.",
   "stepCheckBinningSet": "A câmera de guia agora usa binning {bin}×{bin}: seus pixels são mais finos do que a guiagem precisa.",
   "stepCheckBinningNoDarks": "Binning {bin}×{bin} na câmera de guia combinaria com este setup. Faça darks de guia em {bin}×{bin} antes.",
+  "stepCheckCalStepSet": "Passo de calibração ajustado para {ms} ms, para cerca de 12 passos em cada sentido.",
   "stepCheckCalFew": "A calibração levou só {steps} passos em cada sentido; o melhor é de 8 a 14. Use um passo de calibração mais curto.",
   "stepCheckCalMany": "A calibração levou {steps} passos em cada sentido; o melhor é de 8 a 14. Use um passo de calibração mais longo.",
   "stepCheckCalStep": "Cerca de {ms} ms combina com esta montagem.",

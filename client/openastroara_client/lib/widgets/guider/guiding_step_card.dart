@@ -572,6 +572,7 @@ String? guidingStepCheckText(AppLocalizations l10n, GuidingTuneCheck c) {
     'guide_rate' => l10n.stepCheckGuideRate(n(c.value)),
     'binning_set' => l10n.stepCheckBinningSet(n(c.value)),
     'binning_no_darks' => l10n.stepCheckBinningNoDarks(n(c.value)),
+    'calibration_step_set' => l10n.stepCheckCalStepSet(n(c.value)),
     'calibration_steps_few' =>
       c.suggested == null
           ? l10n.stepCheckCalFew(n(c.value))

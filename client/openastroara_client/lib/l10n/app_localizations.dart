@@ -15042,6 +15042,12 @@ abstract class AppLocalizations {
   /// Checklist Guiding step: what it set on its own, and what it found
   ///
   /// In en, this message translates to:
+  /// **'Calibration step set to {ms} ms, for about 12 steps each way.'**
+  String stepCheckCalStepSet(String ms);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
   /// **'Calibration took only {steps} steps each way; 8 to 14 is best. Use a shorter calibration step.'**
   String stepCheckCalFew(String steps);
 

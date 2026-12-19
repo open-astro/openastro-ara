@@ -49,7 +49,8 @@ public sealed record GuidingTuneAppliedDto(
 /// rate), <c>binning_set</c> (the guide camera now bins <c>Value</c>×<c>Value</c>: the guide image scale was under
 /// 0.5″/px), <c>binning_no_darks</c> (2×2 would suit, but there are no darks for it), <c>calibration_steps_few</c> /
 /// <c>calibration_steps_many</c> (<c>Value</c> = steps per direction, under 8 or over 14; <c>Suggested</c> = a
-/// calibration step in ms, when the guider said its own), <c>snr_low</c> (<c>Value</c> = the guide star's SNR, under 10).</summary>
+/// calibration step in ms, when the guider said its own), <c>calibration_step_set</c> (Ara set the calibration step to
+/// <c>Value</c> ms before calibrating; <c>Suggested</c> = the guider's step before, when it said), <c>snr_low</c> (<c>Value</c> = the guide star's SNR, under 10).</summary>
 public sealed record GuidingTuneCheckDto(string Id, double? Value = null, double? Suggested = null);
 
 /// <summary>

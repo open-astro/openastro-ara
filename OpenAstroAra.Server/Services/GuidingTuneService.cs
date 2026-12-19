@@ -61,6 +61,10 @@ public interface IGuidingTuneRig {
     Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct);
     /// <summary>How many steps the calibration just made per direction, and the guider's step length; null when unknown.</summary>
     Task<CalibrationStepCount?> ReadCalibrationStepsAsync(CancellationToken ct);
+    /// <summary>The guider's calibration step (ms) and calibration distance (px) now; null where it does not say.</summary>
+    Task<(int? StepMs, int? DistancePx)> ReadCalibrationSetupAsync(CancellationToken ct) => Task.FromResult<(int?, int?)>((null, null));
+    /// <summary>Set the guider's calibration step, ms; it takes it with its equipment released and reconnected, as a binning.</summary>
+    Task SetCalibrationStepMsAsync(int ms, CancellationToken ct) => Task.CompletedTask;
     /// <summary>The guide star's SNR now; null when the guider does not say.</summary>
     Task<double?> ReadStarSnrAsync(CancellationToken ct);
     /// <summary>The guider's own advanced settings now (for values the profile leaves to the guider); null when not known.</summary>
@@ -375,6 +379,7 @@ public sealed partial class GuidingTuneService : IDisposable {
             part = Set(Calibrating);
             await CheckGuideRateAsync(checks, ct).ConfigureAwait(false);
             await CheckBinningAsync(checks, ct).ConfigureAwait(false);
+            await SetCalibrationStepAsync(checks, ct).ConfigureAwait(false);
             var (ok, error) = await _rig.CalibrateAsync(ct).ConfigureAwait(false);
             if (!ok) {
                 End(Failed, StartGuidingPlain(error), checks);
@@ -475,6 +480,50 @@ public sealed partial class GuidingTuneService : IDisposable {
     /// <summary>A calibration step the guider should use for about 12 steps per direction, rounded to 50 ms. Pure.</summary>
     public static int SuggestedCalibrationStepMs(int stepMs, int steps) =>
         Math.Max(50, (int)Math.Round(stepMs * (double)steps / CalibrationStepsAim / 50.0) * 50);
+
+    /// <summary>PHD2's calibration distance when the guider does not say its own, px.</summary>
+    public const int DefaultCalibrationDistancePx = 25;
+
+    /// <summary>The calibration step for about <see cref="CalibrationStepsAim"/> steps per direction, as PHD2's
+    /// calibration-step calculator: the distance in arc-seconds over the RA guide speed, at the equator (the guider
+    /// lengthens the West/East pulses for the Dec itself). Rounded to 50 ms, 100–5000 ms; null when the optics or the
+    /// guide rate are unknown. Pure.</summary>
+    public static int? PlannedCalibrationStepMs(GuideOptics optics, double raSidereal, int distancePx) {
+        ArgumentNullException.ThrowIfNull(optics);
+        if (!(optics.PixelUm > 0) || !(optics.FocalMm > 0) || !(raSidereal > 0) || distancePx <= 0) {
+            return null;
+        }
+        var arcsec = distancePx * ImageScale(optics.PixelUm, Math.Max(1, optics.Binning), optics.FocalMm);
+        var speedArcsecPerSec = raSidereal * 15.041;
+        var ms = arcsec / speedArcsecPerSec / CalibrationStepsAim * 1000.0;
+        return Math.Clamp((int)Math.Round(ms / 50.0) * 50, 100, 5000);
+    }
+
+    /// <summary>Ara sets the calibration step itself before it calibrates, so calibration takes about 12 steps each
+    /// way instead of PHD2's fixed 750 ms default (32 steps, five minutes, on a 7″/px guide scope at 0.5×). Left as it
+    /// is within 15% of the plan.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A tuning step: a guider that refuses the step calibrates with its own; the fault is logged.")]
+    private async Task SetCalibrationStepAsync(List<GuidingTuneCheckDto> checks, CancellationToken ct) {
+        if (await _rig.ReadGuideOpticsAsync(ct).ConfigureAwait(false) is not { } optics
+            || await _rig.ReadGuideRatesAsync(ct).ConfigureAwait(false) is not { } rates) {
+            return;
+        }
+        var (current, distance) = await _rig.ReadCalibrationSetupAsync(ct).ConfigureAwait(false);
+        if (PlannedCalibrationStepMs(optics, rates.RaSidereal, distance ?? DefaultCalibrationDistancePx) is not int ms) {
+            return;
+        }
+        if (current is int now && Math.Abs(now - ms) <= now * 0.15) {
+            return;
+        }
+        try {
+            await _rig.SetCalibrationStepMsAsync(ms, ct).ConfigureAwait(false);
+            checks.Add(new GuidingTuneCheckDto("calibration_step_set", ms, current));
+            LogCalibrationStepSet(current ?? 0, ms);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            LogCalibrationStepFailed(ms, ex);
+        }
+    }
 
     private async Task CheckCalibrationStepsAsync(List<GuidingTuneCheckDto> checks, CancellationToken ct) {
         if (await _rig.ReadCalibrationStepsAsync(ct).ConfigureAwait(false) is not { } c || c.RaSteps <= 0 || c.DecSteps <= 0) {
@@ -810,6 +859,12 @@ public sealed partial class GuidingTuneService : IDisposable {
 
     [LoggerMessage(EventId = 6403, Level = LogLevel.Warning, Message = "Guiding step: the guide camera could not be set to bin {Binning}×{Binning}; it guides as it was")]
     private partial void LogBinningFailed(int binning, Exception ex);
+
+    [LoggerMessage(EventId = 6404, Level = LogLevel.Information, Message = "Guiding step: calibration step was {Old} ms; set {New} ms for about 12 steps each way")]
+    private partial void LogCalibrationStepSet(int old, int @new);
+
+    [LoggerMessage(EventId = 6405, Level = LogLevel.Warning, Message = "Guiding step: the guider did not take a {Ms} ms calibration step; it calibrates with its own")]
+    private partial void LogCalibrationStepFailed(int ms, Exception ex);
 }
 
 /// <summary>The rig's side of the Guiding step: the person's GoTo through the Telescope service (Move Admission's
@@ -988,6 +1043,23 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         }
         return new CalibrationStepCount(Most(steps, "West"), Most(steps, "North"), stepMs);
     }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read for a tuning step: a guider that cannot say leaves its calibration step as it is.")]
+    public async Task<(int? StepMs, int? DistancePx)> ReadCalibrationSetupAsync(CancellationToken ct) {
+        if (_guider.ConnectedGuiderOrNull() is not { } guider) {
+            return (null, null);
+        }
+        try {
+            return (await guider.GetCalibrationStepMsAsync(ct).ConfigureAwait(false),
+                await guider.GetCalibrationDistancePxAsync(ct).ConfigureAwait(false));
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return (null, null);
+        }
+    }
+
+    public Task SetCalibrationStepMsAsync(int ms, CancellationToken ct) =>
+        _guider.RequireConnectedGuider().SetCalibrationStepMsAsync(ms, ct);
 
     public async Task<double?> ReadStarSnrAsync(CancellationToken ct) => (await _live.GetAsync(ct).ConfigureAwait(false)).Snr;
 

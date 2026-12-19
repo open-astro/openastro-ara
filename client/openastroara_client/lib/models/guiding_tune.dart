@@ -219,7 +219,7 @@ class GuidingTuneApplied {
 }
 
 /// One thing the step found: guide_rate_set | guide_rate | binning_set |
-/// binning_no_darks | calibration_steps_few | calibration_steps_many |
+/// binning_no_darks | calibration_step_set | calibration_steps_few | calibration_steps_many |
 /// snr_low, with its number and (for the calibration) a suggested step, ms.
 class GuidingTuneCheck {
   final String id;

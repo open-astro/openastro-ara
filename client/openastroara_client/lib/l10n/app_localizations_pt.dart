@@ -9193,6 +9193,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String stepCheckCalStepSet(String ms) {
+    return 'Calibration step set to $ms ms, for about 12 steps each way.';
+  }
+
+  @override
   String stepCheckCalFew(String steps) {
     return 'Calibration took only $steps steps each way; 8 to 14 is best. Use a shorter calibration step.';
   }
@@ -19140,6 +19145,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String stepCheckBinningNoDarks(String bin) {
     return 'Binning $bin×$bin na câmera de guia combinaria com este setup. Faça darks de guia em $bin×$bin antes.';
+  }
+
+  @override
+  String stepCheckCalStepSet(String ms) {
+    return 'Passo de calibração ajustado para $ms ms, para cerca de 12 passos em cada sentido.';
   }
 
   @override

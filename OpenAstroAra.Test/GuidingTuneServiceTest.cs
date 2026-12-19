@@ -106,6 +106,9 @@ namespace OpenAstroAra.Test {
                 return Task.FromResult(SetRatesOk);
             }
             public Task<CalibrationStepCount?> ReadCalibrationStepsAsync(CancellationToken ct) => Task.FromResult(Steps);
+            public (int? StepMs, int? DistancePx) CalSetup;
+            public Task<(int? StepMs, int? DistancePx)> ReadCalibrationSetupAsync(CancellationToken ct) => Task.FromResult(CalSetup);
+            public Task SetCalibrationStepMsAsync(int ms, CancellationToken ct) { Note($"cal-step {ms}"); return Task.CompletedTask; }
             public Task<double?> ReadStarSnrAsync(CancellationToken ct) => Task.FromResult(LiveSnr);
             public Task<GuiderAdvancedSettingsDto?> ReadGuiderAdvancedAsync(CancellationToken ct) => Task.FromResult(GuiderAdvanced);
 
@@ -474,6 +477,39 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        [Test]
+        public void The_planned_calibration_step_gives_about_12_steps_each_way() {
+            // The stellavita rig (2026-12-18): ASI120 on a 107 mm guide scope, 7.2″/px, 0.5× sidereal, 25 px —
+            // PHD2's 750 ms default took 32 steps each way.
+            var rig = new GuideOptics(3.75, 107.4, 1);
+            Assert.That(GuidingTuneService.PlannedCalibrationStepMs(rig, 0.5, 25), Is.EqualTo(2000));
+            Assert.That(GuidingTuneService.PlannedCalibrationStepMs(rig with { Binning = 2 }, 0.5, 25), Is.EqualTo(4000), "twice the scale");
+            Assert.That(GuidingTuneService.PlannedCalibrationStepMs(rig, 1.0, 25), Is.EqualTo(1000), "twice the speed");
+            Assert.That(GuidingTuneService.PlannedCalibrationStepMs(new GuideOptics(2.9, 1500, 1), 0.5, 25), Is.EqualTo(100), "clamped low");
+            Assert.That(GuidingTuneService.PlannedCalibrationStepMs(rig, 0, 25), Is.Null, "no guide rate");
+            Assert.That(GuidingTuneService.PlannedCalibrationStepMs(rig with { FocalMm = 0 }, 0.5, 25), Is.Null, "no optics");
+        }
+
+        [Test]
+        public async Task The_step_sets_the_calibration_step_itself_before_calibrating() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Optics = new GuideOptics(3.75, 107.4, 1);
+                rig.Rates = new GuideRateReading(0.5, 0.5, CanSet: true);
+                rig.CalSetup = (750, 25);
+                var dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(StepThenCalibrate));
+                Assert.That(dto.Checks, Has.Some.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "calibration_step_set" && c.Value == 2000 && c.Suggested == 750));
+
+                rig.Calls.Clear();
+                rig.CalSetup = (1900, 25);
+                dto = await RunAsync(svc, "skip").ConfigureAwait(false);
+                Assert.That(rig.Calls, Is.EqualTo(MoveAndCalibrate), "within 15%: left as it is");
+                Assert.That(dto.Checks, Has.None.Matches<GuidingTuneCheckDto>(c => c != null && c.Id == "calibration_step_set"));
+            }
+        }
+
+        private static readonly string[] StepThenCalibrate = ["slew 5.5 3", "cal-step 2000", "calibrate"];
         private static readonly string[] BinThenCalibrate = ["slew 5.5 3", "bin 2", "calibrate"];
         private static readonly string[] RateThenCalibrate = ["slew 5.5 3", "guide-rate 0.5", "calibrate"];
 
