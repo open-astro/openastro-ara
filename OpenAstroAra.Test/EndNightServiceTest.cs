@@ -750,11 +750,12 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Restart_takes_the_same_steps_and_restarts_in_place_of_shutting_down() {
+        public async Task Restart_takes_the_same_steps_without_the_warm_up_and_restarts_in_place_of_shutting_down() {
             var status = await RunAsync(EndNightMountChoices.Leave, restartHost: true);
 
             Assert.Multiple(() => {
-                Assert.That(Calls(), Does.Contain("cooler-off").And.Contain("tracking-off").And.Not.Contain("poweroff"));
+                Assert.That(Calls(), Does.Contain("tracking-off").And.Not.Contain("poweroff").And.Not.Contain("cooler-off"));
+                Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Skipped));
                 Assert.That(Calls().Last(), Is.EqualTo("restart"));
                 Assert.That(status.RestartHost, Is.True);
                 Assert.That(status.ShutDownHost, Is.False);
