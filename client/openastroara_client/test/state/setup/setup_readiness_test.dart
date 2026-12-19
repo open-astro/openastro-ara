@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/camera_status.dart';
@@ -6,11 +7,25 @@ import 'package:openastroara/models/polar_align.dart';
 import 'package:openastroara/state/focus/autofocus_live_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
+import 'package:openastroara/state/simple_preflight_state.dart'
+    show nightFocusStateProvider, nightPolarAlignStateProvider;
 
 MountStatus _mount(String state) => MountStatus.fromJson({'state': state});
 CameraStatus _camera(String state) => CameraStatus.fromJson({'state': state});
 
 void main() {
+  test('Standard\'s checklist counts tonight\'s focus and alignment from the rig, as Simple does', () {
+    final container = ProviderContainer(
+      overrides: [
+        nightPolarAlignStateProvider.overrideWith((ref) => SetupStepState.done),
+        nightFocusStateProvider.overrideWith((ref) => SetupStepState.done),
+      ],
+    );
+    addTearDown(container.dispose);
+    expect(container.read(setupPolarAlignStateProvider), SetupStepState.done);
+    expect(container.read(setupFocusStateProvider), SetupStepState.done);
+  });
+
   group('tonight, across a relaunch (#1565)', () {
     final now = DateTime(2026, 11, 12, 0, 30); // night of 11 Nov
     final tonight = DateTime(2026, 11, 11, 22, 0);
