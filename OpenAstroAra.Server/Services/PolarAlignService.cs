@@ -259,10 +259,11 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
-        // Caller holds _gate. Records the run's final error when it has one (a stop before the first solve has none).
+        // Caller holds _gate. Records the run's final error when it has one (a stop before the first solve has none),
+        // rounded as the check's total is, so the two never read 0.99 and 0.9902 for one measurement.
         private void RecordLastResultLocked() {
             if (_altErrorArcmin is double alt && _azErrorArcmin is double az) {
-                _lastResult = new PolarAlignLastResultDto(Math.Sqrt(alt * alt + az * az), DateTimeOffset.UtcNow);
+                _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow);
             }
         }
 
