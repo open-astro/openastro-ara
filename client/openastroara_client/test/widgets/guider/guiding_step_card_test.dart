@@ -351,6 +351,8 @@ void main() {
           ),
         );
         expect(find.byKey(const Key('guiding-step-guide-picture')), findsOneWidget);
+        expect(find.byKey(const Key('guiding-step-guide-graph')), findsOneWidget);
+        expect(find.byKey(const Key('guiding-step-rms')), findsOneWidget);
         expect(
           find.byKey(const Key('guiding-step-guide-camera')),
           standard ? findsOneWidget : findsNothing,

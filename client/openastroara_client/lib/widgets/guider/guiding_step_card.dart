@@ -16,6 +16,9 @@ import '../page_with_stop.dart' show AraPageRoute;
 import '../imaging/guide_camera_panel.dart'
     show GuideCameraView, showGuideCameraDialog;
 import '../imaging/guider_advanced_dialog.dart';
+import '../imaging/guiding_strip.dart'
+    show GuideGraphArea, GuidingStrip, watchGuideGraphModel;
+import '../../state/guider/live_guiding_state.dart';
 import '../../state/guider/guider_live_state.dart';
 import 'guide_darks_view.dart' show showGuideDarksDialog;
 
@@ -426,6 +429,7 @@ class _Running extends ConsumerWidget {
         // What the guider sees while it moves, calibrates and measures: the
         // minutes are not spent looking at a still card.
         const _GuidePicture(),
+        const _GuideGraph(),
         Wrap(
           spacing: AraSpace.s8,
           runSpacing: AraSpace.s8,
@@ -722,6 +726,54 @@ class _GuidePicture extends ConsumerWidget {
         aspectRatio: aspect,
         child: GuideCameraView(frame: s.frame, live: live),
       ),
+    );
+  }
+}
+
+/// Live's guide graph and RMS line under the picture: RA and Dec as the
+/// guider corrects (the Guiding Assistant's run and the guided check), with
+/// the RMS per axis and in total, from the same state as Live's strip.
+class _GuideGraph extends ConsumerWidget {
+  const _GuideGraph();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    // Keeps the guider's 2 s status poll alive while the graph shows.
+    ref.watch(liveGuidingRmsProvider);
+    final status = ref.watch(guiderStatusProvider).asData?.value;
+    final model = watchGuideGraphModel(ref);
+    final s = model.stats;
+    final u = model.unitSuffix;
+    return Column(
+      key: const Key('guiding-step-guide-graph'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s4,
+      children: [
+        Wrap(
+          spacing: AraSpace.s12,
+          runSpacing: AraSpace.s4,
+          children: [
+            Text(
+              l10n.shellGuidingRms(GuidingStrip.fmt(s.rmsTotal, u)),
+              key: const Key('guiding-step-rms'),
+              style: AraText.caption.copyWith(color: AraColors.textPrimary),
+            ),
+            Text(
+              '— ${l10n.shellRa} ${GuidingStrip.fmt(s.rmsRa, u)}',
+              style: AraText.caption.copyWith(color: AraColors.accentInfo),
+            ),
+            Text(
+              '— ${l10n.shellDec} ${GuidingStrip.fmt(s.rmsDec, u)}',
+              style: AraText.caption.copyWith(color: AraColors.errorText),
+            ),
+          ],
+        ),
+        SizedBox(
+          height: 120,
+          child: GuideGraphArea(model: model, status: status),
+        ),
+      ],
     );
   }
 }
