@@ -220,6 +220,22 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   /// clears a stored override on Save) from null (untouched, keeps the base
   /// profile's value). Collapsing '' to null here made the blank entry a
   /// no-op for mount/aux/rotator (review r3); each call site owns the map.
+  /// The guide mount the user picked, else the one mount on the guide
+  /// camera's Alpaca server (most rigs have one): setup fills it in, so the
+  /// guider is never left with no mount to pulse. Written into the draft so
+  /// Save keeps it.
+  String? _guideMountOrOnly() {
+    final picked = _g.guiderMount;
+    if (picked != null && picked.isNotEmpty &&
+        picked.trim() != 'Alpaca Mount') {
+      return picked;
+    }
+    final only = onlyAlpacaChoiceOn(
+        'telescope', 'Mount', _alpacaNames, _cameraEndpoint);
+    if (only != null) _g.guiderMount = only;
+    return only ?? picked;
+  }
+
   Widget _choicePicker({
     required String label,
     required String? current,
@@ -448,7 +464,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               ),
               _choicePicker(
                 label: 'Guide mount (pulse target)',
-                current: _g.guiderMount,
+                current: _guideMountOrOnly(),
                 options: mergedAlpacaOptions(
                     choices?.mounts ?? const [], 'telescope', 'Mount',
                     _alpacaNames,
