@@ -582,8 +582,10 @@ class _FilterDropdownState extends ConsumerState<FilterDropdown>
               final wheelNow = ref
                   .read(filterWheelProvider)
                   .maybeWhen(data: (s) => s, orElse: () => null);
-              // No wheel connected: nothing to move — just tag the capture
-              // (the offline-authoring case; a reconnect re-syncs the picker).
+              // Both looks show this picker only with a wheel connected
+              // (#2248), so this is the wheel dropping between build and
+              // tap: nothing to move — just tag the capture, and a reconnect
+              // re-syncs the picker.
               if (wheelNow == null || !wheelNow.isConnected) {
                 widget.onChanged(n);
                 return;
