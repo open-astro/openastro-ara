@@ -42,6 +42,7 @@ import '../../theme/ara_metrics.dart';
 import '../../state/focus/autofocus_live_state.dart';
 import '../../state/focus/bahtinov_focus_state.dart';
 import '../../state/focus/filter_offset_calibration_state.dart';
+import '../../models/guide_focus.dart' show GuideFocusVerdict;
 import '../../state/focus/guide_focus_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
@@ -397,7 +398,7 @@ class _GuideInfoTiles extends ConsumerWidget {
     );
     return SimpleFactTiles(
       facts: [
-        (l10n.previewHfr, status.latest?.hfr.toStringAsFixed(2) ?? '—'),
+        (l10n.previewHfr, status.smoothedHfr?.toStringAsFixed(2) ?? '—'),
         (l10n.previewStars, status.latest?.stars.toString() ?? '—'),
         (
           l10n.previewExposure,

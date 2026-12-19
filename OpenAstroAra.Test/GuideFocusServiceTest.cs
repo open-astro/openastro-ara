@@ -459,7 +459,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task The_loop_keeps_running_while_the_median_sits_above_the_target_or_without_a_target() {
             var guider = NewGuider();
-            // Guide scope at 120 mm: target 0.7 × 1.3 = 0.91 px, the σ=1.8 stars read ~2 px → never in focus.
+            // Guide scope at 120 mm: target 1.2 × 1.3 = 1.56 px, the σ=1.8 stars read ~2 px → never in focus.
             using var svc = NewLoopService(guider, StarFrame, optics: () => (120, 3.75, 0));
             await svc.StartAsync(new GuideFocusStartRequestDto(GuideFocusService.MinExposureSec), CancellationToken.None);
             await guider.WhenCapturedAsync(GuideFocusService.InFocusHoldFrames + 3).WaitAsync(Timeout);
@@ -482,6 +482,20 @@ namespace OpenAstroAra.Test {
                 svc.Record(Sample(i + 1, hfrs[i], 10), null);
                 Assert.That(svc.InFocusHeld(0.7), Is.EqualTo(i == hfrs.Length - 1), $"after frame {i + 1}");
             }
+        }
+
+        [Test]
+        public void A_sharp_undersampled_guide_scope_reaches_the_target_and_the_loop_ends() {
+            // stellavita, 2026-12-18: 6.45″/px, focuser untouched, median 1.31 px. Against the old 0.7 px floor
+            // (target 0.91) the loop never ended; it ends now.
+            var expected = GuideFocusService.ExpectedInFocusHfr(120, 3.75, 0)!.Value.ExpectedHfrPx;
+            var guider = NewGuider();
+            using var svc = NewLoopService(guider, StarFrame);
+            var hfrs = new[] { 1.32, 1.35, 1.26, 1.31, 1.29, 1.26, 1.34, 1.26, 1.3, 1.34 };
+            for (int i = 0; i < hfrs.Length; i++) {
+                svc.Record(Sample(i + 1, hfrs[i], 25), null);
+            }
+            Assert.That(svc.InFocusHeld(expected), Is.True);
         }
     }
 }

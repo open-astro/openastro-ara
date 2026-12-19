@@ -38,15 +38,15 @@ class GuideFocusCard extends ConsumerStatefulWidget {
     if (status.active) {
       if (latest == null) return (l.guideFocusStarting, AraColors.accentInfo);
       if (latest.stars == 0) return (l.guideFocusNoStarsMeasured, AraColors.accentBusy);
-      final best = status.bestHfr;
-      final atBest = best != null && latest.hfr > 0 && latest.hfr <= best + 1e-9;
-      final inFocus = status.hfrInFocus(latest.hfr);
+      final hfr = status.smoothedHfr ?? latest.hfr;
+      final atBest = status.atBest;
+      final inFocus = status.hfrInFocus(hfr);
       return (
         inFocus
-            ? l.guideFocusLiveInFocus(latest.hfr.toStringAsFixed(2))
+            ? l.guideFocusLiveInFocus(hfr.toStringAsFixed(2))
             : atBest
-            ? l.guideFocusLiveBest(latest.hfr.toStringAsFixed(2))
-            : l.guideFocusLive(latest.hfr.toStringAsFixed(2)),
+            ? l.guideFocusLiveBest(hfr.toStringAsFixed(2))
+            : l.guideFocusLive(hfr.toStringAsFixed(2)),
         inFocus || atBest ? AraColors.accentConnected : AraColors.accentBusy,
       );
     }
@@ -274,8 +274,8 @@ class _Hero extends StatelessWidget {
   Widget build(BuildContext context) {
     final latest = status.latest;
     final best = status.bestHfr;
-    final hfr = latest?.hfr ?? 0.0;
-    final atBest = best != null && hfr > 0 && hfr <= best + 1e-9;
+    final hfr = status.smoothedHfr ?? latest?.hfr ?? 0.0;
+    final atBest = status.atBest;
     final hint = guideFocusHint(context.l10n, status);
     final color = atBest || status.hfrInFocus(hfr) ? AraColors.accentConnected : AraColors.textPrimary;
     String f(double v, [int d = 2]) => v > 0 ? v.toStringAsFixed(d) : '—';
@@ -412,9 +412,10 @@ bool guideFocusBusy(GuiderStatus guider) => const {
 
 /// Pure — unit-tested. First an absolute verdict: at or under the profile's
 /// expected in-focus HFR (× [kGuideFocusTargetTolerance]) is "In focus", whatever
-/// the trend says. Otherwise compares a 3-frame median with the median [lookback]
-/// frames earlier, so a static focuser is not told to turn by frame-to-frame noise.
-GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int lookback = 4}) {
+/// the trend says. Otherwise compares a 5-frame median with the median [lookback]
+/// frames earlier, with an 8% dead band: one guide frame jumps ±5% with the
+/// seeing (stellavita, 2026-12-18), so a static focuser is not told to turn.
+GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int lookback = 5}) {
   final latest = status.latest;
   if (latest == null) {
     return GuideFocusHint(TurnAdvice.wait, l.bahtinovWaiting, l.bahtinovWaitingDetail);
@@ -423,7 +424,7 @@ GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int 
     return GuideFocusHint(TurnAdvice.noStars, l.guideFocusNoStars, l.guideFocusNoStarsDetail);
   }
   final best = status.bestHfr;
-  final hfr = latest.hfr;
+  final hfr = status.smoothedHfr ?? latest.hfr;
   final measured = status.recent.where((s) => s.hfr > 0).toList(growable: false);
   final target = status.expectedHfr;
   final far = best != null && hfr > best * 1.5;
@@ -431,7 +432,7 @@ GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int 
   if (target != null && status.hfrInFocus(hfr)) {
     return GuideFocusHint(TurnAdvice.atBest, l.bahtinovInFocus, l.guideFocusInFocusDetail(target.toStringAsFixed(2)));
   }
-  if (best != null && hfr <= best * 1.04) {
+  if (status.atBest) {
     return GuideFocusHint(TurnAdvice.atBest, l.guideFocusSharpest, l.guideFocusSharpestDetail);
   }
   if (measured.length <= lookback) {
@@ -440,7 +441,7 @@ GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int 
   final now = _medianEndingAt(measured, measured.length - 1);
   final earlier = _medianEndingAt(measured, measured.length - 1 - lookback);
   final delta = now - earlier;
-  final tolerance = (earlier * 0.05).clamp(0.05, 0.3);
+  final tolerance = (earlier * 0.08).clamp(0.08, 0.4);
   if (delta < -tolerance) {
     return GuideFocusHint(TurnAdvice.keepGoing, l.bahtinovKeepGoing, l.guideFocusKeepGoingDetail(size));
   }
@@ -450,9 +451,9 @@ GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int 
   return GuideFocusHint(TurnAdvice.hold, l.guideFocusHolding, far ? l.guideFocusHoldingFar : l.guideFocusHoldingNear);
 }
 
-/// Median of the up-to-3 measurable HFRs ending at [end] (fewer at the start).
+/// Median of the up-to-5 measurable HFRs ending at [end] (fewer at the start).
 double _medianEndingAt(List<GuideFocusSample> measured, int end) {
-  final start = end - 2 < 0 ? 0 : end - 2;
+  final start = end - (kGuideFocusSmoothFrames - 1) < 0 ? 0 : end - (kGuideFocusSmoothFrames - 1);
   final window = [for (var i = start; i <= end; i++) measured[i].hfr]..sort();
   final n = window.length;
   return n.isOdd ? window[n ~/ 2] : (window[n ~/ 2 - 1] + window[n ~/ 2]) / 2;

@@ -130,9 +130,12 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
 
     /// <summary>Seeing FWHM assumed for the expected-HFR target; a typical backyard night.</summary>
     internal const double AssumedSeeingArcsec = 3.0;
-    /// <summary>What the §59 detector reads for a star smaller than a pixel: the HFR floor on an
-    /// undersampled guide camera (0.76 px measured on a 6.4"/px guide scope, 2026-10-03).</summary>
-    internal const double DetectorHfrFloorPx = 0.7;
+    /// <summary>What the §59 detector reads for a sharp star on an undersampled guide camera: the median HFR
+    /// of the <see cref="HfrStarCount"/> brightest stars, 1.26–1.38 px (median 1.31) with the focuser left
+    /// alone on the stellavita 6.45″/px guide scope, 2026-12-18. The 0.7 px measured on 2026-10-03 was over all
+    /// stars, before the brightest-twelve readout; with it the 0.91 px target could never be met, so the loop
+    /// never said in focus and never ended.</summary>
+    internal const double DetectorHfrFloorPx = 1.2;
     /// <summary>Stars used for the per-frame HFR: the brightest few persist frame to frame, so the
     /// readout no longer jumps when faint stars flicker across the detection threshold.</summary>
     internal const int HfrStarCount = 12;
