@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/camera_status.dart' show CameraCapabilities;
+import '../../models/equipment_device_status.dart';
 import '../../models/filter_wheel_status.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/filter_choices_state.dart';
@@ -44,6 +45,23 @@ class ExposureControlsPanel extends ConsumerWidget {
       AsyncData(:final value) => value?.capabilities,
       _ => null,
     };
+
+    final wheel =
+        ref.watch(filterWheelProvider).asData?.value?.connectionState ==
+        EquipmentConnectionState.connected;
+    final frameType = DropdownButtonFormField<FrameKind>(
+      initialValue: params.frameKind,
+      decoration: const InputDecoration(labelText: 'Frame type'),
+      items: const [
+        DropdownMenuItem(value: FrameKind.light, child: Text('Light')),
+        DropdownMenuItem(value: FrameKind.dark, child: Text('Dark')),
+        DropdownMenuItem(value: FrameKind.bias, child: Text('Bias')),
+        DropdownMenuItem(value: FrameKind.flat, child: Text('Flat')),
+      ],
+      onChanged: (k) {
+        if (k != null) ctrl.setFrameKind(k);
+      },
+    );
 
     // Width, background and border come from the imaging tab's rail (which
     // also owns scrolling) — this is the compact two-column control grid.
@@ -92,30 +110,20 @@ class ExposureControlsPanel extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 6),
-          // PR #71 follow-up — the filter picker, wired to params.filterSlot
-          // (sent as `filter_name` on every capture; until now only the 'L'
-          // default ever went up because nothing set it). Choices come from the
-          // profile's wheel slot labels (daemon-authoritative via the 12h.2b
-          // round-trip), same source as the sequence editor's picker.
-          pair(
-            FilterDropdown(
-              value: params.filterSlot,
-              onChanged: ctrl.setFilterSlot,
-            ),
-            DropdownButtonFormField<FrameKind>(
-              initialValue: params.frameKind,
-              decoration: const InputDecoration(labelText: 'Frame type'),
-              items: const [
-                DropdownMenuItem(value: FrameKind.light, child: Text('Light')),
-                DropdownMenuItem(value: FrameKind.dark, child: Text('Dark')),
-                DropdownMenuItem(value: FrameKind.bias, child: Text('Bias')),
-                DropdownMenuItem(value: FrameKind.flat, child: Text('Flat')),
-              ],
-              onChanged: (k) {
-                if (k != null) ctrl.setFrameKind(k);
-              },
-            ),
-          ),
+          // The filter picker shows only with a wheel connected, as in
+          // Simple (#2248): without one, a pick moved nothing and only
+          // relabelled the next frame. Choices are the wheel's names, else the
+          // profile's slot labels; a pick moves the wheel.
+          if (wheel)
+            pair(
+              FilterDropdown(
+                value: params.filterSlot,
+                onChanged: ctrl.setFilterSlot,
+              ),
+              frameType,
+            )
+          else
+            pair(frameType, const SizedBox.shrink()),
           const SizedBox(height: 12),
           Row(
             children: [
