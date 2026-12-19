@@ -5769,7 +5769,7 @@ Per-fault action is configurable in profile safety policies (§35 extension), wi
 | **EFW (filter wheel) jam / position not reached** | Commanded slot not reached within timeout | Retry → Notify | User must intervene physically |
 | Rotator (CAA) runaway / position drift | Reported angle differs from commanded > tolerance (default 0.5°) | Re-issue → Notify | Mechanical issues |
 | Guider (PHD2): loses calibration | PHD2 calibration-failed event | Recalibrate → Pause if persistent | Common after meridian flip |
-| Guider (PHD2): loses guide star | PHD2 star-lost event for > 30s | Pause (the light in progress stops and is taken again; a dark or bias finishes) → wait for recovery (clouds passing) → after 3 min, probe the guide frame once a minute (`get_star_centroids`); stars back → stop guiding, re-center by plate solve, restart guiding, resume once guiding has settled (SettlePixels for SettleTime), as a relock does; a failed attempt retries after 5/10/15 min, never parks | Often transient. This is the safety-policy fault for a guided run; a dither that meets the lost star has its own handling in the dither row below. The long-outage half (2026-10-20): a star that returns outside the search box never relocks, so the relock-only resume left the run paused all night. The recovery defers to the safety engine, hands over on any user action, skips the slew below the horizon limit, and the resumed run's flip trigger evaluates on its next tick |
+| Guider (PHD2): loses guide star | PHD2 star-lost event for > 30s | Pause (the light in progress stops and is taken again; a dark or bias finishes) → wait for recovery (clouds passing) → after 3 min, probe the guide frame once a minute (`get_star_centroids`); stars back → stop guiding, re-center by plate solve, restart guiding, resume once guiding has settled (inside `SettleArcsec` for `SettleTimeSec`; the tolerance is in arc-seconds since #2249 and becomes guide-camera pixels with the guide image scale), as a relock does; a failed attempt retries after 5/10/15 min, never parks | Often transient. This is the safety-policy fault for a guided run; a dither that meets the lost star has its own handling in the dither row below. The long-outage half (2026-10-20): a star that returns outside the search box never relocks, so the relock-only resume left the run paused all night. The recovery defers to the safety engine, hands over on any user action, skips the slew below the horizon limit, and the resumed run's flip trigger evaluates on its next tick |
 | Guider (PHD2): Dec runs away (#1589) | 10 guide frames in a row with the Dec pulse at (within 5 % of) the largest the run has sent, the Dec distance never shrinking, and ending at least 3x and 1 px above where the streak began (`GuideAxisRunaway`, the polar alignment residual's rule), with PHD2 reporting the tripping frame's Dec pulse cut to its Max Dec Duration (`DecLimited`, so growing pulses in Dec backlash do not count); settle frames count; dithers, star loss or a new calibration restart the streak; while the guider is paused the watch skips its frames, and the resume clears the streak | Stop guiding → `on_guider_lost` → resume once guiding is started again and has settled | A wrong Dec direction after a meridian flip. One trip per guided run. Dec only: RA running away is the mount not tracking. Calibrating again is the user's step (#1716) |
 | Guider (PHD2): link down / guide camera dropped | The socket dropped or the ping streak failed (link down); the guider reports `EquipmentDisconnected` for the guide camera | `on_guider_lost` (default `pause_and_retry`) | Same shared path as every other device: the guider publishes `equipment.fault` (`device_type` `guider`, details `link_down` / `equipment_disconnected` / `star_lost` / `dec_runaway`) and the reaction service runs the plan below; the guider service keeps its own recoveries (§63.3 process restart, star-lost re-center) and reports the recovery to the hub, which resumes exactly the runs the reaction paused. A link down or guide camera drop while guiding (#2169) also stops the light in progress (not saved, not counted), and once the guider is back guiding is started again and must settle before the runs resume and the light is taken again; a start that fails or never settles leaves the runs paused and is tried again after 30 s, 1 min, then every 2 min (one notice, waits out a safety hold) until it works, the user takes the runs or the guider over, or the daemon stops. A guide camera drop is over only when real frames come (a guide step, or a guide frame Ara takes to check, after 30 s, 1 min, then every 2 min, with or without a sequence running): the guider's `EquipmentReconnected` is only a hint to check now, and a guider reconnect does not end it, so the runs stay paused until the camera is back too. A guider loss during that restart is waited out like the first, and its recovery restarts guiding again. Darks, bias and flats always finish. The retired `guider.fault_action_taken` event is gone |
 | Guider (PHD2): dither timeout | Dither not settled within the settle timeout | Warning, then the next frame starts | A settle timeout is never a reason to pause: no second dither, no pause (2026-11-15, #1894); a lost star or runaway is the star-lost watch's. A dither refused with the star lost waits up to 20 s for it (2026-10-18); one refused because the guider is stopped restarts guiding once (re-centering by plate solve first when guiding has been off for 3 min or more, whatever stopped it: a star loss, a park, or a plan that left guiding off between targets, 2026-10-20) and dithers when that works, and parks the run only when the restart fails; Resume restarts guiding itself. A guider that is calibrating or deliberately paused is never restarted: the run parks with that reason |
@@ -6458,7 +6458,7 @@ Polar Alignment section of profile (default values shown):
 - Exposure time: 1 s (the 0.5 s first planned was too little signal for a guide scope at the pole)
 - Binning: auto (`0`, per §45.4; 1–4 overrides)
 - Target tolerance: 1 arcmin (controls when [Done] enables)
-- Measurement turns: 10° each (`seed_rotation_deg`; the two RA-motor turns between a measurement's three solves, the align measurement's and the verify measurement's alike, as NINA's Three Point Polar Alignment — §45.16 Revisited again 2026-11-19; clamped to 5–30°)
+- Measurement spread: 60° in all (`turn_spread_deg`, which replaced `seed_rotation_deg` in #2249; the total RA spread of a measurement's three solves, made as two RA-motor turns of half of it each, the align measurement's and the verify measurement's alike. NINA's Three Point Polar Alignment spreads 20° in all; a wider spread fits the axis about nine times more surely. Clamped to 20–90°, and cut further when a turn that wide could lift the counterweight above level — `PolarAlignSettingsClamp`)
 - ~~Check turns~~ (`check_step_deg`): removed 2026-11-24 (§45.19). A stored value is ignored.
 - Rough-stage main-camera exposure: 3 s (`coarse_exposure_seconds`, up to 60 s)
 - ~~Use Home~~ (`use_home`): retired by #2048. Every run starts from the mount's Home position (§45.18) and goes Home by itself after Done (§45.19). A stored `use_home` is ignored.
@@ -6548,7 +6548,7 @@ second slew + settle + solve (≈ 20–40 s on the Pi 4), doubles the ways a see
 and does nothing for the live loop, where all the time is spent. The seed error it would remove
 (≈ 1′) is already inside the §45.12 1′ Done tolerance and under the §63 cross-check's own
 uncertainty (± 1.8′ on 2026-10-18). Decision: keep the 2-point seed with **Δ = 30° default**;
-users with a jittery mount raise `seed_rotation_deg` (60° halves the amplification) rather than
+users with a jittery mount raise `seed_rotation_deg` (since #2249 `turn_spread_deg`, the total spread, 60° by default; 60° halves the amplification) rather than
 wait for a third point. Revisit only if a rig shows the bullseye and the §63 residual disagreeing
 by more than 2′ with the seed at 60°.
 
@@ -6713,7 +6713,7 @@ button (Done) finishes it. There is no Check to start by name and no stage on St
 | Done (`POST /polaralign/complete`) answers at once and acts only while the run adjusts. The run task ends its loop, records the adjust readout (`last_result`, the `complete` row), stops the mount with the exit's own confirmed stop, ends the Polar Aligner's motors, and goes on by itself. At any other moment Done is an accept that does nothing | `PolarAlignService.Chain.cs` (`CompleteAsync`, `BeginVerifyAsync`), `PolarAlignService.cs` (`RunRoutineAsync`) |
 | States after Done: `homing` → `checking` → `homing` → `checked`; `stage` is `verify` from Done on. `polar_align.stage` announces each, with `check_result` once the verdict is known (the last `homing`); `polar_align.checked` only once the mount is back Home, stopped, tracking off | `PolarAlignService.Chain.cs` (`VerifyAfterDoneAsync`), `PolarAlignService.Stages.cs` (`PublishStageAsync`, `FinishCheckedAsync`) |
 | Home is the mount's own Find Home through `ITelescopeMediator.FindHome`, the seam the sequencer and End Night use. The run marks the motion (Stop sends AbortSlew; the REST endpoints refuse other moves), keeps its hold of the motion owner: its Find Home goes out as the holder's own move (`IMountMotionControl.ActAsHolder`), so every other GoTo, park or Find Home is still refused. The run's token (Stop) and a stop from outside end the wait. A Find Home that is refused or does not finish: `home_failed` | `PolarAlignService.Chain.cs` (`GoHomeAsync`), `PolarAlignService.MountStop.cs` |
-| The verify measurement is the align measurement again (turns of `seed_rotation_deg`, tracking on for its turns), with the verdict beside the adjust readout at Done of the same run. A mount that cannot find Home makes no Home trip: its verify measurement turns the opposite way, back to where the run started | `PolarAlignService.Stages.cs` (`RunVerifyStageAsync`, `CheckResultFor`) |
+| The verify measurement is the align measurement again (two turns of half of `turn_spread_deg` each, tracking on for its turns), with the verdict beside the adjust readout at Done of the same run. A mount that cannot find Home makes no Home trip: its verify measurement turns the opposite way, back to where the run started | `PolarAlignService.Stages.cs` (`RunVerifyStageAsync`, `CheckResultFor`) |
 | After Done's stop the run's reading of the mount's stop count is taken again, so its own AbortSlew does not make the telescope service refuse the verify turns; a stop from outside still ends the run | `PolarAlignService.MountStop.cs` (`RebaselineAbortWatch`, `AbortBaselineSince`) |
 | A solved turn is refused only under 0.3 or over 3 times the told turn: a motor stop that stalls 1 to 4 s over Wi-Fi overruns a 10° turn at 2°/s by 2° to 8°, and three distinct points still fit the axis | `PolarAlignService.Stages.cs` (`MinSolvedTurnRatio`, `MaxSolvedTurnRatio`) |
 | The stop's confirmation counts a reading the mount sampled (`ReadAtUtc`) after the last stop round went out, whatever its age; each read is bounded by `StopCommandTimeout` (3 s), and a slower reply is not confirmed and read again within the 8 s window; the (0, 0) placeholder and a missing reading never count | `PolarAlignService.MountStop.cs` (`UntrustedForStillness`) |
@@ -10098,17 +10098,17 @@ Every setting in WILMA is registered with structured metadata. The registry is a
 
 ```dart
 Setting(
-  id: 'guider.dither_pixels',
-  label: 'Dither pixels',
+  id: 'eq.guider.dither_main_px',
+  label: 'Dither (main-camera pixels)',
   description:
-    'How many pixels PHD2 dithers between exposures. Larger values '
-    'randomize hot-pixel positions more aggressively; smaller values '
-    'settle faster.',
+    'How many main-camera pixels to dither between exposures; the '
+    'daemon converts them to guide pixels. Larger values randomize '
+    'hot-pixel positions more aggressively; smaller values settle faster.',
   keywords: ['dither', 'guide', 'guider', 'phd2', 'randomize', 'hot pixel'],
   path: ['Settings', 'Guider', 'PHD2'],
-  type: SettingType.intRange(min: 0, max: 50),
+  type: SettingType.doubleRange(min: 0, max: 100, step: 0.5),
   defaultValue: 5,
-  profilePath: 'guider.dither_pixels',          // dotted path in profile JSON
+  profilePath: 'phd2.dither_main_px',           // dotted path in profile JSON
   relatedSettings: [
     'guider.dither_settle_threshold',
     'guider.dither_timeout_action',
@@ -10242,7 +10242,7 @@ NINA asks for "dither pixels" (typical answer: 5). The right answer depends on t
 ```
 target_angular_displacement = 5 arcsec    # rule of thumb for hot-pixel mitigation
 pixel_scale = (camera_pixel_size_microns × 206.265) / telescope_focal_length_mm
-dither_pixels = round(target_angular_displacement / pixel_scale)
+dither_main_px = round(target_angular_displacement / pixel_scale)   # main-camera pixels since #2249 (was dither_pixels)
 clamp to [3, 15]
 ```
 

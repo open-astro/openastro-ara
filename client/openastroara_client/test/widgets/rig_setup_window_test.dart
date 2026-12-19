@@ -4,10 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/guider/guide_darks_state.dart';
 import 'package:openastroara/state/rig_setup_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/widgets/rig_setup_window.dart';
+
+import '../support/fake_guide_darks.dart';
 
 const _rig = AraServer(hostname: '192.0.2.10', port: 5555, uuid: 'rig-a');
 
@@ -40,6 +43,8 @@ void main() {
         activeServerProvider.overrideWithValue(_rig),
         rigSetupFactsProvider.overrideWith((ref) => facts),
         rigSetupDismissedPrefsProvider.overrideWith((ref, key) => prefs),
+        // No HTTP: the guide darks build talks to a daemon in memory.
+        guideDarksApiFactoryProvider.overrideWithValue((_) => FakeGuideDarks()),
       ],
     );
     addTearDown(container.dispose);
@@ -108,4 +113,35 @@ void main() {
     );
     expect(window, findsNothing);
   });
+
+  testWidgets(
+    'Standard: missing guide darks are a Rig setup item whose fix opens their build',
+    (tester) async {
+      await show(
+        tester,
+        _MemPrefs(),
+        facts: const RigSetupFacts(
+          latitudeDeg: 51.5,
+          longitudeDeg: -0.1,
+          opticsConfigured: true,
+          hasGuider: true,
+          guideFocalLengthMm: 240,
+          guidePixelSizeUm: 3.75,
+          guiderConnected: true,
+          calibrationHasData: true,
+          calibrationVerdict: 'good',
+          guideDarksMissing: true,
+        ),
+      );
+      expect(window, findsOneWidget);
+      expect(
+        find.byKey(const Key('rig-setup-guide-darks-missing')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('rig-setup-guide-darks-action')));
+      await tester.pumpAndSettle();
+      expect(window, findsNothing);
+      expect(find.byKey(const Key('guide-darks-dialog')), findsOneWidget);
+    },
+  );
 }

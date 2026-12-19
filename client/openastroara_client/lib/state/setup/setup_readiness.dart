@@ -10,6 +10,8 @@ import '../equipment/camera_state.dart';
 import '../equipment/mount_state.dart';
 import '../focus/autofocus_live_state.dart';
 import '../polar_align/polar_align_state.dart';
+import '../simple_preflight_state.dart'
+    show nightFocusStateProvider, nightPolarAlignStateProvider;
 
 /// Setup-stage readiness (§25 flow redesign). Each checklist row on the Setup
 /// tab maps to one [SetupStepState]; the Run tab's pre-flight confirm reads
@@ -117,11 +119,17 @@ final setupConnectStateProvider = Provider<SetupStepState>((ref) {
   return connectStepState(mount, camera);
 });
 
-/// Live polar-align step state — shared by the Setup checklist glyph and the
-/// Run pre-flight confirm.
+/// Polar-align step state — shared by the Setup checklist glyph and the Run
+/// pre-flight confirm. Both looks count the rig's last routine from tonight,
+/// as Simple's Night Setup does (ADR 0027): an app restart after aligning no
+/// longer shows the step as not run while the Guiding step, read from the rig,
+/// shows done.
 final setupPolarAlignStateProvider = Provider<SetupStepState>(
-    (ref) => polarAlignStepState(ref.watch(polarAlignLiveProvider)));
+  (ref) => ref.watch(nightPolarAlignStateProvider),
+);
 
-/// Live focusing step state for the checklist glyph.
+/// Focusing step state for the checklist glyph, counting a run the rig kept
+/// from tonight, as Simple does.
 final setupFocusStateProvider = Provider<SetupStepState>(
-    (ref) => focusStepState(ref.watch(autofocusLiveProvider)));
+  (ref) => ref.watch(nightFocusStateProvider),
+);

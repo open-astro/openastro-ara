@@ -75,12 +75,24 @@ public sealed partial class GuiderService : IGuiderMediator {
     public Func<OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderAdvancedSettings?>? AdvancedSettings { get; set; }
 
     // ── Guider ops drive the live device ───────────────────────────────────────────────────────────
-    public async Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    /// <summary>Every guiding (re)start goes through here: a Dither's restart, guiding restore, star-lost recovery,
+    /// a slew's resume and the flip's resume as well as a run's Start Guiding. Without a forced calibration it keeps
+    /// the Guiding step's rule (<see cref="StartGuidingOnThisPierSide"/>): tonight's calibration is reused unless the
+    /// guide rig changed, an off-axis guider's rotator turned, or it is from the other pier side while the flip's
+    /// Dec direction is unknown.</summary>
+    public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        forceCalibration
+            ? StartGuidingCore(forceCalibration: true, progress, token)
+            : StartGuidingOnThisPierSide(forceCalibration: false, progress, token);
+
+    /// <summary>The guider's own start: no reuse rule.</summary>
+    private async Task<bool> StartGuidingCore(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
         var guider = MediatorGuider();
         if (guider is null) {
             return false;
         }
         ThrowIfOutOfStep("A run's Start Guiding");
+        NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
         return await guider.StartGuiding(forceCalibration, progress ?? _noProgress, token).ConfigureAwait(false);
     }
@@ -89,10 +101,9 @@ public sealed partial class GuiderService : IGuiderMediator {
 
     private const string CalibrationFailedEvent = "guider.calibration.failed";
 
-    private DateTimeOffset? _calibratedNight; // guarded by _gate
-
     public async Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (await StartGuiding(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+        if (await StartGuidingCore(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+            RecordCalibratedTonight();
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
             return true;
         }
@@ -100,29 +111,25 @@ public sealed partial class GuiderService : IGuiderMediator {
         var guider = MediatorGuider();
         if (guider is null
             || !await guider.RestoreCalibrationAsync(token).ConfigureAwait(false)
-            || !await StartGuiding(forceCalibration: false, progress, token).ConfigureAwait(false)) {
+            // The calibration just put back, as it is: the rule would only calibrate again.
+            || !await StartGuidingCore(forceCalibration: false, progress, token).ConfigureAwait(false)) {
             return false;
         }
         await RecordCalibrationOutcomeQuietlyAsync(failed: true).ConfigureAwait(false);
         return true;
     }
 
+    /// <summary>The Checklist's Guiding step: tonight's calibration (the step's, or the night's first start's) is
+    /// reused while the guide rig is the same and an off-axis guider's rotator has not turned; otherwise the guider
+    /// calibrates again here.</summary>
     public async Task<bool> StartGuidingCalibratedTonight(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        var night = PreflightChecklistService.NightStart(CalibrationNightClock());
-        bool calibrated;
-        lock (_gate) {
-            calibrated = _calibratedNight == night;
-        }
-        if (calibrated) {
+        if (CalibrationTonightStale() is not { } stale) {
             return await StartGuidingOnThisPierSide(forceCalibration: false, progress, token).ConfigureAwait(false);
         }
-        var started = await RecalibrateAndGuide(progress, token).ConfigureAwait(false);
-        if (started) {
-            lock (_gate) {
-                _calibratedNight = night;
-            }
+        if (stale != "none") {
+            LogCalibrationTonightStale(stale);
         }
-        return started;
+        return await RecalibrateAndGuide(progress, token).ConfigureAwait(false);
     }
 
     /// <summary>#1589 field report — the mount's side of the pier, "East" or "West"; null when it is unknown or
@@ -133,17 +140,30 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// calibration. The guider's "Meridian flip reverses Dec" was off, so it flipped the calibration wrong and
     /// Dec ran away at full pulses. A calibration from the other side is never reused: the guider calibrates
     /// again. If that fails the run does not fall back to the other side's calibration.</summary>
+    /// <para>The Checklist's Guiding step (2026-12-18): once a flip has taught Ara whether it reverses Dec on this
+    /// mount (<c>CalFlipRequiresDecFlip</c>), the guider flips the calibration itself and the other side's is reused.
+    /// A calibration made tonight is not reused after the guide rig changed or an off-axis guider's rotator turned.</para>
     public async Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
-            && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide) {
-            LogCalibrationFromOtherPierSide(calSide, mountSide);
-            if (!await StartGuiding(forceCalibration: true, progress, token).ConfigureAwait(false)) {
-                return false;
-            }
-            await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
-            return true;
+        if (!forceCalibration && CalibrationTonight() is not null && CalibrationTonightStale() is { } stale) {
+            LogCalibrationTonightStale(stale);
+            return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
         }
-        return await StartGuiding(forceCalibration, progress, token).ConfigureAwait(false);
+        if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
+            && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide && FlipDecDirectionUnknown()) {
+            LogCalibrationFromOtherPierSide(calSide, mountSide);
+            return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
+        }
+        return await StartGuidingCore(forceCalibration, progress, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Calibrate again and guide; a failed calibration does not fall back to the earlier one (#1589).</summary>
+    internal async Task<bool> CalibrateForTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        if (!await StartGuidingCore(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+            return false;
+        }
+        RecordCalibratedTonight();
+        await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
+        return true;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -215,8 +235,12 @@ public sealed partial class GuiderService : IGuiderMediator {
             // No connected guider: a plain refusal, so the previous dither's verdict can't be read as
             // this one's (the Dither instruction then reports "not connected").
             LastDitherError = "refused";
+            LastDitherStartedUnsettled = false;
             return false;
         }
+        // "Ara tunes guiding": between frames, before the dither, so the dither's settle absorbs the change.
+        await SelfTuneAtDitherPointQuietlyAsync(token).ConfigureAwait(false);
+        PrepareDither(guider);
         var sent = await guider.Dither(_noProgress, token).ConfigureAwait(false);
         // #1156 — the sequencer's dither reports its terminal status too (no operation id:
         // nothing was accepted over REST), so the Live tab sees a settle failure as it happens.
@@ -227,13 +251,90 @@ public sealed partial class GuiderService : IGuiderMediator {
         var error = !sent ? (guider.LastSettleError ?? "refused")
             : token.IsCancellationRequested ? "cancelled"
             : guider.LastSettleError;
+        var startedUnsettled = false;
+        if (sent) {
+            lock (_gate) {
+                _ditherSettleArcsec = guider.LastDitherSettleArcsec;
+            }
+        }
+        if (sent && error is not null && IsSettleTimeout(error)) {
+            // The guider ran out of settle time. Give it one more timeout while it guides; a frame started
+            // unsettled is marked so, never started silently (the per-frame guiding record reads the flag).
+            switch (await WaitForLateSettleAsync(guider, token).ConfigureAwait(false)) {
+                case true:
+                    LogDitherSettledLate();
+                    error = null;
+                    break;
+                case false:
+                    LogDitherStartedUnsettled(error);
+                    startedUnsettled = true;
+                    break;
+                default:
+                    error = "cancelled";
+                    break;
+            }
+        }
         // The verdict is set BEFORE the publish so a publish fault can't leave the previous one in place.
+        LastDitherStartedUnsettled = startedUnsettled;
+        MarkNextFrameStartedUnsettled(startedUnsettled);
         LastDitherError = error;
         await PublishDitherCompleteAsync(operationId: null, ok: sent && error is null, error).ConfigureAwait(false);
         return sent;
     }
 
     public string? LastDitherError { get; private set; }
+
+    public bool LastDitherStartedUnsettled { get; private set; }
+
+    /// <summary>How often the second settle wait looks at the guide steps. Internal so tests can shorten it.</summary>
+    internal static TimeSpan LateSettlePoll { get; set; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The guider's settle timed out (Ara's own failsafe, or the guider's SettleDone "timed-out").</summary>
+    internal static bool IsSettleTimeout(string error) =>
+        error == PHD2Guider.SettleTimedOutError
+        || error.Contains("timed-out", StringComparison.OrdinalIgnoreCase)
+        || error.Contains("timed out", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Hands the guider the guiding RMS before the dither (arc-seconds), so the dither can widen its
+    /// settle tolerance on a night of poor seeing.</summary>
+    private void PrepareDither(PHD2Guider guider) {
+        lock (_gate) {
+            guider.RecentGuideRmsArcsec = RmsArcsec(ComputeRms(_guideSteps).Total, guider.PixelScale);
+        }
+    }
+
+    /// <summary>The second settle wait: up to one more settle timeout while the guider guides, done as soon as
+    /// the guide error has stayed inside the dither's tolerance for the settle time. True = settled, false =
+    /// not (timed out again, or guiding stopped), null = cancelled.</summary>
+    private async Task<bool?> WaitForLateSettleAsync(PHD2Guider guider, CancellationToken token) {
+        var timeout = TimeSpan.FromSeconds(Math.Max(1, _profileService.ActiveProfile.GuiderSettings.SettleTimeout));
+        LogDitherSecondSettleWait((int)timeout.TotalSeconds);
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        try {
+            while (true) {
+                lock (_gate) {
+                    if (GuidingSettledLocked()) {
+                        return true;
+                    }
+                }
+                if (guider.AppState?.State is not "Guiding" || DateTimeOffset.UtcNow >= deadline) {
+                    return false;
+                }
+                await Task.Delay(LateSettlePoll, token).ConfigureAwait(false);
+            }
+        } catch (OperationCanceledException) {
+            return null;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Dither: the guider did not settle in time; waiting up to {Seconds} s more while it guides")]
+    private partial void LogDitherSecondSettleWait(int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Dither: the guider settled during the second wait")]
+    private partial void LogDitherSettledLate();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Dither: still not settled after a second wait ({Error}); the next frame starts unsettled")]
+    private partial void LogDitherStartedUnsettled(string error);
 
     public string? LastStartError => MediatorGuider()?.LastStartError;
 
@@ -253,11 +354,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     // instruction reads it, so return the inert origin rather than a deadlock-prone sync-over-async.
     public LockPosition GetLockPosition() => new(0f, 0f);
 
-    // Mediator-side RMS recording (handle-based) has no PHD2Guider counterpart and no registered
-    // headless instruction consumer; the live RMS is exposed via the REST GuiderStateDto instead.
-    public Guid StartRMSRecording() => Guid.Empty;
-    public RMS GetRMSRecording(Guid handle) => new();
-    public RMS StopRMSRecording(Guid handle) => new();
+    // Mediator-side RMS recording (handle-based): GuiderService.FrameGuiding.cs.
 
     // ── IDeviceMediator lifecycle (#1123) ──────────────────────────────────────────────────────────
 

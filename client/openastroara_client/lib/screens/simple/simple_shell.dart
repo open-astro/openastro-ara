@@ -38,6 +38,7 @@ import '../../models/guider_status.dart';
 import '../../models/discovered_device.dart';
 import '../../state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType, equipmentConnectionProvider;
+import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import '../../widgets/equipment/alpaca_chooser_dialog.dart';
 import '../../services/equipment_driver_api.dart';
 import '../../services/dso_catalog_service.dart' 
@@ -160,6 +161,7 @@ import 'simple_preview_panel.dart';
 import 'simple_rig_card.dart';
 import 'simple_sky_goto.dart';
 import 'simple_wallpaper.dart';
+import '../../widgets/equipment/mount_home_question.dart';
 
 /// Inset from the frame edge and between panels.
 const double kSimpleInset = 16;
@@ -342,9 +344,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   // mounted (as AppShell does).
   final _focus = FocusNode(debugLabel: 'SimpleShell');
 
+  /// Item L — the run's start asks "Is the mount at Home?" over this shell.
+  late final SimpleRunNotifier _runAsks = ref.read(simpleRunProvider.notifier);
+
   @override
   void initState() {
     super.initState();
+    _runAsks.askHome = mountHomeAsk(context, MountHomeAction.plan);
     // Coming from the other look, or after a restart: the Sky Map over a frame
     // that is there already, and the Settings page or device window.
     final place = ref.read(lastPlaceProvider).takeArrival();
@@ -466,6 +472,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
 
   @override
   void dispose() {
+    _runAsks.askHome = null;
     _skyWait?.cancel();
     _publishOnTop(false);
     WidgetsBinding.instance.addPostFrameCallback((_) => _messages.dismissQuestions());
@@ -1238,6 +1245,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _closeSheet();
       }),
       onSeeAll: _openBest,
+      onGuiderPage: _openGuiderPage,
     );
     final sheet = screen.overlay(screenHost);
     final runActive =
@@ -5551,6 +5559,8 @@ class _ThisRig extends ConsumerWidget {
                 _reveal(opticsKey, 0);
               case RigSetupGap.guiderCalibration:
                 onOpenGuider?.call();
+              case RigSetupGap.guideDarks:
+                showGuideDarksDialog(context);
             }
           },
         ),

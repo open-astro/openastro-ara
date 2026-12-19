@@ -31,6 +31,8 @@ SimplePlace simplePlaceFor(FullPlace full) {
     kSetupTabIndex => on(switch (full.step) {
       SetupStep.focus => SimpleModeScreen.focus,
       SetupStep.polarAlign => SimpleModeScreen.polarAlign,
+      // The Guiding step's card sits at the top of Simple's Guider section.
+      SetupStep.guiding => SimpleModeScreen.guide,
       SetupStep.calibration => SimpleModeScreen.calibration,
       _ => SimpleModeScreen.preview,
     }),

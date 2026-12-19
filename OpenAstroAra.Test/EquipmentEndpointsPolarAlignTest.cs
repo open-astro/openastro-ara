@@ -50,6 +50,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Precision_answers_202_for_a_count_and_400_for_one_out_of_range() {
+            var accepted = new OperationAcceptedDto(Guid.NewGuid(), "polar-align.precision", DateTimeOffset.UtcNow, null);
+            var svc = new Mock<IPolarAlignService>();
+            svc.Setup(s => s.StartPrecisionAsync(3, null, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
+            svc.Setup(s => s.StartPrecisionAsync(9, null, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ArgumentOutOfRangeException("count", 9, "count must be 2–5"));
+
+            var ok = await EquipmentEndpoints.PolarAlignPrecisionAsync(svc.Object, 3, null, CancellationToken.None);
+            var bad = await EquipmentEndpoints.PolarAlignPrecisionAsync(svc.Object, 9, null, CancellationToken.None);
+
+            Assert.That((ok as Accepted<OperationAcceptedDto>)?.Value, Is.SameAs(accepted));
+            Assert.That(ProblemStatusOf(bad), Is.EqualTo(StatusCodes.Status400BadRequest));
+        }
+
+        [Test]
         public async Task Start_maps_not_connected_InvalidOperation_to_409_typed() {
             var svc = new Mock<IPolarAlignService>();
             svc.Setup(s => s.StartAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))

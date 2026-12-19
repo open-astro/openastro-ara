@@ -19,7 +19,8 @@ namespace OpenAstroAra.Profile.Interfaces {
     public interface IGuiderSettings : ISettings {
         string GuiderName { get; set; }
         string LastDeviceName { get; set; }
-        double DitherPixels { get; set; }
+        /// <summary>Dither size in main-camera pixels; the guider's dither turns it into guide pixels.</summary>
+        double DitherMainPx { get; set; }
         bool DitherRAOnly { get; set; }
         GuiderScale PHD2GuiderScale { get; set; }
         double MaxY { get; set; }
@@ -28,7 +29,8 @@ namespace OpenAstroAra.Profile.Interfaces {
         string PHD2ServerHost { get; set; }
         int PHD2InstanceNumber { get; set; }
         int SettleTime { get; set; }
-        double SettlePixels { get; set; }
+        /// <summary>Settle tolerance in arc-seconds; turned into guide pixels with the guide image scale.</summary>
+        double SettleArcsec { get; set; }
         int SettleTimeout { get; set; }
         string PHD2Path { get; set; }
         bool AutoRetryStartGuiding { get; set; }

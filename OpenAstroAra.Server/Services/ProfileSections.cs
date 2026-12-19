@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -276,12 +277,14 @@ internal static class ProfileSections {
         (st, v) => st.PutPhd2Settings(v!),
         new(
             Host: "localhost", Port: DefaultPhd2Port, Phd2Profile: "Default",
-            DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
-            SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-            ForceCalibrationEachSession: false,
+            DitherEnabled: true, DitherEveryNFrames: 1, DitherMainPx: GuidingUnits.DefaultDitherMainPx,
+            SettleArcsec: GuidingUnits.DefaultSettleArcsec, SettleTimeSec: 10, SettleTimeoutSec: 60,
             GuideFocalLength: 0, GuidePixelSize: 0, RaAggressiveness: 0.7,
-            DecAggressiveness: 0.7, MinimumMove: 0.15, DecGuideMode: "auto", DecMinimumMove: 0.15),
-        kept: ["DitherEnabled", "DitherEveryNFrames", "DitherPixels", "SettlePixels", "SettleTimeSec", "SettleTimeoutSec", "ForceCalibrationEachSession", "RaAggressiveness", "DecAggressiveness", "MinimumMove", "DecGuideMode", "GuideExposureMinMs", "GuideExposureMaxMs", "GuideExposureMs", "DecMinimumMove", "GuideCameraGain"],
+            // RA Hysteresis and Dec Resist Switch, PHD2's defaults. The minimum move is PHD2's floor until the
+            // guide optics are known; then it follows the guide image scale (GuidingUnits.DefaultMinMovePx).
+            DecAggressiveness: 1.0, MinimumMove: GuidingUnits.FallbackMinMovePx, DecGuideMode: "auto",
+            DecMinimumMove: GuidingUnits.FallbackMinMovePx),
+        kept: ["DitherEnabled", "DitherEveryNFrames", "DitherMainPx", "SettleArcsec", "SettleTimeSec", "SettleTimeoutSec", "RaAggressiveness", "DecAggressiveness", "MinimumMove", "DecGuideMode", "GuideExposureMinMs", "GuideExposureMaxMs", "GuideExposureMs", "DecMinimumMove", "GuideCameraGain"],
         stripped: ["Host", "Port", "Phd2Profile", "GuideFocalLength", "GuidePixelSize", "GuiderCamera", "GuiderCameraId", "GuiderCameraAlpacaUniqueId", "GuiderMount", "GuiderAuxMount", "GuiderRotator", "GuiderAlpacaHost", "GuiderAlpacaPort", "GuiderSetupType", "Phd2ProfileId"],
         strip: v => v with {
             Host = "",
@@ -301,7 +304,17 @@ internal static class ProfileSections {
             GuiderAlpacaHost = "",
             GuiderAlpacaPort = 0,
             GuiderSetupType = "guide_scope",
-        });
+        },
+        // #2249 - a section written before the dither and settle tolerance moved to main-camera pixels and
+        // arc-seconds has neither key, so both read 0, which the daemon already guides with as unset
+        // (StoreBackedProfileService's mapping). Heal them to those defaults, so the stored section,
+        // GET /profile/phd2 and a share say what the daemon does.
+        heal: (v, _) => v.DitherMainPx > 0 && v.SettleArcsec > 0
+            ? v
+            : v with {
+                DitherMainPx = v.DitherMainPx > 0 ? v.DitherMainPx : GuidingUnits.DefaultDitherMainPx,
+                SettleArcsec = v.SettleArcsec > 0 ? v.SettleArcsec : GuidingUnits.DefaultSettleArcsec,
+            });
 
     /// <summary>Every type auto-connects by default: auto-connect only tries devices the user connected before, so all-on is safe for unconfigured types and a working rig comes back after a reboot. A share keeps the booleans.</summary>
     public static readonly ProfileSection<EquipmentConnectionDto> EquipmentConnection = new(
@@ -421,12 +434,15 @@ internal static class ProfileSections {
         (st, v) => st.PutCalibrationState(v!),
         CalibrationStateDto.Empty,
         kept: [],
-        stripped: ["DarkLibrary", "DefectMap"],
+        stripped: ["DarkLibrary", "DefectMap", "GuiderCalibration", "GuidingAssistant", "GuideDarks"],
         strip: _ => CalibrationStateDto.Empty,
         heal: // e-4b-2 - back-fill missing entries too; never-calibrated is the safe default for any hole.
             (v, _) => new CalibrationStateDto(
                 DarkLibrary: (GuiderCalibrationEntryDto?)v.DarkLibrary ?? new GuiderCalibrationEntryDto(),
-                DefectMap: (GuiderCalibrationEntryDto?)v.DefectMap ?? new GuiderCalibrationEntryDto()));
+                DefectMap: (GuiderCalibrationEntryDto?)v.DefectMap ?? new GuiderCalibrationEntryDto(),
+                GuiderCalibration: v.GuiderCalibration,
+                GuidingAssistant: v.GuidingAssistant,
+                GuideDarks: v.GuideDarks));
 
     /// <summary>Polar-alignment tuning (exposure, tolerance, loop cadence); no path, network or identity.</summary>
     public static readonly ProfileSection<PolarAlignSettingsDto> PolarAlign = new(
@@ -436,7 +452,7 @@ internal static class ProfileSections {
         st => st.GetPolarAlignSettings(),
         (st, v) => st.PutPolarAlignSettings(v!),
         new(),
-        kept: ["ExposureSeconds", "Binning", "TargetToleranceArcmin", "SeedRotationDeg", "LoopCadenceMs", "SettleSeconds", "LoopMode", "CoarseExposureSeconds", "PolarAlignerAuto", "Camera", "FramesPerPoint", "EastDirection"],
+        kept: ["ExposureSeconds", "Binning", "TargetToleranceArcmin", "TurnSpreadDeg", "LoopCadenceMs", "SettleSeconds", "LoopMode", "CoarseExposureSeconds", "PolarAlignerAuto", "Camera", "FramesPerPoint", "EastDirection", "StartMode"],
         stripped: []);
 
     /// <summary>Guard thresholds and probe ladder: tuning judgement.</summary>
@@ -458,7 +474,7 @@ internal static class ProfileSections {
         st => st.GetGuiderAdvancedSettings(),
         (st, v) => st.PutGuiderAdvancedSettings(v!),
         new(),
-        kept: ["MultiStarEnabled", "FastRecenter", "TolerateJumps", "TolerateJumpsThresholdPx", "MinStarHfd", "MaxStarHfd", "MinStarSnr", "MassChangeThresholdEnabled", "MassChangeThreshold", "SearchRegionPx", "AutoExposureMinMs", "AutoExposureMaxMs", "AutoExposureTargetSnr", "NoiseReduction", "UseSubframes", "MaxRaDurationMs", "MaxDecDurationMs", "BacklashEnabled", "BacklashPulseMs", "BacklashFloorMs", "BacklashCeilingMs", "AssumeOrthogonal", "StopGuidingWhenSlewing", "CalFlipRequiresDecFlip", "VariableDelayEnabled", "VariableDelayShortS", "VariableDelayLongS", "DitherScaleFactor", "DitherRaOnly", "RaAlgorithm", "DecAlgorithm"],
+        kept: ["MultiStarEnabled", "FastRecenter", "TolerateJumps", "TolerateJumpsThresholdPx", "MinStarHfd", "MaxStarHfd", "MinStarSnr", "MassChangeThresholdEnabled", "MassChangeThreshold", "SearchRegionPx", "AutoExposureMinMs", "AutoExposureMaxMs", "AutoExposureTargetSnr", "NoiseReduction", "UseSubframes", "MaxRaDurationMs", "MaxDecDurationMs", "BacklashEnabled", "BacklashPulseMs", "BacklashFloorMs", "BacklashCeilingMs", "AssumeOrthogonal", "StopGuidingWhenSlewing", "CalFlipRequiresDecFlip", "VariableDelayEnabled", "VariableDelayShortS", "VariableDelayLongS", "DitherScaleFactor", "DitherRaOnly", "RaAlgorithm", "DecAlgorithm", "GuideCameraFixedPatternNoise", "AraTunesGuiding"],
         stripped: []);
 
     /// <summary>Home on first connect is on by default. Both fields are the donor's tuning judgement, so a share keeps them.</summary>

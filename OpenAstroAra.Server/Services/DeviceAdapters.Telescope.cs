@@ -69,6 +69,11 @@ internal interface ITelescopeDevice : IDeviceAdapter {
     void FindHome();
     void SlewToCoordinatesAsync(double raHours, double decDegrees);
     void SyncToCoordinates(double raHours, double decDegrees);
+    /// <summary>The mount's guide rates, degrees per second (ASCOM GuideRateRightAscension / GuideRateDeclination).
+    /// A test double that does not know them throws, which reads as "the mount does not say".</summary>
+    double GuideRateRightAscension { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    double GuideRateDeclination { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    bool CanSetGuideRates => false;
 }
 
 internal sealed class AlpacaTelescopeDevice(AlpacaTelescope client) : ITelescopeDevice {
@@ -132,6 +137,9 @@ internal sealed class AlpacaTelescopeDevice(AlpacaTelescope client) : ITelescope
     public void FindHome() => client.FindHome();
     public void SlewToCoordinatesAsync(double raHours, double decDegrees) => client.SlewToCoordinatesAsync(raHours, decDegrees);
     public void SyncToCoordinates(double raHours, double decDegrees) => client.SyncToCoordinates(raHours, decDegrees);
+    public double GuideRateRightAscension { get => client.GuideRateRightAscension; set => client.GuideRateRightAscension = value; }
+    public double GuideRateDeclination { get => client.GuideRateDeclination; set => client.GuideRateDeclination = value; }
+    public bool CanSetGuideRates => client.CanSetGuideRates;
 
     internal static DateTime AsUtc(DateTime value) => value.Kind switch {
         DateTimeKind.Local => value.ToUniversalTime(),

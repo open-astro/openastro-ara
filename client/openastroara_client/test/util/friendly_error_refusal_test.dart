@@ -74,6 +74,25 @@ void main() {
     expect(pt, hasLength(RefusalCause.values.length));
   });
 
+  test('a start refused as not safe from here says what its turn would break and where to point', () {
+    String words(Object? risks) => failureReason(
+      _en,
+      Refusal(
+        cause: RefusalCause.polarAlignNotSafeHere,
+        reason: 'polar-align-not-safe-here',
+        detail: _detail,
+        parameters: {'risks': risks},
+      ),
+    );
+    expect(words('horizon,counterweight'), contains('under your horizon'));
+    expect(words('horizon'), contains('Point higher in the east'));
+    expect(words('counterweight'), contains('lift the counterweight'));
+    expect(words('clearance'), contains('Point lower in the sky'));
+    expect(words('counterweight_up_now'), contains('other side of the meridian'));
+    expect(words('unread'), contains("didn't say where it points"));
+    expect(words(null), isNot(contains(_detail)));
+  });
+
   test('the optics sentence names the missing value', () {
     String words(List<String> missing) => failureReason(
       _en,

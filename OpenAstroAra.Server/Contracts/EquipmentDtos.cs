@@ -315,7 +315,14 @@ public sealed record TelescopeStateDto(
     // are refused until the user confirms Home (#2173: for stop_unconfirmed only, a Home search that ends at Home is enough). The reason is one of
     // at_home_on_connect | pose_jump_on_reconnect | at_home_without_command | pose_jump_in_session.
     bool PositionUnverified = false,
-    string? PositionUnverifiedReason = null);
+    string? PositionUnverifiedReason = null,
+    // Item L — where the mount says it points, for the "Is the mount at Home?" question and the Mount page: the
+    // altitude and azimuth (degrees, azimuth from north through east) worked out from the mount's RA/Dec, the
+    // profile's site and the daemon's clock (null without a site or a position), and its pier side
+    // ("east" | "west", null when the mount cannot say).
+    double? AltitudeDegrees = null,
+    double? AzimuthDegrees = null,
+    string? SideOfPier = null);
 
 /// <summary>#2070 — one mount whose position is unverified, as the daemon keeps it across restarts.</summary>
 public sealed record MountPoseEntry(string DeviceId, string Reason);
@@ -1025,7 +1032,90 @@ public sealed record PolarAlignStateDto(
     // The clients show "aligned" only when error + 2σ is inside the tolerance (Done is not held by it).
     double? CurrentSigmaArcmin = null,
     double? AzimuthSigmaArcmin = null,
-    double? AltitudeSigmaArcmin = null);
+    double? AltitudeSigmaArcmin = null,
+    // The total RA spread of this run's measurements (degrees; two turns of half of it), after the safety cut; null before
+    // a run. TurnSpreadNote says in plain words when it is less than polar_align.turn_spread_deg, and why.
+    double? TurnSpreadDeg = null,
+    string? TurnSpreadNote = null,
+    // The live loop's smoothed readout: the readings its errors average (0 outside it), their noise 1σ (arcmin; null under
+    // two readings; already inside CurrentSigmaArcmin there) and whether the readout is steady.
+    int LiveSamples = 0,
+    double? LiveSigmaArcmin = null,
+    bool Steady = false,
+    // The repeat test this run makes (POST /polaralign/precision); null for an align run and before any run.
+    PolarAlignPrecisionDto? Precision = null,
+    // The newest stored repeat test, of any session: for a before/after comparison. Null when none was stored.
+    PolarAlignPrecisionSummaryDto? LastPrecision = null,
+    // The last Guiding Assistant drift measurement of 10 minutes or more, beside this result; null when there is none.
+    PolarAlignDriftCheckDto? DriftCheck = null,
+    // Where this run started (PolarAlignStartModes: "home" or "here"); null before the first run. From here a run never
+    // goes Home: its verify measurement and its repeat test turn back the way they came.
+    string? StartMode = null);
+
+/// <summary>One measurement of a repeat test: the verify measurement's errors and its stated 1σ (arcmin).</summary>
+public sealed record PolarAlignPrecisionMeasurementDto(
+    double AltitudeErrorArcmin,
+    double AzimuthErrorArcmin,
+    double TotalErrorArcmin,
+    double? TotalSigmaArcmin);
+
+/// <summary>A repeat test (<c>POST /equipment/polaralign/precision</c>): the verify measurement made <c>Count</c> times,
+/// nothing adjusted between them. <c>Spread*</c> is the sample standard deviation of each error across the measurements,
+/// the measured precision (<c>SpreadTotalArcmin</c> = √(sd(alt)² + sd(az)²), comparable with a measurement's stated total
+/// 1σ); null until two are in. <c>StatedSigmaArcmin</c> is the rms of the measurements' stated total 1σ.
+/// <c>Previous</c> is the newest test stored before this one, for a before/after comparison.</summary>
+public sealed record PolarAlignPrecisionDto(
+    int Count,
+    int Done,
+    IReadOnlyList<PolarAlignPrecisionMeasurementDto> Measurements,
+    double? MeanAltitudeArcmin,
+    double? MeanAzimuthArcmin,
+    double? MeanTotalArcmin,
+    double? SpreadAltitudeArcmin,
+    double? SpreadAzimuthArcmin,
+    double? SpreadTotalArcmin,
+    double? StatedSigmaArcmin,
+    DateTimeOffset? FinishedUtc,
+    PolarAlignPrecisionSummaryDto? Previous);
+
+/// <summary>A stored repeat test, in short.</summary>
+public sealed record PolarAlignPrecisionSummaryDto(
+    DateTimeOffset FinishedUtc,
+    int Count,
+    double MeanTotalArcmin,
+    double? SpreadTotalArcmin,
+    double? StatedSigmaArcmin);
+
+/// <summary>The Guiding Assistant's drift-based polar error (the Checklist's Guiding step, a run of 10 minutes or more near
+/// Dec 0 and the meridian), beside Polar Align's own result. <c>LowerBound</c>: the guider says the true error is at least
+/// this. The guider gives no uncertainty: <c>SigmaArcmin</c> is Ara's rough estimate, max(0.5′, 30% of the value), and
+/// <c>Rough</c> says so. <c>Agreement</c> compares it with the Polar Align result shown (the verdict, else the last result,
+/// whose error and 1σ are <c>Compared*</c>): <c>agrees</c>, <c>drift_higher</c>, <c>drift_lower</c>, or null when there is
+/// none. Drift also holds backlash creep, flexure and refraction, so it often reads higher. <c>AfterAlignment</c>: the drift
+/// was measured after that result (a real cross-check); false: it describes an earlier alignment.</summary>
+public sealed record PolarAlignDriftCheckDto(
+    double ErrorArcmin,
+    bool LowerBound,
+    double SigmaArcmin,
+    bool Rough,
+    DateTimeOffset MeasuredUtc,
+    double Seconds,
+    double? DecDeg,
+    string? Agreement,
+    double? ComparedErrorArcmin,
+    double? ComparedSigmaArcmin,
+    bool? AfterAlignment);
+
+/// <summary>The tokens of <see cref="PolarAlignDriftCheckDto.Agreement"/>.</summary>
+public static class PolarAlignDriftAgreement {
+    public const string Agrees = "agrees";
+    public const string DriftHigher = "drift_higher";
+    public const string DriftLower = "drift_lower";
+}
+
+/// <summary><c>POST /equipment/polaralign/precision</c>: how many verify measurements the repeat test makes (2–5; null =
+/// 3).</summary>
+public sealed record PolarAlignPrecisionRequestDto(int? Count = null);
 
 /// <summary>#2072 — the tokens of <see cref="PolarAlignStateDto.ReadoutCaution"/>.</summary>
 public static class PolarAlignReadoutCautions {

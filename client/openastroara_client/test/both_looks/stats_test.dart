@@ -9,6 +9,7 @@ import 'package:openastroara/state/stats/stats_targets_state.dart';
 import 'package:openastroara/widgets/stats/achievements_section.dart';
 import 'package:openastroara/widgets/stats/best_frames_section.dart';
 import 'package:openastroara/widgets/stats/charts/calendar_heatmap.dart';
+import 'package:openastroara/widgets/stats/guiding_night_section.dart';
 import 'package:openastroara/widgets/stats/overview_section.dart';
 
 import 'fake_rig.dart';
@@ -24,7 +25,7 @@ void main() {
     (Look.full, 'Stats'),
   ]) {
     testWidgets(
-      '${look.title}: Stats shows the same four sections, and Back leaves it',
+      '${look.title}: Stats shows the same five sections, Guiding tonight among them, and Back leaves it',
       (tester) async {
         final container = await showLook(tester, look, FakeRig());
         expect(
@@ -46,6 +47,7 @@ void main() {
         expect(sections, [
           OverviewSection,
           CalendarHeatmap,
+          GuidingNightSection,
           BestFramesSection,
           AchievementsSection,
         ]);

@@ -79,7 +79,7 @@ namespace OpenAstroAra.Server.Services {
         // §45.12 defaults (profile-configurable settings are the next slice — these are the playbook
         // values). The PA-session lease (timeout, renew interval) belongs to GuideCameraCustody.
         internal const int MaxConsecutiveSolveFailures = 5;
-        private const int SeedSolveAttempts = 3;
+        internal const int SeedSolveAttempts = 3;
 
         // Instance (not const) so tests — InternalsVisibleTo — shrink the cadences: the real values
         // would make a paused-then-resume loop test take tens of seconds of wall clock. The §45.12
@@ -180,6 +180,11 @@ namespace OpenAstroAra.Server.Services {
         private readonly IMountClockGate? _mountClock;
         // This routine's hold on the Guide Camera (ADR 0016); null when it holds none. Guarded by _gate.
         private GuideCameraCustody.Claim? _claim;
+        // L.2 — the plate-solve position check a start from here runs on its first point when the mount's position is
+        // unverified; null where none is wired (then such a start is refused as from Home).
+        private readonly Func<IPoseSolveCheckService?>? _poseCheck;
+        // Where the current (or last) run started (PolarAlignStartModes); null before the first run. Guarded by _gate.
+        private string? _startMode;
 
         internal PolarAlignService(
                 IGuideCapture guider,
@@ -193,8 +198,10 @@ namespace OpenAstroAra.Server.Services {
                 IPolarAlignFrameFetcher? frameFetcher = null,
                 IPolarAlignMainCameraSolver? mainCamera = null,
                 IPolarAlignerSource? aligner = null,
-                IMountClockGate? mountClock = null) {
+                IMountClockGate? mountClock = null,
+                Func<IPoseSolveCheckService?>? poseCheck = null) {
             _guider = guider;
+            _poseCheck = poseCheck;
             _mountClock = mountClock;
             _alignerSource = aligner;
             _mainCamera = mainCamera;
@@ -210,7 +217,10 @@ namespace OpenAstroAra.Server.Services {
         }
 
         public Task<PolarAlignStateDto> GetStatusAsync(CancellationToken ct) {
+            LoadLastPrecisionOnce();
+            var assistant = ReadAssistantRecord();
             lock (_gate) {
+                var sigma = ReadoutSigmaLocked();
                 var total = _altErrorArcmin is double alt && _azErrorArcmin is double az
                     ? (double?)Math.Sqrt(alt * alt + az * az)
                     : null;
@@ -232,17 +242,28 @@ namespace OpenAstroAra.Server.Services {
                     ReadoutCaution: _state is "adjusting" or "paused" ? _readoutCaution : null,
                     Camera: _camera,
                     MeasurementNoisy: _measurementNoisy,
-                    // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it.
-                    CurrentSigmaArcmin: total is null ? null : RoundedSigma(_fitSigma?.TotalSigmaArcmin),
-                    AzimuthSigmaArcmin: total is null ? null : RoundedSigma(_fitSigma?.AzSigmaArcmin),
-                    AltitudeSigmaArcmin: total is null ? null : RoundedSigma(_fitSigma?.AltSigmaArcmin)));
+                    // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it: the fit's, with
+                    // the smoothed live readings' noise in the live loop.
+                    CurrentSigmaArcmin: total is null ? null : RoundedSigma(sigma?.TotalSigmaArcmin),
+                    AzimuthSigmaArcmin: total is null ? null : RoundedSigma(sigma?.AzSigmaArcmin),
+                    AltitudeSigmaArcmin: total is null ? null : RoundedSigma(sigma?.AltSigmaArcmin),
+                    TurnSpreadDeg: _turnSpreadDeg,
+                    TurnSpreadNote: _turnSpreadNote,
+                    LiveSamples: _liveSamples,
+                    LiveSigmaArcmin: RoundedSigma(LiveSigmaLocked()),
+                    Steady: _steady,
+                    Precision: PrecisionDtoLocked(),
+                    LastPrecision: _lastPrecision,
+                    DriftCheck: DriftCheckLocked(assistant),
+                    StartMode: _startMode));
             }
         }
 
-        // Caller holds _gate. Records the run's final error when it has one (a stop before the first solve has none).
+        // Caller holds _gate. Records the run's final error when it has one (a stop before the first solve has none),
+        // rounded as the check's total is, so the two never read 0.99 and 0.9902 for one measurement.
         private void RecordLastResultLocked() {
             if (_altErrorArcmin is double alt && _azErrorArcmin is double az) {
-                _lastResult = new PolarAlignLastResultDto(Math.Sqrt(alt * alt + az * az), DateTimeOffset.UtcNow);
+                _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow);
             }
         }
 
@@ -317,7 +338,9 @@ namespace OpenAstroAra.Server.Services {
         /// clock verified (<see cref="IMountClockGate"/>), the mount's position trusted (the mount layer's own refusal,
         /// which the run's motor commands would meet anyway), and a guider that neither guides nor calibrates.
         /// </summary>
-        private async Task ThrowIfStartRefusedAsync(CancellationToken ct) {
+        /// <param name="fromHere">A start from here: an unverified position is not refused when the plate-solve check is
+        /// wired, because the run's first solve checks it before any turn (<see cref="SolveFirstPointFromHereAsync"/>).</param>
+        private async Task ThrowIfStartRefusedAsync(CancellationToken ct, bool fromHere = false) {
             var info = _mount.GetInfo();
             if (info is not { Connected: true }) {
                 throw new InvalidOperationException(MountNotConnectedMessage);
@@ -332,7 +355,8 @@ namespace OpenAstroAra.Server.Services {
             if (_mountClock?.MountClockMotionRefusal() is { } clockRefusal) {
                 throw new RefusalException(RefusalCatalog.MountClockNotVerified, clockRefusal);
             }
-            if (await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } reason) {
+            if (await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false) is { } reason
+                    && !(fromHere && reason != MountPoseTrust.NotReadYet && _poseCheck?.Invoke() is not null)) {
                 throw TelescopeService.PositionUnverifiedRefusal(reason, info.CanFindHome, _motionControl.HomeIsSensorSearch);
             }
             ThrowIfGuiderBusy();
@@ -358,7 +382,28 @@ namespace OpenAstroAra.Server.Services {
         /// start (409 by the endpoint; a <see cref="RefusalException"/> carries its cause). The lease is taken through the
         /// custody module before the guider's capture idles and its loop stops; when either fails, the lease is given back.
         /// </summary>
-        public async Task<OperationAcceptedDto> StartAsync(string? idempotencyKey, CancellationToken ct) {
+        public Task<OperationAcceptedDto> StartAsync(string? idempotencyKey, CancellationToken ct) =>
+            StartRunAsync(precisionCount: null, mode: null, idempotencyKey, ct);
+
+        /// <inheritdoc />
+        public Task<OperationAcceptedDto> StartFromAsync(string? mode, string? idempotencyKey, CancellationToken ct) {
+            ThrowIfUnknownMode(mode);
+            return StartRunAsync(precisionCount: null, mode, idempotencyKey, ct);
+        }
+
+        private static void ThrowIfUnknownMode(string? mode) {
+            if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+                throw new ArgumentException("mode must be \"home\" or \"here\"", nameof(mode));
+            }
+        }
+
+        /// <summary>A run of either kind: the align run (<paramref name="precisionCount"/> null) or a repeat test of that many
+        /// verify measurements (<see cref="StartPrecisionAsync"/>). The same checks, hold and camera for both.</summary>
+        /// <param name="mode">Where the run starts (<see cref="PolarAlignStartModes"/>); null = the profile's last choice. A
+        /// named mode becomes the profile's choice once the run is launched.</param>
+        private async Task<OperationAcceptedDto> StartRunAsync(int? precisionCount, string? mode, string? idempotencyKey, CancellationToken ct) {
+            var precision = precisionCount is int;
+            var acceptedAs = precision ? "polar-align.precision" : "polar-align.start";
             // The run's one reading of the mount's stop count, taken at the call like a REST GoTo's: a Stop Mount,
             // Emergency Stop, park or Find Home from here on ends the run before it moves (ThrowIfStoppedFromOutside).
             var abortEpochAtCall = _motionControl.AbortEpoch;
@@ -380,7 +425,7 @@ namespace OpenAstroAra.Server.Services {
                 lock (_gate) {
                     if (_active) {
                         // A retry of the same start is a no-op accept.
-                        return Accepted("polar-align.start", idempotencyKey);
+                        return Accepted(acceptedAs, idempotencyKey);
                     }
                 }
                 // Drain any prior run FIRST (a self-terminated failure flips _active synchronously,
@@ -404,15 +449,39 @@ namespace OpenAstroAra.Server.Services {
                 priorEnd?.ReleaseHold(); // a run that never unwound gives the mount's motion owner back here
                 priorCts?.Dispose();
                 var guiderClient = _guider.ConnectedLink();
-                await ThrowIfStartRefusedAsync(ct).ConfigureAwait(false);
+                var startMode = mode ?? PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings()).StartMode;
+                var fromHere = startMode == PolarAlignStartModes.Here;
+                await ThrowIfStartRefusedAsync(ct, fromHere).ConfigureAwait(false);
                 // The mount's motion owner for the whole run, the adjust loop included: a GoTo, Center, Park or Home is
                 // refused from here until the run's exit has stopped the mount (the run lends it to its own Find Home,
                 // GoHomeAsync). Taken before Home is checked, so nothing of the daemon's moves the mount off Home after
                 // the check. Given back (the catch below) when the start fails before the run takes it over.
                 startHold = AcquireMountForRun();
-                ThrowIfNotAtHome();
+                if (!fromHere) {
+                    ThrowIfNotAtHome();
+                }
                 var site = _profileStore.GetSiteSettings();
-                var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings());
+                var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings()) with { StartMode = startMode };
+                double spreadDeg;
+                string? spreadNote;
+                if (fromHere) {
+                    // From here: the whole planned turn checked from where the mount points (PolarAlignService.FromHere.cs),
+                    // every measurement of the run from this one start; the plan sets the way and the spread.
+                    var plan = await PlanFromHereNowAsync(settings, site, precisionCount ?? 2, ct).ConfigureAwait(false);
+                    (spreadDeg, spreadNote) = (plan.SpreadDeg, plan.Note);
+                    settings = settings with { TurnSpreadDeg = spreadDeg, EastDirection = plan.East };
+                } else {
+                    // The run's spread, cut so the counterweight stays at or under level (PolarAlignService.Spread.cs). On a
+                    // mount that cannot find Home all of the run's measurements turn from one start, and their tracking adds up.
+                    var findsHome = _mount.GetInfo().CanFindHome;
+                    (spreadDeg, spreadNote) = SafeTurnSpread(settings, findsHome ? 1 : precisionCount ?? 2);
+                    settings = settings with { TurnSpreadDeg = spreadDeg };
+                }
+                if (spreadNote is not null) {
+                    LogSpreadCut(settings.TurnSpreadDeg, spreadNote);
+                }
+                // The stored repeat test before this one, for the before/after comparison.
+                var previousPrecision = precision ? await ReadLastPrecisionAsync(ct).ConfigureAwait(false) : null;
                 var mainCamera = _mainCamera;
                 var camera = settings.Camera;
                 if (camera == PolarAlignCameras.Main) {
@@ -461,9 +530,13 @@ namespace OpenAstroAra.Server.Services {
                     } else {
                         _liveRun = (runCts, runEnd);
                         _active = true;
-                        _state = "seeding";
-                        _stage = PolarAlignStages.Align;
+                        _state = precision ? "checking" : "seeding";
+                        _stage = precision ? PolarAlignStages.Verify : PolarAlignStages.Align;
+                        _precision = precisionCount is int k ? new PrecisionRun(k, previousPrecision) : null;
+                        NoteTurnSpreadLocked(spreadDeg, spreadNote);
+                        ClearLiveNoiseLocked();
                         _camera = camera;
+                        _startMode = startMode;
                         _measurementNoisy = false;
                         _checkSolvesDone = 0;
                         _checkResult = null;
@@ -512,10 +585,17 @@ namespace OpenAstroAra.Server.Services {
                 // `started` goes out BEFORE the run task exists: the run's first stage event is only a directory
                 // create away, and a client must fold `started` first.
                 await PublishAsync(WsEventCatalog.PolarAlignStarted, new JsonObject {
-                    ["state"] = "seeding", ["stage"] = PolarAlignStages.Align, ["camera"] = camera,
+                    ["state"] = precision ? "checking" : "seeding",
+                    ["stage"] = precision ? PolarAlignStages.Verify : PolarAlignStages.Align,
+                    ["camera"] = camera,
+                    ["mode"] = precision ? "precision" : "align",
+                    ["turn_spread_deg"] = spreadDeg,
+                    ["turn_spread_note"] = spreadNote,
+                    ["start_mode"] = startMode,
                 }).ConfigureAwait(false);
+                RememberStartMode(mode);
                 _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, settings, camera, gen, startSeq, runEnd, runToken), CancellationToken.None);
-                return Accepted("polar-align.start", idempotencyKey);
+                return Accepted(acceptedAs, idempotencyKey);
             } catch {
                 startHold?.Dispose(); // a start that failed before its run took the mount gives it back
                 throw;
@@ -892,11 +972,22 @@ namespace OpenAstroAra.Server.Services {
                 var main = camera == PolarAlignCameras.Main
                     ? mainCamera ?? throw new InvalidOperationException("a main-camera measurement started without a main-camera solver")
                     : null;
+                bool repeatTest;
+                lock (_gate) {
+                    repeatTest = _precision is not null;
+                }
+                if (repeatTest) {
+                    // The repeat test: the verify measurement again and again from Home, nothing adjusted between them.
+                    var precisionResult = await RunPrecisionStagesAsync(guiderClient, main, workDir, site, settings, renew, end, gen, ct).ConfigureAwait(false);
+                    await StopMountOrFailAsync("checked", runGoesOn: false).ConfigureAwait(false);
+                    await FinishPrecisionAsync(gen, precisionResult).ConfigureAwait(false);
+                    return;
+                }
                 // The align measurement from the mount's Home position, and its live loop until Done (a Stop cancels the run).
                 await RunAlignStageAsync(guiderClient, main, site, settings, workDir, renew, end, gen, ct).ConfigureAwait(false);
                 // Done: the adjust readout is recorded, then the mount and the Polar Aligner (#2069) are stopped and
                 // confirmed before the mount moves again.
-                var done = await BeginVerifyAsync(gen).ConfigureAwait(false);
+                var done = await BeginVerifyAsync(settings, gen).ConfigureAwait(false);
                 var alignerStopping = EndAlignerOnceAsync();
                 await StopMountOrFailAsync("done", runGoesOn: true).ConfigureAwait(false);
                 if (!await alignerStopping.ConfigureAwait(false)) {
@@ -1058,18 +1149,28 @@ namespace OpenAstroAra.Server.Services {
                 consecutiveFailures = 0;
                 hint = (s.RaDegJnow, s.DecDegJnow);
                 var (altErr, azErr) = toError(s, DateTimeOffset.UtcNow);
-
-                SetErrors(gen, altErr, azErr, "adjusting", frameId);
                 LogLiveReadout(frameId, altErr, azErr, s.RaDegJnow, s.DecDegJnow, tracking);
+                // The readout shows the smoothed mean (single readings jump with seeing); the Polar Aligner acts on each.
+                var smoothed = SmoothLiveReading(gen, frameId, altErr, azErr);
+                SetErrors(gen, smoothed.AltArcmin, smoothed.AzArcmin, "adjusting", frameId);
                 lock (_gate) {
                     if (_generation == gen) {
                         _liveIterations = iteration;
                     }
                 }
                 await CompleteFrameAsync(gen, frameId, s, timing, consecutiveSolveFailures: 0).ConfigureAwait(false);
-                await PublishProgressAsync(gen, iteration, altErr, azErr, solved: true).ConfigureAwait(false);
+                await PublishProgressAsync(gen, iteration, smoothed.AltArcmin, smoothed.AzArcmin, solved: true).ConfigureAwait(false);
                 // #1971: the motors' turn. The frame after it measures what they did.
+                int movesBefore;
+                lock (_gate) {
+                    movesBefore = _alignerMoves;
+                }
                 await CorrectAsync(gen, altErr, azErr, settings, ct).ConfigureAwait(false);
+                lock (_gate) {
+                    if (_alignerMoves != movesBefore) {
+                        _smoother.Reset(); // the motors moved the axis: readings from before the move no longer stand
+                    }
+                }
 
                 var elapsed = DateTimeOffset.UtcNow - iterationStart;
                 if (settings.LoopMode != PolarAlignLoopModes.SingleFrame && elapsed < cadence) {
@@ -1142,12 +1243,14 @@ namespace OpenAstroAra.Server.Services {
         internal const double MaxPointScatterArcsec = 3.0;
 
         /// <summary>One point of a measurement (the align seed's or the verify measurement's): <see cref="PolarAlignSettingsDto.FramesPerPoint"/>
-        /// frames with the mount still, averaged as unit vectors (#2082), with the rms scatter of the solves about their
-        /// mean logged in arcseconds. A point scattered over <see cref="MaxPointScatterArcsec"/> is retaken once; still
-        /// over it (or with no solve in the retake: the first set stands), the run goes on and its result is flagged noisy
-        /// (<see cref="MarkMeasurementNoisy"/>). A frame that
-        /// does not solve is retried, up to <c>SeedSolveAttempts</c> failures per set; a set with no solve fails the
-        /// routine (a seed that can't solve means clouds/focus problems the live loop can't fix either).</summary>
+        /// good solves with the mount still, averaged as unit vectors (#2082), with the rms scatter of the solves about their
+        /// mean logged in arcseconds. A frame that does not solve is retaken until the point has its solves, up to
+        /// <see cref="MaxPointTries"/> frames (2026-12-16: a verify point kept on one solve of three). A set with fewer than
+        /// <see cref="MinGoodSolves"/> is retaken once as a whole; still short, the run stops and says why. A first set with
+        /// no solve in <c>SeedSolveAttempts</c> frames fails the routine at once (clouds or focus the live loop can't fix
+        /// either). A point scattered over <see cref="MaxPointScatterArcsec"/> is retaken once; still over it (or with no
+        /// solve in the retake: the first set stands), the run goes on and its result is flagged noisy
+        /// (<see cref="MarkMeasurementNoisy"/>).</summary>
         /// <returns>The point's mean pointing and the mean time of its solves (the three-point fit moves each point to
         /// the last one's time by the Earth's turn since it was taken).</returns>
         private async Task<(PolarAlignSolveOutcome Point, DateTimeOffset At)> SolveSeedFrameAsync(
@@ -1156,6 +1259,20 @@ namespace OpenAstroAra.Server.Services {
             var frames = FramesPerPoint(settings);
             var set = (await SolvePointSetAsync(capture, frameId, hint, settings, frames, attemptsBefore: 0, gen, ct).ConfigureAwait(false))!;
             LogPointScatter(frameId, set.Solved, set.Failed, set.Point.RaDegJnow, set.Point.DecDegJnow, set.ScatterArcsec);
+            var minGood = MinGoodSolves(frames);
+            if (set.Solved < minGood) {
+                // Too few solves to trust the point's mean: the whole point once more, the mount still where it was.
+                LogPointShort(frameId, set.Solved, set.Solved + set.Failed, minGood);
+                var again = await SolvePointSetAsync(capture, frameId, (set.Point.RaDegJnow, set.Point.DecDegJnow), settings, frames,
+                    attemptsBefore: set.Attempts, gen, ct, retake: true).ConfigureAwait(false);
+                if (again is null || again.Solved < minGood) {
+                    var tries = MaxPointTries(frames);
+                    throw new RoutineFailedException("seed_solve_failed", string.Create(CultureInfo.InvariantCulture,
+                        $"the {frameId} point solved only {Math.Max(set.Solved, again?.Solved ?? 0)} of {tries} frames, twice — too few to trust the measurement. Check for cloud, dew or a star field that is too sparse, then start again"));
+                }
+                set = again;
+                LogPointScatter(frameId, set.Solved, set.Failed, set.Point.RaDegJnow, set.Point.DecDegJnow, set.ScatterArcsec);
+            }
             if (set.ScatterArcsec > MaxPointScatterArcsec) {
                 LogPointRetake(frameId, set.ScatterArcsec, MaxPointScatterArcsec);
                 var retake = await SolvePointSetAsync(capture, frameId, (set.Point.RaDegJnow, set.Point.DecDegJnow), settings, frames,
@@ -1180,6 +1297,13 @@ namespace OpenAstroAra.Server.Services {
         private static int FramesPerPoint(PolarAlignSettingsDto settings) =>
             Math.Clamp(settings.FramesPerPoint, PolarAlignSettingsClamp.MinFramesPerPoint, PolarAlignSettingsClamp.MaxFramesPerPoint);
 
+        /// <summary>The most frames one set of a point takes to reach its <paramref name="frames"/> good solves: twice
+        /// as many (6 for 3), and never fewer than <c>SeedSolveAttempts</c>.</summary>
+        internal static int MaxPointTries(int frames) => Math.Max(SeedSolveAttempts, 2 * frames);
+
+        /// <summary>The fewest good solves a point is accepted on: 2 (1 when the profile asks for one frame).</summary>
+        internal static int MinGoodSolves(int frames) => Math.Min(2, Math.Max(1, frames));
+
         /// <summary>One set of a point's frames (<see cref="SolveSeedFrameAsync"/>).</summary>
         private sealed record PointSet(PolarAlignSolveOutcome Point, DateTimeOffset At, int Solved, int Failed, double ScatterArcsec, int Attempts);
 
@@ -1194,7 +1318,10 @@ namespace OpenAstroAra.Server.Services {
             var failed = 0;
             var attempt = attemptsBefore;
             var frameHint = hint;
-            while (solves.Count < frames && failed < SeedSolveAttempts) {
+            var maxTries = attemptsBefore + MaxPointTries(frames);
+            // Until the point has its solves, within its tries; a set whose first SeedSolveAttempts frames all fail stops
+            // there (no solve at all is clouds or focus, and a dark site's night is not spent on it).
+            while (solves.Count < frames && attempt < maxTries && !(solves.Count == 0 && failed >= SeedSolveAttempts)) {
                 attempt++;
                 // The frame kept for the focal-length measurement: the last one a set with no solve may take.
                 var timing = new FrameTiming { KeepUnsolvedFrame = !retake && solves.Count == 0 && failed == SeedSolveAttempts - 1 };
@@ -1682,11 +1809,17 @@ namespace OpenAstroAra.Server.Services {
             string? caution;
             bool noisy;
             FitUncertainty? sigma;
+            int liveSamples;
+            double? liveSigma;
+            bool steady;
             lock (_gate) {
                 stage = _stage;
                 caution = _readoutCaution;
                 noisy = _measurementNoisy;
-                sigma = _fitSigma;
+                sigma = ReadoutSigmaLocked();
+                liveSamples = _liveSamples;
+                liveSigma = LiveSigmaLocked();
+                steady = _steady;
             }
             return PublishAsync(WsEventCatalog.PolarAlignProgress, new JsonObject {
                 ["stage"] = stage,
@@ -1696,12 +1829,16 @@ namespace OpenAstroAra.Server.Services {
                 ["altitude_error_arcmin"] = Math.Round(altErrArcmin, 2),
                 ["azimuth_error_arcmin"] = Math.Round(azErrArcmin, 2),
                 ["total_error_arcmin"] = Math.Round(total, 2),
-                // #2072 — the readout's 1σ (the seed fit's), beside each error.
+                // #2072 — the readout's 1σ (the seed fit's, with the live readings' noise), beside each error.
                 ["altitude_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AltSigmaArcmin, 2),
                 ["azimuth_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AzSigmaArcmin, 2),
                 ["total_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.TotalSigmaArcmin, 2),
                 ["zone"] = total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
                 ["solved"] = solved,
+                // The smoothed live readout: how many readings it rests on, their noise, and whether it is steady.
+                ["live_samples"] = liveSamples,
+                ["live_sigma_arcmin"] = liveSigma is double ls ? Math.Round(ls, 2) : null,
+                ["steady"] = steady,
             });
         }
 
@@ -1803,6 +1940,12 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(EventId = 4574, Level = LogLevel.Information, Message = "§45 polar-align {Frame}: {Solved} solves averaged ({Failed} failed), mean RA {RaDeg:F5}° Dec {DecDeg:F5}° (JNOW), rms scatter {ScatterArcsec:F2}″")]
         private partial void LogPointScatter(string frame, int solved, int failed, double raDeg, double decDeg, double scatterArcsec);
+
+        [LoggerMessage(EventId = 4584, Level = LogLevel.Warning, Message = "§45 polar-align: the measurements turn {SpreadDeg:F0}° in all — {Note}")]
+        private partial void LogSpreadCut(double spreadDeg, string note);
+
+        [LoggerMessage(EventId = 4578, Level = LogLevel.Warning, Message = "§45 polar-align {Frame}: only {Solved} of {Tries} frames solved (needs {MinGood}) — retaking the point")]
+        private partial void LogPointShort(string frame, int solved, int tries, int minGood);
 
         [LoggerMessage(EventId = 4575, Level = LogLevel.Information, Message = "§45 polar-align {Frame}: rms scatter {ScatterArcsec:F2}″ is over {LimitArcsec:F0}″ — retaking the point once")]
         private partial void LogPointRetake(string frame, double scatterArcsec, double limitArcsec);

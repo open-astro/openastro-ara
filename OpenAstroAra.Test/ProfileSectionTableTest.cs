@@ -46,7 +46,8 @@ internal static class ProfileSectionSamples {
         ["TrackingCalibration"] = new TrackingCalibrationDto(CeilingSeconds: 45, MeasuredUtc: Now, PolarAlignErrorArcmin: 3,
             PixelScaleArcsec: 1.2, SeeingFwhmArcsec: 2.5, PriorSeconds: null, Source: "measured", Rungs: []),
         ["SkyModelCalibration"] = new SkyModelCalibrationDto(Now, 5, []),
-        ["CalibrationState"] = new CalibrationStateDto(new GuiderCalibrationEntryDto(true, Now), new GuiderCalibrationEntryDto(true, Now)),
+        ["CalibrationState"] = new CalibrationStateDto(new GuiderCalibrationEntryDto(true, Now), new GuiderCalibrationEntryDto(true, Now),
+            new GuidingTuneRecordDto(Now, "rig", 3), new GuidingTuneRecordDto(Now, "rig", 3)),
         ["EquipmentIdentity"] = new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { ["camera"] = new("uid-1", "Sample cam", Now) }),
         ["SavedTargets"] = new SavedTargetsDto([new SavedTargetDto("M31", ["Andromeda"], 10.5, 41.25, "typed", Now)]),
         ["FilterFocusOffsets"] = new FilterFocusOffsetsDto([new FilterFocusOffsetDto(2, 14)]),
@@ -69,7 +70,8 @@ internal static class ProfileSectionSamples {
         if (nudged) {
             var sample = ctor.Invoke(args);
             // #1589 — "Stop before meridian" heals onto its choices on write, so its nudge is the next choice.
-            return sample is SafetyPoliciesDto safety ? safety with { MeridianPauseMin = MeridianPause.Snap(safety.MeridianPauseMin) } : sample;
+            return sample is SafetyPoliciesDto safety ? safety with { MeridianPauseMin = MeridianPause.Snap(safety.MeridianPauseMin) }
+                : sample;
         }
         throw new InvalidOperationException($"No sample for section {section.Name}: add one to ProfileSectionSamples.Hand.");
     }

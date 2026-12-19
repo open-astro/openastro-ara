@@ -20,9 +20,11 @@ import '../support/settings_values.dart';
 
 class _Api implements PolarAlignClient {
   @override
+  Future<void> measurePrecision({int count = 3}) async {}
+  @override
   Future<PolarAlignStatus?> getStatus() async => null;
   @override
-  Future<void> start() async {}
+  Future<void> start({String? mode}) async {}
   @override
   Future<void> stop() async {}
   @override

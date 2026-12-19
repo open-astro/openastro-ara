@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Interfaces;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
@@ -43,6 +44,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
 
     private Timer? _starLostTimer;                 // armed on star_lost, disarmed by a settled guide step (under _gate)
     private DateTimeOffset? _settledSinceUtc;      // the current run of guide steps inside the settle distance (under _gate)
+    private double? _ditherSettleArcsec;           // the settle tolerance the latest dither used, until guiding stops (under _gate)
     private bool _guidingSeen;                     // a guide step or guiding_started since the last guiding_stopped
     private bool _starLostReacted;                 // the reaction ran for the current lost-star episode
     private EquipmentFaultEvent? _starLostFault;   // the published star-lost fault, recovered when the star is back
@@ -74,6 +76,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
                     // user resumes.
                     _guidingSeen = false;
                     _settledSinceUtc = null;
+                    _ditherSettleArcsec = null;
                     _guidingStoppedUtc ??= DateTimeOffset.UtcNow;
                     DisarmStarLostWatchLocked();
                     if (_recoveryStopPending) {
@@ -163,11 +166,14 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
         LogStarLostGraceElapsed((int)StarLostGrace.TotalSeconds);
     }
 
-    // The profile's settle rule, PHD2's own: the total error (RA and Dec together, pixels) inside
-    // SettlePixels for SettleTime seconds. Caller holds _gate.
+    // The profile's settle rule, PHD2's own: the total error (RA and Dec together, guide pixels) inside the
+    // settle tolerance for SettleTime seconds. The tolerance is the profile's arc-seconds, or the wider one the
+    // latest dither asked for (twice the RMS before it, GuidingUnits.SettleToleranceArcsec), in guide pixels.
+    // Caller holds _gate.
     private void TrackSettleLocked(IGuideStep step) {
         var settings = _profileService.ActiveProfile.GuiderSettings;
-        if (Math.Sqrt((step.RADistanceRaw * step.RADistanceRaw) + (step.DECDistanceRaw * step.DECDistanceRaw)) <= settings.SettlePixels) {
+        var tolerancePx = GuidingUnits.SettleGuidePx(_ditherSettleArcsec ?? settings.SettleArcsec, _guider?.GuideImageScale());
+        if (Math.Sqrt((step.RADistanceRaw * step.RADistanceRaw) + (step.DECDistanceRaw * step.DECDistanceRaw)) <= tolerancePx) {
             _settledSinceUtc ??= DateTimeOffset.UtcNow;
         } else {
             _settledSinceUtc = null;

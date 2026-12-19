@@ -74,6 +74,29 @@ class _Mount extends MountNotifier {
     reconnects++;
     return true;
   }
+
+  /// Item L — connected, its position unverified for [reason] (null: trusted).
+  void pose(String? reason, {bool tracking = false}) => state = AsyncData(
+    MountStatus.fromJson({
+      'device_id': 'd',
+      'name': 'AM5',
+      'state': 'connected',
+      'runtime': {
+        'state': 'idle',
+        'at_home': true,
+        'tracking': tracking,
+        'position_unverified': reason != null,
+        'position_unverified_reason': reason,
+      },
+    }),
+  );
+
+  var confirms = 0;
+  @override
+  Future<bool> confirmHome() async {
+    confirms++;
+    return true;
+  }
 }
 
 class _Run extends SequenceRunStateNotifier {
@@ -395,5 +418,39 @@ void main() {
       await drop();
       expect(prompts().single.rigWords, 'Put the lens cap on.');
     });
+  });
+
+  // Item L — the Home question right after the mount connects saying Home.
+  test('the Home question is raised once per connection and goes when the position is trusted', () async {
+    await start();
+    mount.pose('at_home_on_connect');
+    await pumpEventQueue();
+    expect(kinds(), [RigPromptKind.mountHomeOnConnect]);
+    close(prompts().single);
+    mount.pose('at_home_on_connect', tracking: true);
+    await pumpEventQueue();
+    expect(prompts(), isEmpty, reason: 'answered: no nagging on this connection');
+    mount.report(EquipmentConnectionState.disconnected);
+    await pumpEventQueue();
+    mount.pose('at_home_on_connect');
+    await pumpEventQueue();
+    expect(kinds(), [RigPromptKind.mountHomeOnConnect], reason: 'a new connection asks again');
+    mount.pose(null);
+    await pumpEventQueue();
+    expect(prompts(), isEmpty, reason: 'trusted: nothing to ask');
+  });
+
+  test('the Home question is not raised for another reason, and its Yes confirms Home', () async {
+    await start();
+    mount.pose('pose_jump_in_session');
+    await pumpEventQueue();
+    expect(prompts(), isEmpty, reason: 'only a mount that said Home as it connected');
+    mount.report(EquipmentConnectionState.disconnected);
+    await pumpEventQueue();
+    mount.pose('at_home_on_connect');
+    await pumpEventQueue();
+    await c.read(rigPromptsProvider.notifier).confirmHome(prompts().single);
+    expect(mount.confirms, 1);
+    expect(prompts(), isEmpty);
   });
 }

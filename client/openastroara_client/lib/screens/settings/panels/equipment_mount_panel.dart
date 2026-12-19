@@ -16,6 +16,8 @@ import '../../../util/slew_rates.dart';
 import '../../../util/tracking_rate_words.dart';
 import '../../../widgets/help_icon.dart';
 import '../../../widgets/equipment/ask_before_gear_moves.dart';
+import '../../../widgets/equipment/mount_home_question.dart';
+import '../../../widgets/equipment/mount_pointing_readout.dart';
 import '../../../widgets/equipment/mount_pointing_check.dart';
 import '../../../widgets/equipment/pose_solve_check.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
@@ -303,7 +305,20 @@ class _MountBody extends ConsumerWidget {
     Future<bool> Function() action,
   ) async {
     if (await mayMoveGear(context, move) && context.mounted) {
-      await _run(context, ref, verb, action);
+      // Item L — refused for an unverified mount: ask "Is the mount at Home?"
+      // here, then go again after a yes.
+      await _run(
+        context,
+        ref,
+        verb,
+        () => retryAfterHomeQuestion(
+          context,
+          move == GearMove.parkMount
+              ? MountHomeAction.park
+              : MountHomeAction.home,
+          action,
+        ),
+      );
     }
   }
 
@@ -371,6 +386,10 @@ class _PositionUnverified extends ConsumerWidget {
                 ? l10n.mountPositionStopUnconfirmedBody
                 : l10n.mountPositionUnverifiedBody,
           ),
+          const SizedBox(height: 8),
+          // Item L — where the mount says it points, as the Home question
+          // shows it.
+          const MountPointingReadout(),
           const SizedBox(height: 4),
           if (status.atHome)
             OutlinedButton(
@@ -527,7 +546,12 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
     }
     final l10n = context.l10n;
     try {
-      final performed = await _slew(ra, dec);
+      // Item L — refused for an unverified mount: ask here, then go again.
+      final performed = await retryAfterHomeQuestion(
+        context,
+        MountHomeAction.goTo,
+        () => _slew(ra, dec),
+      );
       if (!performed) {
         messenger.showSnackBar(
           const SnackBar(content: Text('Another action is still in progress.')),

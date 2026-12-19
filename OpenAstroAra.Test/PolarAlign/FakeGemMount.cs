@@ -639,6 +639,34 @@ namespace OpenAstroAra.Test.PolarAlign {
                 ? TelescopeService.PositionUnverifiedRefusal(reason, CanFindHome, ((IMountMotionControl)this).HomeIsSensorSearch)
                 : null);
 
+        /// <summary>As TelescopeService (#2173): the device the trust is kept under, while connected.</summary>
+        public string? PoseDeviceId => IsConnected ? "fake-gem" : null;
+
+        /// <summary>As TelescopeService: every command the mount was sent counts.</summary>
+        public long PoseCommandCount {
+            get {
+                lock (_lock) {
+                    return _commands.Count;
+                }
+            }
+        }
+
+        /// <summary>How many times a plate solve trusted the position (<see cref="TrustPositionBySolve"/>).</summary>
+        public int TrustedBySolve { get; private set; }
+
+        /// <summary>As TelescopeService: a solve that agreed trusts the position, unless the session or a command moved on.</summary>
+        public string? TrustPositionBySolve(long sessionEpoch, long commandCount, double decDeg) {
+            lock (_lock) {
+                if (!_connected || _sessionEpoch != sessionEpoch || _commands.Count != commandCount) {
+                    return null;
+                }
+                var cleared = PositionUnverifiedReason;
+                PositionUnverifiedReason = null;
+                TrustedBySolve++;
+                return cleared ?? string.Empty;
+            }
+        }
+
         public Task ConfirmHomeAsync(CancellationToken ct) {
             lock (_lock) {
                 IntegrateLocked();

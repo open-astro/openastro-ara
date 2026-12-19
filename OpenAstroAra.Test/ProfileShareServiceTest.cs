@@ -83,9 +83,8 @@ public class ProfileShareServiceTest {
         DiagnosticsMode: new(Mode: "notify_only"),
         Phd2: new(
             Host: "guidepi.local", Port: 4401, Phd2Profile: "Donor PHD2 profile",
-            DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
-            SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-            ForceCalibrationEachSession: false,
+            DitherEnabled: true, DitherEveryNFrames: 1, DitherMainPx: 5.0,
+            SettleArcsec: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
             GuideFocalLength: 240, GuidePixelSize: 3.75, RaAggressiveness: 0.9,
             DecAggressiveness: 0.7, MinimumMove: 0.15, DecGuideMode: "auto",
             Phd2ProfileId: 2),
@@ -487,8 +486,10 @@ public class ProfileShareServiceTest {
             ("Sky-model calibration", () =>
                 settings.GetProperty("sky_model_calibration").ValueKind == JsonValueKind.Null),
             ("calibration state", () =>
+                // The Guiding step's records (tonight's calibration, the assistant's last run) are dropped whole.
                 settings.GetProperty("calibration_state").EnumerateObject().All(entry =>
-                    entry.Value.EnumerateObject().All(f => f.Value.ValueKind != JsonValueKind.String || f.Value.GetString()!.Length == 0))),
+                    entry.Value.ValueKind == JsonValueKind.Null
+                    || entry.Value.EnumerateObject().All(f => f.Value.ValueKind != JsonValueKind.String || f.Value.GetString()!.Length == 0))),
         };
         foreach (var (keyword, stripped) in categories) {
             preview.DroppedFields.Should().Contain(

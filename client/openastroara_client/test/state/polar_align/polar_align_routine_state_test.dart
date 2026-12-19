@@ -10,6 +10,8 @@ import 'package:openastroara/state/polar_align/polar_align_state.dart';
 
 /// Fake rig: frame fetches wait on [frames] in order; status scripted.
 class _Api implements PolarAlignClient {
+  @override
+  Future<void> measurePrecision({int count = 3}) async {}
   final frames = <Completer<Uint8List?>>[];
   int frameCalls = 0;
   PolarAlignStatus? status;
@@ -25,7 +27,7 @@ class _Api implements PolarAlignClient {
   @override
   Future<PolarAlignStatus?> getStatus() async => status;
   @override
-  Future<void> start() async {}
+  Future<void> start({String? mode}) async {}
   @override
   Future<void> stop() async {}
   @override

@@ -193,11 +193,16 @@ class _Seq implements SequenceClient {
 
   /// What start throws instead, as the daemon refuses.
   Object? startError;
+  /// [startError] only for the first start (item L).
+  bool startErrorOnce = false;
   /// Holds start until completed (a slow link).
   Completer<void>? startGate;
   @override
   Future<String> start(String id) async {
-    if (startError case final e?) throw e;
+    if (startError case final e?) {
+      if (startErrorOnce) startError = null;
+      throw e;
+    }
     await startGate?.future;
     return _op('start $id');
   }
@@ -2466,6 +2471,35 @@ void main() {
     expect(c.read(simpleMessagesProvider).single.title, _en.refusalMountPositionUnverified,
         reason: "the app's own words in the app's language, which say to press Home");
     expect(c.read(simpleRunProvider).noStorage, isFalse);
+  });
+
+  // Item L — the Simple shell asks "Is the mount at Home?" over the refusal;
+  // after a yes the start goes once more, with no pill.
+  testWidgets('Start refused for an unverified mount asks the shell, and a yes starts it', (tester) async {
+    final seq = _Seq()
+      ..startErrorOnce = true
+      ..startError = DioException(
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
+          'reason': 'mount-position-unverified',
+          'position_unverified_reason': 'at_home_on_connect',
+          'detail': 'Mount position unverified.',
+        }),
+      );
+    final c = await _pump(tester, seq,
+        SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
+    final asked = <Object>[];
+    c.read(simpleRunProvider.notifier).askHome = (e) async {
+      asked.add(e);
+      return true;
+    };
+    await tester.tap(find.byKey(const Key('simple-run-start')));
+    await tester.pumpAndSettle();
+    expect(asked, hasLength(1));
+    expect(c.read(simpleMessagesProvider), isEmpty, reason: 'no refusal pill after the yes');
+    expect(seq.startError, isNull);
+    expect(seq.calls.where((x) => x.startsWith('start ')), hasLength(1),
+        reason: 'the second start went');
   });
 
   const failedStep = 'A step failed in M31: Mount position unverified: '

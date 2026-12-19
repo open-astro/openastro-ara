@@ -747,7 +747,7 @@ namespace OpenAstroAra.Test {
         private static Mock<IProfileStore> GuideStore(string cameraId = "guide-cam-7", int? profileId = 3, int binning = 0) {
             var store = new Mock<IProfileStore>();
             store.Setup(p => p.GetPhd2Settings()).Returns(new Phd2SettingsDto(
-                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, false, GuiderCameraId: cameraId, Phd2ProfileId: profileId));
+                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, GuiderCameraId: cameraId, Phd2ProfileId: profileId));
             store.Setup(p => p.GetPolarAlignSettings()).Returns(new PolarAlignSettingsDto(Binning: binning));
             return store;
         }

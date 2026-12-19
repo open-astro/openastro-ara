@@ -109,6 +109,8 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
   bool _toldElsewhere(RigPrompt p) => switch (p.kind) {
     RigPromptKind.deviceFailed => _faultTold(p),
     RigPromptKind.runWaits => _planPause(p),
+    // Item L — its own banner says it (MountHomeConnectBanner).
+    RigPromptKind.mountHomeOnConnect => true,
     _ => false,
   };
 
@@ -207,6 +209,9 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         SimpleMessageKind.warning,
         l10n.planEditedTargetGone(prompt.target!),
         origin: SimpleStatusOrigin.plan,
+      ),
+      RigPromptKind.mountHomeOnConnect => throw StateError(
+        'the mount Home question has its own banner',
       ),
     };
   }

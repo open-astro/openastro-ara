@@ -17,7 +17,8 @@ class SimpleGuideScreen extends SimpleScreen {
   SimpleStatusOrigin get origin => SimpleStatusOrigin.guide;
 
   @override
-  Widget panel(SimpleScreenHost host) => const SimpleGuidePanel();
+  Widget panel(SimpleScreenHost host) =>
+      SimpleGuidePanel(onExpertSettings: host.onGuiderPage);
 
   @override
   Widget get shutter => const SimpleGuideShutter();

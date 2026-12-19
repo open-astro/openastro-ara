@@ -52,6 +52,17 @@ public sealed partial class GuiderService {
             values.DecAlgorithm, values.BacklashEnabled, values.BacklashPulseMs);
     }
 
+    /// <summary>Apply's RA-only dither: kept in the profile's guider-advanced block, so every later push sends it.</summary>
+    internal void RecordDitherRaOnly() {
+        if (_profileStore is null) {
+            return;
+        }
+        var advanced = _profileStore.GetGuiderAdvancedSettings();
+        if (advanced.DitherRaOnly != true) {
+            _profileStore.PutGuiderAdvancedSettings(advanced with { DitherRaOnly = true });
+        }
+    }
+
     /// <summary>The guider's Dec mode name ("North") → Ara's ("north"); null for anything else, so an
     /// unknown answer never overwrites the profile. Pure.</summary>
     internal static string? DecGuideModeFromGuider(string? guiderMode) => guiderMode?.Trim().ToUpperInvariant() switch {

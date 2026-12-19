@@ -55,6 +55,7 @@ List<String> mergedAlpacaOptions(List<String> daemonChoices, String alpacaType,
     String slotWord, Map<String, String> namesByEndpoint,
     {String? onlyEndpoint}) {
   final merged = <String>[...daemonChoices];
+  var synthesizedAny = false;
   for (final key in namesByEndpoint.keys) {
     final bar = key.indexOf('|');
     if (bar < 0) continue;
@@ -64,9 +65,29 @@ List<String> mergedAlpacaOptions(List<String> daemonChoices, String alpacaType,
     if (!typeSlot.startsWith('$alpacaType/')) continue;
     final synthesized =
         'Alpaca $slotWord [$endpoint/${typeSlot.substring(alpacaType.length + 1)}]';
+    synthesizedAny = true;
     if (!merged.contains(synthesized)) merged.add(synthesized);
   }
+  // The guider's bare "Alpaca <Slot>" names no server or device: once the
+  // real devices are listed it only misleads (picked on the stellavita rig,
+  // 2026-12-18, the guider refused it and guided with no mount).
+  if (synthesizedAny) {
+    merged.removeWhere((c) => c.trim() == 'Alpaca $slotWord');
+  }
   return merged;
+}
+
+/// The one [alpacaType] device on [endpoint] ("host:port") as a daemon-format
+/// `Alpaca <Slot> [host:port/N]` choice, or null when there is none or more
+/// than one: what setup picks for the user when nothing else is possible.
+/// Pure — unit-tested.
+String? onlyAlpacaChoiceOn(String alpacaType, String slotWord,
+    Map<String, String> namesByEndpoint, String? endpoint) {
+  if (endpoint == null) return null;
+  final found = mergedAlpacaOptions(
+      const [], alpacaType, slotWord, namesByEndpoint,
+      onlyEndpoint: endpoint);
+  return found.length == 1 ? found.single : null;
 }
 
 /// Shown wherever a profile has no guide camera: a freshly installed guider
@@ -185,6 +206,57 @@ typedef GuiderAlpacaDevices = ({
   Map<String, String> uniqueIds,
 });
 
+/// One Alpaca server answers on each of its host's addresses (the rig's
+/// localhost, its hotspot 172.x and its LAN 192.168.x), and discovery finds
+/// every one, so each device was listed three or four times. Endpoints that
+/// share a device UniqueID are one server: keep one, the loopback address when
+/// it is among them (the guider runs on the rig, so localhost is the address
+/// it reaches the server at), else the first found. Pure — unit-tested.
+GuiderAlpacaDevices collapseSameAlpacaServers(GuiderAlpacaDevices devices) {
+  String endpointOf(String key) => key.substring(0, key.indexOf('|'));
+  final idsByEndpoint = <String, Set<String>>{};
+  final order = <String>[];
+  for (final key in devices.names.keys) {
+    if (!key.contains('|')) continue;
+    final e = endpointOf(key);
+    if (!idsByEndpoint.containsKey(e)) order.add(e);
+    idsByEndpoint.putIfAbsent(e, () => <String>{});
+  }
+  devices.uniqueIds.forEach((key, id) {
+    if (!key.contains('|') || id.isEmpty) return;
+    idsByEndpoint.putIfAbsent(endpointOf(key), () => <String>{}).add(id);
+  });
+  bool loopback(String endpoint) {
+    final host = parseHostPort(endpoint).host?.toLowerCase() ?? '';
+    return host == 'localhost' || host.startsWith('127.') || host == '::1';
+  }
+
+  final dropped = <String>{};
+  final kept = <String>[];
+  for (final e in order) {
+    final ids = idsByEndpoint[e]!;
+    final twin = ids.isEmpty
+        ? null
+        : kept.where((k) => idsByEndpoint[k]!.any(ids.contains)).firstOrNull;
+    if (twin == null) {
+      kept.add(e);
+    } else if (loopback(e) && !loopback(twin)) {
+      kept[kept.indexOf(twin)] = e;
+      dropped.add(twin);
+    } else {
+      dropped.add(e);
+    }
+  }
+  if (dropped.isEmpty) return devices;
+  bool keep(String key) => !key.contains('|') || !dropped.contains(endpointOf(key));
+  return (
+    names: {for (final e in devices.names.entries) if (keep(e.key)) e.key: e.value},
+    uniqueIds: {
+      for (final e in devices.uniqueIds.entries) if (keep(e.key)) e.key: e.value
+    },
+  );
+}
+
 /// Whether an Alpaca sweep is running and the servers the last one found
 /// ("host:port"; null before any sweep or while one runs), for every surface.
 typedef GuiderDiscovery = ({bool running, List<String>? servers});
@@ -289,7 +361,7 @@ class GuiderAlpacaDevicesNotifier extends Notifier<GuiderAlpacaDevices> {
         }
       });
     }
-    state = (names: names, uniqueIds: uniqueIds);
+    state = collapseSameAlpacaServers((names: names, uniqueIds: uniqueIds));
   }
 
   /// Sweep the network for Alpaca servers (daemon-side UDP discovery) and name

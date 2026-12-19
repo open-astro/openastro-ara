@@ -1185,7 +1185,7 @@ const Map<String, Help> helpRegistry = {
         '* **Azimuth** is a true arc on the sky (cos alt applied). NINA shows the angle itself, about 1/cos(latitude) larger (1.5× at 48°); the Standard look shows NINA\'s figure beside Ara\'s.\n'
         '* A measurement that starts more than 2° from the pole warns that the correction is less reliable: get closer, then run again. Over 10°, check the site location and that the mount turned only in RA.',
     relatedHelpKeys: [
-      'img.polar.seed_rotation_deg',
+      'img.polar.turn_spread_deg',
       'img.polar.coarse_exposure_seconds',
       'img.polar.camera',
       'img.polar.frames_per_point',
@@ -1378,26 +1378,25 @@ const Map<String, Help> helpRegistry = {
   // §63 OpenAstro Guider — help on the genuinely non-obvious controls. Host/port/profile
   // are self-explanatory; settle-time + force-calibration get help because
   // their behaviour interacts with §35 + §38 in non-obvious ways.
-  'eq.guider.dither_pixels': Help(
-    key: 'eq.guider.dither_pixels',
+  'eq.guider.dither_main_px': Help(
+    key: 'eq.guider.dither_main_px',
     title: 'Dither amplitude',
     body:
-        'How many guide-camera pixels to shift the mount between exposures. Larger amplitudes randomize fixed-pattern noise more aggressively but mean longer settle times.\n\n'
-        '* **3-5 px**: conservative. Settles fast on most mounts.\n'
+        'How far to shift the picture between exposures, in **main-camera pixels** (what moves in your frames). Ara turns it into guide-camera pixels with both image scales when it dithers, as PHD2 does. Larger amplitudes randomize fixed-pattern noise more but take longer to settle.\n\n'
+        '* **3-5 px**: conservative. Settles fast on most mounts. 5 is the default.\n'
         '* **5-10 px**: aggressive. Better noise reduction in stacks; needs a stable mount + good RMS.\n'
-        '* **>10 px**: usually overkill; can push the guide star off the chip on small guide scopes.',
+        '* **>10 px**: usually overkill.',
     relatedSettings: [
       'eq.guider.dither_every_n_frames',
-      'eq.guider.settle_pixels',
+      'eq.guider.settle_arcsec',
     ],
   ),
-  'eq.guider.settle_pixels': Help(
-    key: 'eq.guider.settle_pixels',
+  'eq.guider.settle_arcsec': Help(
+    key: 'eq.guider.settle_arcsec',
     title: 'Settle threshold',
     body:
-        'Once a dither completes, OpenAstro Guider considers the guider re-settled when guide-RMS error stays below this many pixels for `settle_time` seconds.\n\n'
-        'Tight thresholds (0.5-1.0 px) catch the last bit of motion but waste time on mounts that hover at 1 px RMS — they\'ll never converge.\n'
-        '1.5 px (default) is a sensible middle ground. Loosen to 2-3 px for slower mounts; tighten only if your guide RMS routinely sits below 1 px.',
+        'Once a dither completes, the guider is settled when the guide error stays inside this many **arc-seconds** for `settle_time` seconds. Arc-seconds mean the same on any guide scope; Ara turns them into guide-camera pixels when it dithers.\n\n'
+        '1.5″ is the default. On a night of poor seeing a dither uses twice the recent guiding RMS instead when that is larger (up to 4″), so it can still settle.',
     relatedSettings: [
       'eq.guider.settle_time_sec',
       'eq.guider.settle_timeout_sec',
@@ -1407,20 +1406,12 @@ const Map<String, Help> helpRegistry = {
     key: 'eq.guider.settle_timeout_sec',
     title: 'Settle timeout',
     body:
-        'Hard maximum on settle wait. If the threshold isn\'t met by this point, exposure resumes anyway. The plate-solve-failed notification (and guider-lost retry budget) take over from here if guide quality stays bad.\n\n'
+        'How long to wait for the settle. If the guider has not settled by then, Ara waits once more while it guides; still unsettled, the next exposure starts and is marked "started unsettled". The plate-solve-failed notification (and guider-lost retry budget) take over from here if guide quality stays bad.\n\n'
         '60s is the default. Bump to 120-180s on slow mounts; drop to 30s if you\'d rather skip frames than burn time on a stuck guider.',
     relatedSettings: [
-      'eq.guider.settle_pixels',
+      'eq.guider.settle_arcsec',
       'safety.policies.guider_retry_timeout',
     ],
-  ),
-  'eq.guider.force_calibration_each_session': Help(
-    key: 'eq.guider.force_calibration_each_session',
-    title: 'Force calibration each session',
-    body:
-        'OpenAstro Guider caches calibration data (guide-pulse direction, ratio, backlash) and reuses it across sessions by default. Forcing a fresh calibration each session is safer if your guide-scope orientation can shift overnight (loose dovetail, scope swap, etc) but adds 2-5 min to every startup.\n\n'
-        'Recommended **off** for permanent setups (observatory rig); **on** for portable setups (grab-and-go scope, traveling kit).',
-    relatedSettings: ['safety.policies.meridian_guider_recal'],
   ),
   // §63.5 guider-engine config — pushed to the guider daemon on connect.
   'eq.guider.guide_focal_length': Help(
@@ -2497,12 +2488,12 @@ const Map<String, Help> helpRegistry = {
         'Only matters on a rig with a Polar Aligner. On, Polar align turns its motors after each measurement. Off, it shows the turns and you make them by hand.',
     relatedSettings: ['img.polar.polar_aligner_auto'],
   ),
-  'img.polar.seed_rotation_deg': Help(
-    key: 'img.polar.seed_rotation_deg',
-    title: 'Polar align turn',
+  'img.polar.turn_spread_deg': Help(
+    key: 'img.polar.turn_spread_deg',
+    title: 'Measurement spread',
     body:
-        'Each of the two RA turns between the three frames that measure the axis, from 5° to 30° (10° by default, as NINA). A Start turns twice by it and no further. The mount turns with its RA motor, never a GoTo.',
-    relatedSettings: ['img.polar.seed_rotation_deg'],
+        'How far the mount turns in RA, in all, while it measures the axis: from 20° to 90°, 60° by default. It turns twice, half of it each time, and no further. A wider spread measures the axis more accurately: three frames close together leave the axis poorly fixed. If the full spread could lift the counterweight above level, Ara turns less and says so. The mount turns with its RA motor, never a GoTo.',
+    relatedSettings: ['img.polar.turn_spread_deg'],
   ),
   'img.polar.coarse_exposure_seconds': Help(
     key: 'img.polar.coarse_exposure_seconds',

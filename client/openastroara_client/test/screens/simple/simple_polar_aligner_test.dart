@@ -25,11 +25,13 @@ import 'package:openastroara/state/polar_align/polar_aligner_state.dart';
 import '../../support/polar_align_section.dart';
 
 class _Api implements PolarAlignClient {
+  @override
+  Future<void> measurePrecision({int count = 3}) async => calls.add('precision:$count');
   final calls = <String>[];
   @override
   Future<PolarAlignStatus?> getStatus() async => null;
   @override
-  Future<void> start() async {}
+  Future<void> start({String? mode}) async {}
   @override
   Future<void> stop() async {}
   @override

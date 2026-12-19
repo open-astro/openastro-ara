@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../models/mount_status.dart';
 import '../../services/equipment_device_api.dart' show isRunInProgressRefusal;
+import '../../services/mount_pose_reason.dart';
 import '../../services/refusal.dart';
 import '../../util/friendly_error.dart';
 import '../../util/sky_tonight.dart' show altitudeDegAt, angularSeparationDeg;
@@ -100,7 +101,8 @@ String? skyGoToRefusal(
   if (alt != null && alt <= 0) return l.skyGoToBelowHorizon(sel.name);
   if (mount == null || !mount.isConnected) return l.refusalMountNotConnected;
   if (polarAligning) return l.refusalPolarAlignMovingMount;
-  if (mount.positionUnverified) return l.refusalMountPositionUnverified;
+  // Item L — an unverified position is not refused here: the rig refuses the
+  // GoTo, and the card asks "Is the mount at Home?" right there.
   return null;
 }
 
@@ -176,8 +178,10 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
     if (state?.phase != SkyGoToPhase.going) state = null;
   }
 
-  /// Move the mount: what the person said yes to.
-  Future<void> go() async {
+  /// Move the mount: what the person said yes to. [askHome] asks "Is the
+  /// mount at Home?" when the rig refuses because the mount's position is
+  /// unverified; after a yes the GoTo goes once more.
+  Future<void> go({MountHomeAsk? askHome}) async {
     final asked = state;
     if (asked == null || asked.phase != SkyGoToPhase.asking) return;
     // The question may have waited: what was true then is asked again.
@@ -211,6 +215,15 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
       if (isRunInProgressRefusal(e) && !asked.planRuns) {
         _end(asked.to(SkyGoToPhase.asking, planRuns: true));
         return;
+      }
+      if (askHome != null && Refusal.mountPoseOf(e) != null) {
+        // Back to its question while the person answers.
+        _giveUp?.cancel();
+        state = asked;
+        final yes = await askHome(e);
+        if (!ref.mounted || !identical(state, asked)) return;
+        if (yes) return go();
+        state = going;
       }
       final refusal = e is DioException ? Refusal.fromDio(e) : null;
       _end(

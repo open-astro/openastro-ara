@@ -1,6 +1,6 @@
 # File and the number of hard-coded user-visible literals still allowed (#1751).
 # Counts only go down. See test/hardcoded_strings_test.dart.
-lib/help/registry.dart 224
+lib/help/registry.dart 223
 lib/main.dart 2
 lib/models/sequence/condition_catalog.dart 5
 lib/models/sequence/instruction_catalog.dart 30
@@ -16,7 +16,7 @@ lib/screens/settings/panels/equipment_dome_panel.dart 19
 lib/screens/settings/panels/equipment_filter_wheel_panel.dart 9
 lib/screens/settings/panels/equipment_flat_panel.dart 17
 lib/screens/settings/panels/equipment_focuser_panel.dart 14
-lib/screens/settings/panels/equipment_guider_panel.dart 50
+lib/screens/settings/panels/equipment_guider_panel.dart 49
 lib/screens/settings/panels/equipment_mount_panel.dart 26
 lib/screens/settings/panels/equipment_rotator_panel.dart 12
 lib/screens/settings/panels/equipment_safety_monitor_panel.dart 8
@@ -42,16 +42,15 @@ lib/screens/settings/profile_management_screen.dart 17
 lib/screens/settings/settings_shell.dart 3
 lib/screens/simple/simple_device_windows.dart 1
 lib/screens/simple/simple_focus_panel.dart 1
-lib/screens/simple/simple_guide_panel.dart 5
 lib/screens/simple/simple_message_pills.dart 1
 lib/screens/tabs/imaging_tab.dart 1
 lib/screens/tabs/sequencer_tab.dart 9
 lib/screens/tabs/setup_tab.dart 25
 lib/screens/tabs/support_tab.dart 10
-lib/screens/wizard/screens/screen_guiding.dart 41
+lib/screens/wizard/screens/screen_guiding.dart 33
 lib/screens/wizard/screens/screen_your_equipment.dart 49
 lib/services/target_resolve_api.dart 1
-lib/settings/registry.dart 412
+lib/settings/registry.dart 410
 lib/state/diagnostics/diagnostics_state.dart 1
 lib/state/sequencer/create_imaging_run.dart 7
 lib/state/settings/settings_nav.dart 40
@@ -80,7 +79,7 @@ lib/widgets/focus/focusing_pane.dart 25
 lib/widgets/focus/guide_focus_card.dart 16
 lib/widgets/focus/hfr_trend_chart.dart 4
 lib/widgets/focus/v_curve_chart.dart 1
-lib/widgets/guider/guider_setup_wizard.dart 65
+lib/widgets/guider/guider_setup_wizard.dart 53
 lib/widgets/help_icon.dart 2
 lib/widgets/imaging/capture_progress_card.dart 5
 lib/widgets/imaging/exposure_controls_panel.dart 12

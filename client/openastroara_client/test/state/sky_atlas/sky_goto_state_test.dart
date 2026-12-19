@@ -64,8 +64,11 @@ DioException _refused(Map<String, Object?> body) {
 
 /// The rig's mount: what it was told, and a refusal for a slew when set.
 class _Mount implements EquipmentDeviceClient<MountStatus> {
-  _Mount({this.parked = false, this.refuse});
+  _Mount({this.parked = false, this.refuse, this.refusals});
   final bool parked;
+
+  /// How many slews [refuse] answers; null: every unforced one.
+  int? refusals;
 
   /// Thrown for an unforced slew (the rig's answer while a run is on).
   final DioException? refuse;
@@ -96,6 +99,10 @@ class _Mount implements EquipmentDeviceClient<MountStatus> {
   Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
     told.add((subpath, body));
     if (subpath == 'slew' && refuse != null && body?['force'] != true) {
+      if (refusals case final n?) {
+        if (n <= 0) return;
+        refusals = n - 1;
+      }
       throw refuse!;
     }
   }
@@ -261,5 +268,31 @@ void main() {
     await goTo.stop();
     expect(mount.told.last.$1, 'abort');
     expect(c.read(skyGoToProvider), isNull);
+  });
+
+  // Item L — the rig refuses the GoTo for an unverified mount; the card asks
+  // "Is the mount at Home?" and, after a yes, slews once more.
+  test('an unverified mount is asked about and the GoTo goes again after a yes', () async {
+    final mount = _Mount(
+      refuse: _refused({
+        'reason': 'mount-position-unverified',
+        'detail': 'Mount position unverified.',
+        'position_unverified_reason': 'at_home_on_connect',
+      }),
+      refusals: 1,
+    );
+    final c = await _rig(mount);
+    expect(c.read(skyGoToRefusalProvider), isNull, reason: 'not refused in the app');
+    await c.read(skyGoToProvider.notifier).ask();
+    final asked = <Object>[];
+    await c.read(skyGoToProvider.notifier).go(
+      askHome: (e) async {
+        asked.add(e);
+        return true;
+      },
+    );
+    expect(asked, hasLength(1));
+    expect(_slews(mount), ['slew force=false', 'slew force=false']);
+    expect(c.read(skyGoToProvider)?.phase, SkyGoToPhase.going);
   });
 }

@@ -189,11 +189,48 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             var connected = state == EquipmentConnectionState.Connected;
             // #2070 — read from the trust state itself, never a copy a tick old: a confirm shows at once.
             var runtime = connected
-                ? _runtime with { PositionUnverified = PoseTrust.Reason is not null, PositionUnverifiedReason = PoseTrust.Reason }
+                ? _runtime with {
+                    PositionUnverified = PoseTrust.Reason is not null,
+                    PositionUnverifiedReason = PoseTrust.Reason,
+                    SideOfPier = PierSideWord(_sideOfPier),
+                }
                 : IdleRuntime;
             var caps = connected ? _capabilities : null;
-            return Task.FromResult<TelescopeDto?>(new TelescopeDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
+            return Task.FromResult<TelescopeDto?>(new TelescopeDto(device.UniqueId, device.Name, state, caps,
+                connected ? WithAltAz(runtime, SiteOrNull(), PoseClock.GetUtcNow()) : runtime,
+                WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
+    }
+
+    /// <summary>Item L — the mount's pier side as the wire says it; null when it cannot say.</summary>
+    internal static string? PierSideWord(PierSide side) => side switch {
+        PierSide.pierEast => "east",
+        PierSide.pierWest => "west",
+        _ => null,
+    };
+
+    /// <summary>Item L — <paramref name="runtime"/> with the altitude and azimuth of its RA/Dec seen from
+    /// <paramref name="site"/> at <paramref name="atUtc"/>; unchanged without a site (latitude and longitude both 0)
+    /// or a position.</summary>
+    /// <summary>The site for Alt/Az, or null when the profile cannot be read: the status never fails for it.</summary>
+    private SiteSettingsDto? SiteOrNull() {
+        try {
+            return _profileStore?.GetSiteSettings();
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return null;
+        }
+    }
+
+    internal static TelescopeStateDto WithAltAz(TelescopeStateDto runtime, SiteSettingsDto? site, DateTimeOffset atUtc) {
+        if (site is null || (site.LatitudeDeg == 0 && site.LongitudeDeg == 0)
+                || runtime.RightAscensionHours is not double ra || runtime.DeclinationDegrees is not double dec) {
+            return runtime;
+        }
+        var hourAngle = SiteAstrometry.Mod360(SiteAstrometry.LocalSiderealTimeDeg(atUtc, site.LongitudeDeg) - ra * 15.0);
+        return runtime with {
+            AltitudeDegrees = SiteAstrometry.AltitudeFromHourAngleDeg(dec, site.LatitudeDeg, hourAngle),
+            AzimuthDegrees = SiteAstrometry.AzimuthFromHourAngleDeg(dec, site.LatitudeDeg, hourAngle),
+        };
     }
 
     public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -1230,6 +1267,66 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             throw;
         } catch (Exception) {
             return null;
+        }
+    }
+
+    /// <summary>The sidereal rate in degrees per second (ASCOM's guide-rate unit): 15.0411″/s.</summary>
+    internal const double SiderealDegPerSec = 15.0410686 / 3600.0;
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read for the Guiding step's check: a mount that does not answer is 'does not say' (null).")]
+    public async Task<(double Ra, double Dec, bool CanSet)?> ReadGuideRatesAsync(CancellationToken ct) {
+        ITelescopeDevice? client;
+        lock (_gate) {
+            client = _lifecycle.Live;
+        }
+        if (client is null) {
+            return null;
+        }
+        try {
+            return await Task.Run<(double Ra, double Dec, bool CanSet)?>(() => {
+                var ra = client.GuideRateRightAscension;
+                var dec = client.GuideRateDeclination;
+                bool canSet;
+                try {
+                    canSet = client.CanSetGuideRates;
+                } catch (Exception) {
+                    canSet = false;
+                }
+                return ra > 0 && double.IsFinite(ra)
+                    ? (ra / SiderealDegPerSec, (dec > 0 && double.IsFinite(dec) ? dec : ra) / SiderealDegPerSec, canSet)
+                    : null;
+            }, ct).ConfigureAwait(false);
+        } catch (OperationCanceledException) {
+            throw;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The Guiding step's best-effort write: a mount that refuses it is reported to the user, not thrown.")]
+    public async Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct) {
+        ITelescopeDevice? client;
+        lock (_gate) {
+            client = _lifecycle.Live;
+        }
+        if (client is null || !(siderealFraction > 0)) {
+            return false;
+        }
+        try {
+            return await Task.Run(() => {
+                if (!client.CanSetGuideRates) {
+                    return false;
+                }
+                client.GuideRateRightAscension = siderealFraction * SiderealDegPerSec;
+                client.GuideRateDeclination = siderealFraction * SiderealDegPerSec;
+                return true;
+            }, ct).ConfigureAwait(false);
+        } catch (OperationCanceledException) {
+            throw;
+        } catch (Exception) {
+            return false;
         }
     }
 

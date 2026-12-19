@@ -412,21 +412,38 @@ public sealed partial class GuiderLiveService : IGuiderLiveService {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort profile write-back after a guider Apply that already succeeded; OperationCanceledException is rethrown.")]
     public async Task<IReadOnlyList<string>> ApplyGuidingAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(which);
         var guider = _guider.RequireConnectedGuider();
-        var applied = await guider.ApplyGuidingAssistantAsync(which, ct).ConfigureAwait(false);
-        if (applied.Count == 0) {
-            return applied;
+        // Ara's own suggestion beside the guider's (2026-12-18): with a one-way Dec guide mode, dither in RA only.
+        var raOnlyDither = which.Contains(DitherRaOnlySuggestion, StringComparer.Ordinal);
+        var forGuider = which.Where(w => !string.Equals(w, DitherRaOnlySuggestion, StringComparison.Ordinal)).ToList();
+        if (forGuider.Count == 0 && !raOnlyDither) {
+            throw new ArgumentOutOfRangeException(nameof(which), "choose at least one recommendation to apply");
         }
-        try {
-            var values = await guider.ReadGuidingAssistantAppliedAsync(applied, ct).ConfigureAwait(false);
-            _guider.RecordGuidingAssistantApplied(values);
-        } catch (OperationCanceledException) {
-            throw;
-        } catch (Exception ex) {
-            LogAssistantWriteBackFailed(ex);
+        var applied = forGuider.Count == 0
+            ? new List<string>()
+            : new List<string>(await guider.ApplyGuidingAssistantAsync(forGuider, ct).ConfigureAwait(false));
+        if (applied.Count > 0) {
+            try {
+                var values = await guider.ReadGuidingAssistantAppliedAsync(applied, ct).ConfigureAwait(false);
+                _guider.RecordGuidingAssistantApplied(values);
+            } catch (OperationCanceledException) {
+                throw;
+            } catch (Exception ex) {
+                LogAssistantWriteBackFailed(ex);
+            }
+        }
+        if (raOnlyDither) {
+            await guider.SetDitherRaOnlyAsync(true, ct).ConfigureAwait(false);
+            _guider.RecordDitherRaOnly();
+            applied.Add(DitherRaOnlySuggestion);
         }
         return applied;
     }
+
+    /// <summary>The apply name of Ara's own suggestion: dither in RA only, offered when the assistant suggests a
+    /// one-way Dec guide mode (North or South). It is not the guider's: Ara sets it and keeps it in the profile.</summary>
+    public const string DitherRaOnlySuggestion = "dither_ra_only";
 
     /// <summary>PHD2's own default search region, used when the guider did not answer with one.</summary>
     private const int DefaultSearchRegionPx = 15;

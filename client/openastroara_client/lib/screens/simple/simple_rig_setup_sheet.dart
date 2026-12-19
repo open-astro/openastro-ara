@@ -7,6 +7,7 @@ import '../../state/saved_server_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
 
@@ -114,6 +115,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
               ref.read(rigSetupSheetProvider.notifier).set(false);
               widget.onOpenGuider();
             },
+            RigSetupGap.guideDarks => () => showGuideDarksDialog(context),
           },
         ),
     ];
@@ -330,6 +332,15 @@ List<RigSetupItem> rigSetupItems(AppLocalizations l10n, RigSetupFacts facts) {
             : l10n.rigSetupCalibrationMissing,
         action: l10n.rigSetupCalibrationAction,
       ),
+      // Only until they are built: a profile from before guide darks gets it too.
+      if (gaps.contains(RigSetupGap.guideDarks))
+        (
+          gap: RigSetupGap.guideDarks,
+          id: 'guide-darks',
+          label: l10n.darksTitle,
+          missing: l10n.darksRigSetupMissing,
+          action: l10n.darksBuild,
+        ),
     ],
   ];
 }

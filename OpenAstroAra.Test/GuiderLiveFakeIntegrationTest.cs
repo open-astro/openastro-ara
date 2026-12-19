@@ -415,6 +415,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly string[] JustDecMode = { "dec_guide_mode" };
+        private static readonly string[] DecModeAndRaOnlyDither = { "dec_guide_mode", "dither_ra_only" };
         private static readonly string[] EveryRecommendation = { "exposure", "min_move_ra", "min_move_dec", "dec_backlash", "dec_guide_mode", "dec_algorithm" };
 
         [Test]
@@ -446,6 +447,41 @@ namespace OpenAstroAra.Test {
             Assert.That((advanced.DecAlgorithm, advanced.BacklashEnabled, advanced.BacklashPulseMs, advanced.BacklashFloorMs, advanced.BacklashCeilingMs),
                 Is.EqualTo(("Resist Switch", (bool?)true, (int?)1200, (int?)20, (int?)2400)));
             Assert.That(advanced.MaxRaDurationMs, Is.EqualTo(2500), "settings Apply did not touch are kept");
+        }
+
+        [Test]
+        public async Task An_apply_with_RA_only_dither_sets_it_in_the_guider_and_keeps_it_in_the_profile() {
+            // Rig night 2026-12-18: the assistant suggested North for a large Dec backlash. With a one-way Dec mode a
+            // dither the "wrong" way cannot be guided back, so Apply also turns on RA-only dither (PHD2's own advice).
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            var raOnly = new List<bool>();
+            var sentToGuider = new List<string>();
+            var (fake, svc) = await ConnectedAsync(f => {
+                f.OnRpc("guiding_assistant_apply", req => {
+                    lock (sentToGuider) { sentToGuider.AddRange(req["params"]!["which"]!.AsArray().Select(n => n!.GetValue<string>())); }
+                    return new JsonObject { ["applied"] = new JsonArray("dec_guide_mode") };
+                });
+                f.OnRpc("get_dec_guide_mode", JsonValue.Create("North"));
+            }, store, profiles).ConfigureAwait(false);
+            await using var _ = fake;
+            // The fake's port in the profile too: Apply's write-back re-reads the guider settings from the store.
+            store.PutPhd2Settings(store.GetPhd2Settings() with { Host = "127.0.0.1", Port = fake.Port });
+            fake.OnRpc("set_dither_settings", req => {
+                lock (raOnly) { raOnly.Add(req["params"]!["RaOnly"]!.GetValue<bool>()); }
+                return JsonValue.Create(0);
+            });
+            using var __ = svc;
+            var live = new GuiderLiveService(svc, new NoFrames());
+
+            var applied = await live.ApplyGuidingAssistantAsync(DecModeAndRaOnlyDither, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(applied, Is.EqualTo(DecModeAndRaOnlyDither));
+            Assert.That(sentToGuider, Is.EqualTo(JustDecMode), "the guider is asked only for its own suggestions");
+            Assert.That(raOnly, Is.EqualTo(new List<bool> { true }), "set_dither_settings RaOnly");
+            Assert.That(store.GetGuiderAdvancedSettings().DitherRaOnly, Is.True, "kept for every later push");
+            Assert.That(profiles.ActiveProfile.GuiderSettings.DitherRAOnly, Is.True, "and every dither Ara sends asks for RA only");
+            Assert.That(store.GetPhd2Settings().DecGuideMode, Is.EqualTo("north"));
         }
 
         [Test]

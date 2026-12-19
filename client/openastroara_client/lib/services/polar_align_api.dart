@@ -11,9 +11,15 @@ import 'refusal.dart';
 abstract interface class PolarAlignClient {
   Future<PolarAlignStatus?> getStatus();
 
-  /// Begin a run from the mount's Home position: the three-point measurement,
-  /// then the live adjust loop.
-  Future<void> start();
+  /// Begin a run: the three-point measurement, then the live adjust loop.
+  /// [mode] is where it starts ([PolarAlignStartModes]): from Home, or from
+  /// where the mount points now; null starts the profile's last choice. A
+  /// named one becomes the profile's choice.
+  Future<void> start({String? mode});
+
+  /// P4 the repeat test: from Home, the verify measurement [count] times
+  /// without adjusting, to show how far the results spread.
+  Future<void> measurePrecision({int count = 3});
 
   /// Stop the run where it is, at any time (the mount going Home included).
   Future<void> stop();
@@ -60,13 +66,30 @@ class PolarAlignApi implements PolarAlignClient {
     }
   }
 
-  /// Begin a run. No body. 202-Accepted; a start the rig refuses surfaces as
-  /// a 409/422, and one with a declared cause (a parked mount, a mount not at
-  /// Home, an unverified mount clock or position) is a [Refusal].
+  /// Begin a run. No body; [mode] goes as `?mode=`. 202-Accepted; a start
+  /// the rig refuses surfaces as a 409/422, and one with a declared cause (a
+  /// parked mount, a mount not at Home, a turn not safe from here, an
+  /// unverified mount clock or position) is a [Refusal].
   @override
-  Future<void> start() async {
+  Future<void> start({String? mode}) async {
     try {
-      await _dio.post<void>('/api/v1/equipment/polaralign/start');
+      await _dio.post<void>(
+        '/api/v1/equipment/polaralign/start',
+        queryParameters: mode == null ? null : {'mode': mode},
+      );
+    } on DioException catch (e) {
+      final refusal = Refusal.fromDio(e);
+      if (refusal != null) throw refusal;
+      rethrow;
+    }
+  }
+
+  /// P4 the repeat test (`POST …/polaralign/precision`, body `{count}`).
+  /// 202-Accepted; refused like [start] (a mount not at Home, parked …).
+  @override
+  Future<void> measurePrecision({int count = 3}) async {
+    try {
+      await _dio.post<void>('/api/v1/equipment/polaralign/precision', data: {'count': count});
     } on DioException catch (e) {
       final refusal = Refusal.fromDio(e);
       if (refusal != null) throw refusal;

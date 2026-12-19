@@ -97,6 +97,21 @@ void main() {
     );
   });
 
+  test('polarReadyGate from here: Start away from Home, the parked and moving gates still hold', () {
+    expect(
+      polarReadyGate(_mount(atHome: false), homing: false, fromHere: true),
+      PolarReadyGate.start,
+    );
+    expect(
+      polarReadyGate(_mount(atHome: false, parked: true), homing: false, fromHere: true),
+      PolarReadyGate.parked,
+    );
+    expect(
+      polarReadyGate(_mount(runtime: 'slewing'), homing: false, fromHere: true),
+      PolarReadyGate.moving,
+    );
+  });
+
   test('the gate follows the mount: Home, Going Home while it moves, then Start once it reports Home', () async {
     final mount = FakeMount.awayFromHome();
     final c = ProviderContainer(

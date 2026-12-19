@@ -108,10 +108,9 @@ Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
       'setup_type': d.guider.setupType,
       'guide_focal_length_mm': d.guider.guideFocalLengthMm,
       'guide_pixel_size_um': d.guider.guidePixelSizeUm,
-      'dither_pixels': d.guider.ditherPixels,
-      'settle_threshold_px': d.guider.settleThresholdPx,
+      'dither_main_px': d.guider.ditherMainPx,
+      'settle_arcsec': d.guider.settleArcsec,
       'settle_seconds': d.guider.settleDuration.inSeconds,
-      'calibration_cadence': d.guider.calibrationCadence.name,
       'dark_min_exposure_ms': d.guider.darkMinExposureMs,
       'dark_max_exposure_ms': d.guider.darkMaxExposureMs,
       'build_darks_on_finish': d.guider.buildDarksOnFinish,
@@ -320,14 +319,11 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   d.guider.setupType = str(g, 'setup_type');
   d.guider.guideFocalLengthMm = integer(g, 'guide_focal_length_mm');
   d.guider.guidePixelSizeUm = dbl(g, 'guide_pixel_size_um');
-  d.guider.ditherPixels = dbl(g, 'dither_pixels') ?? d.guider.ditherPixels;
-  d.guider.settleThresholdPx =
-      dbl(g, 'settle_threshold_px') ?? d.guider.settleThresholdPx;
+  d.guider.ditherMainPx = dbl(g, 'dither_main_px') ?? d.guider.ditherMainPx;
+  d.guider.settleArcsec =
+      dbl(g, 'settle_arcsec') ?? d.guider.settleArcsec;
   final gs = integer(g, 'settle_seconds');
   if (gs != null) d.guider.settleDuration = Duration(seconds: gs);
-  d.guider.calibrationCadence =
-      enumByName(CalibrationCadence.values, str(g, 'calibration_cadence')) ??
-      d.guider.calibrationCadence;
   d.guider.darkMinExposureMs =
       integer(g, 'dark_min_exposure_ms') ?? d.guider.darkMinExposureMs;
   d.guider.darkMaxExposureMs =

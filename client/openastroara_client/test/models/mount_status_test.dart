@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/mount_status.dart';
+import 'package:openastroara/services/mount_pose_reason.dart';
 import 'package:openastroara/util/slew_rates.dart';
 
 void main() {
@@ -125,5 +126,24 @@ void main() {
     expect(formatDecDegrees(45.5), '+45° 30′ 00″');
     expect(formatDecDegrees(null), '—');
     expect(formatDecDegrees(120), '+90° 00′ 00″'); // clamped to [-90, 90]
+  });
+
+  // Item L — where the mount points on the sky, and its pier side.
+  test("reads the mount's Alt/Az, pier side and the decoded reason", () {
+    final m = MountStatus.fromJson(const {
+      'state': 'connected',
+      'runtime': {
+        'state': 'idle',
+        'altitude_degrees': 40.04,
+        'azimuth_degrees': 0.02,
+        'side_of_pier': 'west',
+        'position_unverified': true,
+        'position_unverified_reason': 'at_home_on_connect',
+      },
+    });
+    expect(m.altitudeDegrees, 40.04);
+    expect(m.azimuthDegrees, 0.02);
+    expect(m.sideOfPier, 'west');
+    expect(m.poseReason, MountPoseReason.atHomeOnConnect);
   });
 }

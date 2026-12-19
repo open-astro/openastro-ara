@@ -6595,17 +6595,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get polarKnobTolerance => 'Tolerance (arcmin, 0.1 to 10)';
 
   @override
-  String get polarKnobTurn => 'Turn (°, 5 to 30)';
-
-  @override
   String get polarKnobMainExposure => 'Main camera exposure (s, 0.1 to 60)';
 
   @override
   String get polarKnobToleranceHint =>
       'A Polar Aligner\'s motors stop once the error is inside it';
-
-  @override
-  String get polarKnobTurnHint => 'Kept between 5° and 30°';
 
   @override
   String get polarAligner => 'Polar Aligner';
@@ -6853,11 +6847,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarAdvancedTitle => 'Advanced';
-
-  @override
-  String polarAdvancedSummary(String turn, String exposure) {
-    return '$turn° turn · $exposure s';
-  }
 
   @override
   String polarAdvancedRange(String min, String max) {
@@ -7888,11 +7877,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarHomeHint => 'Polar alignment starts with the mount at Home.';
-
-  @override
-  String polarStartHint(String step) {
-    return 'The mount turns $step° twice from Home and measures its axis.';
-  }
 
   @override
   String get polarMountMoving => 'The mount is moving. Wait for it to stop.';
@@ -8991,6 +8975,924 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get skyMosaicAddPanels => 'Add panels';
+
+  @override
+  String get gsTitle => 'Guiding';
+
+  @override
+  String get gsCardTitle => 'Get guiding ready';
+
+  @override
+  String get gsIntro =>
+      'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 21 minutes on a first night, 3 after.';
+
+  @override
+  String get gsCardIntro =>
+      'Once a night, after Polar align. Every target tonight uses this calibration.';
+
+  @override
+  String get gsPart1 => 'Move to the tuning spot';
+
+  @override
+  String gsPart1What(String dec, String alt) {
+    return 'Near the meridian: Dec $dec, $alt up.';
+  }
+
+  @override
+  String get gsPart2 => 'Calibrate';
+
+  @override
+  String get gsPart2What => 'Every night. About 2 minutes.';
+
+  @override
+  String gsPart2Last(String date, String dec) {
+    return 'Every night. About 2 minutes. Last: $date, at Dec $dec.';
+  }
+
+  @override
+  String get gsPart3 => 'Guiding Assistant';
+
+  @override
+  String get gsPart3Needed =>
+      'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and sets guiding up from what it finds. About 12 minutes.';
+
+  @override
+  String gsPart3Skipped(String date) {
+    return 'Last run $date. Skipped tonight, as nothing on the rig changed.';
+  }
+
+  @override
+  String get gsStart => 'Start';
+
+  @override
+  String get gsRunning => 'Running…';
+
+  @override
+  String get gsStop => 'Stop';
+
+  @override
+  String get gsGuideCamera => 'Guide camera…';
+
+  @override
+  String gsAsk(String side, String dec, String alt) {
+    String _temp0 = intl.Intl.selectLogic(side, {
+      'north': 'north',
+      'other': 'south',
+    });
+    return 'Move the mount to the tuning spot? It is near the meridian, high in the $_temp0: Dec $dec, $alt up. Guiding is off while it moves.';
+  }
+
+  @override
+  String get gsMoveTheMount => 'Move the mount';
+
+  @override
+  String get gsMoving => 'Moving to the tuning spot…';
+
+  @override
+  String get gsMoved => 'Moved to the tuning spot';
+
+  @override
+  String gsMovedAt(String dec, String alt) {
+    return 'Dec $dec, $alt up, near the meridian';
+  }
+
+  @override
+  String get gsCalibrating => 'Calibrating… about 2 minutes';
+
+  @override
+  String get gsCalibrated => 'Calibrated';
+
+  @override
+  String gsCalibratedAt(String dec) {
+    return 'Calibrated at Dec $dec';
+  }
+
+  @override
+  String gsMeasuring(String left) {
+    return 'Measuring drift… $left left';
+  }
+
+  @override
+  String get gsMeasuringStart => 'Measuring drift…';
+
+  @override
+  String get gsBacklashNext =>
+      'Then it checks backlash, which nudges the mount north and back a little.';
+
+  @override
+  String get gsMeasuringBacklash => 'Checking backlash…';
+
+  @override
+  String get gsReadyTitle => 'Guiding ready for tonight';
+
+  @override
+  String gsReadyCalibrated(String time, String dec) {
+    return 'Calibrated at $time at Dec $dec. Every target tonight uses it.';
+  }
+
+  @override
+  String gsReadyAssistantSkipped(String date) {
+    return 'Guiding Assistant: last run $date. Skipped tonight, as nothing on the rig changed.';
+  }
+
+  @override
+  String get gsReadyAssistantTonight => 'Guiding Assistant: run tonight.';
+
+  @override
+  String get gsThen => 'Then start your plan or pick a target.';
+
+  @override
+  String get gsCalibrateAgain => 'Calibrate again';
+
+  @override
+  String get gsRunAssistant => 'Run assistant';
+
+  @override
+  String get gsStopped => 'Stopped. The mount stays where it is.';
+
+  @override
+  String gsFailed(String reason) {
+    return 'Did not finish: $reason';
+  }
+
+  @override
+  String get gsConnectGuider => 'Connect the guider first.';
+
+  @override
+  String gsRowRunning(int part) {
+    return 'Part $part of 3: running';
+  }
+
+  @override
+  String get gsRowReady => 'Ready for tonight';
+
+  @override
+  String get gsRowNotReady => 'Calibrate and tune once tonight';
+
+  @override
+  String get guideSuggestDither => 'Dither';
+
+  @override
+  String get guideDitherRaOnly => 'RA only';
+
+  @override
+  String get guideDecOneWayDitherHint =>
+      'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.';
+
+  @override
+  String get simpleGuideSetsItself =>
+      'Ara sets guiding itself in the Guiding step.';
+
+  @override
+  String get simpleGuideExpertSettings => 'Expert settings';
+
+  @override
+  String stepTuned(String items) {
+    return 'Guiding tuned for this rig: $items.';
+  }
+
+  @override
+  String get stepTunedNothing =>
+      'Guiding Assistant done: nothing needed changing.';
+
+  @override
+  String stepExposure(String seconds) {
+    return '$seconds s exposures';
+  }
+
+  @override
+  String get stepDecNorth => 'Dec north only';
+
+  @override
+  String get stepDecSouth => 'Dec south only';
+
+  @override
+  String get stepDecBoth => 'Dec both ways';
+
+  @override
+  String get stepDecOff => 'Dec guiding off';
+
+  @override
+  String stepBacklash(String ms) {
+    return 'backlash $ms ms';
+  }
+
+  @override
+  String get stepBacklashOff => 'backlash compensation off';
+
+  @override
+  String get stepDitherRaOnly => 'dither in RA only';
+
+  @override
+  String get stepUndone => 'Put back the guider settings from before.';
+
+  @override
+  String get stepUndo => 'Undo';
+
+  @override
+  String get stepDetails => 'Details';
+
+  @override
+  String stepCheckGuideRateSet(String rate) {
+    return 'The mount\'s guide rate was $rate× sidereal, so Ara set it to 0.5× before calibrating.';
+  }
+
+  @override
+  String stepCheckGuideRate(String rate) {
+    return 'The mount\'s guide rate is $rate× sidereal. Set it between 0.5× and 1× on the mount\'s hand controller or app, then press Calibrate again.';
+  }
+
+  @override
+  String stepCheckBinningSet(String bin) {
+    return 'The guide camera now bins $bin×$bin: its pixels are finer than guiding needs.';
+  }
+
+  @override
+  String stepCheckBinningNoDarks(String bin) {
+    return 'Binning the guide camera $bin×$bin would suit this rig. Take guide darks at $bin×$bin first.';
+  }
+
+  @override
+  String stepCheckCalStepSet(String ms) {
+    return 'Calibration step set to $ms ms, for about 12 steps each way.';
+  }
+
+  @override
+  String stepCheckCalFew(String steps) {
+    return 'Calibration took only $steps steps each way; 8 to 14 is best. Use a shorter calibration step.';
+  }
+
+  @override
+  String stepCheckCalMany(String steps) {
+    return 'Calibration took $steps steps each way; 8 to 14 is best. Use a longer calibration step.';
+  }
+
+  @override
+  String stepCheckCalStep(String ms) {
+    return 'About $ms ms suits this mount.';
+  }
+
+  @override
+  String stepCheckSnr(String snr) {
+    return 'The guide star is faint (SNR $snr; 10 or more is best). Try a longer guide exposure or a brighter star.';
+  }
+
+  @override
+  String get stepTipMountBacklash =>
+      'Turn off the mount\'s own backlash compensation; the guider handles it.';
+
+  @override
+  String get paKnobSpread => 'Measurement spread (°, 20 to 90)';
+
+  @override
+  String get paKnobSpreadHint =>
+      'Wider measures the axis more accurately; each of the two turns is half';
+
+  @override
+  String paAdvancedSummary(String spread, String exposure) {
+    return '$spread° spread · $exposure s';
+  }
+
+  @override
+  String paStartHint(String spread) {
+    return 'The mount turns $spread° in all from Home, in two halves, and measures its axis.';
+  }
+
+  @override
+  String paAccuracyUnknown(String value) {
+    return '$value (accuracy unknown)';
+  }
+
+  @override
+  String get paAccuracyUnknownShort => 'accuracy unknown';
+
+  @override
+  String get paSteady => 'Steady';
+
+  @override
+  String get paSettling => 'Settling…';
+
+  @override
+  String get paReading => 'Waiting for readings…';
+
+  @override
+  String paSpreadCut(String used, String setting) {
+    return 'Turned $used° in all, not the $setting° set: a wider turn could lift the counterweight above level.';
+  }
+
+  @override
+  String get paPrecisionMeasure => 'Measure precision';
+
+  @override
+  String get paPrecisionMeasureHint =>
+      'Measures the alignment again three times from Home without adjusting, to show how far the results really spread.';
+
+  @override
+  String get paActionPrecision => 'measure precision';
+
+  @override
+  String paPrecisionMeasuring(int current, int count) {
+    return 'Measuring precision: $current of $count';
+  }
+
+  @override
+  String get paPrecisionTitle => 'Repeat test';
+
+  @override
+  String paPrecisionResult(String spread, String stated) {
+    return 'The results spread ± $spread; each measurement said ± $stated.';
+  }
+
+  @override
+  String paPrecisionResultNoStated(String spread) {
+    return 'The results spread ± $spread.';
+  }
+
+  @override
+  String paPrecisionMean(String value) {
+    return 'Average error $value';
+  }
+
+  @override
+  String get paPrecisionHonest => 'Each measurement\'s ± was honest.';
+
+  @override
+  String get paPrecisionOverclaimed =>
+      'The results scatter more than each measurement said: trust the spread, not the single ±.';
+
+  @override
+  String paPrecisionPrevious(String date, String spread, String mean) {
+    return 'Earlier test ($date): spread ± $spread, average $mean.';
+  }
+
+  @override
+  String paPrecisionPreviousNoSpread(String date, String mean) {
+    return 'Earlier test ($date): average $mean.';
+  }
+
+  @override
+  String paDriftAbout(String value, String sigma) {
+    return 'Guiding drift (10-minute test): about $value ± $sigma (rough)';
+  }
+
+  @override
+  String paDriftAboutRough(String value) {
+    return 'Guiding drift (10-minute test): about $value (rough)';
+  }
+
+  @override
+  String paDriftAtLeast(String value) {
+    return 'Guiding drift (10-minute test): at least $value';
+  }
+
+  @override
+  String get paDriftAgrees => 'It agrees with Polar Align.';
+
+  @override
+  String get paDriftHigher =>
+      'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.';
+
+  @override
+  String get paDriftLower =>
+      'Drift reads less than Polar Align. A drift test sees only part of the error where the mount pointed; Polar Align\'s check measures the whole axis.';
+
+  @override
+  String get paDriftOlder =>
+      'Measured before this alignment: run the Guiding step\'s assistant again to check it.';
+
+  @override
+  String unitsDitherHint(String arcsec, String guidePx) {
+    return '= $arcsec″ on the sky, $guidePx guide-camera px';
+  }
+
+  @override
+  String unitsSettleHint(String guidePx) {
+    return '= $guidePx guide-camera px';
+  }
+
+  @override
+  String get unitsNeedOptics =>
+      'Enter the main and guide optics to see this in guide-camera pixels';
+
+  @override
+  String get frameGuidingTitle => 'Guiding';
+
+  @override
+  String frameGuidingRms(String total, String ra, String dec, String peak) {
+    return 'Guiding $total″ (RA $ra″, Dec $dec″), peak $peak″';
+  }
+
+  @override
+  String get frameGuidingNone => 'Nothing was guided during this frame';
+
+  @override
+  String frameStretchRa(String rms) {
+    return 'Stars stretched along RA: RA guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchDec(String rms) {
+    return 'Stars stretched along Dec: Dec guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchBetween(String rms) {
+    return 'Stars stretched between RA and Dec: guiding $rms″ during this frame';
+  }
+
+  @override
+  String frameStretchPicture(String angle) {
+    return 'Stars stretched at $angle° in the picture (no plate solve yet to tell RA from Dec)';
+  }
+
+  @override
+  String frameGuidingHigh(String median) {
+    return 'Guiding far worse than tonight\'s usual $median″';
+  }
+
+  @override
+  String get frameStretchHigh =>
+      'Stars far more stretched than tonight\'s usual';
+
+  @override
+  String get frameStartedUnsettled => 'Started before guiding settled';
+
+  @override
+  String get frameNightTitle => 'Guiding tonight';
+
+  @override
+  String get frameNightTuningOff => 'Ara tunes guiding is off.';
+
+  @override
+  String get frameNightNoChanges => 'Ara has not changed guiding tonight.';
+
+  @override
+  String get frameNightAxisRa => 'RA';
+
+  @override
+  String get frameNightAxisDec => 'Dec';
+
+  @override
+  String frameNightRaised(String axis, String pct) {
+    return '$axis correction raised to $pct%';
+  }
+
+  @override
+  String frameNightLowered(String axis, String pct) {
+    return '$axis correction lowered to $pct%';
+  }
+
+  @override
+  String frameNightExposure(String sec) {
+    return 'guide exposure changed to $sec s';
+  }
+
+  @override
+  String frameNightLine(String time, String change, String outcome) {
+    return '$time guiding: $change$outcome';
+  }
+
+  @override
+  String get frameNightRounder => ', stars rounder after';
+
+  @override
+  String get frameNightBetter => ', guiding better after';
+
+  @override
+  String get frameNightNoWorse => ', no worse after';
+
+  @override
+  String get frameNightReverted => ', put back: frames got worse';
+
+  @override
+  String get frameNightChecking => ', checking the next frames';
+
+  @override
+  String get frameNightNoneFlagged => 'No frame stood out tonight.';
+
+  @override
+  String frameNightFlaggedCount(String count, String total) {
+    return '$count of $total frames stood out';
+  }
+
+  @override
+  String frameNightFlaggedLine(String time, String target, String reason) {
+    return '$time $target: $reason';
+  }
+
+  @override
+  String get frameNightNoFrames => 'No guided frames tonight yet.';
+
+  @override
+  String get darksTitle => 'Guide darks';
+
+  @override
+  String get darksLineNone => 'Guide darks: none yet';
+
+  @override
+  String darksLine(String binnings, String range, String date) {
+    return 'Guide darks: $binnings, $range, built $date';
+  }
+
+  @override
+  String darksTwoBinnings(String first, String second) {
+    return '$first and $second';
+  }
+
+  @override
+  String darksMinutes(int n) {
+    return 'about $n min';
+  }
+
+  @override
+  String darksSeconds(int n) {
+    return '$n s';
+  }
+
+  @override
+  String darksIntro(String binnings, String range, String time) {
+    return 'Ara takes darks for $binnings, $range, so guide frames match what it guides with. It takes $time.';
+  }
+
+  @override
+  String get darksCoverAuto =>
+      'Ara closes the cover for this and opens it again after.';
+
+  @override
+  String get darksCapNote => 'Ara asks you to cap the guide scope first.';
+
+  @override
+  String get darksCapAsk =>
+      'Put the cap on the guide scope, then press Continue.';
+
+  @override
+  String get darksBuild => 'Build guide darks';
+
+  @override
+  String get darksContinue => 'Continue';
+
+  @override
+  String get darksStop => 'Stop';
+
+  @override
+  String get darksLater => 'Later';
+
+  @override
+  String get darksClose => 'Close';
+
+  @override
+  String get darksTryAgain => 'Try again';
+
+  @override
+  String get darksClosingCover => 'Closing the cover…';
+
+  @override
+  String get darksChecking => 'Checking that no light gets in…';
+
+  @override
+  String get darksOpeningCover => 'Opening the cover…';
+
+  @override
+  String darksBuilding(String what) {
+    return 'Taking darks ($what)…';
+  }
+
+  @override
+  String darksTimeLeft(String time) {
+    return '$time left';
+  }
+
+  @override
+  String get darksDone => 'Guide darks are ready.';
+
+  @override
+  String get darksStopped => 'Stopped. No new guide darks were kept.';
+
+  @override
+  String get darksMissingLine =>
+      'Guide darks are missing for what Ara may guide with.';
+
+  @override
+  String get darksRigSetupMissing =>
+      'Not built yet. Cap the guide scope and build them.';
+
+  @override
+  String get darksWizardToggle => 'Build guide darks now';
+
+  @override
+  String get darksWizardToggleHint =>
+      'After Save, Ara asks you to cap the guide scope (or closes its cover), then takes darks for every binning it may guide with. You can skip it.';
+
+  @override
+  String get darksWizardNotStarted =>
+      'Guide darks were not built. Connect the guider, then build them from Rig setup or the Guiding step.';
+
+  @override
+  String get darksWizardDoneBody =>
+      'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.';
+
+  @override
+  String get gsPart4 => 'Guided check';
+
+  @override
+  String get gsPart4What =>
+      'After the assistant: guides for 3 minutes, then sets settle, aggressiveness and dither from what it sees.';
+
+  @override
+  String get gsChecking => 'Guiding for 3 minutes…';
+
+  @override
+  String stepGuidedRms(String rms) {
+    return 'guided RMS $rms″';
+  }
+
+  @override
+  String stepSettle(String arcsec) {
+    return 'settle $arcsec″';
+  }
+
+  @override
+  String stepRaAggressiveness(String pct) {
+    return 'RA aggressiveness $pct%';
+  }
+
+  @override
+  String stepDecAggressiveness(String pct) {
+    return 'Dec aggressiveness $pct%';
+  }
+
+  @override
+  String stepDitherPx(String px) {
+    return 'dither $px px';
+  }
+
+  @override
+  String stepDitherEvery(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'dither every $n frames',
+      one: 'dither every frame',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get homeAskTitle => 'Is the mount at Home?';
+
+  @override
+  String get homeAskCheckedTitle => 'Mount position checked';
+
+  @override
+  String get homeAskWhyAtHomeOnConnect =>
+      'It said Home as soon as it connected. It also does that after a power cut, wherever it really points, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyPoseJumpOnReconnect =>
+      'Its position moved while it was disconnected, as after a power cut, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyAtHomeWithoutCommand =>
+      'It started saying Home with nothing asked of it, as after a power blip, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyPoseJumpInSession =>
+      'Its position jumped with nothing asked of it, as after a power blip, so Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyStopUnconfirmed =>
+      'Ara could not confirm the mount stopped after Polar Align moved it, so it may have moved on. Ara checks with you before it moves.';
+
+  @override
+  String get homeAskWhyNotReadYet =>
+      'It was just connected and Ara is still reading where it points. Try again in a few seconds.';
+
+  @override
+  String get homeAskWhere => 'Where the mount says it points';
+
+  @override
+  String get homeAskWhereShort => 'The mount says';
+
+  @override
+  String get homeAskLive => '● live from the mount';
+
+  @override
+  String get homeAskRa => 'RA';
+
+  @override
+  String get homeAskDec => 'Dec';
+
+  @override
+  String get homeAskAlt => 'Alt';
+
+  @override
+  String get homeAskAz => 'Az';
+
+  @override
+  String get homeAskPierSide => 'Pier side';
+
+  @override
+  String get homeAskEast => 'East';
+
+  @override
+  String get homeAskWest => 'West';
+
+  @override
+  String get homeAskAtHome => 'At Home';
+
+  @override
+  String get homeAskNotAtHome => 'Not at Home';
+
+  @override
+  String get homeAskTracking => 'Tracking';
+
+  @override
+  String get homeAskNotTracking => 'Not tracking';
+
+  @override
+  String homeAskPole(String dec, String alt) {
+    return 'Home is the pole: Dec $dec, Alt $alt (your latitude), counterweights down.';
+  }
+
+  @override
+  String homeAskPoleNoSite(String dec) {
+    return 'Home is the pole: Dec $dec, counterweights down.';
+  }
+
+  @override
+  String get homeAskYes => 'Yes, it\'s at Home';
+
+  @override
+  String get homeAskPhoto => 'Check with a photo';
+
+  @override
+  String get homeAskSendHome => 'Send it Home';
+
+  @override
+  String get homeAskCancel => 'Cancel';
+
+  @override
+  String get homeAskTryAgain => 'Try again';
+
+  @override
+  String get homeAskSayNotHome =>
+      'It does not say Home now: send it Home first, then answer.';
+
+  @override
+  String get homeAskGoingHome => 'Going Home…';
+
+  @override
+  String get homeAskAtHomeNow => 'It says Home now. Is it really at the pole?';
+
+  @override
+  String get homeAskPhotoRunning => 'Taking a photo to see where it points…';
+
+  @override
+  String get homeAskPhotoTook =>
+      'Ara took one photo and found where it points.';
+
+  @override
+  String get homeAskPhotoAgrees =>
+      'The photo agrees with where the mount says it points.';
+
+  @override
+  String get homeAskPhotoDisagrees => 'The photo disagrees';
+
+  @override
+  String homeAskCompare(String photo, String mount, String apart) {
+    return 'Photo: Dec $photo · Mount: Dec $mount · $apart apart';
+  }
+
+  @override
+  String get homeAskLostTrackHome =>
+      'The mount lost track of where it is. Send it Home, then check again.';
+
+  @override
+  String get homeAskLostTrackHand =>
+      'The mount lost track of where it is. Send it Home with its hand controller, or turn it to the pole by hand, then check again.';
+
+  @override
+  String get homeAskCheckAgain => 'Check again';
+
+  @override
+  String homeAskCarryOn(String action) {
+    return 'Carry on with $action';
+  }
+
+  @override
+  String get homeAskActionPolarAlign => 'Polar Align';
+
+  @override
+  String get homeAskActionRepeatTest => 'the repeat test';
+
+  @override
+  String get homeAskActionGuiding => 'the Guiding step';
+
+  @override
+  String get homeAskActionGoTo => 'the GoTo';
+
+  @override
+  String get homeAskActionPark => 'Park';
+
+  @override
+  String get homeAskActionHome => 'Home';
+
+  @override
+  String get homeAskActionCenter => 'Center';
+
+  @override
+  String get homeAskActionPlan => 'the plan';
+
+  @override
+  String get homeAskConnectTitle => 'Mount connected. Is it at Home?';
+
+  @override
+  String homeAskConnectBody(String dec, String alt) {
+    return 'It says Dec $dec, Alt $alt. Answer now and Polar Align won\'t need to ask.';
+  }
+
+  @override
+  String homeAskConnectBodyNoAlt(String dec) {
+    return 'It says Dec $dec. Answer now and Polar Align won\'t need to ask.';
+  }
+
+  @override
+  String get homeAskNotSure => 'Not sure';
+
+  @override
+  String get paHereRefusalCounterweightUp =>
+      'Polar Align can\'t start from here: the counterweight is above level where the scope points now. Point the scope on the other side of the meridian, with the counterweight down, then start again.';
+
+  @override
+  String get paHereRefusalHorizon =>
+      'Polar Align can\'t turn the mount safely from here: its turns would take the scope under your horizon. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalCounterweight =>
+      'Polar Align can\'t turn the mount safely from here: its turns would lift the counterweight above level. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalClearance =>
+      'Polar Align can\'t turn the mount safely from here: its turns would take the scope past the clearance limit. Point lower in the sky, nearer the meridian, then start again.';
+
+  @override
+  String get paHereRefusalUnread =>
+      'Polar Align can\'t start from here: the mount didn\'t say where it points. Check the mount\'s connection, then start again.';
+
+  @override
+  String get paHereRefusalGeneric =>
+      'Polar Align can\'t turn the mount safely from here. Point higher in the east or nearer the meridian, then start again.';
+
+  @override
+  String get paHerePoleTitleNorth => 'Can you see Polaris from the scope?';
+
+  @override
+  String get paHerePoleTitleSouth =>
+      'Can you see Sigma Octantis from the scope?';
+
+  @override
+  String get paHerePoleBody =>
+      'Polar Align works best from Home, pointing at the pole. If trees or a house are in the way, it can start from any clear patch of sky instead.';
+
+  @override
+  String get paHerePoleYes => 'Yes, start from Home';
+
+  @override
+  String get paHerePoleYesSub => 'The usual way. Nothing to aim.';
+
+  @override
+  String get paHerePoleNo => 'No, start from where it points';
+
+  @override
+  String get paHerePoleNoSubNorth =>
+      'Point at clear sky, ideally south and high, then Start.';
+
+  @override
+  String get paHerePoleNoSubSouth =>
+      'Point at clear sky, ideally north and high, then Start.';
+
+  @override
+  String get paHerePointTitle => 'Start from where it points';
+
+  @override
+  String get paHerePointNorth =>
+      'Point the scope at clear sky, ideally high in the south, then press Start.';
+
+  @override
+  String get paHerePointSouth =>
+      'Point the scope at clear sky, ideally high in the north, then press Start.';
+
+  @override
+  String get paHereCancel => 'Cancel';
+
+  @override
+  String get paHereModeLabel => 'Start from';
+
+  @override
+  String get paHereModeHome => 'Home';
+
+  @override
+  String get paHereModeHere => 'Here';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -15634,18 +16536,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get polarKnobTolerance => 'Tolerância (arcmin, 0,1 a 10)';
 
   @override
-  String get polarKnobTurn => 'Giro (°, 5 a 30)';
-
-  @override
   String get polarKnobMainExposure =>
       'Exposição da câmera principal (s, 0,1 a 60)';
 
   @override
   String get polarKnobToleranceHint =>
       'Os motores de um Polar Aligner param quando o erro fica dentro dela';
-
-  @override
-  String get polarKnobTurnHint => 'Mantido entre 5° e 30°';
 
   @override
   String get polarAligner => 'Alinhador polar';
@@ -15895,11 +16791,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarAdvancedTitle => 'Avançado';
-
-  @override
-  String polarAdvancedSummary(String turn, String exposure) {
-    return 'giro de $turn° · $exposure s';
-  }
 
   @override
   String polarAdvancedRange(String min, String max) {
@@ -16939,11 +17830,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarHomeHint =>
       'O alinhamento polar começa com a montagem em Home.';
-
-  @override
-  String polarStartHint(String step) {
-    return 'A montagem gira $step° duas vezes a partir de Home e mede o seu eixo.';
-  }
 
   @override
   String get polarMountMoving =>
@@ -18063,4 +18949,929 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get skyMosaicAddPanels => 'Adicionar painéis';
+
+  @override
+  String get gsTitle => 'Guiagem';
+
+  @override
+  String get gsCardTitle => 'Preparar a guiagem';
+
+  @override
+  String get gsIntro =>
+      'Prepara a guiagem para a noite toda: uma calibração que todos os alvos reutilizam e ajustes que o Ara calcula sozinho. Cerca de 21 minutos na primeira noite, 3 depois.';
+
+  @override
+  String get gsCardIntro =>
+      'Uma vez por noite, depois do alinhamento polar. Todos os alvos desta noite usam esta calibração.';
+
+  @override
+  String get gsPart1 => 'Ir para o ponto de ajuste';
+
+  @override
+  String gsPart1What(String dec, String alt) {
+    return 'Perto do meridiano: Dec $dec, $alt de altura.';
+  }
+
+  @override
+  String get gsPart2 => 'Calibrar';
+
+  @override
+  String get gsPart2What => 'Toda noite. Cerca de 2 minutos.';
+
+  @override
+  String gsPart2Last(String date, String dec) {
+    return 'Toda noite. Cerca de 2 minutos. Última: $date, em Dec $dec.';
+  }
+
+  @override
+  String get gsPart3 => 'Assistente de guiagem';
+
+  @override
+  String get gsPart3Needed =>
+      'Ainda não rodou para este setup, então roda esta noite. Mede a deriva por 10 minutos, depois a folga, e ajusta a guiagem com o que encontra. Cerca de 12 minutos.';
+
+  @override
+  String gsPart3Skipped(String date) {
+    return 'Última vez em $date. Pulado esta noite, pois nada mudou no setup.';
+  }
+
+  @override
+  String get gsStart => 'Iniciar';
+
+  @override
+  String get gsRunning => 'Em andamento…';
+
+  @override
+  String get gsStop => 'Parar';
+
+  @override
+  String get gsGuideCamera => 'Câmera de guiagem…';
+
+  @override
+  String gsAsk(String side, String dec, String alt) {
+    String _temp0 = intl.Intl.selectLogic(side, {
+      'north': 'norte',
+      'other': 'sul',
+    });
+    return 'Mover a montagem para o ponto de ajuste? Fica perto do meridiano, alto no $_temp0: Dec $dec, $alt de altura. A guiagem fica desligada enquanto ela se move.';
+  }
+
+  @override
+  String get gsMoveTheMount => 'Mover a montagem';
+
+  @override
+  String get gsMoving => 'Indo para o ponto de ajuste…';
+
+  @override
+  String get gsMoved => 'Movida para o ponto de ajuste';
+
+  @override
+  String gsMovedAt(String dec, String alt) {
+    return 'Dec $dec, $alt de altura, perto do meridiano';
+  }
+
+  @override
+  String get gsCalibrating => 'Calibrando… cerca de 2 minutos';
+
+  @override
+  String get gsCalibrated => 'Calibrado';
+
+  @override
+  String gsCalibratedAt(String dec) {
+    return 'Calibrado em Dec $dec';
+  }
+
+  @override
+  String gsMeasuring(String left) {
+    return 'Medindo a deriva… faltam $left';
+  }
+
+  @override
+  String get gsMeasuringStart => 'Medindo a deriva…';
+
+  @override
+  String get gsBacklashNext =>
+      'Depois verifica a folga, o que move a montagem um pouco para o norte e de volta.';
+
+  @override
+  String get gsMeasuringBacklash => 'Verificando a folga…';
+
+  @override
+  String get gsReadyTitle => 'Guiagem pronta para esta noite';
+
+  @override
+  String gsReadyCalibrated(String time, String dec) {
+    return 'Calibrado às $time em Dec $dec. Todos os alvos desta noite usam esta calibração.';
+  }
+
+  @override
+  String gsReadyAssistantSkipped(String date) {
+    return 'Assistente de guiagem: última vez em $date. Pulado esta noite, pois nada mudou no setup.';
+  }
+
+  @override
+  String get gsReadyAssistantTonight =>
+      'Assistente de guiagem: rodou esta noite.';
+
+  @override
+  String get gsThen => 'Depois inicie seu plano ou escolha um alvo.';
+
+  @override
+  String get gsCalibrateAgain => 'Calibrar de novo';
+
+  @override
+  String get gsRunAssistant => 'Rodar o assistente';
+
+  @override
+  String get gsStopped => 'Parado. A montagem fica onde está.';
+
+  @override
+  String gsFailed(String reason) {
+    return 'Não terminou: $reason';
+  }
+
+  @override
+  String get gsConnectGuider => 'Conecte o guia primeiro.';
+
+  @override
+  String gsRowRunning(int part) {
+    return 'Parte $part de 3: em andamento';
+  }
+
+  @override
+  String get gsRowReady => 'Pronta para esta noite';
+
+  @override
+  String get gsRowNotReady => 'Calibrar e ajustar uma vez esta noite';
+
+  @override
+  String get guideSuggestDither => 'Dither';
+
+  @override
+  String get guideDitherRaOnly => 'Só RA';
+
+  @override
+  String get guideDecOneWayDitherHint =>
+      'Com Dec em um só sentido, recomenda-se dither só em RA. Deixe desligado se sua câmera tem ruído de padrão fixo forte.';
+
+  @override
+  String get simpleGuideSetsItself =>
+      'O Ara ajusta a guiagem sozinho na etapa Guiagem.';
+
+  @override
+  String get simpleGuideExpertSettings => 'Ajustes avançados';
+
+  @override
+  String stepTuned(String items) {
+    return 'Guiagem ajustada para este setup: $items.';
+  }
+
+  @override
+  String get stepTunedNothing =>
+      'Assistente de guiagem concluído: nada precisou mudar.';
+
+  @override
+  String stepExposure(String seconds) {
+    return 'exposições de $seconds s';
+  }
+
+  @override
+  String get stepDecNorth => 'Dec só para o norte';
+
+  @override
+  String get stepDecSouth => 'Dec só para o sul';
+
+  @override
+  String get stepDecBoth => 'Dec nos dois sentidos';
+
+  @override
+  String get stepDecOff => 'guiagem em Dec desligada';
+
+  @override
+  String stepBacklash(String ms) {
+    return 'folga $ms ms';
+  }
+
+  @override
+  String get stepBacklashOff => 'compensação de folga desligada';
+
+  @override
+  String get stepDitherRaOnly => 'dither só em RA';
+
+  @override
+  String get stepUndone => 'Os ajustes do guia de antes foram restaurados.';
+
+  @override
+  String get stepUndo => 'Desfazer';
+
+  @override
+  String get stepDetails => 'Detalhes';
+
+  @override
+  String stepCheckGuideRateSet(String rate) {
+    return 'A taxa de guiagem da montagem era $rate× sideral, então o Ara a ajustou para 0,5× antes de calibrar.';
+  }
+
+  @override
+  String stepCheckGuideRate(String rate) {
+    return 'A taxa de guiagem da montagem é $rate× sideral. Ajuste-a entre 0,5× e 1× no controle ou app da montagem, depois toque em Calibrar de novo.';
+  }
+
+  @override
+  String stepCheckBinningSet(String bin) {
+    return 'A câmera de guia agora usa binning $bin×$bin: seus pixels são mais finos do que a guiagem precisa.';
+  }
+
+  @override
+  String stepCheckBinningNoDarks(String bin) {
+    return 'Binning $bin×$bin na câmera de guia combinaria com este setup. Faça darks de guia em $bin×$bin antes.';
+  }
+
+  @override
+  String stepCheckCalStepSet(String ms) {
+    return 'Passo de calibração ajustado para $ms ms, para cerca de 12 passos em cada sentido.';
+  }
+
+  @override
+  String stepCheckCalFew(String steps) {
+    return 'A calibração levou só $steps passos em cada sentido; o melhor é de 8 a 14. Use um passo de calibração mais curto.';
+  }
+
+  @override
+  String stepCheckCalMany(String steps) {
+    return 'A calibração levou $steps passos em cada sentido; o melhor é de 8 a 14. Use um passo de calibração mais longo.';
+  }
+
+  @override
+  String stepCheckCalStep(String ms) {
+    return 'Cerca de $ms ms combina com esta montagem.';
+  }
+
+  @override
+  String stepCheckSnr(String snr) {
+    return 'A estrela de guia está fraca (SNR $snr; o melhor é 10 ou mais). Tente uma exposição de guia mais longa ou uma estrela mais brilhante.';
+  }
+
+  @override
+  String get stepTipMountBacklash =>
+      'Desligue a compensação de folga da própria montagem; o guia cuida disso.';
+
+  @override
+  String get paKnobSpread => 'Abertura da medição (°, 20 a 90)';
+
+  @override
+  String get paKnobSpreadHint =>
+      'Mais aberta mede o eixo com mais precisão; cada um dos dois giros é a metade';
+
+  @override
+  String paAdvancedSummary(String spread, String exposure) {
+    return '$spread° de abertura · $exposure s';
+  }
+
+  @override
+  String paStartHint(String spread) {
+    return 'A montagem gira $spread° no total a partir de Home, em duas metades, e mede o eixo.';
+  }
+
+  @override
+  String paAccuracyUnknown(String value) {
+    return '$value (precisão desconhecida)';
+  }
+
+  @override
+  String get paAccuracyUnknownShort => 'precisão desconhecida';
+
+  @override
+  String get paSteady => 'Estável';
+
+  @override
+  String get paSettling => 'Estabilizando…';
+
+  @override
+  String get paReading => 'Aguardando leituras…';
+
+  @override
+  String paSpreadCut(String used, String setting) {
+    return 'Girou $used° no total, não os $setting° definidos: um giro maior poderia erguer o contrapeso acima do nível.';
+  }
+
+  @override
+  String get paPrecisionMeasure => 'Medir precisão';
+
+  @override
+  String get paPrecisionMeasureHint =>
+      'Mede o alinhamento mais três vezes a partir de Home, sem ajustar, para mostrar quanto os resultados realmente variam.';
+
+  @override
+  String get paActionPrecision => 'medir a precisão';
+
+  @override
+  String paPrecisionMeasuring(int current, int count) {
+    return 'Medindo a precisão: $current de $count';
+  }
+
+  @override
+  String get paPrecisionTitle => 'Teste repetido';
+
+  @override
+  String paPrecisionResult(String spread, String stated) {
+    return 'Os resultados variam ± $spread; cada medição dizia ± $stated.';
+  }
+
+  @override
+  String paPrecisionResultNoStated(String spread) {
+    return 'Os resultados variam ± $spread.';
+  }
+
+  @override
+  String paPrecisionMean(String value) {
+    return 'Erro médio $value';
+  }
+
+  @override
+  String get paPrecisionHonest => 'O ± de cada medição foi honesto.';
+
+  @override
+  String get paPrecisionOverclaimed =>
+      'Os resultados variam mais do que cada medição dizia: confie na variação, não no ± isolado.';
+
+  @override
+  String paPrecisionPrevious(String date, String spread, String mean) {
+    return 'Teste anterior ($date): variação ± $spread, média $mean.';
+  }
+
+  @override
+  String paPrecisionPreviousNoSpread(String date, String mean) {
+    return 'Teste anterior ($date): média $mean.';
+  }
+
+  @override
+  String paDriftAbout(String value, String sigma) {
+    return 'Deriva do guiamento (teste de 10 minutos): cerca de $value ± $sigma (aproximado)';
+  }
+
+  @override
+  String paDriftAboutRough(String value) {
+    return 'Deriva do guiamento (teste de 10 minutos): cerca de $value (aproximado)';
+  }
+
+  @override
+  String paDriftAtLeast(String value) {
+    return 'Deriva do guiamento (teste de 10 minutos): pelo menos $value';
+  }
+
+  @override
+  String get paDriftAgrees => 'Concorda com o Alinhamento polar.';
+
+  @override
+  String get paDriftHigher =>
+      'A deriva indica mais que o Alinhamento polar. A deriva também inclui folga, flexão e refração, então costuma indicar mais; a verificação do Alinhamento polar mede o eixo diretamente.';
+
+  @override
+  String get paDriftLower =>
+      'A deriva indica menos que o Alinhamento polar. Um teste de deriva vê só parte do erro onde a montagem apontava; a verificação do Alinhamento polar mede o eixo inteiro.';
+
+  @override
+  String get paDriftOlder =>
+      'Medido antes deste alinhamento: rode o assistente da etapa Guiamento de novo para verificar.';
+
+  @override
+  String unitsDitherHint(String arcsec, String guidePx) {
+    return '= $arcsec″ no céu, $guidePx px da câmera de guia';
+  }
+
+  @override
+  String unitsSettleHint(String guidePx) {
+    return '= $guidePx px da câmera de guia';
+  }
+
+  @override
+  String get unitsNeedOptics =>
+      'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia';
+
+  @override
+  String get frameGuidingTitle => 'Guiagem';
+
+  @override
+  String frameGuidingRms(String total, String ra, String dec, String peak) {
+    return 'Guiagem $total″ (RA $ra″, Dec $dec″), pico $peak″';
+  }
+
+  @override
+  String get frameGuidingNone => 'Nada foi guiado durante este quadro';
+
+  @override
+  String frameStretchRa(String rms) {
+    return 'Estrelas alongadas em RA: guiagem de RA $rms″ neste quadro';
+  }
+
+  @override
+  String frameStretchDec(String rms) {
+    return 'Estrelas alongadas em Dec: guiagem de Dec $rms″ neste quadro';
+  }
+
+  @override
+  String frameStretchBetween(String rms) {
+    return 'Estrelas alongadas entre RA e Dec: guiagem $rms″ neste quadro';
+  }
+
+  @override
+  String frameStretchPicture(String angle) {
+    return 'Estrelas alongadas a $angle° na imagem (ainda sem plate solve para separar RA de Dec)';
+  }
+
+  @override
+  String frameGuidingHigh(String median) {
+    return 'Guiagem bem pior que o normal desta noite, $median″';
+  }
+
+  @override
+  String get frameStretchHigh =>
+      'Estrelas bem mais alongadas que o normal desta noite';
+
+  @override
+  String get frameStartedUnsettled =>
+      'Começou antes de a guiagem se estabilizar';
+
+  @override
+  String get frameNightTitle => 'Guiagem desta noite';
+
+  @override
+  String get frameNightTuningOff =>
+      'O ajuste automático da guiagem está desligado.';
+
+  @override
+  String get frameNightNoChanges => 'O Ara não mudou a guiagem esta noite.';
+
+  @override
+  String get frameNightAxisRa => 'RA';
+
+  @override
+  String get frameNightAxisDec => 'Dec';
+
+  @override
+  String frameNightRaised(String axis, String pct) {
+    return 'correção de $axis aumentada para $pct%';
+  }
+
+  @override
+  String frameNightLowered(String axis, String pct) {
+    return 'correção de $axis reduzida para $pct%';
+  }
+
+  @override
+  String frameNightExposure(String sec) {
+    return 'exposição de guiagem mudada para $sec s';
+  }
+
+  @override
+  String frameNightLine(String time, String change, String outcome) {
+    return '$time guiagem: $change$outcome';
+  }
+
+  @override
+  String get frameNightRounder => ', estrelas mais redondas depois';
+
+  @override
+  String get frameNightBetter => ', guiagem melhor depois';
+
+  @override
+  String get frameNightNoWorse => ', sem piora depois';
+
+  @override
+  String get frameNightReverted => ', desfeito: os quadros pioraram';
+
+  @override
+  String get frameNightChecking => ', conferindo os próximos quadros';
+
+  @override
+  String get frameNightNoneFlagged => 'Nenhum quadro se destacou esta noite.';
+
+  @override
+  String frameNightFlaggedCount(String count, String total) {
+    return '$count de $total quadros se destacaram';
+  }
+
+  @override
+  String frameNightFlaggedLine(String time, String target, String reason) {
+    return '$time $target: $reason';
+  }
+
+  @override
+  String get frameNightNoFrames => 'Ainda não há quadros guiados esta noite.';
+
+  @override
+  String get darksTitle => 'Darks de guiagem';
+
+  @override
+  String get darksLineNone => 'Darks de guiagem: nenhum ainda';
+
+  @override
+  String darksLine(String binnings, String range, String date) {
+    return 'Darks de guiagem: $binnings, $range, feitos em $date';
+  }
+
+  @override
+  String darksTwoBinnings(String first, String second) {
+    return '$first e $second';
+  }
+
+  @override
+  String darksMinutes(int n) {
+    return 'cerca de $n min';
+  }
+
+  @override
+  String darksSeconds(int n) {
+    return '$n s';
+  }
+
+  @override
+  String darksIntro(String binnings, String range, String time) {
+    return 'O Ara faz darks para $binnings, $range, para que os quadros de guiagem combinem com o que ele usa. Leva $time.';
+  }
+
+  @override
+  String get darksCoverAuto =>
+      'O Ara fecha a tampa para isso e a abre de novo depois.';
+
+  @override
+  String get darksCapNote =>
+      'O Ara pede que você tampe a luneta de guiagem antes.';
+
+  @override
+  String get darksCapAsk =>
+      'Coloque a tampa na luneta de guiagem e toque em Continuar.';
+
+  @override
+  String get darksBuild => 'Fazer darks de guiagem';
+
+  @override
+  String get darksContinue => 'Continuar';
+
+  @override
+  String get darksStop => 'Parar';
+
+  @override
+  String get darksLater => 'Depois';
+
+  @override
+  String get darksClose => 'Fechar';
+
+  @override
+  String get darksTryAgain => 'Tentar de novo';
+
+  @override
+  String get darksClosingCover => 'Fechando a tampa…';
+
+  @override
+  String get darksChecking => 'Verificando que não entra luz…';
+
+  @override
+  String get darksOpeningCover => 'Abrindo a tampa…';
+
+  @override
+  String darksBuilding(String what) {
+    return 'Fazendo darks ($what)…';
+  }
+
+  @override
+  String darksTimeLeft(String time) {
+    return 'faltam $time';
+  }
+
+  @override
+  String get darksDone => 'Os darks de guiagem estão prontos.';
+
+  @override
+  String get darksStopped =>
+      'Parado. Nenhum dark de guiagem novo foi guardado.';
+
+  @override
+  String get darksMissingLine =>
+      'Faltam darks de guiagem para o que o Ara pode usar.';
+
+  @override
+  String get darksRigSetupMissing =>
+      'Ainda não feitos. Tampe a luneta de guiagem e faça-os.';
+
+  @override
+  String get darksWizardToggle => 'Fazer darks de guiagem agora';
+
+  @override
+  String get darksWizardToggleHint =>
+      'Depois de Salvar, o Ara pede que você tampe a luneta de guiagem (ou fecha a tampa dela) e faz darks para cada binning que pode usar. Você pode pular.';
+
+  @override
+  String get darksWizardNotStarted =>
+      'Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do setup ou pela etapa de Guiagem.';
+
+  @override
+  String get darksWizardDoneBody =>
+      'Seu perfil está salvo e ativo. Agora os darks de guiagem: depois de iniciados, terminam no servidor mesmo se você sair.';
+
+  @override
+  String get gsPart4 => 'Verificação guiada';
+
+  @override
+  String get gsPart4What =>
+      'Depois do assistente: guia por 3 minutos e ajusta o assentamento, a agressividade e o dither pelo que vê.';
+
+  @override
+  String get gsChecking => 'Guiando por 3 minutos…';
+
+  @override
+  String stepGuidedRms(String rms) {
+    return 'RMS guiado $rms″';
+  }
+
+  @override
+  String stepSettle(String arcsec) {
+    return 'assentamento $arcsec″';
+  }
+
+  @override
+  String stepRaAggressiveness(String pct) {
+    return 'agressividade RA $pct%';
+  }
+
+  @override
+  String stepDecAggressiveness(String pct) {
+    return 'agressividade Dec $pct%';
+  }
+
+  @override
+  String stepDitherPx(String px) {
+    return 'dither $px px';
+  }
+
+  @override
+  String stepDitherEvery(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'dither a cada $n quadros',
+      one: 'dither a cada quadro',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get homeAskTitle => 'A montagem está em Home?';
+
+  @override
+  String get homeAskCheckedTitle => 'Posição da montagem verificada';
+
+  @override
+  String get homeAskWhyAtHomeOnConnect =>
+      'Ela disse Home assim que conectou. Ela também faz isso depois de uma queda de energia, para onde quer que aponte, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyPoseJumpOnReconnect =>
+      'A posição dela mudou enquanto estava desconectada, como depois de uma queda de energia, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyAtHomeWithoutCommand =>
+      'Ela passou a dizer Home sem que nada fosse pedido, como depois de uma piscada de energia, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyPoseJumpInSession =>
+      'A posição dela pulou sem que nada fosse pedido, como depois de uma piscada de energia, então o Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyStopUnconfirmed =>
+      'O Ara não conseguiu confirmar que a montagem parou depois que o Alinhamento polar a moveu, então ela pode ter continuado. O Ara confere com você antes de movê-la.';
+
+  @override
+  String get homeAskWhyNotReadYet =>
+      'Ela acabou de conectar e o Ara ainda está lendo para onde aponta. Tente de novo em alguns segundos.';
+
+  @override
+  String get homeAskWhere => 'Para onde a montagem diz que aponta';
+
+  @override
+  String get homeAskWhereShort => 'A montagem diz';
+
+  @override
+  String get homeAskLive => '● ao vivo da montagem';
+
+  @override
+  String get homeAskRa => 'AR';
+
+  @override
+  String get homeAskDec => 'Dec';
+
+  @override
+  String get homeAskAlt => 'Alt';
+
+  @override
+  String get homeAskAz => 'Az';
+
+  @override
+  String get homeAskPierSide => 'Lado do pilar';
+
+  @override
+  String get homeAskEast => 'Leste';
+
+  @override
+  String get homeAskWest => 'Oeste';
+
+  @override
+  String get homeAskAtHome => 'Em Home';
+
+  @override
+  String get homeAskNotAtHome => 'Fora de Home';
+
+  @override
+  String get homeAskTracking => 'Rastreando';
+
+  @override
+  String get homeAskNotTracking => 'Sem rastrear';
+
+  @override
+  String homeAskPole(String dec, String alt) {
+    return 'Home é o polo: Dec $dec, Alt $alt (sua latitude), contrapesos para baixo.';
+  }
+
+  @override
+  String homeAskPoleNoSite(String dec) {
+    return 'Home é o polo: Dec $dec, contrapesos para baixo.';
+  }
+
+  @override
+  String get homeAskYes => 'Sim, está em Home';
+
+  @override
+  String get homeAskPhoto => 'Conferir com uma foto';
+
+  @override
+  String get homeAskSendHome => 'Mandar para Home';
+
+  @override
+  String get homeAskCancel => 'Cancelar';
+
+  @override
+  String get homeAskTryAgain => 'Tentar de novo';
+
+  @override
+  String get homeAskSayNotHome =>
+      'Ela não diz Home agora: mande-a para Home primeiro e depois responda.';
+
+  @override
+  String get homeAskGoingHome => 'Indo para Home…';
+
+  @override
+  String get homeAskAtHomeNow => 'Ela diz Home agora. Está mesmo no polo?';
+
+  @override
+  String get homeAskPhotoRunning =>
+      'Tirando uma foto para ver para onde aponta…';
+
+  @override
+  String get homeAskPhotoTook =>
+      'O Ara tirou uma foto e achou para onde aponta.';
+
+  @override
+  String get homeAskPhotoAgrees =>
+      'A foto concorda com para onde a montagem diz que aponta.';
+
+  @override
+  String get homeAskPhotoDisagrees => 'A foto discorda';
+
+  @override
+  String homeAskCompare(String photo, String mount, String apart) {
+    return 'Foto: Dec $photo · Montagem: Dec $mount · $apart de diferença';
+  }
+
+  @override
+  String get homeAskLostTrackHome =>
+      'A montagem perdeu a noção de onde está. Mande-a para Home e confira de novo.';
+
+  @override
+  String get homeAskLostTrackHand =>
+      'A montagem perdeu a noção de onde está. Mande-a para Home pelo controle de mão, ou gire-a até o polo com a mão, e confira de novo.';
+
+  @override
+  String get homeAskCheckAgain => 'Conferir de novo';
+
+  @override
+  String homeAskCarryOn(String action) {
+    return 'Continuar com $action';
+  }
+
+  @override
+  String get homeAskActionPolarAlign => 'Alinhamento polar';
+
+  @override
+  String get homeAskActionRepeatTest => 'o teste de repetição';
+
+  @override
+  String get homeAskActionGuiding => 'a etapa de Guiagem';
+
+  @override
+  String get homeAskActionGoTo => 'o GoTo';
+
+  @override
+  String get homeAskActionPark => 'Estacionar';
+
+  @override
+  String get homeAskActionHome => 'Home';
+
+  @override
+  String get homeAskActionCenter => 'Centralizar';
+
+  @override
+  String get homeAskActionPlan => 'o plano';
+
+  @override
+  String get homeAskConnectTitle => 'Montagem conectada. Ela está em Home?';
+
+  @override
+  String homeAskConnectBody(String dec, String alt) {
+    return 'Ela diz Dec $dec, Alt $alt. Responda agora e o Alinhamento polar não vai precisar perguntar.';
+  }
+
+  @override
+  String homeAskConnectBodyNoAlt(String dec) {
+    return 'Ela diz Dec $dec. Responda agora e o Alinhamento polar não vai precisar perguntar.';
+  }
+
+  @override
+  String get homeAskNotSure => 'Não sei';
+
+  @override
+  String get paHereRefusalCounterweightUp =>
+      'O Alinhamento Polar não pode começar daqui: o contrapeso está acima do nível onde o telescópio aponta agora. Aponte o telescópio para o outro lado do meridiano, com o contrapeso para baixo, e comece de novo.';
+
+  @override
+  String get paHereRefusalHorizon =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui: os giros levariam o telescópio abaixo do seu horizonte. Aponte mais alto no leste ou mais perto do meridiano e comece de novo.';
+
+  @override
+  String get paHereRefusalCounterweight =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui: os giros levantariam o contrapeso acima do nível. Aponte mais alto no leste ou mais perto do meridiano e comece de novo.';
+
+  @override
+  String get paHereRefusalClearance =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui: os giros levariam o telescópio além do limite de folga. Aponte mais baixo no céu, mais perto do meridiano, e comece de novo.';
+
+  @override
+  String get paHereRefusalUnread =>
+      'O Alinhamento Polar não pode começar daqui: a montagem não informou para onde aponta. Verifique a conexão da montagem e comece de novo.';
+
+  @override
+  String get paHereRefusalGeneric =>
+      'O Alinhamento Polar não pode girar a montagem com segurança daqui. Aponte mais alto no leste ou mais perto do meridiano e comece de novo.';
+
+  @override
+  String get paHerePoleTitleNorth =>
+      'Você consegue ver a Polaris pelo telescópio?';
+
+  @override
+  String get paHerePoleTitleSouth =>
+      'Você consegue ver a Sigma Octantis pelo telescópio?';
+
+  @override
+  String get paHerePoleBody =>
+      'O Alinhamento Polar funciona melhor a partir da posição Home, apontando para o polo. Se árvores ou uma casa estiverem no caminho, ele pode começar de qualquer trecho de céu limpo.';
+
+  @override
+  String get paHerePoleYes => 'Sim, começar da Home';
+
+  @override
+  String get paHerePoleYesSub => 'O jeito comum. Nada para apontar.';
+
+  @override
+  String get paHerePoleNo => 'Não, começar de onde ele aponta';
+
+  @override
+  String get paHerePoleNoSubNorth =>
+      'Aponte para um céu limpo, de preferência alto ao sul, e depois Iniciar.';
+
+  @override
+  String get paHerePoleNoSubSouth =>
+      'Aponte para um céu limpo, de preferência alto ao norte, e depois Iniciar.';
+
+  @override
+  String get paHerePointTitle => 'Começar de onde ele aponta';
+
+  @override
+  String get paHerePointNorth =>
+      'Aponte o telescópio para um céu limpo, de preferência alto ao sul, e toque em Iniciar.';
+
+  @override
+  String get paHerePointSouth =>
+      'Aponte o telescópio para um céu limpo, de preferência alto ao norte, e toque em Iniciar.';
+
+  @override
+  String get paHereCancel => 'Cancelar';
+
+  @override
+  String get paHereModeLabel => 'Começar de';
+
+  @override
+  String get paHereModeHome => 'Home';
+
+  @override
+  String get paHereModeHere => 'Aqui';
 }

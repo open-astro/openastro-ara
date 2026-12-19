@@ -9,17 +9,30 @@ import '../state/saved_server_state.dart';
 import '../state/settings/settings_nav.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
+import 'guider/guide_darks_view.dart';
 
 /// Gap 2 of ADR 0027: what a new rig still needs, in Standard. The same items
 /// as Simple Mode's Rig setup sheet (#1562), each open one with a button to
 /// Standard's own page that fixes it: the site, the telescope and camera
 /// numbers, the guider's page for its guide scope and its calibration.
-void openStandardRigSetupFix(WidgetRef ref, RigSetupGap gap) =>
-    openSettingsPanel(ref, switch (gap) {
-      RigSetupGap.site => 'safety.site',
-      RigSetupGap.mainOptics => 'img.optics',
-      RigSetupGap.guideScope || RigSetupGap.guiderCalibration => 'eq.guider',
-    });
+/// Guide darks open their build in a dialog over [context].
+void openStandardRigSetupFix(
+  BuildContext context,
+  WidgetRef ref,
+  RigSetupGap gap,
+) {
+  if (gap == RigSetupGap.guideDarks) {
+    showGuideDarksDialog(context);
+    return;
+  }
+  openSettingsPanel(ref, switch (gap) {
+    RigSetupGap.site => 'safety.site',
+    RigSetupGap.mainOptics => 'img.optics',
+    RigSetupGap.guideScope ||
+    RigSetupGap.guiderCalibration ||
+    RigSetupGap.guideDarks => 'eq.guider',
+  });
+}
 
 /// The fix's words in Standard: its guider page, not Simple's Guider mode.
 String _action(AppLocalizations l10n, RigSetupItem item) =>
@@ -223,8 +236,9 @@ class RigSetupWindow extends ConsumerWidget {
         child: SingleChildScrollView(
           child: RigSetupList(
             onFix: (gap) {
-              Navigator.of(context).pop();
-              openStandardRigSetupFix(ref, gap);
+              final navigator = Navigator.of(context);
+              navigator.pop();
+              openStandardRigSetupFix(navigator.context, ref, gap);
             },
           ),
         ),

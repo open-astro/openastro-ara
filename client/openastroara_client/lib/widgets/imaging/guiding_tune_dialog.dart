@@ -16,6 +16,7 @@ import '../settings/editable_field.dart';
 import '../settings/section_load_state.dart';
 import 'guider_advanced_dialog.dart';
 import '../adaptive_controls.dart';
+import '../guider/guide_suggestion_text.dart' show DecOneWayDitherHint;
 
 /// Open the §63.18 guiding-tune dialog (the quick-adjust controls that used to
 /// live inline in the Imaging tab's Guiding panel — moved to a focused dialog
@@ -146,7 +147,7 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
               minimumMove: draft.minimumMove,
               decMinimumMove: draft.decMinimumMove,
               decGuideMode: draft.decGuideMode,
-              ditherPixels: draft.ditherPixels,
+              ditherMainPx: draft.ditherMainPx,
               guideExposureMs: draft.guideExposureMs,
               guideCameraGain: draft.guideCameraGain,
             ),
@@ -358,15 +359,16 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
                           if (v != null) _edit((d) => d.copyWith(decGuideMode: v));
                         },
                       ),
+                      DecOneWayDitherHint(decGuideMode: phd2.decGuideMode),
                       EditableNumberRow(
-                        label: 'Dither pixels',
-                        currentValue: phd2.ditherPixels.toString(),
-                        getCanonical: () => (_current ?? phd2).ditherPixels.toString(),
+                        label: 'Dither (main-camera pixels)',
+                        currentValue: phd2.ditherMainPx.toString(),
+                        getCanonical: () => (_current ?? phd2).ditherMainPx.toString(),
                         parse: (s) {
-                          // Mirror setDitherPixels's bound (>= 0) — see above.
+                          // Mirror setDitherMainPx's bound (>= 0) — see above.
                           final v = double.tryParse(s);
                           if (v != null && v >= 0) {
-                            _edit((d) => d.copyWith(ditherPixels: v));
+                            _edit((d) => d.copyWith(ditherMainPx: v));
                           }
                         },
                       ),

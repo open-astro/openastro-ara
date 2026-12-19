@@ -303,6 +303,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
                 Background = background,
                 FWHM = FwhmFromMoments(mxx / sumF, myy / sumF),
                 Roundness = RoundnessFromMoments(mxx / sumF, myy / sumF, mxy / sumF),
+                ElongationAngleDeg = ElongationAngleFromMoments(mxx / sumF, myy / sumF, mxy / sumF),
                 // Floor the denominator to 1 ADU (the sensor noise floor) rather than branching on
                 // background == 0: a real frame's median background is a non-negative integer that's
                 // essentially always ≥ bias, but flooring keeps this a bounded, continuous, scale-invariant
@@ -598,6 +599,12 @@ namespace OpenAstroAra.Image.ImageAnalysis {
                 return 1.0;
             }
             return Math.Sqrt(Math.Max(0.0, lambdaMin) / lambdaMax);
+        }
+
+        // The major principal axis of the 2×2 flux covariance: θ = ½·atan2(2·cxy, cxx − cyy), folded into [0°, 180°).
+        public static double ElongationAngleFromMoments(double cxx, double cyy, double cxy) {
+            double deg = 0.5 * Math.Atan2(2.0 * cxy, cxx - cyy) * 180.0 / Math.PI;
+            return deg < 0 ? deg + 180.0 : deg;
         }
 
         private static StarDetectionResult Summarize(List<DetectedStar> stars) {

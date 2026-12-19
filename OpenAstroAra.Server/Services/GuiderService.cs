@@ -441,7 +441,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     public Task<OperationAcceptedDto> DitherAsync(double pixels, string? idempotencyKey, CancellationToken ct) {
         var guider = RequireConnectedGuider();
         // PHD2Guider.Dither reads the amplitude from the profile; honor the request's pixels.
-        _profileService.ActiveProfile.GuiderSettings.DitherPixels = pixels;
+        // The REST pixels are main-camera pixels, like the profile's; the guider converts them for its RPC.
+        _profileService.ActiveProfile.GuiderSettings.DitherMainPx = pixels;
+        PrepareDither(guider);
         var accepted = Accepted("guider.dither", idempotencyKey);
         _ = RunAndReportAsync(accepted, () => guider.Dither(_noProgress, CancellationToken.None), ditherGuider: guider);
         return Task.FromResult(accepted);
@@ -826,16 +828,15 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         }
         double pixelScale;
         PHD2Guider guider;
+        bool settling;
         lock (_gate) {
             if (!ReferenceEquals(sender, _guider)) {
                 return;
             }
+            settling = _guider!.Settling;
             // #1749 — settling frames are the dither's own move, not guiding error (the Full UI strip leaves them out).
             if (!_guider!.Settling) {
-                _guideSteps.Enqueue((step.RADistanceRaw, step.DECDistanceRaw));
-                while (_guideSteps.Count > MaxGuideStepWindow) {
-                    _guideSteps.Dequeue();
-                }
+                AddToRmsWindowLocked(step.RADistanceRaw, step.DECDistanceRaw);
             }
             // #1364 — the live view shows the guide star's SNR and mass from the latest frame.
             if (step is PhdEventGuideStep phd) {
@@ -847,6 +848,10 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             guider = _guider!; // non-null: ReferenceEquals(sender, _guider) with a non-null sender
             pixelScale = guider.PixelScale;
         }
+        // Every step counts for the frames being exposed, settling ones too: the picture saw them.
+        FeedFrameRecordings(step, pixelScale);
+        FeedSelfTuner(step, settling, guider.GuidingAssistantActive);
+        FeedSettledStepTaps(step, pixelScale, settling, guider.GuidingAssistantActive);
         // #1311 — the first minutes of each guided run also measure the polar alignment residual.
         // Not during the Guiding Assistant: its frames are deliberately uncorrected drift.
         if (!guider.GuidingAssistantActive) {
@@ -876,6 +881,10 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             guider = _guider!;
         }
         if (marker.Kind == "calibration_complete") {
+            // The Checklist's Guiding step: whoever started it, a calibration that completed is tonight's.
+            // Off the guider's event thread, and in memory only: a profile write in the middle of a guide start
+            // re-hydrates the guider settings under it. The start's own path keeps it in the profile once it guides.
+            _ = Task.Run(() => RecordCalibratedTonight(keep: false));
             _ = RecordCalibrationOutcomeQuietlyAsync(failed: false); // #1716: whoever started it, the warning is over
         }
         if (_ws is not null) {
@@ -986,19 +995,27 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     [LoggerMessage(Level = LogLevel.Warning, Message = "guider.step WS event failed to publish")]
     private partial void LogGuideStepPublishFailed(Exception ex);
 
-    // RMS (root-mean-square) of the windowed guide errors, in raw pixels. Total is the combined
-    // RA/Dec magnitude RMS = sqrt(mean(ra^2 + dec^2)). Null when no steps have arrived yet.
+    // RMS of the windowed guide errors, in raw pixels, measured around the window's mean as PHD2 does (its RMS is
+    // the standard deviation): a steady offset from the lock point is not guiding error. Total = sqrt(varRa + varDec).
+    // Null when no steps have arrived yet.
     internal static (double? Total, double? Ra, double? Dec) ComputeRms(IReadOnlyCollection<(double Ra, double Dec)> steps) {
         if (steps.Count == 0) {
             return (null, null, null);
         }
-        double sumRa2 = 0, sumDec2 = 0;
+        double sumRa = 0, sumDec = 0;
         foreach (var (ra, dec) in steps) {
-            sumRa2 += ra * ra;
-            sumDec2 += dec * dec;
+            sumRa += ra;
+            sumDec += dec;
         }
         var n = steps.Count;
-        return (Math.Sqrt((sumRa2 + sumDec2) / n), Math.Sqrt(sumRa2 / n), Math.Sqrt(sumDec2 / n));
+        double meanRa = sumRa / n, meanDec = sumDec / n, varRa = 0, varDec = 0;
+        foreach (var (ra, dec) in steps) {
+            varRa += (ra - meanRa) * (ra - meanRa);
+            varDec += (dec - meanDec) * (dec - meanDec);
+        }
+        varRa /= n;
+        varDec /= n;
+        return (Math.Sqrt(varRa + varDec), Math.Sqrt(varRa), Math.Sqrt(varDec));
     }
 
     // §63 guider-a follow-up — the arcsec twin of a pixel RMS: scaled by the guider's reported

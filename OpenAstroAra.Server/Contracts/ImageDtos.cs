@@ -94,7 +94,34 @@ public sealed record FrameDto(
     // #1757 — the main camera that took the frame: its name (the FITS INSTRUME value) and the driver's
     // unique id. Null for a frame catalogued before the columns, or a foreign frame the scan found.
     string? CameraName = null,
-    string? CameraId = null);
+    string? CameraId = null,
+    // The Guiding step: how the guider held the star during this light frame, the direction its stars are
+    // stretched, and whether either is far above the night's own median. Null for other frame types and for a
+    // light taken with nothing guided and no star shape measured.
+    FrameGuidingDto? Guiding = null);
+
+/// <summary>One light frame's guiding, measured while it was exposed (arcseconds; RMS around the frame's mean, as
+/// PHD2 measures it), and its stars' stretch.</summary>
+/// <param name="StartedUnsettled">The exposure began before guiding had settled after a dither. Null until the
+/// settle path records it.</param>
+/// <param name="ElongationAngleDeg">The stars' common long axis in the picture, degrees [0, 180) from the image's
+/// x axis towards its rows (downwards); null when the stars do not share one.</param>
+/// <param name="ElongationAxis">That axis on the sky: "ra", "dec" or "between"; null while the picture's orientation
+/// on the sky is unknown (no plate solve near this frame).</param>
+/// <param name="RmsHigh">Total guiding RMS above both 1.5 × the night's median and its median + 3 × MAD.</param>
+/// <param name="ElongationHigh">Star eccentricity above the night's median by the same rule.</param>
+public sealed record FrameGuidingDto(
+    double? RaRmsArcsec,
+    double? DecRmsArcsec,
+    double? TotalRmsArcsec,
+    double? PeakArcsec,
+    bool? StartedUnsettled,
+    double? ElongationAngleDeg,
+    string? ElongationAxis,
+    bool RmsHigh,
+    bool ElongationHigh,
+    double? NightMedianRmsArcsec,
+    double? NightMedianEccentricity);
 
 /// <summary>List item used by /api/v1/frames (paginated). Excludes the heavy quality breakdown.</summary>
 public sealed record FrameListItemDto(
