@@ -2439,6 +2439,7 @@
   "gsStart": "Iniciar",
   "gsRunning": "Em andamento…",
   "gsStop": "Parar",
+  "gsGuideCamera": "Câmera de guiagem…",
   "gsAsk": "Mover a montagem para o ponto de ajuste? Fica perto do meridiano, alto no {side, select, north{norte} other{sul}}: Dec {dec}, {alt} de altura. A guiagem fica desligada enquanto ela se move.",
   "gsMoveTheMount": "Mover a montagem",
   "gsMoving": "Indo para o ponto de ajuste…",

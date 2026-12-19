@@ -9011,6 +9011,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get gsStop => 'Stop';
 
   @override
+  String get gsGuideCamera => 'Guide camera…';
+
+  @override
   String gsAsk(String side, String dec, String alt) {
     String _temp0 = intl.Intl.selectLogic(side, {
       'north': 'north',
@@ -18955,6 +18958,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get gsStop => 'Parar';
+
+  @override
+  String get gsGuideCamera => 'Câmera de guiagem…';
 
   @override
   String gsAsk(String side, String dec, String alt) {

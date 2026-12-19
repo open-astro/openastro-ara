@@ -10278,6 +10278,8 @@
   "@gsRunning": {"description": "Checklist Guiding step / Get guiding ready card"},
   "gsStop": "Stop",
   "@gsStop": {"description": "Checklist Guiding step / Get guiding ready card"},
+  "gsGuideCamera": "Guide camera…",
+  "@gsGuideCamera": {"description": "Checklist Guiding step: opens the guide camera window, as Live's guide camera button does"},
   "gsAsk": "Move the mount to the tuning spot? It is near the meridian, high in the {side, select, north{north} other{south}}: Dec {dec}, {alt} up. Guiding is off while it moves.",
   "@gsAsk": {"description": "Checklist Guiding step / Get guiding ready card", "placeholders": {"side": {"type": "String"}, "dec": {"type": "String"}, "alt": {"type": "String"}}},
   "gsMoveTheMount": "Move the mount",

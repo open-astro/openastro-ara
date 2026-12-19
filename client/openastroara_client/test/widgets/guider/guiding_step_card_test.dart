@@ -335,6 +335,31 @@ void main() {
     },
   );
 
+  // 2026-12-19 rig night: calibration and the Guiding Assistant take minutes;
+  // the guide camera's picture shows meanwhile, and Standard has Live's button.
+  for (final standard in [true, false]) {
+    testWidgets(
+      '${standard ? 'Standard' : 'Simple'}: the guide picture shows while the step runs',
+      (tester) async {
+        await _show(
+          tester,
+          standard: standard,
+          show: GuidingStepShow.all,
+          tune: const GuidingTune(
+            state: 'calibrating',
+            spot: GuidingTuneSpot(5.5, 3, 58, 170),
+          ),
+        );
+        expect(find.byKey(const Key('guiding-step-guide-picture')), findsOneWidget);
+        expect(
+          find.byKey(const Key('guiding-step-guide-camera')),
+          standard ? findsOneWidget : findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   // Item L — the move to the spot is refused for an unverified mount: the
   // card asks "Is the mount at Home?" and starts once more after a yes.
   testWidgets('a start refused for an unverified mount asks, and Yes starts it again', (

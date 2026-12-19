@@ -13,7 +13,10 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../page_with_stop.dart' show AraPageRoute;
+import '../imaging/guide_camera_panel.dart'
+    show GuideCameraView, showGuideCameraDialog;
 import '../imaging/guider_advanced_dialog.dart';
+import '../../state/guider/guider_live_state.dart';
 import 'guide_darks_view.dart' show showGuideDarksDialog;
 
 /// Which part of the Guiding step a [GuidingStepCard] shows.
@@ -67,7 +70,7 @@ class GuidingStepCard extends ConsumerWidget {
     final caption = AraText.caption.copyWith(color: AraColors.textSecondary);
     final body = <Widget>[];
     if (tune.isRunning) {
-      body.add(_Running(tune: tune));
+      body.add(_Running(tune: tune, standard: standard));
     } else if (ready) {
       body.add(
         _Ready(
@@ -344,7 +347,10 @@ class _Parts extends StatelessWidget {
 /// While a part runs: the parts done so far, the one running, Stop.
 class _Running extends ConsumerWidget {
   final GuidingTune tune;
-  const _Running({required this.tune});
+
+  /// Standard also gets Live's guide camera button (a window; Simple has none).
+  final bool standard;
+  const _Running({required this.tune, this.standard = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -417,6 +423,9 @@ class _Running extends ConsumerWidget {
           ),
           _Line(l10n.gsBacklashNext),
         ],
+        // What the guider sees while it moves, calibrates and measures: the
+        // minutes are not spent looking at a still card.
+        const _GuidePicture(),
         Wrap(
           spacing: AraSpace.s8,
           runSpacing: AraSpace.s8,
@@ -428,6 +437,16 @@ class _Running extends ConsumerWidget {
               onPressed: null,
               child: Text(l10n.gsRunning),
             ),
+            if (standard)
+              OutlinedButton.icon(
+                key: const Key('guiding-step-guide-camera'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: GuidingStepCard.minTap,
+                ),
+                icon: const Icon(Icons.camera_outlined, size: 18),
+                onPressed: () => showGuideCameraDialog(context),
+                label: Text(l10n.gsGuideCamera),
+              ),
             OutlinedButton(
               key: const Key('guiding-step-stop'),
               style: OutlinedButton.styleFrom(
@@ -680,6 +699,29 @@ class _Ready extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The guide camera's live picture with the guider's marks, inside the
+/// running Guiding step in both looks (no taps: the step picks its own star).
+class _GuidePicture extends ConsumerWidget {
+  const _GuidePicture();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(guiderLiveProvider);
+    final live = s.live;
+    final aspect = live.hasFrameSize
+        ? live.frameWidth! / live.frameHeight!
+        : 4 / 3;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 360),
+      child: AspectRatio(
+        key: const Key('guiding-step-guide-picture'),
+        aspectRatio: aspect,
+        child: GuideCameraView(frame: s.frame, live: live),
+      ),
     );
   }
 }
