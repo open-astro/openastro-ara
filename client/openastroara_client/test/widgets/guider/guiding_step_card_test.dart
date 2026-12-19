@@ -380,6 +380,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Standard on a wide window lays the running step out in one screen', (tester) async {
+    await _show(
+      tester,
+      standard: true,
+      size: const Size(1600, 1000),
+      show: GuidingStepShow.all,
+      tune: const GuidingTune(
+        state: 'checking',
+        assistantThisRun: true,
+        spot: GuidingTuneSpot(5.5, 3, 58, 170),
+      ),
+    );
+    expect(find.byKey(const Key('guiding-step-wide')), findsOneWidget);
+    final stop = tester.getRect(find.byKey(const Key('guiding-step-stop')));
+    final picture = tester.getRect(find.byKey(const Key('guiding-step-guide-picture')));
+    final graph = tester.getRect(find.byKey(const Key('guiding-step-guide-graph')));
+    final plot = tester.getRect(find.byKey(const Key('guiding-step-calibration-plot')));
+    expect(picture.left, greaterThan(stop.right), reason: 'picture beside the steps');
+    expect(graph.left, greaterThan(plot.right), reason: 'plot and graph side by side');
+    expect(graph.bottom, lessThanOrEqualTo(1000), reason: 'all in the window');
+    expect(tester.takeException(), isNull);
+  });
+
   // Item L — the move to the spot is refused for an unverified mount: the
   // card asks "Is the mount at Home?" and starts once more after a yes.
   testWidgets('a start refused for an unverified mount asks, and Yes starts it again', (

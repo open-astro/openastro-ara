@@ -470,20 +470,27 @@ class _PolarAlignPane extends StatelessWidget {
 
 /// Guiding step — move to the tuning spot, calibrate, then the Guiding
 /// Assistant: one calibration that every target tonight reuses.
-class _GuidingPane extends StatelessWidget {
+class _GuidingPane extends ConsumerWidget {
   const _GuidingPane();
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.all(24),
-    child: Align(
-      alignment: Alignment.topLeft,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: const GuidingStepCard(standard: true),
+  Widget build(BuildContext context, WidgetRef ref) {
+    // While the step runs it uses the whole pane: the steps beside a large
+    // guide picture, the calibration plot and the guide graph, in one window.
+    final running = ref.watch(
+      guidingTuneProvider.select((s) => s.tune.isRunning),
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: running ? 1600 : 640),
+          child: const GuidingStepCard(standard: true),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Calibration step — shortcut into the full-screen §39.10 calibration

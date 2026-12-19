@@ -370,10 +370,7 @@ class _Running extends ConsumerWidget {
     final leftText = left == null
         ? null
         : '${left ~/ 60}:${(left.round() % 60).toString().padLeft(2, '0')}';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
-      children: [
+    final steps = <Widget>[
         _Part(
           1,
           part > 1 ? l10n.gsMoved : l10n.gsMoving,
@@ -460,18 +457,68 @@ class _Running extends ConsumerWidget {
             ),
           ],
         ),
-        // Below Stop, so Stop stays in reach on a phone.
-        // What the guider sees while it moves, calibrates and measures: the
-        // minutes are not spent looking at a still card.
-        const _GuidePicture(),
-        // Calibration: the star stepping out and back on each axis (from part 2
-        // on, so its result stays in view); then the guide graph once the
-        // guider corrects (the Guiding Assistant and the guided check).
-        if (part >= 2) const _CalibrationPlot(),
-        if (part >= 3) const _GuideGraph(),
-      ],
+    ];
+    // Calibration: the star stepping out and back on each axis (from part 2
+    // on, so its result stays in view); then the guide graph once the guider
+    // corrects (the Guiding Assistant and the guided check).
+    final plots = <Widget>[
+      if (part >= 2) const _CalibrationPlot(),
+      if (part >= 3) const _GuideGraph(),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Standard on a wide window: one screen, no scrolling — the steps and
+        // Stop on the left, the guide picture large on the right with the
+        // calibration plot and the guide graph side by side under it.
+        if (standard && box.maxWidth >= wideMinWidth) {
+          final pictureHeight = (MediaQuery.sizeOf(context).height - 420)
+              .clamp(220.0, 640.0);
+          return Row(
+            key: const Key('guiding-step-wide'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AraSpace.s16,
+            children: [
+              SizedBox(
+                width: 340,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: AraSpace.s8,
+                  children: steps,
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: AraSpace.s8,
+                  children: [
+                    _GuidePicture(maxHeight: pictureHeight),
+                    if (plots.isNotEmpty)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: AraSpace.s12,
+                        children: [
+                          for (final p in plots) Expanded(child: p),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+        // Stacked (Simple, a phone, a narrow window): the pictures below Stop,
+        // so Stop stays in reach.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AraSpace.s8,
+          children: [...steps, const _GuidePicture(), ...plots],
+        );
+      },
     );
   }
+
+  /// The card width from which Standard lays the running step out side by side.
+  static const wideMinWidth = 900.0;
 }
 
 /// The one-line summary of what the step set on its own, e.g. "Guiding tuned
@@ -716,7 +763,9 @@ class _Ready extends ConsumerWidget {
 /// The guide camera's live picture with the guider's marks, inside the
 /// running Guiding step in both looks (no taps: the step picks its own star).
 class _GuidePicture extends ConsumerWidget {
-  const _GuidePicture();
+  const _GuidePicture({this.maxHeight = 360});
+
+  final double maxHeight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -726,7 +775,7 @@ class _GuidePicture extends ConsumerWidget {
         ? live.frameWidth! / live.frameHeight!
         : 4 / 3;
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 360),
+      constraints: BoxConstraints(maxHeight: maxHeight),
       child: AspectRatio(
         key: const Key('guiding-step-guide-picture'),
         aspectRatio: aspect,
