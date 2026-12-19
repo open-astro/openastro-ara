@@ -3344,6 +3344,26 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get guideTipFocusGuideCamera =>
+      'Guide camera looks out of focus: adjust the guide scope\'s focus for smaller stars.';
+
+  @override
+  String get guideTipBrighterStar =>
+      'Guide star was faint: pick a brighter star or use a longer guide exposure.';
+
+  @override
+  String get guideTipPolarAlign =>
+      'Polar alignment could be better: run Polar Align for steadier guiding.';
+
+  @override
+  String get guideTipRecalibrate =>
+      'The last guider calibration had a problem: recalibrate the guider.';
+
+  @override
+  String get guideTipBinGuideCamera =>
+      'Guide camera pixels are very small for this guide scope: try binning the guide camera.';
+
+  @override
   String guideToolFailed(String reason) {
     return 'Last run failed: $reason';
   }
