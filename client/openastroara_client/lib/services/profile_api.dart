@@ -947,7 +947,7 @@ class ProfileApi {
       exposureSeconds: (j['exposure_seconds'] as num).toDouble(),
       binning: (j['binning'] as num).toInt(),
       targetToleranceArcmin: (j['target_tolerance_arcmin'] as num).toDouble(),
-      seedRotationDeg: (j['seed_rotation_deg'] as num).toDouble(),
+      turnSpreadDeg: (j['turn_spread_deg'] as num).toDouble(),
       loopCadenceMs: (j['loop_cadence_ms'] as num).toInt(),
       settleSeconds: (j['settle_seconds'] as num).toDouble(),
       loopMode: mode as String,
@@ -956,7 +956,17 @@ class ProfileApi {
       camera: camera as String,
       framesPerPoint: (j['frames_per_point'] as num).toInt(),
       eastDirection: _eastDirectionFromRig(j),
+      startMode: _startModeFromRig(j),
     );
+  }
+
+  // Strict like the rest: home or here, nothing else.
+  static String _startModeFromRig(Map<String, dynamic> j) {
+    final mode = j['start_mode'];
+    if (mode != PolarAlignStartModes.home && mode != PolarAlignStartModes.here) {
+      throw FormatException('unknown start_mode', mode);
+    }
+    return mode as String;
   }
 
   // #2081 strict too: the key must be there; null is "by the site's
@@ -1268,11 +1278,10 @@ class ProfileApi {
       phd2Profile: j['phd2_profile'] as String,
       ditherEnabled: j['dither_enabled'] as bool,
       ditherEveryNFrames: (j['dither_every_n_frames'] as num).toInt(),
-      ditherPixels: (j['dither_pixels'] as num).toDouble(),
-      settlePixels: (j['settle_pixels'] as num).toDouble(),
+      ditherMainPx: (j['dither_main_px'] as num).toDouble(),
+      settleArcsec: (j['settle_arcsec'] as num).toDouble(),
       settleTimeSec: (j['settle_time_sec'] as num).toInt(),
       settleTimeoutSec: (j['settle_timeout_sec'] as num).toInt(),
-      forceCalibrationEachSession: j['force_calibration_each_session'] as bool,
       guiderSetupType: Phd2SettingsNotifier.normalizeGuiderSetupType(
         j['guider_setup_type'] as String,
       ),
@@ -1307,11 +1316,10 @@ class ProfileApi {
     'phd2_profile': v.phd2Profile,
     'dither_enabled': v.ditherEnabled,
     'dither_every_n_frames': v.ditherEveryNFrames,
-    'dither_pixels': v.ditherPixels,
-    'settle_pixels': v.settlePixels,
+    'dither_main_px': v.ditherMainPx,
+    'settle_arcsec': v.settleArcsec,
     'settle_time_sec': v.settleTimeSec,
     'settle_timeout_sec': v.settleTimeoutSec,
-    'force_calibration_each_session': v.forceCalibrationEachSession,
     'guider_setup_type': v.guiderSetupType,
     'guide_focal_length': v.guideFocalLength,
     'guide_pixel_size': v.guidePixelSize,

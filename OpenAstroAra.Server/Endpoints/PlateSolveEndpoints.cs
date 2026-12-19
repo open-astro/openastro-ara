@@ -146,6 +146,11 @@ public static class PlateSolveEndpoints {
         if (mountClock is not null && await mountClock.MountClockRefusalAfterPushAsync(ct).ConfigureAwait(false) is { } clockRefusal) {
             throw new RefusalException(RefusalCatalog.MountClockNotVerified, clockRefusal);
         }
+        // Item L — the centring GoTo would be refused inside the job, where the app could show only a sentence: the
+        // Telescope service's own mount-position-unverified refusal answers now, so the app can ask "Is the mount at Home?".
+        if (telescope is not null && await telescope.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified) {
+            throw unverified;
+        }
         BatchJobDto job;
         try {
             job = jobs.Enqueue("center", totalSteps: attempts, CenterWork(centering, target, attempts), identity);

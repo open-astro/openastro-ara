@@ -129,7 +129,8 @@ public static partial class EquipmentEndpoints {
             return result is IResult r ? r : Results.Ok(result);
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
+        } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
+            // A declared Refusal (ADR 0022) goes on to the refusal handler, with its reason.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
@@ -789,7 +790,45 @@ public static partial class EquipmentEndpoints {
                 GuiderLiveResultAsync(async () => new GuidingAssistantApplyResultDto(await live.ApplyGuidingAssistantAsync(request.Which ?? Array.Empty<string>(), ct))))
             .Produces<GuidingAssistantApplyResultDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile.");
+            .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile; dither_ra_only, Ara's own, turns on RA-only dither.");
+        // The Checklist's Guiding step (2026-12-18): move to the tuning spot, calibrate, then the Guiding Assistant, run
+        // by the daemon, which applies its results itself (Undo puts the earlier values back). Start needs the person's "Move the mount" (400 without it), 409 while it runs or with no spot.
+        guider.MapGet("/tuning", async (GuidingTuneService tune, CancellationToken ct) => Results.Ok(await tune.GetAsync(ct)))
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK)
+            .WithName("GetGuidingTune")
+            .WithSummary("The Guiding step: its part, the tuning spot, tonight's calibration and the Guiding Assistant's last run.");
+        guider.MapPost("/tuning/start", ([FromBody] GuidingTuneStartRequestDto request, GuidingTuneService tune, CancellationToken ct) =>
+                GuiderLiveResultAsync(() => tune.StartAsync(request, ct)))
+            .Accepts<GuidingTuneStartRequestDto>("application/json")
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("StartGuidingTune").WithSummary("Move the mount to the tuning spot (move_confirmed must be true), check the guide rate and binning, calibrate, then the Guiding Assistant (auto, always or skip), whose results are applied.");
+        guider.MapPost("/tuning/stop", (GuidingTuneService tune) => GuiderLiveActionAsync(tune.StopAsync))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("StopGuidingTune").WithSummary("Stop the Guiding step's part that runs; the mount stays where it is.");
+        guider.MapPost("/tuning/undo", (GuidingTuneService tune, CancellationToken ct) => GuiderLiveResultAsync(() => tune.UndoAsync(ct)))
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("UndoGuidingTune").WithSummary("Put back the guider settings the Guiding step's last auto-apply replaced, and send them to the guider.");
+        // Guide darks: what exists and whether a build is needed, a build (with the cover closed by Ara or the cap
+        // the person puts on: continue), stop, and the match question every guide binning/exposure switch asks.
+        guider.MapGet("/guide-darks", async (GuideDarksService darks, CancellationToken ct) => Results.Ok(await darks.GetAsync(ct)))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK)
+            .WithName("GetGuideDarks")
+            .WithSummary("The guide darks Ara built per binning, whether any are missing, and the build's progress.");
+        guider.MapGet("/guide-darks/match", async ([FromQuery] int binning, [FromQuery(Name = "exposure_ms")] int exposureMs,
+                GuideDarksService darks, CancellationToken ct) => Results.Ok(await darks.MatchAsync(binning, exposureMs, ct)))
+            .Produces<GuideDarksMatchDto>(StatusCodes.Status200OK)
+            .WithName("MatchGuideDarks")
+            .WithSummary("Are there guide darks for this binning and exposure on the guide camera, gain and cooler setpoint now?");
+        guider.MapPost("/guide-darks/build", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Start())))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("BuildGuideDarks").WithSummary("Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).");
+        guider.MapPost("/guide-darks/continue", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Continue())))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("ContinueGuideDarks").WithSummary("The cap is on the guide scope: the guide dark build goes on.");
+        guider.MapPost("/guide-darks/stop", (GuideDarksService darks) => GuiderLiveActionAsync(darks.StopAsync))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("StopGuideDarks").WithSummary("Stop the guide dark build; a cover Ara closed is opened again.");
         guider.MapPost("/live/deselect", (IGuiderLiveService live, CancellationToken ct) => GuiderLiveActionAsync(() => live.DeselectStarAsync(ct)))
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("GuiderLiveDeselectStar").WithSummary("Drop the guider's selected star.");
@@ -982,12 +1021,28 @@ public static partial class EquipmentEndpoints {
     internal static void MapPolarAlign(IEndpointRouteBuilder polar) {
         polar.MapGet("/status", async (IPolarAlignService svc, CancellationToken ct) =>
             Results.Ok(await svc.GetStatusAsync(ct)));
-        // No body: the handler binds none, so whatever a caller sends is ignored. The run starts from the mount's Home
-        // position: a mount that can find Home and is not there is the polar-align-not-home Refusal, a parked mount
-        // polar-align-mount-parked, a guider that guides or another routine moving the mount polar-align-mount-busy.
-        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignStartAsync(svc, key, ct))
-            .WithSummary("Start polar alignment from the mount's Home position: measure, adjust, then Done.");
+        // No body: the handler binds none, so whatever a caller sends is ignored. The query's `mode` names where the run
+        // starts ("home" or "here"; none = the profile's last choice; 400 for any other). From Home a mount that can find
+        // Home and is not there is the polar-align-not-home Refusal; from here a turn that is not safe from where the mount
+        // points is polar-align-not-safe-here. A parked mount is polar-align-mount-parked, a guider that guides or another
+        // routine moving the mount polar-align-mount-busy.
+        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromQuery] string? mode,
+                IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignStartAsync(svc, key, ct, mode))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Start polar alignment from the mount's Home position, or from where it points (mode=here): measure, adjust, then Done.");
+        // The repeat test: the verify measurement `count` times from Home, or from here with the query's mode=here (2–5,
+        // default 3), nothing adjusted between them; the same refusals as /start, 400 for a count or mode out of range.
+        polar.MapPost("/precision", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromBody] PolarAlignPrecisionRequestDto? request,
+                [FromQuery] string? mode, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignPrecisionAsync(svc, request?.Count, key, ct, mode))
+            .Accepts<PolarAlignPrecisionRequestDto>(isOptional: true, "application/json")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Measure Polar Align's precision: the verify measurement repeated from Home (or from here), nothing adjusted.");
         polar.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.StopAsync(key, ct)))
             .WithSummary("Stop polar alignment and the mount where it is, a Find Home in flight included.");
@@ -1271,14 +1326,36 @@ public static partial class EquipmentEndpoints {
     // InvalidOperationException → 409 (typed, same as the guide ops), and a daemon-rejected lease (e.g.
     // "starting rejected while guiding") throws GuiderRpcException → 422 — rather than a raw 500. Stop is
     // best-effort about the lease (it never throws not-connected), so it needs no such mapping.
-    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct) {
+    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct, string? mode = null) {
         ArgumentNullException.ThrowIfNull(svc);
+        if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+            return Results.Problem("mode must be \"home\" or \"here\"", statusCode: StatusCodes.Status400BadRequest);
+        }
         try {
-            return Results.Accepted(value: await svc.StartAsync(idempotencyKey, ct));
+            return Results.Accepted(value: mode is null ? await svc.StartAsync(idempotencyKey, ct) : await svc.StartFromAsync(mode, idempotencyKey, ct));
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             // A declared Refusal (parked, not at Home, #2070's unverified mount position, #2071's mount-clock-not-verified) keeps its own answer (RefusalHandler, ADR 0022).
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
+        }
+    }
+
+    /// <summary>POST /polaralign/precision: the start's answers, and 400 for a count out of range.</summary>
+    public static async Task<IResult> PolarAlignPrecisionAsync(IPolarAlignService svc, int? count, string? idempotencyKey, CancellationToken ct, string? mode = null) {
+        ArgumentNullException.ThrowIfNull(svc);
+        if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+            return Results.Problem("mode must be \"home\" or \"here\"", statusCode: StatusCodes.Status400BadRequest);
+        }
+        try {
+            return Results.Accepted(value: mode is null
+                ? await svc.StartPrecisionAsync(count, idempotencyKey, ct)
+                : await svc.StartPrecisionFromAsync(count, mode, idempotencyKey, ct));
+        } catch (ArgumentOutOfRangeException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+        } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
         }
     }

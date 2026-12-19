@@ -10997,12 +10997,6 @@ abstract class AppLocalizations {
   /// **'Tolerance (arcmin, 0.1 to 10)'**
   String get polarKnobTolerance;
 
-  /// Settings → Imaging → Polar align: RA turn field label with its accepted range
-  ///
-  /// In en, this message translates to:
-  /// **'Turn (°, 5 to 30)'**
-  String get polarKnobTurn;
-
   /// Settings → Imaging → Polar align: main camera exposure field label with its accepted range
   ///
   /// In en, this message translates to:
@@ -11014,12 +11008,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A Polar Aligner\'s motors stop once the error is inside it'**
   String get polarKnobToleranceHint;
-
-  /// Imaging > Polar align settings panel hint
-  ///
-  /// In en, this message translates to:
-  /// **'Kept between 5° and 30°'**
-  String get polarKnobTurnHint;
 
   /// The Polar Aligner (glossary term): a motorised device that turns the mount's polar axis. Block heading in Polar align, row in Settings > Devices, status line
   ///
@@ -11398,12 +11386,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Advanced'**
   String get polarAdvancedTitle;
-
-  /// Polar align Start card, collapsed Advanced row: the turn and the main camera exposure
-  ///
-  /// In en, this message translates to:
-  /// **'{turn}° turn · {exposure} s'**
-  String polarAdvancedSummary(String turn, String exposure);
 
   /// Advanced Mode Polar Align Start card: the range a knob accepts, as it follows 'Use '
   ///
@@ -13001,12 +12983,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Polar alignment starts with the mount at Home.'**
   String get polarHomeHint;
-
-  /// Polar align: the quiet line under Start, with the profile's turn in whole degrees
-  ///
-  /// In en, this message translates to:
-  /// **'The mount turns {step}° twice from Home and measures its axis.'**
-  String polarStartHint(String step);
 
   /// Polar align: why Start is off while the mount moves for something else
   ///
@@ -14711,6 +14687,1452 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add panels'**
   String get skyMosaicAddPanels;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding'**
+  String get gsTitle;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Get guiding ready'**
+  String get gsCardTitle;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Gets guiding ready for the whole night: one calibration that every target reuses, and settings Ara works out itself. About 21 minutes on a first night, 3 after.'**
+  String get gsIntro;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Once a night, after Polar align. Every target tonight uses this calibration.'**
+  String get gsCardIntro;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Move to the tuning spot'**
+  String get gsPart1;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Near the meridian: Dec {dec}, {alt} up.'**
+  String gsPart1What(String dec, String alt);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrate'**
+  String get gsPart2;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Every night. About 2 minutes.'**
+  String get gsPart2What;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Every night. About 2 minutes. Last: {date}, at Dec {dec}.'**
+  String gsPart2Last(String date, String dec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant'**
+  String get gsPart3;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Not run yet for this rig, so it runs tonight. Measures drift for 10 minutes, then backlash, and sets guiding up from what it finds. About 12 minutes.'**
+  String get gsPart3Needed;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Last run {date}. Skipped tonight, as nothing on the rig changed.'**
+  String gsPart3Skipped(String date);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get gsStart;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Running…'**
+  String get gsRunning;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get gsStop;
+
+  /// Checklist Guiding step: opens the guide camera window, as Live's guide camera button does
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera…'**
+  String get gsGuideCamera;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount to the tuning spot? It is near the meridian, high in the {side, select, north{north} other{south}}: Dec {dec}, {alt} up. Guiding is off while it moves.'**
+  String gsAsk(String side, String dec, String alt);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount'**
+  String get gsMoveTheMount;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Moving to the tuning spot…'**
+  String get gsMoving;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to the tuning spot'**
+  String get gsMoved;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Dec {dec}, {alt} up, near the meridian'**
+  String gsMovedAt(String dec, String alt);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrating… about 2 minutes'**
+  String get gsCalibrating;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrated'**
+  String get gsCalibrated;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrated at Dec {dec}'**
+  String gsCalibratedAt(String dec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring drift… {left} left'**
+  String gsMeasuring(String left);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring drift…'**
+  String get gsMeasuringStart;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Then it checks backlash, which nudges the mount north and back a little.'**
+  String get gsBacklashNext;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Checking backlash…'**
+  String get gsMeasuringBacklash;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding ready for tonight'**
+  String get gsReadyTitle;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrated at {time} at Dec {dec}. Every target tonight uses it.'**
+  String gsReadyCalibrated(String time, String dec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant: last run {date}. Skipped tonight, as nothing on the rig changed.'**
+  String gsReadyAssistantSkipped(String date);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant: run tonight.'**
+  String get gsReadyAssistantTonight;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Then start your plan or pick a target.'**
+  String get gsThen;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrate again'**
+  String get gsCalibrateAgain;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Run assistant'**
+  String get gsRunAssistant;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped. The mount stays where it is.'**
+  String get gsStopped;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Did not finish: {reason}'**
+  String gsFailed(String reason);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Connect the guider first.'**
+  String get gsConnectGuider;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Part {part} of 3: running'**
+  String gsRowRunning(int part);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Ready for tonight'**
+  String get gsRowReady;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Calibrate and tune once tonight'**
+  String get gsRowNotReady;
+
+  /// Guiding Assistant suggestion or Dec mode hint
+  ///
+  /// In en, this message translates to:
+  /// **'Dither'**
+  String get guideSuggestDither;
+
+  /// Guiding Assistant suggestion or Dec mode hint
+  ///
+  /// In en, this message translates to:
+  /// **'RA only'**
+  String get guideDitherRaOnly;
+
+  /// Guiding Assistant suggestion or Dec mode hint
+  ///
+  /// In en, this message translates to:
+  /// **'With one-way Dec, dithering in RA only is recommended. Leave it off if your camera has strong fixed-pattern noise.'**
+  String get guideDecOneWayDitherHint;
+
+  /// Simple Guide panel: guiding numbers are set by Ara, not by sliders
+  ///
+  /// In en, this message translates to:
+  /// **'Ara sets guiding itself in the Guiding step.'**
+  String get simpleGuideSetsItself;
+
+  /// Simple Guide panel: link to Standard's guider settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Expert settings'**
+  String get simpleGuideExpertSettings;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding tuned for this rig: {items}.'**
+  String stepTuned(String items);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant done: nothing needed changing.'**
+  String get stepTunedNothing;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s exposures'**
+  String stepExposure(String seconds);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec north only'**
+  String get stepDecNorth;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec south only'**
+  String get stepDecSouth;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec both ways'**
+  String get stepDecBoth;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Dec guiding off'**
+  String get stepDecOff;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'backlash {ms} ms'**
+  String stepBacklash(String ms);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'backlash compensation off'**
+  String get stepBacklashOff;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'dither in RA only'**
+  String get stepDitherRaOnly;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Put back the guider settings from before.'**
+  String get stepUndone;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get stepUndo;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get stepDetails;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The mount\'s guide rate was {rate}× sidereal, so Ara set it to 0.5× before calibrating.'**
+  String stepCheckGuideRateSet(String rate);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The mount\'s guide rate is {rate}× sidereal. Set it between 0.5× and 1× on the mount\'s hand controller or app, then press Calibrate again.'**
+  String stepCheckGuideRate(String rate);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera now bins {bin}×{bin}: its pixels are finer than guiding needs.'**
+  String stepCheckBinningSet(String bin);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Binning the guide camera {bin}×{bin} would suit this rig. Take guide darks at {bin}×{bin} first.'**
+  String stepCheckBinningNoDarks(String bin);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration step set to {ms} ms, for about 12 steps each way.'**
+  String stepCheckCalStepSet(String ms);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration took only {steps} steps each way; 8 to 14 is best. Use a shorter calibration step.'**
+  String stepCheckCalFew(String steps);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration took {steps} steps each way; 8 to 14 is best. Use a longer calibration step.'**
+  String stepCheckCalMany(String steps);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'About {ms} ms suits this mount.'**
+  String stepCheckCalStep(String ms);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'The guide star is faint (SNR {snr}; 10 or more is best). Try a longer guide exposure or a brighter star.'**
+  String stepCheckSnr(String snr);
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off the mount\'s own backlash compensation; the guider handles it.'**
+  String get stepTipMountBacklash;
+
+  /// Polar align setting: the total RA turn across the measurement
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement spread (°, 20 to 90)'**
+  String get paKnobSpread;
+
+  /// Polar align setting hint
+  ///
+  /// In en, this message translates to:
+  /// **'Wider measures the axis more accurately; each of the two turns is half'**
+  String get paKnobSpreadHint;
+
+  /// Polar align Advanced row summary when collapsed
+  ///
+  /// In en, this message translates to:
+  /// **'{spread}° spread · {exposure} s'**
+  String paAdvancedSummary(String spread, String exposure);
+
+  /// Polar align: the quiet line under Start, with the profile's measurement spread in whole degrees
+  ///
+  /// In en, this message translates to:
+  /// **'The mount turns {spread}° in all from Home, in two halves, and measures its axis.'**
+  String paStartHint(String spread);
+
+  /// Polar align: an error the rig gave no uncertainty for, so it is not shown as exact
+  ///
+  /// In en, this message translates to:
+  /// **'{value} (accuracy unknown)'**
+  String paAccuracyUnknown(String value);
+
+  /// Polar align: short note under a number with no uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'accuracy unknown'**
+  String get paAccuracyUnknownShort;
+
+  /// Polar align live readout: the smoothed readings agree and the knobs are still
+  ///
+  /// In en, this message translates to:
+  /// **'Steady'**
+  String get paSteady;
+
+  /// Polar align live readout: the readings still move (knob just turned, or seeing)
+  ///
+  /// In en, this message translates to:
+  /// **'Settling…'**
+  String get paSettling;
+
+  /// Polar align live readout: no smoothed reading yet
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for readings…'**
+  String get paReading;
+
+  /// Polar align: the rig measured with a smaller spread than the setting, for safety
+  ///
+  /// In en, this message translates to:
+  /// **'Turned {used}° in all, not the {setting}° set: a wider turn could lift the counterweight above level.'**
+  String paSpreadCut(String used, String setting);
+
+  /// Polar align: button that repeats the verify measurement to show the real precision
+  ///
+  /// In en, this message translates to:
+  /// **'Measure precision'**
+  String get paPrecisionMeasure;
+
+  /// Polar align: tooltip of Measure precision
+  ///
+  /// In en, this message translates to:
+  /// **'Measures the alignment again three times from Home without adjusting, to show how far the results really spread.'**
+  String get paPrecisionMeasureHint;
+
+  /// Polar align: the verb in "Couldn't …" when Measure precision fails
+  ///
+  /// In en, this message translates to:
+  /// **'measure precision'**
+  String get paActionPrecision;
+
+  /// Polar align: which repeat measurement is being taken
+  ///
+  /// In en, this message translates to:
+  /// **'Measuring precision: {current} of {count}'**
+  String paPrecisionMeasuring(int current, int count);
+
+  /// Polar align: heading of the repeat-test result
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat test'**
+  String get paPrecisionTitle;
+
+  /// Polar align repeat test: the real spread next to the stated uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'The results spread ± {spread}; each measurement said ± {stated}.'**
+  String paPrecisionResult(String spread, String stated);
+
+  /// Polar align repeat test: the real spread, with no stated uncertainty to compare
+  ///
+  /// In en, this message translates to:
+  /// **'The results spread ± {spread}.'**
+  String paPrecisionResultNoStated(String spread);
+
+  /// Polar align repeat test: the average error with the spread
+  ///
+  /// In en, this message translates to:
+  /// **'Average error {value}'**
+  String paPrecisionMean(String value);
+
+  /// Polar align repeat test: the spread is within what each measurement claimed
+  ///
+  /// In en, this message translates to:
+  /// **'Each measurement\'s ± was honest.'**
+  String get paPrecisionHonest;
+
+  /// Polar align repeat test: the real spread is larger than the stated uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'The results scatter more than each measurement said: trust the spread, not the single ±.'**
+  String get paPrecisionOverclaimed;
+
+  /// Polar align: the previous repeat test, for before/after comparison
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier test ({date}): spread ± {spread}, average {mean}.'**
+  String paPrecisionPrevious(String date, String spread, String mean);
+
+  /// Polar align: the previous repeat test without a spread
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier test ({date}): average {mean}.'**
+  String paPrecisionPreviousNoSpread(String date, String mean);
+
+  /// Polar align: the polar error measured from unguided drift in the Guiding step
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding drift (10-minute test): about {value} ± {sigma} (rough)'**
+  String paDriftAbout(String value, String sigma);
+
+  /// Polar align: the drift polar error with no uncertainty
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding drift (10-minute test): about {value} (rough)'**
+  String paDriftAboutRough(String value);
+
+  /// Polar align: the drift polar error when the guider can only give a lower bound
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding drift (10-minute test): at least {value}'**
+  String paDriftAtLeast(String value);
+
+  /// Polar align: drift and Polar Align agree
+  ///
+  /// In en, this message translates to:
+  /// **'It agrees with Polar Align.'**
+  String get paDriftAgrees;
+
+  /// Polar align: the drift result is higher than Polar Align's
+  ///
+  /// In en, this message translates to:
+  /// **'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.'**
+  String get paDriftHigher;
+
+  /// Polar align: the drift result is lower than Polar Align's
+  ///
+  /// In en, this message translates to:
+  /// **'Drift reads less than Polar Align. A drift test sees only part of the error where the mount pointed; Polar Align\'s check measures the whole axis.'**
+  String get paDriftLower;
+
+  /// Polar align: the drift result describes an older alignment
+  ///
+  /// In en, this message translates to:
+  /// **'Measured before this alignment: run the Guiding step\'s assistant again to check it.'**
+  String get paDriftOlder;
+
+  /// The dither size in other units under the main-camera pixels field; arcsec and guidePx are numbers
+  ///
+  /// In en, this message translates to:
+  /// **'= {arcsec}″ on the sky, {guidePx} guide-camera px'**
+  String unitsDitherHint(String arcsec, String guidePx);
+
+  /// The settle tolerance in guide-camera pixels under the arc-seconds field
+  ///
+  /// In en, this message translates to:
+  /// **'= {guidePx} guide-camera px'**
+  String unitsSettleHint(String guidePx);
+
+  /// Shown under the dither and settle fields while an image scale is unknown
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the main and guide optics to see this in guide-camera pixels'**
+  String get unitsNeedOptics;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding'**
+  String get frameGuidingTitle;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding {total}″ (RA {ra}″, Dec {dec}″), peak {peak}″'**
+  String frameGuidingRms(String total, String ra, String dec, String peak);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was guided during this frame'**
+  String get frameGuidingNone;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched along RA: RA guiding {rms}″ during this frame'**
+  String frameStretchRa(String rms);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched along Dec: Dec guiding {rms}″ during this frame'**
+  String frameStretchDec(String rms);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched between RA and Dec: guiding {rms}″ during this frame'**
+  String frameStretchBetween(String rms);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars stretched at {angle}° in the picture (no plate solve yet to tell RA from Dec)'**
+  String frameStretchPicture(String angle);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding far worse than tonight\'s usual {median}″'**
+  String frameGuidingHigh(String median);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Stars far more stretched than tonight\'s usual'**
+  String get frameStretchHigh;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Started before guiding settled'**
+  String get frameStartedUnsettled;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding tonight'**
+  String get frameNightTitle;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Ara tunes guiding is off.'**
+  String get frameNightTuningOff;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has not changed guiding tonight.'**
+  String get frameNightNoChanges;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'RA'**
+  String get frameNightAxisRa;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'Dec'**
+  String get frameNightAxisDec;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{axis} correction raised to {pct}%'**
+  String frameNightRaised(String axis, String pct);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{axis} correction lowered to {pct}%'**
+  String frameNightLowered(String axis, String pct);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'guide exposure changed to {sec} s'**
+  String frameNightExposure(String sec);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{time} guiding: {change}{outcome}'**
+  String frameNightLine(String time, String change, String outcome);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', stars rounder after'**
+  String get frameNightRounder;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', guiding better after'**
+  String get frameNightBetter;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', no worse after'**
+  String get frameNightNoWorse;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', put back: frames got worse'**
+  String get frameNightReverted;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **', checking the next frames'**
+  String get frameNightChecking;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'No frame stood out tonight.'**
+  String get frameNightNoneFlagged;
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{count} of {total} frames stood out'**
+  String frameNightFlaggedCount(String count, String total);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'{time} {target}: {reason}'**
+  String frameNightFlaggedLine(String time, String target, String reason);
+
+  /// Per-frame guiding grade or tonight's guiding record
+  ///
+  /// In en, this message translates to:
+  /// **'No guided frames tonight yet.'**
+  String get frameNightNoFrames;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks'**
+  String get darksTitle;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks: none yet'**
+  String get darksLineNone;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks: {binnings}, {range}, built {date}'**
+  String darksLine(String binnings, String range, String date);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {second}'**
+  String darksTwoBinnings(String first, String second);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'about {n} min'**
+  String darksMinutes(int n);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'{n} s'**
+  String darksSeconds(int n);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara takes darks for {binnings}, {range}, so guide frames match what it guides with. It takes {time}.'**
+  String darksIntro(String binnings, String range, String time);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara closes the cover for this and opens it again after.'**
+  String get darksCoverAuto;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara asks you to cap the guide scope first.'**
+  String get darksCapNote;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Put the cap on the guide scope, then press Continue.'**
+  String get darksCapAsk;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Build guide darks'**
+  String get darksBuild;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get darksContinue;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get darksStop;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get darksLater;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get darksClose;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get darksTryAgain;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Closing the cover…'**
+  String get darksClosingCover;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Checking that no light gets in…'**
+  String get darksChecking;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Opening the cover…'**
+  String get darksOpeningCover;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Taking darks ({what})…'**
+  String darksBuilding(String what);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'{time} left'**
+  String darksTimeLeft(String time);
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks are ready.'**
+  String get darksDone;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped. No new guide darks were kept.'**
+  String get darksStopped;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks are missing for what Ara may guide with.'**
+  String get darksMissingLine;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Not built yet. Cap the guide scope and build them.'**
+  String get darksRigSetupMissing;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Build guide darks now'**
+  String get darksWizardToggle;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'After Save, Ara asks you to cap the guide scope (or closes its cover), then takes darks for every binning it may guide with. You can skip it.'**
+  String get darksWizardToggleHint;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide darks were not built. Connect the guider, then build them from Rig setup or the Guiding step.'**
+  String get darksWizardNotStarted;
+
+  /// Guide darks (guide camera dark frames per binning)
+  ///
+  /// In en, this message translates to:
+  /// **'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.'**
+  String get darksWizardDoneBody;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guided check'**
+  String get gsPart4;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'After the assistant: guides for 3 minutes, then sets settle, aggressiveness and dither from what it sees.'**
+  String get gsPart4What;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding for 3 minutes…'**
+  String get gsChecking;
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'guided RMS {rms}″'**
+  String stepGuidedRms(String rms);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'settle {arcsec}″'**
+  String stepSettle(String arcsec);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'RA aggressiveness {pct}%'**
+  String stepRaAggressiveness(String pct);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'Dec aggressiveness {pct}%'**
+  String stepDecAggressiveness(String pct);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'dither {px} px'**
+  String stepDitherPx(String px);
+
+  /// Checklist Guiding step / Get guiding ready card
+  ///
+  /// In en, this message translates to:
+  /// **'{n, plural, =1{dither every frame} other{dither every {n} frames}}'**
+  String stepDitherEvery(int n);
+
+  /// Item L: the "Is the mount at Home?" question: title
+  ///
+  /// In en, this message translates to:
+  /// **'Is the mount at Home?'**
+  String get homeAskTitle;
+
+  /// Item L: the "Is the mount at Home?" question: title after the photo check
+  ///
+  /// In en, this message translates to:
+  /// **'Mount position checked'**
+  String get homeAskCheckedTitle;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason at_home_on_connect
+  ///
+  /// In en, this message translates to:
+  /// **'It said Home as soon as it connected. It also does that after a power cut, wherever it really points, so Ara checks with you before it moves.'**
+  String get homeAskWhyAtHomeOnConnect;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason pose_jump_on_reconnect
+  ///
+  /// In en, this message translates to:
+  /// **'Its position moved while it was disconnected, as after a power cut, so Ara checks with you before it moves.'**
+  String get homeAskWhyPoseJumpOnReconnect;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason at_home_without_command
+  ///
+  /// In en, this message translates to:
+  /// **'It started saying Home with nothing asked of it, as after a power blip, so Ara checks with you before it moves.'**
+  String get homeAskWhyAtHomeWithoutCommand;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason pose_jump_in_session (and any reason this app does not know)
+  ///
+  /// In en, this message translates to:
+  /// **'Its position jumped with nothing asked of it, as after a power blip, so Ara checks with you before it moves.'**
+  String get homeAskWhyPoseJumpInSession;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason stop_unconfirmed
+  ///
+  /// In en, this message translates to:
+  /// **'Ara could not confirm the mount stopped after Polar Align moved it, so it may have moved on. Ara checks with you before it moves.'**
+  String get homeAskWhyStopUnconfirmed;
+
+  /// Item L: the "Is the mount at Home?" question: why, reason not_read_yet
+  ///
+  /// In en, this message translates to:
+  /// **'It was just connected and Ara is still reading where it points. Try again in a few seconds.'**
+  String get homeAskWhyNotReadYet;
+
+  /// Item L: the "Is the mount at Home?" question: heading of the live position box
+  ///
+  /// In en, this message translates to:
+  /// **'Where the mount says it points'**
+  String get homeAskWhere;
+
+  /// Item L: the "Is the mount at Home?" question: heading of the live position box on a phone
+  ///
+  /// In en, this message translates to:
+  /// **'The mount says'**
+  String get homeAskWhereShort;
+
+  /// Item L: the "Is the mount at Home?" question: the live position box's note
+  ///
+  /// In en, this message translates to:
+  /// **'● live from the mount'**
+  String get homeAskLive;
+
+  /// Item L: the "Is the mount at Home?" question: label, right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'RA'**
+  String get homeAskRa;
+
+  /// Item L: the "Is the mount at Home?" question: label, declination
+  ///
+  /// In en, this message translates to:
+  /// **'Dec'**
+  String get homeAskDec;
+
+  /// Item L: the "Is the mount at Home?" question: label, altitude
+  ///
+  /// In en, this message translates to:
+  /// **'Alt'**
+  String get homeAskAlt;
+
+  /// Item L: the "Is the mount at Home?" question: label, azimuth
+  ///
+  /// In en, this message translates to:
+  /// **'Az'**
+  String get homeAskAz;
+
+  /// Item L: the "Is the mount at Home?" question: label, the mount's pier side
+  ///
+  /// In en, this message translates to:
+  /// **'Pier side'**
+  String get homeAskPierSide;
+
+  /// Item L: the "Is the mount at Home?" question: pier side east
+  ///
+  /// In en, this message translates to:
+  /// **'East'**
+  String get homeAskEast;
+
+  /// Item L: the "Is the mount at Home?" question: pier side west
+  ///
+  /// In en, this message translates to:
+  /// **'West'**
+  String get homeAskWest;
+
+  /// Item L: the "Is the mount at Home?" question: chip, the mount reports Home
+  ///
+  /// In en, this message translates to:
+  /// **'At Home'**
+  String get homeAskAtHome;
+
+  /// Item L: the "Is the mount at Home?" question: chip, the mount does not report Home
+  ///
+  /// In en, this message translates to:
+  /// **'Not at Home'**
+  String get homeAskNotAtHome;
+
+  /// Item L: the "Is the mount at Home?" question: chip, tracking on
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking'**
+  String get homeAskTracking;
+
+  /// Item L: the "Is the mount at Home?" question: chip, tracking off
+  ///
+  /// In en, this message translates to:
+  /// **'Not tracking'**
+  String get homeAskNotTracking;
+
+  /// Item L: the "Is the mount at Home?" question: what Home looks like at this site (dec is +90° north, -90° south)
+  ///
+  /// In en, this message translates to:
+  /// **'Home is the pole: Dec {dec}, Alt {alt} (your latitude), counterweights down.'**
+  String homeAskPole(String dec, String alt);
+
+  /// Item L: the "Is the mount at Home?" question: what Home looks like, no site set
+  ///
+  /// In en, this message translates to:
+  /// **'Home is the pole: Dec {dec}, counterweights down.'**
+  String homeAskPoleNoSite(String dec);
+
+  /// Item L: the "Is the mount at Home?" question: button, confirms Home then does the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, it\'s at Home'**
+  String get homeAskYes;
+
+  /// Item L: the "Is the mount at Home?" question: button, one plate solve compared with the mount
+  ///
+  /// In en, this message translates to:
+  /// **'Check with a photo'**
+  String get homeAskPhoto;
+
+  /// Item L: the "Is the mount at Home?" question: button, the mount's Find Home
+  ///
+  /// In en, this message translates to:
+  /// **'Send it Home'**
+  String get homeAskSendHome;
+
+  /// Item L: the "Is the mount at Home?" question: button
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get homeAskCancel;
+
+  /// Item L: the "Is the mount at Home?" question: button, reason not_read_yet
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get homeAskTryAgain;
+
+  /// Item L: the "Is the mount at Home?" question: the mount can find Home but does not report Home
+  ///
+  /// In en, this message translates to:
+  /// **'It does not say Home now: send it Home first, then answer.'**
+  String get homeAskSayNotHome;
+
+  /// Item L: the "Is the mount at Home?" question: after Send it Home
+  ///
+  /// In en, this message translates to:
+  /// **'Going Home…'**
+  String get homeAskGoingHome;
+
+  /// Item L: the "Is the mount at Home?" question: after Send it Home, when a Home alone does not trust the position
+  ///
+  /// In en, this message translates to:
+  /// **'It says Home now. Is it really at the pole?'**
+  String get homeAskAtHomeNow;
+
+  /// Item L: the "Is the mount at Home?" question: photo check running
+  ///
+  /// In en, this message translates to:
+  /// **'Taking a photo to see where it points…'**
+  String get homeAskPhotoRunning;
+
+  /// Item L: the "Is the mount at Home?" question: photo check done
+  ///
+  /// In en, this message translates to:
+  /// **'Ara took one photo and found where it points.'**
+  String get homeAskPhotoTook;
+
+  /// Item L: the "Is the mount at Home?" question: photo check, trusted
+  ///
+  /// In en, this message translates to:
+  /// **'The photo agrees with where the mount says it points.'**
+  String get homeAskPhotoAgrees;
+
+  /// Item L: the "Is the mount at Home?" question: photo check, mismatch or another pier side
+  ///
+  /// In en, this message translates to:
+  /// **'The photo disagrees'**
+  String get homeAskPhotoDisagrees;
+
+  /// Item L: the "Is the mount at Home?" question: photo check, both positions and the angle between
+  ///
+  /// In en, this message translates to:
+  /// **'Photo: Dec {photo} · Mount: Dec {mount} · {apart} apart'**
+  String homeAskCompare(String photo, String mount, String apart);
+
+  /// Item L: the "Is the mount at Home?" question: photo disagrees, a mount that can find Home
+  ///
+  /// In en, this message translates to:
+  /// **'The mount lost track of where it is. Send it Home, then check again.'**
+  String get homeAskLostTrackHome;
+
+  /// Item L: the "Is the mount at Home?" question: photo disagrees, a mount that cannot find Home from Ara
+  ///
+  /// In en, this message translates to:
+  /// **'The mount lost track of where it is. Send it Home with its hand controller, or turn it to the pole by hand, then check again.'**
+  String get homeAskLostTrackHand;
+
+  /// Item L: the "Is the mount at Home?" question: button after a photo that disagrees
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get homeAskCheckAgain;
+
+  /// Item L: the "Is the mount at Home?" question: button after a photo that agrees; action is one of the homeAskAction* words
+  ///
+  /// In en, this message translates to:
+  /// **'Carry on with {action}'**
+  String homeAskCarryOn(String action);
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align'**
+  String get homeAskActionPolarAlign;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the repeat test'**
+  String get homeAskActionRepeatTest;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the Guiding step'**
+  String get homeAskActionGuiding;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the GoTo'**
+  String get homeAskActionGoTo;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Park'**
+  String get homeAskActionPark;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get homeAskActionHome;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'Center'**
+  String get homeAskActionCenter;
+
+  /// Item L: the "Is the mount at Home?" question: the refused action
+  ///
+  /// In en, this message translates to:
+  /// **'the plan'**
+  String get homeAskActionPlan;
+
+  /// Item L: the banner right after the mount connects: title
+  ///
+  /// In en, this message translates to:
+  /// **'Mount connected. Is it at Home?'**
+  String get homeAskConnectTitle;
+
+  /// Item L: the banner right after the mount connects: where it says it points
+  ///
+  /// In en, this message translates to:
+  /// **'It says Dec {dec}, Alt {alt}. Answer now and Polar Align won\'t need to ask.'**
+  String homeAskConnectBody(String dec, String alt);
+
+  /// Item L: the banner right after the mount connects: where it says it points, no site set
+  ///
+  /// In en, this message translates to:
+  /// **'It says Dec {dec}. Answer now and Polar Align won\'t need to ask.'**
+  String homeAskConnectBodyNoAlt(String dec);
+
+  /// Item L: the banner right after the mount connects: button, closes the banner for this connection
+  ///
+  /// In en, this message translates to:
+  /// **'Not sure'**
+  String get homeAskNotSure;
+
+  /// Refusal (polar-align-not-safe-here, risks counterweight_up_now): a Polar Align start from where the mount points, refused because the counterweight is already above level
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t start from here: the counterweight is above level where the scope points now. Point the scope on the other side of the meridian, with the counterweight down, then start again.'**
+  String get paHereRefusalCounterweightUp;
+
+  /// Refusal (polar-align-not-safe-here, risks horizon): even the smallest Polar Align turn from here would go under the horizon
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here: its turns would take the scope under your horizon. Point higher in the east or nearer the meridian, then start again.'**
+  String get paHereRefusalHorizon;
+
+  /// Refusal (polar-align-not-safe-here, risks counterweight): even the smallest Polar Align turn from here would lift the counterweight above level
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here: its turns would lift the counterweight above level. Point higher in the east or nearer the meridian, then start again.'**
+  String get paHereRefusalCounterweight;
+
+  /// Refusal (polar-align-not-safe-here, risks clearance): even the smallest Polar Align turn from here would pass the clearance (zenith) limit
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here: its turns would take the scope past the clearance limit. Point lower in the sky, nearer the meridian, then start again.'**
+  String get paHereRefusalClearance;
+
+  /// Refusal (polar-align-not-safe-here, risks unread): the mount's pointing could not be read for a start from here
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t start from here: the mount didn\'t say where it points. Check the mount\'s connection, then start again.'**
+  String get paHereRefusalUnread;
+
+  /// Refusal (polar-align-not-safe-here) with no reason given
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align can\'t turn the mount safely from here. Point higher in the east or nearer the meridian, then start again.'**
+  String get paHereRefusalGeneric;
+
+  /// Simple Polar Align: question before Start, northern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Can you see Polaris from the scope?'**
+  String get paHerePoleTitleNorth;
+
+  /// Simple Polar Align: question before Start, southern hemisphere (the southern pole star)
+  ///
+  /// In en, this message translates to:
+  /// **'Can you see Sigma Octantis from the scope?'**
+  String get paHerePoleTitleSouth;
+
+  /// Simple Polar Align: the pole star question's explanation
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align works best from Home, pointing at the pole. If trees or a house are in the way, it can start from any clear patch of sky instead.'**
+  String get paHerePoleBody;
+
+  /// Simple Polar Align: answer Yes to the pole star question
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, start from Home'**
+  String get paHerePoleYes;
+
+  /// Simple Polar Align: second line under the Yes answer
+  ///
+  /// In en, this message translates to:
+  /// **'The usual way. Nothing to aim.'**
+  String get paHerePoleYesSub;
+
+  /// Simple Polar Align: answer No to the pole star question
+  ///
+  /// In en, this message translates to:
+  /// **'No, start from where it points'**
+  String get paHerePoleNo;
+
+  /// Simple Polar Align: second line under the No answer, northern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point at clear sky, ideally south and high, then Start.'**
+  String get paHerePoleNoSubNorth;
+
+  /// Simple Polar Align: second line under the No answer, southern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point at clear sky, ideally north and high, then Start.'**
+  String get paHerePoleNoSubSouth;
+
+  /// Simple Polar Align: title of the step after answering No
+  ///
+  /// In en, this message translates to:
+  /// **'Start from where it points'**
+  String get paHerePointTitle;
+
+  /// Polar Align from here: where to point first, northern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point the scope at clear sky, ideally high in the south, then press Start.'**
+  String get paHerePointNorth;
+
+  /// Polar Align from here: where to point first, southern hemisphere
+  ///
+  /// In en, this message translates to:
+  /// **'Point the scope at clear sky, ideally high in the north, then press Start.'**
+  String get paHerePointSouth;
+
+  /// Simple Polar Align: closes the pole star question without starting
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get paHereCancel;
+
+  /// Polar Align panel (Standard): label of the From Home / From here choice
+  ///
+  /// In en, this message translates to:
+  /// **'Start from'**
+  String get paHereModeLabel;
+
+  /// Polar Align panel (Standard): start from Home, pointing at the pole
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get paHereModeHome;
+
+  /// Polar Align panel (Standard): start from where the mount points now
+  ///
+  /// In en, this message translates to:
+  /// **'Here'**
+  String get paHereModeHere;
 }
 
 class _AppLocalizationsDelegate

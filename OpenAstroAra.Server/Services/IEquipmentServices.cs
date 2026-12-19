@@ -160,6 +160,15 @@ public interface ITelescopeService : IMountMotionControl {
     /// fails. A routine that stops the mount confirms the stop on it.</summary>
     Task<bool?> ReadSlewingNowAsync(CancellationToken ct) => Task.FromResult<bool?>(null);
 
+    /// <summary>The Guiding step: the mount's guide rates as fractions of the sidereal rate, and whether the mount lets Ara
+    /// set them; null when not connected or the mount does not say.</summary>
+    Task<(double Ra, double Dec, bool CanSet)?> ReadGuideRatesAsync(CancellationToken ct) =>
+        Task.FromResult<(double Ra, double Dec, bool CanSet)?>(null);
+
+    /// <summary>The Guiding step: set both guide rates to <paramref name="siderealFraction"/> × sidereal. False when not
+    /// connected, the mount does not allow it, or the write failed.</summary>
+    Task<bool> SetGuideRatesAsync(double siderealFraction, CancellationToken ct) => Task.FromResult(false);
+
     /// <summary>The mount's RA (hours) and Dec (degrees) read from the driver now, not the 2 s refresh, in the
     /// mount's own frame (<see cref="OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator.GetCurrentPosition"/>'s);
     /// null when not connected or the read fails. Polar Align reads <see cref="IMountMotionControl.ReadNowAsync"/>.</summary>
@@ -505,6 +514,25 @@ public interface IPolarAlignService {
     /// its position is unverified (<c>mount-position-unverified</c>). A start while a run is active is a no-op accept.
     /// Throws <see cref="InvalidOperationException"/> (→ 409) for a refused start.</summary>
     Task<OperationAcceptedDto> StartAsync(string? idempotencyKey, CancellationToken ct);
+    /// <summary>Begin a repeat test from Home: the verify measurement <paramref name="count"/> times (2–5, null = 3) with
+    /// nothing adjusted, its spread the measurement's real precision (<see cref="PolarAlignStateDto.Precision"/>). The
+    /// same refusals as <see cref="StartAsync"/>; <see cref="ArgumentOutOfRangeException"/> (→ 400) for a count out of
+    /// range.</summary>
+    Task<OperationAcceptedDto> StartPrecisionAsync(int? count, string? idempotencyKey, CancellationToken ct) =>
+        throw new InvalidOperationException("this daemon has no repeat test");
+    /// <summary>Begin a run from where <paramref name="mode"/> says (<see cref="PolarAlignStartModes"/>; null = the profile's
+    /// last choice, which a named mode replaces): <c>home</c> is <see cref="StartAsync"/>; <c>here</c> starts wherever the
+    /// user pointed the mount, checks the whole planned turn first and never goes Home. <see cref="ArgumentException"/>
+    /// (→ 400) for an unknown mode.</summary>
+    Task<OperationAcceptedDto> StartFromAsync(string? mode, string? idempotencyKey, CancellationToken ct) =>
+        mode is null or PolarAlignStartModes.Home
+            ? StartAsync(idempotencyKey, ct)
+            : throw new InvalidOperationException("this daemon starts Polar Align from Home only");
+    /// <summary>The repeat test from where <paramref name="mode"/> says, as <see cref="StartFromAsync"/>.</summary>
+    Task<OperationAcceptedDto> StartPrecisionFromAsync(int? count, string? mode, string? idempotencyKey, CancellationToken ct) =>
+        mode is null or PolarAlignStartModes.Home
+            ? StartPrecisionAsync(count, idempotencyKey, ct)
+            : throw new InvalidOperationException("this daemon starts Polar Align from Home only");
     /// <summary>#1971 — stop the Polar Aligner's motors; the routine carries on by hand. Throws
     /// <see cref="InvalidOperationException"/> (→ 409) when no routine is running with a Polar Aligner.</summary>
     Task<OperationAcceptedDto> StopAlignerAsync(string? idempotencyKey, CancellationToken ct);

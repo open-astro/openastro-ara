@@ -96,9 +96,8 @@ namespace OpenAstroAra.Test {
 
             store.PutPhd2Settings(new Phd2SettingsDto(
                 Host: "astro-pi.local", Port: 4400, Phd2Profile: "main",
-                DitherEnabled: true, DitherEveryNFrames: 3, DitherPixels: 4.5,
-                SettlePixels: 1.25, SettleTimeSec: 9, SettleTimeoutSec: 77,
-                ForceCalibrationEachSession: false,
+                DitherEnabled: true, DitherEveryNFrames: 3, DitherMainPx: 4.5,
+                SettleArcsec: 1.25, SettleTimeSec: 9, SettleTimeoutSec: 77,
                 GuideFocalLength: 250, GuidePixelSize: 2.9, RaAggressiveness: 0.8,
                 DecAggressiveness: 0.65, MinimumMove: 0.2, DecGuideMode: "north",
                 GuideExposureMs: 500, GuideCameraGain: 35));
@@ -107,8 +106,8 @@ namespace OpenAstroAra.Test {
             Assert.That(guider.GuideCameraGain, Is.EqualTo(35));
             Assert.That(guider.PHD2ServerHost, Is.EqualTo("astro-pi.local"));
             Assert.That(guider.PHD2ServerPort, Is.EqualTo(4400));
-            Assert.That(guider.DitherPixels, Is.EqualTo(4.5));
-            Assert.That(guider.SettlePixels, Is.EqualTo(1.25));
+            Assert.That(guider.DitherMainPx, Is.EqualTo(4.5));
+            Assert.That(guider.SettleArcsec, Is.EqualTo(1.25));
             Assert.That(guider.SettleTime, Is.EqualTo(9));
             Assert.That(guider.SettleTimeout, Is.EqualTo(77));
             // §63.5 guider-engine config.
@@ -141,9 +140,8 @@ namespace OpenAstroAra.Test {
             const string Rotator = "Alpaca Rotator [localhost:6800/0]";
             var dto = new Phd2SettingsDto(
                 Host: "localhost", Port: 4400, Phd2Profile: "main",
-                DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5.0,
-                SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
+                DitherEnabled: true, DitherEveryNFrames: 1, DitherMainPx: 5.0,
+                SettleArcsec: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
                 GuiderCamera: "Alpaca Camera [localhost:6800/1]", GuiderRotator: Rotator);
 
             store.PutPhd2Settings(dto with { GuiderSetupType = "oag" });
@@ -170,7 +168,7 @@ namespace OpenAstroAra.Test {
             using var svc = new StoreBackedProfileService(store);
             store.PutPhd2Settings(new Phd2SettingsDto(
                 Host: "h", Port: 4400, Phd2Profile: "p", DitherEnabled: false, DitherEveryNFrames: 1,
-                DitherPixels: 1, SettlePixels: 1, SettleTimeSec: 1, SettleTimeoutSec: 1, ForceCalibrationEachSession: false,
+                DitherMainPx: 1, SettleArcsec: 1, SettleTimeSec: 1, SettleTimeoutSec: 1,
                 GuiderCamera: "Alpaca Camera [127.0.0.1:6800/1]", GuiderCameraAlpacaUniqueId: " ZWO_0 "));
             Assert.That(svc.ActiveProfile.GuiderSettings.GuiderCameraAlpacaUniqueId, Is.EqualTo("ZWO_0"));
             Assert.That(JsonSerializer.Deserialize("{\"host\":\"h\",\"port\":1,\"phd2_profile\":\"p\"}",
@@ -184,9 +182,8 @@ namespace OpenAstroAra.Test {
 
             store.PutPhd2Settings(new Phd2SettingsDto(
                 Host: "x", Port: 4400, Phd2Profile: "main",
-                DitherEnabled: true, DitherEveryNFrames: 1, DitherPixels: 5,
-                SettlePixels: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
-                ForceCalibrationEachSession: false,
+                DitherEnabled: true, DitherEveryNFrames: 1, DitherMainPx: 5,
+                SettleArcsec: 1.5, SettleTimeSec: 10, SettleTimeoutSec: 60,
                 GuideFocalLength: -250, GuidePixelSize: -2.9,    // negative
                 RaAggressiveness: 1.5, DecAggressiveness: -0.2,  // out of [0,1]
                 MinimumMove: -1.0,                               // negative
@@ -223,11 +220,17 @@ namespace OpenAstroAra.Test {
             Assert.That(dto!.Host, Is.EqualTo("astro-pi.local")); // existing keys still bind
             Assert.That(dto.DecGuideMode, Is.EqualTo("auto"));
             Assert.That(dto.RaAggressiveness, Is.EqualTo(0.7));
-            Assert.That(dto.DecAggressiveness, Is.EqualTo(0.7));
+            Assert.That(dto.DecAggressiveness, Is.EqualTo(1.0), "Resist Switch, the guider's default Dec algorithm");
             Assert.That(dto.MinimumMove, Is.EqualTo(0.15));
             Assert.That(dto.GuideFocalLength, Is.EqualTo(0));
             Assert.That(dto.GuidePixelSize, Is.EqualTo(0));
             Assert.That(dto.GuideCameraGain, Is.EqualTo(50), "an existing profile gets Ara's gain, not the guider's 95%");
+            // The old pixel keys (dither_pixels, settle_pixels) and the retired force_calibration_each_session are
+            // ignored; the new unit fields read 0 and the hydrated profile falls back to the defaults.
+            var profile = new HeadlessProfileService().ActiveProfile;
+            ProfileStoreMapper.ApplyPhd2(dto, profile);
+            Assert.That(profile.GuiderSettings.DitherMainPx, Is.EqualTo(5.0));
+            Assert.That(profile.GuiderSettings.SettleArcsec, Is.EqualTo(1.5));
         }
 
         [Test]

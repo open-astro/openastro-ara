@@ -166,6 +166,14 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_guiding_line_says_ready_warns_when_not_and_is_absent_without_a_guider() {
+            Assert.That(PreflightChecklistService.GuidingItem(true)!.Detail, Is.EqualTo("Guiding ready for tonight."));
+            Assert.That(PreflightChecklistService.GuidingItem(true)!.Status, Is.EqualTo("ok"));
+            Assert.That(PreflightChecklistService.GuidingItem(false)!.Status, Is.EqualTo("warn"));
+            Assert.That(PreflightChecklistService.GuidingItem(null), Is.Null);
+        }
+
+        [Test]
         public void Sequence_item_warns_when_nothing_is_running() {
             Assert.That(PreflightChecklistService.SequenceItem(Array.Empty<string>(), false).Status, Is.EqualTo("warn"));
             Assert.That(PreflightChecklistService.SequenceItem(OneRun, false).Detail, Is.EqualTo("M81 night is running."));

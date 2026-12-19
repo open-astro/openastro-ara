@@ -232,6 +232,19 @@ Map<String, Object?> rigAnswers() {
       'name': 'OpenAstro Guider',
       'runtime': {'state': 'guiding', 'rms_total_arcsec': 0.62},
     },
+    // The Checklist's Guiding step: not ready tonight, a spot to move to.
+    '/api/v1/equipment/guider/tuning': {
+      'state': 'idle',
+      'spot': {
+        'ra_hours': 5.5,
+        'dec_deg': 3,
+        'altitude_deg': 58,
+        'azimuth_deg': 170,
+      },
+      'assistant_needed': true,
+      'ready_tonight': false,
+      'now': {},
+    },
     '/api/v1/profiles': {
       'active_id': 'p1',
       'profiles': [

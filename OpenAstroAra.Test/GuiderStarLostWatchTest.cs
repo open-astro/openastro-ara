@@ -307,7 +307,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_settled_stretch_restarts_when_the_error_leaves_the_settle_distance() {
             using var rig = new Rig(runActive: true, recoverAfter: TimeSpan.FromMinutes(10));
-            rig.Profile.ActiveProfile.GuiderSettings.SettlePixels = 1.5;
+            rig.Profile.ActiveProfile.GuiderSettings.SettleArcsec = 1.5;
             rig.Profile.ActiveProfile.GuiderSettings.SettleTime = 1;
             await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
 
@@ -327,7 +327,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task The_recovery_resumes_the_run_only_once_the_restarted_guiding_has_settled() {
             using var rig = new Rig(runActive: true);
-            rig.Profile.ActiveProfile.GuiderSettings.SettlePixels = 1.5;
+            rig.Profile.ActiveProfile.GuiderSettings.SettleArcsec = 1.5;
             // 2 s, checked against 1 s: a loaded runner may see the restart late, which eats into the margin.
             rig.Profile.ActiveProfile.GuiderSettings.SettleTime = 2;
             await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);

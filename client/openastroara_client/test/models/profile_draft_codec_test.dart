@@ -60,9 +60,8 @@ void main() {
       ..setupType = 'oag'
       ..guideFocalLengthMm = 250
       ..guidePixelSizeUm = 3.75
-      ..ditherPixels = 3
+      ..ditherMainPx = 3
       ..settleDuration = const Duration(seconds: 15)
-      ..calibrationCadence = CalibrationCadence.onceReuse
       ..buildDarksOnFinish = false
       ..darkFrameCount = 7;
     d.plateSolve
@@ -116,7 +115,6 @@ void main() {
     expect(back.rotator.reverse, isTrue);
     expect(back.guider.hostPort, 'openastro.local:4400');
     expect(back.guider.settleDuration, const Duration(seconds: 15));
-    expect(back.guider.calibrationCadence, CalibrationCadence.onceReuse);
     expect(back.guider.buildDarksOnFinish, isFalse);
     expect(back.plateSolve.downsampleFactor, 2);
     expect(back.autofocus.runAfterFilterChange, isTrue);

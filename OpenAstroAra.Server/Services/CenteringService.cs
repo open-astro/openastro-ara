@@ -64,6 +64,8 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     private readonly IDomeMediator domeMediator;
     private readonly IDomeFollower domeFollower;
     private readonly IRotatorMediator? rotatorMediator; // §38 rotation fidelity — null on rigs without a rotator
+    // The main camera's orientation on the sky after each Center, for the stars' stretch direction on later lights.
+    private readonly SkyOrientationMemo? orientation;
 
     public CenteringService(
             IProfileService profileService,
@@ -74,7 +76,9 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             IDomeMediator domeMediator,
             IDomeFollower domeFollower,
             IRotatorMediator? rotatorMediator = null,
-            IProfileStore? profileStore = null) {
+            IProfileStore? profileStore = null,
+            SkyOrientationMemo? orientation = null) {
+        this.orientation = orientation;
         this.profileService = profileService;
         this.plateSolverFactory = plateSolverFactory;
         this.imagingMediator = imagingMediator;
@@ -111,6 +115,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             PlateSolveResult result;
             try {
                 result = await CenterCoreAsync(target, solveProgress, progress, stoppable.Token, options);
+                orientation?.Record(result);
             } finally {
                 _centeringGate.Release();
             }

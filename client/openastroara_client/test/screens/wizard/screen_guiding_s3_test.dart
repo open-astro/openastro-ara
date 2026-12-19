@@ -177,7 +177,7 @@ void main() {
     expect(draft.guider.darkMinExposureMs, 1000);
     expect(draft.guider.darkMaxExposureMs, 6000);
     expect(draft.guider.buildDarksOnFinish, isTrue);
-    expect(find.text('Build dark library now'), findsOneWidget);
+    expect(find.text('Build guide darks now'), findsOneWidget);
     expect(container.read(wizardStepValidProvider), isTrue);
   });
 

@@ -220,6 +220,22 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   /// clears a stored override on Save) from null (untouched, keeps the base
   /// profile's value). Collapsing '' to null here made the blank entry a
   /// no-op for mount/aux/rotator (review r3); each call site owns the map.
+  /// The guide mount the user picked, else the one mount on the guide
+  /// camera's Alpaca server (most rigs have one): setup fills it in, so the
+  /// guider is never left with no mount to pulse. Written into the draft so
+  /// Save keeps it.
+  String? _guideMountOrOnly() {
+    final picked = _g.guiderMount;
+    if (picked != null && picked.isNotEmpty &&
+        picked.trim() != 'Alpaca Mount') {
+      return picked;
+    }
+    final only = onlyAlpacaChoiceOn(
+        'telescope', 'Mount', _alpacaNames, _cameraEndpoint);
+    if (only != null) _g.guiderMount = only;
+    return only ?? picked;
+  }
+
   Widget _choicePicker({
     required String label,
     required String? current,
@@ -448,7 +464,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               ),
               _choicePicker(
                 label: 'Guide mount (pulse target)',
-                current: _g.guiderMount,
+                current: _guideMountOrOnly(),
                 options: mergedAlpacaOptions(
                     choices?.mounts ?? const [], 'telescope', 'Mount',
                     _alpacaNames,
@@ -603,10 +619,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           padding: const EdgeInsets.only(bottom: 4),
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Build dark library now'),
-            subtitle: const Text(
-                'Cover the guide scope first. Runs in the background after '
-                'Save — you can walk away.'),
+            title: Text(context.l10n.darksWizardToggle),
+            subtitle: Text(context.l10n.darksWizardToggleHint),
             value: _g.buildDarksOnFinish,
             onChanged: (v) =>
                 setState(() => _g.buildDarksOnFinish = v),
@@ -635,34 +649,24 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 onChanged: (v) =>
                     _assignDouble(v, (d) => _g.guidePixelSizeUm = d),
               ),
-            WizardDropdown<int>(
-              label: 'Dark frames per exposure',
-              value: _g.darkFrameCount,
-              entries: [
-                for (var n = 1; n <= 20; n++)
-                  DropdownMenuEntry(value: n, label: '$n'),
-              ],
-              onChanged: (v) =>
-                  setState(() => _g.darkFrameCount = v ?? 5),
-            ),
             WizardTextField(
-              label: 'Dither (pixels)',
-              initialValue: _g.ditherPixels.toString(),
+              label: 'Dither (main-camera pixels)',
+              initialValue: _g.ditherMainPx.toString(),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: WizardInput.unsignedDecimal,
               onChanged: (v) => _assignDouble(v, (d) {
-                if (d != null) _g.ditherPixels = d;
+                if (d != null) _g.ditherMainPx = d;
               }),
             ),
             WizardTextField(
-              label: 'Settle threshold (px)',
-              initialValue: _g.settleThresholdPx.toString(),
+              label: 'Settle tolerance (arc-seconds)',
+              initialValue: _g.settleArcsec.toString(),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: WizardInput.unsignedDecimal,
               onChanged: (v) => _assignDouble(v, (d) {
-                if (d != null) _g.settleThresholdPx = d;
+                if (d != null) _g.settleArcsec = d;
               }),
             ),
             WizardTextField(
@@ -674,23 +678,6 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 final s = _toInt(v);
                 if (s != null) _g.settleDuration = Duration(seconds: s);
               },
-            ),
-            WizardDropdown<CalibrationCadence>(
-              label: 'Calibration cadence',
-              value: _g.calibrationCadence,
-              entries: const [
-                DropdownMenuEntry(
-                    value: CalibrationCadence.eachSession,
-                    label: 'Each session'),
-                DropdownMenuEntry(
-                    value: CalibrationCadence.onceReuse,
-                    label: 'Once, then reuse'),
-                DropdownMenuEntry(
-                    value: CalibrationCadence.neverRecalibrate,
-                    label: 'Never recalibrate'),
-              ],
-              onChanged: (v) => setState(() =>
-                  _g.calibrationCadence = v ?? CalibrationCadence.eachSession),
             ),
           ],
         ),

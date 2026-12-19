@@ -55,6 +55,10 @@ public interface IPoseSolveCamera {
     Task<PoseSolveCameraChoice> ChooseAsync(CancellationToken ct);
 
     Task<PoseSolveFrame> CaptureAndSolveAsync(PoseSolveCameraChoice camera, Coordinates? hint, Action exposed, CancellationToken ct);
+
+    /// <summary>The key a solved position angle is stored under for <paramref name="camera"/> (<see cref="PoseSolveCameras"/>)
+    /// as it stands now, for a frame another routine took with it (Polar Align from here); null when it has none.</summary>
+    Task<string?> AngleKeyAsync(string camera, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
 /// <summary>The daemon's cameras: the main camera through <see cref="MainCameraPointingSolver"/> (the pipeline §57.4
@@ -109,6 +113,14 @@ internal sealed class PoseSolveCamera : IPoseSolveCamera {
             return new(PoseSolveCameras.Guide, null, "camera_busy");
         }
         return new(PoseSolveCameras.Guide, GuideKey(), null);
+    }
+
+    public async Task<string?> AngleKeyAsync(string camera, CancellationToken ct) {
+        if (camera == PoseSolveCameras.Guide) {
+            return GuideKey();
+        }
+        var main = _camera is null ? null : await _camera.GetAsync(ct).ConfigureAwait(false);
+        return main?.State == EquipmentConnectionState.Connected && main.DeviceId is { } id ? MainKey(id) : null;
     }
 
     // Test knob: whether ASTAP and a star database are installed (the default reads the profile's solver settings).

@@ -154,14 +154,38 @@ public sealed record GuiderCalibrationEntryDto(
     bool Valid = false,
     DateTimeOffset? LastBuiltAt = null);
 
+/// <summary>The Checklist's Guiding step: when a guider calibration or a Guiding Assistant run was made, on which
+/// guide rig (guide camera, guide optics, guider mount: <c>GuidingRigKey</c>), where the mount pointed (Dec) and,
+/// for an off-axis guider, the rotator's angle then. Daemon-owned derived state.
+/// <para>A Guiding Assistant record of 10 minutes or more also keeps the drift-based polar error the guider measured
+/// (<c>DriftPolarErrorArcmin</c>, a lower bound when <c>DriftPolarLowerBound</c>), how long it sampled
+/// (<c>DriftSeconds</c>), when (<c>DriftAtUtc</c>) and at which Dec; a shorter run keeps the last long run's.</para></summary>
+public sealed record GuidingTuneRecordDto(
+    DateTimeOffset AtUtc,
+    string RigKey,
+    double? DecDeg = null,
+    double? RotatorDeg = null,
+    double? DriftPolarErrorArcmin = null,
+    bool? DriftPolarLowerBound = null,
+    double? DriftSeconds = null,
+    DateTimeOffset? DriftAtUtc = null,
+    double? DriftDecDeg = null);
+
 /// <summary>§30.7.4 calibration-state block, guider slice (e-4b-2): the §63.6 dark-library and
 /// defect-map builds stamp their entry on completion, so "when did I last build darks for this
 /// rig?" is answerable from the profile instead of the guider daemon's filesystem. Future §30.7
 /// subsystems (smart_focus, backlash, phd2_cal, …) extend this record; the §63.7
 /// equipment-change invalidation flips <c>Valid</c> back to false.</summary>
+/// <para>The Checklist's Guiding step adds two records: the night's guider calibration and the last
+/// Guiding Assistant run, each with the guide rig it was made on (<see cref="GuidingTuneRecordDto.RigKey"/>).
+/// Null = none yet. A new guide camera or mount drops both.</para>
+/// <para><c>GuideDarks</c>: the guide darks Ara built per binning (<see cref="GuideDarksRecordDto"/>); null = none.</para>
 public sealed record CalibrationStateDto(
     GuiderCalibrationEntryDto DarkLibrary,
-    GuiderCalibrationEntryDto DefectMap) {
+    GuiderCalibrationEntryDto DefectMap,
+    GuidingTuneRecordDto? GuiderCalibration = null,
+    GuidingTuneRecordDto? GuidingAssistant = null,
+    GuideDarksRecordDto? GuideDarks = null) {
 
     /// <summary>The never-calibrated default (both entries invalid, no timestamps).</summary>
     public static CalibrationStateDto Empty { get; } = new(new GuiderCalibrationEntryDto(), new GuiderCalibrationEntryDto());
@@ -480,7 +504,7 @@ public sealed record DiagnosticsModeDto(string Mode);
 
 /// <summary>
 /// §63 PHD2 / guider settings — connection (host/port/profile) +
-/// dithering knobs + per-session calibration policy. The §35 meridian-
+/// dithering knobs. The §35 meridian-
 /// flip re-cal-guider toggle lives in <see cref="SafetyPoliciesDto"/>
 /// (crosses §35/§63 boundary, belongs with the rest of meridian
 /// behavior).
@@ -491,19 +515,23 @@ public sealed record Phd2SettingsDto(
     string Phd2Profile,
     bool DitherEnabled,
     int DitherEveryNFrames,
-    double DitherPixels,
-    double SettlePixels,
+    // The dither size in MAIN-camera pixels (what moves between frames, as PHD2 counts it); the daemon turns it
+    // into guide-camera pixels with both image scales when it dithers (GuidingUnits.DitherGuidePx).
+    double DitherMainPx,
+    // The settle tolerance in arc-seconds; a dither widens it to twice the recent guiding RMS, at most 4″, and
+    // turns it into guide-camera pixels with the guide image scale (GuidingUnits.SettleGuidePx).
+    double SettleArcsec,
     int SettleTimeSec,
     int SettleTimeoutSec,
-    bool ForceCalibrationEachSession,
     // §63.5 guider-engine config — pushed to the guider daemon on connect (guider-e-2). These carry default
     // values so an existing profile.json written before this field set deserializes to the correct PHD2
     // defaults (System.Text.Json uses an optional ctor parameter's default for a missing key) rather than
     // null / 0.0 — otherwise an upgrade would leave aggressiveness at 0 ("never correct") and DecGuideMode null.
     int GuideFocalLength = 0,
     double GuidePixelSize = 0,
+    // PHD2's defaults for its default algorithms: RA Hysteresis 0.7, Dec Resist Switch 1.0 (GuidingUnits).
     double RaAggressiveness = 0.7,
-    double DecAggressiveness = 0.7,
+    double DecAggressiveness = 1.0,
     double MinimumMove = 0.15,
     string DecGuideMode = "auto",
     // §63.17 guider equipment selection — pushed to the daemon inside the §63.5 disconnected window
@@ -551,8 +579,8 @@ public sealed record Phd2SettingsDto(
 /// <c>Binning</c> 0 = auto (§45.4: the tier for the guide camera's frame size, see
 /// <see cref="OpenAstroAra.Server.Services.PolarAlignBinning"/>), 1–4 = the user's override.
 /// <c>TargetToleranceArcmin</c> gates the client's [Done] button (the server reports errors
-/// regardless); <c>SeedRotationDeg</c> is each of a three-point measurement's two RA turns (the align measurement's and
-/// the verify measurement's alike); <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
+/// regardless); <c>TurnSpreadDeg</c> is the total RA spread of a three-point measurement's points: two RA turns of half
+/// of it each (the align measurement's and the verify measurement's alike); <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
 /// <c>Camera</c> = <c>main</c>);
 /// <c>Camera</c> the camera of the measurement and its live loop (<see cref="PolarAlignCameras"/>, #2082);
 /// <c>FramesPerPoint</c> the frames averaged at each of the measurement's three points (1–5, #2082);
@@ -566,9 +594,10 @@ public sealed record PolarAlignSettingsDto(
     double ExposureSeconds = 1.0,
     int Binning = 0,
     double TargetToleranceArcmin = 1.0,
-    // 10°: each of a measurement's two RA turns between its three solves, as NINA's Three Point Polar
-    // Alignment (20° of travel in all, from the mount's Home position). Clamped to 5–30°.
-    double SeedRotationDeg = 10.0,
+    // 60°: the total RA spread of a measurement's three points, two turns of 30° from the mount's Home position (NINA's
+    // Three Point Polar Alignment spreads 20° in all; a wider spread fits the axis about nine times more surely).
+    // Clamped to 20–90°, and cut further when a turn that wide could lift the counterweight above level.
+    double TurnSpreadDeg = 60.0,
     int LoopCadenceMs = 1000,
     double SettleSeconds = 2.0,
     string LoopMode = PolarAlignLoopModes.Loop,
@@ -585,7 +614,10 @@ public sealed record PolarAlignSettingsDto(
     int FramesPerPoint = 3,
     // The way a run's two RA turns go (NINA's EastDirection): true = a positive motor rate (east by ASCOM's convention),
     // false = a negative one (west), null = by the site's hemisphere (east in the north, west in the south).
-    bool? EastDirection = null);
+    bool? EastDirection = null,
+    // Where a run starts (PolarAlignStartModes): "home" (the mount's Home, tube at the pole) or "here" (wherever the
+    // user pointed it, for a site with no view of the pole). The last start's choice; a start that names none uses it.
+    string StartMode = PolarAlignStartModes.Home);
 
 /// <summary>
 /// #1364 — the guider's settings beyond Tune Guiding (profile section <c>guider_advanced</c>, endpoint
@@ -627,7 +659,13 @@ public sealed record GuiderAdvancedSettingsDto(
     double? DitherScaleFactor = null,
     bool? DitherRaOnly = null,
     string? RaAlgorithm = null,
-    string? DecAlgorithm = null);
+    string? DecAlgorithm = null,
+    // Ara's own, never sent to the guider: the guide camera shows strong fixed-pattern noise, so the Guiding step
+    // keeps dithering in both axes (RA-only dither would let the pattern stack up) even with a one-way Dec mode.
+    bool? GuideCameraFixedPatternNoise = null,
+    // "Ara tunes guiding": between frames Ara may nudge aggressiveness and the guide exposure (GuidingSelfTuner).
+    // Ara's own setting, never sent to the guider. Null = on (the default); false turns it off.
+    bool? AraTunesGuiding = null);
 
 /// <summary>#1264 — Imaging → Unguided (profile section <c>unguided</c>): the knobs behind the
 /// Tracking Probe, the Unguided Exposure Guard and Center After Drift on a rig without a guider.
@@ -675,6 +713,16 @@ public static class PolarAlignCameras {
     /// <summary>The main camera with its own solver and optics, at <see cref="PolarAlignSettingsDto.CoarseExposureSeconds"/>.</summary>
     public const string Main = "main";
     public static bool IsValid(string? camera) => camera is Guide or Main;
+}
+
+/// <summary><see cref="PolarAlignSettingsDto.StartMode"/>: where a polar-align run starts.</summary>
+public static class PolarAlignStartModes {
+    /// <summary>From the mount's Home position (tube at the pole, counterweight down): the default.</summary>
+    public const string Home = "home";
+    /// <summary>From wherever the user pointed the mount at clear sky (NINA's three-point method from any spot): for a
+    /// site with no view of the pole. The run never goes Home; it turns back the way it came.</summary>
+    public const string Here = "here";
+    public static bool IsValid(string? mode) => mode is Home or Here;
 }
 
 /// <summary><see cref="PolarAlignSettingsDto.EastDirection"/>: the way a run's RA turns go.</summary>

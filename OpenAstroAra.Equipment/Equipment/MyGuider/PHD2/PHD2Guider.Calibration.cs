@@ -87,6 +87,92 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             return response is not null && response.error is null;
         }
 
+        /// <summary>Dither in RA only (or not) on the running guider (<c>set_dither_settings</c> RaOnly). With a one-way Dec
+        /// guide mode a dither the "wrong" way in Dec cannot be guided back, so PHD2 advises RA-only dither then.</summary>
+        public async Task SetDitherRaOnlyAsync(bool raOnly, CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            RequireConnectedForLive();
+            var response = await SendMessage<GenericPhdMethodResponse>(
+                new Phd2NamedSetter("set_dither_settings", new() { ["RaOnly"] = raOnly }), LiveRpcTimeoutMs).ConfigureAwait(false);
+            ThrowOnError("set_dither_settings", response);
+        }
+
+        /// <summary>The guider's calibration step, ms (<c>get_profile_setup</c> calibration_duration); null when it does not say.</summary>
+        public async Task<int?> GetCalibrationStepMsAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return null;
+            }
+            var token = (await ReadProfileSetupAsync().ConfigureAwait(false))?["calibration_duration"];
+            return token is { Type: JTokenType.Integer or JTokenType.Float } && token.Value<double>() > 0
+                ? (int)Math.Round(token.Value<double>()) : null;
+        }
+
+        /// <summary>The guider's calibration distance, px (<c>get_profile_setup</c> calibration_distance); null when it does not say.</summary>
+        public async Task<int?> GetCalibrationDistancePxAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return null;
+            }
+            var token = (await ReadProfileSetupAsync().ConfigureAwait(false))?["calibration_distance"];
+            return token is { Type: JTokenType.Integer or JTokenType.Float } && token.Value<double>() > 0
+                ? (int)Math.Round(token.Value<double>()) : null;
+        }
+
+        /// <summary>The Guiding step: set the calibration step, ms (<c>set_profile_setup</c> calibration_duration). As the
+        /// binning, the guider takes it only with its equipment disconnected: refused (<see cref="GuiderBusyException"/>)
+        /// while guiding, otherwise the equipment is released, the step written and the equipment reconnected.</summary>
+        public async Task SetCalibrationStepMsAsync(int ms, CancellationToken ct) {
+            ArgumentOutOfRangeException.ThrowIfLessThan(ms, 50);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(ms, 60000);
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                throw new InvalidOperationException("guider is not connected");
+            }
+            var state = State;
+            if (state == PhdAppState.GUIDING || state == PhdAppState.CALIBRATING || state == PhdAppState.LOSTLOCK || state == PhdAppState.PAUSED) {
+                throw new GuiderBusyException("The calibration step is set with the guider's equipment disconnected: stop guiding first.");
+            }
+            await DisconnectPHD2Equipment(ct).ConfigureAwait(false);
+            var response = await SendMessage(new Phd2SetProfileSetup { Parameters = new() { CalibrationDuration = ms } }).ConfigureAwait(false);
+            var reconnected = await EnsurePHD2EquipmentConnected().ConfigureAwait(false);
+            if (response.error != null) {
+                throw new GuiderRpcException("set_profile_setup", -1, response.error.ToString());
+            }
+            if (!reconnected) {
+                throw new GuiderRpcException("set_connected", -1, "the calibration step was set, but the guider's equipment did not reconnect.");
+            }
+            await SetPixelScale().ConfigureAwait(false);
+        }
+
+        /// <summary>The Guiding step: set the guide camera's binning (<c>set_profile_setup</c> camera_binning). The guider
+        /// takes it only with its equipment disconnected, so it is refused (<see cref="GuiderBusyException"/>) while guiding;
+        /// otherwise the equipment is released, the binning written and the equipment reconnected. The next calibration
+        /// is made at the new binning. Returns the binning the guider runs at afterwards (null when it cannot say): a
+        /// camera that cannot bin answers 1.</summary>
+        public async Task<int?> SetCameraBinningAsync(int binning, CancellationToken ct) {
+            ArgumentOutOfRangeException.ThrowIfLessThan(binning, 1);
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                throw new InvalidOperationException("guider is not connected");
+            }
+            var state = State;
+            if (state == PhdAppState.GUIDING || state == PhdAppState.CALIBRATING || state == PhdAppState.LOSTLOCK || state == PhdAppState.PAUSED) {
+                throw new GuiderBusyException("The guide camera's binning is set with the guider's equipment disconnected: stop guiding first.");
+            }
+            await DisconnectPHD2Equipment(ct).ConfigureAwait(false);
+            var response = await SendMessage(new Phd2SetProfileSetup { Parameters = new() { CameraBinning = binning } }).ConfigureAwait(false);
+            var reconnected = await EnsurePHD2EquipmentConnected().ConfigureAwait(false);
+            if (response.error != null) {
+                throw new GuiderRpcException("set_profile_setup", -1, response.error.ToString());
+            }
+            if (!reconnected) {
+                throw new GuiderRpcException("set_connected", -1, "the binning was set, but the guider's equipment did not reconnect.");
+            }
+            await SetPixelScale().ConfigureAwait(false);
+            return await GetCameraBinningAsync(ct).ConfigureAwait(false);
+        }
+
         /// <summary>Drop the stored calibration so the next guide start calibrates again.</summary>
         public async Task ClearCalibrationAsync(CancellationToken ct) {
             ct.ThrowIfCancellationRequested();

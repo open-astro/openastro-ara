@@ -20,6 +20,7 @@ import '../../../util/host_port.dart';
 import '../../../widgets/equipment/device_driver_rows.dart';
 import '../../../widgets/equipment/guider_calibration_dialog.dart';
 import '../../../widgets/equipment/guider_dialog.dart';
+import '../../../widgets/guider/guide_darks_view.dart' show GuideDarksLine;
 import '../../../widgets/guider/guider_setup_wizard.dart';
 import '../../../widgets/profile/profile_import_flow.dart'
     show friendlyDaemonError;
@@ -29,6 +30,7 @@ import '../../../widgets/settings/section_load_state.dart';
 import '../../../widgets/settings/section_panel.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../../../widgets/adaptive_controls.dart';
+import '../../../widgets/guider/guide_suggestion_text.dart' show DecOneWayDitherHint;
 
 /// The guider Profile picker's entries: Automatic first, naming the profile the
 /// guider is on when nothing is pinned, then the guider's own profiles. A pinned
@@ -240,6 +242,38 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
   }
 
   /// A refusal by the section module says it in its own words.
+  // The guide image scale from the profile's guide optics, and the main one
+  // from the optics section (focal length × reducer), as the daemon uses them.
+  double? _guideScale(Phd2Settings phd2) =>
+      imageScaleArcsecPerPx(phd2.guidePixelSize, phd2.guideFocalLength.toDouble());
+
+  double? _mainScale() {
+    final optics = ref.watch(opticsSettingsProvider).value;
+    if (optics == null) return null;
+    return imageScaleArcsecPerPx(
+      optics.pixelSizeUm,
+      optics.focalLengthMm * effectiveOagReducerFactor(optics.reducerFactor),
+    );
+  }
+
+  static String _n(double v) => v.toStringAsFixed(v < 10 ? 2 : 1);
+
+  /// The dither in the other two units: arc-seconds on the sky and the guide
+  /// pixels the guider is asked for.
+  String _ditherHint(BuildContext context, Phd2Settings phd2) {
+    final main = _mainScale();
+    final guidePx = ditherGuidePx(phd2.ditherMainPx, main, _guideScale(phd2));
+    if (main == null || guidePx == null) return context.l10n.unitsNeedOptics;
+    return context.l10n.unitsDitherHint(_n(phd2.ditherMainPx * main), _n(guidePx));
+  }
+
+  String _settleHint(BuildContext context, Phd2Settings phd2) {
+    final guidePx = settleGuidePx(phd2.settleArcsec, _guideScale(phd2));
+    return guidePx == null
+        ? context.l10n.unitsNeedOptics
+        : context.l10n.unitsSettleHint(_n(guidePx));
+  }
+
   String _failure(Object e, String action) =>
       e is SectionNotLoadedException || e is SectionConflictException
       ? e.toString()
@@ -404,25 +438,27 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           },
         ),
         EditableNumberRow(
-          label: 'Dither pixels',
-          helpKey: 'eq.guider.dither_pixels',
-          currentValue: phd2.ditherPixels.toString(),
+          label: 'Dither (main-camera pixels)',
+          helpKey: 'eq.guider.dither_main_px',
+          hint: _ditherHint(context, phd2),
+          currentValue: phd2.ditherMainPx.toString(),
           getCanonical: () =>
-              now().ditherPixels.toString(),
+              now().ditherMainPx.toString(),
           parse: (s) {
             final v = double.tryParse(s);
-            if (v != null) phd2N.setDitherPixels(v);
+            if (v != null) phd2N.setDitherMainPx(v);
           },
         ),
         EditableNumberRow(
-          label: 'Settle threshold (pixels)',
-          helpKey: 'eq.guider.settle_pixels',
-          currentValue: phd2.settlePixels.toString(),
+          label: 'Settle tolerance (arc-seconds)',
+          helpKey: 'eq.guider.settle_arcsec',
+          hint: _settleHint(context, phd2),
+          currentValue: phd2.settleArcsec.toString(),
           getCanonical: () =>
-              now().settlePixels.toString(),
+              now().settleArcsec.toString(),
           parse: (s) {
             final v = double.tryParse(s);
-            if (v != null) phd2N.setSettlePixels(v);
+            if (v != null) phd2N.setSettleArcsec(v);
           },
         ),
         EditableNumberRow(
@@ -449,12 +485,6 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
         ),
         const SettingsSectionHeader('Calibration'),
         const GuiderCalibrationSection(),
-        SettingsSwitchRow(
-          label: 'Force calibration each session',
-          helpKey: 'eq.guider.force_calibration_each_session',
-          value: phd2.forceCalibrationEachSession,
-          onChanged: phd2N.setForceCalibrationEachSession,
-        ),
         const SettingsRow(
           label: 'Re-calibrate on meridian flip',
           helpKey: 'eq.guider.recal_on_flip',
@@ -603,6 +633,10 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           onChanged: (v) {
             if (v != null) phd2N.setDecGuideMode(v);
           },
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: DecOneWayDitherHint(decGuideMode: phd2.decGuideMode),
         ),
         const SettingsSectionHeader('Guider equipment'),
         ..._equipmentSection(context),
@@ -930,6 +964,11 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
             ),
           ],
         ),
+      ),
+      // What guide darks exist, and their build while any are missing.
+      const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: GuideDarksLine(),
       ),
       if (_equipmentStatus != null)
         Padding(

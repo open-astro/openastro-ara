@@ -27,6 +27,11 @@ String rigPromptDeviceName(AppLocalizations l, EquipmentDeviceType device) =>
       _ => l.shellSectionCamera,
     };
 
+/// Whether [p] shows in the full UI's dialog: the mount's Home question after
+/// a connect has its own banner in both looks (item L).
+bool rigPromptInDialog(RigPrompt p) =>
+    p.kind != RigPromptKind.mountHomeOnConnect;
+
 /// The full UI's face of the rig's Prompts: one dialog over whatever tab shows, with every open [RigPrompt] and the
 /// buttons that help. It follows the rig while it is up and goes by itself
 /// when nothing is left; Close puts away what it shows.
@@ -68,7 +73,7 @@ class _RigPromptsListenerState extends ConsumerState<RigPromptsListener> {
 
   void _soon() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _follow(ref.read(rigPromptsProvider).isNotEmpty);
+      if (mounted) _follow(ref.read(rigPromptsProvider).any(rigPromptInDialog));
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -222,6 +227,8 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
         l.planEditedTargetGone(p.target!),
         const [],
       ),
+      // Item L — its own banner says it (MountHomeConnectBanner).
+      RigPromptKind.mountHomeOnConnect => ('', const []),
       RigPromptKind.deviceFailed => (
         l.simpleDeviceDidNotConnect(rigPromptDeviceName(l, p.device!)),
         [
@@ -239,7 +246,7 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     // A run that stands still costs the night, so it comes first.
-    final open = [...ref.watch(rigPromptsProvider)]
+    final open = [...ref.watch(rigPromptsProvider).where(rigPromptInDialog)]
       ..sort((a, b) => _rank(a).compareTo(_rank(b)));
     return AlertDialog(
       backgroundColor: AraColors.bgPanel,

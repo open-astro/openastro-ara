@@ -36,6 +36,12 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// guiding and parks the run only when that fails; any other refusal parks the run.</summary>
         string? LastDitherError { get; }
 
+        /// <summary>True when the last <see cref="Dither"/> ended unsettled: the guider's settle timed out, Ara
+        /// waited one more settle timeout while it guided, and it was still outside the tolerance. The frame that
+        /// follows starts unsettled; the per-frame guiding record reads this to mark it. Reset by every Dither
+        /// (false after a settled dither, a refusal or a cancel).</summary>
+        bool LastDitherStartedUnsettled => false;
+
         /// <summary>When the guider last reported guiding stopped (its <c>guiding_stopped</c> marker),
         /// null while it is guiding or never has. A Dither that must restart guiding reads it: a long
         /// gap means the mount drifted on tracking alone and the target is re-centered first.</summary>

@@ -234,10 +234,9 @@ class GuiderSettings {
   String? setupType;
   int? guideFocalLengthMm;
   double? guidePixelSizeUm;
-  double ditherPixels = 5.0;
-  double settleThresholdPx = 1.5;
+  double ditherMainPx = 5.0;
+  double settleArcsec = 1.5;
   Duration settleDuration = const Duration(seconds: 10);
-  CalibrationCadence calibrationCadence = CalibrationCadence.eachSession;
 
   // §76.2 screen 4 — the user's guide exposure range (Joey: mount-dependent —
   // an iOptron guides best at 0.5–2 s, slower mounts want longer). ONE choice,
@@ -254,8 +253,6 @@ class GuiderSettings {
   /// Frames per exposure step for the darks build (advanced; guider default).
   int darkFrameCount = 5;
 }
-
-enum CalibrationCadence { eachSession, onceReuse, neverRecalibrate }
 
 class PlateSolveSettings {
   String? astapBinaryPath;

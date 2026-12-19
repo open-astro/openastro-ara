@@ -149,6 +149,20 @@ namespace OpenAstroAra.Test {
             Assert.That(refusal.Message, Does.Contain("centering GoTo"));
         }
 
+        // Item L — the centring GoTo would be refused inside the job; Center answers the refusal now, before a job is queued.
+        [Test]
+        public async Task Center_is_refused_up_front_while_the_mounts_position_is_unverified() {
+            var jobs = new Mock<IBatchJobService>(MockBehavior.Strict); // any Enqueue = test failure
+            var telescope = new Mock<ITelescopeService>();
+            telescope.Setup(t => t.PositionUnverifiedRefusalAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(TelescopeService.PositionUnverifiedRefusal(MountPoseTrust.AtHomeOnConnect, canFindHome: true));
+
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => PlateSolveEndpoints.CenterAsync(new CenterRequestDto(5.5, 20.0),
+                Mock.Of<ICenteringService>(), jobs.Object, Profile(attempts: 1).Object, telescope: telescope.Object));
+
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified));
+        }
+
         [Test]
         public async Task A_nonsense_attempt_budget_still_yields_a_sane_one_step_job() {
             var jobs = new InMemoryBatchJobService(null);

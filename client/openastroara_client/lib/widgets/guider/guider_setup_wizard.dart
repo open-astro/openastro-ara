@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/guider_equipment_choices.dart';
 import '../../models/guider_status.dart';
-import '../../state/guider/guider_build_activity_state.dart';
-import '../../state/guider/guider_calibration_state.dart';
 import '../../state/guider/guider_equipment_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/profile_management_state.dart';
@@ -17,6 +15,7 @@ import '../profile/profile_import_flow.dart' show friendlyDaemonError;
 
 import '../../state/guider/guider_choice_state.dart';
 import '../adaptive_controls.dart';
+import 'guide_darks_view.dart' show GuideDarksFlow;
 export '../../state/guider/guider_choice_state.dart';
 
 /// Open the §63 guider setup wizard.
@@ -59,7 +58,6 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
   bool _busy = false;
   String? _error;
   bool _applied = false;
-  bool _darksStarted = false;
 
   // §63.20 pixel-size autofill: bumped whenever the driver read lands so the
   // (initialValue-based) pixel-size field rebuilds with the fetched value;
@@ -268,51 +266,6 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
     }
   }
 
-  // Dark-library build parameters, mirroring the original OpenAstro Guider darks dialog:
-  // read-only exposure dropdowns over the daemon's standard duration list
-  // (10 ms … 15 s) with OpenAstro Guider's defaults (min 1.0 s, max 6.0 s), and a
-  // 1–20 frame count (spin range in the original; a dropdown here).
-  static const darkExposuresMs = [
-    10, 20, 50, 100, 200, 500, 1000, 1500, 2000, 2500, 3000, //
-    3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000, 10000, 15000,
-  ];
-  int _darkFrameCount = 5;
-  int _darkMinExpMs = 1000;
-  int _darkMaxExpMs = 6000;
-
-  /// OpenAstro Guider's exposure label format: "0.05 s", "1.0 s", "15.0 s".
-  static String exposureLabel(int ms) => ms < 1000
-      ? '${(ms / 1000).toStringAsFixed(2)} s'
-      : '${(ms / 1000).toStringAsFixed(1)} s';
-
-  Future<void> _buildDarks() async {
-    final api = ref.read(guiderCalibrationApiProvider);
-    if (api == null) return;
-    if (_darkMinExpMs > _darkMaxExpMs) {
-      setState(() =>
-          _error = 'Shortest exposure must not exceed the longest exposure.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await api.buildDarkLibrary(
-        frameCount: _darkFrameCount,
-        minExposureMs: _darkMinExpMs,
-        maxExposureMs: _darkMaxExpMs,
-      );
-      if (mounted) setState(() => _darksStarted = true);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error =
-            friendlyDaemonError(e, fallback: "Couldn't build the dark library"));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
 
   /// §63.20 — after a camera pick, ask the daemon to read the sensor's pixel
   /// size from its Alpaca driver and pre-fill the field. Best-effort: any
@@ -353,7 +306,7 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
     _WizStep.optics: 'Guide optics',
     _WizStep.mount: 'Mount',
     _WizStep.apply: 'Review & apply',
-    _WizStep.darks: 'Dark library',
+    _WizStep.darks: 'Guide darks',
   };
 
   @override
@@ -762,57 +715,10 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
             ),
         ];
       case _WizStep.darks:
-        final activity = ref.watch(guiderBuildActivityProvider)[
-            CalibrationArtifact.darkLibrary];
-        return [
-          const Text(
-              'A dark library removes hot pixels from guide frames — worth '
-              'building once per camera/cooling setup. The server captures '
-              'frames at a range of exposures; cover the guide scope first.'),
-          const SizedBox(height: 12),
-          if (!_darksStarted) ...[
-            _intDropdown(
-              label: 'Frames per exposure',
-              value: _darkFrameCount,
-              options: [for (var n = 1; n <= 20; n++) n],
-              labelOf: (n) => '$n',
-              onChanged: (v) => setState(() => _darkFrameCount = v),
-            ),
-            _intDropdown(
-              label: 'Shortest exposure',
-              value: _darkMinExpMs,
-              options: darkExposuresMs,
-              labelOf: exposureLabel,
-              onChanged: (v) => setState(() => _darkMinExpMs = v),
-            ),
-            _intDropdown(
-              label: 'Longest exposure',
-              value: _darkMaxExpMs,
-              options: darkExposuresMs,
-              labelOf: exposureLabel,
-              onChanged: (v) => setState(() => _darkMaxExpMs = v),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: _busy ? null : _buildDarks,
-              icon: _busy
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: AdaptiveProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.dark_mode_outlined, size: 16),
-              label: const Text('Build dark library'),
-            ),
-          ] else
-            _DarkBuildProgress(activity: activity),
-          const SizedBox(height: 8),
-          Text('You can also build or rebuild it later from the Guider chip\'s '
-              'Calibration screen.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: AraColors.textSecondary)),
-        ];
+        // Guide darks for every binning Ara may guide with, behind the cap
+        // (or a cover Ara closes), with a light check; Finish skips them and
+        // the Guiding step and Rig setup offer them again.
+        return const [GuideDarksFlow()];
     }
   }
 
@@ -876,36 +782,6 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
         ),
     ];
   }
-
-  /// Read-only value dropdown (the original wizard's combo-box style) for the
-  /// darks parameters.
-  Widget _intDropdown({
-    required String label,
-    required int value,
-    required List<int> options,
-    required String Function(int) labelOf,
-    required ValueChanged<int> onChanged,
-  }) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: DropdownButtonFormField<int>(
-          key: ValueKey('wiz-$label'),
-          isExpanded: true,
-          initialValue: options.contains(value) ? value : options.first,
-          decoration: InputDecoration(
-            labelText: label,
-            isDense: true,
-            border: const OutlineInputBorder(),
-          ),
-          items: [
-            for (final o in options)
-              DropdownMenuItem(value: o, child: Text(labelOf(o))),
-          ],
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
-        ),
-      );
 
   Widget _refreshChoicesButton() => Padding(
         padding: const EdgeInsets.only(top: 4),
@@ -1004,51 +880,6 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
 
   Widget _summaryRow(String label, String value) => _WizSummaryRow(
       label: label, value: value);
-}
-
-/// §63.8 live dark-library build progress — a real bar driven by the
-/// `guider.dark_library.progress` WS ticks (indeterminate until the first
-/// tick), then a green check on complete / the error on failed.
-class _DarkBuildProgress extends StatelessWidget {
-  final CalibrationBuildActivity? activity;
-  const _DarkBuildProgress({required this.activity});
-
-  @override
-  Widget build(BuildContext context) {
-    switch (activity?.phase) {
-      case CalibrationBuildPhase.complete:
-        return const Row(children: [
-          Icon(Icons.check_circle, size: 16, color: AraColors.accentConnected),
-          SizedBox(width: 6),
-          Expanded(child: Text('Dark library built and loaded.')),
-        ]);
-      case CalibrationBuildPhase.failed:
-        return Row(children: [
-          const Icon(Icons.error_outline,
-              size: 16, color: AraColors.accentError),
-          const SizedBox(width: 6),
-          Expanded(
-              child: Text('Build failed: ${activity?.error ?? 'unknown error'}',
-                  style: const TextStyle(color: AraColors.accentError))),
-        ]);
-      case CalibrationBuildPhase.building:
-      case null: // started, first started/progress event not folded yet
-        final a = activity;
-        final detail = a?.exposureIndex != null && a?.exposureCount != null
-            ? 'Exposure ${a!.exposureIndex}/${a.exposureCount}'
-                '${a.exposureMs != null ? ' (${(a.exposureMs! / 1000).toStringAsFixed(1)} s)' : ''}'
-                '${a.frame != null && a.frameCount != null ? ' — frame ${a.frame}/${a.frameCount}' : ''}'
-            : 'Capturing dark frames…';
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            LinearProgressIndicator(value: a?.fraction),
-            const SizedBox(height: 6),
-            Text(detail, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        );
-    }
-  }
 }
 
 class _WizSummaryRow extends StatelessWidget {

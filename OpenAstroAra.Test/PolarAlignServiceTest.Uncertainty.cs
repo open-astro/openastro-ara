@@ -35,11 +35,13 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A guide-camera solver that answers at the hint's RA on the Dec-85° circle, with
         /// <see cref="DecOffsetArcsec"/> added to the frames it names by id, and records each answer. Each answer carries
-        /// <see cref="PixelScaleArcsec"/> (null: unknown).</summary>
+        /// <see cref="PixelScaleArcsec"/> (null: unknown). With <see cref="ThroughTheAir"/> each answer is the star the
+        /// tube sees there, lowered by refraction, so a mount turning about the true pole reads no error.</summary>
         private sealed class ScatterSolver : IPolarAlignFrameSolver, IMountSky {
             public Func<(double RaDeg, double DecDeg)>? Sky { get; set; }
             public Dictionary<string, double> DecOffsetArcsec { get; } = new(StringComparer.Ordinal);
             public double? PixelScaleArcsec { get; init; }
+            public bool ThroughTheAir { get; init; }
             public List<(string Frame, double RaDeg)> Answers { get; } = new();
             public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRa, double? hintDec, CancellationToken ct) {
                 var frame = Path.GetFileNameWithoutExtension(fitsPath);
@@ -48,7 +50,14 @@ namespace OpenAstroAra.Test {
                     Answers.Add((frame, ra));
                 }
                 var offset = DecOffsetArcsec.TryGetValue(frame, out var arcsec) ? arcsec / 3600.0 : 0.0;
-                return Task.FromResult(new PolarAlignSolveOutcome(true, ra, PoleMountDecDeg + offset, PixelScaleArcsec: PixelScaleArcsec));
+                var dec = PoleMountDecDeg + offset;
+                if (ThroughTheAir) {
+                    var now = DateTimeOffset.UtcNow;
+                    var (alt, az) = PolarAlignGeometry.PointingAltAz(ra, dec, SiteLatDeg, SiteLonDeg, now);
+                    (ra, dec) = SiteAstrometry.EquatorialFromAltAz(alt - (PolarAlignGeometry.BennettRefractionArcmin(alt) / 60.0), az,
+                        SiteLatDeg, SiteAstrometry.LocalSiderealTimeDeg(now, SiteLonDeg));
+                }
+                return Task.FromResult(new PolarAlignSolveOutcome(true, ra, dec, PixelScaleArcsec: PixelScaleArcsec));
             }
             public double RaOf(string frame) {
                 lock (Answers) {
@@ -233,25 +242,24 @@ namespace OpenAstroAra.Test {
         private const double SiderealRate = 360.98564736629 / 86400.0;
 
         [Test]
-        public void The_default_settings_floor_keeps_two_sigma_over_the_default_tolerance_and_20_degree_turns_cut_it_four_times() {
-            // #2072 review: the trade-off at the defaults, pinned. 1′ tolerance, 10° turns, 3 frames per point whose solves
-            // agree, no pixel scale: the floor alone (1″ / √3 per point) keeps "aligned" from being confirmed however small
-            // the error.
+        public void NINAs_20_degree_spread_cannot_confirm_alignment_and_the_default_60_degree_spread_cuts_sigma_nine_times() {
+            // #2072 review, then the 2026-12-16 rig: 1′ tolerance, 3 frames per point whose solves agree, no pixel scale. At
+            // NINA's 20° spread the floor alone (1″ / √3 per point) keeps "aligned" from being confirmed however small the
+            // error; the default 60° spread cuts the σ about nine times, and a small error is then confirmed.
             var defaults = PolarAlignSettingsClamp.Apply(new PolarAlignSettingsDto());
             var at = new DateTimeOffset(2026, 11, 20, 4, 0, 0, TimeSpan.Zero);
             var floor = PolarAlignService.PointSigmaArcsec(new PolarAlignSolveOutcome(true, 0.0, PoleMountDecDeg, SigmaArcsec: 0.0, Solves: defaults.FramesPerPoint));
-            double SigmaAt(double stepDeg) => PolarAlignGeometry.AxisErrorSigma(
-                (30.0, PoleMountDecDeg, floor), (30.0 + stepDeg, PoleMountDecDeg, floor), (30.0 + 2 * stepDeg, PoleMountDecDeg, floor),
+            double SigmaAt(double spreadDeg) => PolarAlignGeometry.AxisErrorSigma(
+                (30.0, PoleMountDecDeg, floor), (30.0 + spreadDeg / 2, PoleMountDecDeg, floor), (30.0 + spreadDeg, PoleMountDecDeg, floor),
                 northernHemisphere: true, SiteLatDeg, SiteLonDeg, at).TotalSigmaArcmin;
 
-            var atDefault = SigmaAt(defaults.SeedRotationDeg);
-            Assert.That(defaults.SeedRotationDeg, Is.EqualTo(10.0));
-            Assert.That(PolarAlignService.RatedErrorArcmin(0.0, atDefault), Is.GreaterThan(defaults.TargetToleranceArcmin),
-                $"a zero error ± {atDefault:F2}′ cannot be confirmed inside {defaults.TargetToleranceArcmin}′");
-            // The cure the unconfirmed text names: 20° turns cut the σ about four times, and a small error is then confirmed.
-            var atTwenty = SigmaAt(20.0);
-            Assert.That(atDefault / atTwenty, Is.InRange(3.5, 4.5));
-            Assert.That(PolarAlignService.RatedErrorArcmin(0.3, atTwenty), Is.LessThanOrEqualTo(defaults.TargetToleranceArcmin));
+            Assert.That(defaults.TurnSpreadDeg, Is.EqualTo(60.0));
+            var atNina = SigmaAt(20.0);
+            Assert.That(PolarAlignService.RatedErrorArcmin(0.0, atNina), Is.GreaterThan(defaults.TargetToleranceArcmin),
+                $"a zero error ± {atNina:F2}′ cannot be confirmed inside {defaults.TargetToleranceArcmin}′");
+            var atDefault = SigmaAt(defaults.TurnSpreadDeg);
+            Assert.That(atNina / atDefault, Is.InRange(7.0, 11.0));
+            Assert.That(PolarAlignService.RatedErrorArcmin(0.3, atDefault), Is.LessThanOrEqualTo(defaults.TargetToleranceArcmin));
         }
 
         [Test]
@@ -261,9 +269,10 @@ namespace OpenAstroAra.Test {
             Assert.That(PolarAlignService.VerdictFor(PolarAlignService.RatedErrorArcmin(0.2, 0.4)), Is.EqualTo("excellent"));
             Assert.That(PolarAlignService.VerdictFor(PolarAlignService.RatedErrorArcmin(0.2, null)), Is.EqualTo("excellent"), "no σ: the error alone");
 
-            // End to end: a single-frame check (1″ floor) whose error alone is "excellent".
-            var solver = new ScatterSolver();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: NewStore());
+            // End to end: a single-frame check (1″ floor) on a mount turning about the true pole, seen through the air, so its
+            // error alone is "excellent"; NINA's 20° spread leaves a σ that keeps it from being confirmed.
+            var solver = new ScatterSolver { ThroughTheAir = true };
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: StoreWith(s => s with { TurnSpreadDeg = 20.0 }));
             var r = (await RunThroughDoneAsync(svc).ConfigureAwait(false)).CheckResult!;
 
             Assert.That(r.TotalErrorArcmin, Is.LessThanOrEqualTo(1.0), "the error alone is in the excellent band");

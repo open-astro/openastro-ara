@@ -275,6 +275,8 @@ public partial class Program {
         // PlateSolveService wraps the image-in → solution-out path. The §28 centering loop + §58.4 flip
         // recenter build on this.
         builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolverFactory, OpenAstroAra.PlateSolving.PlateSolverFactoryProxy>();
+        // The main camera's orientation on the sky from its last solve: a light's star stretch reads in RA/Dec terms.
+        builder.Services.AddSingleton<OpenAstroAra.Server.Services.SkyOrientationMemo>();
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPlateSolveService, OpenAstroAra.Server.Services.PlateSolveService>();
         // §28 centering — slew → solve → sync → re-slew loop over live equipment (the §58.4 flip recenter uses it).
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.ICenteringService, OpenAstroAra.Server.Services.CenteringService>();
@@ -574,6 +576,23 @@ public partial class Program {
                     _ => null,
                 }
                 : null;
+            // The Guiding step: an off-axis guider's rotator that turned since tonight's calibration calibrates again.
+            guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
+                ? r.MechanicalPosition
+                : null;
+            // "Ara tunes guiding" changes nothing during an exposure or a meridian flip.
+            guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
+            guider.FlipInProgress = () => sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
+                is OpenAstroAra.Server.Services.MeridianFlipExecutor { InProgress: true };
+            // A guide exposure change waits for matching guide darks (GuideDarksService.BeforeSwitchAsync).
+            guider.GuideSwitchAllowed = async (binning, exposureMs, ct) =>
+                sp.GetService<GuideDarksService>() is not { } darks
+                || (await darks.BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed;
+            // A guiding start on a new target starts the live RMS window over.
+            guider.MountRaDec = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
+                && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
+                ? (t.RightAscension, t.Declination)
+                : null;
             guider.MountPointing = () => {
                 var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
                 if (info is not { Connected: true } || !double.IsFinite(info.SiderealTime)) {
@@ -614,7 +633,10 @@ public partial class Program {
                 sp.GetRequiredService<IPolarAlignFrameFetcher>(),
                 mainCamera: sp.GetRequiredService<IPolarAlignMainCameraSolver>(),
                 aligner: sp.GetRequiredService<IPolarAlignerSource>(),
-                mountClock: sp.GetRequiredService<IMountClockGate>()));
+                mountClock: sp.GetRequiredService<IMountClockGate>(),
+                // L.2 — a start from here checks an unverified position with its first solve (resolved late: the check
+                // service depends on the mount and camera services).
+                poseCheck: () => sp.GetService<OpenAstroAra.Server.Services.IPoseSolveCheckService>()));
         // Setup → Smart Focus: the guide-camera focus loop (frames through the guider, measured here).
         builder.Services.AddSingleton<IGuideFrameDecoder, CfitsioGuideFrameDecoder>();
         builder.Services.AddSingleton<IGuideFocusService>(sp =>
@@ -632,6 +654,30 @@ public partial class Program {
                 sp.GetRequiredService<GuiderService>(),
                 sp.GetRequiredService<IPolarAlignFrameFetcher>(),
                 sp.GetRequiredService<ILogger<GuiderLiveService>>()));
+        // The Checklist's Guiding step: the daemon runs move → calibrate → Guiding Assistant, so a client that drops
+        // off does not break it.
+        // Guide darks: built per binning Ara may guide with, behind a cover or a cap, and the rule every guide binning
+        // or exposure switch asks first (GuideDarksService.BeforeSwitchAsync).
+        builder.Services.AddSingleton(sp => new GuideDarksService(
+            new GuideDarksRig(
+                sp.GetRequiredService<GuiderService>(),
+                sp.GetRequiredService<IPolarAlignFrameFetcher>(),
+                sp.GetRequiredService<IGuideFrameDecoder>(),
+                sp.GetRequiredService<IFlatDeviceService>(),
+                sp.GetRequiredService<IProfileStore>()),
+            sp.GetRequiredService<IProfileStore>(),
+            logger: sp.GetRequiredService<ILogger<GuideDarksService>>()));
+        builder.Services.AddSingleton(sp => new GuidingTuneService(
+            new GuidingTuneRig(
+                sp.GetRequiredService<GuiderService>(),
+                sp.GetRequiredService<IGuiderLiveService>(),
+                sp.GetRequiredService<ITelescopeService>(),
+                sp.GetRequiredService<IProfileStore>(),
+                allowGuideSwitch: async (binning, exposureMs, ct) =>
+                    (await sp.GetRequiredService<GuideDarksService>().BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed),
+            sp.GetRequiredService<IProfileStore>(),
+            logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
+            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control
@@ -855,7 +901,7 @@ public partial class Program {
         // profileDir-scoped IFrameRepository/IProfileStore. One singleton backs the REST
         // ICameraService AND the Sequencer's ICameraMediator + IImagingMediator (§14e PRb), so the
         // TakeExposure instruction captures through the same pipeline as the REST endpoint.
-        builder.Services.AddSingleton<CameraService>(sp =>
+        builder.Services.AddSingleton<CameraService>(sp => WithFrameGuiding(sp,
             new CameraService(
                 sp.GetRequiredService<ILogger<CameraService>>(),
                 sp.GetRequiredService<IFrameRepository>(),
@@ -898,7 +944,7 @@ public partial class Program {
                 // rotate back to it. Func<>: registered later in this file.
                 rotator: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
                 // #1689 — a light waits for the dome to reach the scope while it follows the mount.
-                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>()));
+                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>())));
         builder.Services.AddSingleton<ICameraService>(sp => sp.GetRequiredService<CameraService>());
         // §59 — the autofocus sweep's probe-capture seam rides the same singleton (same device
         // path + same in-flight capture gate as real captures; probes are never persisted).
@@ -1079,7 +1125,12 @@ public partial class Program {
             sp.GetService<ISequencerService>(),
             sp.GetService<ClientSessionService>(),
             sp.GetService<INotificationService>(),
-            sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()));
+            sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()) {
+            // The Checklist's Guiding step: a line once the rig has a guide camera.
+            GuidingReadyTonight = () => string.IsNullOrWhiteSpace(sp.GetRequiredService<IProfileStore>().GetPhd2Settings().GuiderCamera)
+                ? null
+                : sp.GetRequiredService<GuidingTuneService>().ReadyTonight(),
+        });
 
         builder.Services.AddSingleton<SequencerService>(sp =>
             new SequencerService(
@@ -1907,6 +1958,15 @@ public partial class Program {
     }
 
     /// <summary>#1362 — the Ara device service that retains a selection for a type, for the identity reconciler.</summary>
+    // The Guiding step: each light records the guiding while it was exposed and where North-South ran in it.
+    private static CameraService WithFrameGuiding(IServiceProvider sp, CameraService camera) {
+        camera.FrameGuiding = new LazyFrameGuidingRecorder(() => sp.GetService<GuiderService>());
+        var orientation = sp.GetRequiredService<SkyOrientationMemo>();
+        camera.SkyNorthImageDeg = (ra, dec) => orientation.NorthAxisFor(ra, dec);
+        camera.GuidingObserver = new LazyFrameGuidingObserver(() => sp.GetService<GuiderService>()?.SelfTuner);
+        return camera;
+    }
+
     private static object? RetainedSourceFor(IServiceProvider sp, DeviceType type) => type.Canonical() switch {
         DeviceType.Camera => sp.GetService<ICameraService>(),
         DeviceType.Telescope => sp.GetService<ITelescopeService>(),

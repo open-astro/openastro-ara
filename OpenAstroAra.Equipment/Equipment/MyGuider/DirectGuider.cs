@@ -64,7 +64,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider {
                 var guidingRateArcsecondsPerSecond = Math.Max(WestEastGuideRate, NorthSouthGuideRate);
                 // pixels * (arcseconds per pixel) / (arcseconds per second) = seconds
                 // This is purely an informational value to know how your settings translate into a typical dither duration
-                DirectGuideDuration = profileService.ActiveProfile.GuiderSettings.DitherPixels * PixelScale / guidingRateArcsecondsPerSecond;
+                DirectGuideDuration = profileService.ActiveProfile.GuiderSettings.DitherMainPx * PixelScale / guidingRateArcsecondsPerSecond;
             }
         }
 
@@ -257,7 +257,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider {
         }
 
         public Task<bool> Dither(IProgress<ApplicationStatus> progress, CancellationToken ct) {
-            return Dither(profileService.ActiveProfile.GuiderSettings.DitherPixels, TimeSpan.FromSeconds(profileService.ActiveProfile.GuiderSettings.SettleTime), profileService.ActiveProfile.GuiderSettings.DitherRAOnly, progress, ct);
+            return Dither(profileService.ActiveProfile.GuiderSettings.DitherMainPx, TimeSpan.FromSeconds(profileService.ActiveProfile.GuiderSettings.SettleTime), profileService.ActiveProfile.GuiderSettings.DitherRAOnly, progress, ct);
         }
 
         private struct GuidePulses {
@@ -269,7 +269,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider {
 
         /// <summary>
         /// Determines what dither pulses to send in N/S and W/E directions so that deviations are normally distributed
-        /// around the target, with standard deviation equal to the configured "DitherPixels", and distances clamped to +- 3 times that.
+        /// around the target, with standard deviation equal to the configured "DitherMainPx", and distances clamped to +- 3 times that.
         /// This is accomplished by computing a vector from the previous randomly chosen offset to the target and sending a pulse guide
         /// accordingly. Durations are chosen by factoring in the mount-reported guiding rate (using 0.5x sidereal as a fallback) and the camera pixel scale,
         /// which also factors in telescope focal length

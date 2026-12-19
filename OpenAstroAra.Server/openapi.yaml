@@ -2154,7 +2154,7 @@ paths:
     post:
       tags:
         - Equipment
-      summary: 'Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider''s profile.'
+      summary: 'Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider''s profile; dither_ra_only, Ara''s own, turns on RA-only dither.'
       operationId: ApplyGuidingAssistant
       requestBody:
         content:
@@ -2187,6 +2187,170 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/tuning:
+    get:
+      tags:
+        - Equipment
+      summary: 'The Guiding step: its part, the tuning spot, tonight''s calibration and the Guiding Assistant''s last run.'
+      operationId: GetGuidingTune
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidingTuneDto'
+  /api/v1/equipment/guider/tuning/start:
+    post:
+      tags:
+        - Equipment
+      summary: 'Move the mount to the tuning spot (move_confirmed must be true), check the guide rate and binning, calibrate, then the Guiding Assistant (auto, always or skip), whose results are applied.'
+      operationId: StartGuidingTune
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuidingTuneStartRequestDto'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidingTuneDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/tuning/stop:
+    post:
+      tags:
+        - Equipment
+      summary: Stop the Guiding step's part that runs; the mount stays where it is.
+      operationId: StopGuidingTune
+      responses:
+        '204':
+          description: No Content
+  /api/v1/equipment/guider/tuning/undo:
+    post:
+      tags:
+        - Equipment
+      summary: 'Put back the guider settings the Guiding step''s last auto-apply replaced, and send them to the guider.'
+      operationId: UndoGuidingTune
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuidingTuneDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/guide-darks:
+    get:
+      tags:
+        - Equipment
+      summary: 'The guide darks Ara built per binning, whether any are missing, and the build''s progress.'
+      operationId: GetGuideDarks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksDto'
+  /api/v1/equipment/guider/guide-darks/match:
+    get:
+      tags:
+        - Equipment
+      summary: 'Are there guide darks for this binning and exposure on the guide camera, gain and cooler setpoint now?'
+      operationId: MatchGuideDarks
+      parameters:
+        - name: binning
+          in: query
+          required: true
+          schema:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+        - name: exposure_ms
+          in: query
+          required: true
+          schema:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksMatchDto'
+  /api/v1/equipment/guider/guide-darks/build:
+    post:
+      tags:
+        - Equipment
+      summary: 'Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).'
+      operationId: BuildGuideDarks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/guide-darks/continue:
+    post:
+      tags:
+        - Equipment
+      summary: 'The cap is on the guide scope: the guide dark build goes on.'
+      operationId: ContinueGuideDarks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuideDarksDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/guide-darks/stop:
+    post:
+      tags:
+        - Equipment
+      summary: Stop the guide dark build; a cover Ara closed is opened again.
+      operationId: StopGuideDarks
+      responses:
+        '204':
+          description: No Content
   /api/v1/equipment/guider/live/deselect:
     post:
       tags:
@@ -2426,15 +2590,75 @@ paths:
     post:
       tags:
         - Equipment
-      summary: 'Start polar alignment from the mount''s Home position: measure, adjust, then Done.'
+      summary: 'Start polar alignment from the mount''s Home position, or from where it points (mode=here): measure, adjust, then Done.'
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
+        - name: mode
+          in: query
+          schema:
+            type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/polaralign/precision:
+    post:
+      tags:
+        - Equipment
+      summary: 'Measure Polar Align''s precision: the verify measurement repeated from Home (or from here), nothing adjusted.'
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        - name: mode
+          in: query
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/PolarAlignPrecisionRequestDto'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaralign/stop:
     post:
       tags:
@@ -5485,6 +5709,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StatsGuidingDto'
+  /api/v1/stats/guiding-night:
+    get:
+      tags:
+        - Stats
+      operationId: GetStatsGuidingNight
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsGuidingNightDto'
   /api/v1/stats/frame-quality:
     get:
       tags:
@@ -9817,6 +10053,18 @@ components:
           $ref: '#/components/schemas/GuiderCalibrationEntryDto'
         defect_map:
           $ref: '#/components/schemas/GuiderCalibrationEntryDto'
+        guider_calibration:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        guiding_assistant:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        guide_darks:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideDarksRecordDto'
     CameraCoolerRequestDto:
       required:
         - enabled
@@ -11884,6 +12132,86 @@ components:
           type:
             - 'null'
             - string
+        guiding:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/FrameGuidingDto'
+    FrameGuidingDto:
+      required:
+        - ra_rms_arcsec
+        - dec_rms_arcsec
+        - total_rms_arcsec
+        - peak_arcsec
+        - started_unsettled
+        - elongation_angle_deg
+        - elongation_axis
+        - rms_high
+        - elongation_high
+        - night_median_rms_arcsec
+        - night_median_eccentricity
+      type: object
+      properties:
+        ra_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dec_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        total_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        peak_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        started_unsettled:
+          type:
+            - 'null'
+            - boolean
+        elongation_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        elongation_axis:
+          type:
+            - 'null'
+            - string
+        rms_high:
+          type: boolean
+        elongation_high:
+          type: boolean
+        night_median_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        night_median_eccentricity:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
     FrameHistogramDto:
       required:
         - bins
@@ -12273,6 +12601,193 @@ components:
             - integer
             - string
           format: int32
+    GuideDarksDto:
+      required:
+        - state
+        - cover
+        - binnings
+        - exposure_min_ms
+        - exposure_max_ms
+        - estimate_sec
+        - missing
+        - missing_reason
+        - record
+        - step
+        - steps
+        - started_at_utc
+        - message
+      type: object
+      properties:
+        state:
+          type: string
+        cover:
+          type: string
+        binnings:
+          type: array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+        exposure_min_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        exposure_max_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        estimate_sec:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        missing:
+          type: boolean
+        missing_reason:
+          type:
+            - 'null'
+            - string
+        record:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideDarksRecordDto'
+        step:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        steps:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        started_at_utc:
+          type:
+            - 'null'
+            - string
+          format: date-time
+        message:
+          type:
+            - 'null'
+            - string
+    GuideDarkSetDto:
+      required:
+        - binning
+        - min_exposure_ms
+        - max_exposure_ms
+        - built_at_utc
+      type: object
+      properties:
+        binning:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        min_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        max_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        built_at_utc:
+          type: string
+          format: date-time
+        kept:
+          type: boolean
+          default: false
+    GuideDarksMatchDto:
+      required:
+        - matching
+        - reason
+        - binning
+        - exposure_ms
+      type: object
+      properties:
+        matching:
+          type: boolean
+        reason:
+          type:
+            - 'null'
+            - string
+        binning:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+    GuideDarksRecordDto:
+      required:
+        - camera_key
+        - gain
+        - cooler_setpoint_c
+        - sets
+      type: object
+      properties:
+        camera_key:
+          type: string
+        gain:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        cooler_setpoint_c:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        sets:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuideDarkSetDto'
+        live_binning:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+          default: 1
+        library_path:
+          type:
+            - 'null'
+            - string
+        bin_two_unsupported:
+          type: boolean
+          default: false
+        pending_binnings:
+          type:
+            - 'null'
+            - array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
     GuideFocusSampleDto:
       required:
         - seq
@@ -12600,6 +13115,14 @@ components:
           type:
             - 'null'
             - string
+        guide_camera_fixed_pattern_noise:
+          type:
+            - 'null'
+            - boolean
+        ara_tunes_guiding:
+          type:
+            - 'null'
+            - boolean
     GuiderAdvancedViewDto:
       required:
         - connected
@@ -13385,6 +13908,24 @@ components:
           type:
             - 'null'
             - string
+    GuidingNightFrameDto:
+      required:
+        - frame_id
+        - captured_utc
+        - target_name
+        - guiding
+      type: object
+      properties:
+        frame_id:
+          type: string
+          format: uuid
+        captured_utc:
+          type: string
+          format: date-time
+        target_name:
+          type: string
+        guiding:
+          $ref: '#/components/schemas/FrameGuidingDto'
     GuidingRmsPointDto:
       required:
         - timestamp
@@ -13416,6 +13957,326 @@ components:
             - number
             - string
           format: double
+    GuidingTuneAppliedDto:
+      required:
+        - at_utc
+        - exposure_ms
+        - min_move_ra_px
+        - min_move_dec_px
+        - dec_guide_mode
+        - backlash_enabled
+        - backlash_pulse_ms
+        - dec_algorithm
+        - dither_ra_only
+        - can_undo
+      type: object
+      properties:
+        at_utc:
+          type: string
+          format: date-time
+        exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        min_move_ra_px:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        min_move_dec_px:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dec_guide_mode:
+          type:
+            - 'null'
+            - string
+        backlash_enabled:
+          type:
+            - 'null'
+            - boolean
+        backlash_pulse_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        dec_algorithm:
+          type:
+            - 'null'
+            - string
+        dither_ra_only:
+          type: boolean
+        can_undo:
+          type: boolean
+        undone:
+          type: boolean
+          default: false
+        guided_rms_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        settle_arcsec:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        ra_aggressiveness:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dec_aggressiveness:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dither_main_px:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        dither_every_n_frames:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+    GuidingTuneCheckDto:
+      required:
+        - id
+      type: object
+      properties:
+        id:
+          type: string
+        value:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        suggested:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+    GuidingTuneDto:
+      required:
+        - state
+        - assistant_this_run
+        - spot
+        - spot_refusal
+        - calibrated_tonight
+        - assistant_last_run
+        - assistant_needed
+        - ready_tonight
+        - error
+        - assistant
+        - applied
+        - checks
+      type: object
+      properties:
+        state:
+          type: string
+        assistant_this_run:
+          type: boolean
+        spot:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneSpotDto'
+        spot_refusal:
+          type:
+            - 'null'
+            - string
+        calibrated_tonight:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        assistant_last_run:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneRecordDto'
+        assistant_needed:
+          type: boolean
+        ready_tonight:
+          type: boolean
+        error:
+          type:
+            - 'null'
+            - string
+        assistant:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingAssistantStatusDto'
+        applied:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuidingTuneAppliedDto'
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuidingTuneCheckDto'
+        darks_missing:
+          type: boolean
+          default: false
+    GuidingTuneRecordDto:
+      required:
+        - at_utc
+        - rig_key
+      type: object
+      properties:
+        at_utc:
+          type: string
+          format: date-time
+        rig_key:
+          type: string
+        dec_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        rotator_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        drift_polar_error_arcmin:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        drift_polar_lower_bound:
+          type:
+            - 'null'
+            - boolean
+        drift_seconds:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        drift_at_utc:
+          type:
+            - 'null'
+            - string
+          format: date-time
+        drift_dec_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+    GuidingTuneSpotDto:
+      required:
+        - ra_hours
+        - dec_deg
+        - altitude_deg
+        - azimuth_deg
+      type: object
+      properties:
+        ra_hours:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        dec_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        altitude_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        azimuth_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+    GuidingTuneStartRequestDto:
+      type: object
+      properties:
+        move_confirmed:
+          type: boolean
+          default: false
+        assistant:
+          type:
+            - 'null'
+            - string
+          default: auto
+    GuidingTuningChangeDto:
+      required:
+        - at_utc
+        - setting
+        - from
+        - to
+        - reason
+        - outcome
+        - result
+      type: object
+      properties:
+        at_utc:
+          type: string
+          format: date-time
+        setting:
+          type: string
+        from:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        to:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        reason:
+          type: string
+        outcome:
+          type: string
+        result:
+          type:
+            - 'null'
+            - string
     HfrAnalysisDto:
       required:
         - session_id
@@ -14415,11 +15276,10 @@ components:
         - phd2_profile
         - dither_enabled
         - dither_every_n_frames
-        - dither_pixels
-        - settle_pixels
+        - dither_main_px
+        - settle_arcsec
         - settle_time_sec
         - settle_timeout_sec
-        - force_calibration_each_session
       type: object
       properties:
         host:
@@ -14440,13 +15300,13 @@ components:
             - integer
             - string
           format: int32
-        dither_pixels:
+        dither_main_px:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
             - number
             - string
           format: double
-        settle_pixels:
+        settle_arcsec:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
             - number
@@ -14464,8 +15324,6 @@ components:
             - integer
             - string
           format: int32
-        force_calibration_each_session:
-          type: boolean
         guide_focal_length:
           pattern: '^-?(?:0|[1-9]\d*)$'
           type:
@@ -14493,7 +15351,7 @@ components:
             - number
             - string
           format: double
-          default: 0.7
+          default: 1
         minimum_move:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
@@ -14877,6 +15735,16 @@ components:
           type:
             - 'null'
             - string
+    PolarAlignPrecisionRequestDto:
+      type: object
+      properties:
+        count:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
     PolarAlignSettingsDto:
       type: object
       properties:
@@ -14901,13 +15769,13 @@ components:
             - string
           format: double
           default: 1
-        seed_rotation_deg:
+        turn_spread_deg:
           pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
           type:
             - number
             - string
           format: double
-          default: 10
+          default: 60
         loop_cadence_ms:
           pattern: '^-?(?:0|[1-9]\d*)$'
           type:
@@ -14949,6 +15817,9 @@ components:
           type:
             - 'null'
             - boolean
+        start_mode:
+          type: string
+          default: home
     PoseSolveAvailabilityDto:
       required:
         - available
@@ -15590,6 +16461,7 @@ components:
         - counterweight-limit
         - polar-align-mount-parked
         - polar-align-not-home
+        - polar-align-not-safe-here
         - polar-align-moving-mount
         - polar-align-mount-busy
         - first-flip-not-completed
@@ -17595,6 +18467,30 @@ components:
             - number
             - string
           format: double
+    StatsGuidingNightDto:
+      required:
+        - tuning_enabled
+        - changes
+        - measured_frames
+        - flagged_frames
+      type: object
+      properties:
+        tuning_enabled:
+          type: boolean
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuidingTuningChangeDto'
+        measured_frames:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        flagged_frames:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuidingNightFrameDto'
     StatsMilestoneDto:
       required:
         - id

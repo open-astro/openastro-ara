@@ -140,7 +140,7 @@ const _guideLive = GuideFocusStatus(
   latest: GuideFocusSample(seq: 14, hfr: 2.31, stars: 6, peakAdu: 21000, fwhm: 3.9),
   bestHfr: 2.1,
   bestSeq: 9,
-  recent: [GuideFocusSample(seq: 13, hfr: 2.4, stars: 6, peakAdu: 20000, fwhm: 4.0), GuideFocusSample(seq: 14, hfr: 2.31, stars: 6, peakAdu: 21000, fwhm: 3.9)],
+  recent: [GuideFocusSample(seq: 13, hfr: 2.31, stars: 6, peakAdu: 20000, fwhm: 4.0), GuideFocusSample(seq: 14, hfr: 2.31, stars: 6, peakAdu: 21000, fwhm: 3.9)],
 );
 
 final _en = lookupAppLocalizations(const Locale('en'));
@@ -301,7 +301,7 @@ void main() {
       latest: GuideFocusSample(seq: 14, hfr: 2.31, stars: 6, peakAdu: 21000, fwhm: 3.9),
       bestHfr: 2.1,
       bestSeq: 9,
-      recent: [GuideFocusSample(seq: 13, hfr: 2.4, stars: 6, peakAdu: 20000, fwhm: 4.0), GuideFocusSample(seq: 14, hfr: 2.31, stars: 6, peakAdu: 21000, fwhm: 3.9)],
+      recent: [GuideFocusSample(seq: 13, hfr: 2.31, stars: 6, peakAdu: 20000, fwhm: 4.0), GuideFocusSample(seq: 14, hfr: 2.31, stars: 6, peakAdu: 21000, fwhm: 3.9)],
     );
     await t.pumpWidget(_harness(guide: const GuideFocusLive(status: status)));
     await t.pump();
@@ -425,7 +425,7 @@ void main() {
       expect(guideFocusHint(_en, status([2.0, 1.8, 1.6, 1.52, 1.5, 1.51])).advice, TurnAdvice.atBest);
     });
     test('a flat trend holds', () {
-      expect(guideFocusHint(_en, status([2.0, 2.01, 1.99, 2.0, 2.0, 2.01], best: 1.9)).advice, TurnAdvice.hold);
+      expect(guideFocusHint(_en, status([2.0, 2.01, 1.99, 2.0, 2.0, 2.01], best: 1.8)).advice, TurnAdvice.hold);
     });
     test('too few frames asks for a first turn', () {
       expect(guideFocusHint(_en, status([2.0, 2.2], best: 1.5)).advice, TurnAdvice.hold);
@@ -457,8 +457,17 @@ void main() {
       );
       expect(guideFocusHint(_en, s).advice, TurnAdvice.keepGoing);
     });
+    test('the stellavita guide scope left alone reads steady and sharpest, not turn advice', () {
+      // 2026-12-18, 6.45″/px, focuser untouched: ±5% frame to frame. Every frame used to flip the advice.
+      const hfrs = [1.32, 1.35, 1.26, 1.31, 1.29, 1.26, 1.34, 1.26, 1.3, 1.34, 1.38, 1.3, 1.38, 1.28, 1.33, 1.28, 1.38];
+      for (var n = 7; n <= hfrs.length; n++) {
+        final run = hfrs.sublist(0, n);
+        final h = guideFocusHint(_en, status(run, best: 1.257));
+        expect(h.advice, isNot(anyOf(TurnAdvice.keepGoing, TurnAdvice.turnBack)), reason: 'after frame $n');
+      }
+    });
     test('single-frame jitter on a flat run does not become advice', () {
-      expect(guideFocusHint(_en, status([2.0, 2.08, 1.96, 2.02, 2.1, 1.95, 2.07], best: 1.9)).advice, TurnAdvice.hold);
+      expect(guideFocusHint(_en, status([2.0, 2.08, 1.96, 2.02, 2.1, 1.95, 2.07], best: 1.8)).advice, TurnAdvice.hold);
     });
   });
 

@@ -7,8 +7,7 @@ import '../../models/profile_draft.dart';
 import '../../models/server.dart';
 import '../../services/pending_profile_draft_service.dart';
 import '../../services/profile_api.dart';
-import '../../state/guider/guider_build_activity_state.dart';
-import '../../state/guider/guider_calibration_state.dart';
+import '../../state/guider/guide_darks_state.dart';
 import '../../state/guider/guider_equipment_state.dart';
 import '../../state/pending_profile_drafts_state.dart';
 import '../../state/profile_management_state.dart';
@@ -22,6 +21,7 @@ import '../../state/settings/migrated_sections.dart';
 import 'wizard_save.dart';
 import 'wizard_screens.dart';
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/guider/guide_darks_view.dart' show GuideDarksFlow;
 
 /// §37 wizard host. Renders progress bar + current screen + nav bar.
 /// Launched from "Add a Profile" / "Run Wizard Again" or first-run when no
@@ -290,22 +290,19 @@ class _WizardShellState extends ConsumerState<WizardShell> {
         // shot with the previous rig's Guide Camera.
         finishNotes.add(l.wizardDarksSkippedPushFailed);
       } else if (draft.guider.buildDarksOnFinish) {
-        final calApi = ref.read(guiderCalibrationApiProvider);
-        if (calApi == null) {
-          finishNotes.add('Dark-library build skipped (no server connection) '
-              '— build it later from the Guider panel.');
+        // Guide darks: Ara asks for the cap (or closes its cover), checks for
+        // light, then takes darks for every binning it may guide with. The
+        // Done view shows it, with Later; Rig setup offers it until built.
+        final darksApi = ref.read(guideDarksApiProvider);
+        if (darksApi == null) {
+          finishNotes.add(l.darksWizardNotStarted);
         } else {
           try {
-            await calApi.buildDarkLibrary(
-              frameCount: draft.guider.darkFrameCount,
-              minExposureMs: draft.guider.darkMinExposureMs,
-              maxExposureMs: draft.guider.darkMaxExposureMs,
-            );
+            await darksApi.build();
             darksStarted = true;
           } catch (e) {
-            debugPrint('[wizard] darks kickoff failed: $e');
-            finishNotes.add('The dark-library build couldn\'t start — cover '
-                'the guide scope and build it from the Guider panel.');
+            debugPrint('[wizard] guide darks kickoff failed: $e');
+            finishNotes.add(l.darksWizardNotStarted);
           }
         }
       }
@@ -529,10 +526,11 @@ class _BottomNavBar extends StatelessWidget {
   }
 }
 
-/// §76.2 S4 — the post-Finish Done view: the profile is saved and the dark
-/// library is building daemon-side; show the §63.8 live progress plus any
-/// amber follow-up notes. Leaving is always safe — the build continues on
-/// the server.
+/// §76.2 S4 — the post-Finish Done view: the profile is saved and guide darks
+/// are under way: Ara asks for the cap on the guide scope (or closes its
+/// cover), checks for light, then takes darks for every binning it may guide
+/// with, with progress and the time left. Later leaves at any point; the build
+/// goes on on the server, and Rig setup offers a skipped one again.
 class WizardDoneView extends ConsumerWidget {
   const WizardDoneView({super.key, required this.notes, required this.onFinish});
 
@@ -541,30 +539,12 @@ class WizardDoneView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final activity = ref
-        .watch(guiderBuildActivityProvider)[CalibrationArtifact.darkLibrary];
-    final phase = activity?.phase;
-    final fraction = activity?.fraction;
-    final String progressLine;
-    if (phase == CalibrationBuildPhase.complete) {
-      progressLine = 'Dark library complete.';
-    } else if (phase == CalibrationBuildPhase.failed) {
-      progressLine = 'Dark-library build failed'
-          '${activity?.error != null ? ' (${activity!.error})' : ''} — '
-          'rebuild it from the Guider panel.';
-    } else if (activity?.exposureIndex != null) {
-      progressLine = 'Building dark library — exposure '
-          '${activity!.exposureIndex}/${activity.exposureCount} '
-          '(frame ${activity.frame}/${activity.frameCount})…';
-    } else {
-      progressLine = 'Building dark library…';
-    }
     return Scaffold(
       appBar: AppBar(title: Text(context.l10n.wizardDoneTitle)),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -577,30 +557,17 @@ class WizardDoneView extends ConsumerWidget {
                     style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 8),
                 Text(
-                  context.l10n.wizardDoneBody,
+                  context.l10n.darksWizardDoneBody,
                   style: Theme.of(context)
                       .textTheme
                       .bodyMedium
                       ?.copyWith(color: AraColors.textSecondary),
                 ),
                 const SizedBox(height: 20),
-                if (phase != CalibrationBuildPhase.failed) ...[
-                  LinearProgressIndicator(
-                    value: phase == CalibrationBuildPhase.complete
-                        ? 1.0
-                        : fraction,
-                    backgroundColor: AraColors.bgPanel,
-                    valueColor:
-                        const AlwaysStoppedAnimation(AraColors.accentInfo),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Text(progressLine,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: phase == CalibrationBuildPhase.failed
-                              ? AraColors.accentBusy
-                              : AraColors.textSecondary,
-                        )),
+                Text(context.l10n.darksTitle,
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                GuideDarksFlow(onLater: onFinish),
                 for (final note in notes) ...[
                   const SizedBox(height: 8),
                   Row(
@@ -619,15 +586,6 @@ class WizardDoneView extends ConsumerWidget {
                     ],
                   ),
                 ],
-                const SizedBox(height: 24),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    onPressed: onFinish,
-                    icon: const Icon(Icons.check),
-                    label: Text(context.l10n.wizardDoneFinish),
-                  ),
-                ),
               ],
             ),
           ),

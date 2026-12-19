@@ -200,13 +200,8 @@ class ScreenReview extends ConsumerWidget {
         // skipped banner conveys when the user didn't customise them.
         _ReviewSection(title: l.wizardReviewSecGuider, step: 4, onEdit: edit, rows: [
           ('Host:port', reviewValue(g.hostPort)),
-          ('Dither', _unit(g.ditherPixels, 'px')),
-          ('Settle threshold', _unit(g.settleThresholdPx, 'px')),
-          ('Calibration', switch (g.calibrationCadence) {
-            CalibrationCadence.eachSession => 'Each session',
-            CalibrationCadence.onceReuse => 'Once, then reuse',
-            CalibrationCadence.neverRecalibrate => 'Never recalibrate',
-          }),
+          ('Dither', _unit(g.ditherMainPx, 'main-camera px')),
+          ('Settle tolerance', _unit(g.settleArcsec, 'arcsec')),
         ]),
         // §36.10 — the star database(s) this rig needs, from the optics above
         // (and the guide camera, which solves polar-alignment frames). Chosen

@@ -87,6 +87,10 @@ public sealed class PreflightChecklistService {
         _fileExists = fileExists ?? File.Exists;
     }
 
+    /// <summary>The Checklist's Guiding step: true when guiding is ready for tonight, false when not, null when the rig
+    /// has no guider set up (no line then). Program.cs wires it.</summary>
+    public Func<bool?>? GuidingReadyTonight { get; set; }
+
     /// <summary>Injectable clock (tests pin the instant for the flip forecast).</summary>
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
 
@@ -111,6 +115,10 @@ public sealed class PreflightChecklistService {
             CoolerItem(camera.Value, camera.Failed),
             MountItem(telescope.Value, telescope.Failed),
         };
+
+        if (GuidingItem(GuidingReadyQuietly()) is { } guiding) {
+            items.Add(guiding);
+        }
 
         var running = await RunningSequencesAsync(ct).ConfigureAwait(false);
         items.Add(SequenceItem(running.Select(r => r.Name).ToList(), running.Failed));
@@ -146,6 +154,24 @@ public sealed class PreflightChecklistService {
     }
 
     // ─── pure evaluators ─────────────────────────────────────────────────────────────────────────
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A read for one line: a fault leaves the line out rather than failing the whole check.")]
+    private bool? GuidingReadyQuietly() {
+        try {
+            return GuidingReadyTonight?.Invoke();
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    /// <summary>The Guiding step's line: ready for tonight (calibrated tonight, the Guiding Assistant run on this guide
+    /// rig), a warning when not, no line without a guider.</summary>
+    internal static PreflightItemDto? GuidingItem(bool? readyTonight) => readyTonight switch {
+        true => new PreflightItemDto("guiding", Ok, "Guiding", "Guiding ready for tonight."),
+        false => new PreflightItemDto("guiding", Warn, "Guiding", "Not ready for tonight: run the Guiding step (Get guiding ready)."),
+        null => null,
+    };
 
     /// <summary>All good = nothing failed and no forecast flip lands below the hard floor. Warnings
     /// and unknowns are shown but do not veto: they are the user's call at the "Adjust" button.</summary>

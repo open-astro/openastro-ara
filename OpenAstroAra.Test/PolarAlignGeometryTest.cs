@@ -153,12 +153,11 @@ namespace OpenAstroAra.Test {
         private const double Lon = 0.0;
 
         [Test]
-        public void An_axis_at_the_true_pole_reads_minus_refraction_in_altitude() {
-            // The TRUE pole (dec +90) appears BELOW the refracted target by exactly Bennett(lat):
-            // a mount aimed at the true pole still shows a small negative altitude error because
-            // the solved sky it was measured against is refraction-lifted.
+        public void A_mechanical_axis_at_the_true_pole_reads_no_error() {
+            // AxisError takes the mechanical axis (refraction already counted on the solves by the fit), so an axis on
+            // the true pole (dec +90) is aligned: no refraction is added to the target a second time.
             var (altErr, azErr) = PolarAlignGeometry.AxisError(0, 90, Lat, Lon, T);
-            Assert.That(altErr, Is.EqualTo(-PolarAlignGeometry.BennettRefractionArcmin(Lat)).Within(0.01));
+            Assert.That(altErr, Is.EqualTo(0).Within(0.01));
             Assert.That(azErr, Is.EqualTo(0).Within(0.01));
         }
 
@@ -166,10 +165,10 @@ namespace OpenAstroAra.Test {
         public void A_meridian_offset_axis_reads_the_closed_form_altitude_error() {
             // Axis on the local meridian (RA = LST → hour angle 0), 10′ below the pole in dec:
             // at upper culmination above the pole, alt = lat + (90 − dec), so the altitude error
-            // is +10′ − Bennett(lat). Closed form independent of the implementation's alt/az path.
+            // is +10′. Closed form independent of the implementation's alt/az path.
             var lst = SiteAstrometry.LocalSiderealTimeDeg(T, Lon);
             var (altErr, azErr) = PolarAlignGeometry.AxisError(lst, 90 - 10.0 / 60.0, Lat, Lon, T);
-            Assert.That(altErr, Is.EqualTo(10.0 - PolarAlignGeometry.BennettRefractionArcmin(Lat)).Within(0.02));
+            Assert.That(altErr, Is.EqualTo(10.0).Within(0.02));
             Assert.That(azErr, Is.EqualTo(0).Within(0.02));
         }
 
@@ -196,12 +195,11 @@ namespace OpenAstroAra.Test {
             return PolarAlignGeometry.AxisError(ra, dec, latDeg, Lon, T);
         }
 
-        private static double ApparentPoleAlt(double latDeg) =>
-            Math.Abs(latDeg) + PolarAlignGeometry.BennettRefractionArcmin(Math.Abs(latDeg)) / 60.0;
+        private static double PoleAlt(double latDeg) => Math.Abs(latDeg);
 
         [Test]
         public void Aligner_move_north_an_axis_one_degree_clockwise_of_the_pole_moves_minus_sixty() {
-            var (altErr, azErr) = ErrorOfAxisAt(ApparentPoleAlt(40), 1.0, 40);
+            var (altErr, azErr) = ErrorOfAxisAt(PoleAlt(40), 1.0, 40);
             Assert.That(azErr, Is.GreaterThan(40), "north: clockwise of the pole is east, east-positive");
             var (az, alt) = PolarAlignGeometry.AlignerMove(altErr, azErr, 40);
             Assert.That(az, Is.EqualTo(-60.0).Within(0.05), "decrease the azimuth coordinate by the full degree");
@@ -210,7 +208,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void Aligner_move_south_an_axis_one_degree_clockwise_of_the_pole_moves_minus_sixty() {
-            var (altErr, azErr) = ErrorOfAxisAt(ApparentPoleAlt(-40), 181.0, -40);
+            var (altErr, azErr) = ErrorOfAxisAt(PoleAlt(-40), 181.0, -40);
             Assert.That(azErr, Is.LessThan(-40), "south: clockwise of the pole is west, so east-positive is negative");
             var (az, alt) = PolarAlignGeometry.AlignerMove(altErr, azErr, -40);
             Assert.That(az, Is.EqualTo(-60.0).Within(0.05), "the wire sign follows the azimuth coordinate, not east");
@@ -220,7 +218,7 @@ namespace OpenAstroAra.Test {
         [TestCase(40.0, 0.0)]
         [TestCase(-40.0, 180.0)]
         public void Aligner_move_an_axis_thirty_arcmin_below_the_pole_is_raised_by_thirty(double lat, double poleAz) {
-            var (altErr, azErr) = ErrorOfAxisAt(ApparentPoleAlt(lat) - 0.5, poleAz, lat);
+            var (altErr, azErr) = ErrorOfAxisAt(PoleAlt(lat) - 0.5, poleAz, lat);
             var (az, alt) = PolarAlignGeometry.AlignerMove(altErr, azErr, lat);
             Assert.That(alt, Is.EqualTo(30.0).Within(0.05), "positive altitude raises the polar axis");
             Assert.That(az, Is.EqualTo(0).Within(0.05));
@@ -237,7 +235,7 @@ namespace OpenAstroAra.Test {
         public void End_to_end_a_synthetic_misalignment_round_trips_through_fit_and_error() {
             // Generate pointings from a KNOWN slightly-misaligned axis, fit it, decompose the
             // error — the whole §45 measurement pipeline on a synthetic sky. The recovered total
-            // error must equal the constructed axis-to-apparent-pole separation.
+            // error must equal the constructed axis-to-pole separation.
             var lst = SiteAstrometry.LocalSiderealTimeDeg(T, Lon);
             const double offArcmin = 25.0;
             var axisDec = 90 - offArcmin / 60.0;         // 25′ from the true pole, on the meridian
@@ -250,7 +248,7 @@ namespace OpenAstroAra.Test {
             var fitted = PolarAlignGeometry.FitAxisTwoPoint(ra1, dec1, ra2, dec2, 60, true);
             var (altErr, azErr) = PolarAlignGeometry.AxisError(fitted.RaDeg, fitted.DecDeg, Lat, Lon, T);
 
-            Assert.That(altErr, Is.EqualTo(offArcmin - PolarAlignGeometry.BennettRefractionArcmin(Lat)).Within(0.05));
+            Assert.That(altErr, Is.EqualTo(offArcmin).Within(0.05));
             Assert.That(azErr, Is.EqualTo(0).Within(0.05));
         }
 

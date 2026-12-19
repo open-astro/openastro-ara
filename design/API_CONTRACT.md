@@ -2796,3 +2796,17 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Services/HostGoingDown.cs`, `Services/EquipmentFaultHub.cs`, `Services/FaultReactionService.cs`, `Services/GuiderRecoveryCoordinator.cs`, `Endpoints/WebSocketEndpoints.cs`.
 
 **Related:** #1901, ADR 0017, ADR 0020; tests `HostGoingDownTest`, `FaultReactionServiceTest`, `EndNightServiceTest`, `ApiHardeningHostTest`.
+
+---
+
+## 2026-12-18 — The mount's Alt/Az and pier side on the runtime; the Guiding step and Center refuse an unverified position up front
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/telescope` (the runtime), `POST /api/v1/equipment/guider/tuning/start`, `POST /api/v1/platesolve/center`.
+
+**Decision:** the telescope runtime gains `altitude_degrees` and `azimuth_degrees` (degrees, azimuth from north through east), worked out from the mount's RA/Dec, the profile's site and the daemon's clock (null without a site, latitude and longitude both 0, or without a position), and `side_of_pier` (`east` | `west`, null when the mount cannot say; the SideOfPier the refresh already reads). The app shows them in the "Is the mount at Home?" question. While the mount's position is unverified, Guiding step Start (with `move_confirmed`) and Center answer 409 with `reason` `mount-position-unverified` and its `position_unverified_reason`, the answer a GoTo gets now, before anything starts; before, the Guiding step started and failed in its move with an English sentence, and Center queued a job that failed in its GoTo. A declared Refusal thrown by a guider live action now reaches the refusal handler with its `reason`, instead of a plain 409.
+
+**Compatibility:** new optional fields; an older client ignores them. An older client shows the refusal's `detail` for the two new 409s. The equipment answers are not in `openapi.yaml`, so that file does not change.
+
+**Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs`, `Services/TelescopeService.cs`, `Services/GuidingTuneService.cs`, `Endpoints/EquipmentEndpoints.cs`, `Endpoints/PlateSolveEndpoints.cs`.
+
+**Related:** ADR 0022, ADR 0026; tests `TelescopePositionUnverifiedTest`, `GuidingTuneServiceTest`, `CenteringEndpointTest`.

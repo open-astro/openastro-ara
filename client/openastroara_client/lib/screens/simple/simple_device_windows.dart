@@ -89,6 +89,8 @@ import '../../widgets/imaging/guider_advanced_dialog.dart'
     show GuiderAdvancedPanel;
 import '../../widgets/page_with_stop.dart' show AraPageRoute;
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/equipment/mount_home_question.dart';
+import '../../widgets/equipment/mount_pointing_readout.dart';
 
 /// One window per device in Simple Mode (design/briefs/simple-mode-settings.md):
 /// the same widget opens from the device's dot in the top bar and as its page
@@ -1403,15 +1405,27 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       );
   }
 
+  // Item L — a park or Home refused for an unverified mount asks "Is the
+  // mount at Home?" here, then goes again after a yes.
   void _park(BuildContext context, bool park, {bool thenTrack = false}) => _run(
     context,
-    () => ref
-        .read(simpleMountMotionProvider.notifier)
-        .park(park, thenTrack: thenTrack),
+    () => retryAfterHomeQuestion(
+      context,
+      MountHomeAction.park,
+      () => ref
+          .read(simpleMountMotionProvider.notifier)
+          .park(park, thenTrack: thenTrack),
+    ),
   );
 
-  void _home(BuildContext context) =>
-      _run(context, () => ref.read(mountHomeProvider.notifier).home());
+  void _home(BuildContext context) => _run(
+    context,
+    () => retryAfterHomeQuestion(
+      context,
+      MountHomeAction.home,
+      () => ref.read(mountHomeProvider.notifier).home(),
+    ),
+  );
 
   /// Set once: the profile keeps it. Applied to the rig's copy (loaded once
   /// more first when it isn't in) and saved whole; not loaded, refused or
@@ -1460,6 +1474,11 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                 ? l10n.mountPositionStopUnconfirmedBody
                 : l10n.mountPositionUnverifiedBody,
             style: kSimpleCaption,
+          ),
+          // Item L — where the mount says it points, as the Home question
+          // shows it.
+          MountPointingReadout(
+            compact: MediaQuery.sizeOf(context).width < 600,
           ),
           if (!m.atHome)
             Text(

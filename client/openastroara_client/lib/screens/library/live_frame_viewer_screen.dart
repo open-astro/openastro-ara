@@ -11,6 +11,7 @@ import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/adaptive_dialog.dart';
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/guider/frame_guiding_lines.dart';
 
 /// §40.5 frame viewer over the live wire model. 12f.2 shipped the pinch-zoom
 /// thumbnail + metadata; this slice adds the §65 stretched preview — a palette
@@ -428,7 +429,13 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
             width: double.infinity,
             color: AraColors.bgPanel,
             padding: const EdgeInsets.all(12),
-            child: Column(
+            // The info scrolls on a short screen (a phone) so the picture keeps
+            // most of it, now that a guided light adds its Guiding lines.
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // §40.5 rating editor — reuses the §40.8 bulk endpoint with a
@@ -502,7 +509,12 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
                       ),
                   ],
                 ),
+                if (d?.guiding case final guiding?) ...[
+                  const SizedBox(height: 8),
+                  FrameGuidingSection(guiding: guiding),
+                ],
               ],
+            ),
             ),
           ),
         ],

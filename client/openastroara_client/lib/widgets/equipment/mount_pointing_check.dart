@@ -24,6 +24,7 @@ import '../../state/simple_run_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/friendly_error.dart';
 import '../status_indicator.dart' show StatusBlink;
+import 'mount_home_question.dart';
 
 /// The full UI's Pointing section on the mount's page (Simple Mode has the
 /// same in its Mount window, over the same [simplePointingProvider]): a fresh
@@ -228,7 +229,12 @@ class _MountPointingCheckState extends ConsumerState<MountPointingCheck> {
           key: const Key('mount-centre'),
           onPressed: why != null
               ? null
-              : () => _pointing.centre(target.raDeg, target.decDeg),
+              // Item L — an unverified mount asks "Is the mount at Home?" here.
+              : () => _pointing.centre(
+                  target.raDeg,
+                  target.decDeg,
+                  askHome: mountHomeAsk(context, MountHomeAction.center),
+                ),
           child: Text(l10n.pointingCentre),
         ),
       if (idle)

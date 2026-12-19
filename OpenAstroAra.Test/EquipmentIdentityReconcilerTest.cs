@@ -234,6 +234,20 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_new_mount_drops_the_guiding_steps_calibration_and_assistant_run() {
+            using var rig = Rig.Start();
+            rig.Store.PutCalibrationState(rig.Store.GetCalibrationState() with {
+                GuiderCalibration = new GuidingTuneRecordDto(Now, "rig"), GuidingAssistant = new GuidingTuneRecordDto(Now, "rig") });
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("EQMOD", "EQMOD_1"), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(rig.Store.GetCalibrationState().GuidingAssistant, Is.Not.Null, "a first sighting keeps them");
+
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("OnStep", "ONSTEP_9"), CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(rig.Store.GetCalibrationState().GuiderCalibration, Is.Null);
+            Assert.That(rig.Store.GetCalibrationState().GuidingAssistant, Is.Null, "the assistant measured the old mount");
+        }
+
+        [Test]
         public async Task A_swapped_guide_camera_invalidates_darks_and_the_guider_calibration() {
             using var rig = Rig.Start();
             rig.Store.PutCalibrationState(new CalibrationStateDto(

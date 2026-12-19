@@ -1082,7 +1082,23 @@ const features = <Feature>[
       'PolarAlignPanel',
       '_PolarAlignPane',
       'PolarVerdictView',
+      'PolarPrecisionView',
+      'PolarDriftCheckView',
     ],
+  ),
+  Feature(
+    'Polar align from where the scope points, with no view of the pole',
+    simple: Way([
+      'section:polarAlign',
+      '#polar-align-home',
+    ], shows: '#simple-pole-star-no'),
+    full: Way(['Checklist', 'Polar align'], shows: '#polar-align-start-mode'),
+  ),
+  Feature(
+    'Get guiding ready for the night',
+    simple: Way(['section:guide'], shows: '#guiding-step-card'),
+    full: Way(['Checklist', 'Guiding'], shows: '#guiding-step-card'),
+    covers: ['_GuidingPane'],
   ),
   Feature(
     'Polar align settings',
@@ -1123,7 +1139,12 @@ const features = <Feature>[
   ),
   Feature(
     'Tune guiding',
-    simple: Way(['section:guide'], shows: '#simple-guide-aggressiveness-ra'),
+    // Simple has no guiding sliders: Ara sets them in the Guiding step, and
+    // an expert's way in is a link to Standard's guider page (ADR 0027).
+    simple: Way([
+      'section:guide',
+      '#simple-guide-expert-settings',
+    ], shows: 'RA aggressiveness (0–1)'),
     full: Way(['Live', 'tip:Tune guiding'], shows: 'RA aggressiveness'),
     covers: ['GuidingTuneDialog'],
   ),

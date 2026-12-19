@@ -213,6 +213,8 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
                 _store.PutTrackingCalibration(null);
                 // #1589 — it is the mount's answer: kept for another mount, Dec could run away after a flip.
                 _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = null });
+                // The Guiding step's calibration and assistant run were made through the old mount.
+                _store.PutCalibrationState(_store.GetCalibrationState() with { GuiderCalibration = null, GuidingAssistant = null });
                 break;
             case GearSlot.GuideCamera:
                 var state = _store.GetCalibrationState();

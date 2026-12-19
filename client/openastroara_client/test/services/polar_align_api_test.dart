@@ -28,6 +28,7 @@ class _StartDaemon implements HttpClientAdapter {
   /// A 409 problem body to answer with; null = 202.
   final String? refusal;
   final bodies = <Object?>[];
+  final queries = <Map<String, dynamic>>[];
 
   @override
   void close({bool force = false}) {}
@@ -35,6 +36,7 @@ class _StartDaemon implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     bodies.add(options.data);
+    queries.add(options.queryParameters);
     if (refusal case final body?) {
       return ResponseBody.fromString(body, 409, headers: {
         Headers.contentTypeHeader: ['application/problem+json'],
@@ -50,6 +52,32 @@ void main() {
     final api = PolarAlignApi(const AraServer(hostname: 'x', port: 80), dio: Dio()..httpClientAdapter = d);
     await api.start();
     expect(d.bodies, [null]);
+  });
+
+  test('a start from here names its mode in the query, still with no body; a plain start names none', () async {
+    final d = _StartDaemon();
+    final api = PolarAlignApi(const AraServer(hostname: 'x', port: 80), dio: Dio()..httpClientAdapter = d);
+    await api.start(mode: 'here');
+    await api.start();
+    expect(d.bodies, [null, null]);
+    expect(d.queries, [
+      {'mode': 'here'},
+      <String, dynamic>{},
+    ]);
+  });
+
+  test('a start the rig refuses as not safe from here is the polar-align-not-safe-here Refusal with its risks', () async {
+    final d = _StartDaemon(
+      refusal: '{"type":"about:blank","title":"Polar Align cannot turn the mount safely from here","status":409,'
+          '"detail":"…","reason":"polar-align-not-safe-here","risks":"horizon"}',
+    );
+    final api = PolarAlignApi(const AraServer(hostname: 'x', port: 80), dio: Dio()..httpClientAdapter = d);
+    await expectLater(
+      api.start(mode: 'here'),
+      throwsA(isA<Refusal>()
+          .having((r) => r.cause, 'cause', RefusalCause.polarAlignNotSafeHere)
+          .having((r) => r.parameters['risks'], 'risks', 'horizon')),
+    );
   });
 
   test('a start the rig refuses for a mount away from Home is the polar-align-not-home Refusal', () async {

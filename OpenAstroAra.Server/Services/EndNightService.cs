@@ -301,6 +301,12 @@ public sealed partial class EndNightService : IDisposable {
                 return (state, string.Concat(steps.Select(s => s.Text)).Trim());
             }).ConfigureAwait(false);
             if (GoesOn()) await StepAsync(EndNightStepIds.WarmCooler, async () => {
+                // A restart is a reset, not the end of the night: the camera stays cold and cools again once the
+                // rig is back, so the warm-up's minutes are not spent (Joey, 2026-12-18).
+                if (ask.RestartHost) {
+                    warmFinished = true;
+                    return (EndNightStepStates.Skipped, "Not warmed: a restart keeps the camera cold.");
+                }
                 var warm = await _ladder.WarmCoolerAsync(cancel).ConfigureAwait(false);
                 // The cooler is off: the camera may go. Failed or abandoned: it stays connected.
                 warmFinished = warm.Outcome is not (LadderOutcome.Failed or LadderOutcome.Cancelled);

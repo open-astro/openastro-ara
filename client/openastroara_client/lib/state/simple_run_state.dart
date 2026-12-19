@@ -8,6 +8,7 @@ import '../models/sequence/nina_dom.dart' show childrenOf, withChildren;
 import '../models/sequence/queued_targets.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/server.dart';
+import '../services/mount_pose_reason.dart' show MountHomeAsk;
 import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
@@ -1929,6 +1930,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     return _start();
   }
 
+  /// Item L — set by the Simple shell while it shows: asks "Is the mount at
+  /// Home?" when a start is refused because the mount's position is
+  /// unverified. Null: the refusal is said in a pill, as before.
+  MountHomeAsk? askHome;
+
   /// The shutter's actions. Starting asks first on a wrong rig clock (#1945)
   /// and settles the dawn stop.
   Future<bool> start() => _askClock(_start);
@@ -2061,7 +2067,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final undo = state;
     state = (before ?? state).copyWith(busy: true);
     try {
-      await op(api, id);
+      try {
+        await op(api, id);
+      } catch (e) {
+        // Item L — a plan that moves an unverified mount: the shell asks "Is
+        // the mount at Home?", and after a yes the start goes once more.
+        final ask = askHome;
+        if (ask == null || Refusal.mountPoseOf(e) == null || !await ask(e)) {
+          rethrow;
+        }
+        await op(api, id);
+      }
       state = state.copyWith(busy: false);
     } catch (e) {
       _fail(

@@ -45,9 +45,11 @@ class _Side extends Notifier<double> {
 final _side = NotifierProvider<_Side, double>(_Side.new);
 
 class _PolarApi implements PolarAlignClient {
+  @override
+  Future<void> measurePrecision({int count = 3}) async => calls.add('precision:$count');
   final calls = <String>[];
   @override
-  Future<void> start() async => calls.add('start');
+  Future<void> start({String? mode}) async => calls.add(mode == null ? 'start' : 'start:$mode');
   @override
   Future<void> stop() async => calls.add('stop');
   @override
@@ -110,6 +112,8 @@ AutofocusLive _focusRun(String state, {bool manual = false}) => AutofocusLive(
 
 /// The rig's status: only its last polar-align result, which the test moves.
 class _StatusApi implements PolarAlignClient {
+  @override
+  Future<void> measurePrecision({int count = 3}) async {}
   PolarAlignLastResult? last;
   String state = PolarAlignStates.idle;
   @override
