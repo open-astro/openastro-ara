@@ -284,6 +284,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Two_names_the_guider_stores_alike_share_a_twin() {
+            // The guider gets each character outside ASCII as "?".
+            var dot = repo.Create("Askar \u00B7 AM5", settings: null, makeActive: false);
+            _ = repo.Create("Askar \u2013 AM5", settings: null, makeActive: false);
+
+            var preview = await http.GetFromJsonAsync<GuiderTwinPreviewDto>($"/api/v1/profiles/{dot.Id}/guider-twin", Json);
+
+            Assert.That(preview!.TwinNames[0], Is.EqualTo("Askar ? AM5"));
+            Assert.That(preview.SharedWith, Is.EqualTo("Askar \u2013 AM5"), "deleting the twin would take the other profile's calibration");
+        }
+
+        [Test]
         public async Task The_twin_preview_names_both_twins_and_flags_a_shared_one() {
             var second = repo.Create("rig a ", settings: null, makeActive: false); // same twin: trimmed, case-insensitive
             var id = repo.List().ActiveId!.Value;

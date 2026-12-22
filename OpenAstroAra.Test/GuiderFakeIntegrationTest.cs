@@ -1833,6 +1833,25 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_guider_profile_that_turns_out_to_exist_is_selected() {
+            // The guider's list came back without it, so Ara asks to create it and the guider refuses.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake); // selected: Rig A
+            var selected = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+            fake.OnRawRpc("create_profile", id => RpcError(id, -32602, "profile name already exists"));
+            fake.OnRpc("set_profile_by_name", req => {
+                selected.Enqueue(req["params"]?["name"]?.GetValue<string>());
+                return JsonValue.Create(0);
+            });
+
+            using var svc = await ConnectedAgainstAsync(fake, "Rig B").ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => !selected.IsEmpty).ConfigureAwait(false), Is.True,
+                "the guider stayed on another profile, and the settings would be pushed into it");
+            Assert.That(selected.First(), Is.EqualTo("Rig B"));
+        }
+
+        [Test]
         public async Task Duplicating_an_ara_profile_clones_its_twin_with_copy_from_and_without_selecting_it() {
             await using var fake = FakeGuider.Start();
             var daemon = new ProfileDaemon(fake);
