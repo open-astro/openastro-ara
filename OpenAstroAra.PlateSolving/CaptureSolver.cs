@@ -70,6 +70,9 @@ namespace OpenAstroAra.PlateSolving {
                     ct.ThrowIfCancellationRequested();
 
                     plateSolveResult = await ImageSolver.Solve(renderedImage.RawImageData, parameter, progress, ct);
+                    if (renderedImage.RawImageData?.MetaData?.Image?.ExposureStart is DateTime start && start > DateTime.MinValue) {
+                        plateSolveResult.ExposureStart = start.ToUniversalTime();
+                    }
 
                     solveProgress?.Report(
                         new PlateSolveProgress {

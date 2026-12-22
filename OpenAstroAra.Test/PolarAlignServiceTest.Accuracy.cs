@@ -96,18 +96,15 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), ws, store: NewStore());
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
-            // Enough live readings for a steady readout (the bench solver answers the same place each time).
-            await ws.WhenAsync(events => events.Count(e => e.Type == WsEventCatalog.PolarAlignProgress) > PolarAlignLiveSmoother.SteadySamples + 1)
-                .WaitAsync(SignalTimeout).ConfigureAwait(false);
-            var status = await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
+            // Just enough live readings for a steady readout (the bench solver answers the same place each time).
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws, PolarAlignLiveSmoother.SteadySamples).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             Assert.That((status.TurnSpreadDeg, status.TurnSpreadNote), Is.EqualTo(((double?)60.0, (string?)null)));
-            Assert.That(status.LiveSamples, Is.GreaterThanOrEqualTo(PolarAlignLiveSmoother.SteadySamples));
+            Assert.That(status.LiveSamples, Is.EqualTo(PolarAlignLiveSmoother.SteadySamples));
             Assert.That(status.Steady, Is.True);
-            Assert.That(status.LiveSigmaArcmin, Is.EqualTo(0.0).Within(0.005));
+            // The first readings carry the noise assumed until enough of them show their own (these agree exactly).
+            Assert.That(status.LiveSigmaArcmin, Is.GreaterThan(0.0).And.LessThanOrEqualTo(PolarAlignLiveSmoother.SteadySigmaArcmin));
             Assert.That(status.CurrentSigmaArcmin, Is.Not.Null, "the error is never shown without its ±");
             var progress = ws.Events.Last(e => e.Type == WsEventCatalog.PolarAlignProgress).Payload;
             Assert.That(progress.GetProperty("steady").GetBoolean(), Is.True);

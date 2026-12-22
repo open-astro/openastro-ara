@@ -101,6 +101,8 @@ class BoltNudgeTracker {
       nudge = null;
       return;
     }
+    // One odd photo is no knob turn: wait for the next one to agree.
+    if (!live.readingConfirmed) return;
     if (live.iteration == _iteration) return;
     _iteration = live.iteration;
     final found = boltDirectionNudge(

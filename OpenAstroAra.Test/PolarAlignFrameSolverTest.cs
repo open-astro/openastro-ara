@@ -87,6 +87,25 @@ namespace OpenAstroAra.Test {
                 "PlateSolveParameter scales the pixel size by the binning — the number the solver's field of view is built from");
         }
 
+        [TestCase("live", true)]
+        [TestCase("measurement", false)]
+        [TestCase("position check", false)]
+        public async Task Only_a_live_photo_that_does_not_solve_stays_out_of_the_messages(string photo, bool quiet) {
+            var (sut, seen) = NewSolver();
+            var frame = WriteFrame();
+
+            var outcome = photo switch {
+                "live" => await sut.SolveLiveAsync(frame, 1, 10, 85, CancellationToken.None).ConfigureAwait(false),
+                "measurement" => await sut.SolveAsync(frame, 1, 10, 85, CancellationToken.None).ConfigureAwait(false),
+                _ => await sut.SolveAsync(frame, 1, 10, 85, blindFailover: true, CancellationToken.None).ConfigureAwait(false),
+            };
+
+            Assert.That(outcome.Success, Is.False, "the caller still learns that it did not solve");
+            Assert.That(seen()!.QuietWhenUnsolved, Is.EqualTo(quiet));
+            Assert.That(seen()!.DisableNotifications, Is.False, "a solver that gives no answer at all is still shown");
+            Assert.That(seen()!.BlindFailoverEnabled, Is.EqualTo(photo == "position check"), "a live photo gets the same fast look");
+        }
+
         [Test]
         public async Task The_measuring_solve_searches_the_scale_and_reports_the_focal_length_it_implies() {
             // #1715: the profile says 375 mm, the guide frame is 6.04292"/px at 3.75 µm: 128 mm.

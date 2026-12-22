@@ -697,7 +697,7 @@ void main() {
       )));
       await tester.pumpAndSettle();
       expect(find.text('Main camera'.toUpperCase()), findsOneWidget);
-      expect(find.text('Main-camera solves (no preview)'), findsOneWidget);
+      expect(find.text('No preview with the main camera'), findsOneWidget);
       expect(api.calls, isNot(contains('frame')), reason: 'the guider has no picture of this run');
     });
 
@@ -1131,6 +1131,62 @@ void main() {
       expect(find.byKey(const Key('polar-align-exposure')), findsOneWidget);
       expect(find.byKey(const Key('polar-align-mode')), findsOneWidget);
       expect(find.byKey(const Key('polar-align-readout')), findsOneWidget);
+    });
+
+    testWidgets('the enlarged picture follows the live photos and keeps its zoom', (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<Uint8List> picture(Color color) async => (await tester.runAsync(() async {
+            final recorder = ui.PictureRecorder();
+            Canvas(recorder).drawRect(const Rect.fromLTWH(0, 0, 640, 480), Paint()..color = color);
+            final image = await recorder.endRecording().toImage(640, 480);
+            return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+          }))!;
+      Future<void> draw() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pumpAndSettle();
+        }
+      }
+
+      final first = await picture(Colors.white);
+      final second = await picture(Colors.black);
+      PolarAlignLive after(int frame) => PolarAlignLive(
+          phase: PolarAlignStates.adjusting,
+          totalErrorArcmin: 30,
+          lastFrame: PolarAlignFrameInfo.fromJson({'frame_id': 'live-$frame', 'solved': true}));
+      final api = _FakePolarAlignClient()..frame = first;
+      await tester.pumpWidget(_harness(api, after(1)));
+      await draw();
+      await tester.tap(find.byKey(const Key('polar-align-live-view')));
+      await draw();
+      final large = find.descendant(of: find.byType(Dialog), matching: find.byType(Image));
+      List<int> shown() => (tester.widget<Image>(large).image as MemoryImage).bytes;
+      double zoom() => tester
+          .widget<Transform>(find.ancestor(of: large, matching: find.byType(Transform)).first)
+          .transform
+          .getMaxScaleOnAxis();
+      expect(shown(), first);
+
+      final middle = tester.getCenter(find.byType(InteractiveViewer));
+      final one = await tester.startGesture(middle - const Offset(10, 0));
+      final two = await tester.startGesture(middle + const Offset(10, 0));
+      await one.moveBy(const Offset(-20, 0));
+      await two.moveBy(const Offset(20, 0));
+      await one.up();
+      await two.up();
+      await tester.pumpAndSettle();
+      final zoomed = zoom();
+      expect(zoomed, greaterThan(1.5));
+
+      api.frame = second;
+      (ProviderScope.containerOf(tester.element(find.byType(PolarAlignPanel)))
+              .read(polarAlignLiveProvider.notifier) as _StubLiveNotifier)
+          .set(after(2));
+      await draw();
+      expect(shown(), second);
+      expect(zoom(), zoomed);
     });
 
     testWidgets('paused shows the no-solve banner', (tester) async {
