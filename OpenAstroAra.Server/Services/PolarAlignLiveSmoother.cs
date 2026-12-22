@@ -31,7 +31,8 @@ namespace OpenAstroAra.Server.Services;
 /// from it.</item>
 /// </list>
 /// The noise comes from the readings' second differences, which a turn at constant speed cancels out of, so a slow turn
-/// does not raise the limit it has to cross.
+/// does not raise the limit it has to cross. The start and the end of a turn do not cancel, so a confirmed turn's own part is
+/// taken out again: with it in, three nudges with short pauses raised the limit over the size of the next one.
 /// </summary>
 internal sealed class PolarAlignLiveSmoother {
 
@@ -71,6 +72,8 @@ internal sealed class PolarAlignLiveSmoother {
 
     // The last reading, when it was outside: shown, but not in the window.
     private (double Alt, double Az)? _held;
+    // How many readings in a row have been outside.
+    private int _outside;
 
     /// <summary>The readout after a reading.</summary>
     /// <param name="AltArcmin">The altitude error shown: the window's mean, or the newest reading while it is outside.</param>
@@ -100,6 +103,7 @@ internal sealed class PolarAlignLiveSmoother {
     public void ClearWindow() {
         _window.Clear();
         _held = null;
+        _outside = 0;
         _alt.ForgetReadings();
         _az.ForgetReadings();
     }
@@ -117,6 +121,7 @@ internal sealed class PolarAlignLiveSmoother {
             var azLimit = Limit(azNoise, _window.Count);
             var side = (Alt: Side(altArcmin - meanAlt, altLimit), Az: Side(azArcmin - meanAz, azLimit));
             if (side != (0, 0)) {
+                _outside++;
                 restarted = _held is var (heldAlt, heldAz)
                     && (SameSide(Side(heldAlt - meanAlt, altLimit), side.Alt) || SameSide(Side(heldAz - meanAz, azLimit), side.Az));
                 if (!restarted) {
@@ -124,9 +129,12 @@ internal sealed class PolarAlignLiveSmoother {
                     return new Readout(altArcmin, azArcmin, altNoise, azNoise, 1, Steady: false, Restarted: false, Confirmed: false);
                 }
                 _window.Clear();
+                _alt.WasTurn(_outside, altArcmin);
+                _az.WasTurn(_outside, azArcmin);
             }
         }
         _held = null;
+        _outside = 0;
         _window.Add((altArcmin, azArcmin));
         if (_window.Count > Window) {
             _window.RemoveAt(0);
@@ -171,16 +179,20 @@ internal sealed class PolarAlignLiveSmoother {
 
     /// <summary>One axis's noise σ, from how far each reading is from the middle of its two neighbours.</summary>
     private sealed class Axis {
-        private readonly Queue<double> _bends = new(NoiseValues);
+        // Bend: how far the middle one of three readings is from the middle of the other two. Step: the smaller of the two
+        // steps between them, scaled to the size noise gives a bend. The newest last.
+        private readonly List<(double Bend, double Step)> _bends = new(NoiseValues);
         private double? _last;
         private double? _beforeLast;
+        // How many of the bends are from after the readings were last forgotten.
+        private int _run;
 
         public double Noise {
             get {
                 if (_bends.Count < MinNoiseValues) {
                     return StartNoiseArcmin;
                 }
-                var sorted = _bends.Order().ToArray();
+                var sorted = _bends.Select(b => b.Bend).Order().ToArray();
                 var median = (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2.0;
                 // 1.4826: a median deviation to σ. √1.5: the noise of a reading and of the middle of two others together.
                 return 1.4826 * median / Math.Sqrt(1.5);
@@ -189,18 +201,35 @@ internal sealed class PolarAlignLiveSmoother {
 
         public void Note(double reading) {
             if (_last is double last && _beforeLast is double beforeLast) {
-                _bends.Enqueue(Math.Abs(last - ((beforeLast + reading) / 2.0)));
+                var step = Math.Min(Math.Abs(reading - last), Math.Abs(last - beforeLast));
+                // Noise σ gives a step √2 σ and a bend √1.5 σ.
+                _bends.Add((Math.Abs(last - ((beforeLast + reading) / 2.0)), step * Math.Sqrt(1.5 / 2.0)));
                 if (_bends.Count > NoiseValues) {
-                    _bends.Dequeue();
+                    _bends.RemoveAt(0);
                 }
+                _run = Math.Min(_run + 1, _bends.Count);
             }
             _beforeLast = _last;
             _last = reading;
         }
 
+        /// <summary>The last <paramref name="readings"/> were a turn. A turn that starts or stops between two photos bends the
+        /// readings by half its size, but one of the two steps around the bend is only noise: that one counts instead. (Left
+        /// out altogether, readings that got noisier would be taken for turns for good.) The next bend starts from
+        /// <paramref name="newest"/>.</summary>
+        public void WasTurn(int readings, double newest) {
+            for (var i = _bends.Count - Math.Min(readings, _run); i < _bends.Count; i++) {
+                var least = Math.Min(_bends[i].Bend, _bends[i].Step);
+                _bends[i] = (least, least);
+            }
+            ForgetReadings();
+            _last = newest;
+        }
+
         public void ForgetReadings() {
             _last = null;
             _beforeLast = null;
+            _run = 0;
         }
 
         public void ForgetNoise() => _bends.Clear();

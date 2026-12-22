@@ -83,15 +83,13 @@ namespace OpenAstroAra.Test {
         // ── the real night ───────────────────────────────────────────────────────────────────
 
         // The 8-reading mean it replaces was over 1′ from the frame's own reading 24 and 10 times, by up to 2.84′.
-        [TestCase(1, 1)]
-        [TestCase(2, 2)]
-        public void On_the_real_nights_readings_the_number_shown_stays_with_the_scope(int run, int overOneArcmin) {
+        [TestCase(1)]
+        [TestCase(2)]
+        public void On_the_real_nights_readings_the_number_shown_stays_with_the_scope(int run) {
             var readings = Readings(run == 1 ? FirstRun : SecondRun);
             var shown = Replay(readings);
 
-            var apart = shown.Zip(readings, Apart).ToArray();
-            Assert.That(apart.Count(d => d > 1.0), Is.EqualTo(overOneArcmin), "values shown over 1′ from their own frame's reading");
-            Assert.That(apart.Max(), Is.LessThan(1.5));
+            Assert.That(shown.Zip(readings, Apart), Has.All.LessThan(1.0), "no value shown is 1′ from its own frame's reading");
             Assert.That(shown.Select(r => r.SigmaArcmin), Has.All.GreaterThan(0.0).And.All.LessThan(3.0), "every value has its ±, from the first on");
             Assert.That(shown.Where(r => r.Steady).Select(r => r.Samples), Has.All.GreaterThanOrEqualTo(PolarAlignLiveSmoother.SteadySamples));
             Assert.That(shown.Count(r => r.Steady), Is.GreaterThanOrEqualTo(5), "the readout does settle between the turns");
@@ -141,6 +139,53 @@ namespace OpenAstroAra.Test {
             Assert.That(shown.Select(r => r.AltArcmin), Has.All.EqualTo(1.5).Within(0.06), "it took the 8-reading mean eight photos");
         }
 
+        /// <summary>A knob turned in steps between photos, <paramref name="first"/> arcmin and each next one
+        /// <paramref name="shrink"/> times the last, with 2 or 3 photos at each stop: where it stood, and what was read.</summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5394:Do not use insecure randomness",
+            Justification = "Seeded synthetic knob turns for a repeatable test, not security.")]
+        private static (double[] Truth, (double Alt, double Az)[] Readings) Nudges(double first, double shrink, double noise, int seed) {
+            var rng = new Random(seed);
+            var truth = new List<double>();
+            var (at, step) = (40.0, first);
+            for (var stop = 0; stop < 12; stop++) {
+                truth.AddRange(Enumerable.Repeat(at, 2 + rng.Next(2)));
+                at -= step;
+                step *= shrink;
+            }
+            return (truth.ToArray(), truth.Select(t => (t + (noise * Gauss(rng)), 1.0 + (noise * Gauss(rng)))).ToArray());
+        }
+
+        // Turn, pause, turn. With the turns counted as noise, over half of these photos showed a number over 1′ off; the
+        // 8-reading mean had 0, 1, 6 and 36% (single readings with 0.4′ of noise are over 1′ off 4% of the time themselves).
+        [TestCase(5.0, 1.0, 0.1, 0.002)]
+        [TestCase(10.0, 0.8, 0.1, 0.002)]
+        [TestCase(5.0, 1.0, 0.4, 0.01)]
+        [TestCase(10.0, 0.8, 0.4, 0.04)]
+        public void Nudges_with_short_pauses_are_each_followed(double first, double shrink, double noise, double overTheReadings) {
+            var (all, over, rawOver) = (0, 0, 0);
+            for (var seed = 0; seed < 500; seed++) {
+                var (truth, readings) = Nudges(first, shrink, noise, seed);
+                var shown = Replay(readings);
+                all += truth.Length;
+                over += Enumerable.Range(0, truth.Length).Count(i => Apart(shown[i], (truth[i], 1.0)) > 1.0);
+                rawOver += readings.Zip(truth).Count(p => Math.Sqrt(Math.Pow(p.First.Alt - p.Second, 2) + Math.Pow(p.First.Az - 1.0, 2)) > 1.0);
+            }
+
+            TestContext.Out.WriteLine($"{first}′ × {shrink}, noise {noise}′: over 1′ off {100.0 * over / all:F1}%, single readings {100.0 * rawOver / all:F1}%");
+            Assert.That((double)over / all, Is.LessThanOrEqualTo(((double)rawOver / all) + overTheReadings));
+        }
+
+        [Test]
+        public void After_several_nudges_the_number_is_the_knobs_and_it_settles_as_fast_as_after_one() {
+            static double Jitter(int i) => i % 2 == 0 ? 0.05 : -0.05;
+            var stops = Enumerable.Range(0, 6).SelectMany(n => Enumerable.Repeat(25.0 - (5.0 * n), 3)).ToArray();
+            var shown = Replay(stops.Concat(Enumerable.Repeat(0.0, 5)).Select((t, i) => (t + Jitter(i), 1.0)));
+
+            Assert.That(shown.Take(stops.Length).Zip(stops, (r, t) => Math.Abs(r.AltArcmin - t)), Has.All.LessThan(0.06));
+            Assert.That(shown[^1].Steady, Is.True, "the eighth photo at the last stop");
+            Assert.That(shown.FindIndex(r => r.Steady), Is.LessThanOrEqualTo(stops.Length - 3 + 5), "the first photo out of line, then five that agree");
+        }
+
         // ── still knobs ──────────────────────────────────────────────────────────────────────
 
         [Test]
@@ -175,6 +220,39 @@ namespace OpenAstroAra.Test {
             Assert.That((bad.AltArcmin, bad.Samples, bad.Steady, bad.Confirmed, bad.Restarted), Is.EqualTo((3.5, 1, false, false, false)));
             Assert.That(after.AltArcmin, Is.EqualTo(1.0).Within(0.03), "the bad reading is not in the mean");
             Assert.That((after.Samples, after.Steady, after.Confirmed), Is.EqualTo((PolarAlignLiveSmoother.Window, true, true)));
+        }
+
+        [Test]
+        public void Readings_that_get_noisier_are_averaged_again_and_not_taken_for_turns_for_good() {
+            // Seeing goes from 0.1′ to 1′. Leaving the turns' part out of the noise altogether keeps the old noise for good:
+            // nearly every photo then "confirms" a turn (over half of the numbers over 1′ off, as single readings nearly are).
+            var (all, over) = (0, 0);
+            for (var seed = 0; seed < 300; seed++) {
+                var rng = new Random(seed);
+                var shown = Replay(Enumerable.Range(0, 90).Select(i => i < 30 ? 0.1 : 1.0).Select(n => (n * Gauss(rng), n * Gauss(rng))));
+                all += 60;
+                over += shown.Skip(30).Count(r => Apart(r, (0.0, 0.0)) > 1.0);
+            }
+
+            Assert.That((double)over / all, Is.LessThan(0.40));
+        }
+
+        [Test]
+        public void Any_number_of_readings_out_of_line_on_alternate_sides_can_come_before_a_turn() {
+            var smoother = new PolarAlignLiveSmoother();
+            for (var i = 0; i < 4; i++) {
+                smoother.Add(0.0, 0.0);
+            }
+            // Each three times as far as the last, so the noise never catches up; more of them than the noise is worked out from.
+            var far = 10.0;
+            for (var i = 0; i < PolarAlignLiveSmoother.NoiseValues + 5; i++) {
+                far *= -3.0;
+                Assert.That(smoother.Add(far, 0.0).Confirmed, Is.False);
+            }
+
+            var turned = smoother.Add(far, 0.0);
+
+            Assert.That((turned.AltArcmin, turned.Restarted, turned.Confirmed), Is.EqualTo((far, true, true)));
         }
 
         [Test]
