@@ -10416,6 +10416,54 @@ abstract class AppLocalizations {
   /// **'Finish'**
   String get wizardDoneFinish;
 
+  /// Wizard: stage name of step 1
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome'**
+  String get wizardStageWelcome;
+
+  /// Wizard: stage name of step 2
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get wizardStageConnect;
+
+  /// Wizard: stage name and title of step 3
+  ///
+  /// In en, this message translates to:
+  /// **'Your equipment'**
+  String get wizardStageEquipment;
+
+  /// Wizard: stage name of step 4
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding'**
+  String get wizardStageGuiding;
+
+  /// Wizard: stage name of step 5, the review
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get wizardStageDone;
+
+  /// Wizard: title of step 1
+  ///
+  /// In en, this message translates to:
+  /// **'Profile name + location'**
+  String get wizardTitleBasics;
+
+  /// Wizard: title of step 2
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to AlpacaBridge'**
+  String get wizardTitleConnect;
+
+  /// Wizard: title of step 5
+  ///
+  /// In en, this message translates to:
+  /// **'Review + Save'**
+  String get wizardTitleReview;
+
   /// Wizard: stage line above each step; label is the stage name
   ///
   /// In en, this message translates to:
@@ -10605,7 +10653,7 @@ abstract class AppLocalizations {
   /// Wizard step 5: introduction
   ///
   /// In en, this message translates to:
-  /// **'Review your profile. Tap Edit on any section to jump back and change it, then choose Save Profile below to finish. Anything left \"Not set\" keeps the built-in default — you can adjust it later in Settings.'**
+  /// **'Check your new profile. Tap Edit to go back and change a section, then choose Save Profile. You can also change these settings later.'**
   String get wizardReviewIntro;
 
   /// Wizard step 5: review section title
@@ -10713,14 +10761,608 @@ abstract class AppLocalizations {
   /// Wizard step 5: shown instead of Edit for sections with no wizard screen
   ///
   /// In en, this message translates to:
-  /// **'Defaults · edit later in Settings'**
+  /// **'Change later in Settings'**
   String get wizardReviewDefaultsLater;
 
   /// Wizard step 5: a skipped section
   ///
   /// In en, this message translates to:
-  /// **'Skipped — defaults will apply.'**
+  /// **'You skipped this step.'**
   String get wizardReviewSkipped;
+
+  /// Wizard step 5 (review): note above the summary when no rig is connected
+  ///
+  /// In en, this message translates to:
+  /// **'No rig is connected, so Ara shows only what you entered. Your rig fills in the rest when it connects.'**
+  String get wizardReviewNoRig;
+
+  /// Wizard step 5 (review): note above the summary when reading the rig's settings failed; a Try again button follows
+  ///
+  /// In en, this message translates to:
+  /// **'Ara couldn\'t read your rig\'s settings, so some values below aren\'t known yet. You can still save.'**
+  String get wizardReviewReadFailed;
+
+  /// Wizard step 5 (review): button that reads the rig's settings again
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get wizardReviewTryAgain;
+
+  /// Wizard step 5 (review): value the user did not choose, while the rig's own value is not known
+  ///
+  /// In en, this message translates to:
+  /// **'Ara\'s default'**
+  String get wizardReviewAraDefault;
+
+  /// Wizard step 5 (review): an optics fact (focal length, aperture, pixel size) that no device reported and nobody entered, or a latitude or longitude the rig could not be asked for
+  ///
+  /// In en, this message translates to:
+  /// **'Not known yet'**
+  String get wizardReviewNotKnown;
+
+  /// Wizard step 5 (review): value of a yes/no row
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get wizardReviewYes;
+
+  /// Wizard step 5 (review): value of a yes/no row
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get wizardReviewNo;
+
+  /// Wizard step 5 (review): value: no reducer
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get wizardReviewNone;
+
+  /// Wizard step 5 (review): value: Ara works it out by itself
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get wizardReviewAutomatic;
+
+  /// Wizard step 5 (review): value: a blank save folder or file name pattern, which the rig fills in
+  ///
+  /// In en, this message translates to:
+  /// **'Chosen by Ara'**
+  String get wizardReviewAraPicks;
+
+  /// Wizard step 5 (review): row label: profile, telescope or mount name
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get wizardReviewRowName;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Site name'**
+  String get wizardReviewRowSiteName;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Latitude'**
+  String get wizardReviewRowLatitude;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Longitude'**
+  String get wizardReviewRowLongitude;
+
+  /// Wizard step 5 (review): row label: height of the site above sea level
+  ///
+  /// In en, this message translates to:
+  /// **'Altitude'**
+  String get wizardReviewRowAltitude;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Time zone'**
+  String get wizardReviewRowTimeZone;
+
+  /// Wizard step 5 (review): AlpacaBridge row: step 2 found it by itself
+  ///
+  /// In en, this message translates to:
+  /// **'Found automatically'**
+  String get wizardReviewBridgeFound;
+
+  /// Wizard step 5 (review): AlpacaBridge row: no address typed and step 2 did not find it
+  ///
+  /// In en, this message translates to:
+  /// **'Ara will look for it when it connects'**
+  String get wizardReviewBridgeLater;
+
+  /// Wizard step 5 (review): row label: the devices assigned in step 3
+  ///
+  /// In en, this message translates to:
+  /// **'Assigned'**
+  String get wizardReviewRowAssigned;
+
+  /// Wizard step 5 (review): value: no device assigned in step 3
+  ///
+  /// In en, this message translates to:
+  /// **'None assigned'**
+  String get wizardReviewNoneAssigned;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Camera'**
+  String get wizardReviewSlotCamera;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Filter wheel'**
+  String get wizardReviewSlotFilterWheel;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Focuser'**
+  String get wizardReviewSlotFocuser;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Mount'**
+  String get wizardReviewSlotMount;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Rotator'**
+  String get wizardReviewSlotRotator;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Dome'**
+  String get wizardReviewSlotDome;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Weather station'**
+  String get wizardReviewSlotWeather;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment; count is how many switches
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Switch} other{Switches ×{count}}}'**
+  String wizardReviewSlotSwitches(int count);
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Safety monitor'**
+  String get wizardReviewSlotSafety;
+
+  /// Wizard step 5 (review): a device in the list of assigned equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Flat panel'**
+  String get wizardReviewSlotFlatPanel;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Focal length'**
+  String get wizardReviewRowFocalLength;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Aperture'**
+  String get wizardReviewRowAperture;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Reducer / Barlow'**
+  String get wizardReviewRowReducer;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Focal ratio'**
+  String get wizardReviewRowFocalRatio;
+
+  /// Wizard step 5 (review): row label: the camera cooler's target temperature
+  ///
+  /// In en, this message translates to:
+  /// **'Cooling target'**
+  String get wizardReviewRowCooling;
+
+  /// Wizard step 5 (review): row label: whether the camera warms up slowly when the night ends
+  ///
+  /// In en, this message translates to:
+  /// **'Warm up at the end'**
+  String get wizardReviewRowWarmup;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Gain'**
+  String get wizardReviewRowGain;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Offset'**
+  String get wizardReviewRowOffset;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Binning'**
+  String get wizardReviewRowBinning;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel size'**
+  String get wizardReviewRowPixelSize;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Read noise'**
+  String get wizardReviewRowReadNoise;
+
+  /// Wizard step 5 (review): row label: peak quantum efficiency
+  ///
+  /// In en, this message translates to:
+  /// **'Peak QE'**
+  String get wizardReviewRowPeakQe;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get wizardReviewRowFilters;
+
+  /// Wizard step 5 (review): Filters row: no filter has a name
+  ///
+  /// In en, this message translates to:
+  /// **'None named yet'**
+  String get wizardReviewFiltersNone;
+
+  /// Wizard step 5 (review): row label: focuser or rotator step size, or the focuser move between autofocus frames
+  ///
+  /// In en, this message translates to:
+  /// **'Step size'**
+  String get wizardReviewRowStepSize;
+
+  /// Wizard step 5 (review): focuser Step size row
+  ///
+  /// In en, this message translates to:
+  /// **'Not reported by the focuser'**
+  String get wizardReviewStepSizeNotReported;
+
+  /// Wizard step 5 (review): row label: focuser backlash moving in
+  ///
+  /// In en, this message translates to:
+  /// **'Backlash inward'**
+  String get wizardReviewRowBacklashIn;
+
+  /// Wizard step 5 (review): row label: focuser backlash moving out
+  ///
+  /// In en, this message translates to:
+  /// **'Backlash outward'**
+  String get wizardReviewRowBacklashOut;
+
+  /// Wizard step 5 (review): focuser backlash row: zero
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get wizardReviewBacklashNone;
+
+  /// Wizard step 5 (review): value: a number of focuser steps
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 step} other{{count} steps}}'**
+  String wizardReviewSteps(int count);
+
+  /// Wizard step 5 (review): row label: the mount's top speed
+  ///
+  /// In en, this message translates to:
+  /// **'Slew speed'**
+  String get wizardReviewRowSlewRate;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Meridian flip'**
+  String get wizardReviewRowFlip;
+
+  /// Wizard step 5 (review): Meridian flip row
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get wizardReviewFlipAuto;
+
+  /// Wizard step 5 (review): Meridian flip row: ask first
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt'**
+  String get wizardReviewFlipPrompt;
+
+  /// Wizard step 5 (review): Meridian flip row
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get wizardReviewFlipNever;
+
+  /// Wizard step 5 (review): row label: wait after a slew
+  ///
+  /// In en, this message translates to:
+  /// **'Settle time'**
+  String get wizardReviewRowSettle;
+
+  /// Wizard step 5 (review): row label: the rotator's angle limits
+  ///
+  /// In en, this message translates to:
+  /// **'Range'**
+  String get wizardReviewRowRange;
+
+  /// Wizard step 5 (review): row label: the rotator turns the other way
+  ///
+  /// In en, this message translates to:
+  /// **'Reversed'**
+  String get wizardReviewRowReversed;
+
+  /// Wizard step 5 (review): row label: the guider's host and port
+  ///
+  /// In en, this message translates to:
+  /// **'Address'**
+  String get wizardReviewRowGuiderAddress;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Dither'**
+  String get wizardReviewRowDither;
+
+  /// Wizard step 5 (review): Dither row
+  ///
+  /// In en, this message translates to:
+  /// **'{pixels} main-camera pixels'**
+  String wizardReviewDitherPx(String pixels);
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Settle tolerance'**
+  String get wizardReviewRowSettleTolerance;
+
+  /// Wizard step 5 (review): row label: the plate-solving program
+  ///
+  /// In en, this message translates to:
+  /// **'Solver'**
+  String get wizardReviewRowSolver;
+
+  /// Wizard step 5 (review): Solver row: the one that comes with Ara
+  ///
+  /// In en, this message translates to:
+  /// **'Built in'**
+  String get wizardReviewBuiltIn;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Star database'**
+  String get wizardReviewRowStarDatabase;
+
+  /// Wizard step 5 (review): Star database row
+  ///
+  /// In en, this message translates to:
+  /// **'Standard folder on the rig'**
+  String get wizardReviewStandardFolder;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Search radius'**
+  String get wizardReviewRowSearchRadius;
+
+  /// Wizard step 5 (review): row label: how much a frame is shrunk before solving
+  ///
+  /// In en, this message translates to:
+  /// **'Downsample'**
+  String get wizardReviewRowDownsample;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Exposure'**
+  String get wizardReviewRowExposure;
+
+  /// Wizard step 5 (review): row label: how many focus points autofocus takes
+  ///
+  /// In en, this message translates to:
+  /// **'Steps'**
+  String get wizardReviewRowFocusSteps;
+
+  /// Wizard step 5 (review): autofocus Steps row
+  ///
+  /// In en, this message translates to:
+  /// **'{count} on each side of focus'**
+  String wizardReviewStepsEachSide(int count);
+
+  /// Wizard step 5 (review): row label: whether autofocus runs after a filter change
+  ///
+  /// In en, this message translates to:
+  /// **'After a filter change'**
+  String get wizardReviewRowAfterFilterChange;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Folder'**
+  String get wizardReviewRowFolder;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get wizardReviewRowFormat;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Compression'**
+  String get wizardReviewRowCompression;
+
+  /// Wizard step 5 (review): Compression row for XISF
+  ///
+  /// In en, this message translates to:
+  /// **'On, without quality loss'**
+  String get wizardReviewCompressionOn;
+
+  /// Wizard step 5 (review): Compression row for XISF
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get wizardReviewCompressionOff;
+
+  /// Wizard step 5 (review): Compression row for FITS
+  ///
+  /// In en, this message translates to:
+  /// **'Not compressed (FITS files never are)'**
+  String get wizardReviewCompressionFits;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'File names'**
+  String get wizardReviewRowFileNames;
+
+  /// Wizard step 5 (review): File names row; path is an example of folders and file name
+  ///
+  /// In en, this message translates to:
+  /// **'For example: {path}'**
+  String wizardReviewFileNameExample(String path);
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'Frame type'**
+  String get wizardReviewRowFrameType;
+
+  /// Wizard step 5 (review): Frame type row
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get wizardReviewFrameLight;
+
+  /// Wizard step 5 (review): Frame type row
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get wizardReviewFrameDark;
+
+  /// Wizard step 5 (review): Frame type row
+  ///
+  /// In en, this message translates to:
+  /// **'Bias'**
+  String get wizardReviewFrameBias;
+
+  /// Wizard step 5 (review): Frame type row
+  ///
+  /// In en, this message translates to:
+  /// **'Flat'**
+  String get wizardReviewFrameFlat;
+
+  /// Wizard step 5 (review): row label: what Ara does when the weather or safety monitor says unsafe
+  ///
+  /// In en, this message translates to:
+  /// **'When it turns unsafe'**
+  String get wizardReviewRowUnsafe;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Pause the plan and park'**
+  String get wizardReviewUnsafePause;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Park; the plan carries on'**
+  String get wizardReviewUnsafePark;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the plan and park'**
+  String get wizardReviewUnsafeAbort;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing; imaging carries on'**
+  String get wizardReviewUnsafeIgnore;
+
+  /// Wizard step 5 (review): row label
+  ///
+  /// In en, this message translates to:
+  /// **'When it is safe again'**
+  String get wizardReviewRowSafeAgain;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Carry on after {minutes} min'**
+  String wizardReviewResumeAfter(int minutes);
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Stay paused until you resume'**
+  String get wizardReviewStayPaused;
+
+  /// Wizard step 5 (review): row label: Ara images nothing below this height in the sky
+  ///
+  /// In en, this message translates to:
+  /// **'Lowest target altitude'**
+  String get wizardReviewRowHorizon;
+
+  /// Wizard step 5 (review): Lowest target altitude row
+  ///
+  /// In en, this message translates to:
+  /// **'Your measured horizon'**
+  String get wizardReviewOwnHorizon;
+
+  /// Wizard step 5 (review): row label: which twilight must be over before imaging
+  ///
+  /// In en, this message translates to:
+  /// **'Dark enough at'**
+  String get wizardReviewRowTwilight;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Civil twilight (sun 6° below the horizon)'**
+  String get wizardReviewTwilightCivil;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Nautical twilight (sun 12° below the horizon)'**
+  String get wizardReviewTwilightNautical;
+
+  /// Wizard step 5 (review): row value
+  ///
+  /// In en, this message translates to:
+  /// **'Astronomical twilight (sun 18° below the horizon)'**
+  String get wizardReviewTwilightAstronomical;
 
   /// Wizard step 5: solver database block title
   ///
@@ -10733,6 +11375,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Recheck'**
   String get wizardReviewRecheck;
+
+  /// Wizard step 5: solver database block with no rig connected
+  ///
+  /// In en, this message translates to:
+  /// **'No rig in reach: the database is chosen when the profile reaches a rig.'**
+  String get wizardReviewSolverNoRig;
 
   /// Wizard step 5: solver database loading
   ///

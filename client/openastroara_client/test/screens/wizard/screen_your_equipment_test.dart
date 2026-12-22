@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/models/discovered_device.dart';
+import 'package:openastroara/models/profile_draft.dart' show FilterDef;
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/tracking_calibration.dart';
 import 'package:openastroara/screens/wizard/screens/screen_equipment_discovery.dart';
@@ -347,6 +348,28 @@ void main() {
 
     final draft = container.read(wizardControllerProvider).draft;
     expect(draft.equipment.filterWheelDeviceId, isNull);
+  });
+
+  testWidgets('taking the filter wheel off takes its filters off too', (
+    tester,
+  ) async {
+    final container = await _pump(tester, byType: {
+      EquipmentDeviceType.filterWheel: [
+        _device(EquipmentDeviceType.filterWheel, 'fw-1', 'EFW'),
+      ],
+    });
+    final draft = container.read(wizardControllerProvider).draft;
+    expect(draft.equipment.filterWheelDeviceId, 'fw-1');
+    draft.filterWheel.filters.add(FilterDef()..name = 'Ha');
+
+    final change = find.text('Change');
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.block));
+    await tester.pumpAndSettle();
+    expect(draft.equipment.filterWheelDeviceId, isNull);
+    expect(draft.filterWheel.filters, isEmpty, reason: 'Save writes them');
   });
 
   testWidgets('re-entry does not re-assign a slot the user explicitly cleared',

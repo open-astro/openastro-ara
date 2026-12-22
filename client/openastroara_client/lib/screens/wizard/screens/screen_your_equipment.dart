@@ -262,6 +262,10 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
     if (picked == null || !mounted) return;
     setState(() {
       _slotSet(_draft.equipment, type, picked.device?.uniqueId);
+      // Save writes the draft's filters, so they go with their wheel.
+      if (type == EquipmentDeviceType.filterWheel && picked.device == null) {
+        _draft.filterWheel.filters.clear();
+      }
       if (picked.device != null) {
         _draft.deviceNames[picked.device!.uniqueId] = picked.device!.name;
         _draft.deviceEndpoints[picked.device!.uniqueId] =

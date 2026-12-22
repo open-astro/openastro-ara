@@ -7711,6 +7711,38 @@
   "@wizardDoneFinish": {
     "description": "Wizard done view: closes the wizard"
   },
+  "wizardStageWelcome": "Welcome",
+  "@wizardStageWelcome": {
+    "description": "Wizard: stage name of step 1"
+  },
+  "wizardStageConnect": "Connect",
+  "@wizardStageConnect": {
+    "description": "Wizard: stage name of step 2"
+  },
+  "wizardStageEquipment": "Your equipment",
+  "@wizardStageEquipment": {
+    "description": "Wizard: stage name and title of step 3"
+  },
+  "wizardStageGuiding": "Guiding",
+  "@wizardStageGuiding": {
+    "description": "Wizard: stage name of step 4"
+  },
+  "wizardStageDone": "Done",
+  "@wizardStageDone": {
+    "description": "Wizard: stage name of step 5, the review"
+  },
+  "wizardTitleBasics": "Profile name + location",
+  "@wizardTitleBasics": {
+    "description": "Wizard: title of step 1"
+  },
+  "wizardTitleConnect": "Connect to AlpacaBridge",
+  "@wizardTitleConnect": {
+    "description": "Wizard: title of step 2"
+  },
+  "wizardTitleReview": "Review + Save",
+  "@wizardTitleReview": {
+    "description": "Wizard: title of step 5"
+  },
   "wizardKitStage": "Stage {stage} — {label}",
   "@wizardKitStage": {
     "description": "Wizard: stage line above each step; label is the stage name",
@@ -7858,7 +7890,7 @@
   "@wizardBasicsTimezoneHelper": {
     "description": "Wizard step 1: timezone helper"
   },
-  "wizardReviewIntro": "Review your profile. Tap Edit on any section to jump back and change it, then choose Save Profile below to finish. Anything left \"Not set\" keeps the built-in default — you can adjust it later in Settings.",
+  "wizardReviewIntro": "Check your new profile. Tap Edit to go back and change a section, then choose Save Profile. You can also change these settings later.",
   "@wizardReviewIntro": {
     "description": "Wizard step 5: introduction"
   },
@@ -7930,13 +7962,439 @@
   "@wizardReviewEdit": {
     "description": "Wizard step 5: button that jumps back to a section"
   },
-  "wizardReviewDefaultsLater": "Defaults · edit later in Settings",
+  "wizardReviewDefaultsLater": "Change later in Settings",
   "@wizardReviewDefaultsLater": {
     "description": "Wizard step 5: shown instead of Edit for sections with no wizard screen"
   },
-  "wizardReviewSkipped": "Skipped — defaults will apply.",
+  "wizardReviewSkipped": "You skipped this step.",
   "@wizardReviewSkipped": {
     "description": "Wizard step 5: a skipped section"
+  },
+  "wizardReviewNoRig": "No rig is connected, so Ara shows only what you entered. Your rig fills in the rest when it connects.",
+  "@wizardReviewNoRig": {
+    "description": "Wizard step 5 (review): note above the summary when no rig is connected"
+  },
+  "wizardReviewReadFailed": "Ara couldn't read your rig's settings, so some values below aren't known yet. You can still save.",
+  "@wizardReviewReadFailed": {
+    "description": "Wizard step 5 (review): note above the summary when reading the rig's settings failed; a Try again button follows"
+  },
+  "wizardReviewTryAgain": "Try again",
+  "@wizardReviewTryAgain": {
+    "description": "Wizard step 5 (review): button that reads the rig's settings again"
+  },
+  "wizardReviewAraDefault": "Ara's default",
+  "@wizardReviewAraDefault": {
+    "description": "Wizard step 5 (review): value the user did not choose, while the rig's own value is not known"
+  },
+  "wizardReviewNotKnown": "Not known yet",
+  "@wizardReviewNotKnown": {
+    "description": "Wizard step 5 (review): an optics fact (focal length, aperture, pixel size) that no device reported and nobody entered, or a latitude or longitude the rig could not be asked for"
+  },
+  "wizardReviewYes": "Yes",
+  "@wizardReviewYes": {
+    "description": "Wizard step 5 (review): value of a yes/no row"
+  },
+  "wizardReviewNo": "No",
+  "@wizardReviewNo": {
+    "description": "Wizard step 5 (review): value of a yes/no row"
+  },
+  "wizardReviewNone": "None",
+  "@wizardReviewNone": {
+    "description": "Wizard step 5 (review): value: no reducer"
+  },
+  "wizardReviewAutomatic": "Automatic",
+  "@wizardReviewAutomatic": {
+    "description": "Wizard step 5 (review): value: Ara works it out by itself"
+  },
+  "wizardReviewAraPicks": "Chosen by Ara",
+  "@wizardReviewAraPicks": {
+    "description": "Wizard step 5 (review): value: a blank save folder or file name pattern, which the rig fills in"
+  },
+  "wizardReviewRowName": "Name",
+  "@wizardReviewRowName": {
+    "description": "Wizard step 5 (review): row label: profile, telescope or mount name"
+  },
+  "wizardReviewRowSiteName": "Site name",
+  "@wizardReviewRowSiteName": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowLatitude": "Latitude",
+  "@wizardReviewRowLatitude": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowLongitude": "Longitude",
+  "@wizardReviewRowLongitude": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowAltitude": "Altitude",
+  "@wizardReviewRowAltitude": {
+    "description": "Wizard step 5 (review): row label: height of the site above sea level"
+  },
+  "wizardReviewRowTimeZone": "Time zone",
+  "@wizardReviewRowTimeZone": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewBridgeFound": "Found automatically",
+  "@wizardReviewBridgeFound": {
+    "description": "Wizard step 5 (review): AlpacaBridge row: step 2 found it by itself"
+  },
+  "wizardReviewBridgeLater": "Ara will look for it when it connects",
+  "@wizardReviewBridgeLater": {
+    "description": "Wizard step 5 (review): AlpacaBridge row: no address typed and step 2 did not find it"
+  },
+  "wizardReviewRowAssigned": "Assigned",
+  "@wizardReviewRowAssigned": {
+    "description": "Wizard step 5 (review): row label: the devices assigned in step 3"
+  },
+  "wizardReviewNoneAssigned": "None assigned",
+  "@wizardReviewNoneAssigned": {
+    "description": "Wizard step 5 (review): value: no device assigned in step 3"
+  },
+  "wizardReviewSlotCamera": "Camera",
+  "@wizardReviewSlotCamera": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotFilterWheel": "Filter wheel",
+  "@wizardReviewSlotFilterWheel": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotFocuser": "Focuser",
+  "@wizardReviewSlotFocuser": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotMount": "Mount",
+  "@wizardReviewSlotMount": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotRotator": "Rotator",
+  "@wizardReviewSlotRotator": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotDome": "Dome",
+  "@wizardReviewSlotDome": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotWeather": "Weather station",
+  "@wizardReviewSlotWeather": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotSwitches": "{count, plural, =1{Switch} other{Switches ×{count}}}",
+  "@wizardReviewSlotSwitches": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment; count is how many switches",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wizardReviewSlotSafety": "Safety monitor",
+  "@wizardReviewSlotSafety": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewSlotFlatPanel": "Flat panel",
+  "@wizardReviewSlotFlatPanel": {
+    "description": "Wizard step 5 (review): a device in the list of assigned equipment"
+  },
+  "wizardReviewRowFocalLength": "Focal length",
+  "@wizardReviewRowFocalLength": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowAperture": "Aperture",
+  "@wizardReviewRowAperture": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowReducer": "Reducer / Barlow",
+  "@wizardReviewRowReducer": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowFocalRatio": "Focal ratio",
+  "@wizardReviewRowFocalRatio": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowCooling": "Cooling target",
+  "@wizardReviewRowCooling": {
+    "description": "Wizard step 5 (review): row label: the camera cooler's target temperature"
+  },
+  "wizardReviewRowWarmup": "Warm up at the end",
+  "@wizardReviewRowWarmup": {
+    "description": "Wizard step 5 (review): row label: whether the camera warms up slowly when the night ends"
+  },
+  "wizardReviewRowGain": "Gain",
+  "@wizardReviewRowGain": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowOffset": "Offset",
+  "@wizardReviewRowOffset": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowBinning": "Binning",
+  "@wizardReviewRowBinning": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowPixelSize": "Pixel size",
+  "@wizardReviewRowPixelSize": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowReadNoise": "Read noise",
+  "@wizardReviewRowReadNoise": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowPeakQe": "Peak QE",
+  "@wizardReviewRowPeakQe": {
+    "description": "Wizard step 5 (review): row label: peak quantum efficiency"
+  },
+  "wizardReviewRowFilters": "Filters",
+  "@wizardReviewRowFilters": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewFiltersNone": "None named yet",
+  "@wizardReviewFiltersNone": {
+    "description": "Wizard step 5 (review): Filters row: no filter has a name"
+  },
+  "wizardReviewRowStepSize": "Step size",
+  "@wizardReviewRowStepSize": {
+    "description": "Wizard step 5 (review): row label: focuser or rotator step size, or the focuser move between autofocus frames"
+  },
+  "wizardReviewStepSizeNotReported": "Not reported by the focuser",
+  "@wizardReviewStepSizeNotReported": {
+    "description": "Wizard step 5 (review): focuser Step size row"
+  },
+  "wizardReviewRowBacklashIn": "Backlash inward",
+  "@wizardReviewRowBacklashIn": {
+    "description": "Wizard step 5 (review): row label: focuser backlash moving in"
+  },
+  "wizardReviewRowBacklashOut": "Backlash outward",
+  "@wizardReviewRowBacklashOut": {
+    "description": "Wizard step 5 (review): row label: focuser backlash moving out"
+  },
+  "wizardReviewBacklashNone": "None",
+  "@wizardReviewBacklashNone": {
+    "description": "Wizard step 5 (review): focuser backlash row: zero"
+  },
+  "wizardReviewSteps": "{count, plural, =1{1 step} other{{count} steps}}",
+  "@wizardReviewSteps": {
+    "description": "Wizard step 5 (review): value: a number of focuser steps",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wizardReviewRowSlewRate": "Slew speed",
+  "@wizardReviewRowSlewRate": {
+    "description": "Wizard step 5 (review): row label: the mount's top speed"
+  },
+  "wizardReviewRowFlip": "Meridian flip",
+  "@wizardReviewRowFlip": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewFlipAuto": "Auto",
+  "@wizardReviewFlipAuto": {
+    "description": "Wizard step 5 (review): Meridian flip row"
+  },
+  "wizardReviewFlipPrompt": "Prompt",
+  "@wizardReviewFlipPrompt": {
+    "description": "Wizard step 5 (review): Meridian flip row: ask first"
+  },
+  "wizardReviewFlipNever": "Never",
+  "@wizardReviewFlipNever": {
+    "description": "Wizard step 5 (review): Meridian flip row"
+  },
+  "wizardReviewRowSettle": "Settle time",
+  "@wizardReviewRowSettle": {
+    "description": "Wizard step 5 (review): row label: wait after a slew"
+  },
+  "wizardReviewRowRange": "Range",
+  "@wizardReviewRowRange": {
+    "description": "Wizard step 5 (review): row label: the rotator's angle limits"
+  },
+  "wizardReviewRowReversed": "Reversed",
+  "@wizardReviewRowReversed": {
+    "description": "Wizard step 5 (review): row label: the rotator turns the other way"
+  },
+  "wizardReviewRowGuiderAddress": "Address",
+  "@wizardReviewRowGuiderAddress": {
+    "description": "Wizard step 5 (review): row label: the guider's host and port"
+  },
+  "wizardReviewRowDither": "Dither",
+  "@wizardReviewRowDither": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewDitherPx": "{pixels} main-camera pixels",
+  "@wizardReviewDitherPx": {
+    "description": "Wizard step 5 (review): Dither row",
+    "placeholders": {
+      "pixels": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardReviewRowSettleTolerance": "Settle tolerance",
+  "@wizardReviewRowSettleTolerance": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowSolver": "Solver",
+  "@wizardReviewRowSolver": {
+    "description": "Wizard step 5 (review): row label: the plate-solving program"
+  },
+  "wizardReviewBuiltIn": "Built in",
+  "@wizardReviewBuiltIn": {
+    "description": "Wizard step 5 (review): Solver row: the one that comes with Ara"
+  },
+  "wizardReviewRowStarDatabase": "Star database",
+  "@wizardReviewRowStarDatabase": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewStandardFolder": "Standard folder on the rig",
+  "@wizardReviewStandardFolder": {
+    "description": "Wizard step 5 (review): Star database row"
+  },
+  "wizardReviewRowSearchRadius": "Search radius",
+  "@wizardReviewRowSearchRadius": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowDownsample": "Downsample",
+  "@wizardReviewRowDownsample": {
+    "description": "Wizard step 5 (review): row label: how much a frame is shrunk before solving"
+  },
+  "wizardReviewRowExposure": "Exposure",
+  "@wizardReviewRowExposure": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowFocusSteps": "Steps",
+  "@wizardReviewRowFocusSteps": {
+    "description": "Wizard step 5 (review): row label: how many focus points autofocus takes"
+  },
+  "wizardReviewStepsEachSide": "{count} on each side of focus",
+  "@wizardReviewStepsEachSide": {
+    "description": "Wizard step 5 (review): autofocus Steps row",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wizardReviewRowAfterFilterChange": "After a filter change",
+  "@wizardReviewRowAfterFilterChange": {
+    "description": "Wizard step 5 (review): row label: whether autofocus runs after a filter change"
+  },
+  "wizardReviewRowFolder": "Folder",
+  "@wizardReviewRowFolder": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowFormat": "Format",
+  "@wizardReviewRowFormat": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewRowCompression": "Compression",
+  "@wizardReviewRowCompression": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewCompressionOn": "On, without quality loss",
+  "@wizardReviewCompressionOn": {
+    "description": "Wizard step 5 (review): Compression row for XISF"
+  },
+  "wizardReviewCompressionOff": "Off",
+  "@wizardReviewCompressionOff": {
+    "description": "Wizard step 5 (review): Compression row for XISF"
+  },
+  "wizardReviewCompressionFits": "Not compressed (FITS files never are)",
+  "@wizardReviewCompressionFits": {
+    "description": "Wizard step 5 (review): Compression row for FITS"
+  },
+  "wizardReviewRowFileNames": "File names",
+  "@wizardReviewRowFileNames": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewFileNameExample": "For example: {path}",
+  "@wizardReviewFileNameExample": {
+    "description": "Wizard step 5 (review): File names row; path is an example of folders and file name",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardReviewRowFrameType": "Frame type",
+  "@wizardReviewRowFrameType": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewFrameLight": "Light",
+  "@wizardReviewFrameLight": {
+    "description": "Wizard step 5 (review): Frame type row"
+  },
+  "wizardReviewFrameDark": "Dark",
+  "@wizardReviewFrameDark": {
+    "description": "Wizard step 5 (review): Frame type row"
+  },
+  "wizardReviewFrameBias": "Bias",
+  "@wizardReviewFrameBias": {
+    "description": "Wizard step 5 (review): Frame type row"
+  },
+  "wizardReviewFrameFlat": "Flat",
+  "@wizardReviewFrameFlat": {
+    "description": "Wizard step 5 (review): Frame type row"
+  },
+  "wizardReviewRowUnsafe": "When it turns unsafe",
+  "@wizardReviewRowUnsafe": {
+    "description": "Wizard step 5 (review): row label: what Ara does when the weather or safety monitor says unsafe"
+  },
+  "wizardReviewUnsafePause": "Pause the plan and park",
+  "@wizardReviewUnsafePause": {
+    "description": "Wizard step 5 (review): row value"
+  },
+  "wizardReviewUnsafePark": "Park; the plan carries on",
+  "@wizardReviewUnsafePark": {
+    "description": "Wizard step 5 (review): row value"
+  },
+  "wizardReviewUnsafeAbort": "Stop the plan and park",
+  "@wizardReviewUnsafeAbort": {
+    "description": "Wizard step 5 (review): row value"
+  },
+  "wizardReviewUnsafeIgnore": "Nothing; imaging carries on",
+  "@wizardReviewUnsafeIgnore": {
+    "description": "Wizard step 5 (review): row value"
+  },
+  "wizardReviewRowSafeAgain": "When it is safe again",
+  "@wizardReviewRowSafeAgain": {
+    "description": "Wizard step 5 (review): row label"
+  },
+  "wizardReviewResumeAfter": "Carry on after {minutes} min",
+  "@wizardReviewResumeAfter": {
+    "description": "Wizard step 5 (review): row value",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "wizardReviewStayPaused": "Stay paused until you resume",
+  "@wizardReviewStayPaused": {
+    "description": "Wizard step 5 (review): row value"
+  },
+  "wizardReviewRowHorizon": "Lowest target altitude",
+  "@wizardReviewRowHorizon": {
+    "description": "Wizard step 5 (review): row label: Ara images nothing below this height in the sky"
+  },
+  "wizardReviewOwnHorizon": "Your measured horizon",
+  "@wizardReviewOwnHorizon": {
+    "description": "Wizard step 5 (review): Lowest target altitude row"
+  },
+  "wizardReviewRowTwilight": "Dark enough at",
+  "@wizardReviewRowTwilight": {
+    "description": "Wizard step 5 (review): row label: which twilight must be over before imaging"
+  },
+  "wizardReviewTwilightCivil": "Civil twilight (sun 6° below the horizon)",
+  "@wizardReviewTwilightCivil": {
+    "description": "Wizard step 5 (review): row value"
+  },
+  "wizardReviewTwilightNautical": "Nautical twilight (sun 12° below the horizon)",
+  "@wizardReviewTwilightNautical": {
+    "description": "Wizard step 5 (review): row value"
+  },
+  "wizardReviewTwilightAstronomical": "Astronomical twilight (sun 18° below the horizon)",
+  "@wizardReviewTwilightAstronomical": {
+    "description": "Wizard step 5 (review): row value"
   },
   "wizardReviewSolverTitle": "Plate-solver star database",
   "@wizardReviewSolverTitle": {
@@ -7945,6 +8403,10 @@
   "wizardReviewRecheck": "Recheck",
   "@wizardReviewRecheck": {
     "description": "Wizard step 5: reloads the solver database recommendation"
+  },
+  "wizardReviewSolverNoRig": "No rig in reach: the database is chosen when the profile reaches a rig.",
+  "@wizardReviewSolverNoRig": {
+    "description": "Wizard step 5: solver database block with no rig connected"
   },
   "wizardReviewSolverWorking": "Working out the field of view…",
   "@wizardReviewSolverWorking": {

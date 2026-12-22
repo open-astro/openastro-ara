@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/l10n.dart';
 import '../models/profile_draft.dart';
 
 /// State for the §37 setup wizard — current step (1-18) + the working
@@ -99,19 +100,19 @@ class ProfileWizard {
   /// wizard collected beyond real decisions now defaults and lives in Options.
   ///
   /// 1-based step → (stage number, stage label, screen title)
-  static const Map<int, WizardStepInfo> steps = <int, WizardStepInfo>{
-    1: WizardStepInfo(stage: 1, stageLabel: 'Welcome', title: 'Profile name + location'),
-    2: WizardStepInfo(stage: 2, stageLabel: 'Connect', title: 'Connect to AlpacaBridge'),
-    3: WizardStepInfo(stage: 3, stageLabel: 'Your equipment', title: 'Your equipment'),
-    4: WizardStepInfo(stage: 4, stageLabel: 'Guiding', title: 'OpenAstro Guider'),
-    5: WizardStepInfo(stage: 5, stageLabel: 'Done', title: 'Review + Save'),
+  static final Map<int, WizardStepInfo> steps = <int, WizardStepInfo>{
+    1: WizardStepInfo(stage: 1, stageLabel: (l) => l.wizardStageWelcome, title: (l) => l.wizardTitleBasics),
+    2: WizardStepInfo(stage: 2, stageLabel: (l) => l.wizardStageConnect, title: (l) => l.wizardTitleConnect),
+    3: WizardStepInfo(stage: 3, stageLabel: (l) => l.wizardStageEquipment, title: (l) => l.wizardStageEquipment),
+    4: WizardStepInfo(stage: 4, stageLabel: (l) => l.wizardStageGuiding, title: (_) => 'OpenAstro Guider'), // l10n-ok
+    5: WizardStepInfo(stage: 5, stageLabel: (l) => l.wizardStageDone, title: (l) => l.wizardTitleReview),
   };
 }
 
 class WizardStepInfo {
   final int stage;
-  final String stageLabel;
-  final String title;
+  final String Function(AppLocalizations) stageLabel;
+  final String Function(AppLocalizations) title;
   const WizardStepInfo({
     required this.stage,
     required this.stageLabel,

@@ -96,7 +96,7 @@ class _WizardShellState extends ConsumerState<WizardShell> {
           Expanded(child: body),
           _BottomNavBar(
             currentStep: state.step,
-            stageLabel: info.stageLabel,
+            stageLabel: info.stageLabel(context.l10n),
             onBack: state.step > 1 ? controller.back : null,
             onSkip: controller.skipCurrent,
             onNext: state.step < ProfileWizard.totalSteps
@@ -393,9 +393,7 @@ class _WizardShellState extends ConsumerState<WizardShell> {
     required ScaffoldMessengerState messenger,
     required AppLocalizations l,
   }) async {
-    final name = (draft.profileName?.trim().isNotEmpty ?? false)
-        ? draft.profileName!.trim()
-        : 'Untitled profile';
+    final name = wizardProfileName(draft);
     try {
       final store = ref.read(pendingProfileDraftServiceProvider);
       await ref.read(pendingProfileDraftsProvider.notifier).add(PendingProfileDraft(
@@ -476,52 +474,66 @@ class _BottomNavBar extends StatelessWidget {
       context.l10n.wizardSkipDefaults,
       overflow: TextOverflow.ellipsis,
     );
+    final back = TextButton.icon(
+      onPressed: onBack,
+      icon: const Icon(Icons.chevron_left),
+      label: Text(context.l10n.wizardBack),
+    );
+    // Gated like Next (see canAdvance) — a skippable gate is no gate.
+    final skip = canAdvance
+        ? TextButton(onPressed: onSkip, child: skipText)
+        : Tooltip(
+            message: context.l10n.wizardSkipBlocked,
+            child: TextButton(onPressed: null, child: skipText),
+          );
+    // Only wrap in a Tooltip when disabled — an empty-message Tooltip on the
+    // enabled button can flash a blank popup on hover on some platforms.
+    final next = canAdvance
+        ? nextButton
+        : Tooltip(message: context.l10n.wizardNextBlocked, child: nextButton);
+    final width = MediaQuery.sizeOf(context).width;
     return Container(
+      width: double.infinity,
       decoration: const BoxDecoration(
         color: AraColors.bgPanel,
         border: Border(top: BorderSide(color: AraColors.border)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          TextButton.icon(
-            onPressed: onBack,
-            icon: const Icon(Icons.chevron_left),
-            label: Text(context.l10n.wizardBack),
-          ),
-          const SizedBox(width: 8),
-          // Gated like Next (see canAdvance) — a skippable gate is no gate.
-          // Expanded (tight) takes all free space, so Next stays on the right
-          // edge; Skip ellipsizes only when the footer is really narrow.
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: canAdvance
-                  ? TextButton(onPressed: onSkip, child: skipText)
-                  : Tooltip(
-                      message: context.l10n.wizardSkipBlocked,
-                      child: TextButton(onPressed: null, child: skipText),
-                    ),
+      // A small phone, or large letters on any phone: Next takes a line of its
+      // own, so neither Skip nor Save Profile is cut off.
+      child: width < MediaQuery.textScalerOf(context).scale(340)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [back, skip],
+                ),
+                Align(alignment: Alignment.centerRight, child: next),
+              ],
+            )
+          : Row(
+              children: [
+                back,
+                const SizedBox(width: 8),
+                // Expanded (tight) takes all free space, so Next stays on the right
+                // edge; Skip ellipsizes only when the footer is really narrow.
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: skip),
+                ),
+                // A phone already shows the stage above the form and the step in
+                // the app bar; the footer label would squeeze Skip off the row.
+                if (width >= 600) ...[
+                  Text(
+                    stageLabel,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: AraColors.textSecondary),
+                  ),
+                  const SizedBox(width: 16),
+                ],
+                next,
+              ],
             ),
-          ),
-          // A phone already shows the stage above the form and the step in
-          // the app bar; the footer label would squeeze Skip off the row.
-          if (MediaQuery.sizeOf(context).width >= 600) ...[
-            Text(
-              stageLabel,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AraColors.textSecondary),
-            ),
-            const SizedBox(width: 16),
-          ],
-          // Only wrap in a Tooltip when disabled — an empty-message Tooltip on the
-          // enabled button can flash a blank popup on hover on some platforms.
-          if (canAdvance)
-            nextButton
-          else
-            Tooltip(message: context.l10n.wizardNextBlocked, child: nextButton),
-        ],
-      ),
     );
   }
 }

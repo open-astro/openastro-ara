@@ -6253,6 +6253,30 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wizardDoneFinish => 'Finish';
 
   @override
+  String get wizardStageWelcome => 'Welcome';
+
+  @override
+  String get wizardStageConnect => 'Connect';
+
+  @override
+  String get wizardStageEquipment => 'Your equipment';
+
+  @override
+  String get wizardStageGuiding => 'Guiding';
+
+  @override
+  String get wizardStageDone => 'Done';
+
+  @override
+  String get wizardTitleBasics => 'Profile name + location';
+
+  @override
+  String get wizardTitleConnect => 'Connect to AlpacaBridge';
+
+  @override
+  String get wizardTitleReview => 'Review + Save';
+
+  @override
   String wizardKitStage(int stage, String label) {
     return 'Stage $stage — $label';
   }
@@ -6362,7 +6386,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wizardReviewIntro =>
-      'Review your profile. Tap Edit on any section to jump back and change it, then choose Save Profile below to finish. Anything left \"Not set\" keeps the built-in default — you can adjust it later in Settings.';
+      'Check your new profile. Tap Edit to go back and change a section, then choose Save Profile. You can also change these settings later.';
 
   @override
   String get wizardReviewSecBasics => 'Profile basics';
@@ -6416,16 +6440,347 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wizardReviewEdit => 'Edit';
 
   @override
-  String get wizardReviewDefaultsLater => 'Defaults · edit later in Settings';
+  String get wizardReviewDefaultsLater => 'Change later in Settings';
 
   @override
-  String get wizardReviewSkipped => 'Skipped — defaults will apply.';
+  String get wizardReviewSkipped => 'You skipped this step.';
+
+  @override
+  String get wizardReviewNoRig =>
+      'No rig is connected, so Ara shows only what you entered. Your rig fills in the rest when it connects.';
+
+  @override
+  String get wizardReviewReadFailed =>
+      'Ara couldn\'t read your rig\'s settings, so some values below aren\'t known yet. You can still save.';
+
+  @override
+  String get wizardReviewTryAgain => 'Try again';
+
+  @override
+  String get wizardReviewAraDefault => 'Ara\'s default';
+
+  @override
+  String get wizardReviewNotKnown => 'Not known yet';
+
+  @override
+  String get wizardReviewYes => 'Yes';
+
+  @override
+  String get wizardReviewNo => 'No';
+
+  @override
+  String get wizardReviewNone => 'None';
+
+  @override
+  String get wizardReviewAutomatic => 'Automatic';
+
+  @override
+  String get wizardReviewAraPicks => 'Chosen by Ara';
+
+  @override
+  String get wizardReviewRowName => 'Name';
+
+  @override
+  String get wizardReviewRowSiteName => 'Site name';
+
+  @override
+  String get wizardReviewRowLatitude => 'Latitude';
+
+  @override
+  String get wizardReviewRowLongitude => 'Longitude';
+
+  @override
+  String get wizardReviewRowAltitude => 'Altitude';
+
+  @override
+  String get wizardReviewRowTimeZone => 'Time zone';
+
+  @override
+  String get wizardReviewBridgeFound => 'Found automatically';
+
+  @override
+  String get wizardReviewBridgeLater => 'Ara will look for it when it connects';
+
+  @override
+  String get wizardReviewRowAssigned => 'Assigned';
+
+  @override
+  String get wizardReviewNoneAssigned => 'None assigned';
+
+  @override
+  String get wizardReviewSlotCamera => 'Camera';
+
+  @override
+  String get wizardReviewSlotFilterWheel => 'Filter wheel';
+
+  @override
+  String get wizardReviewSlotFocuser => 'Focuser';
+
+  @override
+  String get wizardReviewSlotMount => 'Mount';
+
+  @override
+  String get wizardReviewSlotRotator => 'Rotator';
+
+  @override
+  String get wizardReviewSlotDome => 'Dome';
+
+  @override
+  String get wizardReviewSlotWeather => 'Weather station';
+
+  @override
+  String wizardReviewSlotSwitches(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Switches ×$count',
+      one: 'Switch',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wizardReviewSlotSafety => 'Safety monitor';
+
+  @override
+  String get wizardReviewSlotFlatPanel => 'Flat panel';
+
+  @override
+  String get wizardReviewRowFocalLength => 'Focal length';
+
+  @override
+  String get wizardReviewRowAperture => 'Aperture';
+
+  @override
+  String get wizardReviewRowReducer => 'Reducer / Barlow';
+
+  @override
+  String get wizardReviewRowFocalRatio => 'Focal ratio';
+
+  @override
+  String get wizardReviewRowCooling => 'Cooling target';
+
+  @override
+  String get wizardReviewRowWarmup => 'Warm up at the end';
+
+  @override
+  String get wizardReviewRowGain => 'Gain';
+
+  @override
+  String get wizardReviewRowOffset => 'Offset';
+
+  @override
+  String get wizardReviewRowBinning => 'Binning';
+
+  @override
+  String get wizardReviewRowPixelSize => 'Pixel size';
+
+  @override
+  String get wizardReviewRowReadNoise => 'Read noise';
+
+  @override
+  String get wizardReviewRowPeakQe => 'Peak QE';
+
+  @override
+  String get wizardReviewRowFilters => 'Filters';
+
+  @override
+  String get wizardReviewFiltersNone => 'None named yet';
+
+  @override
+  String get wizardReviewRowStepSize => 'Step size';
+
+  @override
+  String get wizardReviewStepSizeNotReported => 'Not reported by the focuser';
+
+  @override
+  String get wizardReviewRowBacklashIn => 'Backlash inward';
+
+  @override
+  String get wizardReviewRowBacklashOut => 'Backlash outward';
+
+  @override
+  String get wizardReviewBacklashNone => 'None';
+
+  @override
+  String wizardReviewSteps(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count steps',
+      one: '1 step',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wizardReviewRowSlewRate => 'Slew speed';
+
+  @override
+  String get wizardReviewRowFlip => 'Meridian flip';
+
+  @override
+  String get wizardReviewFlipAuto => 'Auto';
+
+  @override
+  String get wizardReviewFlipPrompt => 'Prompt';
+
+  @override
+  String get wizardReviewFlipNever => 'Never';
+
+  @override
+  String get wizardReviewRowSettle => 'Settle time';
+
+  @override
+  String get wizardReviewRowRange => 'Range';
+
+  @override
+  String get wizardReviewRowReversed => 'Reversed';
+
+  @override
+  String get wizardReviewRowGuiderAddress => 'Address';
+
+  @override
+  String get wizardReviewRowDither => 'Dither';
+
+  @override
+  String wizardReviewDitherPx(String pixels) {
+    return '$pixels main-camera pixels';
+  }
+
+  @override
+  String get wizardReviewRowSettleTolerance => 'Settle tolerance';
+
+  @override
+  String get wizardReviewRowSolver => 'Solver';
+
+  @override
+  String get wizardReviewBuiltIn => 'Built in';
+
+  @override
+  String get wizardReviewRowStarDatabase => 'Star database';
+
+  @override
+  String get wizardReviewStandardFolder => 'Standard folder on the rig';
+
+  @override
+  String get wizardReviewRowSearchRadius => 'Search radius';
+
+  @override
+  String get wizardReviewRowDownsample => 'Downsample';
+
+  @override
+  String get wizardReviewRowExposure => 'Exposure';
+
+  @override
+  String get wizardReviewRowFocusSteps => 'Steps';
+
+  @override
+  String wizardReviewStepsEachSide(int count) {
+    return '$count on each side of focus';
+  }
+
+  @override
+  String get wizardReviewRowAfterFilterChange => 'After a filter change';
+
+  @override
+  String get wizardReviewRowFolder => 'Folder';
+
+  @override
+  String get wizardReviewRowFormat => 'Format';
+
+  @override
+  String get wizardReviewRowCompression => 'Compression';
+
+  @override
+  String get wizardReviewCompressionOn => 'On, without quality loss';
+
+  @override
+  String get wizardReviewCompressionOff => 'Off';
+
+  @override
+  String get wizardReviewCompressionFits =>
+      'Not compressed (FITS files never are)';
+
+  @override
+  String get wizardReviewRowFileNames => 'File names';
+
+  @override
+  String wizardReviewFileNameExample(String path) {
+    return 'For example: $path';
+  }
+
+  @override
+  String get wizardReviewRowFrameType => 'Frame type';
+
+  @override
+  String get wizardReviewFrameLight => 'Light';
+
+  @override
+  String get wizardReviewFrameDark => 'Dark';
+
+  @override
+  String get wizardReviewFrameBias => 'Bias';
+
+  @override
+  String get wizardReviewFrameFlat => 'Flat';
+
+  @override
+  String get wizardReviewRowUnsafe => 'When it turns unsafe';
+
+  @override
+  String get wizardReviewUnsafePause => 'Pause the plan and park';
+
+  @override
+  String get wizardReviewUnsafePark => 'Park; the plan carries on';
+
+  @override
+  String get wizardReviewUnsafeAbort => 'Stop the plan and park';
+
+  @override
+  String get wizardReviewUnsafeIgnore => 'Nothing; imaging carries on';
+
+  @override
+  String get wizardReviewRowSafeAgain => 'When it is safe again';
+
+  @override
+  String wizardReviewResumeAfter(int minutes) {
+    return 'Carry on after $minutes min';
+  }
+
+  @override
+  String get wizardReviewStayPaused => 'Stay paused until you resume';
+
+  @override
+  String get wizardReviewRowHorizon => 'Lowest target altitude';
+
+  @override
+  String get wizardReviewOwnHorizon => 'Your measured horizon';
+
+  @override
+  String get wizardReviewRowTwilight => 'Dark enough at';
+
+  @override
+  String get wizardReviewTwilightCivil =>
+      'Civil twilight (sun 6° below the horizon)';
+
+  @override
+  String get wizardReviewTwilightNautical =>
+      'Nautical twilight (sun 12° below the horizon)';
+
+  @override
+  String get wizardReviewTwilightAstronomical =>
+      'Astronomical twilight (sun 18° below the horizon)';
 
   @override
   String get wizardReviewSolverTitle => 'Plate-solver star database';
 
   @override
   String get wizardReviewRecheck => 'Recheck';
+
+  @override
+  String get wizardReviewSolverNoRig =>
+      'No rig in reach: the database is chosen when the profile reaches a rig.';
 
   @override
   String get wizardReviewSolverWorking => 'Working out the field of view…';
@@ -16261,6 +16616,30 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wizardDoneFinish => 'Concluir';
 
   @override
+  String get wizardStageWelcome => 'Boas-vindas';
+
+  @override
+  String get wizardStageConnect => 'Conexão';
+
+  @override
+  String get wizardStageEquipment => 'Seu equipamento';
+
+  @override
+  String get wizardStageGuiding => 'Guiagem';
+
+  @override
+  String get wizardStageDone => 'Pronto';
+
+  @override
+  String get wizardTitleBasics => 'Nome do perfil e local';
+
+  @override
+  String get wizardTitleConnect => 'Conectar ao AlpacaBridge';
+
+  @override
+  String get wizardTitleReview => 'Revisar e salvar';
+
+  @override
   String wizardKitStage(int stage, String label) {
     return 'Fase $stage — $label';
   }
@@ -16370,7 +16749,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wizardReviewIntro =>
-      'Revise seu perfil. Toque em Editar em qualquer seção para voltar e alterá-la; depois escolha Salvar perfil abaixo para concluir. O que ficar como \"Não definido\" mantém o padrão de fábrica — você pode ajustar depois em Configurações.';
+      'Confira seu novo perfil. Toque em Editar para voltar e alterar uma seção; depois escolha Salvar perfil. Você também pode mudar estas configurações depois.';
 
   @override
   String get wizardReviewSecBasics => 'Dados do perfil';
@@ -16424,17 +16803,349 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wizardReviewEdit => 'Editar';
 
   @override
-  String get wizardReviewDefaultsLater =>
-      'Padrões · edite depois em Configurações';
+  String get wizardReviewDefaultsLater => 'Altere depois em Configurações';
 
   @override
-  String get wizardReviewSkipped => 'Pulado — os padrões serão aplicados.';
+  String get wizardReviewSkipped => 'Você pulou esta etapa.';
+
+  @override
+  String get wizardReviewNoRig =>
+      'Nenhum setup conectado: o Ara mostra só o que você informou. Seu setup preenche o resto quando se conectar.';
+
+  @override
+  String get wizardReviewReadFailed =>
+      'O Ara não conseguiu ler as configurações do seu setup, então alguns valores abaixo ainda não são conhecidos. Você ainda pode salvar.';
+
+  @override
+  String get wizardReviewTryAgain => 'Tentar de novo';
+
+  @override
+  String get wizardReviewAraDefault => 'Padrão do Ara';
+
+  @override
+  String get wizardReviewNotKnown => 'Ainda não se sabe';
+
+  @override
+  String get wizardReviewYes => 'Sim';
+
+  @override
+  String get wizardReviewNo => 'Não';
+
+  @override
+  String get wizardReviewNone => 'Nenhum';
+
+  @override
+  String get wizardReviewAutomatic => 'Automático';
+
+  @override
+  String get wizardReviewAraPicks => 'Escolhido pelo Ara';
+
+  @override
+  String get wizardReviewRowName => 'Nome';
+
+  @override
+  String get wizardReviewRowSiteName => 'Nome do local';
+
+  @override
+  String get wizardReviewRowLatitude => 'Latitude';
+
+  @override
+  String get wizardReviewRowLongitude => 'Longitude';
+
+  @override
+  String get wizardReviewRowAltitude => 'Altitude';
+
+  @override
+  String get wizardReviewRowTimeZone => 'Fuso horário';
+
+  @override
+  String get wizardReviewBridgeFound => 'Encontrado automaticamente';
+
+  @override
+  String get wizardReviewBridgeLater =>
+      'O Ara vai procurá-lo quando se conectar';
+
+  @override
+  String get wizardReviewRowAssigned => 'Atribuídos';
+
+  @override
+  String get wizardReviewNoneAssigned => 'Nenhum atribuído';
+
+  @override
+  String get wizardReviewSlotCamera => 'Câmera';
+
+  @override
+  String get wizardReviewSlotFilterWheel => 'Roda de filtros';
+
+  @override
+  String get wizardReviewSlotFocuser => 'Focalizador';
+
+  @override
+  String get wizardReviewSlotMount => 'Montagem';
+
+  @override
+  String get wizardReviewSlotRotator => 'Rotador';
+
+  @override
+  String get wizardReviewSlotDome => 'Cúpula';
+
+  @override
+  String get wizardReviewSlotWeather => 'Estação meteorológica';
+
+  @override
+  String wizardReviewSlotSwitches(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Switches ×$count',
+      one: 'Switch',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wizardReviewSlotSafety => 'Monitor de segurança';
+
+  @override
+  String get wizardReviewSlotFlatPanel => 'Painel de flat';
+
+  @override
+  String get wizardReviewRowFocalLength => 'Distância focal';
+
+  @override
+  String get wizardReviewRowAperture => 'Abertura';
+
+  @override
+  String get wizardReviewRowReducer => 'Redutor / Barlow';
+
+  @override
+  String get wizardReviewRowFocalRatio => 'Razão focal';
+
+  @override
+  String get wizardReviewRowCooling => 'Temperatura alvo';
+
+  @override
+  String get wizardReviewRowWarmup => 'Aquecer no final';
+
+  @override
+  String get wizardReviewRowGain => 'Ganho';
+
+  @override
+  String get wizardReviewRowOffset => 'Offset';
+
+  @override
+  String get wizardReviewRowBinning => 'Binning';
+
+  @override
+  String get wizardReviewRowPixelSize => 'Tamanho do pixel';
+
+  @override
+  String get wizardReviewRowReadNoise => 'Ruído de leitura';
+
+  @override
+  String get wizardReviewRowPeakQe => 'QE de pico';
+
+  @override
+  String get wizardReviewRowFilters => 'Filtros';
+
+  @override
+  String get wizardReviewFiltersNone => 'Nenhum com nome ainda';
+
+  @override
+  String get wizardReviewRowStepSize => 'Tamanho do passo';
+
+  @override
+  String get wizardReviewStepSizeNotReported =>
+      'Não informado pelo focalizador';
+
+  @override
+  String get wizardReviewRowBacklashIn => 'Folga para dentro';
+
+  @override
+  String get wizardReviewRowBacklashOut => 'Folga para fora';
+
+  @override
+  String get wizardReviewBacklashNone => 'Nenhuma';
+
+  @override
+  String wizardReviewSteps(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count passos',
+      one: '1 passo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wizardReviewRowSlewRate => 'Velocidade de movimento';
+
+  @override
+  String get wizardReviewRowFlip => 'Virada de meridiano';
+
+  @override
+  String get wizardReviewFlipAuto => 'Auto';
+
+  @override
+  String get wizardReviewFlipPrompt => 'Perguntar';
+
+  @override
+  String get wizardReviewFlipNever => 'Nunca';
+
+  @override
+  String get wizardReviewRowSettle => 'Tempo de estabilização';
+
+  @override
+  String get wizardReviewRowRange => 'Faixa';
+
+  @override
+  String get wizardReviewRowReversed => 'Invertido';
+
+  @override
+  String get wizardReviewRowGuiderAddress => 'Endereço';
+
+  @override
+  String get wizardReviewRowDither => 'Dithering';
+
+  @override
+  String wizardReviewDitherPx(String pixels) {
+    return '$pixels pixels da câmera principal';
+  }
+
+  @override
+  String get wizardReviewRowSettleTolerance => 'Tolerância de estabilização';
+
+  @override
+  String get wizardReviewRowSolver => 'Solver';
+
+  @override
+  String get wizardReviewBuiltIn => 'Já incluído';
+
+  @override
+  String get wizardReviewRowStarDatabase => 'Banco de estrelas';
+
+  @override
+  String get wizardReviewStandardFolder => 'Pasta padrão no setup';
+
+  @override
+  String get wizardReviewRowSearchRadius => 'Raio de busca';
+
+  @override
+  String get wizardReviewRowDownsample => 'Redução da imagem';
+
+  @override
+  String get wizardReviewRowExposure => 'Exposição';
+
+  @override
+  String get wizardReviewRowFocusSteps => 'Passos';
+
+  @override
+  String wizardReviewStepsEachSide(int count) {
+    return '$count de cada lado do foco';
+  }
+
+  @override
+  String get wizardReviewRowAfterFilterChange => 'Após trocar de filtro';
+
+  @override
+  String get wizardReviewRowFolder => 'Pasta';
+
+  @override
+  String get wizardReviewRowFormat => 'Formato';
+
+  @override
+  String get wizardReviewRowCompression => 'Compressão';
+
+  @override
+  String get wizardReviewCompressionOn => 'Ativada, sem perda de qualidade';
+
+  @override
+  String get wizardReviewCompressionOff => 'Desativada';
+
+  @override
+  String get wizardReviewCompressionFits =>
+      'Sem compressão (arquivos FITS nunca têm)';
+
+  @override
+  String get wizardReviewRowFileNames => 'Nomes dos arquivos';
+
+  @override
+  String wizardReviewFileNameExample(String path) {
+    return 'Por exemplo: $path';
+  }
+
+  @override
+  String get wizardReviewRowFrameType => 'Tipo de quadro';
+
+  @override
+  String get wizardReviewFrameLight => 'Light';
+
+  @override
+  String get wizardReviewFrameDark => 'Dark';
+
+  @override
+  String get wizardReviewFrameBias => 'Bias';
+
+  @override
+  String get wizardReviewFrameFlat => 'Flat';
+
+  @override
+  String get wizardReviewRowUnsafe => 'Quando ficar inseguro';
+
+  @override
+  String get wizardReviewUnsafePause => 'Pausar o plano e estacionar';
+
+  @override
+  String get wizardReviewUnsafePark => 'Estacionar; o plano continua';
+
+  @override
+  String get wizardReviewUnsafeAbort => 'Interromper o plano e estacionar';
+
+  @override
+  String get wizardReviewUnsafeIgnore => 'Nada; a captura continua';
+
+  @override
+  String get wizardReviewRowSafeAgain => 'Quando voltar a ser seguro';
+
+  @override
+  String wizardReviewResumeAfter(int minutes) {
+    return 'Continuar após $minutes min';
+  }
+
+  @override
+  String get wizardReviewStayPaused => 'Ficar pausado até você retomar';
+
+  @override
+  String get wizardReviewRowHorizon => 'Altitude mínima do alvo';
+
+  @override
+  String get wizardReviewOwnHorizon => 'Seu horizonte medido';
+
+  @override
+  String get wizardReviewRowTwilight => 'Escuro o bastante em';
+
+  @override
+  String get wizardReviewTwilightCivil =>
+      'Crepúsculo civil (sol 6° abaixo do horizonte)';
+
+  @override
+  String get wizardReviewTwilightNautical =>
+      'Crepúsculo náutico (sol 12° abaixo do horizonte)';
+
+  @override
+  String get wizardReviewTwilightAstronomical =>
+      'Crepúsculo astronômico (sol 18° abaixo do horizonte)';
 
   @override
   String get wizardReviewSolverTitle => 'Banco de estrelas do plate solver';
 
   @override
   String get wizardReviewRecheck => 'Verificar de novo';
+
+  @override
+  String get wizardReviewSolverNoRig =>
+      'Nenhum setup ao alcance: o banco de estrelas é escolhido quando o perfil chegar a um setup.';
 
   @override
   String get wizardReviewSolverWorking => 'Calculando o campo de visão…';

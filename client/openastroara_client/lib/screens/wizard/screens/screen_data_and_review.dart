@@ -2,13 +2,24 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
-import '../../../models/profile_draft.dart';
+// The draft's own bags share names with the profile sections shown here.
+import '../../../models/profile_draft.dart'
+    show EquipmentSlots, MeridianFlipBehavior;
+import '../../../util/frame_naming.dart';
 import '../../../util/friendly_error.dart';
+import '../../../state/imaging/exposure_state.dart' show FrameKind;
+import '../../../state/settings/plate_solve_settings_state.dart';
+import '../../../state/settings/safety_policies_state.dart';
+import '../../../state/settings/site_settings_state.dart';
+import '../../../state/settings/storage_settings_state.dart';
 import '../../../state/sky_atlas/data_manager_state.dart';
+import '../../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../../../models/solver_recommendation.dart';
 import '../../../state/wizard_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../wizard_form_kit.dart';
+import '../wizard_review_values.dart';
+import '../wizard_save.dart';
 import '../../../widgets/adaptive_controls.dart';
 
 /// Human-readable size for a package (`1.2 GB`, `340.0 MB`, `1.5 KB`). One
@@ -25,20 +36,6 @@ String formatBytes(int bytes) {
 
 // ── Screen 17 — Review + Save ────────────────────────────────────────────────
 
-const String _notSet = 'Not set';
-
-/// Render a scalar draft value for the review summary: null / blank → "Not set",
-/// bool → Yes/No, double via [formatNumber] (no float noise), everything else
-/// via toString. Keeps the section row builders terse and gives one consistent
-/// "unset → default applies" wording (§37.8).
-String reviewValue(Object? v) {
-  if (v == null) return _notSet;
-  if (v is String) return v.trim().isEmpty ? _notSet : v.trim();
-  if (v is bool) return v ? 'Yes' : 'No';
-  if (v is double) return formatNumber(v);
-  return v.toString();
-}
-
 /// Format a double for display without floating-point noise: round to
 /// [decimals] places then strip trailing zeros (`51.50000001` → `51.5`,
 /// `45.0` → `45`). Used for every inline numeric field so a GPS- or
@@ -51,47 +48,43 @@ String formatNumber(double v, {int decimals = 4}) {
   return s;
 }
 
-/// A double with a unit suffix (`102 mm`, `-10 °C`), or "Not set" when null.
-String _unit(double? v, String unit, {int decimals = 4}) =>
-    v == null ? _notSet : '${formatNumber(v, decimals: decimals)} $unit';
-
 /// A duration as the user thinks of it: whole minutes when it divides evenly
-/// (`5 min`), otherwise seconds (`90 s`); null → "Not set".
-String formatDuration(Duration? d) {
-  if (d == null) return _notSet;
+/// (`5 min`), otherwise seconds (`90 s`, `0.5 s`).
+String formatDuration(Duration d) {
   final s = d.inSeconds;
-  if (s >= 60 && s % 60 == 0) return '${s ~/ 60} min';
-  return '$s s';
+  if (s >= 60 && d == Duration(minutes: d.inMinutes)) {
+    return '${d.inMinutes} min';
+  }
+  return '${formatNumber(d.inMilliseconds / 1000, decimals: 3)} s';
 }
 
-/// A degrees value with the unit appended (`31.2°`), or "Not set" when null.
-String _deg(double? v) => v == null ? _notSet : '${formatNumber(v)}°';
+/// A degrees value with the unit appended (`31.2°`).
+String _deg(double v) => '${formatNumber(v)}°';
 
 /// The equipment slots the user assigned, as a comma-joined label list, or
 /// "None assigned" when every slot is left empty.
-String assignedEquipment(EquipmentSlots e) {
+String assignedEquipment(AppLocalizations l, EquipmentSlots e) {
   final labels = <String>[
-    if (e.cameraDeviceId != null) 'Camera',
-    if (e.filterWheelDeviceId != null) 'Filter Wheel',
-    if (e.focuserDeviceId != null) 'Focuser',
-    if (e.mountDeviceId != null) 'Mount',
-    if (e.rotatorDeviceId != null) 'Rotator',
-    if (e.domeDeviceId != null) 'Dome',
-    if (e.observingConditionsDeviceId != null) 'Conditions',
+    if (e.cameraDeviceId != null) l.wizardReviewSlotCamera,
+    if (e.filterWheelDeviceId != null) l.wizardReviewSlotFilterWheel,
+    if (e.focuserDeviceId != null) l.wizardReviewSlotFocuser,
+    if (e.mountDeviceId != null) l.wizardReviewSlotMount,
+    if (e.rotatorDeviceId != null) l.wizardReviewSlotRotator,
+    if (e.domeDeviceId != null) l.wizardReviewSlotDome,
+    if (e.observingConditionsDeviceId != null) l.wizardReviewSlotWeather,
     if (e.switchDeviceIds.isNotEmpty)
-      e.switchDeviceIds.length == 1
-          ? 'Switch'
-          : 'Switches ×${e.switchDeviceIds.length}',
-    if (e.safetyMonitorDeviceId != null) 'Safety Monitor',
-    if (e.flatPanelDeviceId != null) 'Flat Panel',
+      l.wizardReviewSlotSwitches(e.switchDeviceIds.length),
+    if (e.safetyMonitorDeviceId != null) l.wizardReviewSlotSafety,
+    if (e.flatPanelDeviceId != null) l.wizardReviewSlotFlatPanel,
   ];
-  return labels.isEmpty ? 'None assigned' : labels.join(', ');
+  return labels.isEmpty ? l.wizardReviewNoneAssigned : labels.join(', ');
 }
 
-/// §76.2 Screen 5 — final review. A read-only, section-grouped summary of everything the
-/// wizard collected, each section with an "Edit" affordance that jumps back to
-/// the relevant screen. The Save itself is the shell's bottom-nav "Save Profile"
-/// button on this last step — this screen doesn't own persistence.
+/// §76.2 Screen 5 — final review. A read-only, section-grouped summary of what
+/// Save will write: the rig's live settings (a new profile starts as a copy of
+/// them) with the wizard's choices on top. Each section with a wizard screen
+/// has an "Edit" that jumps back to it. The Save itself is the shell's
+/// bottom-nav "Save Profile" button, and it never waits for this page's read.
 class ScreenReview extends ConsumerWidget {
   const ScreenReview({super.key});
 
@@ -102,176 +95,369 @@ class ScreenReview extends ConsumerWidget {
     void edit(int step) =>
         ref.read(wizardControllerProvider.notifier).jumpTo(step);
 
-    final t = draft.telescope;
-    final fr = (t.focalLengthMm != null &&
-            t.apertureMm != null &&
-            t.apertureMm! > 0)
-        ? 'f/${(t.focalLengthMm! / t.apertureMm!).toStringAsFixed(1)}'
-        : _notSet;
-    final c = draft.camera;
-    final f = draft.focuser;
+    final read = ref.watch(wizardBaseProvider);
+    // The first read and a second try alike: until it answers, only what the
+    // user chose is known.
+    final loading = read.isLoading;
+    final failed = !loading && read.hasError;
+    final base = loading || failed ? null : read.value;
+    final noRig = !loading && !failed && base == null;
+    final v = base == null
+        ? ReviewValues.chosen(draft)
+        : ReviewValues.saved(base, draft);
+
+    // A null value is one the user did not choose and the rig has not told.
+    final unknown = loading ? _reading : l.wizardReviewAraDefault;
+    String say<T>(T? value, String Function(T) text) =>
+        value == null ? unknown : text(value);
+    String yesNo(bool? value) =>
+        say(value, (b) => b ? l.wizardReviewYes : l.wizardReviewNo);
+    // 0 in the profile means nobody and no device gave the number yet.
+    String fact(double? value, String Function(double) text) =>
+        say(value, (n) => n > 0 ? text(n) : l.wizardReviewNotKnown);
+    String backlash(int? value) => say(
+      value,
+      (n) => n == 0 ? l.wizardReviewBacklashNone : l.wizardReviewSteps(n),
+    );
+    String named(String? value) =>
+        say(value, (t) => t.trim().isEmpty ? l.wizardReviewAraPicks : t.trim());
+
+    // The one thing Ara cannot fill in by itself: 0°, 0° is "no location" (as
+    // in Settings). Half of one stands out too, unless the rig has a place.
+    final nowhere = v.latitudeDeg == 0 && v.longitudeDeg == 0;
+    final rigSite = base?.site;
+    final rigHasPlace = rigSite != null &&
+        (rigSite.latitudeDeg != 0 || rigSite.longitudeDeg != 0);
+    _Row place(String label, double? chosen, double? value) =>
+        nowhere || (!loading && !failed && chosen == null && !rigHasPlace)
+        ? _Row(label, l.shellNotSet, missing: true)
+        : _Row(label, failed && value == null
+              ? l.wizardReviewNotKnown
+              : say(value, _deg));
+
+    final slots = draft.equipment;
     final m = draft.mount;
     final r = draft.rotator;
     final g = draft.guider;
-    final ps = draft.plateSolve;
-    final af = draft.autofocus;
-    final fs = draft.fileSaving;
-    final id = draft.imagingDefaults;
-    final sf = draft.safety;
-    final si = draft.site;
+    final focal = v.focalLengthMm ?? 0;
+    final aperture = v.apertureMm ?? 0;
+    final focuserStep = draft.focuser.stepSizeMicrons;
+    final rotator = [
+      // A range needs both ends.
+      if ((r.minAngleDeg, r.maxAngleDeg) case (final min?, final max?))
+        _Row(l.wizardReviewRowRange, '${_deg(min)} – ${_deg(max)}'),
+      if (r.stepDeg case final n?) _Row(l.wizardReviewRowStepSize, _deg(n)),
+      if (r.reverse case final reverse?) _Row(l.wizardReviewRowReversed, yesNo(reverse)),
+    ];
 
     return WizardScreenScaffold(
       step: 5,
       intro: l.wizardReviewIntro,
       children: [
+        if (noRig) _Note(l.wizardReviewNoRig),
+        if (failed)
+          _Note(
+            l.wizardReviewReadFailed,
+            onTryAgain: () => ref.invalidate(wizardBaseProvider),
+          ),
         _ReviewSection(title: l.wizardReviewSecBasics, step: 1, onEdit: edit, rows: [
-          ('Name', reviewValue(draft.profileName)),
-          ('Site name', reviewValue(draft.siteName)),
-          ('Latitude', _deg(draft.latitudeDeg)),
-          ('Longitude', _deg(draft.longitudeDeg)),
-          ('Altitude', _unit(draft.altitudeMeters, 'm')),
-          ('Time zone', reviewValue(draft.timezone)),
+          _Row(l.wizardReviewRowName, wizardProfileName(draft)),
+          if (v.siteName?.trim().isEmpty != true)
+            _Row(l.wizardReviewRowSiteName, say(v.siteName, (t) => t)),
+          place(l.wizardReviewRowLatitude, draft.latitudeDeg, v.latitudeDeg),
+          place(l.wizardReviewRowLongitude, draft.longitudeDeg, v.longitudeDeg),
+          _Row(l.wizardReviewRowAltitude, say(v.elevationM, (n) => '${formatNumber(n)} m')),
+          if (v.timeZone?.trim().isEmpty != true)
+            _Row(l.wizardReviewRowTimeZone, say(v.timeZone, (t) => t)),
         ]),
         // AlpacaBridge address is set on step 2 (connect); device assignment on
         // step 3 — keep them as separate Edit targets so each jumps to its own
         // screen.
         _ReviewSection(title: l.wizardReviewSecConnection, step: 2, onEdit: edit, rows: [
-          ('AlpacaBridge', reviewValue(draft.alpacaBridgeAddress)),
+          _Row('AlpacaBridge', switch (draft.alpacaBridgeAddress?.trim() ?? '') {
+            '' => draft.alpacaBridgeFound
+                ? l.wizardReviewBridgeFound
+                : l.wizardReviewBridgeLater,
+            final address => address,
+          }),
         ]),
         _ReviewSection(title: l.wizardReviewSecEquipment, step: 3, onEdit: edit, rows: [
-          ('Assigned', assignedEquipment(draft.equipment)),
+          _Row(l.wizardReviewRowAssigned, assignedEquipment(l, slots)),
         ]),
         _ReviewSection(title: l.wizardReviewSecTelescope, step: 3, onEdit: edit, rows: [
-          ('Name', reviewValue(t.name)),
-          ('Focal length', _unit(t.focalLengthMm, 'mm')),
-          ('Aperture', _unit(t.apertureMm, 'mm')),
-          // Null = untouched with no rig to read the base profile from: Save
-          // then keeps the profile's own reducer, so never claim 1× here.
-          ('Reducer / Barlow', t.reducerFactor == null ? "Profile's value (not set here)" : '${t.reducerFactor}× → ${t.effectiveFocalLengthMm?.toStringAsFixed(0) ?? '?'} mm'),
-          ('Focal ratio', fr),
+          if (v.telescopeName?.trim() case final name? when name.isNotEmpty)
+            _Row(l.wizardReviewRowName, name),
+          _Row(l.wizardReviewRowFocalLength, fact(v.focalLengthMm, (n) => '${formatNumber(n)} mm')),
+          _Row(l.wizardReviewRowAperture, fact(v.apertureMm, (n) => '${formatNumber(n)} mm')),
+          _Row(l.wizardReviewRowReducer, say(v.reducerFactor, (n) => switch (n) {
+            1 => l.wizardReviewNone,
+            _ when focal > 0 => '${formatNumber(n)}× → ${(focal * n).toStringAsFixed(0)} mm',
+            _ => '${formatNumber(n)}×',
+          })),
+          // What the camera sees, so with the reducer in it.
+          if (focal > 0 && aperture > 0)
+            _Row(l.wizardReviewRowFocalRatio,
+                'f/${(focal * (v.reducerFactor ?? 1) / aperture).toStringAsFixed(1)}'),
         ]),
         _ReviewSection(title: l.wizardReviewSecCamera, step: 3, onEdit: edit, rows: [
-          ('Cooling target', _unit(c.coolingTargetC, '°C')),
-          ('Warmup', switch (c.warmupMode) {
-            CoolerWarmupMode.off => 'Off',
-            CoolerWarmupMode.ramp => 'Ramp',
-            CoolerWarmupMode.immediate => 'Immediate',
-          }),
-          ('Gain / Offset', '${reviewValue(c.defaultGain)} / '
-              '${reviewValue(c.defaultOffset)}'),
-          ('Binning', reviewValue(c.defaultBin)),
-          ('Pixel size', _unit(c.pixelSizeMicrons, 'µm')),
-          ('Read noise', _unit(c.readNoiseE, 'e⁻')),
-          ('Peak QE', _unit(c.qePeakPct, '%')),
+          _Row(l.wizardReviewRowCooling, say(v.coolerTargetC, (n) => '${formatNumber(n)} °C')),
+          _Row(l.wizardReviewRowWarmup, yesNo(v.warmup)),
+          _Row(l.wizardReviewRowGain, say(v.gain, (n) => '$n')),
+          _Row(l.wizardReviewRowOffset, say(v.offset, (n) => '$n')),
+          _Row(l.wizardReviewRowBinning, say(v.bin, (n) => '$n×$n')),
+          _Row(l.wizardReviewRowPixelSize, fact(v.pixelSizeUm, (n) => '${formatNumber(n)} µm')),
+          if (v.readNoiseE case final n? when n > 0)
+            _Row(l.wizardReviewRowReadNoise, '${formatNumber(n)} e⁻'),
+          if (v.peakQe case final n? when n > 0)
+            _Row(l.wizardReviewRowPeakQe, '${formatNumber(n * 100)} %'),
         ]),
-        _ReviewSection(title: l.wizardReviewSecFilterWheel, step: 3, onEdit: edit, rows: [
-          ('Filters', draft.filterWheel.filters.isEmpty
-              ? 'None defined'
-              : '${draft.filterWheel.filters.length} defined'),
-        ]),
+        if (slots.filterWheelDeviceId != null)
+          _ReviewSection(title: l.wizardReviewSecFilterWheel, step: 3, onEdit: edit, rows: [
+            _Row(l.wizardReviewRowFilters, say(v.filterNames,
+                (names) => names.isEmpty ? l.wizardReviewFiltersNone : names.join(', '))),
+          ]),
         _ReviewSection(title: l.wizardReviewSecFocuser, step: 3, onEdit: edit, rows: [
-          ('Step size', _unit(f.stepSizeMicrons, 'µm')),
-          ('Backlash in/out',
-              '${reviewValue(f.backlashInSteps)} / ${reviewValue(f.backlashOutSteps)}'),
-          ('Temp. compensation', reviewValue(f.temperatureCompensationEnabled)),
+          if (focuserStep != null && focuserStep > 0)
+            _Row(l.wizardReviewRowStepSize, '${formatNumber(focuserStep)} µm')
+          else if (slots.focuserDeviceId != null)
+            _Row(l.wizardReviewRowStepSize, l.wizardReviewStepSizeNotReported),
+          _Row(l.wizardReviewRowBacklashIn, backlash(v.backlashIn)),
+          _Row(l.wizardReviewRowBacklashOut, backlash(v.backlashOut)),
         ]),
         _ReviewSection(title: l.wizardReviewSecMount, step: 3, onEdit: edit, rows: [
-          ('Name', reviewValue(m.name)),
-          ('Slew rate', _unit(m.slewRateDegPerSec, '°/s')),
-          ('Meridian flip', switch (m.meridianFlip) {
-            MeridianFlipBehavior.auto => 'Auto',
-            MeridianFlipBehavior.prompt => 'Prompt',
-            MeridianFlipBehavior.never => 'Never',
+          if (m.name?.trim() case final name? when name.isNotEmpty)
+            _Row(l.wizardReviewRowName, name),
+          if (m.slewRateDegPerSec case final n?)
+            _Row(l.wizardReviewRowSlewRate, '${formatNumber(n)} °/s'),
+          _Row(l.wizardReviewRowFlip, switch (m.meridianFlip) {
+            MeridianFlipBehavior.auto => l.wizardReviewFlipAuto,
+            MeridianFlipBehavior.prompt => l.wizardReviewFlipPrompt,
+            MeridianFlipBehavior.never => l.wizardReviewFlipNever,
           }),
-          ('Settle time', formatDuration(m.settleTimeAfterSlew)),
+          if (m.settleTimeAfterSlew case final d?)
+            _Row(l.wizardReviewRowSettle, formatDuration(d)),
         ]),
-        _ReviewSection(title: l.wizardReviewSecRotator, step: 3, onEdit: edit, rows: [
-          // A range needs both ends — if either is unset, fall back to "Not set"
-          // rather than rendering a half-filled "Not set – 45.0°".
-          ('Range', (r.minAngleDeg == null || r.maxAngleDeg == null)
-              ? _notSet
-              : '${_deg(r.minAngleDeg)} – ${_deg(r.maxAngleDeg)}'),
-          ('Step', _deg(r.stepDeg)),
-          ('Reversed', reviewValue(r.reverse)),
-        ]),
-        // OpenAstro Guider fields are non-nullable with sensible defaults, so they always
-        // show a value (never "Not set"); routing them through the same
-        // formatters as every other row keeps display consistent. The section's
-        // skipped banner conveys when the user didn't customise them.
+        if (slots.rotatorDeviceId != null && rotator.isNotEmpty)
+          _ReviewSection(title: l.wizardReviewSecRotator, step: 3, onEdit: edit, rows: rotator),
         _ReviewSection(title: l.wizardReviewSecGuider, step: 4, onEdit: edit, rows: [
-          ('Host:port', reviewValue(g.hostPort)),
-          ('Dither', _unit(g.ditherMainPx, 'main-camera px')),
-          ('Settle tolerance', _unit(g.settleArcsec, 'arcsec')),
+          _Row(l.wizardReviewRowGuiderAddress, say(v.guiderAddress, (t) => t)),
+          _Row(l.wizardReviewRowDither, l.wizardReviewDitherPx(formatNumber(g.ditherMainPx))),
+          _Row(l.wizardReviewRowSettleTolerance, '${formatNumber(g.settleArcsec)} arcsec'),
         ]),
         // §36.10 — the star database(s) this rig needs, from the optics above
         // (and the guide camera, which solves polar-alignment frames). Chosen
         // here and downloaded on the rig after Save, so setup stays 5 screens.
         const _SolverDatabaseSection(),
         _ReviewSection(title: l.wizardReviewSecPlateSolving, step: null, onEdit: edit, rows: [
-          ('ASTAP binary', reviewValue(ps.astapBinaryPath)),
-          ('Star database', reviewValue(ps.starDatabasePath)),
-          ('Search radius', _deg(ps.searchRadiusDeg)),
-          ('Downsample', reviewValue(ps.downsampleFactor)),
+          _Row(l.wizardReviewRowSolver, switch (v.solverEngine) {
+            PlateSolveEngine.astrometryNet => 'astrometry.net',
+            PlateSolveEngine.platesolve2 => 'PlateSolve 2',
+            // Null: only the path is known here.
+            PlateSolveEngine.astap || null => say(v.solverPath, (path) =>
+                const {'', bundledSolverPath}.contains(path.trim()) ? l.wizardReviewBuiltIn : path.trim()),
+          }),
+          _Row(l.wizardReviewRowStarDatabase, say(v.starDatabasePath, (path) =>
+              const {'', bundledStarDatabasePath}.contains(path.trim())
+              ? l.wizardReviewStandardFolder
+              : path.trim())),
+          _Row(l.wizardReviewRowSearchRadius, say(v.searchRadiusDeg, _deg)),
+          _Row(l.wizardReviewRowDownsample, say(v.downsample, (n) => n == 0 ? l.wizardReviewAutomatic : '$n×')),
         ]),
         _ReviewSection(title: l.wizardReviewSecAutofocus, step: null, onEdit: edit, rows: [
-          ('Exposure', af.exposureSeconds == null
-              ? _notSet
-              : '${af.exposureSeconds} s'),
-          ('Steps', reviewValue(af.steps)),
-          ('Step size', reviewValue(af.stepSize)),
-          ('After filter change', reviewValue(af.runAfterFilterChange)),
+          _Row(l.wizardReviewRowExposure, say(v.focusExposureSec, (n) => '$n s')),
+          // The sweep takes this many steps to either side (2 × steps + 1 frames).
+          _Row(l.wizardReviewRowFocusSteps, say(v.focusSteps, l.wizardReviewStepsEachSide)),
+          _Row(l.wizardReviewRowStepSize, switch ((v.focusStepSizeAuto, v.focusStepSize)) {
+            (true, _) => l.wizardReviewAutomatic,
+            (false, final n?) => l.wizardReviewSteps(n),
+            _ => unknown,
+          }),
+          _Row(l.wizardReviewRowAfterFilterChange, yesNo(v.focusAfterFilterChange)),
         ]),
         _ReviewSection(title: l.wizardReviewSecFileSaving, step: null, onEdit: edit, rows: [
-          ('Directory', reviewValue(fs.saveDirectory)),
-          ('Format', switch (fs.format) {
-            ImageFormat.fits => 'FITS',
-            ImageFormat.xisf => 'XISF',
-            null => _notSet,
+          _Row(l.wizardReviewRowFolder, named(v.saveDirectory)),
+          _Row(l.wizardReviewRowFormat, say(v.fileFormat, (f) => f.name.toUpperCase())),
+          _Row(l.wizardReviewRowCompression, switch ((v.fileFormat, v.compression)) {
+            (StorageFileFormat.fits, _) => l.wizardReviewCompressionFits,
+            (StorageFileFormat.xisf, StorageCompression.zstd) => l.wizardReviewCompressionOn,
+            (StorageFileFormat.xisf, StorageCompression.off) => l.wizardReviewCompressionOff,
+            _ => unknown,
           }),
-          ('Compress', reviewValue(fs.compress)),
-          ('Filename template', reviewValue(fs.filenameTemplate)),
+          _Row(l.wizardReviewRowFileNames, say(v.filenameTemplate, (template) {
+            final example = previewSegments(
+              template,
+              NamingPreviewContext(captured: ref.read(clockProvider)()),
+              extension: '.${(v.fileFormat ?? StorageFileFormat.fits).wire}',
+            );
+            return example.isEmpty
+                ? l.wizardReviewAraPicks
+                : l.wizardReviewFileNameExample(example.join(' / '));
+          })),
         ]),
         _ReviewSection(title: l.wizardReviewSecImaging, step: null, onEdit: edit, rows: [
-          ('Exposure', formatDuration(id.exposure)),
-          ('Frame type', switch (id.frameType) {
-            FrameType.light => 'Light',
-            FrameType.dark => 'Dark',
-            FrameType.bias => 'Bias',
-            FrameType.flat => 'Flat',
-            null => _notSet,
-          }),
+          _Row(l.wizardReviewRowExposure, say(v.exposure, formatDuration)),
+          _Row(l.wizardReviewRowFrameType, say(v.frameKind, (k) => switch (k) {
+            FrameKind.light => l.wizardReviewFrameLight,
+            FrameKind.dark => l.wizardReviewFrameDark,
+            FrameKind.bias => l.wizardReviewFrameBias,
+            FrameKind.flat => l.wizardReviewFrameFlat,
+          })),
         ]),
         _ReviewSection(title: l.wizardReviewSecSafety, step: null, onEdit: edit, rows: [
-          ('When unsafe', switch (sf.onUnsafe) {
-            UnsafeConditionAction.pauseAndPark => 'Pause & park',
-            UnsafeConditionAction.parkOnly => 'Park only',
-            UnsafeConditionAction.abortAndPark => 'Abort & park',
-            UnsafeConditionAction.ignore => 'Ignore',
-            null => _notSet,
-          }),
-          ('Auto-resume when safe', reviewValue(sf.autoResumeWhenSafe)),
-          ('Resume delay', sf.resumeDelayMin == null
-              ? _notSet
-              : '${sf.resumeDelayMin} min'),
+          _Row(l.wizardReviewRowUnsafe, say(v.onUnsafe, (a) => switch (a) {
+            UnsafeAction.pauseAndPark => l.wizardReviewUnsafePause,
+            UnsafeAction.parkOnly => l.wizardReviewUnsafePark,
+            UnsafeAction.abortAndPark => l.wizardReviewUnsafeAbort,
+            UnsafeAction.ignore => l.wizardReviewUnsafeIgnore,
+          })),
+          // Only a paused plan resumes.
+          if (v.onUnsafe == null || v.onUnsafe == UnsafeAction.pauseAndPark)
+            _Row(l.wizardReviewRowSafeAgain, switch ((v.autoResume, v.resumeDelayMin)) {
+              (false, _) => l.wizardReviewStayPaused,
+              (true, final n?) => l.wizardReviewResumeAfter(n),
+              _ => unknown,
+            }),
         ]),
         _ReviewSection(title: l.wizardReviewSecSite, step: null, onEdit: edit, rows: [
-          ('Horizon floor', _deg(si.hardMinAltitudeDeg)),
-          ('Twilight', switch (si.twilight) {
-            TwilightOption.civil => 'Civil',
-            TwilightOption.nautical => 'Nautical',
-            TwilightOption.astronomical => 'Astronomical',
-            null => _notSet,
-          }),
+          _Row(l.wizardReviewRowHorizon, v.ownHorizon == true
+              ? l.wizardReviewOwnHorizon
+              : say(v.horizonDeg, _deg)),
+          _Row(l.wizardReviewRowTwilight, say(v.twilight, (t) => switch (t) {
+            TwilightDefinition.civil => l.wizardReviewTwilightCivil,
+            TwilightDefinition.nautical => l.wizardReviewTwilightNautical,
+            TwilightDefinition.astronomical => l.wizardReviewTwilightAstronomical,
+          })),
         ]),
       ],
     );
   }
 }
 
+/// Stands in for a value while the rig is being read.
+const _reading = '…';
+
+/// A sentence above the summary about where the values come from, with a way
+/// to read the rig again when that failed.
+class _Note extends StatelessWidget {
+  const _Note(this.text, {this.onTryAgain});
+
+  final String text;
+  final VoidCallback? onTryAgain;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(text,
+              style: const TextStyle(color: AraColors.accentWarning)),
+        ),
+        if (onTryAgain != null)
+          TextButton.icon(
+            key: const ValueKey('review-try-again'),
+            onPressed: onTryAgain,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: Text(context.l10n.wizardReviewTryAgain),
+          ),
+      ],
+    ),
+  );
+}
+
+/// One label and its value. [missing]: a location nobody gave. Ara has none to
+/// use instead, so it stands out.
+class _Row extends StatelessWidget {
+  const _Row(this.label, this.value, {this.missing = false});
+
+  final String label;
+  final String value;
+  final bool missing;
+
+  static const _labelWidth = 180.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = Text(label,
+        style: const TextStyle(color: AraColors.textSecondary));
+    final reading = value == _reading;
+    final said = Text(
+      value,
+      semanticsLabel: reading ? context.l10n.settingsSectionLoading : null,
+      style: missing
+          ? const TextStyle(color: AraColors.accentWarning)
+          : reading
+          ? const TextStyle(color: AraColors.textSecondary)
+          : null,
+    );
+    final shown = missing
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.location_off,
+                  size: 18, color: AraColors.accentWarning),
+              const SizedBox(width: 6),
+              Expanded(child: said),
+            ],
+          )
+        : said;
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        // The value beside its label where both have room, under it on a phone
+        // and with large letters: a folder needs the width.
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final labelWidth = MediaQuery.textScalerOf(context).scale(_labelWidth);
+            return box.maxWidth < labelWidth * 2.2
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [name, shown],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: labelWidth, child: name),
+                      const SizedBox(width: 12),
+                      Expanded(child: shown),
+                    ],
+                  );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// A section's title with [beside] at the end of its line, or under it where
+/// the two do not fit side by side.
+class _Heading extends StatelessWidget {
+  const _Heading(this.title, {required this.beside});
+
+  final String title;
+  final Widget beside;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        beside,
+      ],
+    ),
+  );
+}
+
 /// One titled block in the review list: a header with an Edit-jump button, a
 /// "skipped" hint when the matching screen was skipped, then label/value rows.
-/// [step] is null for §76 sections with no wizard screen anymore (defaults
-/// apply; the values are edited post-save in Options) — no Edit button.
+/// [step] is null for §76 sections with no wizard screen anymore (the values
+/// are edited post-save in Options) — no Edit button.
 class _ReviewSection extends ConsumerWidget {
   const _ReviewSection({
     required this.title,
@@ -282,7 +468,7 @@ class _ReviewSection extends ConsumerWidget {
 
   final String title;
   final int? step;
-  final List<(String, String)> rows;
+  final List<_Row> rows;
   final void Function(int step) onEdit;
 
   @override
@@ -294,25 +480,19 @@ class _ReviewSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(title,
-                    style: Theme.of(context).textTheme.titleMedium),
-              ),
-              if (step != null)
-                TextButton.icon(
-                  onPressed: () => onEdit(step!),
-                  icon: const Icon(Icons.edit, size: 16),
-                  label: Text(context.l10n.wizardReviewEdit),
-                )
-              else
-                Text(context.l10n.wizardReviewDefaultsLater,
+          _Heading(
+            title,
+            beside: step != null
+                ? TextButton.icon(
+                    onPressed: () => onEdit(step!),
+                    icon: const Icon(Icons.edit, size: 16),
+                    label: Text(context.l10n.wizardReviewEdit),
+                  )
+                : Text(context.l10n.wizardReviewDefaultsLater,
                     style: Theme.of(context)
                         .textTheme
                         .bodySmall
                         ?.copyWith(color: AraColors.textSecondary)),
-            ],
           ),
           if (wasSkipped)
             Padding(
@@ -322,21 +502,7 @@ class _ReviewSection extends ConsumerWidget {
                       color: AraColors.accentBusy, fontSize: 12)),
             ),
           const Divider(height: 8),
-          ...rows.map((row) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 150,
-                      child: Text(row.$1,
-                          style: const TextStyle(
-                              color: AraColors.textSecondary)),
-                    ),
-                    Expanded(child: Text(row.$2)),
-                  ],
-                ),
-              )),
+          ...rows,
         ],
       ),
     );
@@ -374,7 +540,7 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
       draft.plateSolve.solverDatabasePackageIds = const [];
       setState(() {
         _loading = false;
-        _error = 'No rig in reach: the database is chosen when the profile reaches a rig.';
+        _error = context.l10n.wizardReviewSolverNoRig;
       });
       return;
     }
@@ -433,17 +599,13 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(context.l10n.wizardReviewSolverTitle, style: theme.textTheme.titleMedium),
-              ),
-              TextButton.icon(
-                onPressed: _loading ? null : _load,
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(context.l10n.wizardReviewRecheck),
-              ),
-            ],
+          _Heading(
+            context.l10n.wizardReviewSolverTitle,
+            beside: TextButton.icon(
+              onPressed: _loading ? null : _load,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: Text(context.l10n.wizardReviewRecheck),
+            ),
           ),
           const SizedBox(height: 4),
           if (_loading)
@@ -452,7 +614,7 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
               child: Row(children: [
                 const SizedBox(width: 16, height: 16, child: AdaptiveProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 8),
-                Text(context.l10n.wizardReviewSolverWorking),
+                Expanded(child: Text(context.l10n.wizardReviewSolverWorking)),
               ]),
             )
           else if (_error != null)
