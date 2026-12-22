@@ -57,7 +57,10 @@ class _FlipTimerBannerState extends ConsumerState<FlipTimerBanner> {
     final live = state == SequenceRunState.starting ||
         state == SequenceRunState.running ||
         state == SequenceRunState.paused;
-    final waitLeft = live ? run?.meridianWaitLeft : null;
+    // A pause never holds back a flip that has begun (another branch of the plan
+    // can pause the run meanwhile), so the count to the mount's move shows in
+    // every paused state (#1589).
+    final waitLeft = live || state == SequenceRunState.pausedAwaitingUser ? run?.meridianWaitLeft : null;
     if (waitLeft != _waitLeft) {
       _waitLeft = waitLeft;
       _waitEnds = waitLeft == null ? null : now.add(Duration(seconds: waitLeft));

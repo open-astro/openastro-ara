@@ -20,6 +20,8 @@ using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Trigger;
 using System;
@@ -56,6 +58,125 @@ namespace OpenAstroAra.Sequencer.Utility {
             }
         }
 
+        /// <summary>#1589 — the target the mount is on while <paramref name="block"/> runs, also in the plans Ara's client
+        /// builds (a plain block with a go-to and an <see cref="AboveHorizonCondition"/>, no deep-sky container).
+        /// Read from <paramref name="block"/> outward, and the nearest container that says anything decides: its last step
+        /// that moved the mount (<see cref="LastMove"/>), else its own target. A go-to that is still to come says nothing: the
+        /// mount is where the plan left it before. Null = the plan names no target for where the mount is.</summary>
+        public static Coordinates? RetrieveTargetCoordinates(ISequenceContainer? block) {
+            ISequenceContainer? inner = null;
+            for (var c = block; c != null; inner = c, c = c.Parent) {
+                if (LastMove(c, inner) is { } move) {
+                    return move.Target is null ? null : OwnTarget(c, move.Target);
+                }
+                if (NextGoTo(c) is null && OwnTarget(c, null) is { } target) {
+                    return target;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>The target of one plain block, running or still to run: the go-to that ran last in it, else the first one to
+        /// come, else its horizon condition's. Null for a block without one, and for a block that moved the mount away
+        /// from its target since (<see cref="SlewScopeToAltAz"/> for flats, a park).</summary>
+        public static Coordinates? BlockTargetCoordinates(ISequenceContainer block) =>
+            LastMove(block, null) is { } move
+                ? (move.Target is null ? null : OwnTarget(block, move.Target))
+                : OwnTarget(block, NextGoTo(block));
+
+        /// <summary>The block has a go-to or a filled-in horizon condition of its own.</summary>
+        public static bool CarriesTarget(ISequenceContainer block) =>
+            HorizonTarget(block) is not null
+            || block.GetItemsSnapshot().Any(item => item.Status != SequenceEntityStatus.DISABLED && GoToTarget(item) is not null);
+
+        /// <summary>The coordinates a go-to step goes to; null for every other step.</summary>
+        public static Coordinates? GoToTarget(ISequenceItem item) => item switch {
+            SlewScopeToRaDec goTo => goTo.Coordinates?.Coordinates,
+            CenterAndRotate framed => framed.Coordinates?.Coordinates,
+            _ => null,
+        };
+
+        /// <summary>A container's target, with <paramref name="goTo"/> the go-to found in it. The deep-sky container's own target
+        /// first (its go-tos take it over), then the go-to, then the horizon condition: the client writes the target on
+        /// both, and nothing keeps them in step when one is edited.</summary>
+        private static Coordinates? OwnTarget(ISequenceContainer container, Coordinates? goTo) =>
+            DeepSkyTarget(container) ?? (goTo is null || IsUnset(goTo) ? HorizonTarget(container) ?? goTo : goTo);
+
+        private static Coordinates? DeepSkyTarget(ISequenceContainer container) =>
+            container is IDeepSkyObjectContainer { Target: { InputCoordinates: { } input, DeepSkyObject: not null } } ? input.Coordinates : null;
+
+        // 0h/0° is a target nobody filled in.
+        private static bool IsUnset(Coordinates target) => target.RA == 0 && target.Dec == 0;
+
+        private static Coordinates? HorizonTarget(ISequenceContainer block) {
+            if (block is IConditionable conditionable) {
+                foreach (var condition in conditionable.GetConditionsSnapshot()) {
+                    if (condition is AboveHorizonCondition { Data.Coordinates.Coordinates: { } target } && !IsUnset(target)) {
+                        return target;
+                    }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>A step that moved the mount. Target null: to no target (alt/az, park, home), or to one that is not the asking
+        /// block's.</summary>
+        private readonly record struct MountMove(Coordinates? Target);
+
+        /// <summary>The last step in <paramref name="block"/> that moved the mount, also inside the containers in it. Only what ran
+        /// counts: what stands before <paramref name="runningPart"/>, or without one what has run in this round; with
+        /// nothing there, the round before. Null = this block has not moved the mount.</summary>
+        private static MountMove? LastMove(ISequenceContainer block, ISequenceItem? runningPart, bool finished = false, bool onlyIfSeenToRun = false) {
+            var items = block.GetItemsSnapshot().ToList();
+            var end = runningPart is null ? items.Count : items.IndexOf(runningPart);
+            for (var i = end - 1; i >= 0; i--) {
+                if ((finished || runningPart != null || items[i].Status != SequenceEntityStatus.CREATED) && MoveOf(items[i], onlyIfSeenToRun) is { } move) {
+                    return move;
+                }
+            }
+            for (var i = items.Count - 1; !finished && block.Iterations > 0 && i >= 0; i--) {
+                if (MoveOf(items[i], onlyIfSeenToRun: true) is { } move) {
+                    return move;
+                }
+            }
+            return null;
+        }
+
+        private static MountMove? MoveOf(ISequenceItem item, bool onlyIfSeenToRun) {
+            if (item.Status == SequenceEntityStatus.DISABLED) {
+                return null;
+            }
+            onlyIfSeenToRun |= item.Status == SequenceEntityStatus.SKIPPED;
+            if (item is ISequenceContainer container) {
+                var move = LastMove(container, null, finished: container.Status != SequenceEntityStatus.RUNNING, onlyIfSeenToRun);
+                // Another target's own block: its coordinates are not the asking block's.
+                return move is not null && (DeepSkyTarget(container) ?? HorizonTarget(container)) is not null ? new MountMove(null) : move;
+            }
+            if (onlyIfSeenToRun && (item as SequenceItem.SequenceItem)?.LastRunFinished is null) {
+                return null;
+            }
+            return item switch {
+                SlewScopeToRaDec or CenterAndRotate => new MountMove(GoToTarget(item)),
+                SlewScopeToAltAz or ParkScope or FindHome => new MountMove(null),
+                _ => null,
+            };
+        }
+
+        /// <summary>The first go-to of the container that has not run yet, also inside the containers in it.</summary>
+        private static Coordinates? NextGoTo(ISequenceContainer container) {
+            foreach (var item in container.GetItemsSnapshot()) {
+                var target = item switch {
+                    { Status: SequenceEntityStatus.CREATED } and not ISequenceContainer => GoToTarget(item),
+                    ISequenceContainer { Status: SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING } inner => NextGoTo(inner),
+                    _ => null,
+                };
+                if (target is not null) {
+                    return target;
+                }
+            }
+            return null;
+        }
+
         /// <summary>
         /// The target an item belongs to: the nearest DSO container's target name, else the nearest
         /// ancestor container that carries an altitude/horizon condition — which is how client-built
@@ -74,6 +195,21 @@ namespace OpenAstroAra.Sequencer.Utility {
                             return c.Name;
                         }
                     }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>The block of the target an item belongs to, found as <see cref="ResolveTargetName"/> finds its name. Null
+        /// outside any target.</summary>
+        public static ISequenceContainer? GetTargetBlock(ISequenceItem? item) => GetTargetBlockFrom(item?.Parent);
+
+        /// <summary>As <see cref="GetTargetBlock"/>, from a container that may be the target's block itself (where a trigger runs).</summary>
+        public static ISequenceContainer? GetTargetBlockFrom(ISequenceContainer? container) {
+            for (var c = container; c != null; c = c.Parent) {
+                if (c is IDeepSkyObjectContainer
+                    || (c is IConditionable conditionable && c is not ISequenceRootContainer && conditionable.GetConditionsSnapshot().Any(x => x is LoopForAltitudeBase))) {
+                    return c;
                 }
             }
             return null;

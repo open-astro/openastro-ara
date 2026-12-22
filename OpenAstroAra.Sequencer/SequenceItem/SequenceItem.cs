@@ -226,6 +226,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                     if (root != null) { _ = SkipToEndOfSequence(root); }
                     break;
 
+                case InstructionErrorBehavior.ContinueOnError when this is IGoToTargetStep && (ItemUtility.GetTargetBlock(this) ?? Parent) is { } target:
+                    // The mount is not on this target: whatever comes next would be filed under the wrong name.
+                    Logger.Error($"Instruction {Name} failed after {Attempts} {attemptWord}. The mount is not on the target, so the rest of {target.Name} is skipped.");
+                    _ = target.Interrupt();
+                    break;
+
                 default:
                     Logger.Error($"Instruction {Name} failed after {Attempts} {attemptWord}. Error behavior is set to {ErrorBehavior}. Continuing.");
                     break;

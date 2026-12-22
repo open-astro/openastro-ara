@@ -2545,6 +2545,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get focusFrameWaiting => 'The first picture appears here.';
+
+  @override
   String get focusCardNoRunYet => 'No autofocus yet this session.';
 
   @override
@@ -7261,7 +7264,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get safetyFirstFlipUnconfirmedStatus =>
-      'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.';
+      'Meridian flip not confirmed yet: every flip alerts you at least 60 s before the mount moves. Watch one flip from start to end, then confirm it here.';
 
   @override
   String safetyFirstFlipCompletedPierChanged(String when) {
@@ -7282,7 +7285,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get safetyFirstFlipRearmedSnack =>
-      'Re-armed. Every flip alerts and waits 60 s again until you confirm one.';
+      'Re-armed. Until you confirm a flip, each one alerts you at least 60 s before the mount moves.';
 
   @override
   String get refusalFirstFlipNotCompleted =>
@@ -9893,4 +9896,56 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paHereModeHere => 'Here';
+
+  @override
+  String get flipAlertTitle => 'The mount is about to flip';
+
+  @override
+  String flipAlertMovesIn(String time) {
+    return 'The mount moves in $time';
+  }
+
+  @override
+  String get flipAlertMovesSoon => 'The mount moves soon';
+
+  @override
+  String get flipAlertMoving => 'The mount is moving now';
+
+  @override
+  String get flipAlertWhy =>
+      'No meridian flip is confirmed on this profile yet. Stop the run if the scope could hit the mount.';
+
+  @override
+  String get flipAlertStopRun => 'Stop run';
+
+  @override
+  String get flipAlertKeepGoing => 'OK, keep going';
+
+  @override
+  String get flipAlertStopping => 'Stopping the run…';
+
+  @override
+  String get flipAlertStopped => 'The run is stopped';
+
+  @override
+  String get flipAlertTrackingAgain =>
+      'The mount is tracking again, so the scope keeps moving with the sky. Stop tracking or park the mount if the scope could hit it.';
+
+  @override
+  String get flipAlertTrackingStopped => 'The mount has stopped tracking.';
+
+  @override
+  String get flipAlertParking => 'The mount is parking.';
+
+  @override
+  String get flipAlertStopTracking => 'Stop tracking';
+
+  @override
+  String get flipAlertActionStopTracking => 'stop tracking';
+
+  @override
+  String get flipAlertActionPark => 'park the mount';
+
+  @override
+  String get guidePausedRun => 'The run is paused. Press Resume to carry on.';
 }

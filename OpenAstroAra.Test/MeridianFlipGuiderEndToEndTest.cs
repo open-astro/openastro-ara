@@ -874,7 +874,8 @@ namespace OpenAstroAra.Test {
             await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
             await WaitForTheGuiderAsync(night, g => g.State == FakeNightGuider.Calibrating, "Resume to start the new calibration");
             var calibrating = await night.RunStateAsync();
-            Assert.That(calibrating.CurrentInstructionDescription, Is.EqualTo("Recalibrating the guider"),
+            // The step's own "Recalibrating the guider", then the start's "Guider - Calibrating" once the guider says so.
+            Assert.That(calibrating.CurrentInstructionDescription, Is.EqualTo("Recalibrating the guider").Or.EndsWith("Calibrating"),
                 "the Run tab shows the guider at work: " + Describe(night, calibrating, guiderMessagesBefore, notificationsBefore));
 
             // A second tap on Resume, then a Pause, while the guider calibrates.

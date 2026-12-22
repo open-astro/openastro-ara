@@ -3260,6 +3260,10 @@
       }
     }
   },
+  "focusFrameWaiting": "The first picture appears here.",
+  "@focusFrameWaiting": {
+    "description": "Autofocus running, no camera picture yet; shown where the picture will be"
+  },
   "focusCardNoRunYet": "No autofocus yet this session.",
   "@focusCardNoRunYet": {
     "description": "Focus panel, main telescope card (Simple Mode Focus and full UI): phase line before any run"
@@ -8962,7 +8966,7 @@
   "@safetyUseSideOfPierLabel": {"description": "Settings > Unattended running > When to stop, On meridian flip: the switch that makes Ara trust the pier side the mount reports (NINA's Use Telescope Side Of Pier, #1589)"},
   "safetyUseSideOfPierHint": "Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.",
   "@safetyUseSideOfPierHint": {"description": "Settings: the hint under the Use telescope side of pier switch (#1589)"},
-  "safetyFirstFlipUnconfirmedStatus": "Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.",
+  "safetyFirstFlipUnconfirmedStatus": "Meridian flip not confirmed yet: every flip alerts you at least 60 s before the mount moves. Watch one flip from start to end, then confirm it here.",
   "@safetyFirstFlipUnconfirmedStatus": {"description": "Settings → Unattended running → When to stop, first-flip row (#1589): no flip confirmed and none completed since the last re-arm"},
   "safetyFirstFlipCompletedPierChanged": "A flip completed at {when}: the mount reported its pier side changed. Confirm if the scope cleared the mount and the tripod, and frames and guiding came back.",
   "@safetyFirstFlipCompletedPierChanged": {
@@ -8978,7 +8982,7 @@
   "@safetyFirstFlipConfirmButton": {"description": "Settings → Unattended running → When to stop, first-flip row (#1589): button that confirms the completed flip"},
   "safetyFirstFlipConfirmedSnack": "Meridian flip confirmed. Later flips run without the alert.",
   "@safetyFirstFlipConfirmedSnack": {"description": "Settings → Unattended running → When to stop, first-flip row (#1589): snackbar after Confirm succeeds"},
-  "safetyFirstFlipRearmedSnack": "Re-armed. Every flip alerts and waits 60 s again until you confirm one.",
+  "safetyFirstFlipRearmedSnack": "Re-armed. Until you confirm a flip, each one alerts you at least 60 s before the mount moves.",
   "@safetyFirstFlipRearmedSnack": {"description": "Settings → Unattended running → When to stop, first-flip row (#1589): snackbar after Re-arm succeeds; the confirmation and any completed-flip record are cleared"},
   "refusalFirstFlipNotCompleted": "No meridian flip has completed on this profile yet. Watch one flip from start to end, then confirm it.",
   "@refusalFirstFlipNotCompleted": {"description": "Refusal (first-flip-not-completed, #1589): the user pressed Confirm for the profile's meridian flip, but no flip has run to the end since the last re-arm or optics change"},
@@ -10737,5 +10741,37 @@
   "paHereModeHome": "Home",
   "@paHereModeHome": {"description": "Polar Align panel (Standard): start from Home, pointing at the pole"},
   "paHereModeHere": "Here",
-  "@paHereModeHere": {"description": "Polar Align panel (Standard): start from where the mount points now"}
+  "@paHereModeHere": {"description": "Polar Align panel (Standard): start from where the mount points now"},
+  "flipAlertTitle": "The mount is about to flip",
+  "@flipAlertTitle": {"description": "Meridian flip alert (#1589), over every screen in both modes: title. Shown only while the profile has no confirmed meridian flip"},
+  "flipAlertMovesIn": "The mount moves in {time}",
+  "@flipAlertMovesIn": {"description": "Meridian flip alert (#1589), over every screen in both modes: countdown to the moment the mount really moves; time is like 10:36", "placeholders": {"time": {"type": "String"}}},
+  "flipAlertMovesSoon": "The mount moves soon",
+  "@flipAlertMovesSoon": {"description": "Meridian flip alert (#1589), over every screen in both modes: in place of the countdown while the rig has not said when"},
+  "flipAlertMoving": "The mount is moving now",
+  "@flipAlertMoving": {"description": "Meridian flip alert (#1589), over every screen in both modes: the flip began before Stop run got through"},
+  "flipAlertWhy": "No meridian flip is confirmed on this profile yet. Stop the run if the scope could hit the mount.",
+  "@flipAlertWhy": {"description": "Meridian flip alert (#1589), over every screen in both modes: why it warns and what to do"},
+  "flipAlertStopRun": "Stop run",
+  "@flipAlertStopRun": {"description": "Meridian flip alert (#1589), over every screen in both modes: red button that stops the run, so the mount does not flip"},
+  "flipAlertKeepGoing": "OK, keep going",
+  "@flipAlertKeepGoing": {"description": "Meridian flip alert (#1589), over every screen in both modes: button that closes the alert and its sound; the flip goes on"},
+  "flipAlertStopping": "Stopping the run…",
+  "@flipAlertStopping": {"description": "Meridian flip alert (#1589), over every screen in both modes: after Stop run, until the run has ended"},
+  "flipAlertStopped": "The run is stopped",
+  "@flipAlertStopped": {"description": "Meridian flip alert (#1589), over every screen in both modes: title after Stop run worked"},
+  "flipAlertTrackingAgain": "The mount is tracking again, so the scope keeps moving with the sky. Stop tracking or park the mount if the scope could hit it.",
+  "@flipAlertTrackingAgain": {"description": "Meridian flip alert (#1589), over every screen in both modes: after the run was stopped"},
+  "flipAlertTrackingStopped": "The mount has stopped tracking.",
+  "@flipAlertTrackingStopped": {"description": "Meridian flip alert (#1589), over every screen in both modes: after Stop tracking worked"},
+  "flipAlertParking": "The mount is parking.",
+  "@flipAlertParking": {"description": "Meridian flip alert (#1589), over every screen in both modes: after the mount took Park"},
+  "flipAlertStopTracking": "Stop tracking",
+  "@flipAlertStopTracking": {"description": "Meridian flip alert (#1589), over every screen in both modes: button after the run was stopped"},
+  "flipAlertActionStopTracking": "stop tracking",
+  "@flipAlertActionStopTracking": {"description": "Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside \"Couldn't {action}\""},
+  "flipAlertActionPark": "park the mount",
+  "@flipAlertActionPark": {"description": "Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside \"Couldn't {action}\""},
+  "guidePausedRun": "The run is paused. Press Resume to carry on.",
+  "@guidePausedRun": {"description": "Guider panels in both modes (#1589): shown beside a Resume button while a run is paused, also while the guider guides"}
 }

@@ -1,0 +1,126 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using NUnit.Framework;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Guider;
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>
+    /// Guiding started from the guider panel while a run waits (the rig night of 2026-12-15): it follows the run's own rules
+    /// for a new calibration, and the run is told how it ended. Against the real guider client and a fake guider.
+    /// </summary>
+    [TestFixture]
+    [Category("IO")] // loopback sockets against the fake guider
+    public class GuiderPanelStartTest {
+
+        private static readonly string Reuse = FakeNightGuider.Guide(recalibrate: false);
+        private static readonly string Calibrate = FakeNightGuider.Guide(recalibrate: true);
+
+        private FakeNightGuider _guider = null!;
+        private GuiderService _svc = null!;
+        private ConcurrentQueue<bool> _toldTheRun = null!;
+
+        [SetUp]
+        public async Task ConnectAsync() {
+            _guider = new FakeNightGuider();
+            _toldTheRun = new ConcurrentQueue<bool>();
+            var sequencer = new Mock<ISequencerService>();
+            sequencer.Setup(s => s.UnfinishedRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
+            sequencer.Setup(s => s.ActiveRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
+            sequencer.Setup(s => s.PanelGuidingStartEndedAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Returns((bool guiding, CancellationToken _) => {
+                    _toldTheRun.Enqueue(guiding);
+                    return Task.CompletedTask;
+                });
+            _svc = new GuiderService(new HeadlessProfileService(),
+                new GuiderRecoveryCoordinator(Mock.Of<IGuiderProcessSupervisor>(), Mock.Of<INotificationService>(), Mock.Of<IDiagnosticsService>(),
+                    NullLogger<GuiderRecoveryCoordinator>.Instance),
+                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), sequencerResolver: () => sequencer.Object);
+            await _svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", _guider.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            await Until(() => _svc.GetInfo().Connected, "the guider to connect").ConfigureAwait(false);
+        }
+
+        [TearDown]
+        public async Task DisconnectAsync() {
+            _svc.Dispose();
+            await _guider.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private static async Task Until(Func<bool> condition, string what) {
+            var clock = Stopwatch.StartNew();
+            while (!condition()) {
+                Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(20)), "waited for " + what);
+                await Task.Delay(20).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>One tap on Guide, to its end; the guide messages it sent.</summary>
+        private async Task<string> TapGuideAsync() {
+            await _svc.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            _guider.ClearCommands();
+            var before = _toldTheRun.Count;
+            await _svc.StartGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            await Until(() => _toldTheRun.Count > before, "the start to end").ConfigureAwait(false);
+            return string.Join(", ", _guider.Commands.Where(c => c != "stop_capture"));
+        }
+
+        [Test]
+        public async Task Guide_on_the_panel_calibrates_again_on_the_other_side_of_the_pier_as_the_plan_does() {
+            _guider.Server.OnRpc("get_calibration_data", _ => new JsonObject { ["calibrated"] = true, ["xAngle"] = -83.9, ["yAngle"] = 9.5, ["pierSide"] = "West" });
+            _svc.MountPierSide = () => "West";
+            Assert.That(await TapGuideAsync().ConfigureAwait(false), Is.EqualTo(Reuse), "the same side");
+            _svc.MountPierSide = () => "East";
+            Assert.That(await TapGuideAsync().ConfigureAwait(false), Is.EqualTo(Calibrate), "the other side");
+            Assert.That(_toldTheRun, Is.EqualTo(Enumerable.Repeat(true, 2)));
+        }
+
+        [Test]
+        public async Task A_panel_start_that_is_refused_is_told_to_the_run_as_not_guiding() {
+            _guider.RefuseGuide("RA Calibration Failed: star did not move enough", times: 3);
+
+            await TapGuideAsync().ConfigureAwait(false);
+
+            Assert.That(_toldTheRun, Is.EqualTo(Enumerable.Repeat(false, 1)));
+        }
+
+        [Test]
+        public async Task The_guider_is_starting_until_its_calibration_and_settle_have_ended() {
+            Assert.That(_svc.IsStartingGuiding, Is.False);
+            _guider.Server.OnRpc("get_calibration_data", _ => new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            _svc.MountPierSide = () => "East"; // so the start calibrates
+            _guider.HoldCalibration = true;
+            await _svc.StartGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(_svc.IsStartingGuiding, Is.True, "from the tap on, not only once the guider calibrates");
+            await Until(() => _guider.State == FakeNightGuider.Calibrating, "the calibration").ConfigureAwait(false);
+            Assert.That(_svc.IsStartingGuiding, Is.True);
+
+            _guider.CompleteCalibration();
+
+            await Until(() => !_toldTheRun.IsEmpty, "the start to end").ConfigureAwait(false);
+            Assert.That(_svc.IsStartingGuiding, Is.False);
+        }
+    }
+}

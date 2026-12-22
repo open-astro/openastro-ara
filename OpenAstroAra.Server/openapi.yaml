@@ -17565,6 +17565,9 @@ components:
             - integer
             - string
           format: int32
+        meridian_flip_unconfirmed:
+          type: boolean
+          default: false
         meridian_flip:
           oneOf:
             - type: 'null'

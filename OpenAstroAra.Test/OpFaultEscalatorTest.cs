@@ -83,6 +83,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void Faults_from_before_the_users_Resume_do_not_count() {
+            var e = new OpFaultEscalator();
+            e.Observe(DeviceType.Telescope, EquipmentFaultKind.OpError, T0);
+            e.Observe(DeviceType.Telescope, EquipmentFaultKind.OpError, T0.AddSeconds(5));
+            var resumed = T0.AddMinutes(1);
+            Assert.That(e.Observe(DeviceType.Telescope, EquipmentFaultKind.OpError, T0.AddMinutes(2), resumed), Is.False);
+            Assert.That(e.Observe(DeviceType.Telescope, EquipmentFaultKind.OpError, T0.AddMinutes(3), resumed), Is.False);
+            Assert.That(e.Observe(DeviceType.Telescope, EquipmentFaultKind.OpError, T0.AddMinutes(4), resumed), Is.True,
+                "three in a row with no user in between still park");
+        }
+
+        [Test]
         public void Devices_count_independently() {
             var e = new OpFaultEscalator();
             e.Observe(DeviceType.Telescope, EquipmentFaultKind.OpError, T0);

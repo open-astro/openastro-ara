@@ -45,6 +45,19 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
         /// <summary>A failed sweep is tried this many times in all before the run parks.</summary>
         internal const int MaxAttempts = 3;
 
+        /// <summary>How long a focus from Resume stands in for this step: longer than a guider calibration, which may come
+        /// between the two.</summary>
+        internal static readonly TimeSpan ResumeFocusHolds = TimeSpan.FromMinutes(15);
+
+        private ResumeFocus? focusedByResume;
+
+        /// <summary>#1589 — set by Resume when its own autofocus worked and this step is the next thing that needs focus:
+        /// the step is then skipped, once, while that focus still holds. Never saved with the plan.</summary>
+        public ResumeFocus? FocusedByResume {
+            get => Volatile.Read(ref focusedByResume);
+            set => Volatile.Write(ref focusedByResume, value);
+        }
+
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (autofocusExecutor is null) {
                 throw new SequenceEntityFailedException("Autofocus is not wired for sequence execution on this daemon.");
@@ -53,6 +66,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
             // Guiding pattern; Resume tries again). Outside a run (no pause gate) the failure throws as before.
             var gate = ItemUtility.GetPauseGate(Parent);
             while (true) {
+                // Asked again after a park: the Resume that ended it may have focused already.
+                if (TakeFocusFromResume(autofocusExecutor) is { } resumed) {
+                    var said = $"Autofocus skipped: focused on Resume {Math.Round((DateTimeOffset.UtcNow - resumed.AtUtc).TotalMinutes)} min ago";
+                    Logger.Info(said);
+                    progress.Report(new ApplicationStatus() { Status = said });
+                    return;
+                }
                 AutofocusFailure? failure = null;
                 for (var attempt = 1; attempt <= MaxAttempts; attempt++) {
                     if (await autofocusExecutor.RunAutofocusAsync(progress, token)) {
@@ -83,6 +103,20 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
                 await gate.WaitWhilePausedAsync(token);
                 Logger.Info("Autofocus: resumed - trying again");
             }
+        }
+
+        /// <summary>The focus from Resume when it still holds: recent, and the focuser and the filter where it left them.
+        /// Gone after one look, whatever the answer.</summary>
+        private ResumeFocus? TakeFocusFromResume(IAutofocusExecutor executor) {
+            if (Interlocked.Exchange(ref focusedByResume, null) is not { } focus) {
+                return null;
+            }
+            var age = DateTimeOffset.UtcNow - focus.AtUtc;
+            if (age >= TimeSpan.Zero && age < ResumeFocusHolds && executor.CurrentFocus == focus.Place) {
+                return focus;
+            }
+            Logger.Info("Autofocus: the focus found on Resume no longer holds (too old, or the focuser or filter changed) - running");
+            return null;
         }
 
         public override object Clone() {

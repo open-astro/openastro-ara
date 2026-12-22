@@ -45,6 +45,10 @@ namespace OpenAstroAra.PlateSolving {
         /// are wrong (#1136). Off for a normal solve: it is slower than a known scale.</summary>
         public bool SearchScale { get; set; }
 
+        /// <summary>Whether a scale an earlier solve proved tonight (<see cref="SolveMemory.IsProvenScale"/>) rules out every
+        /// other scale. Off for the user's own solve, which is there to measure optics that changed.</summary>
+        public bool TrustProvenScale { get; set; } = true;
+
         /// <summary>Second search centre when the hint fails: the last good solve of this process
         /// (<see cref="SolveMemory"/>) or a caller-supplied position. Null = none.</summary>
         public Coordinates? FallbackCoordinates { get; set; }

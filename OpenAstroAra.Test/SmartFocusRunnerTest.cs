@@ -608,6 +608,79 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Tracker.Snapshot().FinalPosition, Is.EqualTo(StartPosition));
         }
 
+        /// <summary>The calibration of the 2026-12-15 night: HFR 0.97 at best focus, doubled ±79 steps away.</summary>
+        private static FocusCalibrationDto DriftCalibration(int start) =>
+            Calibration(bestPosition: start) with { InFocusHfr = 0.968, CurveHalfWidthSteps = 79, BacklashUpSteps = 55, BacklashVerified = true };
+
+        /// <summary>That night's sky around <paramref name="best"/>, for the sweep a refused bracket runs.</summary>
+        private static double DriftSky(int position, int best) =>
+            0.954 * Math.Sqrt(1 + 3 * Math.Pow((position - best) / 79.0, 2));
+
+        [TestCase(55156, 1.039, 1.264, 2.381, 55128)] // 02:34, the temperature trigger
+        [TestCase(55133, 1.010, 1.227, 2.446, 55104)] // 03:48, on Resume
+        public async Task A_bracket_made_lopsided_by_temperature_drift_moves_to_its_vertex_in_five_shots(
+                int start, double centre, double minus, double plus, int vertex) {
+            // 2026-12-15: the focuser stood 24-28 steps off focus, so the near side rose only 1.2x while the
+            // far side rose 2.3x. Both brackets were refused and cost a 25-shot sweep each, which then chose a
+            // position within 6 steps of the vertex these three shots already gave.
+            var rig = Build(start: start, calibration: DriftCalibration(start),
+                skyHfr: (capture, position) => capture switch {
+                    1 => centre,
+                    2 => minus,
+                    3 => plus,
+                    _ => DriftSky(position, vertex),
+                });
+            using var _ = rig.Service;
+
+            var ok = await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(Types(rig.Events), Does.Not.Contain(WsEventCatalog.AutofocusFallbackClassic.Token));
+            Assert.That(rig.CaptureCount(), Is.EqualTo(5), "centre, both sides, the vertex, the confirmation");
+            Assert.That(rig.Moves[^1], Is.EqualTo(vertex).Within(1));
+            AssertSmartRunRecorded(rig.Tracker, rig.Events, rig.Moves[^1]);
+        }
+
+        [TestCase(0.99, Description = "1 % sharper")]
+        [TestCase(1.02, Description = "2 % worse: inside the shot-to-shot noise")]
+        public async Task A_drift_lopsided_bracket_rests_on_its_vertex_when_the_shot_there_reads_about_as_sharp(double ratio) {
+            // The weak side rose under 1.3x: the curve says the centre is off focus. One frame within the noise
+            // must not send the focuser back there.
+            var rig = Build(start: 55133, calibration: DriftCalibration(55133),
+                skyHfr: (capture, _) => capture switch { 1 => 1.010, 2 => 1.227, 3 => 2.446, _ => 1.010 * ratio });
+            using var _ = rig.Service;
+
+            var ok = await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(rig.CaptureCount(), Is.EqualTo(5));
+            Assert.That(rig.Tracker.Snapshot().FinalPosition, Is.EqualTo(55104).Within(1));
+        }
+
+        [TestCase(1.05, 600, Description = "clearly worse than the centre")]
+        [TestCase(0.95, 12, Description = "too few stars to trust: a cloud")]
+        public async Task A_drift_lopsided_bracket_whose_vertex_shot_does_not_hold_runs_the_full_sweep(double ratio, int vertexStars) {
+            var rig = Build(start: 55133, calibration: DriftCalibration(55133),
+                skyHfr: (capture, position) => capture switch {
+                    1 => 1.010,
+                    2 => 1.227,
+                    3 => 2.446,
+                    4 => 1.010 * ratio,
+                    _ => DriftSky(position, 55133),
+                },
+                skyStars: capture => capture == 4 ? vertexStars : 600);
+            using var _ = rig.Service;
+
+            var ok = await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None);
+
+            Assert.That(ok, Is.True, "the sweep finds focus");
+            var fallback = rig.Events.Where(e => e.Type == WsEventCatalog.AutofocusFallbackClassic).ToList();
+            Assert.That(fallback, Has.Count.EqualTo(1));
+            Assert.That(fallback[0].Payload.GetProperty("reason").GetString(), Is.EqualTo("bracket_failed"));
+            Assert.That(rig.Tracker.Snapshot().Mode, Is.EqualTo("classic"));
+            Assert.That(rig.Moves[^1], Is.EqualTo(55133).Within(5));
+        }
+
         [Test]
         public async Task The_in_focus_target_is_the_measured_hfr_not_the_refitted_minimum() {
             // The sample V bottoms at 1.5, but the sweep MEASURED 1.0 at best focus. A 1.3 px first shot
@@ -652,6 +725,12 @@ namespace OpenAstroAra.Test {
             Assert.That(AutofocusSweepService.BracketVerdict(1.0, 2.0, true, 0.95, true), Does.Contain("− side"));
             Assert.That(AutofocusSweepService.BracketVerdict(1.0, 1.1, true, 1.15, true), Does.Contain("no clear rise"));
             Assert.That(AutofocusSweepService.BracketVerdict(1.0, 2.0, false, 2.1, true), Does.Contain("too few stars"));
+            // 2026-12-15, both brackets a drifted focuser took: one side far up the V, the near side 1.2x.
+            Assert.That(AutofocusSweepService.BracketVerdict(1.0105, 2.4455, true, 1.2272, true), Is.Null);
+            Assert.That(AutofocusSweepService.BracketVerdict(1.039, 2.381, true, 1.264, true), Is.Null);
+            Assert.That(AutofocusSweepService.BracketVerdict(1.0, 1.2, true, 2.4, true), Is.Null, "lopsided the other way");
+            Assert.That(AutofocusSweepService.BracketVerdict(1.0, 2.0, true, 1.05, true), Does.Contain("no clear rise"), "one side flat: not a minimum");
+            Assert.That(AutofocusSweepService.BracketVerdict(1.0, 1.25, true, 1.25, true), Does.Contain("no clear rise"), "neither side clearly up");
 
             Assert.That(AutofocusSweepService.BracketOffset(277.1, Settings()), Is.EqualTo(277));
             Assert.That(AutofocusSweepService.BracketOffset(null, Settings()), Is.EqualTo(200), "100 × 4 / 2");

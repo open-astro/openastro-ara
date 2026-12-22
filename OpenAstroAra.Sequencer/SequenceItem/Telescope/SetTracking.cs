@@ -21,6 +21,7 @@ using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -74,16 +75,19 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         public static IList<TrackingMode> TrackingModeChoices => trackingModeChoices;
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            telescopeMediator.SetTrackingMode(TrackingMode);
+            if (!telescopeMediator.SetTrackingMode(TrackingMode)) {
+                throw new SequenceEntityFailedException(string.Format(CultureInfo.CurrentCulture, Loc.Instance["LblTrackingModeRefused"], TrackingMode));
+            }
             return Task.CompletedTask;
         }
 
         public bool Validate() {
             var i = new List<string>();
-            if (!telescopeMediator.GetInfo().Connected) {
+            var info = telescopeMediator.GetInfo();
+            if (!info.Connected) {
                 i.Add(Loc.Instance["LblTelescopeNotConnected"]);
-            } else if (!(telescopeMediator.GetInfo().TrackingModes?.Contains(TrackingMode) == true)) {
-                i.Add(Loc.Instance["LblTrackingModeNotSupported"]);
+            } else if (!(info.TrackingModes?.Contains(TrackingMode) == true)) {
+                i.Add(Loc.Instance[info.TrackingModesUnread ? "LblTrackingModesUnread" : "LblTrackingModeNotSupported"]);
             }
             Issues = i;
             return i.Count == 0;

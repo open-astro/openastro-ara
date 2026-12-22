@@ -48,10 +48,11 @@ namespace OpenAstroAra.Test {
         // on first), then the re-centre and its slew.
         private static readonly string[] BroughtBack = { "mount unpark", "mount tracking=true", "mount goto", "resume recentre", "mount goto" };
 
-        // The plan's target is J2000 and Resume's go-to hands it to the mount service as such, so the
-        // service precesses it to the mount's frame: about 1.6 minutes of right ascension in 2026, which
-        // puts the target that much less far past the meridian. The rig's centring stand-ins take the
-        // plan's numbers as the mount's own frame, so a re-centre lands 1.6 minutes further on.
+        // The same when the flip is due where the go-to puts the mount: the flip comes before the re-centre.
+        private static readonly string[] BroughtBackToFlip = { "mount unpark", "mount tracking=true", "mount goto" };
+
+        // Two places closer than this are the same target (the plan's J2000 numbers and their place in today's sky are
+        // about 0.03 h apart in 2026).
         private const double PrecessionHours = 0.05;
 
         // The same after the user unparked the mount by hand: no unpark, and tracking is already on.
@@ -234,7 +235,7 @@ namespace OpenAstroAra.Test {
                     .Where(entry => entry.StartsWith("mount ", StringComparison.Ordinal)).ToList();
                 Assert.That(firstFlip, Has.Count.EqualTo(5).And.Contain("mount goto"), "precondition: the first flip's wait, pier-side write, GoTo and park");
                 Assert.That(firstFlip[^1], Is.EqualTo("mount park"));
-                Assert.That(SinceResume(night, entriesBefore), Is.EqualTo(BroughtBack.Concat(firstFlip)), Describe(night, after));
+                Assert.That(SinceResume(night, entriesBefore), Is.EqualTo(BroughtBackToFlip.Concat(firstFlip)), Describe(night, after));
                 Assert.That(night.Notifications.Count(n => n.Title == FlipNightRig.FailedTitle), Is.EqualTo(2), "each failed flip is told");
             } else {
                 Assert.That(SinceResume(night, entriesBefore), Is.Empty, "with no target the mount is sent nothing: " + Describe(night, after));
@@ -251,9 +252,8 @@ namespace OpenAstroAra.Test {
             });
 
             // Two minutes later the user presses Resume without touching the mount. The target is now 7.5
-            // minutes past the meridian by the plan's numbers and about 5.9 in the mount's frame, past
-            // the mount's own limit, so the go-to back to it brings the mount out on the right side and
-            // no flip is left to do.
+            // minutes past the meridian, past the mount's own limit, so the go-to back to it brings the
+            // mount out on the right side and no flip is left to do.
             night.Clock.Advance(TimeSpan.FromMinutes(2));
             var entriesBefore = night.Timeline.Count;
             var goTosBefore = night.Mount.GoTos.Count;
@@ -564,10 +564,11 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Mount.AtPark, Is.True, "precondition: the failed flip parked the mount. " + Describe(night, paused));
             var sentBefore = night.Mount.Commands.Count;
 
-            // The user presses Resume a few seconds later. By the plan's J2000 numbers the target is just
-            // past the 5 minutes. In today's sky, where the mount service's go-to would put the mount, it
-            // is only about 3.5 minutes past the meridian: still inside the pause.
-            night.Clock.Advance(TimeSpan.FromSeconds(6));
+            // While the run waits the user makes the wait after the meridian 8 minutes, and presses Resume two
+            // minutes later. By the plan's J2000 numbers the target is already past the 8 minutes. In today's
+            // sky, where the go-to would put the mount, it is about 7 minutes past the meridian: still inside.
+            night.FlipSettings.MinutesAfterMeridian = 8;
+            night.Clock.Advance(TimeSpan.FromMinutes(2));
             var held = await ResumeAndWaitAsync(night);
 
             Assert.That(held.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser), Describe(night, held));
@@ -583,7 +584,7 @@ namespace OpenAstroAra.Test {
             Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), Describe(night, done));
             var since = night.Mount.GoTos.Skip(goTosBefore).ToList();
             Assert.That(since, Is.Not.Empty, Describe(night, done));
-            Assert.That(since[0].TargetPastMeridian, Is.GreaterThanOrEqualTo(TimeSpan.FromMinutes(5)),
+            Assert.That(since[0].TargetPastMeridian, Is.GreaterThanOrEqualTo(TimeSpan.FromMinutes(8)),
                 "Resume's go-to puts the mount on the target outside the profile's pause, in the mount's own frame");
             Assert.That(night.Frames.Select(f => f.AtPark), Is.All.False);
         }

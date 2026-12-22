@@ -4402,6 +4402,12 @@ In case a longer duration is needed, a duration can be specified and the applica
   <data name="LblTrackingModeNotSupported" xml:space="preserve">
     <value>Tracking mode not supported by the mount</value>
   </data>
+  <data name="LblTrackingModesUnread" xml:space="preserve">
+    <value>Ara could not read from the mount which tracking rates it offers. Check the connection to the mount</value>
+  </data>
+  <data name="LblTrackingModeRefused" xml:space="preserve">
+    <value>The mount did not accept the tracking mode {0}. The reason is in the rig's log</value>
+  </data>
   <data name="Lbl_SequenceItem_Utility_Annotation_Description" xml:space="preserve">
     <value>A utility item to add annotations to a sequence</value>
   </data>

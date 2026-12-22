@@ -146,11 +146,12 @@ Future<void> _pumpPanel(
   WidgetTester t,
   _FakeLive fake, {
   _FakeGuider? guider,
+  SequenceRunStateNotifier Function() run = _IdleRun.new,
 }) async {
   await t.pumpWidget(
     ProviderScope(
       overrides: [
-        sequenceRunStateProvider.overrideWith(_IdleRun.new),
+        sequenceRunStateProvider.overrideWith(run),
         rigCameraTakingFramesProvider.overrideWithValue(false),
         activeServerProvider.overrideWithValue(
           const AraServer(hostname: 'localhost', port: 5555),
@@ -200,12 +201,33 @@ class _FakeRun extends SequenceRunStateNotifier {
       const SequenceRunStateInfo(runId: 'r1', state: SequenceRunState.running);
 }
 
+class _PausedRun extends SequenceRunStateNotifier {
+  @override
+  Future<SequenceRunStateInfo?> build() async =>
+      const SequenceRunStateInfo(runId: 'r1', state: SequenceRunState.paused);
+}
+
 class _IdleRun extends SequenceRunStateNotifier {
   @override
   Future<SequenceRunStateInfo?> build() async => null;
 }
 
 void main() {
+  testWidgets('a paused run shows the line and Resume; Clear calibration and Guide work (#1589)', (t) async {
+    final fake = _FakeLive(GuiderLive.fromJson({'connected': true, 'app_state': 'Stopped'}));
+    final guider = _FakeGuider();
+    await _pumpPanel(t, fake, guider: guider, run: _PausedRun.new);
+    expect(find.text('The run is paused. Press Resume to carry on.'), findsOneWidget);
+    expect(find.byKey(const Key('paused-run-resume')), findsOneWidget);
+    await t.tap(find.text('Clear calibration'));
+    await t.pump();
+    await t.pump();
+    expect(fake.calls, contains('clear_calibration'));
+    await t.tap(find.byKey(const Key('guide-camera-guide')));
+    await t.pump();
+    expect(guider.starts, 1);
+  });
+
   test('the live view parses and summarises', () {
     final v = _looping();
     expect(v.connected, isTrue);

@@ -247,6 +247,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     }
 
     private bool TryStartEpisode(EquipmentFaultEvent fault) {
+        var userResumedUtc = _sequencerResolver?.Invoke()?.LastUserResumeUtc;
         lock (_gate) {
             if (_disposed || _cts.IsCancellationRequested) {
                 return false;
@@ -264,7 +265,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 _recoveryWaiters[key] = (fault, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
             }
             var escalated = !recoverable
-                && _escalator.Observe(NormalizeType(fault.DeviceType), fault.Kind, DateTimeOffset.UtcNow);
+                && _escalator.Observe(NormalizeType(fault.DeviceType), fault.Kind, DateTimeOffset.UtcNow, userResumedUtc);
             _episodes[key] = Task.Run(() => RunEpisodeAsync(key, fault, escalated), CancellationToken.None);
             return true;
         }

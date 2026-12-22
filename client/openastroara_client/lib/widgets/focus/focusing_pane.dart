@@ -278,7 +278,13 @@ class MainFocusCard extends ConsumerWidget {
     }
     final run = live.run;
     final apiAvailable = ref.watch(autofocusApiProvider) != null;
-    final hasData = run.probes.any((p) => p.kept) || run.fit != null || live.frame != null;
+    final measured = run.probes.any((p) => p.kept) || run.fit != null;
+    final hasData = measured || live.frame != null;
+    const nothingMeasured = EmptyState(
+      icon: Icons.center_focus_weak,
+      title: 'Nothing measured',
+      message: 'No probe found enough stars to plot. Check the sky and the exposure, rough-focus by hand, then run again.',
+    );
 
     final subheadParts = <String>[
       if (focuser != null && focuserConnected) ...[
@@ -364,15 +370,15 @@ class MainFocusCard extends ConsumerWidget {
             const SizedBox(height: 16),
           ],
           if (!hasData && !run.isRunning) ...[
-            FitFill(child: EmptyState(
-              icon: Icons.center_focus_weak,
-              title: run.isFailed || run.isCancelled ? 'Nothing measured' : 'No autofocus yet',
-              message: run.isFailed || run.isCancelled
-                  ? 'No probe found enough stars to plot. Check the sky and the exposure, rough-focus by hand, then run again.'
-                  : focuserConnected
-                      ? 'Run autofocus to see the V-curve, the statistics and the focused field.'
-                      : 'Connect a focuser, then run autofocus to see the V-curve, the statistics and the focused field.',
-            )),
+            FitFill(child: run.isFailed || run.isCancelled
+                ? nothingMeasured
+                : EmptyState(
+                    icon: Icons.center_focus_weak,
+                    title: 'No autofocus yet',
+                    message: focuserConnected
+                        ? 'Run autofocus to see the V-curve, the statistics and the focused field.'
+                        : 'Connect a focuser, then run autofocus to see the V-curve, the statistics and the focused field.',
+                  )),
             if (run.state != AutofocusRunStates.idle)
               DetailsDisclosure(rows: detailsFor(run)),
           ] else ...[
@@ -385,7 +391,11 @@ class MainFocusCard extends ConsumerWidget {
             ],
             SizedBox(height: AraBreakpoints.isShort(context) ? 12 : 16),
             FitFill(child: FitBand(builder: (context, width, height) {
-              final chart = VCurveChart(run: run);
+              // A picture with too few stars to measure leaves no curve: the
+              // advice takes its place.
+              final chart = !measured && (run.isFailed || run.isCancelled)
+                  ? nothingMeasured
+                  : VCurveChart(run: run);
               Widget frame(double h) => FocusFrameView(
                 frame: live.frame,
                 height: h,
@@ -397,7 +407,7 @@ class MainFocusCard extends ConsumerWidget {
                     ? null
                     : 'at ${run.framePosition}${run.frameHfr != null && run.frameHfr! > 0 ? ' · HFR ${run.frameHfr!.toStringAsFixed(2)}' : ''}',
                 emptyText: run.isRunning
-                    ? 'The first measurable probe appears here.'
+                    ? l10n.focusFrameWaiting
                     : 'No frame from this run.',
               );
               if (width >= AraBreakpoints.sideBySide(context)) {

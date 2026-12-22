@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/planetarium_overlay.dart';
 import '../../state/alarm/safety_alarm_state.dart'
     show safetyAlarmShowingProvider;
+import '../../state/alarm/flip_alert_state.dart';
 import '../../state/app_shell_state.dart';
 import '../../state/shutdown_state.dart';
 import '../../state/simple_mode_state.dart';
@@ -199,8 +200,10 @@ class _LinuxPlanetariumOverlayState
         // Simple Mode keeps the sky loaded while it shows a frame, offstage
         // with its tickers off: the native overlay must hide then too.
         TickerMode.valuesOf(context).enabled &&
-        // The alarm and the shutdown window lie over every route but are none.
+        // The alarm, the flip alert and the shutdown window lie over every
+        // route but are none.
         !ref.watch(safetyAlarmShowingProvider) &&
+        ref.watch(flipAlertProvider.select((a) => a == null)) &&
         !ref.watch(shutdownProvider.select((s) => s.open));
     // Geometry and visibility can only be read/applied after this frame lays
     // the slot out.

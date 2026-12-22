@@ -287,6 +287,65 @@ namespace OpenAstroAra.Test {
             Assert.That(refused.Source, Is.EqualTo(MeridianFlipExecutor.RefusedSource), "stays on the run status until the resumed flip reports again");
         }
 
+        /// <summary>A mount 5 minutes past the meridian, at RA 5 h, and the profile that flips it there.</summary>
+        private void SetupMountAtTheFlip(double siderealHours = 5.0 + 5 / 60d) {
+            SetupProfile(recenter: false);
+            profileService.SetupGet(p => p.ActiveProfile.MeridianFlipSettings.MinutesAfterMeridian).Returns(5);
+            telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SideOfPier = PierSide.pierUnknown, SiderealTime = siderealHours,
+                Coordinates = new Coordinates(Angle.ByHours(5), Angle.ByDegree(60), Epoch.JNOW),
+            });
+        }
+
+        [TestCase(true, 6.5, 5.0833)]
+        [TestCase(false, 6.5, 5.0833)]
+        [TestCase(false, 5.1, 5.0833)]          // 1.5 degrees of sky away at Dec 60: at the meridian, not past it
+        [TestCase(true, 3.0, double.NaN)]       // nothing to check it against
+        public async Task A_target_far_from_the_mount_that_is_not_past_the_meridian_is_refused_with_an_alert(bool flipSafety, double targetRaHours, double siderealHours) {
+            SetupMountAtTheFlip(siderealHours);
+            SetupSafety(Safety(enabled: flipSafety));
+            var progress = new RecordingProgress();
+            var target = new Coordinates(Angle.ByHours(targetRaHours), Angle.ByDegree(62), Epoch.JNOW);
+
+            var ok = await CreateSafetySUT().MeridianFlip(target, TimeSpan.Zero, progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "the run pauses");
+            Assert.That(callLog, Is.Empty, "neither the mount nor the guider was asked anything");
+            var alert = published.Single();
+            Assert.That(alert.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(alert.Message, Does.Contain("away from the run's target").And.Contain("press Resume"));
+            Assert.That(progress.Reports.Single(r => r.Source == MeridianFlipExecutor.RefusedSource).Status, Does.StartWith("Flip refused: the mount points "));
+        }
+
+        [TestCase(2.0, 62)]       // far, and long past the meridian: the flip brings the mount back to it
+        [TestCase(5.01, 60.1)]    // where the mount points, give or take the drift of a night
+        public async Task A_target_past_the_meridian_or_close_to_the_mount_is_flipped_to(double targetRaHours, double targetDecDeg) {
+            SetupMountAtTheFlip();
+            SetupSafety(Safety(enabled: false));
+            var target = new Coordinates(Angle.ByHours(targetRaHours), Angle.ByDegree(targetDecDeg), Epoch.JNOW);
+
+            var ok = await CreateSafetySUT().MeridianFlip(target, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            telescope.Verify(t => t.MeridianFlip(target, It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(published, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_far_target_that_passes_the_meridian_during_the_wait_is_flipped_to() {
+            SetupMountAtTheFlip();
+            SetupSafety(Safety(enabled: false));
+            // 4 s short of 5 minutes past the meridian now, and past them once the 6 s are waited out.
+            var target = new Coordinates(Angle.ByHours(5 + 64 / 3600d), Angle.ByDegree(80), Epoch.JNOW);
+            Assert.That(await CreateSafetySUT().MeridianFlip(target, TimeSpan.Zero, Progress, CancellationToken.None), Is.False, "precondition: not yet past it now");
+
+            using var cts = new CancellationTokenSource();
+            var progress = new RecordingProgress { Then = r => { if (r is MeridianFlipExecutor.WaitStatus) { cts.Cancel(); } } };
+
+            await Assert.ThatAsync(() => CreateSafetySUT().MeridianFlip(target, TimeSpan.FromSeconds(66), progress, cts.Token),
+                Throws.InstanceOf<OperationCanceledException>(), "the flip started its wait");
+        }
+
         [Test]
         public async Task MeridianFlip_runs_the_full_recovery_sequence_in_order_when_a_guider_is_connected() {
             SetupProfile(recenter: true);
@@ -728,6 +787,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_solve_the_second_frame_did_not_confirm_fails_the_flip_and_says_so() {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            SetupSafetyRecenter(new CenteringSolveResult(new PlateSolveResult { Success = false },
+                    new OpenAstroAra.Equipment.Model.CaptureSequence(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []) {
+                OffsetRefused = true,
+            });
+            var sut = CreateSafetySUT();
+
+            Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+            Assert.That(published.Single().Message, Does.Contain("a second frame did not confirm it").And.Not.Contain("from the target"));
+        }
+
+        [Test]
         public async Task With_safety_off_a_failed_recenter_still_continues() {
             SetupProfile(recenter: true);
             SetupSafety(Safety(enabled: false));
@@ -952,7 +1026,7 @@ namespace OpenAstroAra.Test {
             var ask = published.Last();
             Assert.That(ask.Title, Is.EqualTo("Confirm this profile's meridian flip"));
             Assert.That(ask.Severity, Is.EqualTo(NotificationSeverity.Warning));
-            Assert.That(ask.Message, Does.Contain("When to stop"));
+            Assert.That(ask.Message, Does.Contain("When to stop").And.Contain("at least 60 s before the mount moves"));
         }
 
         [Test]
@@ -990,7 +1064,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task With_safety_off_an_unchanged_pier_side_warns_at_the_slew_and_records_the_flip_to_check_by_eye() {
             // A driver that always reports one pier side is why flip safety can be off: its flips
-            // must still be confirmable, or every flip alerts and waits 60 s for good.
+            // must still be confirmable, or every flip alerts for good.
             SetupProfile(recenter: true);
             SetupSafety(Safety(enabled: false, firstFlipConfirmed: false));
             // The SetUp mount reports pierEast before and after the "flip".
@@ -1129,6 +1203,48 @@ namespace OpenAstroAra.Test {
                 Has.Some.StartsWith(MeridianFlipExecutor.FirstFlipWaitText));
         }
 
+        // The two flips of 2026-12-15 (9 min 36 s and 11 min 3 s from the wait to the flip), and a flip with no wait.
+        [TestCase("00:09:35.8500000", 636, "The mount moves in about 10 min 36 s.", "the mount moves in 10:36")]
+        [TestCase("00:11:02.7400000", 723, "The mount moves in about 12 min 3 s.", "the mount moves in 12:03")]
+        [TestCase("00:00:00", 60, "The mount moves in 60 s.", "the mount moves in 1:00")]
+        public async Task An_unconfirmed_flip_is_announced_with_the_real_time_until_the_mount_moves(string timeToFlip, int secondsLeft, string alert, string status) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+            sut.FirstFlipConfirmWait = TimeSpan.FromSeconds(60);
+            using var cts = new CancellationTokenSource();
+            var progress = new RecordingProgress { Then = _ => cts.Cancel() }; // the first report is enough
+
+            await Assert.CatchAsync<OperationCanceledException>(
+                () => sut.MeridianFlip(SafeTarget, TimeSpan.Parse(timeToFlip, System.Globalization.CultureInfo.InvariantCulture), progress, cts.Token));
+
+            var announced = published.Single();
+            Assert.That(announced.Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(announced.Message, Does.Contain(alert).And.Not.Contain("starts in"));
+            Assert.That(progress.Reports, Has.Count.EqualTo(2));
+            Assert.That((progress.Reports[1].Source, progress.Reports[1].Status), Is.EqualTo(("MeridianFlip", string.Empty)), "a Stop or an Abort during the notice ends the wait on the run status");
+            var first = progress.Reports[0];
+            Assert.That(first, Is.TypeOf<MeridianFlipExecutor.WaitStatus>(), "the run status counts down from here");
+            Assert.That((first.Source, ((MeridianFlipExecutor.WaitStatus)first).SecondsLeft), Is.EqualTo((MeridianFlipExecutor.WaitSource, secondsLeft)));
+            Assert.That(first.Status, Does.StartWith(MeridianFlipExecutor.FirstFlipWaitText).And.EndWith(status), "the same number as the countdown");
+        }
+
+        [Test]
+        public async Task The_countdown_of_an_unconfirmed_flip_runs_on_from_the_notice_into_the_meridian_wait() {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety(firstFlipConfirmed: false));
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+            sut.FirstFlipConfirmWait = TimeSpan.FromSeconds(1);
+            var progress = new RecordingProgress();
+
+            await sut.MeridianFlip(SafeTarget, TimeSpan.FromSeconds(2), progress, CancellationToken.None);
+
+            Assert.That(progress.Reports.OfType<MeridianFlipExecutor.WaitStatus>().Select(w => w.SecondsLeft).Take(2), Is.EqualTo(Enumerable.Range(2, 2).Reverse()));
+            Assert.That(progress.Reports.OfType<MeridianFlipExecutor.WaitStatus>().Select(w => w.Unconfirmed), Is.All.True, "through the notice and the wait");
+        }
+
         [Test]
         public async Task A_confirmed_profile_flips_without_the_announce() {
             SetupProfile(recenter: false);
@@ -1136,10 +1252,13 @@ namespace OpenAstroAra.Test {
             SetupHealthyTrackingMount();
             var sut = CreateSafetySUT();
 
-            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+            var progress = new RecordingProgress();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.FromSeconds(1), progress, CancellationToken.None);
 
             Assert.That(ok, Is.True);
             Assert.That(published, Is.Empty, "a confirmed profile's flip is silent");
+            Assert.That(progress.Reports.OfType<MeridianFlipExecutor.WaitStatus>().Select(w => w.Unconfirmed), Is.Not.Empty.And.All.False);
             profileStore.Verify(p => p.UpdateSafetyPolicies(It.IsAny<Func<SafetyPoliciesDto, SafetyPoliciesDto?>>()), Times.Never);
         }
 
@@ -1289,6 +1408,21 @@ namespace OpenAstroAra.Test {
             Assert.That(callLog, Has.None.EqualTo("Park"));
             Assert.That(callLog.Where(c => c.StartsWith("SetTracking", StringComparison.Ordinal)), Is.EqualTo(TrackingOffThenOn));
             guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once, "only the flip's own stop: nothing stops the guider again");
+        }
+
+        [Test]
+        public async Task A_calibration_that_failed_after_a_good_flip_is_not_run_a_second_time() {
+            // Rig night 2026-12-15: 3 min 23 s of pulses per try, and the same pulses move the same star as far.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            var asked = SetupGuidingStarts(Refused, Refused);
+            guider.SetupGet(g => g.LastStartError).Returns("RA Calibration Failed: star did not move enough");
+            guider.SetupGet(g => g.LastStartEndedForGood).Returns(true);
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(asked, Has.Count.EqualTo(1));
+            Assert.That(published.Single().Message, Does.Contain("the calibration failed: the guide star did not move enough in RA"));
         }
 
         [Test]
@@ -1832,7 +1966,11 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>One guided flip that changes the pier side, on a store that keeps its settings.</summary>
-        private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt = true) {
+        /// <param name="measuredBefore">What Ara saw the guider measure before the flip, and on which side; null = nothing.</param>
+        /// <param name="measuredAfter">The same after the flip.</param>
+        /// <param name="heldBefore">What the guider holds before the flip, when that is not what Ara saw being measured.</param>
+        private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt,
+                MeasuredGuiderCalibration? measuredBefore, MeasuredGuiderCalibration? measuredAfter, GuiderCalibrationData? heldBefore = null) {
             var sut = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = mode }, AutofocusLogging(), null, 10);
             var kept = new GuiderAdvancedSettingsDto() with { CalFlipRequiresDecFlip = known };
             profileStore.Setup(p => p.GetGuiderAdvancedSettings()).Returns(() => kept);
@@ -1841,7 +1979,9 @@ namespace OpenAstroAra.Test {
                 Connected = true, TrackingEnabled = true, SideOfPier = callLog.Contains("Flip") ? PierSide.pierEast : PierSide.pierWest,
             });
             guider.Setup(g => g.GetCalibration(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => callLog.Contains("Flip") ? Calibration(99.0, -168.5) : Calibration(-80.1, 12.1));
+                .ReturnsAsync(() => callLog.Contains("Flip") ? measuredAfter?.Data : heldBefore ?? measuredBefore?.Data);
+            guider.Setup(g => g.GetMeasuredCalibration(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => callLog.Contains("Flip") ? measuredAfter : measuredBefore);
             guider.Setup(g => g.SetFlipReversesDec(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .Callback<bool, CancellationToken>((on, _) => callLog.Add($"SetFlipReversesDec({on})")).ReturnsAsync(guiderTakesIt);
             var calibrations = new List<bool>();
@@ -1849,6 +1989,45 @@ namespace OpenAstroAra.Test {
                 .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).ReturnsAsync(true);
             Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
             return (kept, calibrations);
+        }
+
+        private Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt = true) =>
+            FlipAndLearn(known, mode, guiderTakesIt, new(Calibration(-80.1, 12.1), "West"), new(Calibration(99.0, -168.5), "East"));
+
+        [TestCase("West")]
+        [TestCase(null)]
+        public async Task Two_calibrations_Ara_saw_measured_teach_the_Dec_direction_whatever_the_guider_says_of_its_side(string? pierSide) {
+            // The second flip of 2026-12-15. Guider 2.2 does not say which side its calibration is from.
+            var (kept, _) = await FlipAndLearn(null, "auto_restore", true,
+                new(Calibration(-83.9, 9.5) with { PierSide = pierSide }, "West"),
+                new(Calibration(96.1, -172.4) with { PierSide = pierSide is null ? null : "East" }, "East"));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
+        }
+
+        [Test]
+        public async Task A_calibration_the_guider_turned_itself_teaches_nothing() {
+            // The first flip of 2026-12-15 as "before": measured on the East side as -80.1/12.1, then turned by the guider to
+            // 99.9/12.1 when it guided on the West side. With a fresh calibration after this run's flip it reads as "keeps Dec".
+            var measured = new MeasuredGuiderCalibration(Calibration(-80.1, 12.1), "East");
+            var after = new MeasuredGuiderCalibration(Calibration(-80.1, 12.1), "East");
+            var (kept, calibrations) = await FlipAndLearn(null, "auto_restore", true, measured, after, heldBefore: Calibration(99.9, 12.1) with { PierSide = "West" });
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.Null, "the next flip calibrates again");
+            Assert.That(callLog, Has.None.StartsWith("SetFlipReversesDec"));
+        }
+
+        [TestCase("not seen before the flip")]
+        [TestCase("measured on the other side")]
+        [TestCase("not the one the guider holds")]
+        [TestCase("no new one after the flip")]
+        public async Task Without_a_measured_calibration_on_each_side_nothing_is_learned(string what) {
+            MeasuredGuiderCalibration before = new(Calibration(-80.1, 12.1), what == "measured on the other side" ? "East" : "West");
+            MeasuredGuiderCalibration after = new(Calibration(99.0, -168.5), "East");
+            var (kept, _) = await FlipAndLearn(null, "auto_restore", true,
+                what == "not seen before the flip" ? null : before,
+                what == "no new one after the flip" ? null : after,
+                heldBefore: what == "not the one the guider holds" ? Calibration(-60.0, 32.2) : before.Data);
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.Null);
         }
 
         [TestCase("auto_restore")]

@@ -160,6 +160,9 @@ class WsEventStream {
   bool _sessionBound = false;
   int _reconnectAttempt = 0;
   int? _lastSeq;
+  // Events of the gap still to come on this socket: the server says how many it
+  // sends again, and sends them before anything new.
+  int _replaysLeft = 0;
   bool _disposed = false;
   bool _opening = false;
 
@@ -314,6 +317,7 @@ class WsEventStream {
       'X-Ara-Session': ?sessionId,
     });
     _socket = socket;
+    _replaysLeft = 0;
     // ALWAYS send a resume frame as the very first message so the server answers
     // with a resume-response control frame, which flips the link to `connected`
     // without waiting for the first live event on an idle server.
@@ -412,11 +416,15 @@ class WsEventStream {
       if (decoded['resumed'] == false && decoded['code'] != null) {
         _lastSeq = null;
       }
+      final missed = decoded['missed_events'];
+      _replaysLeft = decoded['resumed'] == true && missed is int ? missed : 0;
       return;
     }
+    final replayed = _replaysLeft > 0;
+    if (replayed) _replaysLeft--;
     final WsEvent event;
     try {
-      event = WsEvent.fromJson(decoded);
+      event = WsEvent.fromJson(decoded, replayed: replayed);
     } on FormatException {
       return; // malformed envelope — skip it rather than kill the stream
     }

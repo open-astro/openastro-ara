@@ -97,7 +97,9 @@ public sealed record FocusCalibrationSampleDto(
 /// <param name="BacklashUpSteps">§59.7 (#1139) — the focuser's UPWARD backlash in steps, measured by the probe the
 /// calibrating sweep appends (how far short of best the focuser stops after an upward move, read off the fitted V).
 /// 0 = none detected. Null when the probe could not measure (too few stars, no usable model) or on a calibration
-/// recorded before this field existed. Only the upward direction matters: every other move approaches from above.</param>
+/// recorded before this field existed. Only the upward direction matters: every other move approaches from above.
+/// A verified value above 0 is kept until another such value is measured, the focuser changes or the calibration is
+/// cleared, and a sequence's autofocus then does not measure again (2026-12-15).</param>
 /// <param name="BacklashVerified">True when a compensated upward move (best + <see cref="BacklashUpSteps"/>) landed back
 /// at the baseline HFR. Recorded for the run record. Moves are never compensated by adding steps: every landing comes
 /// down from above, and <see cref="BacklashUpSteps"/> only sizes that overshoot (1.5×, never less than one sweep step;

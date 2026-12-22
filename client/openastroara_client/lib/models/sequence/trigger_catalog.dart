@@ -142,6 +142,8 @@ const String autofocusAfterExposuresType =
 /// run builder adds it from the profile's autofocus temperature trigger.
 const String autofocusAfterTempChangeType =
     'OpenAstroAra.Sequencer.Trigger.Autofocus.AutofocusAfterTemperatureChangeTrigger, OpenAstroAra.Sequencer';
+const autofocusAfterHfrIncreaseType =
+    'OpenAstroAra.Sequencer.Trigger.Autofocus.AutofocusAfterHFRIncreaseTrigger, OpenAstroAra.Sequencer';
 
 /// #1264 — the unguided exposure guard the run builder attaches to each
 /// imaging loop on a rig without a guider.
@@ -308,8 +310,7 @@ const List<TriggerDef> triggerCatalog = [
   // Amount% above the best HFR since the last AF (catches drift the time
   // trigger missed).
   TriggerDef(
-    type:
-        'OpenAstroAra.Sequencer.Trigger.Autofocus.AutofocusAfterHFRIncreaseTrigger, OpenAstroAra.Sequencer',
+    type: autofocusAfterHfrIncreaseType,
     label: 'Autofocus After HFR Increase',
     icon: Icons.trending_up_outlined,
     fields: [

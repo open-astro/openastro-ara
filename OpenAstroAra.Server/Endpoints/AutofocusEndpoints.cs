@@ -85,9 +85,10 @@ public static class AutofocusEndpoints {
             .Produces<AutofocusRunDto>(StatusCodes.Status200OK)
             .WithName("GetAutofocusState");
 
-        // §59.12 — the rendered picture of the run: the latest kept probe while the sweep runs, the
-        // confirmation frame at best focus once it completes (auto-stretched, star rings, ≤1024 px). 204 until
-        // a frame exists. X-Frame-Seq lets a poller change-detect without a separate state read.
+        // §59.12 — the rendered picture of the run: the latest probe while it runs, the confirmation frame at
+        // best focus once it completes (auto-stretched, star rings, ≤1024 px). A probe too blurred to measure is
+        // shown too, with a null frame_hfr; a measurable coarse-search probe only on a run the user started, and a
+        // backlash shot never. 204 until a frame exists. X-Frame-Seq lets a poller change-detect without a separate state read.
         autofocus.MapGet("/frame", (AutofocusRunTracker tracker, HttpContext http) => {
             var frame = tracker.GetFrame();
             if (frame is null) {

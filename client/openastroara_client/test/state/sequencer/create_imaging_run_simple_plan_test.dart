@@ -302,9 +302,9 @@ void main() {
     expect(jsonEncode(seq.bodies.single), contains(startGuidingType));
   });
 
-  // The profile's refocus-on-temperature amount reaches the run, plan or not.
+  // The profile's refocus amounts (star size, temperature) reach the run, plan or not.
   for (final withPlan in [true, false]) {
-    testWidgets('the profile\'s temperature refocus becomes the run\'s trigger (plan: $withPlan)', (
+    testWidgets('the profile\'s star-size and temperature refocus become the run\'s triggers (plan: $withPlan)', (
       tester,
     ) async {
       container.dispose();
@@ -319,6 +319,7 @@ void main() {
         () => loadSection(container, autofocusSettingsProvider, 'autofocus', {
           ...rigDefaults['autofocus']!,
           'trigger_temp_delta_c': 1.5,
+          'trigger_hfr_drift_pct': 12.0,
         }),
       );
       await _run(
@@ -333,6 +334,8 @@ void main() {
       final json = jsonEncode(seq.bodies.single);
       expect(json, contains('AutofocusAfterTemperatureChange'));
       expect(json, contains('"Amount":1.5'));
+      expect(json, contains('AutofocusAfterHFRIncreaseTrigger'));
+      expect(json, contains('"Amount":12.0'));
     });
   }
 }

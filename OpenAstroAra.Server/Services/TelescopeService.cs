@@ -93,6 +93,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // Test seam (ADR 0011 rule 4): the adapter the lifecycle builds for a selected device.
     internal Func<DiscoveredDeviceDto, ITelescopeDevice> DeviceFactory { init => _createDevice = value; }
     private TelescopeCapabilitiesDto? _capabilities;
+    // Rig night 2026-12-15: abilities read while the bridge was still latched, or with a read that threw, are only
+    // provisional. They are read again on the next clean ticks, for at most this long, so a driver that never answers
+    // one of them is not asked for ever.
+    internal TimeSpan CapabilityRereadWindow { get; init; } = TimeSpan.FromSeconds(30);
+    private bool _capabilitiesProvisional;
+    // Set by the first clean tick after a doubtful read, cleared by a tick that is not clean.
+    private DateTimeOffset? _capabilityRereadsEnd;
+    // Whether the mount answered TrackingRates and CanSetTracking: "could not read" is not "not supported".
+    private bool _trackingModesUnread;
+    private bool _capabilityFailureLogged;
     // #1971 — the driver's actions, read with the capabilities once per connect (a Polar Aligner may ride on them).
     private IDriverActions? _mountActions;
     // #2073 — the mount type, read with the capabilities once per connect; null = unknown (the counterweight
@@ -251,6 +261,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private void ResetSessionLocked() {
         Interlocked.Increment(ref _sessionEpoch); // #2089 — a pose kept across this boundary is stale
         _capabilities = null;       // re-read for the new device
+        _capabilitiesProvisional = false;
+        _capabilityRereadsEnd = null;
+        _trackingModesUnread = false;
+        _capabilityFailureLogged = false;
         _mountActions = null;
         _alignmentMode = null;
         _axisBands = null;          // #1064 — per-axis rate bands re-read for the new device
@@ -1550,15 +1564,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // there, or the #1193 latch on any read, is a failed read for read health and the clean-read gate. A driver
     // that always refuses an optional property (a not-implemented AtHome or SideOfPier) still reads clean.
     private DeviceRead ReadTick(ITelescopeDevice client) {
-        bool needCaps;
-        bool needAxisRates;
         bool needEquatorialSystem;
         bool readPierSide;
         lock (_gate) {
-            needCaps = _capabilities is null;
-            // #1064 — retried only until settled (see _axisRatesSettled): a thrown read is
-            // transient; an empty result is the mount's answer and terminal.
-            needAxisRates = !_axisRatesSettled;
             needEquatorialSystem = !_equatorialSystemKnown;
             readPierSide = !_sideOfPierUnsupported;
         }
@@ -1583,14 +1591,34 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 _latchedSlewHoldExpiredLogged = false;
             }
         }
+        // A tick that answered without the latch and with RA/Dec: only such a tick's abilities are the mount's word.
+        var cleanTick = positionError is null && !(readError is not null && IsLatchedBridgeFault(readError));
+        bool needCaps;
+        bool needAxisRates;
+        bool lastCapabilityRead;
+        TelescopeCapabilitiesDto? previousCaps;
+        AlignmentMode? previousAlignment;
+        IDriverActions? previousActions;
+        lock (_gate) {
+            var now = DateTimeOffset.UtcNow;
+            _capabilityRereadsEnd = cleanTick ? _capabilityRereadsEnd ?? now + CapabilityRereadWindow : null;
+            lastCapabilityRead = now >= _capabilityRereadsEnd;
+            needCaps = _capabilities is null || (_capabilitiesProvisional && cleanTick);
+            // #1064 — retried only until settled (see _axisRatesSettled): a thrown read is transient; an empty
+            // result is the mount's answer and terminal. Not asked again of a mount that is still not answering.
+            needAxisRates = !_axisRatesSettled && (needCaps || !_capabilitiesProvisional);
+            (previousCaps, previousAlignment, previousActions) = (_capabilities, _alignmentMode, _mountActions);
+        }
         // The two pad-axis AxisRates reads feed BOTH the caps DTO's rate list and the #1064
         // clamp cache — one pair of GETs, only while either still needs them.
         var pad = needCaps || needAxisRates ? ReadPadAxisBands(client) : default;
-        var caps = needCaps ? ReadCapabilities(client, pad) : null;
-        var alignmentMode = needCaps ? ReadAlignmentMode(client) : null;
-        var actions = needCaps
-            ? new LiveDriverActions(LiveDriverActions.Read(() => client.SupportedActions), () => _lifecycle.IsLive(client), client.Action)
-            : null;
+        var reads = new CapabilityReads();
+        var caps = needCaps ? ReadCapabilities(client, pad, reads, previousCaps) : null;
+        var alignmentMode = needCaps ? ReadAlignmentMode(client, reads, previousAlignment) : null;
+        var actions = needCaps ? ReadDriverActions(client, reads, previousActions) : null;
+        // Abilities from a doubtful tick, or with a read that threw, are kept but asked for again.
+        var capsProvisional = !cleanTick || (reads.Failed.Count > 0 && !lastCapabilityRead);
+        var capsFailureToLog = false;
         var axisReadsCompleted = needAxisRates && pad.Primary is not null && pad.Secondary is not null;
         // Retried every pass until one read succeeds (null = read failed; a genuine "Other" from
         // the device counts as success and stops the retries).
@@ -1621,6 +1649,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 }
                 if (caps is not null) {
                     _capabilities = caps;
+                    _capabilitiesProvisional = capsProvisional;
+                    _trackingModesUnread = (caps.SupportedSiderealRates.Count == 0 && reads.Failed.Contains(nameof(client.TrackingRates)))
+                        || (!caps.CanSetTracking && reads.Failed.Contains(nameof(client.CanSetTracking)));
+                    capsFailureToLog = reads.Failed.Count > 0 && !_capabilityFailureLogged;
+                    _capabilityFailureLogged |= capsFailureToLog;
                     _mountActions = actions;
                     _alignmentMode = alignmentMode;
                 }
@@ -1633,9 +1666,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                     // is belt-and-braces, not a retry path).
                     _axisBands[0] = _axisBands[0] is { Count: > 0 } ? _axisBands[0] : pad.Primary ?? _axisBands[0];
                     _axisBands[1] = _axisBands[1] is { Count: > 0 } ? _axisBands[1] : pad.Secondary ?? _axisBands[1];
-                    republishedBands = RepublishPadBandsLocked(); // #1230 — caps built before an axis answered catch up here
-                    var mountCannotMoveAxis = (caps ?? _capabilities)?.CanMoveAxis == false; // under _gate like every caps read
-                    var windowElapsed = DateTimeOffset.UtcNow >= _axisRatesDeadline;
+                    // Provisional abilities decide nothing: their CanMoveAxis=false may be a read that threw.
+                    var mountCannotMoveAxis = !_capabilitiesProvisional && _capabilities?.CanMoveAxis == false;
+                    var windowElapsed = !_capabilitiesProvisional && DateTimeOffset.UtcNow >= _axisRatesDeadline;
                     // Both axes known across passes (primary on one, secondary on a later one)
                     // counts as completed too — no point re-reading until the window closes.
                     var bothKnown = _axisBands[0] is { Count: > 0 } && _axisBands[1] is { Count: > 0 };
@@ -1652,6 +1685,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                             axisRatesUnknownValues = (MaxOf(_axisBands[0]), MaxOf(_axisBands[1]));
                         }
                     }
+                }
+                if (needAxisRates || caps is not null) {
+                    republishedBands = RepublishPadBandsLocked(); // #1230 — caps built before an axis answered catch up here
                 }
                 if (equatorialSystem is not null) {
                     _equatorialSystemRaw = equatorialSystem.Value;
@@ -1724,9 +1760,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                         _faults?.Recovered(trackingLostFault);
                     }
                 }
-                // Outside the lock: it does profile IO. caps is non-null only on the first read of a connect.
+                // Outside the lock: it does profile IO. caps is non-null only on the first read of a connect and its re-reads.
+                if (capsFailureToLog) {
+                    LogCapabilitiesUnread(watchedDevice?.Name ?? "?", string.Join(", ", reads.Failed), reads.FirstReason ?? "no reason given");
+                }
                 if (caps is not null) {
-                    if (alignmentMode is null) {
+                    if (alignmentMode is null && previousCaps is null && !reads.Failed.Contains(nameof(client.AlignmentMode))) {
                         LogAlignmentModeUnknown(watchedDevice?.Name ?? "?"); // once per connect, with the caps
                     }
                     MaybeAutoPopulateOptics(caps);
@@ -2013,59 +2052,46 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         : tracking ? "tracking"
         : "idle";
 
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: an unsupported capability property throws; each flag falls back to false (and the rate list to empty) rather than failing the whole capability read. The RA/Dec range is fixed, so there is no essential field whose failure should null the whole DTO. CA1031's log-and-recover boundary applies.")]
-    private static TelescopeCapabilitiesDto ReadCapabilities(ITelescopeDevice c, (IReadOnlyList<(double Min, double Max)>? Primary, IReadOnlyList<(double Min, double Max)>? Secondary) pad) {
-        // Read each slew capability in its OWN try: an older driver can THROW NotImplemented from
-        // CanSlewAsync, and a combined `CanSlewAsync || CanSlew` in one try would then fall to false
-        // even when sync CanSlew is true. CanSlew is true if the mount supports either goto mode.
-        bool canSlewAsync = false;
-        try { canSlewAsync = c.CanSlewAsync; } catch (Exception) { canSlewAsync = false; }
-        bool canSlewSync = false;
-        try { canSlewSync = c.CanSlew; } catch (Exception) { canSlewSync = false; }
-        var canSlew = canSlewAsync || canSlewSync;
-        bool canSync;
-        try { canSync = c.CanSync; } catch (Exception) { canSync = false; }
-        bool canPark;
-        try { canPark = c.CanPark; } catch (Exception) { canPark = false; }
-        bool canUnpark;
-        try { canUnpark = c.CanUnpark; } catch (Exception) { canUnpark = false; }
-        bool canSetTracking;
-        try { canSetTracking = c.CanSetTracking; } catch (Exception) { canSetTracking = false; }
-        bool canPulseGuide;
-        try { canPulseGuide = c.CanPulseGuide; } catch (Exception) { canPulseGuide = false; }
-        bool canFindHome;
-        try { canFindHome = c.CanFindHome; } catch (Exception) { canFindHome = false; }
-        // Optics: ASCOM reports these in METRES; convert via OpticsMmFromMetres
-        // (×1000, non-positive → null). Each in its own try (most mounts
-        // NotImplement them → null).
-        double? focalLengthMm = null;
-        try { focalLengthMm = OpticsMmFromMetres(c.FocalLength); } catch (Exception) { focalLengthMm = null; }
-        double? apertureMm = null;
-        try { apertureMm = OpticsMmFromMetres(c.ApertureDiameter); } catch (Exception) { apertureMm = null; }
-        bool canMoveAxis;
+    private static TelescopeCapabilitiesDto ReadCapabilities(ITelescopeDevice c,
+            (IReadOnlyList<(double Min, double Max)>? Primary, IReadOnlyList<(double Min, double Max)>? Secondary) pad,
+            CapabilityReads reads, TelescopeCapabilitiesDto? previous) {
+        // Each slew capability is its OWN read: an older driver can THROW NotImplemented from CanSlewAsync, and a
+        // combined read would then fall to false even when sync CanSlew is true. CanSlew is true if the mount
+        // supports either goto mode.
+        var canSlewAsync = reads.Read(nameof(c.CanSlewAsync), () => c.CanSlewAsync, false, previous?.CanSlew == true);
+        var canSlewSync = reads.Read(nameof(c.CanSlew), () => c.CanSlew, false, previous?.CanSlew == true);
+        var canSync = reads.Read(nameof(c.CanSync), () => c.CanSync, false, previous?.CanSync == true);
+        var canPark = reads.Read(nameof(c.CanPark), () => c.CanPark, false, previous?.CanPark == true);
+        var canUnpark = reads.Read(nameof(c.CanUnpark), () => c.CanUnpark, false, previous?.CanUnpark == true);
+        var canSetTracking = reads.Read(nameof(c.CanSetTracking), () => c.CanSetTracking, false, previous?.CanSetTracking == true);
+        var canPulseGuide = reads.Read(nameof(c.CanPulseGuide), () => c.CanPulseGuide, false, previous?.CanPulseGuide == true);
+        var canFindHome = reads.Read(nameof(c.CanFindHome), () => c.CanFindHome, false, previous?.CanFindHome == true);
+        // Optics: ASCOM reports these in METRES; convert via OpticsMmFromMetres (×1000, non-positive → null). Each
+        // is its own read (most mounts NotImplement them → null).
+        var focalLengthMm = reads.Read(nameof(c.FocalLength), () => OpticsMmFromMetres(c.FocalLength), null, previous?.FocalLengthMm);
+        var apertureMm = reads.Read(nameof(c.ApertureDiameter), () => OpticsMmFromMetres(c.ApertureDiameter), null, previous?.ApertureDiameterMm);
         // The direction pad drives BOTH axes (N/S = secondary, E/W = primary, corners = both), so
         // gate it conservatively on the mount supporting MoveAxis on each — a mount that can move only
         // one axis would silently fail the other half of the pad. The bands below are the primary
         // axis's bands intersected with the secondary's (PadBandsFrom, #1126/#1230).
-        try {
-            canMoveAxis = c.CanMoveAxis(TelescopeAxis.Primary) && c.CanMoveAxis(TelescopeAxis.Secondary);
-        } catch (Exception) {
-            canMoveAxis = false;
-        }
+        var canMoveAxis = reads.Read(nameof(c.CanMoveAxis),
+            () => c.CanMoveAxis(TelescopeAxis.Primary) && c.CanMoveAxis(TelescopeAxis.Secondary), false, previous?.CanMoveAxis == true);
+        // All or nothing: a list torn by a failure half way is never reported. Empty = the mount didn't say.
+        var rates = reads.Read<IReadOnlyList<string>>(nameof(c.TrackingRates),
+            () => [.. ((System.Collections.IEnumerable)c.TrackingRates).Cast<DriveRate>().Select(rate => rate.ToString())], [], previous?.SupportedSiderealRates ?? []);
         var padBands = PadBandsFrom(pad);
         return new TelescopeCapabilitiesDto(
-            CanSlew: canSlew, CanSync: canSync, CanPark: canPark, CanUnpark: canUnpark,
+            CanSlew: canSlewAsync || canSlewSync, CanSync: canSync, CanPark: canPark, CanUnpark: canUnpark,
             CanSetTracking: canSetTracking, CanPulseGuide: canPulseGuide, CanFindHome: canFindHome,
-            SupportedSiderealRates: ReadSiderealRates(c),
+            SupportedSiderealRates: rates,
             FocalLengthMm: focalLengthMm, ApertureDiameterMm: apertureMm,
             CanMoveAxis: canMoveAxis,
             MoveAxisRatesDegPerSec: [.. EndpointsOf(padBands)],
             MoveAxisRateBandsDegPerSec: BandDtosOf(padBands),
             // #1264 — the bridge's spec sheet rides the same once-per-connect read; null without one.
-            MountSpecs: MountSpecSheet.TryRead(c),
+            MountSpecs: MountSpecSheet.TryRead(c) ?? previous?.MountSpecs,
             // #2173 — the same once-per-connect read: does the driver's FindHome search a home sensor?
-            HomeIsSensorSearch: ReadHomeIsSensorSearch(c));
+            HomeIsSensorSearch: ReadHomeIsSensorSearch(c) || previous?.HomeIsSensorSearch == true);
     }
 
     /// <summary>#1971 — the connected mount's driver actions, or null when it is not connected.</summary>
@@ -2246,14 +2272,39 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     internal static double? OpticsMmFromMetres(double metres) =>
         metres > 0 ? metres * 1000.0 : null;
 
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: a driver that does not implement AlignmentMode throws; null means 'unknown', which keeps the counterweight check on (fail-safe) rather than failing the capability read. CA1031's log-and-recover boundary applies.")]
-    private static AlignmentMode? ReadAlignmentMode(ITelescopeDevice c) {
-        try {
-            var mode = c.AlignmentMode;
-            return Enum.IsDefined(mode) ? mode : null;
-        } catch (Exception) {
-            return null;
+    // Null means 'unknown', which keeps the counterweight check on (fail-safe).
+    private static AlignmentMode? ReadAlignmentMode(ITelescopeDevice c, CapabilityReads reads, AlignmentMode? previous) =>
+        reads.Read(nameof(c.AlignmentMode), () => c.AlignmentMode is var mode && Enum.IsDefined(mode) ? mode : (AlignmentMode?)null, null, previous);
+
+    // The carrier object stands for the connection (a Polar Aligner may hold it), so a re-read that lists the same
+    // actions keeps it.
+    private IDriverActions ReadDriverActions(ITelescopeDevice client, CapabilityReads reads, IDriverActions? previous) {
+        var listed = reads.Read<IReadOnlyList<string>>(nameof(client.SupportedActions),
+            () => client.SupportedActions?.ToArray() ?? [], [], previous?.SupportedActions ?? []);
+        return previous is not null && previous.SupportedActions.SequenceEqual(listed)
+            ? previous
+            : new LiveDriverActions(listed, () => _lifecycle.IsLive(client), client.Action);
+    }
+
+    /// <summary>One pass over the mount's abilities, each read on its own. A property the driver does not implement is
+    /// an answer (the mount cannot); any other error is not: the ability keeps what an earlier pass of this connection
+    /// read, and the pass is asked for again.</summary>
+    private sealed class CapabilityReads {
+        public List<string> Failed { get; } = [];
+        public string? FirstReason { get; private set; }
+
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Per-field read boundary: one ability that throws must not fail the rest; it is recorded, logged once and read again. CA1031's log-and-recover boundary applies.")]
+        public T Read<T>(string property, Func<T> read, T notImplemented, T lastKnown) {
+            try {
+                return read();
+            } catch (ASCOM.NotImplementedException) {
+                return notImplemented;
+            } catch (Exception ex) {
+                Failed.Add(property);
+                FirstReason ??= ex.Message;
+                return lastKnown;
+            }
         }
     }
 
@@ -2266,6 +2317,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope '{Device}': could not read {Properties} after the connect ({Reason}); asking again while the mount answers")]
+    private partial void LogCapabilitiesUnread(string device, string properties, string reason);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Mount {Device} did not report its AlignmentMode; the counterweight check on a GoTo stays on, as for a German equatorial mount (#2073)")]
     private partial void LogAlignmentModeUnknown(string device);
 
@@ -2277,22 +2331,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         } catch (Exception) {
             return null;
         }
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: TrackingRates (or enumerating it) can throw on a driver that does not implement it; the supported-rate list falls back to empty rather than failing the whole capability read. CA1031's log-and-recover boundary applies.")]
-    private static List<string> ReadSiderealRates(ITelescopeDevice c) {
-        var rates = new List<string>();
-        try {
-            foreach (DriveRate rate in c.TrackingRates) {
-                rates.Add(rate.ToString());
-            }
-        } catch (Exception) {
-            // Discard any rates accumulated before a mid-enumeration failure so we never report a
-            // partial/torn list — an all-or-nothing read (empty == "rates unknown").
-            rates.Clear();
-        }
-        return rates;
     }
 
     // #1193 — the phrases AlpacaBridge reports once it has latched after a mount link blip. Matched

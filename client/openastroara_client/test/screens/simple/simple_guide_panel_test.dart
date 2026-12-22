@@ -12,6 +12,8 @@ import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/screens/simple/simple_guide_panel.dart';
+import 'package:openastroara/services/sequence_api.dart' show SequenceClient;
+import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/services/guider_api.dart' show GuiderClient, GuideStartFailed;
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/models/guiding_assistant.dart';
@@ -40,10 +42,36 @@ import 'package:openastroara/l10n_delegates.dart';
 
 /// The Queue's run state, as the rig last said it.
 class _Run extends SequenceRunStateNotifier {
-  _Run(this.run);
+  _Run(this.run, {this.waitLeft});
   final SequenceRunState run;
+  final int? waitLeft;
   @override
-  Future<SequenceRunStateInfo?> build() async => SequenceRunStateInfo(sequenceId: 's', runId: 'r', state: run);
+  Future<SequenceRunStateInfo?> build() async => SequenceRunStateInfo(
+      sequenceId: 's', runId: 'r', state: run,
+      reasonCode: waitLeft == null ? null : 'meridian', meridianWaitSecondsLeft: waitLeft);
+}
+
+/// The sequence routes: a resume is recorded.
+class _Sequences implements SequenceClient {
+  final calls = <String>[];
+  @override
+  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async {
+    calls.add('resume $id recenter=$recenter refocus=$refocus');
+    return 'op';
+  }
+
+  @override
+  void close() {}
+  @override
+  dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
+}
+
+/// The Plan at its calibration block.
+class _DarksNow extends SimpleRunNotifier {
+  @override
+  SimpleRun build() => const SimpleRun(sequenceId: 's', started: true, targets: [
+        SimpleTarget(name: 'Darks', calibration: true, steps: []),
+      ]);
 }
 
 /// The mount and the guider's asks, in the order they came.
@@ -455,6 +483,72 @@ void main() {
       expect(button(tester, 'simple-guider-recalibrate').onPressed, isNull);
       expect(button(tester, 'simple-guider-assistant').onPressed, isNull);
       expect(find.text('Stop the plan to use these.'), findsOneWidget);
+    });
+
+    // Rig night 2026-12-15: guiding was brought back from this panel while the
+    // run waited for Resume, and the panel only said to stop the plan.
+    for (final state in [SequenceRunState.paused, SequenceRunState.pausedAwaitingUser]) {
+      testWidgets('a ${state.name} run says to press Resume, with the button, and Recalibrate works', (tester) async {
+        final sequences = _Sequences();
+        await _pump(tester, _wire(runtime: 'stopped'), rig: [
+          ...rig(_GuiderEquipment(), run: state),
+          sequenceApiProvider.overrideWithValue(sequences),
+        ]);
+        await tester.pump(); // the run state's first read
+        expect(find.text('The run is paused. Press Resume to carry on.'), findsOneWidget);
+        await _tab(tester, 'tools');
+        expect(find.text('The run is paused. Press Resume to carry on.'), findsOneWidget);
+        expect(find.text('Stop the plan to use these.'), findsNothing);
+        await tester.tap(find.byKey(const Key('simple-guider-recalibrate')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(_g.calls, ['clear', 'start']);
+        expect(sequences.calls, isEmpty, reason: 'guiding never resumes the run by itself');
+
+        await tester.tap(find.byKey(const Key('paused-run-resume')));
+        await tester.pump();
+        await tester.pump();
+        expect(sequences.calls, ['resume s recenter=true refocus=false']);
+      });
+    }
+
+    testWidgets('Resume at a calibration block asks for no re-center: the lens is capped', (tester) async {
+      final sequences = _Sequences();
+      final c = await _pump(tester, _wire(runtime: 'stopped'), rig: [
+        ...rig(_GuiderEquipment(), run: SequenceRunState.pausedAwaitingUser),
+        sequenceApiProvider.overrideWithValue(sequences),
+        simpleRunProvider.overrideWith(_DarksNow.new),
+      ]);
+      await tester.pump();
+      expect(c.read(simpleRunProvider).targets.single.calibration, isTrue);
+      await tester.tap(find.byKey(const Key('paused-run-resume')));
+      await tester.pump();
+      await tester.pump();
+      expect(sequences.calls, ['resume s recenter=false refocus=false']);
+    });
+
+    testWidgets('a paused run whose flip is still coming keeps the guider tools off', (tester) async {
+      await _pump(tester, _wire(runtime: 'stopped'), rig: [
+        ...rig(_GuiderEquipment()),
+        sequenceRunStateProvider.overrideWith(() => _Run(SequenceRunState.paused, waitLeft: 300)),
+      ]);
+      await _tab(tester, 'tools');
+      await tester.pump();
+      expect(find.byKey(const Key('paused-run-resume')), findsNothing);
+      expect(button(tester, 'simple-guider-recalibrate').onPressed, isNull);
+      expect(find.text('Stop the plan to use these.'), findsOneWidget);
+    });
+
+    testWidgets('the paused line fits in Portuguese at 2x text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, _wire(runtime: 'stopped'),
+          // The shell scrolls a panel taller than its room.
+          child: const SingleChildScrollView(child: SimpleGuidePanel()),
+          locale: const Locale('pt', 'BR'), rig: rig(_GuiderEquipment(), run: SequenceRunState.paused));
+      await tester.pump();
+      expect(find.text('A sessão está pausada. Pressione Retomar para continuar.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('guiding refuses Recalibrate now and says to stop first', (tester) async {

@@ -4362,6 +4362,12 @@ abstract class AppLocalizations {
   /// **'focuser restored to {position}'**
   String focusCardRestoredPosition(String position);
 
+  /// Autofocus running, no camera picture yet; shown where the picture will be
+  ///
+  /// In en, this message translates to:
+  /// **'The first picture appears here.'**
+  String get focusFrameWaiting;
+
   /// Focus panel, main telescope card (Simple Mode Focus and full UI): phase line before any run
   ///
   /// In en, this message translates to:
@@ -12036,7 +12042,7 @@ abstract class AppLocalizations {
   /// Settings → Unattended running → When to stop, first-flip row (#1589): no flip confirmed and none completed since the last re-arm
   ///
   /// In en, this message translates to:
-  /// **'Meridian flip not confirmed yet: every flip alerts and waits 60 s. Watch one flip from start to end, then confirm it here.'**
+  /// **'Meridian flip not confirmed yet: every flip alerts you at least 60 s before the mount moves. Watch one flip from start to end, then confirm it here.'**
   String get safetyFirstFlipUnconfirmedStatus;
 
   /// Settings → Unattended running → When to stop, first-flip row (#1589): a flip ran to the end and waits for the user's confirm; the mount reported a new pier side. {when} is a local date and time like 2026-11-20 23:15
@@ -12066,7 +12072,7 @@ abstract class AppLocalizations {
   /// Settings → Unattended running → When to stop, first-flip row (#1589): snackbar after Re-arm succeeds; the confirmation and any completed-flip record are cleared
   ///
   /// In en, this message translates to:
-  /// **'Re-armed. Every flip alerts and waits 60 s again until you confirm one.'**
+  /// **'Re-armed. Until you confirm a flip, each one alerts you at least 60 s before the mount moves.'**
   String get safetyFirstFlipRearmedSnack;
 
   /// Refusal (first-flip-not-completed, #1589): the user pressed Confirm for the profile's meridian flip, but no flip has run to the end since the last re-arm or optics change
@@ -16133,6 +16139,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Here'**
   String get paHereModeHere;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: title. Shown only while the profile has no confirmed meridian flip
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is about to flip'**
+  String get flipAlertTitle;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: countdown to the moment the mount really moves; time is like 10:36
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moves in {time}'**
+  String flipAlertMovesIn(String time);
+
+  /// Meridian flip alert (#1589), over every screen in both modes: in place of the countdown while the rig has not said when
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moves soon'**
+  String get flipAlertMovesSoon;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: the flip began before Stop run got through
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is moving now'**
+  String get flipAlertMoving;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: why it warns and what to do
+  ///
+  /// In en, this message translates to:
+  /// **'No meridian flip is confirmed on this profile yet. Stop the run if the scope could hit the mount.'**
+  String get flipAlertWhy;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: red button that stops the run, so the mount does not flip
+  ///
+  /// In en, this message translates to:
+  /// **'Stop run'**
+  String get flipAlertStopRun;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: button that closes the alert and its sound; the flip goes on
+  ///
+  /// In en, this message translates to:
+  /// **'OK, keep going'**
+  String get flipAlertKeepGoing;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after Stop run, until the run has ended
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping the run…'**
+  String get flipAlertStopping;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: title after Stop run worked
+  ///
+  /// In en, this message translates to:
+  /// **'The run is stopped'**
+  String get flipAlertStopped;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after the run was stopped
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is tracking again, so the scope keeps moving with the sky. Stop tracking or park the mount if the scope could hit it.'**
+  String get flipAlertTrackingAgain;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after Stop tracking worked
+  ///
+  /// In en, this message translates to:
+  /// **'The mount has stopped tracking.'**
+  String get flipAlertTrackingStopped;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after the mount took Park
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is parking.'**
+  String get flipAlertParking;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: button after the run was stopped
+  ///
+  /// In en, this message translates to:
+  /// **'Stop tracking'**
+  String get flipAlertStopTracking;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'stop tracking'**
+  String get flipAlertActionStopTracking;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'park the mount'**
+  String get flipAlertActionPark;
+
+  /// Guider panels in both modes (#1589): shown beside a Resume button while a run is paused, also while the guider guides
+  ///
+  /// In en, this message translates to:
+  /// **'The run is paused. Press Resume to carry on.'**
+  String get guidePausedRun;
 }
 
 class _AppLocalizationsDelegate

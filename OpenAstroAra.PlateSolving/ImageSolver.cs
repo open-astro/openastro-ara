@@ -56,7 +56,8 @@ namespace OpenAstroAra.PlateSolving {
                 // cheaper fix than a whole-sky search: the mount lost sync but the scope hasn't moved
                 // far (search around the last good solve), the profile's optics are wrong (search the
                 // scale), or the mount is further off than the radius (widen it). Only then go blind.
-                var stages = Stages(parameter, plateSolver is IScaleSearchSolver).ToList();
+                // With the optics proven tonight, a search of the scale can only find a false match (and takes half a minute).
+                var stages = Stages(parameter, plateSolver is IScaleSearchSolver && !OpticsProven(parameter)).ToList();
                 result = await RunStage("hint", Quiet(parameter, isLast: stages.Count == 0), source, progress, ct);
                 for (var i = 0; i < stages.Count && !result.Success; i++) {
                     result = await RunStage(stages[i].Name, Quiet(stages[i].Parameter, isLast: i == stages.Count - 1), source, progress, ct);
@@ -66,6 +67,10 @@ namespace OpenAstroAra.PlateSolving {
             if (result.Success) {
                 Logger.Info($"Platesolve successful: Coordinates: {result.Coordinates} - Position Angle: {result.PositionAngle}");
                 SolveMemory.Remember(result.Coordinates);
+                var expected = ExpectedScale(parameter);
+                if (expected > 0 && result.Pixscale > 0 && !SolveTuning.ScaleMismatch(expected, result.Pixscale)) {
+                    SolveMemory.RememberProvenScale(expected);
+                }
                 ReportScaleMismatch(parameter, result);
             } else {
                 Logger.Info($"Platesolve failed");
@@ -153,17 +158,25 @@ namespace OpenAstroAra.PlateSolving {
             if (!result.Success) {
                 var hint = parameter.Coordinates != null ? $" around {parameter.Coordinates} within {parameter.SearchRadius}°" : string.Empty;
                 Logger.Info($"Plate solve stage '{name}' failed after {watch.ElapsedMilliseconds} ms{hint}");
+            } else if (SolveTuning.FalseScale(ExpectedScale(parameter), result.Pixscale, OpticsProven(parameter))) {
+                Logger.Warning($"Plate solve stage '{name}' matched the wrong stars after {watch.ElapsedMilliseconds} ms: {result.Pixscale:0.00}\"/px at {result.Coordinates}, but this rig images at {ExpectedScale(parameter):0.00}\"/px. Not used. If the optics changed tonight, solve a frame by hand to measure them.");
+                return new PlateSolveResult { Success = false };
             } else {
                 Logger.Info($"Plate solve stage '{name}' solved in {watch.ElapsedMilliseconds} ms");
             }
             return result;
         }
 
+        private static double ExpectedScale(PlateSolveParameter parameter) => AstroUtil.ArcsecPerPixel(parameter.PixelSize, parameter.FocalLength);
+
+        // A caller that asks for the scale search itself does not trust the profile's optics.
+        private static bool OpticsProven(PlateSolveParameter parameter) => parameter.TrustProvenScale && !parameter.SearchScale && SolveMemory.IsProvenScale(ExpectedScale(parameter));
+
         /// <summary>Compare the solved pixel scale with the one the profile's optics predict: a mismatch
         /// over <see cref="SolveTuning.ScaleMismatchTolerance"/> means every future hinted solve starts
         /// from a wrong field of view, so say which focal length the sky measured.</summary>
         private static void ReportScaleMismatch(PlateSolveParameter parameter, PlateSolveResult result) {
-            var expected = AstroUtil.ArcsecPerPixel(parameter.PixelSize, parameter.FocalLength);
+            var expected = ExpectedScale(parameter);
             if (!SolveTuning.ScaleMismatch(expected, result.Pixscale)) {
                 return;
             }

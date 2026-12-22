@@ -97,6 +97,10 @@ public sealed partial class GuiderService : IGuiderMediator {
         return await guider.StartGuiding(forceCalibration, progress ?? _noProgress, token).ConfigureAwait(false);
     }
 
+    private int _panelStarts; // starts asked for on the panel and not ended yet
+
+    public bool IsStartingGuiding => Volatile.Read(ref _panelStarts) > 0 || MediatorGuider()?.IsStartingGuiding == true;
+
     internal Func<DateTimeOffset> CalibrationNightClock { get; set; } = () => DateTimeOffset.UtcNow;
 
     private const string CalibrationFailedEvent = "guider.calibration.failed";
@@ -107,14 +111,16 @@ public sealed partial class GuiderService : IGuiderMediator {
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
             return true;
         }
-        // The guider erased its calibration before it calibrated, so the earlier one has to be put back first.
+        // The guider erased its calibration before it calibrated, so the earlier one has to be put back first. Not after
+        // a stop: whoever stopped the guider does not want it guiding.
         var guider = MediatorGuider();
-        if (guider is null
+        if (guider is null || guider.LastStartFailure == GuiderStartFailure.Stopped
             || !await guider.RestoreCalibrationAsync(token).ConfigureAwait(false)
             // The calibration just put back, as it is: the rule would only calibrate again.
             || !await StartGuidingCore(forceCalibration: false, progress, token).ConfigureAwait(false)) {
             return false;
         }
+        ForgetMeasuredCalibration(); // the guider holds the one put back, which Ara did not see measured
         await RecordCalibrationOutcomeQuietlyAsync(failed: true).ConfigureAwait(false);
         return true;
     }
@@ -338,11 +344,16 @@ public sealed partial class GuiderService : IGuiderMediator {
 
     public string? LastStartError => MediatorGuider()?.LastStartError;
 
+    public bool LastStartEndedForGood =>
+        MediatorGuider()?.LastStartFailure is GuiderStartFailure.CalibrationFailed or GuiderStartFailure.Stopped;
+
     public Task<bool> AutoSelectGuideStar(CancellationToken token) =>
         MediatorGuider()?.AutoSelectGuideStar() ?? Task.FromResult(false);
 
-    public Task<bool> ClearCalibration(CancellationToken token) =>
-        MediatorGuider()?.ClearCalibration(token) ?? Task.FromResult(false);
+    public Task<bool> ClearCalibration(CancellationToken token) {
+        ForgetMeasuredCalibration();
+        return MediatorGuider()?.ClearCalibration(token) ?? Task.FromResult(false);
+    }
 
     public Task<bool> SetShiftRate(SiderealShiftTrackingRate shiftTrackingRate, CancellationToken ct) =>
         MediatorGuider()?.SetShiftRate(shiftTrackingRate, ct) ?? Task.FromResult(false);

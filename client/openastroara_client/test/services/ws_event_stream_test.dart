@@ -287,6 +287,36 @@ void main() {
       },
     );
 
+    test('marks the events sent again after a reconnect, and only those', () async {
+      final conn = _FakeConnector();
+      final ws = WsEventStream(server, connect: conn.connect, backoff: const [Duration(milliseconds: 1)]);
+      final seen = <(int, bool)>[];
+      final sub = ws.events.listen((e) => seen.add((e.seq, e.replayed)));
+      ws.connect();
+      await pumpEventQueue();
+      conn.legs.single.incoming.add(_envelope('a', 1));
+      await pumpEventQueue();
+      await conn.legs.single.drop();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // The link drops again inside the replay: what was left of it is not owed.
+      conn.legs[1].incoming
+        ..add(jsonEncode({'resumed': true, 'missed_events': 3, 'last_event_id': '4'}))
+        ..add(_envelope('a', 2))
+        ..add(jsonEncode({'type': 'ping'}))
+        ..add(_envelope('a', 3));
+      await pumpEventQueue();
+      await conn.legs[1].drop();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      conn.legs[2].incoming
+        ..add(jsonEncode({'resumed': true, 'missed_events': 1, 'last_event_id': '4'}))
+        ..add(_envelope('a', 4))
+        ..add(_envelope('a', 5));
+      await pumpEventQueue();
+      expect(seen, [(1, false), (2, true), (3, true), (4, true), (5, false)]);
+      await sub.cancel();
+      await ws.dispose();
+    });
+
     test('rejects an empty backoff list (would RangeError on reconnect)', () {
       final conn = _FakeConnector();
       expect(

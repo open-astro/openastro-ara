@@ -401,6 +401,7 @@ namespace OpenAstroAra.Test {
             var sequencer = app.Services.GetRequiredService<SequencerService>();
             Assert.That(sequencer.MountForResume, Is.SameAs(app.Services.GetRequiredService<TelescopeService>()));
             Assert.That(sequencer.SafetyMonitorForResume, Is.SameAs(app.Services.GetRequiredService<SafetyMonitorService>()));
+            Assert.That(sequencer.GuiderForResume, Is.SameAs(app.Services.GetRequiredService<GuiderService>()), "a Resume waits for its calibration");
         }
 
         [Test]

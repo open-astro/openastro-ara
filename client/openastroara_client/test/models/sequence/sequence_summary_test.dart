@@ -88,6 +88,33 @@ void main() {
     });
   });
 
+  test('two run states that differ only in the flip or in stop after frame are not equal (#1589)', () {
+    SequenceRunStateInfo info({Map<String, dynamic>? flip, bool stop = false}) =>
+        SequenceRunStateInfo.fromJson({
+          'sequence_id': 's',
+          'meridian_flip': flip,
+          'stop_after_frame': stop,
+        });
+    final due = {'state': 'due_at', 'expected_utc': '2026-12-16T02:44:00Z', 'target': 'M 31'};
+    final base = info(flip: due);
+    expect(info(flip: {...due}), base);
+    expect(info(flip: {...due}).hashCode, base.hashCode);
+    expect(info(flip: {...due, 'state': 'flipping'}), isNot(base));
+    expect(info(flip: {...due, 'expected_utc': '2026-12-16T02:45:00Z'}), isNot(base));
+    expect(info(flip: {...due, 'target': 'M 33'}), isNot(base));
+    expect(info(), isNot(base));
+    expect(info(flip: due, stop: true), isNot(base));
+  });
+
+  test('an unconfirmed flip is read from the state and from a live frame, and an older daemon keeps it false (#1589)', () {
+    final state = SequenceRunStateInfo.fromJson(const {'meridian_flip_unconfirmed': true});
+    expect(state.meridianFlipUnconfirmed, isTrue);
+    expect(SequenceRunStateInfo.fromJson(const {}).meridianFlipUnconfirmed, isFalse);
+    expect(state, isNot(const SequenceRunStateInfo()));
+    expect(state.applyWsProgress(const {'state': 'paused'}).meridianFlipUnconfirmed, isTrue);
+    expect(state.applyWsProgress(const {'meridian_flip_unconfirmed': false}).meridianFlipUnconfirmed, isFalse);
+  });
+
   group('SequenceRunStateInfo estimated seconds (#1068)', () {
     test('a progress frame keeps the frames filed so far, and takes a new count when it brings one', () {
       const info = SequenceRunStateInfo(framesCaptured: 8);

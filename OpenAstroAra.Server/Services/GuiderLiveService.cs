@@ -253,7 +253,11 @@ public sealed partial class GuiderLiveService : IGuiderLiveService {
         return new GuiderCalibrationViewDto(true, runState, stepDtos, error, dto, verdict, reason);
     }
 
-    public Task ClearCalibrationAsync(CancellationToken ct) => _guider.RequireConnectedGuider().ClearCalibrationAsync(ct);
+    public Task ClearCalibrationAsync(CancellationToken ct) {
+        var guider = _guider.RequireConnectedGuider();
+        _guider.ForgetMeasuredCalibration();
+        return guider.ClearCalibrationAsync(ct);
+    }
 
     public async Task<GuiderHistoryDto> GetHistoryAsync(int maxPoints, CancellationToken ct) {
         var guider = _guider.ConnectedGuiderOrNull();

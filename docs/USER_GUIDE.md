@@ -255,6 +255,10 @@ if diagnostics reports clouds passing, a blocked aperture, or dew forming, the t
 sky time on a sweep that would fail, then fires as soon as conditions clear. Imported NINA
 plans carry these triggers over natively.
 
+When you choose to refocus on **Resume** and the plan's next step that needs focus is its own **Run
+Autofocus**, that step is skipped once: the scope was focused minutes ago. It still runs if the
+focuser or the filter changed since, or if more than 15 minutes have passed.
+
 > Note: the deferral machinery is live, but the sky-condition detector that feeds it (the
 > live acquisition-pattern analyzer) hasn't shipped yet — until it does, triggers fire
 > normally in all conditions. No configuration is needed; deferral switches on by itself
@@ -599,10 +603,20 @@ Ara assumes you're asleep while it works:
   together. So can a run that starts just after the target crossed the meridian. The mount stays
   on the side it is on, but the whole routine runs (settle, re-center, guiding); if the re-center
   fails, the run pauses like any failed flip.
+- **Where a flip goes:** to the target the plan last went to (its Slew to RA/Dec or Center step), not to
+  where the mount happens to read. If the mount points more than 1° away from that target, Ara first checks that the target itself
+  is far enough past the meridian. If it is not, nothing moves: Ara alerts you and pauses the run. Resume
+  then takes the mount back to the target first. A plan with no target,
+  or one that has moved on to a flat panel or the zenith, flips to where the mount points.
 - A flip that comes due at a filter change runs before the change: it re-centers through the
   filter that just finished.
-- **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert and
-  waits 60 s; stop the run in that window if the scope could hit the mount. Watch one flip from
+- **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert at
+  least 60 s before the mount moves. The alert and the Run tab say how long it is until the mount moves, the wait for
+  the meridian included (often about 10 minutes). The app shows the same countdown in a popup with a
+  sound, on every screen, also when you open the app during the wait. Press **Stop run** there if the
+  scope could hit the mount; the mount then tracks again, and the popup offers **Stop tracking** and
+  **Park**. **OK, keep going** closes it and the flip goes on. The sound follows the **Sound alert**
+  setting. A phone app in the background can't ring: only the notification reaches you there. Watch one flip from
   start to end. When it completes, Ara asks you to confirm it under **Settings → Unattended
   running → When to stop**: press **Confirm** if the scope cleared the mount and tripod and
   frames and guiding came back on target. If Ara saw no pier side change (the mount reported
@@ -627,9 +641,16 @@ Ara assumes you're asleep while it works:
   mount on its own. Slew to a lower target before you turn tracking back on. The limit is off on
   a new profile and on an upgraded one, it is one value per profile (it does not follow the
   rotator angle). Simple Mode's Mount window shows it, with a **Change** button that opens this page.
+- **Starting guiding yourself while a run is paused:** **Guide** on the guider panel starts guiding,
+  calibrating again only where a plan would, but the run stays paused. Ara says so when guiding
+  works; press **Resume** to go on. The guider panels in both looks show that the run is paused, with a
+  **Resume** button. If you press Resume while the guider still calibrates, Ara waits
+  for it and moves nothing meanwhile. If nobody resumes the run, the unattended shutdown still comes.
 - **Guiding after a flip:** the first flip on a mount makes a full guider calibration (a few
   minutes). Ara compares it with the one from before the flip and saves whether this mount needs
   Dec reversed, as the guider's **Meridian flip reverses Dec**. Later flips reuse the calibration.
+  Ara learns this only from calibrations it saw being made, one on each side of the pier; otherwise
+  the next flip calibrates again.
   Ara never changes a value you set yourself. If Dec still runs away after a flip, change that
   setting and watch the next flip.
 - **Flip timer:** the Live screen counts down to when imaging stops for the flip, then to when the

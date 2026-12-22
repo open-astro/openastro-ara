@@ -109,6 +109,9 @@ public sealed record TrackingRuns(IReadOnlyList<Guid> Holdable, IReadOnlyList<Gu
 /// </summary>
 public interface ISequencerService {
     Task<SequenceRunStateDto?> GetRunStateAsync(Guid id, CancellationToken ct);
+    /// <summary>When the user last pressed Resume on a run; null when they have not. Equipment faults before it no
+    /// longer count towards "this device keeps failing".</summary>
+    DateTimeOffset? LastUserResumeUtc => null;
     /// <summary>#1875 — the queued plan: from the running tree while a run exists, else from the stored body; null for an unknown sequence.</summary>
     Task<SequencePlanDto?> GetPlanAsync(Guid id, CancellationToken ct);
     Task<OperationAcceptedDto> StartAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, CancellationToken ct);
@@ -189,6 +192,11 @@ public interface ISequencerService {
     /// <summary>Whether any run is not terminal (<see cref="UnfinishedRunIdsAsync"/> is not empty), read without
     /// waiting: the Session's reading in <see cref="RigOccupancy"/>.</summary>
     bool HasUnfinishedRun { get; }
+
+    /// <summary>#1589 — a start of guiding from the guider panel has ended. A paused run stays paused: the user is told so
+    /// when the start worked, and a run held by a failure gets its unattended-shutdown clock back, which the tap on the
+    /// panel had cancelled.</summary>
+    Task PanelGuidingStartEndedAsync(bool guiding, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
     /// §35 — resume the given runs (the safety engine's auto-resume when conditions turn safe again). Same

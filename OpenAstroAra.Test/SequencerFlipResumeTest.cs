@@ -206,6 +206,9 @@ namespace OpenAstroAra.Test {
             /// <summary>A guider in a guiding session (the user started it while the run waited).</summary>
             public bool GuiderIsGuiding { get; set; }
 
+            /// <summary>A start of guiding from the panel is still running (it calibrates).</summary>
+            public bool GuiderIsStarting { get; set; }
+
             /// <summary>Null = the guider stops at once. Otherwise how long its stop takes.</summary>
             public Func<CancellationToken, Task>? GuiderStop { get; set; }
 
@@ -370,7 +373,7 @@ namespace OpenAstroAra.Test {
                     block.Items.Add(imaging);
                     root.Items.Add(block);
                     if (nextTarget) {
-                        // Simple Mode's next block: a go-to that fails ends its own target.
+                        // Simple Mode's next block, with the error setting the app writes on its go-to.
                         var next = new SequentialContainer { Name = "M43" };
                         var nextGoTo = (SlewScopeToRaDec)factory.Items.OfType<SlewScopeToRaDec>().First().Clone();
                         nextGoTo.Coordinates = new InputCoordinates(NextTarget);
@@ -402,7 +405,8 @@ namespace OpenAstroAra.Test {
                     sequencesResolver: () => sequences.Object, checkpoint: null, unattendedShutdown: Shutdown, profileStore: Store,
                     notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
                     telescopeResolver: () => telescope.Object, safetyMonitorResolver: () => safety.Object,
-                    safetyReactionResolver: () => Safety, telescopeServiceResolver: () => TrackingService.Object) {
+                    safetyReactionResolver: () => Safety, telescopeServiceResolver: () => TrackingService.Object,
+                    guiderResolver: () => Mock.Of<IGuiderMediator>(g => g.IsStartingGuiding == GuiderIsStarting)) {
                     UtcNow = () => Crossing + TimeSpan.FromMinutes(30), // long past any pause around the meridian
                 };
             }
@@ -655,7 +659,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The same skip, and a pause that has no flip to do with it: the user parks the mount there and presses Resume. The run
-        // goes on as after any pause, and is not held for the mount of the target that was skipped.
+        // goes on to its next go-to, which says that the mount is parked; it is not held for the target that was skipped.
         [Test]
         public async Task A_skip_during_the_plate_solve_says_nothing_about_a_later_pause() {
             using var bench = new Bench(nextTarget: true, nextFlips: true) { GuidingLost = true };
@@ -673,9 +677,11 @@ namespace OpenAstroAra.Test {
             bench.GoTo = null;
             bench.Mount = Parked();
 
-            var done = await bench.ResumeAndSettleAsync(recenter: false);
+            await bench.ResumeAsync(recenter: false);
+            var held = await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser
+                && s.CurrentInstructionDescription?.Contains("did not reach the target", StringComparison.Ordinal) == true, "the next target's own go-to to be refused");
 
-            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), $"the run went on (\"{done.CurrentInstructionDescription}\")");
+            Assert.That(held.CurrentInstructionDescription, Does.Contain("parked"), "the go-to's own reason, not the flip of the target that was skipped");
             Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
         }
 
@@ -691,6 +697,23 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Sent, Is.EqualTo(new[] { "guider stop", "unpark", GoToTheTarget, "centre", "guider start" }),
                 "no go-to under a guider that is guiding; guiding is asked for again once the mount is back and the pointing confirmed");
             Assert.That(bench.Routine.Flips, Is.EqualTo(1), "no flip was due");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Resume_does_not_go_back_to_the_target_while_the_guider_calibrates(bool guidingLost) {
+            using var bench = new Bench { GuidingLost = guidingLost };
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            if (guidingLost) {
+                bench.Mount = TrackingElsewhere(); // unparked by hand
+            }
+            bench.GuiderIsStarting = true; // the user pressed Guide on the panel
+
+            AssertHeld(bench, paused, await bench.ResumeAndSettleAsync(), SequencerService.GuiderStartingLine);
+
+            bench.GuiderIsStarting = false;
+            Assert.That((await bench.ResumeAndSettleAsync()).State, Is.EqualTo(SequenceRunState.Completed));
+            Assert.That(bench.Sent, Does.Contain(GoToTheTarget));
         }
 
         [Test]

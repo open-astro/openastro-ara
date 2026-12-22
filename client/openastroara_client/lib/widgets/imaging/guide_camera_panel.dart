@@ -10,6 +10,8 @@ import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../theme/ara_colors.dart';
 import '../focus/bahtinov_focus_card.dart' show BahtinovFrameView;
+import '../guider/paused_run_notice.dart';
+import '../sequencer/sequencer_toolbar.dart' show promptAndResumeSequence;
 import 'guide_calibration_panel.dart';
 import 'guider_advanced_dialog.dart';
 import 'guiding_assistant_dialog.dart';
@@ -141,6 +143,10 @@ class GuideCameraPanel extends ConsumerWidget {
                 onPressed: () => Navigator.of(context).maybePop(),
               ),
             ],
+          ),
+          PausedRunNotice(
+            padding: const EdgeInsets.only(top: 8),
+            onResume: () => promptAndResumeSequence(context, ref.read),
           ),
           const SizedBox(height: 8),
           Expanded(

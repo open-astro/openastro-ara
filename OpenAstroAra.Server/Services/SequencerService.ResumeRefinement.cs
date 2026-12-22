@@ -16,8 +16,15 @@ using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.PlateSolving;
+using OpenAstroAra.Sequencer;
 using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
+using OpenAstroAra.Sequencer.SequenceItem.Camera;
+using OpenAstroAra.Sequencer.SequenceItem.Guider;
+using OpenAstroAra.Sequencer.SequenceItem.SafetyMonitor;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
+using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -124,6 +131,9 @@ public sealed partial class SequencerService {
             } catch (ObjectDisposedException) {
                 return; // run reached terminal + disposed — nothing to refine
             }
+            if (!await WaitForGuiderStartAsync(id, run, runToken).ConfigureAwait(false)) {
+                return;
+            }
             await EmitResumeRecenteringAsync(id, run, recenter, refocus);
 
             // §38.10a altitude guard + bounded re-center, through the ONE shared TargetRecenter
@@ -179,6 +189,10 @@ public sealed partial class SequencerService {
                         var converged = await autofocus.RunAutofocusAsync(
                             new Progress<ApplicationStatus>(_ => { }), runToken).ConfigureAwait(false);
                         focusOutcome = converged ? "focused" : "failed";
+                        if (converged && autofocus.CurrentFocus is { } place && NextPlannedAutofocus(target) is { } planned) {
+                            planned.FocusedByResume = new ResumeFocus(DateTimeOffset.UtcNow, place);
+                            run.FocusedStep = planned;
+                        }
                     } catch (OperationCanceledException) when (runToken.IsCancellationRequested) {
                         return;
                     } catch (Exception ex) {
@@ -194,6 +208,36 @@ public sealed partial class SequencerService {
             // the refinement went.
             EndResumeRefinement(id, run, target);
         }
+    }
+
+    /// <summary>#1589 — the plan's own Run Autofocus when nothing that needs a new focus comes before it: on 2026-12-15 the
+    /// run focused on Resume and then again two steps later, 3 minutes for nothing. Walks the target's unfinished steps
+    /// in order and stops at the first one it does not know to leave the focus alone (a frame, a filter change, a mount
+    /// move, anything unknown), so the refocus after a filter change always runs.</summary>
+    internal static RunAutofocus? NextPlannedAutofocus(ISequenceContainer target) => NextStepThatMatters(target) as RunAutofocus;
+
+    private static ISequenceEntity? NextStepThatMatters(ISequenceContainer block) {
+        foreach (var step in block.GetItemsSnapshot()) {
+            if (step.Status is not (SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING)) {
+                continue;
+            }
+            switch (step) {
+                case ISequenceContainer inner and not ParallelContainer:
+                    if (NextStepThatMatters(inner) is { } found) {
+                        return found;
+                    }
+                    if (inner is IConditionable { Conditions.Count: > 0 }) {
+                        return inner; // a loop: its finished steps may come round again first
+                    }
+                    break;
+                case StartGuiding or StopGuiding or Dither or SetTracking or CoolCamera or SetReadoutMode or SetUSBLimit or DewHeater
+                        or Annotation or WaitForTime or WaitForTimeSpan or WaitForAltitudeBase or WaitUntilSafe:
+                    break;
+                default:
+                    return step;
+            }
+        }
+        return null;
     }
 
     /// <summary>Gives up the claim and opens the gate. Unless the user tapped Pause meanwhile (#1589): then

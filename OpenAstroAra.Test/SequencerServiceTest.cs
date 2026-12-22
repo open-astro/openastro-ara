@@ -25,6 +25,7 @@ using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -918,7 +919,9 @@ namespace OpenAstroAra.Test {
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
             Assert.That(ws.Events, Does.Contain("sequence.paused"));
 
+            Assert.That(svc.LastUserResumeUtc, Is.Null);
             await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            Assert.That(svc.LastUserResumeUtc, Is.EqualTo(DateTimeOffset.UtcNow).Within(TimeSpan.FromSeconds(10)), "the fault counter starts afresh from here");
             await WaitForStateAsync(svc, id, SequenceRunState.Running);
             await Task.Delay(300);
             var state = await svc.GetRunStateAsync(id, CancellationToken.None);
@@ -1759,7 +1762,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_run_whose_go_to_is_refused_ends_with_the_refusal_as_its_reason() {
             // The rig's run: the target's go-to is refused for an unverified mount position, the error behaviour
-            // skips the target, nothing is left, and the run ended "Completed" with no reason at all.
+            // skips to the end, nothing is left, and the run ended "Completed" with no reason at all.
             var id = Guid.NewGuid();
             var mount = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
             mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true, AtPark = false });
@@ -1773,7 +1776,7 @@ namespace OpenAstroAra.Test {
                 target.Items.Add(new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(mount.Object, guider) {
                     Center = false,
                     Attempts = 1,
-                    ErrorBehavior = OpenAstroAra.Sequencer.Utility.InstructionErrorBehavior.SkipInstructionSetOnError,
+                    ErrorBehavior = OpenAstroAra.Sequencer.Utility.InstructionErrorBehavior.SkipToSequenceEndInstructions,
                 });
                 target.Items.Add(new Annotation { Name = "image" });
                 c.Items.Add(target);
@@ -2255,6 +2258,86 @@ namespace OpenAstroAra.Test {
             release.SetResult();
             var done = await WaitForTerminalAsync(svc, id);
             Assert.That(done!.MeridianWaitSecondsLeft, Is.Null);
+        }
+
+        private static MeridianFlipExecutor.WaitStatus UnconfirmedWait(string status, int secondsLeft) =>
+            new() { Source = MeridianFlipExecutor.WaitSource, Status = status, SecondsLeft = secondsLeft, Unconfirmed = true };
+
+        [Test]
+        public async Task An_unconfirmed_flip_is_flagged_from_its_notice_until_the_mount_moves() {
+            // The first flip of 2026-12-15: 10 min 36 s from the alert to the mount's move. A client that connects in
+            // between missed the alert and reads this.
+            var ws = new RecordingWsBroadcaster();
+            var waiting = new TaskCompletionSource();
+            var flipping = new TaskCompletionSource();
+            var release = new TaskCompletionSource();
+            var (svc, id) = FlipRun(async (p, _) => {
+                p.Report(UnconfirmedWait("Meridian flip — not confirmed yet, the mount moves in 10:36", 636));
+                await waiting.Task;
+                p.Report(UnconfirmedWait("Passing meridian — 00:09:35", 576));
+                await flipping.Task;
+                p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = "MeridianFlip", Status = "Flipping scope" });
+                await release.Task;
+                return true;
+            }, ws);
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            var notice = await PollUntil(svc, id, s => s?.ReasonCode is not null);
+            Assert.That((notice.MeridianWaitSecondsLeft, notice.MeridianFlipUnconfirmed), Is.EqualTo(((int?)636, true)));
+            waiting.SetResult();
+            var wait = await PollUntil(svc, id, s => s?.MeridianWaitSecondsLeft == 576);
+            Assert.That(wait.MeridianFlipUnconfirmed, Is.True);
+            bool Sent(string text, bool flag) => ws.Records.Any(e => e.Type == "sequence.progress"
+                && e.Payload.GetProperty("current_instruction_description").GetString()?.StartsWith(text, StringComparison.Ordinal) == true
+                && e.Payload.GetProperty("meridian_flip_unconfirmed").GetBoolean() == flag);
+            await Poll.UntilAsync(() => Task.FromResult(Sent("Passing meridian", true)), TimeSpan.FromSeconds(5), "the frame of the wait", TimeSpan.FromMilliseconds(10));
+
+            flipping.SetResult();
+            var flip = await PollUntil(svc, id, s => s?.CurrentInstructionDescription == "Flipping scope");
+            Assert.That(flip.MeridianFlipUnconfirmed, Is.False, "the mount moves now");
+            await Poll.UntilAsync(() => Task.FromResult(Sent("Flipping scope", false)), TimeSpan.FromSeconds(5), "the frame of the flip", TimeSpan.FromMilliseconds(10));
+            release.SetResult();
+            Assert.That((await WaitForTerminalAsync(svc, id))!.MeridianFlipUnconfirmed, Is.False);
+        }
+
+        [Test]
+        public async Task A_run_stopped_before_an_unconfirmed_flip_keeps_no_flag_even_when_a_late_report_lands() {
+            IProgress<OpenAstroAra.Core.Model.ApplicationStatus>? late = null;
+            var (svc, id) = FlipRun(async (p, token) => {
+                late = p;
+                p.Report(UnconfirmedWait("Passing meridian — 00:09:35", 576));
+                await Task.Delay(Timeout.Infinite, token);
+                return true;
+            });
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await PollUntil(svc, id, s => s?.MeridianFlipUnconfirmed == true);
+
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+            late!.Report(UnconfirmedWait("Passing meridian — 00:09:34", 575));
+            await Task.Delay(200);
+
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.MeridianFlipUnconfirmed, Is.False);
+        }
+
+        [Test]
+        public async Task The_unconfirmed_flip_flag_stays_up_under_a_tracking_hold() {
+            // The hold keeps the status reason (SetMeridianReason), but the mount will still be flipped after it.
+            var held = new TaskCompletionSource();
+            var (svc, id) = FlipRun(async (p, token) => {
+                await held.Task;
+                p.Report(UnconfirmedWait("Passing meridian — 00:09:35", 576));
+                await Task.Delay(Timeout.Infinite, token);
+                return true;
+            });
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            await svc.HoldRunsForUserAsync(new[] { id }, SequencerService.TrackingLostReasonCode, "The mount stopped tracking.", CancellationToken.None);
+            held.SetResult();
+
+            var s = await PollUntil(svc, id, r => r?.MeridianFlipUnconfirmed == true);
+            Assert.That((s.ReasonCode, s.MeridianFlipUnconfirmed), Is.EqualTo((SequencerService.TrackingLostReasonCode, true)));
+            await svc.AbortAsync(id, null, CancellationToken.None);
         }
 
         [Test]

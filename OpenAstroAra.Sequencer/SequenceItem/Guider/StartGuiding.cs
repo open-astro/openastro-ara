@@ -17,6 +17,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
@@ -65,24 +66,38 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             }
         }
 
+        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) =>
+            StartOrPause(guiderMediator, ItemUtility.GetPauseGate(this.Parent), () => CalibrateEachNight
+                ? guiderMediator.StartGuidingCalibratedTonight(progress, token)
+                : guiderMediator.StartGuidingOnThisPierSide(ForceCalibration, progress, token), progress, token);
+
+        /// <summary>Guiding comes back after a slew that stopped it, as the Start Guiding step starts it: a run whose guider
+        /// does not start pauses instead of going on unguided.</summary>
+        internal static async Task RestartAfterSlew(IGuiderMediator guiderMediator, ISequenceContainer? parent, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            Task<bool> Start() => guiderMediator.StartGuidingOnThisPierSide(false, progress, token);
+            if (ItemUtility.GetPauseGate(parent) is { } gate) {
+                await StartOrPause(guiderMediator, gate, Start, progress, token);
+            } else if (!await Start()) {
+                Logger.Warning($"Guiding did not start again after the slew: {PlainReason(guiderMediator.LastStartError)}");
+            }
+        }
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "A guider fault of any kind is a reason to park the run awaiting the user, with its message, not a reason to image unguided; cancellation is rethrown.")]
-        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private static async Task StartOrPause(IGuiderMediator guiderMediator, PauseGate? gate, Func<Task<bool>> start, IProgress<ApplicationStatus> progress, CancellationToken token) {
             // A rig with a guider does not image unguided by accident: when guiding will not start the
             // run parks awaiting the user (the guider refused, lost its star, is not connected…) and
             // Resume tries again. Only a run with no pause gate (validation, standalone execution)
             // still fails the instruction outright. Night of 2026-10-03: Start Guiding failed once,
             // the run carried on unguided for an hour and every dither was skipped.
-            var gate = ItemUtility.GetPauseGate(this.Parent);
             var attempt = 0;
+            var askedAgain = false;
             while (true) {
                 attempt++;
                 string? reason = null;
                 bool started;
                 try {
-                    started = CalibrateEachNight
-                        ? await guiderMediator.StartGuidingCalibratedTonight(progress, token)
-                        : await guiderMediator.StartGuidingOnThisPierSide(ForceCalibration, progress, token);
+                    started = await start();
                 } catch (OperationCanceledException) {
                     throw;
                 } catch (Exception ex) {
@@ -90,11 +105,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                     reason = ex.Message;
                 }
                 // A refused start returns false without throwing; the guider's own reason is kept for the pause.
-                if (!started) {
-                    reason ??= guiderMediator.LastStartError;
+                var forGood = false;
+                if (!started && reason is null) {
+                    reason = guiderMediator.LastStartError;
+                    forGood = guiderMediator.LastStartEndedForGood;
                 }
                 // #1875: one quiet retry before the run pauses; the first refusal is often equipment still connecting.
-                if (!started && attempt % 2 == 1) {
+                // A calibration that failed gets none: the same pulses move the same star as far as they did.
+                if (!started && !askedAgain && !forGood) {
+                    askedAgain = true;
                     Logger.Warning($"Start guiding: {reason ?? "the guider did not start guiding"} — retrying once before pausing");
                     continue;
                 }
@@ -114,6 +133,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                 });
                 gate.RequestPause(PauseKind.AwaitingUser);
                 await gate.WaitWhilePausedAsync(token);
+                askedAgain = false;
                 Logger.Info("Start guiding: resumed — trying to start guiding again");
             }
         }
@@ -127,6 +147,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             }
             if (reason.Contains("equipment must be connected", StringComparison.OrdinalIgnoreCase)) {
                 return "the guider's camera or mount is not connected";
+            }
+            // "RA Calibration Failed: star did not move enough", "DEC Calibration Failed: …", "Backlash Clearing Failed: …"
+            if (reason.EndsWith("Failed: star did not move enough", StringComparison.OrdinalIgnoreCase)) {
+                var axis = reason.StartsWith("RA", StringComparison.OrdinalIgnoreCase) ? "RA" : "Dec";
+                return $"the calibration failed: the guide star did not move enough in {axis}";
             }
             return reason.Contains("Unable to get response from phd2", StringComparison.OrdinalIgnoreCase)
                 ? "the guider did not answer"

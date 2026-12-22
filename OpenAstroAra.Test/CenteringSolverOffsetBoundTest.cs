@@ -74,8 +74,36 @@ namespace OpenAstroAra.Test {
             mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        private void Solves(params Coordinates?[] solves) {
+            var captureSolver = new Mock<ICaptureSolver>();
+            var next = 0;
+            captureSolver.Setup(c => c.Solve(It.IsAny<CaptureSequence>(), It.IsAny<CaptureSolverParameter>(),
+                    It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => {
+                    var at = solves[next++];
+                    return new PlateSolveResult { Success = at != null, Coordinates = at };
+                });
+            solver.CaptureSolver = captureSolver.Object;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_far_solve_the_next_frame_does_not_confirm_moves_nothing(bool secondSolves) {
+            Solves(ThirtyDegreesOff, secondSolves ? Target : null);
+            var parameter = new CenterSolveParameter { Asker = MoveAsker.Center, Coordinates = Target, Threshold = 1.0, Attempts = 1 };
+
+            var result = await solver.Center(new CaptureSequence(), parameter, null, null, CancellationToken.None);
+
+            Assert.That(result.Success, Is.False);
+            Assert.That(((CenteringSolveResult)result).OffsetRefused, Is.True);
+            Assert.That(((CenteringSolveResult)result).RefusedOffsetDeg, Is.Null, "the distance from the target is not why");
+            mount.Verify(m => m.Sync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
+            mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         [Test]
         public async Task Without_a_bound_a_far_solve_is_still_synced() {
+            Solves(ThirtyDegreesOff, ThirtyDegreesOff, Target); // the second frame confirms it, the third is after the slew
             var parameter = new CenterSolveParameter { Asker = MoveAsker.Center, Coordinates = Target, Threshold = 1.0, Attempts = 1 };
 
             var result = await solver.Center(new CaptureSequence(), parameter, null, null, CancellationToken.None);

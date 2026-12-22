@@ -210,8 +210,8 @@ namespace OpenAstroAra.Test {
     /// track again the sky is fixed once more, so nothing the mount answers afterwards depends on how
     /// fast the daemon gets to it. The mount service's own 2 s background read is off: every read of the
     /// mount is one a command asked for, on the commanding thread, so no read races a command.
-    /// The plan has no deep-sky target container, like a Simple Mode plan: the flip goes back to where
-    /// the mount points when the trigger fires, in the mount's own frame (JNOW, no precession natives).
+    /// The plan has no deep-sky target container, like a Simple Mode plan: with a target block the flip goes
+    /// back to the block's own target (J2000), without one to where the mount points when the trigger fires.
     /// A plan carries one flip trigger per target: on the target's one imaging loop, or, with a filter
     /// plan of two or more filters, on the group that holds every filter loop of that target
     /// (<see cref="FlipTriggerPlace"/>).
@@ -350,7 +350,7 @@ namespace OpenAstroAra.Test {
                     sequencerResolver: () => Sequencer, notifications: notifications.Object);
                 guiderMediator = _guiderService;
             } else {
-                var guider = new Mock<IGuiderMediator>();
+                var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding
                 guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = true, Guiding = Guiding });
                 guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
                     .Returns(() => { SetGuiding(false, "guider stop"); return Task.FromResult(true); });
@@ -463,9 +463,9 @@ namespace OpenAstroAra.Test {
             SequentialContainer TargetBlock(string name, double raHours, IReadOnlyList<int>? itsFilterFrames) {
                 var block = new SequentialContainer { Name = name };
                 var goTo = (SlewScopeToRaDec)factory.Items.OfType<SlewScopeToRaDec>().First().Clone();
-                // The plan carries the numbers with no frame of their own (they are read back as J2000);
-                // the centring stand-in takes them in the mount's frame.
-                goTo.Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(plan.TargetDecDeg), Epoch.J2000));
+                // A plan's target is J2000; the place that crosses the meridian is its place in today's sky.
+                goTo.Coordinates = new InputCoordinates(
+                    new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(plan.TargetDecDeg), Epoch.JNOW).Transform(Epoch.J2000));
                 goTo.Center = true;
                 block.Items.Add(goTo);
                 if (itsFilterFrames is not { } filterFrames) {
@@ -583,9 +583,10 @@ namespace OpenAstroAra.Test {
         // with a target block it first slews the mount there through the mount service, as centring
         // does, and a slew the mount refuses is a centring that failed.
         private async Task<bool> CentreAsync(string who, Coordinates target, CancellationToken token) {
+            var inTheMountsFrame = target.Transform(Epoch.JNOW);
             lock (_gate) {
                 _timeline.Add(who);
-                _centred.Add((who, target));
+                _centred.Add((who, inTheMountsFrame));
             }
             if (who == "recentre" && Interlocked.Exchange(ref _stopTheRecentre, null) is { } before) {
                 await before();
@@ -594,7 +595,6 @@ namespace OpenAstroAra.Test {
             if (!_plan.TargetBlock) {
                 return true;
             }
-            var inTheMountsFrame = new Coordinates(Angle.ByHours(target.RA), Angle.ByDegree(target.Dec), Epoch.JNOW);
             return await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, MoveAsker.Center, token);
         }
 
@@ -668,7 +668,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>Every centring asked for, in order: who asked (<c>recentre</c> = the flip,
         /// <c>centre on target</c> = the plan's own go-to, <c>resume recentre</c> = Resume) and the
-        /// target it was handed.</summary>
+        /// target it was handed, as its place in today's sky.</summary>
         public IReadOnlyList<(string Who, Coordinates Target)> Centred {
             get {
                 lock (_gate) {
@@ -1421,7 +1421,8 @@ namespace OpenAstroAra.Test {
             });
 
             await night.StartAsync();
-            var waiting = await night.WaitForAsync(s => s.ReasonCode == "meridian", "the run to report the meridian wait");
+            // Past the notice of an unconfirmed flip, which counts down to the same moment with the mount still tracking.
+            var waiting = await night.WaitForAsync(s => s.ReasonText?.StartsWith("Passing meridian", StringComparison.Ordinal) == true, "the run to report the meridian wait");
             Assert.That(waiting.MeridianWaitSecondsLeft, Is.InRange(300, 331), "30 s to the meridian and 5 minutes after it");
             Assert.That(night.Mount.Tracking, Is.False);
 

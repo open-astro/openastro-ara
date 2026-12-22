@@ -316,6 +316,32 @@ const features = <Feature>[
     ),
   ),
   Feature(
+    'Countdown on any page before a meridian flip you have not confirmed yet',
+    simple: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'the flip alert covers a pushed page and counts down, in $look mode',
+    ),
+    full: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'the flip alert covers a pushed page and counts down, in $look mode',
+    ),
+  ),
+  Feature(
+    'Stop run, Stop tracking and Park on that countdown',
+    simple: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'Stop run stops the run, then says the mount tracks and offers the mount, in $look mode',
+    ),
+    full: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'Stop run stops the run, then says the mount tracks and offers the mount, in $look mode',
+    ),
+  ),
+  Feature(
     'Silence the alarm from any page, also after the rig link drops',
     simple: ByItself(
       'conditions turn unsafe',

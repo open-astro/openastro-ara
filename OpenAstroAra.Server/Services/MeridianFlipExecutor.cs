@@ -26,6 +26,7 @@ using OpenAstroAra.Server.Contracts;
 using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 // Both the server contracts and the equipment interfaces define a DeviceType; the reconnector
@@ -103,10 +104,14 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// <summary>#1747 - the wait's report carries its whole seconds left for the run status.</summary>
     internal sealed class WaitStatus : ApplicationStatus {
         public int SecondsLeft { get; init; }
+
+        /// <summary>#1589 - no flip is confirmed on this profile, so the user may want to stop the run before the mount
+        /// moves. True through the notice and the wait for the meridian after it.</summary>
+        public bool Unconfirmed { get; init; }
     }
     // §58.8 — the unconfirmed-flip proceed-on-timeout window (spec: ~60 s).
     internal TimeSpan FirstFlipConfirmWait { get; set; } = TimeSpan.FromSeconds(60);
-    internal const string FirstFlipWaitText = "Meridian flip — not confirmed yet, starting in";
+    internal const string FirstFlipWaitText = "Meridian flip — not confirmed yet, the mount moves in";
 
     /// <summary>#1589 — what the §58.5 side-of-pier check read right after the flip slew.</summary>
     internal enum PierSideCheck {
@@ -216,9 +221,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         string? failReason = null;
         try {
             safety = profileStore?.GetSafetyPolicies();
+            failReason = TargetPlaceCheck(targetCoordinates, timeToFlip, settings);
             // #1589 — the clearance limit gates the flip whether or not the §58.9 layers are on: it is the
             // user's statement of where the camera reaches the mount, not an unattended-only extra.
-            failReason = ClearanceFlightCheck(targetCoordinates, timeToFlip, safety);
+            failReason ??= ClearanceFlightCheck(targetCoordinates, timeToFlip, safety);
             if (failReason is null && safety is { FlipSafetyEnabled: true }) {
                 failReason = await PreFlipFlightCheck(targetCoordinates, timeToFlip, settings, safety, token);
             }
@@ -246,7 +252,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // refuse is noise) and BEFORE any state is touched, so a user who stops the sequence
         // during the window leaves the mount exactly as it was. The window is no consent (#1589):
         // only the user confirms, after a flip completed.
-        await AnnounceUnconfirmedFlip(safety, progress, token);
+        await AnnounceUnconfirmedFlip(safety, timeToFlip, progress, token);
 
         // Track what we actually touched so the catch blocks only undo real state changes: don't resume a
         // guider we never stopped, don't "restore" tracking we never disabled (either would log a misleading
@@ -260,11 +266,11 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 guidingStopped = true;
             }
             // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
-            var calibrationBeforeFlip = wasGuiding ? await ReadCalibration(token) : null;
+            var calibrationBeforeFlip = wasGuiding ? await ReadMeasuredBeforeFlip(token) : null;
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
-            await PassMeridian(timeToFlip, () => trackingDisabled = true, progress, token);
+            await PassMeridian(timeToFlip, FlipsUnconfirmed(safety), () => trackingDisabled = true, progress, token);
 
             // Snapshot the pier side BEFORE the flip so §58.5 can verify it actually changed afterward — a
             // mount that reports the same (non-unknown) pier side after the slew likely didn't flip.
@@ -540,7 +546,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // crosses the meridian before the flip slew. timeToFlip is 0 when the meridian was already passed by
     // pause_after, in which case this returns immediately after toggling tracking. onTrackingDisabled fires
     // only after the disable call returns, so the caller's restore-tracking guard reflects the real state.
-    private async Task PassMeridian(TimeSpan timeToFlip, Action onTrackingDisabled, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    private async Task PassMeridian(TimeSpan timeToFlip, bool unconfirmed, Action onTrackingDisabled, IProgress<ApplicationStatus> progress, CancellationToken token) {
         Logger.Info("Meridian Flip - Stopping tracking to pass the meridian.");
         telescopeMediator.SetTrackingEnabled(false);
         onTrackingDisabled();
@@ -551,6 +557,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 Source = WaitSource,
                 Status = $"Passing meridian — {remaining:hh\\:mm\\:ss}",
                 SecondsLeft = (int)Math.Ceiling(remaining.TotalSeconds),
+                Unconfirmed = unconfirmed,
             });
             var delta = await CoreUtil.Delay(1000, token);
             remaining -= delta;
@@ -632,19 +639,52 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         }
     }
 
+    /// <summary>The calibration the run guided on, when Ara saw it being measured on this side of the pier and the guider
+    /// still holds it. Null otherwise: a calibration from the other side that the guider turned itself has the angles of
+    /// a mount that keeps Dec, so a flip would learn the guider's own guess (rig night 2026-12-15: 99.9°/12.1°).</summary>
+    private async Task<MeasuredGuiderCalibration?> ReadMeasuredBeforeFlip(CancellationToken token) {
+        if (await ReadMeasured(token) is not { } measured || await ReadCalibration(token) is not { } held) {
+            return null;
+        }
+        var mountSide = telescopeMediator.GetInfo().SideOfPier switch {
+            PierSide.pierEast => "East",
+            PierSide.pierWest => "West",
+            _ => null,
+        };
+        return measured.MountSide is { } side && side == mountSide && MeridianFlipPolicy.IsStillThe(measured.Data, held) ? measured : null;
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Only used to learn the Dec direction: a guider fault here must never fail the flip. A Stop is rethrown.")]
+    private async Task<MeasuredGuiderCalibration?> ReadMeasured(CancellationToken token) {
+        try {
+            return await guiderMediator.GetMeasuredCalibration(token);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not read the guider's measured calibration: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>#1589 — the guider calibrated on both sides of the pier: compare the two, keep the answer in the
     /// profile and give it to the guider, so later flips need no new calibration. A value that is set already
-    /// is never changed.</summary>
+    /// is never changed. Both have to be calibrations Ara saw being measured.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The flip worked and guiding is back: failing to keep the answer only means the next flip calibrates again. A Stop is rethrown.")]
-    private async Task LearnDecDirection(GuiderCalibrationData? before, CancellationToken token) {
+    private async Task LearnDecDirection(MeasuredGuiderCalibration? measuredBefore, CancellationToken token) {
         try {
             if (profileStore?.GetGuiderAdvancedSettings() is not { CalFlipRequiresDecFlip: null }) {
                 return;
             }
-            var after = await ReadCalibration(token);
+            var measuredAfter = await ReadMeasured(token);
+            if (measuredBefore is null || measuredAfter is null || ReferenceEquals(measuredBefore, measuredAfter) || measuredBefore.MountSide == measuredAfter.MountSide) {
+                Logger.Info("Meridian Flip - Ara did not see a calibration being measured on each side of the pier, so it does not learn whether a flip reverses Dec; the next flip calibrates again.");
+                return;
+            }
+            var (before, after) = (measuredBefore.Data, measuredAfter.Data);
             var angles = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"RA {before?.XAngleDeg:0.#}° → {after?.XAngleDeg:0.#}°, Dec {before?.YAngleDeg:0.#}° → {after?.YAngleDeg:0.#}°");
+                $"RA {before.XAngleDeg:0.#}° → {after.XAngleDeg:0.#}°, Dec {before.YAngleDeg:0.#}° → {after.YAngleDeg:0.#}°");
             if (MeridianFlipPolicy.FlipReversesDec(before, after) is not { } reverses) {
                 Logger.Info($"Meridian Flip - The two calibrations do not say whether a flip reverses Dec ({angles}); the next flip calibrates again.");
                 return;
@@ -732,7 +772,11 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         var options = new CenterOptions(Attempts: RecenterSolveTriesWithSafety, MaxSolveOffsetDeg: RecenterSanityBoundDeg);
         var verified = await centeringService.CenterOnTarget(target, options, null, progress, token);
         if (verified is OpenAstroAra.PlateSolving.CenteringSolveResult { OffsetRefused: true } refused) {
-            var offsetDeg = refused.RefusedOffsetDeg ?? double.NaN;
+            if (refused.RefusedOffsetDeg is not { } offsetDeg) {
+                Logger.Error("Meridian Flip - Layer-3 verification: the solve is far from where the mount points and a second frame did not confirm it. Not trusting it.");
+                throw new InvalidOperationException(
+                    "Post-flip check failed: the plate solve is far from where the mount points, and a second frame did not confirm it. Imaging will not resume on a pointing that may be wrong.");
+            }
             Logger.Error($"Meridian Flip - Layer-3 verification: the solve says the scope is {offsetDeg:0.#}° from the target (bound {RecenterSanityBoundDeg}°). Not trusting it.");
             throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"Post-flip check failed: the plate solve says the scope is {offsetDeg:0.#}° from the target (more than {RecenterSanityBoundDeg:0}°). Imaging will not resume on a pointing that may be wrong."));
@@ -818,6 +862,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     return null;
                 }
                 reason = guiderMediator.LastStartError;
+                // A calibration that ran and failed, or a guider that was stopped, is not asked again.
+                askedTwoTimes |= guiderMediator.LastStartEndedForGood;
                 // A plan that recalibrates was answered no on both of its asks, unless the link dropped under it.
                 askedTwoTimes |= recalibrate && (waitedForTheLink || guiderMediator.GetInfo().Connected);
             } catch (OperationCanceledException) when (token.IsCancellationRequested) {
@@ -1017,6 +1063,34 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
         Logger.Info($"Meridian Flip - Pre-flip flight check passed (predicted target altitude {predictedAlt:0.#}°).");
         return null;
+    }
+
+    /// <summary>How far from the target the mount may point and still count as on it: well clear of a night's drift, dithers
+    /// and a pointing error, and the same degree Resume uses (SequencerService.PointsAway).</summary>
+    private const double OnTargetDeg = 1;
+
+    /// <summary>#1589 — the flip is timed by where the mount points, but it goes to the run's target. When the two are far
+    /// apart (the mount was moved, or never reached the target) the target's own place decides: it must be past the
+    /// meridian by the profile's minutes at the flip, as the mount is. A go-to to a target that has not crossed lands
+    /// on the old side of the pier. Null = the flip may go there.</summary>
+    private string? TargetPlaceCheck(Coordinates target, TimeSpan timeToFlip, IMeridianFlipSettings settings) {
+        var mount = telescopeMediator.GetInfo();
+        if (mount.Coordinates is not { } at) {
+            return null; // the trigger asks for no flip on a mount whose position is unknown
+        }
+        var apart = (at - target).Distance.Degree;
+        if (apart <= OnTargetDeg) {
+            return null;
+        }
+        var pastMeridian = TelescopeService.HourAngleHours(target, mount.SiderealTime + timeToFlip.TotalHours);
+        Logger.Warning(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"Meridian Flip - The mount points {apart:0.#}° away from the run's target; the target's hour angle at the flip is {pastMeridian:0.##} h."));
+        if (pastMeridian * 60 >= settings.MinutesAfterMeridian) {
+            return null;
+        }
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"the mount points {apart:0.#}° away from the run's target, and that target is not far enough past the meridian to flip to. "
+            + $"Check where the mount points, then press Resume: Ara goes back to the target first.");
     }
 
     /// <summary>#1589 — the clearance gate: with the profile's clearance limit on, the flip does not start when
@@ -1222,24 +1296,45 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// proceed-on-timeout window. The user's "no" is stopping the sequence during the window
     /// (cancellation propagates). It writes nothing (#1589): the window is no consent, so every
     /// flip announces until the user confirms a completed one. No-ops without the profile store
-    /// (legacy construction) or once confirmed.</summary>
-    private async Task AnnounceUnconfirmedFlip(SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (profileStore is null || safety is null || safety.FirstFlipConfirmed) {
+    /// (legacy construction) or once confirmed.
+    /// <paramref name="timeToFlip"/>, the wait for the meridian, comes after the window: on 2026-12-15 the alert said
+    /// "starts in 60 s" and the mount moved 10 min 36 s later, so every number here counts to the mount's move.</summary>
+    private async Task AnnounceUnconfirmedFlip(SafetyPoliciesDto? safety, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        if (!FlipsUnconfirmed(safety)) {
             return;
         }
-        Logger.Info($"Meridian Flip - This profile's flips are not confirmed (§58.8): announcing, then proceeding in {FirstFlipConfirmWait.TotalSeconds:0}s unless the sequence is stopped.");
+        Logger.Info($"Meridian Flip - This profile's flips are not confirmed (§58.8): announcing, then proceeding in {FirstFlipConfirmWait.TotalSeconds:0}s unless the sequence is stopped. The mount moves {Spoken(FirstFlipConfirmWait + timeToFlip)} from now.");
         await NotifyCritical("Meridian flip not confirmed on this profile",
-            $"This profile's meridian flips are not confirmed yet. A flip starts in {FirstFlipConfirmWait.TotalSeconds:0} s. "
-            + "Stop the run if the scope could hit the mount. "
+            $"This profile's meridian flips are not confirmed yet. The mount moves in {(timeToFlip > TimeSpan.Zero ? "about " : string.Empty)}{Spoken(FirstFlipConfirmWait + timeToFlip)}. "
+            + "Stop the run before then if the scope could hit the mount. "
             + "Confirm a completed flip in Settings → Unattended running → When to stop.");
         // #1783 — report the countdown so the run status shows the wait, not the last exposure.
         var remaining = FirstFlipConfirmWait;
         while (remaining > TimeSpan.Zero) {
-            progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = $"{FirstFlipWaitText} {TimeSpan.FromSeconds(Math.Ceiling(remaining.TotalSeconds)):m\\:ss}" });
+            var left = (int)Math.Ceiling((remaining + timeToFlip).TotalSeconds);
+            progress.Report(new WaitStatus {
+                Source = WaitSource,
+                Status = string.Create(CultureInfo.InvariantCulture, $"{FirstFlipWaitText} {left / 60}:{left % 60:00}"),
+                SecondsLeft = left,
+                Unconfirmed = true,
+            });
             var step = remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1);
-            await Task.Delay(step, token);
+            try {
+                await Task.Delay(step, token);
+            } catch (OperationCanceledException) {
+                progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty }); // a Stop or an Abort: no flip is coming now (a Pause does not get here)
+                throw;
+            }
             remaining -= step;
         }
+    }
+
+    private bool FlipsUnconfirmed(SafetyPoliciesDto? safety) => profileStore is not null && safety is { FirstFlipConfirmed: false };
+
+    /// <summary>"60 s", "10 min 36 s": seconds alone up to a minute and a half.</summary>
+    private static string Spoken(TimeSpan time) {
+        var s = (int)Math.Ceiling(time.TotalSeconds);
+        return s <= 90 ? string.Create(CultureInfo.InvariantCulture, $"{s} s") : string.Create(CultureInfo.InvariantCulture, $"{s / 60} min {s % 60} s");
     }
 
     /// <summary>#1589 — record a flip that ran to the end on a profile with no confirmed flip, so the
@@ -1277,7 +1372,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 _ => "The mount did not report its pier side, so check by eye. ",
             })
             + "If the scope cleared the mount and the tripod, and frames and guiding came back, confirm the flip in "
-            + "Settings → Unattended running → When to stop. Until you do, every flip alerts and waits 60 s. "
+            + "Settings → Unattended running → When to stop. Until you do, every flip alerts you at least 60 s before the mount moves. "
             + "If Dec ran away after the flip, change the guider's \"Meridian flip reverses Dec\" for this mount and watch the next flip.");
     }
 

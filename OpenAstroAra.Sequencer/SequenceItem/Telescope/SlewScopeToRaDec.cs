@@ -16,7 +16,6 @@ using Newtonsoft.Json;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Container;
@@ -34,7 +33,7 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
 
     [JsonObject(MemberSerialization.OptIn)]
-    public class SlewScopeToRaDec : SequenceItem, IValidatable {
+    public class SlewScopeToRaDec : SequenceItem, IValidatable, IGoToTargetStep {
 
         public SlewScopeToRaDec(ITelescopeMediator telescopeMediator, IGuiderMediator guiderMediator,
                 IProfileService? profileService = null, ICenteringExecutor? centeringExecutor = null) {
@@ -97,11 +96,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (telescopeMediator.GetInfo().AtPark) {
-                Notifier.ShowError(Loc.Instance["LblTelescopeParkedWarning"]);
-                throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
-            }
-
             if (Inherited) {
                 var contextCoordinates = ItemUtility.RetrieveContextCoordinates(this.Parent);
                 if (contextCoordinates != null) {
@@ -109,7 +103,20 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 }
             }
 
-            var stoppedGuiding = await guiderMediator.StopGuiding(token);
+            var stoppedGuiding = false;
+            await GoToOrPause.RunAsync(this, async () => {
+                if (telescopeMediator.GetInfo().AtPark) {
+                    throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
+                }
+                stoppedGuiding |= await guiderMediator.StopGuiding(token);
+                await GoToTarget(progress, token);
+            }, progress, token);
+            if (stoppedGuiding) {
+                await Guider.StartGuiding.RestartAfterSlew(guiderMediator, Parent, progress, token);
+            }
+        }
+
+        private async Task GoToTarget(IProgress<ApplicationStatus> progress, CancellationToken token) {
             // #1446 — Settings → Plate Solving → "Center target after slew" makes the step centre on its
             // target (slew, plate-solve, sync, re-slew) instead of trusting the mount's pointing model.
             // Prototype construction has no executor and keeps the blind slew.
@@ -119,11 +126,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                     throw new SequenceEntityFailedException(
                         "The mount refused the slew (parked, at a limit or target below the horizon), or centering did not converge within the profile's threshold/attempts (Settings → Plate Solving → Center target after slew).");
                 }
-            } else {
-                await telescopeMediator.SlewToCoordinatesAsync(Coordinates.Coordinates, MoveAsker.Session, token);
-            }
-            if (stoppedGuiding) {
-                await guiderMediator.StartGuiding(false, progress, token);
+            } else if (!await telescopeMediator.SlewToCoordinatesAsync(Coordinates.Coordinates, MoveAsker.Session, token)) {
+                throw new SequenceEntityFailedException("The mount did not make the slew. Check that it is connected and not parked.");
             }
         }
 

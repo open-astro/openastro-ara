@@ -124,6 +124,13 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_current_focus_is_the_focusers_position_and_unknown_without_a_focuser() {
+            Assert.That(Build(Settings(steps: 4, stepSize: 100), bestPosition: StartPosition).Service.CurrentFocus,
+                Is.EqualTo(new OpenAstroAra.Sequencer.SequenceItem.Autofocus.FocusPlace(StartPosition, null)));
+            Assert.That(Build(Settings(steps: 4, stepSize: 100), bestPosition: StartPosition, connected: false).Service.CurrentFocus, Is.Null);
+        }
+
+        [Test]
         public async Task Coarse_search_finds_focus_far_from_the_start() {
             // Focus 3000 steps above the start: every fine probe around the start is unmeasurable, so only
             // the coarse pass (binned measurement, readable at any defocus) can find the way there.

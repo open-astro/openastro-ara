@@ -61,7 +61,7 @@ class SequenceListNotifier extends AsyncNotifier<List<SequenceListItem>?> {
     _refreshGen++;
     final api = ref.watch(sequenceApiProvider);
     if (api == null) return null;
-    return _loadFirstPage(api);
+    return loadSequencePages(api);
   }
 
   /// Re-read the list (after a create/delete, or a manual refresh). Surfaces
@@ -74,36 +74,33 @@ class SequenceListNotifier extends AsyncNotifier<List<SequenceListItem>?> {
     final api = ref.read(sequenceApiProvider);
     final next = await AsyncValue.guard<List<SequenceListItem>?>(() async {
       if (api == null) return null;
-      return _loadFirstPage(api);
+      return loadSequencePages(api);
     });
     // Drop a stale write: a newer refresh was issued while this one was in flight.
     // Also guard against disposal during the await (autoDispose + tab switch):
     // writing `state` after the notifier is gone throws StateError.
     if (ref.mounted && gen == _refreshGen) state = next;
   }
+}
 
-  /// Load the first page and return its items. Logs when the daemon reports more
-  /// Walks every page instead of showing the first one silently: a rig with
-  /// more sequences than the page limit used to lose the rest with only a
-  /// debug line. Bounded so a runaway cursor can't spin forever.
-  static Future<List<SequenceListItem>> _loadFirstPage(
-    SequenceClient api,
-  ) async {
-    const maxPages = 20;
-    final all = <SequenceListItem>[];
-    String? cursor;
-    for (var page = 0; page < maxPages; page++) {
-      final result = await api.list(cursor: cursor);
-      all.addAll(result.items);
-      if (!result.hasMore || result.nextCursor == null) {
-        return all;
-      }
-      cursor = result.nextCursor;
+/// Walks every page instead of showing the first one silently: a rig with
+/// more sequences than the page limit used to lose the rest with only a
+/// debug line. Bounded so a runaway cursor can't spin forever.
+Future<List<SequenceListItem>> loadSequencePages(SequenceClient api) async {
+  const maxPages = 20;
+  final all = <SequenceListItem>[];
+  String? cursor;
+  for (var page = 0; page < maxPages; page++) {
+    final result = await api.list(cursor: cursor);
+    all.addAll(result.items);
+    if (!result.hasMore || result.nextCursor == null) {
+      return all;
     }
-    debugPrint('[sequencer] stopped after $maxPages pages of sequences '
-        '(${all.length} loaded) — Ara kept returning a cursor.');
-    return all;
+    cursor = result.nextCursor;
   }
+  debugPrint('[sequencer] stopped after $maxPages pages of sequences '
+      '(${all.length} loaded) — Ara kept returning a cursor.');
+  return all;
 }
 
 final sequenceListProvider = AsyncNotifierProvider.autoDispose<
@@ -375,7 +372,7 @@ class RigRunsNotifier extends Notifier<Map<String, SequenceRunState>> {
     final load = ++_load;
     _retry?.cancel();
     try {
-      final items = await SequenceListNotifier._loadFirstPage(api);
+      final items = await loadSequencePages(api);
       if (!ref.mounted || load != _load) return;
       _listed = true;
       // An event that came in meanwhile is newer than the list.

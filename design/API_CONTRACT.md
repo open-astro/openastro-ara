@@ -26,6 +26,121 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: `meridian_flip_unconfirmed` on the run status
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` (`SequenceRunStateDto`) and every `sequence.*` frame that carries the run status gain `meridian_flip_unconfirmed` (bool, default false).
+
+**Decision:** true from the alert of a flip on a profile with no confirmed flip (§58.8) until the mount moves: through the 60 s notice and the wait for the meridian after it. False at the flip slew, when a Stop, an Abort or a refusal ends the flip, on a run that is over, and always on a profile with a confirmed flip. A Pause does not end a flip (a half-done flip is never cut short): the mount still moves after it, and the field stays true until then. `meridian_wait_seconds_left` counts to the same moment. The field does not depend on `reason_code`: while a `tracking_lost` hold keeps the reason, the seconds are null and this field still says what is coming.
+
+**Reasoning:** the alert is one notification. On the rig the mount moved 10 min 36 s after it, and a client that connected in between, or whose user closed the alert, had nothing to warn with. A client can keep a warning with a Stop button up while this is true.
+
+**Compatibility:** additive. A client reads a missing field as false (an older daemon).
+
+**Spec ref:** §58.8; `MeridianFlipExecutor.WaitStatus.Unconfirmed`, `SequencerService` (`ToDto`, `EmitAsync`).
+
+**Related:** #1589, #1747; tests `SequencerServiceTest`, `MeridianFlipExecutorTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: an unconfirmed flip counts down to the mount's move
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames during the notice of an unconfirmed flip (§58.8), and the text of its critical notification. No new keys, codes or events.
+
+**Decision:** during the 60 s notice the run status is the meridian wait: `reason_code` `meridian`, `meridian_wait_seconds_left` = what is left of the notice plus the wait for the meridian after it, and `reason_text` "Meridian flip — not confirmed yet, the mount moves in 10:36". Before, the notice had no reason and no seconds, and its text counted 60 s down. The wait then goes on from the same number as "Passing meridian — …". The notification says "The mount moves in about 10 min 36 s" ("in 60 s" when no wait follows): a duration, since the rig's clock and time zone may differ from the app's. Nothing about the timing of the flip changes.
+
+**Reasoning:** on the rig the alert said "A flip starts in 60 s" and the mount moved 10 min 36 s later (12 min 3 s at the second flip).
+
+**Compatibility:** `meridian` and the seconds are read by clients already. During the notice the mount still tracks and the guider still guides.
+
+**Spec ref:** §58.8; `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`AnnounceUnconfirmedFlip`).
+
+**Related:** #1589, #1747, #1783; test `MeridianFlipExecutorTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: guiding started from the panel while a run waits
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` and `POST /api/v1/sequences/{id}/resume`. No new routes, keys, codes or events; `openapi.yaml` does not change.
+
+**Decision:** the run stays paused; only Resume moves it on. A panel start follows the plan's rule for a new calibration (the other side of the pier) instead of always reusing the one in the guider. When it ends well and a run is `paused` or `paused_awaiting_user`, one Info notification says "Guiding works. The run is still paused: press Resume." Whatever way it ends, a run held by a failure gets its unattended-shutdown clock back with the full wait, since the POST itself counted as user activity and cancelled it; a user's own pause and a plan's prompt have no clock and get none.
+
+A Resume that arrives while a start of guiding still runs (star, calibration, settle) is accepted and the run reads `running` with "Resumed — waiting for the guider to finish starting". The gate stays shut, and nothing is sent to the mount, until that start has ended, well or not; the guider client gives up a calibration that makes no progress. A Pause or Stop ends the wait at once. After a failed flip, or a flip whose guiding did not come back, the Resume is refused instead: the run stays `paused_awaiting_user` with "The guider is still starting or calibrating, so Ara does not move the mount. Press Resume when it guides", because the sky, horizon and meridian checks made for its go-to would be minutes old.
+
+**Reasoning:** on the rig the run paused at Start Guiding, guiding was started from the panel and calibrated for 332 s, and nothing said that the run still waited. A Resume in those minutes would have slewed in the middle of the calibration.
+
+**Compatibility:** older clients show the description and the notification as they are.
+
+**Spec ref:** `OpenAstroAra.Server/Services/SequencerService.PanelGuiding.cs`, `GuiderService.StartGuidingAsync`, `IGuiderMediator.IsStartingGuiding`.
+
+**Related:** §38.10, §58.12, #1589; tests `GuiderPanelStartTest`, `SequencerResumeRefinementTest`, `SequencerFlipResumeTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: the refocus on Resume stands in for the plan's next autofocus
+
+**Endpoint(s) or area:** `POST /api/v1/sequences/{id}/resume` with `refocus: true`, and what the run does next. No wire shape change; `openapi.yaml` does not change.
+
+**Decision:** when the Resume autofocus converged, the paused target's next unfinished step that matters is looked up in order. Guiding starts and stops, dithers, waits, cooling, tracking and camera settings are passed over. If that step is a Run Autofocus, it is skipped once, with the status "Autofocus skipped: focused on Resume N min ago". It runs as usual when the Resume focus is 15 minutes old or more, the focuser position or the filter is not what that autofocus left, the focuser cannot be read, a later Resume came first, or the Resume autofocus failed. A frame, a filter change, a mount or rotator move, a focuser move, an unknown step or a loop that may come round again before it also means that it runs. The mark lives in memory only, never in the plan.
+
+**Reasoning:** on the rig the run focused on Resume and again two steps later, 3 minutes for the same answer.
+
+**Compatibility:** none needed.
+
+**Spec ref:** `OpenAstroAra.Server/Services/SequencerService.ResumeRefinement.cs` (`NextPlannedAutofocus`), `OpenAstroAra.Sequencer/SequenceItem/Autofocus/RunAutofocus.cs`.
+
+**Related:** §38.10, #1589; tests `SequencerResumeRefinementTest`, `RunAutofocusRetryTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: a flip goes to the run's own target
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames: one more sentence under `reason_code` `meridian_refused`. No new routes, keys, codes or events; `openapi.yaml` does not change.
+
+**Decision:** the flip's target is read from the block that runs outward, and the nearest container that says anything decides. In it the last step that moved the mount wins, also one inside a block before the running part: a go-to (Slew to RA/Dec, Center and Rotate) gives the target, while a Slew to Alt/Az, a park, a Find Home or another target's own block means the plan names none. With no such step, the container's own target counts (deep-sky container, `AboveHorizonCondition`), unless its go-to is still to come: then the search goes on outward. A deep-sky container's target stands for its go-tos. A go-to and a horizon condition that differ (one was edited) mean the go-to. Resume and the star-lost re-center read a block the same way, and a panel inside a target block is the target, not the block around it. Only where the plan names no target does the flip go to the mount's reported position. When the mount points more than 1° from that target, the target's own hour angle at the flip must be past the profile's minutes after the meridian; otherwise the flip is refused before anything is sent to the mount or the guider: a critical alert, `meridian_refused` with "Flip refused: the mount points N° away from the run's target, …", and the run pauses awaiting the user. This holds with flip safety off too. Resume takes the mount back to the target first, as after any failed flip. A flip that comes due when the next step is a go-to 30 minutes of hour angle or more away waits for that go-to, and the trigger is asked again after it: in a plan with the trigger on the target block, the mount is still at the target before then.
+
+**Reasoning:** on the rig both flips logged "No target information available for flip" although the plan had a target, and flipped to the mount's own reading, 1.4 arcmin off; the check after the flip then measured against that wrong point. The time of a flip comes from where the mount points, so a target far from there has to be checked by itself.
+
+**Compatibility:** none needed; clients show `reason_text` as it is.
+
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/ItemUtility.cs` (`RetrieveTargetCoordinates`), `Trigger/MeridianFlip/MeridianFlipTrigger.cs`, `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`TargetPlaceCheck`).
+
+**Related:** #1589, #1890; tests `MeridianFlipTriggerTargetTest`, `MeridianFlipExecutorTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: the Dec direction is learned from measured calibrations only
+
+**Endpoint(s) or area:** `cal_flip_requires_dec_flip` of the guider's advanced settings, as a meridian flip writes it. No wire shape change.
+
+**Decision:** the daemon reads a calibration when the guider reports it complete and keeps it with the mount's pier side (`IGuiderMediator.GetMeasuredCalibration`). A flip learns "Meridian flip reverses Dec" only from two of these: one taken on the side the mount was on before the flip, which the guider still holds (both angles within 1°), and a new one after it. A clear, a failure, a restore, a new calibration or a new guider connection drops the record. Without both, the setting stays unknown and the next flip calibrates again.
+
+**Reasoning:** the guider turns a calibration from the other side by itself and rewrites its pier side, so the result looks like a calibration of a mount that keeps Dec. Comparing it with a real one would save the guider's own guess for good. Guider 2.2.0 does not say the pier side at all, so the mount's is used.
+
+**Spec ref:** `OpenAstroAra.Server/Services/GuiderService.MeasuredCalibration.cs`, `MeridianFlipExecutor.cs` (`ReadMeasuredBeforeFlip`, `LearnDecDirection`), `MeridianFlipPolicy.cs` (`IsStillThe`).
+
+**Related:** #1589; tests `MeridianFlipExecutorTest`, `GuiderMeasuredCalibrationTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: a start of guiding ends with its calibration
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` (`guider.operation_complete`), `guider.event`, the run state when Start Guiding or the meridian flip cannot guide. No new route, no wire shape change.
+
+**Decision:**
+- A `CalibrationFailed` from the guider ends the running start at once, with the guider's reason. The daemon then ends the guide request the guider keeps open (`stop_capture`, `Stopped`, its `SettleDone`), so the next start is not refused. A start that is still refused for an open request ends that request and asks once more.
+- "Calibration manually stopped" is a stop, not a failure: no `calibration_failed` marker. The `SettleDone` error that answers the daemon's own stop is not a warning, and a start ended that way reports "guiding was stopped".
+- A calibration without a step for 90 s, or three times its longest step if that is longer (at most 5 minutes), ends the start. A calibration that steps on has no limit, and the time to wait for guiding no longer counts it.
+- A second start waits for the running one only while that one shows signs of life (2 minutes).
+- Start Guiding and the flip's guider step do not ask a second time after a calibration that failed or a guider that was stopped (`IGuiderMediator.LastStartEndedForGood`). Every other refusal keeps its one quiet retry, also a guide camera that failed during the calibration: guider 3.0.0 reports that with `CalibrationFailed` too, with its "camera error: …" reason.
+
+**Reasoning:** on the rig night of 2026-12-15 the calibration failed after 203 s, Ara noticed 301 s later, and its second try was refused with "Cannot initiate guide while guide is in progress". Guider 2.2.0 and 3.0.0 both send no `SettleDone` after a failed calibration and both calibrate on without end when the star is lost.
+
+**Spec ref:** `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuideStart.cs`, `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs`, `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`GuidingRefusedAfterFlip`).
+
+**Related:** #1589, #1664, #1875; tests `GuiderCalibrationFailureTest`, `StartGuidingPauseTest`, `MeridianFlipExecutorTest`.
+
+---
+
 ## 2026-12-16 — Bias on file can be shot again: `include_covered_bias`
 
 **Endpoint(s) or area:** `POST /api/v1/calibration/sessions/{id}/matching-flats` (`MatchingFlatsRequestDto.include_covered_bias`, boolean, default false).
@@ -60,6 +175,24 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 **Spec ref:** `OpenAstroAra.Server/Endpoints/SequenceEndpoints.cs`, `OpenAstroAra.Server/Services/SequencerService.cs` (`SkipTargetAsync`, `SkipActiveRunsAsync`).
 
 **Related:** #1875 (`GET /sequences/{id}/plan`, which a client reads for the frames per target after a skip); tests `SkipTargetTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: mount abilities that could not be read are read again
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/telescope` (`capabilities`) and the reason a plan's Set Tracking step gives. No new route, no wire shape change.
+
+**Decision:**
+- `capabilities` is no longer fixed for the whole connection. When the read behind it fails (any error other than ASCOM's "not implemented"), or the mount was not answering at that moment, the daemon publishes what it has and reads all of them again on its next good checks, for at most 30 s. A client re-reads them with the rest of the snapshot; it must not cache them per connection.
+- An empty `supported_sidereal_rates` still means "the mount did not say". A plan's Set Tracking step now treats it as `trackingrate` does: Sidereal is sent and the mount decides. Another rate is refused with "Ara could not read from the mount which tracking rates it offers" when the read failed, and with "Tracking mode not supported by the mount" when the mount answered without it.
+- A Set Tracking step fails when the mount refuses the command. Before, the refusal was only logged and the step passed.
+- The gear-change reconcile no longer reads a mount's generic bridge name ("iOptron Telescope") and its model name ("iOptron HAE29C EQ") under one `UniqueID` as two mounts. `equipment_identity` keeps, or takes, the model name; nothing is cleared and no notice is posted. Two different models still mean a change. Mount slot only.
+
+**Reasoning:** on the rig night of 2026-12-15 the mount dropped for 4 s. Ara reconnected while the bridge still answered its old fault, read the abilities once, kept an empty rate list for the session, and the next Set Tracking failed with "not supported" on a mount that had used that rate all evening.
+
+**Spec ref:** `OpenAstroAra.Server/Services/TelescopeService.cs` (`ReadTick`, `CapabilityReads`), `TelescopeService.Mediator.cs` (`PopulateTrackingModes`), `OpenAstroAra.Sequencer/SequenceItem/Telescope/SetTracking.cs`.
+
+**Related:** #1589, #1193, #1362, #1649; tests `TelescopeCapabilityRereadTest`, `EquipmentIdentityReconcilerTest`.
 
 ---
 
@@ -1231,6 +1364,8 @@ The run state carries `frames_captured` (int, default 0): the count of frames fi
 
 **Addendum 2026-10-17 (#1385):** the fields are still measured and stored, but nothing compensates by them any more. The Smart bracket's + side, the one upward move, is now entered from above through an overshoot of one bracket (`AutofocusSweepService.Smart.cs`, `BracketMoves`), so no move depends on a measured backlash. The probe measures at the V's flat bottom, where it cannot see a shortfall: on 2026-10-17 it verified 0 on a ZWO EAF whose upward move then landed ≈ 40 steps short and the bracket read "no clear rise". `backlash_up_steps` / `backlash_verified` are informational (run record, client readout) until a later layer uses them.
 
+**Addendum 2026-12-15:** a sweep with trigger `sequence` skips the probe while a verified value above 0 is stored; `autofocus.completed` then has no `backlash_up_steps` / `backlash_verified` and the run record has no `backlash` probes. `manual` and `offset calibration` runs still measure. A verified value above 0 is only replaced by another one: an unverified, empty or 0 result no longer overwrites it. `POST /autofocus/recalibrate` and a changed focuser or camera still clear it. The stored value sizes the overshoot of every landing from above. On the rig two sweeps inside one imaging run took three extra shots (27 s) each for the 55 steps already verified, and the first replaced it with an unverified 58.
+
 ---
 
 ### 2026-10-13 — Imaging → Unguided profile section (`/api/v1/profile/unguided`) (#1264)
@@ -1388,6 +1523,13 @@ position.
 or a lucky frame, says "in focus" just as readily (2026-10-03: four one-shot runs at 0.957–0.985 while
 the sweep's own curve was far from a clean V).
 
+**Addendum 2026-12-15:** a lopsided bracket is accepted. One side must still read ≥ 1.3× the centre, the
+other only ≥ 1.1×. When the weaker side is under 1.3×, the centre is off focus, so the run rests at the
+vertex when shot 4 there reads at most 1.03× the centre; a worse or untrustworthy shot 4 falls back with
+`bracket_failed`. With both sides ≥ 1.3× nothing changes. On the rig a focuser 24-28 steps off after
+normal temperature drift read 1.21× and 2.4× on a ±79 bracket: refused twice, 25 shots each time, for a
+position within 6 steps of the vertex. No new field, event or reason.
+
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 
 **Where:** `GET /api/v1/equipment/guider/focus` (`GuideFocusStatusDto`).
@@ -1433,6 +1575,8 @@ Each frame is aligned to the first one with the stars the §59 detector finds (s
 **Endpoint(s) or area:** `GET /api/v1/autofocus/state`, `GET /api/v1/autofocus/frame`, `POST /api/v1/autofocus/cancel`; `POST /api/v1/equipment/guider/focus/start`, `POST …/focus/stop`, `GET …/focus`, `GET …/focus/frame`; `POST /api/v1/equipment/camera/connect` gains a 409; WebSocket `autofocus.step_complete`, `autofocus.curve_fit`, `autofocus.completed`, `autofocus.failed`.
 
 **Decision:** the daemon keeps ONE in-memory record of the current / most recent autofocus run (`AutofocusRunDto`: state `idle|running|complete|failed|cancelled`, mode, phase, trigger `manual|sequence`, every probe `{index, phase: coarse|fine|smart, position, hfr, stars, kept}`, the fit `{algorithm, r_squared, best_position, predicted_hfr, within_sampled_range, curve: [{position, hfr}]}` sampled by the daemon from the model it actually fitted, the final position / measured HFR / star count, `reason` + `restored_position` on failure, and `has_frame`/`frame_seq` for the rendered picture). `GET /autofocus/frame` serves that picture (JPEG, auto-stretched with star rings, ≤1024 px, `X-Frame-Seq`, 204 before one exists): the latest kept probe while the sweep runs, a confirmation frame taken AT best focus once it completes — so `final_hfr` is measured, not predicted (the prediction stands in when the confirmation frame is unmeasurable). `POST /autofocus/cancel` (202 / 409 `not_running`) cancels the run whoever started it; the sweep restores per `restore_position_on_failure` and the record ends `cancelled` (a cancel during the `confirming` phase, whether the user's or a sequence abort, is accepted but ignored: the focuser is already at best focus, so the run ends `complete`); the focuser endpoint's job also lands `cancelled` (it reads the record) rather than failed. The Classic sweep now publishes `autofocus.step_complete` per probe (coarse and fine, `kept` false for a dropped probe), `autofocus.curve_fit` per sweep attempt, and every run closes with `autofocus.completed` or `autofocus.failed` (`reason: "cancelled"` for the user's cancel) — the §59.15 shapes with `phase`/`kept`/`total_steps` added. Clients hydrate from `/autofocus/state` on open and after a WS reconnect and treat the events as change notifications.
+
+**Addendum 2026-12-15:** `GET /autofocus/frame` shows the latest probe, not only the latest kept one. A fine or coarse probe too blurred to measure now has its picture, with `frame_hfr` null (it was 0 for an unmeasurable frame). A measurable coarse probe is pictured only when `trigger` is `manual`, also with a null `frame_hfr`, so a plan's refocus renders no more than it must (about 1.2 s a picture on that rig). Backlash shots still have none, and the last picture is still the confirmation frame. On the rig a sweep far from focus gave no new picture for 90 s and read as "the images are not loading". An older client already shows a null `frame_hfr` as no HFR.
 
 The guide camera is focused by a READOUT loop, not an autofocus: `POST /equipment/guider/focus/start {exposure_sec (0.05–30), binning?}` (202; 400 bad params; 409 guider not connected / guiding or calibrating / polar alignment running / already running / the daemon refused its lease) takes the guider daemon's single-client PA-session lease and loops `capture_single_frame` → HTTP capture-fetch → star detection on the daemon, publishing `GuideFocusStatusDto { active, state: idle|running|stopped|error, exposure_sec, seq, latest {seq, captured_utc, hfr, stars, peak_adu, fwhm}, best_hfr, best_seq, recent[≤240], error, consecutive_failures, has_frame }` at `GET …/focus` and the rendered frame at `GET …/focus/frame` (`X-Frame-Seq`). The loop ends in `error` after 5 consecutive failed frames. `POST …/focus/stop` is 204 once the in-flight frame has drained (≤ exposure + 30 s) so the daemon never owes a `SingleFrameComplete` to a listener that is gone. Polar alignment's Start stops a running focus loop first (same lease). No WebSocket events: the client polls status + frame the way §64 Live View does.
 

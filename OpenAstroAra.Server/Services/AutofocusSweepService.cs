@@ -223,6 +223,10 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     /// <inheritdoc/>
     public AutofocusFailure? LastFailure => _lastFailure;
 
+    /// <inheritdoc/>
+    public FocusPlace? CurrentFocus =>
+        _focuser.GetInfo() is { Connected: true } info ? new FocusPlace(info.Position, CurrentFilterName()) : null;
+
     private async Task<bool> RunGatedAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
         _lastFailure = null;
         // The run's own cancellation source, linked to the caller's token: the §59.12 Smart Focus pane cancels a
@@ -384,7 +388,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                     // A kept probe's feature vector (the calibration sample) also gives the run record its
                     // rim-vs-core asymmetry, the per-probe side signal the pane shows (#1139).
                     var features = kept ? FocusFeatureExtractor.Extract(result) : null;
-                    await RecordProbeAsync("fine", reached, hfr, stars, kept, totalProbes, kept ? frame : null, features?.MedianRimCoreAsymmetry).ConfigureAwait(false);
+                    await RecordProbeAsync("fine", reached, hfr, stars, kept, totalProbes, frame, features?.MedianRimCoreAsymmetry).ConfigureAwait(false);
                     if (!kept) {
                         continue;
                     }
@@ -482,7 +486,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             var (finalHfr, finalStars) = await ConfirmFocusQuietlyAsync(settings, final, token).ConfigureAwait(false);
             // §59.7 (#1139) — the backlash probe rides on the calibrating sweep: three more frames, ending
             // back on best from above. Needs the measured baseline; without one there is nothing to compare to.
-            var backlash = finalHfr is double baseline
+            // Not during an imaging run that already knows the answer (BacklashProbeNeeded).
+            var backlash = finalHfr is double baseline && BacklashProbeNeeded()
                 ? await MeasureBacklashQuietlyAsync(settings, fit, final, baseline, travel, token).ConfigureAwait(false)
                 : new BacklashMeasurement(null, false);
             await EvaluateCollimationQuietlyAsync(probeStars, fit.BestPosition, frameWidth, frameHeight).ConfigureAwait(false);
@@ -557,14 +562,16 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         return PublishAutofocusEventAsync(WsEventCatalog.AutofocusFailed, payload);
     }
 
-    /// <summary>One probe into the run record + the §59.15 <c>step_complete</c> event; a kept fine probe's
-    /// frame is rendered as the run's current picture. Smart shots record but don't publish here (they
+    /// <summary>One probe into the run record + the §59.15 <c>step_complete</c> event; its
+    /// <paramref name="frame"/>, when given, is rendered as the run's current picture. The picture carries the
+    /// HFR only of a kept fine or Smart probe: a dropped one measured nothing to trust, and a coarse one is
+    /// measured on the binned frame, another scale. Smart shots record but don't publish here (they
     /// have their own <c>shot_complete</c>).</summary>
     private async Task RecordProbeAsync(string phase, int position, double hfr, int stars, bool kept, int totalSteps, AnalysisFrame? frame,
             double? asymmetry = null) {
         var probe = _tracker?.AddProbe(phase, position, hfr, stars, kept, asymmetry);
         if (frame is not null) {
-            RenderFrameQuietly(frame, position, hfr);
+            RenderFrameQuietly(frame, position, kept && phase != "coarse" ? hfr : double.NaN);
         }
         if (phase == "smart") {
             return;
@@ -730,6 +737,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 LogCurveHalfWidth(hw);
             }
 
+            var (backlashSteps, backlashVerified) = BacklashToStore(_profiles.GetFocusCalibration(), backlash);
             _profiles.PutFocusCalibration(new FocusCalibrationDto(
                 Samples: dtos,
                 CalibratedUtc: DateTimeOffset.UtcNow,
@@ -741,9 +749,9 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 InFocusHfr: measuredInFocusHfr is { } measured && double.IsFinite(measured) && measured > 0
                     ? Math.Round(measured, 4)
                     : Math.Round(fit.PredictedHfr, 4),
-                // §59.7 — the probe's upward backlash (null when it could not measure).
-                BacklashUpSteps: backlash?.UpSteps,
-                BacklashVerified: backlash is { UpSteps: not null } b ? b.Verified : null));
+                // §59.7 — the probe's upward backlash, or the verified one it did not improve on.
+                BacklashUpSteps: backlashSteps,
+                BacklashVerified: backlashVerified));
             LogCalibrationRecorded(dtos.Count);
         } catch (Exception ex) {
             LogCalibrationRecordFailed(ex);

@@ -29,6 +29,7 @@ using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -253,9 +254,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 await BringGuidingBack(context, progress, token);
                 return;
             }
-            var contextCoordinates = ItemUtility.RetrieveContextCoordinates(context);
-            var target = contextCoordinates?.Coordinates;
-            if (contextCoordinates == null) {
+            // The block this flip runs in names the target, also in the plans Ara's client builds (no deep-sky container).
+            var target = ItemUtility.RetrieveTargetCoordinates(context);
+            if (target == null) {
                 target = telescopeMediator.GetCurrentPosition();
                 Logger.Warning("No target information available for flip. Taking current telescope coordinates instead for the flip.");
             }
@@ -475,7 +476,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// <see cref="Execute"/> that follows on the same flow, so only the engine's RunTriggers calls it; any other
         /// reader asks <see cref="FlipDueNow"/>.</summary>
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
-            var flipDue = FlipIsDue(previousItem, nextItem);
+            var flipDue = FlipIsDue(previousItem, nextItem) && !GoToLeadsAway(nextItem);
             // #1589 — with guiding owed the trigger runs also when no flip is due: Execute brings guiding
             // back before the next frame.
             _onlyGuidingIsOwed = !flipDue && _guidingOwed;
@@ -483,6 +484,34 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         }
 
         public bool FlipDueNow() => FlipIsDue(null, null);
+
+        /// <summary>How far in hour angle a go-to has to lead for the meridian to be out of the way: the mount is at it when a
+        /// flip is due, and a go-to with its centring takes minutes.</summary>
+        private const double AwayFromMeridianMinutes = 30;
+
+        /// <summary>#1589 — the next step takes the mount to a target well away from the meridian: no flip for a target that is
+        /// done. The trigger is asked again right after the go-to. Any other step first may take long while the mount
+        /// tracks on: then the flip does not wait. Never for a mount at rest, where the run has to wait for the user.</summary>
+        private bool GoToLeadsAway(ISequenceItem? nextItem) {
+            var step = nextItem;
+            while (step is ISequenceContainer block and not ParallelContainer) {
+                step = block.GetItemsSnapshot().FirstOrDefault(x => x.Status == SequenceEntityStatus.CREATED);
+            }
+            if (step is null || ItemUtility.GoToTarget(step) is not { } goTo) {
+                return false;
+            }
+            var mount = telescopeMediator.GetInfo();
+            if (FailedFlipRestLine(mount) is not null || mount.Coordinates is not { } at) {
+                return false;
+            }
+            var minutes = Math.Abs((at - goTo).RA.Degree) * 4;
+            if (!(minutes >= AwayFromMeridianMinutes)) {
+                return false;
+            }
+            Logger.Info(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Meridian Flip - The next step is a go-to {minutes:0} min of hour angle away. It comes first, then the flip is evaluated again"));
+            return true;
+        }
 
         private bool FlipIsDue(ISequenceItem? previousItem, ISequenceItem? nextItem) {
             if (_flipOwed) {
