@@ -231,6 +231,31 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_recentre_that_fails_twice_pauses_the_run_and_Resume_tries_again() {
+            var tries = 0;
+            var executor = new Mock<ICenteringExecutor>();
+            executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => ++tries > 2 ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Centre));
+            var gate = new OpenAstroAra.Sequencer.Utility.PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var block = new SequentialContainer();
+            root.Add(block);
+            var t = Trigger(new ScriptedSolveFeed(), executor.Object);
+
+            var recentre = t.Execute(block, new Progress<ApplicationStatus>(), CancellationToken.None);
+            var sw = Stopwatch.StartNew();
+            while (!gate.IsPauseRequested && !recentre.IsCompleted && sw.Elapsed < TimeSpan.FromSeconds(10)) {
+                await Task.Delay(5);
+            }
+            Assert.That(gate.IsPauseRequested, Is.True, "the next light must wait");
+            Assert.That(tries, Is.EqualTo(2));
+            gate.Resume();
+            await recentre.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(tries, Is.EqualTo(3));
+        }
+
+        [Test]
         public void Validate_needs_coordinates() {
             var t = new CenterAfterDriftTrigger { Coordinates = null! };
             Assert.That(t.Validate(), Is.False);

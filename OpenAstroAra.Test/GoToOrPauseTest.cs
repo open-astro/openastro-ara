@@ -133,10 +133,13 @@ namespace OpenAstroAra.Test {
             Assert.That(plan.Frame.Ran, Is.EqualTo(1));
         }
 
-        [Test]
-        public async Task A_refused_slew_is_tried_twice_then_pauses_and_Resume_tries_again() {
+        [TestCase(InstructionErrorBehavior.ContinueOnError)]
+        [TestCase(InstructionErrorBehavior.SkipInstructionSetOnError)] // what the app writes on every target it plans
+        public async Task A_refused_slew_is_tried_twice_then_pauses_and_Resume_tries_again(InstructionErrorBehavior onError) {
             var tries = 0;
-            var plan = TwoTargets(Slew(() => Task.FromResult(++tries > 2)));
+            var goTo = Slew(() => Task.FromResult(++tries > 2));
+            goTo.ErrorBehavior = onError;
+            var plan = TwoTargets(goTo);
 
             var run = plan.Run();
             await UntilPaused(plan.Gate);
@@ -164,16 +167,77 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_plan_that_says_skip_the_target_does_not_pause() {
+        public async Task A_plan_that_says_jump_to_the_end_does_not_pause() {
             var goTo = Slew(() => Task.FromResult(false));
-            goTo.ErrorBehavior = InstructionErrorBehavior.SkipInstructionSetOnError;
+            goTo.ErrorBehavior = InstructionErrorBehavior.SkipToSequenceEndInstructions;
             var plan = TwoTargets(goTo);
 
             await plan.Run();
 
             Assert.That(plan.Gate.IsPauseRequested, Is.False);
             Assert.That(plan.Frame.Ran, Is.Zero);
-            Assert.That(plan.NextTargetsFrame.Ran, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_try_after_Resume_that_fails_pauses_again_at_once() {
+            var tries = 0;
+            var plan = TwoTargets(Slew(() => Task.FromResult(++tries > 3)));
+
+            var run = plan.Run();
+            await UntilPaused(plan.Gate);
+            plan.Gate.Resume();
+            await UntilPaused(plan.Gate);
+            Assert.That(tries, Is.EqualTo(3), "two more mount faults after a Resume would reach the limit that parks the rig");
+            plan.Gate.Resume();
+            await run;
+
+            Assert.That(plan.Frame.Ran, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_device_timeout_during_the_go_to_pauses_without_a_second_try() {
+            var tries = 0;
+            var plan = TwoTargets(Slew(() => ++tries == 1 ? throw new TaskCanceledException("HttpClient.Timeout") : Task.FromResult(true)));
+
+            var run = plan.Run();
+            await UntilPaused(plan.Gate);
+            Assert.That(tries, Is.EqualTo(1));
+            Assert.That(plan.Frame.Ran, Is.Zero, "a timeout read as 'skipped' and the run imaged on");
+            plan.Gate.Resume();
+            await run;
+
+            Assert.That(tries, Is.EqualTo(2));
+            Assert.That(plan.Frame.Ran, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_device_timeout_fails_a_step_that_says_jump_to_the_end() {
+            var goTo = Slew(() => throw new TaskCanceledException("HttpClient.Timeout"));
+            goTo.ErrorBehavior = InstructionErrorBehavior.SkipToSequenceEndInstructions;
+            var plan = TwoTargets(goTo);
+
+            await plan.Run();
+
+            Assert.That(goTo.Status, Is.EqualTo(SequenceEntityStatus.FAILED));
+            Assert.That(plan.Frame.Ran, Is.Zero);
+        }
+
+        [Test]
+        public async Task Stopping_the_run_during_the_go_to_does_not_pause_it() {
+            using var stop = new CancellationTokenSource();
+            var plan = TwoTargets(Slew(async () => {
+                await stop.CancelAsync();
+                throw new OperationCanceledException(stop.Token);
+            }));
+
+            try {
+                await plan.Root.Run(NoProgress, stop.Token).WaitAsync(TimeSpan.FromSeconds(10));
+            } catch (OperationCanceledException) {
+                // either way of ending is a stop
+            }
+
+            Assert.That(plan.Gate.IsPauseRequested, Is.False);
+            Assert.That(plan.Frame.Ran, Is.Zero);
         }
 
         [Test]

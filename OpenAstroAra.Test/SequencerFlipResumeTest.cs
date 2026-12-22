@@ -373,7 +373,7 @@ namespace OpenAstroAra.Test {
                     block.Items.Add(imaging);
                     root.Items.Add(block);
                     if (nextTarget) {
-                        // Simple Mode's next block: a go-to that fails ends its own target.
+                        // Simple Mode's next block, with the error setting the app writes on its go-to.
                         var next = new SequentialContainer { Name = "M43" };
                         var nextGoTo = (SlewScopeToRaDec)factory.Items.OfType<SlewScopeToRaDec>().First().Clone();
                         nextGoTo.Coordinates = new InputCoordinates(NextTarget);
@@ -659,7 +659,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The same skip, and a pause that has no flip to do with it: the user parks the mount there and presses Resume. The run
-        // goes on as after any pause, and is not held for the mount of the target that was skipped.
+        // goes on to its next go-to, which says that the mount is parked; it is not held for the target that was skipped.
         [Test]
         public async Task A_skip_during_the_plate_solve_says_nothing_about_a_later_pause() {
             using var bench = new Bench(nextTarget: true, nextFlips: true) { GuidingLost = true };
@@ -677,9 +677,11 @@ namespace OpenAstroAra.Test {
             bench.GoTo = null;
             bench.Mount = Parked();
 
-            var done = await bench.ResumeAndSettleAsync(recenter: false);
+            await bench.ResumeAsync(recenter: false);
+            var held = await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser
+                && s.CurrentInstructionDescription?.Contains("did not reach the target", StringComparison.Ordinal) == true, "the next target's own go-to to be refused");
 
-            Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), $"the run went on (\"{done.CurrentInstructionDescription}\")");
+            Assert.That(held.CurrentInstructionDescription, Does.Contain("parked"), "the go-to's own reason, not the flip of the target that was skipped");
             Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
         }
 

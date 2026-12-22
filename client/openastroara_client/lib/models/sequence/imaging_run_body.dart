@@ -565,9 +565,11 @@ Map<String, dynamic> buildTargetBlock({
   // no PA the plain slew stays; the daemon centres it when "Center target
   // after slew" is on (#1446).
   //
-  // A failed go-to skips the rest of this target (SkipInstructionSetOnError)
-  // instead of the default ContinueOnError: filter, focus, guiding and every
-  // frame after it would run on the wrong patch of sky.
+  // The daemon retries a failed go-to, then pauses the run for the user. A
+  // target below the horizon, or an older daemon, skips the rest of this
+  // target (SkipInstructionSetOnError) instead of the default
+  // ContinueOnError: filter, focus, guiding and every frame after it would
+  // run on the wrong patch of sky.
   //
   // Without guiding and with autofocus, the block slews blind, focuses near
   // the target, and only then centres: a solve on an out-of-focus field fails
