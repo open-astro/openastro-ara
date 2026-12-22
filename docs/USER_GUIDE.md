@@ -243,7 +243,8 @@ Add autofocus **triggers** to a sequence container and ARA refocuses on its own 
 
 - **After N exposures** — the classic cadence trigger: it refocuses before the light frame that
   follows, so not when the plan parks the mount instead. In a loop that light frame can be the first
-  one of the next pass. If the plan or you focus before then, it does not focus again.
+  one of the next pass. When the refocus is already waiting for that frame and the plan or you focus
+  first, it does not focus again.
 - **After time** — once a set number of minutes has passed since the last autofocus (the
   long-term drift catch-all).
 - **After temperature change** — when the focuser temperature drifts a set number of °C from
