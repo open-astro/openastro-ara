@@ -96,6 +96,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(result.Success, Is.False);
             Assert.That(((CenteringSolveResult)result).OffsetRefused, Is.True);
+            Assert.That(((CenteringSolveResult)result).RefusedOffsetDeg, Is.Null, "the distance from the target is not why");
             mount.Verify(m => m.Sync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
             mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
         }

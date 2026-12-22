@@ -772,7 +772,11 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         var options = new CenterOptions(Attempts: RecenterSolveTriesWithSafety, MaxSolveOffsetDeg: RecenterSanityBoundDeg);
         var verified = await centeringService.CenterOnTarget(target, options, null, progress, token);
         if (verified is OpenAstroAra.PlateSolving.CenteringSolveResult { OffsetRefused: true } refused) {
-            var offsetDeg = refused.RefusedOffsetDeg ?? double.NaN;
+            if (refused.RefusedOffsetDeg is not { } offsetDeg) {
+                Logger.Error("Meridian Flip - Layer-3 verification: the solve is far from where the mount points and a second frame did not confirm it. Not trusting it.");
+                throw new InvalidOperationException(
+                    "Post-flip check failed: the plate solve is far from where the mount points, and a second frame did not confirm it. Imaging will not resume on a pointing that may be wrong.");
+            }
             Logger.Error($"Meridian Flip - Layer-3 verification: the solve says the scope is {offsetDeg:0.#}° from the target (bound {RecenterSanityBoundDeg}°). Not trusting it.");
             throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"Post-flip check failed: the plate solve says the scope is {offsetDeg:0.#}° from the target (more than {RecenterSanityBoundDeg:0}°). Imaging will not resume on a pointing that may be wrong."));

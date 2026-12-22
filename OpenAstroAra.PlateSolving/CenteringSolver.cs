@@ -129,7 +129,6 @@ namespace OpenAstroAra.PlateSolving {
                             centeringAttempt.Stop();
                             return new CenteringSolveResult(result, seq, startTime, DateTimeOffset.UtcNow, centeringAttempts) {
                                 OffsetRefused = true,
-                                RefusedOffsetDeg = offsetDeg,
                             };
                         }
                     }
@@ -238,10 +237,11 @@ namespace OpenAstroAra.PlateSolving {
         public IReadOnlyCollection<CenteringMeasurement> Attempts { get => attempts; }
 
         /// <summary>Ara #1589 — the solve was farther from the target than <see cref="CenterSolveParameter.MaxSolveOffsetDeg"/>,
-        /// so centering stopped without syncing or slewing (<see cref="PlateSolveResult.Success"/> is false).</summary>
+        /// or far from where the mount points and not confirmed by a second frame, so centering stopped without syncing or slewing (<see cref="PlateSolveResult.Success"/> is false).</summary>
         public bool OffsetRefused { get; init; }
 
-        /// <summary>Ara #1589 — how far (degrees) the refused solve was from the target; null unless <see cref="OffsetRefused"/>.</summary>
+        /// <summary>Ara #1589 — how far (degrees) the refused solve was from the target; null when it was
+        /// refused for want of a second frame that agrees, and when nothing was refused.</summary>
         public double? RefusedOffsetDeg { get; init; }
         public CaptureSequence CaptureSequence { get; set; }
         public DateTimeOffset StartTime { get; }

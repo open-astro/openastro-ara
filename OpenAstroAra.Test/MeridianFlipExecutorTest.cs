@@ -787,6 +787,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_solve_the_second_frame_did_not_confirm_fails_the_flip_and_says_so() {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            SetupSafetyRecenter(new CenteringSolveResult(new PlateSolveResult { Success = false },
+                    new OpenAstroAra.Equipment.Model.CaptureSequence(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []) {
+                OffsetRefused = true,
+            });
+            var sut = CreateSafetySUT();
+
+            Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+            Assert.That(published.Single().Message, Does.Contain("a second frame did not confirm it").And.Not.Contain("from the target"));
+        }
+
+        [Test]
         public async Task With_safety_off_a_failed_recenter_still_continues() {
             SetupProfile(recenter: true);
             SetupSafety(Safety(enabled: false));
