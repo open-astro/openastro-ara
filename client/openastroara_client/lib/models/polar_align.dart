@@ -567,8 +567,9 @@ class PolarAlignStatus {
   /// P1 the daemon's sentence when it cut the spread below the setting.
   final String? turnSpreadNote;
 
-  /// P3 readings in the smoothed live readout (0 outside the live loop).
-  final int liveSamples;
+  /// P3 readings in the smoothed live readout (0 outside the live loop); null
+  /// from an older daemon.
+  final int? liveSamples;
 
   /// P3 the noise 1σ of the smoothed live mean; null with under 2 readings.
   final double? liveSigmaArcmin;
@@ -607,7 +608,7 @@ class PolarAlignStatus {
     this.azimuthSigmaArcmin,
     this.turnSpreadDeg,
     this.turnSpreadNote,
-    this.liveSamples = 0,
+    this.liveSamples,
     this.liveSigmaArcmin,
     this.steady = false,
     this.precision,
@@ -642,7 +643,7 @@ class PolarAlignStatus {
         azimuthSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),
         turnSpreadDeg: (json['turn_spread_deg'] as num?)?.toDouble(),
         turnSpreadNote: json['turn_spread_note'] is String ? json['turn_spread_note'] as String : null,
-        liveSamples: (json['live_samples'] as num?)?.toInt() ?? 0,
+        liveSamples: (json['live_samples'] as num?)?.toInt(),
         liveSigmaArcmin: (json['live_sigma_arcmin'] as num?)?.toDouble(),
         steady: json['steady'] == true,
         precision: PolarAlignPrecision.tryParse(json['precision']),
