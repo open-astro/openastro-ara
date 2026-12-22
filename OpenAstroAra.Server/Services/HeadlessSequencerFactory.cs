@@ -436,7 +436,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // Smart Exposure). Carries AfterExposures + a TriggerRunner holding a Dither.
             [typeof(DitherAfterExposures)] = () => new DitherAfterExposures(),
             // §38 NINA import fidelity — the autofocus sibling: run autofocus every N exposures.
-            [typeof(AutofocusAfterExposures)] = () => new AutofocusAfterExposures(autofocusConditionGate),
+            [typeof(AutofocusAfterExposures)] = () => new AutofocusAfterExposures(autofocusConditionGate, imageHistory),
             // #1264 — the unguided exposure guard: steps the imaging loop's exposure down/up a rung
             // from the §59.5 analysis of each light (through IFrameQualityFeed).
             [typeof(OpenAstroAra.Sequencer.Trigger.Telescope.UnguidedExposureGuard)] = () => new OpenAstroAra.Sequencer.Trigger.Telescope.UnguidedExposureGuard(frameQualityFeed),

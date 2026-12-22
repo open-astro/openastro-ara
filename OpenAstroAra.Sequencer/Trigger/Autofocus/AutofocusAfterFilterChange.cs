@@ -53,6 +53,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
             this.history = history;
             this.profileService = profileService;
             this.conditionGate = conditionGate;
+            owed = new OwedAutofocus(history);
         }
 
         private AutofocusAfterFilterChange(AutofocusAfterFilterChange cloneMe) : this(cloneMe.filterWheelMediator, cloneMe.history, cloneMe.profileService, cloneMe.conditionGate) {
@@ -63,6 +64,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
         private readonly IImageHistory? history;
         private readonly IProfileService? profileService;
         private readonly IAutofocusConditionGate? conditionGate;
+        private readonly OwedAutofocus owed;
 
         public override object Clone() {
             return new AutofocusAfterFilterChange(this) {
@@ -100,10 +102,17 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
         }
 
         public override void Initialize() {
+            owed.Clear();
             LastAutoFocusFilter = filterWheelMediator?.GetInfo()?.SelectedFilter?.Name;
         }
 
         public override void SequenceBlockInitialize() {
+            owed.ClearIfFocusedSince();
+            if (owed.IsOwed) {
+                // An outer loop restarts the block for every pass: anchoring on the new filter here
+                // would forget the focus it still needs.
+                return;
+            }
             LastAutoFocusFilter = filterWheelMediator?.GetInfo()?.SelectedFilter?.Name;
         }
 
@@ -136,8 +145,10 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
                 return false;
             }
             if (LastAutoFocusFilter == currentFilter) {
+                owed.Clear();
                 return false;
             }
+            owed.Owe();
 
             // The reference moves only when the trigger actually fires: a meridian-flip or
             // §59.9 conditions veto must leave it pointing at the OLD filter, or the
@@ -154,6 +165,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
                 return false;
             }
             LastAutoFocusFilter = currentFilter;
+            owed.Clear();
             return true;
         }
 

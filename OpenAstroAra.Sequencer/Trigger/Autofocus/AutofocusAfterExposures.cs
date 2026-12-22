@@ -37,16 +37,23 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
     [JsonObject(MemberSerialization.OptIn)]
     public class AutofocusAfterExposures : SequenceTrigger {
 
-        public AutofocusAfterExposures(IAutofocusConditionGate? conditionGate = null) : base() {
+        public AutofocusAfterExposures(IAutofocusConditionGate? conditionGate = null, IImageHistory? history = null) : base() {
             this.conditionGate = conditionGate;
+            this.history = history;
+            owed = new OwedAutofocus(history);
         }
 
         private AutofocusAfterExposures(AutofocusAfterExposures cloneMe) : base(cloneMe) {
             AfterExposures = cloneMe.AfterExposures;
             conditionGate = cloneMe.conditionGate;
+            history = cloneMe.history;
+            owed = new OwedAutofocus(history);
         }
 
         private readonly IAutofocusConditionGate? conditionGate;
+        private readonly IImageHistory? history;
+        // Due on the Nth exposure only, so it is kept until it can run (§59.9).
+        private readonly OwedAutofocus owed;
 
         private int afterExposures = 1;
 
@@ -61,11 +68,15 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
 
         private int exposureCount;
 
+        public override void Initialize() {
+            owed.Clear();
+        }
+
         public override void SequenceBlockInitialize() {
             // Zero the tally each time the parent block (re)starts (SequentialStrategy.InitializeBlock)
-            // so a reset + replay doesn't carry the previous run's count and fire off-cadence.
+            // so a reset + replay doesn't carry the previous run's count and fire off-cadence. An
+            // autofocus already owed stays owed: an outer loop restarts the block for every pass.
             Interlocked.Exchange(ref exposureCount, 0);
-            deferredPending = false;
         }
 
         public override object Clone() {
@@ -86,12 +97,6 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
             await TriggerRunner.Run(progress, token);
         }
 
-        // §59.9 — this trigger's condition is EDGE-based (fires exactly on the Nth exposure),
-        // so a conditions deferral must be latched or the owed autofocus would silently slip
-        // to exposure 2N. The pending flag re-arms the fire on every subsequent check until
-        // the sky recovers, or until the next light frame when something else comes first.
-        private bool deferredPending;
-
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
             // Only an exposure (IExposureItem) advances the tally, and the exposure that completes a
             // group of N makes the autofocus due before the next light frame. Capture AfterExposures once
@@ -106,23 +111,29 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
                 var count = Interlocked.Increment(ref exposureCount);
                 due = count % after == 0;
             }
-            if (!due && !deferredPending) {
+            if (owed.ClearIfFocusedSince()) {
+                // The plan's own step, another trigger or the user focused in the meantime.
+                Interlocked.Exchange(ref exposureCount, 0);
+                return false;
+            }
+            if (due) {
+                owed.Owe();
+            }
+            if (!owed.IsOwed) {
                 return false;
             }
             if (nextItem is not null && !(nextItem is IExposureItem next && UnguidedExposureWriter.IsLight(next))) {
                 // Like the rest of the family: focus is for the next light frame. When the plan parks
                 // or warms the camera instead, nobody needs it.
-                deferredPending = true;
                 return false;
             }
             if (conditionGate?.DeferralReason() is { } reason) {
-                deferredPending = true;
                 // Debug, not Info: this fires on EVERY ShouldTrigger call while deferred (per item
                 // transition), and the gate already logs + notifies once per episode.
                 Logger.Debug($"Autofocus deferred — {reason}. Will run when conditions recover.");
                 return false;
             }
-            deferredPending = false;
+            owed.Clear();
             // Every fire re-anchors the cadence. For a natural fire this is identical to the
             // modulo (counting to N ≡ firing at each multiple of N), but a CATCH-UP fire lands
             // at whatever exposure the sky recovered on — without the reset, the next natural
