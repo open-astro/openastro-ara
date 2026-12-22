@@ -21,6 +21,7 @@ import '../../widgets/imaging/polar_accuracy.dart';
 import '../../widgets/imaging/polar_align_readout.dart';
 import '../../widgets/imaging/polar_aligner_block.dart';
 import '../../widgets/imaging/polar_flow.dart';
+import 'companion_portrait_shell.dart' show companionPortrait;
 import 'simple_pole_star_question.dart';
 import 'simple_preflight.dart'
     show SimplePreflightStep, simplePreflightProvider, simplePreflightNext;
@@ -32,7 +33,14 @@ import 'simple_preview_panel.dart'
         formatExposure,
         kSimpleText;
 import 'simple_shell.dart'
-    show SimplePanel, SimpleSegments, kSimpleGoStyle, simpleStackText;
+    show
+        SimplePanel,
+        SimpleSegments,
+        kSimpleGoStyle,
+        kSimpleInset,
+        kSimpleRailWidth,
+        simpleRailScale,
+        simpleStackText;
 import '../../state/simple_messages_state.dart';
 import '../../widgets/equipment/mount_home_question.dart';
 
@@ -126,6 +134,20 @@ Future<String?> simpleAskStartMode(BuildContext context, WidgetRef ref) =>
       context,
       southern: (ref.read(siteSettingsProvider).value?.latitudeDeg ?? 0) < 0,
     );
+
+const _panelWidth = 420.0;
+
+/// What the open panel leaves of the screen for words over the frame, as
+/// insets; null on a phone, where it leaves too little.
+EdgeInsets? _besidePanel(BuildContext context, WidgetRef ref) {
+  if (companionPortrait(context, ref)) return null;
+  final rail = kSimpleInset * 2 + kSimpleRailWidth * simpleRailScale(context);
+  final free = EdgeInsets.only(
+    left: rail,
+    right: rail + _panelWidth + AraSpace.s16 * 3,
+  );
+  return MediaQuery.sizeOf(context).width - free.horizontal < 240 ? null : free;
+}
 
 /// Polar align's panel beside the right rail, one step at a time
 /// ([PolarFlowStep]): Home then Start with the routine's settings (exposure,
@@ -351,7 +373,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         // readout rests on noisy solves.
         if (live.measurementNoisy)
           caution(l10n.polarNoisyMeasurement, const Key('simple-polar-noisy')),
-        if (total != null) ..._readout(l10n, live, southern, color, motorsBusy, stack),
+        if (total != null) ..._readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
         // The full panel's nudge, cut to two lines for the 248 px panel.
         if (_bolt.nudge case final altitude?)
           Text(
@@ -435,12 +457,17 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     return SimplePanel(
       padding: const EdgeInsets.all(AraSpace.s16),
       child: SizedBox(
-        width: 420,
+        width: _panelWidth,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: AraSpace.s8,
-          children: children,
+          children: [
+            // On a phone this panel covers the frame that says it.
+            if (live.isActive && live.usesMainCamera && _besidePanel(context, ref) == null)
+              Text(l10n.paNoPreview, textAlign: TextAlign.center, style: kSimpleCaption),
+            ...children,
+          ],
         ),
       ),
     );
@@ -455,6 +482,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     Color color,
     bool motorsBusy,
     bool stack,
+    bool single,
   ) {
     final total = live.totalErrorArcmin!;
     // A turn as a tile: the axis, a big arrow and the move, read at arm's
@@ -568,10 +596,10 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             Text(l10n.paAccuracyUnknownShort, key: const Key('polar-accuracy-unknown'), style: kSimpleCaption),
         ],
       ),
-      // P3 whether the smoothed readout has settled.
+      // P3 whether the smoothed readout has settled; in Single, what to do.
       Align(
         alignment: Alignment.centerRight,
-        child: PolarSteadyIndicator(live: live, fontSize: kSimpleCaption.fontSize ?? 14),
+        child: PolarSteadyIndicator(live: live, single: single, fontSize: kSimpleCaption.fontSize ?? 14),
       ),
       Flex(
         direction: stack ? Axis.vertical : Axis.horizontal,
@@ -623,9 +651,23 @@ class SimplePolarFrame extends ConsumerWidget {
     final jpeg = mainCamera ? null : frame;
     return ColoredBox(
       color: AraColors.imageBackdrop,
-      child: jpeg == null
+      child: mainCamera
+          ? _noPreview(context, ref)
+          : jpeg == null
           ? const SizedBox.expand()
           : Center(child: Image.memory(jpeg, gaplessPlayback: true)),
     );
   }
+
+  /// Clear of the open panel, which says it itself where it leaves no room.
+  Widget _noPreview(BuildContext context, WidgetRef ref) => Padding(
+    padding: _besidePanel(context, ref) ?? const EdgeInsets.all(kSimpleInset),
+    child: Center(
+      child: Text(
+        context.l10n.paNoPreview,
+        textAlign: TextAlign.center,
+        style: kSimpleText,
+      ),
+    ),
+  );
 }

@@ -107,6 +107,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   // settings say so, and no readout is judged against a made-up tolerance.
   PolarAlignSettings? get _settings => ref.watch(polarAlignSettingsProvider).value;
   double? get _toleranceArcmin => _settings?.targetToleranceArcmin;
+  bool get _single => _settings?.loopMode == PolarAlignLoopModes.single;
 
   // §45.16 bolt-direction nudge: the previous frame's errors, the iteration
   // they came from, the nudge in force and the iteration it expires after.
@@ -211,7 +212,11 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
         insetPadding: const EdgeInsets.all(16),
         child: InteractiveViewer(
           maxScale: 8,
-          child: Image.memory(jpeg, gaplessPlayback: true),
+          // Only the picture follows the live frame, so the zoom stays.
+          child: Consumer(
+            builder: (_, ref, _) =>
+                Image.memory(ref.watch(polarAlignFrameProvider) ?? jpeg, gaplessPlayback: true),
+          ),
         ),
       ),
     );
@@ -536,7 +541,6 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     // measurement cannot confirm it. Done never waits: it is the user's call.
     final unconfirmed =
         polarUnconfirmedText(context.l10n, live.totalErrorArcmin, live.totalSigmaArcmin, _toleranceArcmin);
-    final single = _settings?.loopMode == PolarAlignLoopModes.single;
     return FitColumn(
       children: [
         if (polarInitialErrorText(context.l10n, live.initialErrorArcmin) case final warning?) ...[
@@ -576,7 +580,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                   spacing: 12,
                   children: [
                     _cameraCard(live),
-                    _alignmentCard(live, color, single, fill: true, readout: false),
+                    _alignmentCard(live, color, fill: true, readout: false),
                   ],
                 ),
               ),
@@ -597,7 +601,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                   const SizedBox(height: 12),
                   _meaningCard(live, color),
                 ]),
-                _alignmentCard(live, color, single, fill: true),
+                _alignmentCard(live, color, fill: true),
               ],
             );
           }
@@ -607,7 +611,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
             children: [
               _cameraCard(live, imageHeight: 240),
               const SizedBox(height: 12),
-              _alignmentCard(live, color, single),
+              _alignmentCard(live, color),
               const SizedBox(height: 12),
               _meaningCard(live, color),
             ],
@@ -629,7 +633,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _stopButton(),
-                if (single)
+                if (_single)
                   FilledButton.tonalIcon(
                     key: const Key('polar-align-take-frame'),
                     onPressed: _busy || live.frameInProgress
@@ -668,7 +672,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   /// [fill]: the card is stretched to its row's height and the bullseye
   /// centers in the spare room. [readout] false leaves the numbers to
   /// [_readoutStrip].
-  Widget _alignmentCard(PolarAlignLive live, Color color, bool single, {bool fill = false, bool readout = true}) {
+  Widget _alignmentCard(PolarAlignLive live, Color color, {bool fill = false, bool readout = true}) {
     final range = bullseyeRangeArcmin(live.totalErrorArcmin);
     final reticle = nearPoleReticle(live.totalErrorArcmin);
     final ring = reticle
@@ -775,15 +779,6 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
             ],
           ),
           ],
-          if (single) ...[
-            const SizedBox(height: 14),
-            const Center(
-              child: Text(
-                'Turn a knob, then Take Frame.',
-                style: TextStyle(fontSize: _smallFont, color: AraColors.textSecondary),
-              ),
-            ),
-          ],
     ];
     // Filling: the bullseye takes the card's spare height (FitRow/FitPane).
     return _card(child: fill ? FitColumn(children: body) : Column(children: body));
@@ -855,10 +850,10 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   /// camera sits where it reads the altitude bolt poorly. #2082 a measurement
   /// whose point stayed scattered after its retake says so too.
   List<Widget> _readoutCaution(PolarAlignLive live) => [
-        // P3 whether the smoothed readout has settled.
-        if (live.phase == PolarAlignStates.adjusting) ...[
+        // P3 whether the smoothed readout has settled; in Single, what to do.
+        if (polarSteadyText(context.l10n, live, single: _single) != null) ...[
           const SizedBox(height: 12),
-          Center(child: PolarSteadyIndicator(live: live, fontSize: _smallFont)),
+          Center(child: PolarSteadyIndicator(live: live, single: _single, fontSize: _smallFont)),
         ],
         if (live.readoutCaution == PolarAlignReadoutCautions.altitudeWeak &&
             (live.phase == PolarAlignStates.adjusting || live.phase == PolarAlignStates.paused)) ...[
@@ -1167,7 +1162,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                         children: [
                           const Icon(Icons.photo_camera_outlined, size: 28, color: AraColors.textDisabled),
                           const SizedBox(height: 8),
-                          Text(mainCamera ? 'Main-camera solves (no preview)' : 'Waiting for the first frame…',
+                          Text(mainCamera ? context.l10n.paNoPreview : 'Waiting for the first frame…',
                               style: const TextStyle(fontSize: _textFont, color: AraColors.textSecondary)),
                         ],
                       ),

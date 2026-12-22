@@ -254,6 +254,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// The wallpaper stood in for a sky that was still loading: it fades out.
   bool _skyCurtain = false;
   late bool _hadFrame;
+
+  /// The Sky Map made way for this polar align run's picture: opened again,
+  /// it stays, whatever screen is looked at meanwhile.
+  late bool _polarMadeWay;
   _Popover _popover = _Popover.none;
 
   /// Queue's sheet (its state is the Queue Screen's): open to add or edit.
@@ -355,6 +359,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // that is there already, and the Settings page or device window.
     final place = ref.read(lastPlaceProvider).takeArrival();
     _hadFrame = _sky = place?.sky ?? false;
+    _polarMadeWay =
+        _sky &&
+        ref.read(simpleShowingProvider) == SimpleModeScreen.polarAlign &&
+        ref.read(polarAlignLiveProvider).isActive;
     if (place?.panel case final panel?) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showSettingsPanel(panel);
@@ -1184,8 +1192,17 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
             (ref.watch(lastCapturedFrameIdProvider) != null ||
                 ref.watch(liveViewControllerProvider)));
     // The first frame takes the screen back from a Sky opened before it.
-    if (hasFrame && !_hadFrame) _sky = false;
+    // So does Polar align's own, once a run, whatever was shot before it: the
+    // knobs are turned by it. Only there: Plan opens the Sky to pick a target,
+    // and its Live Stack must not close it.
+    ref.listen(polarAlignLiveProvider.select((l) => l.isActive), (_, active) {
+      if (!active) _polarMadeWay = false;
+    });
+    final polarPicture =
+        shown == SimpleModeScreen.polarAlign && screenFrame != null;
+    if (polarPicture ? !_polarMadeWay : hasFrame && !_hadFrame) _sky = false;
     _hadFrame = hasFrame;
+    if (polarPicture) _polarMadeWay = true;
     ref
         .read(lastPlaceProvider)
         .simpleShows(

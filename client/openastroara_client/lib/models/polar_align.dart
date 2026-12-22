@@ -521,7 +521,8 @@ class PolarAlignStatus {
   final String? lastFrameId;
 
   /// Single-frame mode: the adjust loop is parked until a capture request.
-  final bool waitingForCapture;
+  /// Null when the rig does not say.
+  final bool? waitingForCapture;
   final PolarAlignFrameInfo? lastFrame;
 
   /// [PolarAlignStages]; null when idle before any run.
@@ -567,8 +568,9 @@ class PolarAlignStatus {
   /// P1 the daemon's sentence when it cut the spread below the setting.
   final String? turnSpreadNote;
 
-  /// P3 readings in the smoothed live readout (0 outside the live loop).
-  final int liveSamples;
+  /// P3 readings in the smoothed live readout (0 outside the live loop); null
+  /// from an older daemon.
+  final int? liveSamples;
 
   /// P3 the noise 1σ of the smoothed live mean; null with under 2 readings.
   final double? liveSigmaArcmin;
@@ -592,7 +594,7 @@ class PolarAlignStatus {
     this.altitudeAdjustmentArcmin,
     this.framesCaptured = 0,
     this.lastFrameId,
-    this.waitingForCapture = false,
+    this.waitingForCapture,
     this.lastFrame,
     this.stage,
     this.checkSolvesDone = 0,
@@ -607,7 +609,7 @@ class PolarAlignStatus {
     this.azimuthSigmaArcmin,
     this.turnSpreadDeg,
     this.turnSpreadNote,
-    this.liveSamples = 0,
+    this.liveSamples,
     this.liveSigmaArcmin,
     this.steady = false,
     this.precision,
@@ -623,7 +625,7 @@ class PolarAlignStatus {
         altitudeAdjustmentArcmin: (json['altitude_adjustment_arcmin'] as num?)?.toDouble(),
         framesCaptured: (json['frames_captured'] as num?)?.toInt() ?? 0,
         lastFrameId: json['last_frame_id'] as String?,
-        waitingForCapture: json['waiting_for_capture'] == true,
+        waitingForCapture: json['waiting_for_capture'] is bool ? json['waiting_for_capture'] as bool : null,
         lastFrame: json['last_frame'] is Map<String, dynamic>
             ? PolarAlignFrameInfo.fromJson(json['last_frame'] as Map<String, dynamic>)
             : null,
@@ -642,7 +644,7 @@ class PolarAlignStatus {
         azimuthSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),
         turnSpreadDeg: (json['turn_spread_deg'] as num?)?.toDouble(),
         turnSpreadNote: json['turn_spread_note'] is String ? json['turn_spread_note'] as String : null,
-        liveSamples: (json['live_samples'] as num?)?.toInt() ?? 0,
+        liveSamples: (json['live_samples'] as num?)?.toInt(),
         liveSigmaArcmin: (json['live_sigma_arcmin'] as num?)?.toDouble(),
         steady: json['steady'] == true,
         precision: PolarAlignPrecision.tryParse(json['precision']),

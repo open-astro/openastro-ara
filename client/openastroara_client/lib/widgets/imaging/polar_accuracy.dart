@@ -10,6 +10,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import 'polar_align_readout.dart';
+import 'polar_aligner_block.dart' show polarAlignerMotorsBusy;
 import '../equipment/mount_home_question.dart';
 
 // How sure a Polar Align number is, drawn the same in the Setup panel and
@@ -29,10 +30,25 @@ String polarShortDate(DateTime utc) {
   return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
 }
 
-/// P3 the live readout's steadiness, or null outside the live loop. Pure —
+/// In Single, what the rig waits for the user to do: turn a knob and tap, or
+/// only tap once the Polar Aligner's motors have turned. Null while a photo is
+/// taken or the motors turn.
+String? _singleHint(AppLocalizations l, PolarAlignLive live) {
+  if (live.frameInProgress || live.waitingForCapture == false) return null;
+  if (!polarAlignerMotorsBusy(live)) return l.paSingleHint;
+  return live.correction?.state == PolarAlignerStates.measuring ? l.paSingleTapHint : null;
+}
+
+/// P3 the live readout's steadiness, or null outside the live loop and when an
+/// older rig does not count its readings. In [single] nothing settles by
+/// itself: it says what to do, or that the photo is on its way. Pure —
 /// unit-tested.
-String? polarSteadyText(AppLocalizations l, PolarAlignLive live) {
-  if (live.phase != PolarAlignStates.adjusting) return null;
+String? polarSteadyText(AppLocalizations l, PolarAlignLive live, {bool single = false}) {
+  final adjusting = live.phase == PolarAlignStates.adjusting;
+  if (single && (adjusting || live.phase == PolarAlignStates.paused)) {
+    return _singleHint(l, live) ?? l.paReading;
+  }
+  if (!adjusting || live.liveSamples == null) return null;
   if (live.steady) return l.paSteady;
   return live.liveSamples == 0 ? l.paReading : l.paSettling;
 }
@@ -113,18 +129,25 @@ String? polarDriftExplainText(AppLocalizations l, PolarAlignDriftCheck d) {
 }
 
 /// P3 the steady chip under the live readout: "Steady" once the readings
-/// agree, "Settling…" while they still move.
+/// agree, "Settling…" while they still move; in Single, what to do next.
 class PolarSteadyIndicator extends StatelessWidget {
-  const PolarSteadyIndicator({super.key, required this.live, this.fontSize = 14});
+  const PolarSteadyIndicator({super.key, required this.live, this.single = false, this.fontSize = 14});
 
   final PolarAlignLive live;
+
+  /// The profile's Loop/Single choice is Single.
+  final bool single;
   final double fontSize;
 
   @override
   Widget build(BuildContext context) {
-    final text = polarSteadyText(context.l10n, live);
+    final text = polarSteadyText(context.l10n, live, single: single);
     if (text == null) return const SizedBox.shrink();
-    final color = live.steady ? AraColors.accentConnected : AraColors.textSecondary;
+    final (icon, color) = single && _singleHint(context.l10n, live) != null
+        ? (Icons.touch_app_outlined, AraColors.textSecondary)
+        : live.steady && !single
+        ? (Icons.check_circle_outline, AraColors.accentConnected)
+        : (Icons.hourglass_empty, AraColors.textSecondary);
     return Semantics(
       liveRegion: true,
       child: Row(
@@ -132,7 +155,7 @@ class PolarSteadyIndicator extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: AraSpace.s8,
         children: [
-          Icon(live.steady ? Icons.check_circle_outline : Icons.hourglass_empty, size: fontSize + 4, color: color),
+          Icon(icon, size: fontSize + 4, color: color),
           Flexible(child: Text(text, style: TextStyle(fontSize: fontSize, color: color))),
         ],
       ),
