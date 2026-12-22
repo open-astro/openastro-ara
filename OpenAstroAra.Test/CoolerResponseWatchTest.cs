@@ -109,9 +109,36 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void A_reading_that_moves_during_an_exposure_does_count() {
+            // A cooler that never worked is not switched on again, so nothing waits for the frame to end.
+            var w = new CoolerResponseWatch();
+            w.Command(true, -10);
+            for (var s = 0; s < 60; s += 2) {
+                Assert.That(w.Observe(true, true, 0, 20 + (s / 10.0), -10, At(s), exposing: true), Is.EqualTo(CoolerResponseVerdict.Settling), $"{s} s");
+            }
+            Assert.That(w.Observe(true, true, 0, 26, -10, At(60), exposing: true), Is.EqualTo(CoolerResponseVerdict.NotResponding));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void A_retry_that_waits_for_an_exposure_to_end_stops_the_minute(bool readsOn) {
             var w = Cold();
-            On(w, 10, power: 0, ccd: -5);
-            Assert.That(w.Observe(true, true, 0, 5, -10, At(70), exposing: true), Is.EqualTo(CoolerResponseVerdict.NotResponding));
+            CoolerResponseVerdict Read(int s, bool exposing) => w.Observe(readsOn, true, 0, -8 + (s / 100.0), -10, At(s), exposing);
+            for (var s = 10; s <= 310; s += 2) {
+                Assert.That(Read(s, exposing: true), Is.Not.EqualTo(CoolerResponseVerdict.NotResponding), $"{s} s");
+            }
+
+            var retries = 0;
+            var at = 312;
+            CoolerResponseVerdict verdict;
+            while ((verdict = Read(at, exposing: false)) != CoolerResponseVerdict.NotResponding && at < 500) {
+                if (verdict == CoolerResponseVerdict.Retry) {
+                    w.SwitchedOnAgain(At(at));
+                    retries++;
+                }
+                at += 2;
+            }
+            Assert.That(retries, Is.EqualTo(CoolerResponseWatch.MaxRetries), "all retries before the warning");
+            Assert.That(at - 312, Is.InRange(50, 60), "the frame did not count");
         }
 
         [Test]

@@ -361,7 +361,7 @@ public sealed partial class CameraService {
         // Reuse the capture path's settings application (bin/gain, full-frame subframe). Applied only
         // when the loop knows the device settings may be stale (first frame of a session, or after a
         // manual capture / error) — see RunLiveViewLoopAsync's settingsApplied tracking.
-        await CoolerRetryDoneAsync(token).ConfigureAwait(false);
+        await FinishCoolerRetryAsync(token).ConfigureAwait(false);
         if (applySettings) {
             ApplyExposureSettings(client, new ExposureRequestDto(request.ExposureSec, request.Gain, BinX: request.BinX, BinY: request.BinY));
         }

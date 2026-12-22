@@ -44,6 +44,7 @@ namespace OpenAstroAra.Test {
         private Mock<ICoolingFanActuator> fan = null!;
         private readonly List<EquipmentFaultEvent> faults = new();
         private readonly List<string> statuses = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<FrameDto> stored = new();
         private string dir = null!;
         private long nowTicks;
         private Action? onDelay;
@@ -61,6 +62,9 @@ namespace OpenAstroAra.Test {
         public async Task SetUp() {
             faults.Clear();
             statuses.Clear();
+            stored.Clear();
+            var frames = new Mock<IFrameRepository>();
+            frames.Setup(f => f.InsertAsync(It.IsAny<FrameDto>(), It.IsAny<CancellationToken>())).Callback<FrameDto, CancellationToken>((f, _) => stored.Enqueue(f)).Returns(Task.CompletedTask);
             waited = TimeSpan.Zero;
             onDelay = null;
             nowTicks = new DateTimeOffset(2026, 12, 21, 22, 0, 0, TimeSpan.Zero).UtcTicks;
@@ -74,7 +78,7 @@ namespace OpenAstroAra.Test {
             fan.Setup(a => a.SetFanValueAsync(It.IsAny<string>(), It.IsAny<SwitchValueRequestDto>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             var store = new InMemoryProfileStore();
             store.PutCoolingFan(new CoolingFanDto("sw-5", 1));
-            svc = new CameraService(frames: new Mock<IFrameRepository>().Object, fallbackFramesDir: dir, profileStore: store,
+            svc = new CameraService(frames: frames.Object, fallbackFramesDir: dir, profileStore: store,
                     faults: new Sink(faults), fan: () => fan.Object) {
                 DeviceFactory = _ => camera,
                 RefreshPeriod = TimeSpan.FromMilliseconds(10),
@@ -216,6 +220,59 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_cooler_that_stops_in_a_long_exposure_is_switched_on_again_when_the_frame_ends() {
+            camera.HoldsImage = false;
+            var frame = Capture(seconds: 300);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+            RevivesOnTheNextWrite();
+            camera.Cooling = false;
+            for (var i = 0; i < 40; i++) {
+                Drop(-6 + (i * 0.1)); // a driver that reads on through the exposure
+                await PassAsync(TimeSpan.FromSeconds(2));
+            }
+            Assert.That(Warnings(), Is.Empty, "Ara has not tried yet");
+            Assert.That(camera.CoolerWrites, Is.Empty);
+
+            camera.HoldsImage = true;
+            await frame;
+            await UntilAsync(() => Task.FromResult(!camera.CoolerWrites.IsEmpty));
+            await PassSecondsAsync(80);
+
+            Assert.That(Writes, Is.EqualTo("on"), "at once, with no time passed");
+            Assert.That(Warnings(), Is.Empty);
+        }
+
+        [Test]
+        public async Task A_cooler_that_stops_is_switched_on_again_between_two_frames_with_no_gap() {
+            // Live View and an autofocus sweep: no status read falls between two of their frames.
+            camera.HoldsImage = false;
+            var first = Capture("FLAT", seconds: 300);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+            for (var i = 0; i < 6; i++) {
+                Drop(-6 + (i * 0.1));
+                await PassAsync(TimeSpan.FromSeconds(2));
+            }
+            using var gate = new ManualResetEventSlim();
+            var held = false;
+            camera.OnStatusRead = () => { Volatile.Write(ref held, true); gate.Wait(TimeSpan.FromSeconds(15)); };
+            await UntilAsync(() => Task.FromResult(Volatile.Read(ref held)));
+            var exposuresAtTheWrite = 0;
+            camera.OnCoolerWrite = _ => exposuresAtTheWrite = camera.Exposures;
+            try {
+                camera.HoldsImage = true;
+                await first;
+                await Capture("FLAT");
+                Assert.That(Writes, Is.EqualTo("on"));
+                Assert.That(exposuresAtTheWrite, Is.EqualTo(1), "after the first frame and before the second");
+                await Capture("FLAT");
+                Assert.That(Writes, Is.EqualTo("on"), "once for each retry that is due");
+            } finally {
+                camera.OnStatusRead = null;
+                gate.Set();
+            }
+        }
+
+        [Test]
         public async Task A_cooler_switched_off_at_the_same_moment_is_not_switched_on_again() {
             // The off lands while the retry starts the fan.
             var off = Task.CompletedTask;
@@ -298,9 +355,41 @@ namespace OpenAstroAra.Test {
             // The user asked for -20 °C and starts imaging while it cools, or on a night too warm for it.
             camera.PowerPct = 100;
             await svc.SetCoolerAsync(true, -20, CancellationToken.None);
-            Drop(sensorC: -5);
+            camera.SensorC = -5;
             await Capture();
             Assert.That(waited, Is.EqualTo(TimeSpan.Zero));
+        }
+
+        [Test]
+        public async Task A_cooler_that_stops_on_its_way_to_the_set_point_holds_a_light_only_until_it_runs_again() {
+            camera.PowerPct = 100;
+            await svc.SetCoolerAsync(true, -20, CancellationToken.None);
+            await PassAsync(TimeSpan.Zero);
+            camera.CoolerWrites.Clear();
+            Drop(sensorC: -5);
+            camera.OnCoolerWrite = _ => camera.PowerPct = camera.CoolerWrites.Count == 3 ? 100 : 0;
+
+            await Capture();
+
+            Assert.That(Writes, Is.EqualTo("on,on,on"), "no light while the cooler is stopped");
+            Assert.That(waited, Is.LessThan(TimeSpan.FromMinutes(1)), "and none held until -20 °C");
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
+        [TestCase("LIGHT", -5, "warm sensor")]
+        [TestCase("DARK", -5, "warm sensor")]
+        [TestCase("LIGHT", -9, "")]
+        [TestCase("FLAT", -5, "")]
+        public async Task A_light_or_dark_whose_sensor_warmed_up_is_tagged(string type, double endsAtC, string tags) {
+            camera.HoldsImage = false;
+            var frame = Capture(type, seconds: 300);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+            Drop(endsAtC);
+            camera.HoldsImage = true;
+            await frame;
+
+            await UntilAsync(() => Task.FromResult(!stored.IsEmpty));
+            Assert.That(string.Join(",", stored.Single().Tags), Is.EqualTo(tags));
         }
 
         [Test]

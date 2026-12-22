@@ -760,7 +760,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         // Entry checkpoint: ApplyExposureSettings is up to 18 synchronous Alpaca round-trips with no
         // ct hook, so honor a cancel that arrived before any device work begins. Inert for REST.
         ct.ThrowIfCancellationRequested();
-        await CoolerRetryDoneAsync(ct).ConfigureAwait(false);
+        await FinishCoolerRetryAsync(ct).ConfigureAwait(false);
         var announced = false;
         try {
             return await ExposeAndDownloadCoreAsync(client, frameId, request, kind, () => announced = true, ct, guiding).ConfigureAwait(false);
@@ -974,6 +974,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             FocuserPosition = focuserPos, RotatorDeg = rotatorDeg, Pointing = pointing, SensorTemp = sensorTemp,
             TempSetPoint = tempSetPoint, CoolerSetpointC = CoolerSetpointFrom(coolerOn, tempSetPoint), Conditions = conditions,
             Night = night, SessionId = CaptureSessionScope.Current, CcdTemperatureC = CachedCcdTemperature(),
+            Tags = WarmSensorTags(frameId, frameType, sensorTemp, tempSetPoint),
             Guiding = guiding?.Stats, StartedUnsettled = guiding?.StartedUnsettled, SkyNorthImageDeg = frameType == FrameType.Light ? SkyNorthFor(pointing) : null,
         };
         if (saveInBackground) {
@@ -1928,7 +1929,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // appliedBin: the binning the driver ACTUALLY used (read back after the exposure, like XBINNING in
     // the header), not the requested one — a driver can coerce a 2 to 1, and the #1140 pixel scale
     // must follow the frame. Null = no read-back available (the request's value is the best we have).
-    internal async Task RegisterFrameAsync(Guid frameId, ExposureRequestDto request, FrameType frameType, string targetName, DateTimeOffset capturedAt, string filePath, int width, int height, int? focuserPosition = null, int? appliedBin = null, double? rotatorMechanicalDeg = null, double? coolerSetpointC = null, Guid? sessionId = null, double? ccdTemperatureC = null, FramePointing? pointing = null) {
+    internal async Task RegisterFrameAsync(Guid frameId, ExposureRequestDto request, FrameType frameType, string targetName, DateTimeOffset capturedAt, string filePath, int width, int height, int? focuserPosition = null, int? appliedBin = null, double? rotatorMechanicalDeg = null, double? coolerSetpointC = null, Guid? sessionId = null, double? ccdTemperatureC = null, FramePointing? pointing = null, IReadOnlyList<string>? tags = null) {
         // §40/§50 — a capture that runs INSIDE a sequence run carries the run's
         // catalog session via the ambient CaptureSessionScope (AsyncLocal set by
         // the run worker); everything else — the REST snapshot path — falls back
@@ -1968,7 +1969,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             Hfr: null, StarCount: null, Eccentricity: null, GuidingRmsArcsec: null, SnrEstimate: null,
             QualityScore: null,
             Rating: 0,
-            Tags: Array.Empty<string>(),
+            Tags: tags ?? [],
             FocuserPosition: focuserPosition,
             Bin: bin,
             RotatorMechanicalDeg: rotatorMechanicalDeg,

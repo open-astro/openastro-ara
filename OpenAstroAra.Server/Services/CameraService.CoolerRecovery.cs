@@ -33,9 +33,12 @@ public sealed partial class CameraService {
 
     // Completes when a cooler retry in progress is done. No cooler write may land in an exposure (it can
     // cost the frame): the retry sets this and then checks for a capture; a capture claims
-    // the camera and then waits for this.
+    // the camera, waits for this and then makes a retry that fell due in the exposure before it.
     private Task _coolerRetry = Task.CompletedTask;
     private int _coolerRetrying;
+
+    /// <summary>The catalog tag of a light or dark whose sensor had warmed up from its set-point.</summary>
+    internal const string WarmSensorTag = "warm sensor";
 
     public bool CoolerCommandedOn {
         get { lock (_gate) { return _coolerResponse.Commanded; } }
@@ -44,7 +47,18 @@ public sealed partial class CameraService {
     // Caller holds the gate: a sequencer Warm Camera is running.
     private bool SequencerWarmingLocked => _sequencerCoolingActive && _coolingTargetC == WarmCameraTargetC;
 
-    private Task CoolerRetryDoneAsync(CancellationToken ct) => Volatile.Read(ref _coolerRetry).WaitAsync(ct);
+    /// <summary>The caller owns the camera and is about to expose: finish a cooler retry in progress and make
+    /// one that is due (frames can follow each other with no status read between them).</summary>
+    private async Task FinishCoolerRetryAsync(CancellationToken ct) {
+        await Volatile.Read(ref _coolerRetry).WaitAsync(ct).ConfigureAwait(false);
+        bool due;
+        lock (_gate) {
+            due = _coolerResponse.RetryDue;
+        }
+        if (due) {
+            await SwitchCoolerOnAgainAsync(retry: true).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Abort the exposure in hand, then give the camera its cooler setting again: the abort may
     /// have stopped the cooler. The caller still owns the capture, so no new exposure is running.</summary>
@@ -193,6 +207,17 @@ public sealed partial class CameraService {
         }
     }
 
+    // The frame is kept, but says so: a cooler that stops in an exposure is only switched on again after it.
+    private string[] WarmSensorTags(Guid frameId, FrameType frameType, double? sensorC, double? setpointC) {
+        lock (_gate) {
+            if (frameType is not (FrameType.Light or FrameType.Dark) || !_coolerResponse.HasWarmed(sensorC, setpointC)) {
+                return [];
+            }
+        }
+        LogFrameWarmSensor(frameId, sensorC, setpointC);
+        return [WarmSensorTag];
+    }
+
     /// <summary>What a run paused for a dead cooler tells the user.</summary>
     internal const string CoolerStoppedText =
         "The camera's cooler is not cooling. Check the camera's 12 V cable, then press Resume and Ara switches the cooler on again. "
@@ -209,6 +234,9 @@ public sealed partial class CameraService {
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The camera's cooler could not be switched on again")]
     private partial void LogCoolerSwitchOnAgainFailed(Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Frame {FrameId} ended with a warm sensor ({ActualC} °C, set-point {TargetC} °C): tagged '" + WarmSensorTag + "'")]
+    private partial void LogFrameWarmSensor(Guid frameId, double? actualC, double? targetC);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The next frame waits for the sensor: {ActualC} °C after the cooler stopped, set-point {TargetC} °C")]
     private partial void LogWaitingForColdSensor(double actualC, double targetC);

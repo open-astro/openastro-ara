@@ -441,8 +441,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
     }
 
-    // A camera's only value_mismatch is a cooler that Ara switched on and that does not cool. Ara has already
-    // tried to switch it on again: an active run waits for the user, with the reason. False with no run to hold.
+    // A camera's only value_mismatch is a cooler that Ara switched on and that does not cool. One that had
+    // worked was switched on again first: an active run waits for the user, with the reason. False with no run to hold.
     private async Task<bool> HoldRunsForCoolerAsync(EquipmentFaultEvent fault, string label) {
         var held = await HoldRunsForUserQuietlyAsync(await ActiveRunIdsQuietlyAsync().ConfigureAwait(false),
             SequencerService.CoolerStoppedReasonCode, CameraService.CoolerStoppedText).ConfigureAwait(false);

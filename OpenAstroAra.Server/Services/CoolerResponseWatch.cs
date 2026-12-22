@@ -63,8 +63,9 @@ public enum CoolerResponseSymptom {
 ///
 /// A cooler that worked since it was switched on and then stops (2026-12-21: a ToupTek camera drops its
 /// TEC to 0 % when an exposure is aborted) is switched on again first: after <see cref="RetryAfter"/>,
-/// up to <see cref="MaxRetries"/> times until the set-point is reached again. When it had been cold,
-/// <see cref="Dropped"/> keeps lights and darks waiting until the sensor is back.
+/// up to <see cref="MaxRetries"/> times until the set-point is reached again. A retry that falls due in an
+/// exposure waits for its end, and that time does not count toward the warning. <see cref="Dropped"/>
+/// keeps lights and darks waiting until the cooler runs, and until the sensor is back when it had been cold.
 ///
 /// Only Ara's own cooler commands arm it (<see cref="Command"/>); a cooler that another client or
 /// the driver's session restore switched on is not watched. Wall-clock, like the drift monitor.
@@ -94,6 +95,7 @@ public sealed class CoolerResponseWatch {
     private bool _commanded;
     private bool _worked; // it showed power, or a cold sensor, since it was switched on
     private bool _cold;   // the sensor has reached the commanded set-point
+    private bool _untilCold; // the drop ends at the set-point, not as soon as the cooler runs
     private bool _retried;
     private bool _tryingAgain; // Resume after a reported episode: still on trial
     private int _retries;
@@ -127,8 +129,15 @@ public sealed class CoolerResponseWatch {
     /// <summary>The set-point last commanded; null when the cooler was switched on without one.</summary>
     public double? TargetC { get; private set; }
 
-    /// <summary>A cooler that had reached its set-point stopped, and the sensor is not back yet.</summary>
+    /// <summary>A cooler that worked stopped, and it does not run again yet or (when it had reached its
+    /// set-point) the sensor is not back yet.</summary>
     public bool Dropped { get; private set; }
+
+    /// <summary>The cooler must be switched on again as soon as no exposure is running.</summary>
+    public bool RetryDue { get; private set; }
+
+    /// <summary>The sensor had reached the set-point and now reads <paramref name="ccdC"/>, well above it.</summary>
+    public bool HasWarmed(double? ccdC, double? setpointC) => _commanded && _cold && ccdC - (TargetC ?? setpointC) > AboveSetpointC;
 
     /// <summary>A commanded cooler change. Off disarms and clears. On arms only when the cooler is
     /// not already commanded on, so a ramp step, a warm-ladder step or a repeated toggle that
@@ -153,11 +162,13 @@ public sealed class CoolerResponseWatch {
     /// <summary>The sensor is back, or as cold as it gets: lights and darks go on.</summary>
     public void EndDrop() {
         Dropped = false;
+        _untilCold = false;
         _retries = 0;
     }
 
     /// <summary>The caller switches the cooler on again now.</summary>
     public void SwitchedOnAgain(DateTimeOffset nowUtc) {
+        RetryDue = false;
         _retries++;
         _retried = true;
         _retriedAtUtc = nowUtc;
@@ -183,7 +194,7 @@ public sealed class CoolerResponseWatch {
             return false;
         }
         _tryingAgain |= tryAgain;
-        Dropped |= _cold;
+        DropLights();
         return tryAgain || _worked;
     }
 
@@ -198,6 +209,7 @@ public sealed class CoolerResponseWatch {
         _retriedAtUtc = null;
         _observedAtUtc = null;
         _wasExposing = false;
+        RetryDue = false;
         EndDrop();
         _offSinceUtc = null;
         _starvedSinceUtc = null;
@@ -206,14 +218,18 @@ public sealed class CoolerResponseWatch {
         Symptom = CoolerResponseSymptom.None;
     }
 
-    /// <summary>One call per refresh tick with the freshly-read cooler state. <paramref name="exposing"/>: a
-    /// ToupTek driver repeats its last temperature and power until the frame ends, so a repeated
-    /// read during a capture says nothing and its time does not count.</summary>
+    /// <summary>One call per refresh tick with the freshly-read cooler state. <paramref name="exposing"/>: the
+    /// time a due retry waits for the frame to end does not count. Nor does a repeated read: a
+    /// ToupTek driver repeats its last temperature and power until the frame ends.</summary>
     public CoolerResponseVerdict Observe(bool coolerOn, bool coolerStateKnown, double? powerPct,
             double? ccdC, double? setpointC, DateTimeOffset nowUtc, bool exposing = false) {
-        if ((exposing || _wasExposing) && _lastRead == (powerPct, ccdC)
-                && _starvedSinceUtc is DateTimeOffset since && _observedAtUtc is DateTimeOffset last) {
-            _starvedSinceUtc = since + (nowUtc - last);
+        if ((exposing || _wasExposing) && _observedAtUtc is DateTimeOffset last) {
+            if (RetryDue) {
+                _offSinceUtc += nowUtc - last;
+            }
+            if (RetryDue || _lastRead == (powerPct, ccdC)) {
+                _starvedSinceUtc += nowUtc - last;
+            }
         }
         _wasExposing = exposing;
         _lastRead = (powerPct, ccdC);
@@ -224,6 +240,7 @@ public sealed class CoolerResponseWatch {
                 ? CoolerResponseVerdict.Idle
                 : CoolerResponseVerdict.Settling;
         }
+        RetryDue = false;
         if (!coolerOn) {
             _starvedSinceUtc = null;
             if (NotResponding) {
@@ -243,6 +260,8 @@ public sealed class CoolerResponseWatch {
             if (reached) {
                 _cold = true;
                 EndDrop();
+            } else if (!_untilCold) {
+                Dropped = false; // still on its way to the set-point: nothing to wait for
             }
         }
         if (NotResponding) {
@@ -282,10 +301,14 @@ public sealed class CoolerResponseWatch {
         if (!_worked || nowUtc - sinceUtc < RetryAfter) {
             return CoolerResponseVerdict.Settling;
         }
-        Dropped |= _cold;
-        return _retries < MaxRetries && !(nowUtc - _retriedAtUtc < RetryInterval)
-            ? CoolerResponseVerdict.Retry
-            : CoolerResponseVerdict.Settling;
+        DropLights();
+        RetryDue = _retries < MaxRetries && !(nowUtc - _retriedAtUtc < RetryInterval);
+        return RetryDue ? CoolerResponseVerdict.Retry : CoolerResponseVerdict.Settling;
+    }
+
+    private void DropLights() {
+        Dropped |= _worked;
+        _untilCold |= _cold;
     }
 
     /// <summary>A sequencer Cool Camera counted the minute of CoolerOn reading off itself (in its

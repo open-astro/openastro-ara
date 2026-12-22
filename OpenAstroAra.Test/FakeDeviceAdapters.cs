@@ -235,7 +235,9 @@ namespace OpenAstroAra.Test {
         public volatile bool Cooling;
         private int _aborts;
         public int Aborts => Volatile.Read(ref _aborts);
-        public CameraState CameraState { get { ThrowIfReadFails(); return CameraState.Idle; } }
+        /// <summary>Runs inside a status read, which a capture never makes (block it to hold the watch still).</summary>
+        public volatile Action? OnStatusRead;
+        public CameraState CameraState { get { OnStatusRead?.Invoke(); ThrowIfReadFails(); return CameraState.Idle; } }
         private double _sensorC = -10;
         public double SensorC { get => Volatile.Read(ref _sensorC); set => Volatile.Write(ref _sensorC, value); }
         private double _powerPct = 30;
