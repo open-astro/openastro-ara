@@ -240,6 +240,20 @@ namespace OpenAstroAra.Test {
                 Is.True, "the escalation posts an Error notification naming the pattern");
         }
 
+        [Test]
+        public async Task A_mount_fault_after_the_users_Resume_does_not_park_for_the_faults_before_it() {
+            for (var i = 0; i < 2; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.OpError));
+                await service.WhenIdleAsync();
+            }
+            sequencer.Setup(s => s.LastUserResumeUtc).Returns(DateTimeOffset.UtcNow);
+            await Task.Delay(20);
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.OpError));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         // #1901 — the escalation runs no ladder: it aborts and parks as soon as it starts.
         [TestCase(false, TestName = "A_device_that_keeps_failing_aborts_and_parks_nothing_while_the_host_goes_down")]
         [TestCase(true, TestName = "The_host_that_goes_down_during_the_abort_gets_no_park_after_it")]

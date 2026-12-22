@@ -391,9 +391,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     internal const string ResumedDescription = "Resumed — trying the step again";
     internal const string PausedDescription = "Paused";
 
+    private long _lastUserResumeTicks;
+
+    public DateTimeOffset? LastUserResumeUtc =>
+        Interlocked.Read(ref _lastUserResumeTicks) is > 0 and var ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+
     public async Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
         if (_runs.TryGetValue(id, out var run)) {
+            Interlocked.Exchange(ref _lastUserResumeTicks, DateTimeOffset.UtcNow.UtcTicks);
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
             run.AdoptablePause = false;

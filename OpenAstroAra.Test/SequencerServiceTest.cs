@@ -919,7 +919,9 @@ namespace OpenAstroAra.Test {
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
             Assert.That(ws.Events, Does.Contain("sequence.paused"));
 
+            Assert.That(svc.LastUserResumeUtc, Is.Null);
             await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            Assert.That(svc.LastUserResumeUtc, Is.EqualTo(DateTimeOffset.UtcNow).Within(TimeSpan.FromSeconds(10)), "the fault counter starts afresh from here");
             await WaitForStateAsync(svc, id, SequenceRunState.Running);
             await Task.Delay(300);
             var state = await svc.GetRunStateAsync(id, CancellationToken.None);
@@ -1760,7 +1762,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_run_whose_go_to_is_refused_ends_with_the_refusal_as_its_reason() {
             // The rig's run: the target's go-to is refused for an unverified mount position, the error behaviour
-            // skips the target, nothing is left, and the run ended "Completed" with no reason at all.
+            // skips to the end, nothing is left, and the run ended "Completed" with no reason at all.
             var id = Guid.NewGuid();
             var mount = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
             mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true, AtPark = false });
@@ -1774,7 +1776,7 @@ namespace OpenAstroAra.Test {
                 target.Items.Add(new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(mount.Object, guider) {
                     Center = false,
                     Attempts = 1,
-                    ErrorBehavior = OpenAstroAra.Sequencer.Utility.InstructionErrorBehavior.SkipInstructionSetOnError,
+                    ErrorBehavior = OpenAstroAra.Sequencer.Utility.InstructionErrorBehavior.SkipToSequenceEndInstructions,
                 });
                 target.Items.Add(new Annotation { Name = "image" });
                 c.Items.Add(target);

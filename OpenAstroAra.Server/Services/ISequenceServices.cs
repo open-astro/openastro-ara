@@ -109,6 +109,9 @@ public sealed record TrackingRuns(IReadOnlyList<Guid> Holdable, IReadOnlyList<Gu
 /// </summary>
 public interface ISequencerService {
     Task<SequenceRunStateDto?> GetRunStateAsync(Guid id, CancellationToken ct);
+    /// <summary>When the user last pressed Resume on a run; null when they have not. Equipment faults before it no
+    /// longer count towards "this device keeps failing".</summary>
+    DateTimeOffset? LastUserResumeUtc => null;
     /// <summary>#1875 — the queued plan: from the running tree while a run exists, else from the stored body; null for an unknown sequence.</summary>
     Task<SequencePlanDto?> GetPlanAsync(Guid id, CancellationToken ct);
     Task<OperationAcceptedDto> StartAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, CancellationToken ct);
