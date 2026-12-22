@@ -1,0 +1,2 @@
+### Fixed (autofocus)
+- **No autofocus on a parked mount**: a plan that parked the mount and then came to a **Run Autofocus** step focused on a scope that stood still. That step is now skipped while the mount is parked, and the plan goes on. The automatic refocus triggers wait too, and refocus before the first light frame after the unpark. The "after N exposures" trigger now also waits for the next light frame, so it no longer focuses right before the plan parks. A rig without a mount, or with the mount not connected, focuses as before.

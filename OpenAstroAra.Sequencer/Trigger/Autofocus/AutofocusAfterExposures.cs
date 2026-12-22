@@ -89,13 +89,14 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
         // §59.9 — this trigger's condition is EDGE-based (fires exactly on the Nth exposure),
         // so a conditions deferral must be latched or the owed autofocus would silently slip
         // to exposure 2N. The pending flag re-arms the fire on every subsequent check until
-        // the sky recovers.
+        // the sky recovers, or until the next light frame when something else comes first.
         private bool deferredPending;
 
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
-            // Only an exposure (IExposureItem) advances the tally, and the trigger fires *on* the
-            // exposure that completes a group of N. Capture AfterExposures once so a concurrent write
-            // to 0 can't turn the modulo into a DivideByZeroException; Interlocked keeps it atomic.
+            // Only an exposure (IExposureItem) advances the tally, and the exposure that completes a
+            // group of N makes the autofocus due before the next light frame. Capture AfterExposures once
+            // so a concurrent write to 0 can't turn the modulo into a DivideByZeroException; Interlocked
+            // keeps it atomic.
             // The tally counts exposures *taken*, independent of whether the fired autofocus then
             // succeeds — the cadence is exposure-driven, and a failed autofocus surfaces as a
             // SequenceEntityFailedException through the run-engine rather than rewinding the count.
@@ -106,6 +107,12 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
                 due = count % after == 0;
             }
             if (!due && !deferredPending) {
+                return false;
+            }
+            if (nextItem is not null && !(nextItem is IExposureItem next && UnguidedExposureWriter.IsLight(next))) {
+                // Like the rest of the family: focus is for the next light frame. When the plan parks
+                // or warms the camera instead, nobody needs it.
+                deferredPending = true;
                 return false;
             }
             if (conditionGate?.DeferralReason() is { } reason) {

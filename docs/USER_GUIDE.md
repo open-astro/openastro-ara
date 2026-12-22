@@ -237,7 +237,8 @@ The **Sequencer** tab is where the night gets defined.
 
 Add autofocus **triggers** to a sequence container and ARA refocuses on its own when it matters:
 
-- **After N exposures** — the classic cadence trigger.
+- **After N exposures** — the classic cadence trigger: it refocuses before the light frame that
+  follows, so not when the plan parks the mount instead.
 - **After time** — once a set number of minutes has passed since the last autofocus (the
   long-term drift catch-all).
 - **After temperature change** — when the focuser temperature drifts a set number of °C from
@@ -252,8 +253,10 @@ Add autofocus **triggers** to a sequence container and ARA refocuses on its own 
 All of them yield to an imminent meridian flip, and all of them **defer during bad sky** —
 if diagnostics reports clouds passing, a blocked aperture, or dew forming, the trigger waits
 ("Autofocus deferred — clouds passing. Will run when conditions recover.") instead of burning
-sky time on a sweep that would fail, then fires as soon as conditions clear. Imported NINA
-plans carry these triggers over natively.
+sky time on a sweep that would fail, then fires as soon as conditions clear. They also wait while
+the mount is parked, and refocus before the first light frame after the unpark. A **Run Autofocus**
+step that comes up while the mount is parked is skipped. Without a connected mount nothing waits.
+Imported NINA plans carry these triggers over natively.
 
 When you choose to refocus on **Resume** and the plan's next step that needs focus is its own **Run
 Autofocus**, that step is skipped once: the scope was focused minutes ago. It still runs if the

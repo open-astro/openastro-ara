@@ -15,6 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Utility;
 using System;
 using System.Threading;
@@ -31,16 +32,19 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
     /// <see cref="IAutofocusExecutor"/> (probe positions → HFR → curve fit → move to best); a
     /// failed sweep is retried (3 attempts in all), then parks the run awaiting the user; an unwired
     /// sweep, or a failure with no pause gate, fails this step loudly rather than silently skipping
-    /// focus (which would quietly ruin the subsequent frames).
+    /// focus (which would quietly ruin the subsequent frames). A step reached while the mount is parked
+    /// is skipped: the scope stands still, so there is nothing to focus on.
     /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
     public class RunAutofocus : SequenceItem {
 
-        public RunAutofocus(IAutofocusExecutor? autofocusExecutor = null) {
+        public RunAutofocus(IAutofocusExecutor? autofocusExecutor = null, ITelescopeMediator? telescopeMediator = null) {
             this.autofocusExecutor = autofocusExecutor;
+            this.telescopeMediator = telescopeMediator;
         }
 
         private readonly IAutofocusExecutor? autofocusExecutor;
+        private readonly ITelescopeMediator? telescopeMediator;
 
         /// <summary>A failed sweep is tried this many times in all before the run parks.</summary>
         internal const int MaxAttempts = 3;
@@ -66,6 +70,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
             // Guiding pattern; Resume tries again). Outside a run (no pause gate) the failure throws as before.
             var gate = ItemUtility.GetPauseGate(Parent);
             while (true) {
+                // A plan that ends with a park and then an autofocus ran one on a parked mount (2026-12-22).
+                if (telescopeMediator?.GetInfo() is { Connected: true, AtPark: true }) {
+                    const string parked = "Autofocus skipped: the mount is parked";
+                    Logger.Info(parked);
+                    progress.Report(new ApplicationStatus() { Status = parked });
+                    return;
+                }
                 // Asked again after a park: the Resume that ended it may have focused already.
                 if (TakeFocusFromResume(autofocusExecutor) is { } resumed) {
                     var said = $"Autofocus skipped: focused on Resume {Math.Round((DateTimeOffset.UtcNow - resumed.AtUtc).TotalMinutes)} min ago";
@@ -120,7 +131,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
         }
 
         public override object Clone() {
-            return new RunAutofocus(autofocusExecutor) {
+            return new RunAutofocus(autofocusExecutor, telescopeMediator) {
                 Icon = Icon,
                 Name = Name,
                 Category = Category,
