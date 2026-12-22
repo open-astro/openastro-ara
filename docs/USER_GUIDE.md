@@ -119,6 +119,10 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
 - **Camera** — cooler on/off with a target set-point ("Cooling to −10.0 °C" shows next to the live
   sensor temperature), gain/offset/binning capabilities, readout-mode picker where the driver
   offers modes. Connecting a camera auto-fills your profile's optics geometry for framing.
+  If the cooler stops by itself, Ara switches it on again at the same set-point, and the plan's next
+  light or dark waits until the sensor is cold again. If the cooler does not come back within a
+  minute, Ara warns you and pauses the plan; **Resume** tries again. To go on without cooling, switch
+  the cooler off first.
 - **Mount** — slew/park/tracking controls plus a big Stop. Ara's meridian-flip handling is on the
   Sequencer side (see §7). **Pointing → Check** takes a short photo, solves it and says how far the
   telescope is from where the last GoTo aimed. It moves nothing. **Center** then slews and solves

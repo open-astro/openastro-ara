@@ -2995,3 +2995,24 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Endpoints/EquipmentEndpoints.cs` (`ConnectAndRememberAsync`).
 
 **Related:** tests `ConnectAndRememberTest`, `ConnectWithoutDeviceTest`.
+
+---
+
+## 2026-12-21 — A cooler that stops by itself is switched on again, and a dead one holds the run: `reason_code` `cooler_stopped`
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/camera` (`runtime.cooler_not_responding`), `GET /api/v1/sequences/{id}/state` and every WS `sequence.*` frame (`reason_code`, `reason_text`), WS `equipment.fault_action_taken` for a camera `value_mismatch`.
+
+**Decision:** this replaces "The daemon never re-sends the cooler write" and "notify-only: no pause" of the 2026-11-19 `cooler_not_responding` entry.
+- After every exposure abort Ara sends the commanded fan, set-point and cooler-on again.
+- A cooler that worked since Ara switched it on and then reads off, or on at no power with a warm sensor, for 5 s is switched on again, at most 3 times 10 s apart, until the set-point is reached again. A cooler that never worked (no 12 V) is not retried. Nothing is sent during an exposure, or once the cooler was switched off (the user, Warm Camera, End Night, the unattended shutdown, Emergency Stop).
+- A plan's exposure filed as a light or dark waits while the sensor is warm from such a drop, until it is within 1 °C of the set-point. The wait ends the plan step in a pause when the cooler is reported dead, or after 2 min without progress (10 min at most); a cooler at full power that gets no colder lets the plan go on. A set-point that was never reached, a new set-point and a cooler that is off hold nothing up.
+- When `cooler_not_responding` is set (after 1 min, as before), an active run is held in `PausedAwaitingUser` with `reason_code` `cooler_stopped` and a plain `reason_text`, and `equipment.fault_action_taken` says `sequence_paused` instead of `notify_only`. The user's Resume clears the reason, and the next light or dark tries the cooler again. With no run it stays `notify_only`.
+- A temperature and power that repeat unchanged during an exposure do not count toward the minute (a ToupTek driver repeats its last reading until the frame ends).
+
+**Reasoning:** 2026-12-21: aborting an exposure on a ToupTek camera took its TEC to 0 % while `CoolerOn` still read true. Ara warned after a minute, did nothing, and a 300 s light started with the sensor at about -2 °C and warming, set-point -10 °C.
+
+**Compatibility:** no new routes, fields or events; an older client shows "Paused · <text>".
+
+**Spec ref:** `Services/CoolerResponseWatch.cs`, `Services/CameraService.CoolerRecovery.cs`, `Services/FaultReactionService.cs` (`HoldRunsForCoolerAsync`), `Services/SequencerService.cs`, `OpenAstroAra.Sequencer/Utility/UserFixablePause.cs`; tests `CoolerRecoveryTest`, `CoolerResponseWatchTest`.
+
+**Related:** #2076, #1076

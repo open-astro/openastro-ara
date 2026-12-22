@@ -336,6 +336,11 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 return;
             }
 
+            if (fault.DeviceType == DeviceType.Camera && fault.Kind == EquipmentFaultKind.ValueMismatch
+                    && await HoldRunsForCoolerAsync(fault, label).ConfigureAwait(false)) {
+                return;
+            }
+
             if (plan.RetrySchedule.Count == 0 && plan.TerminalAction == FaultTerminalAction.None) {
                 await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
                 await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, $"{fault.DeviceType} fault: {EquipmentFaultHub.WireToken(fault.Kind)}",
@@ -436,6 +441,35 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
     }
 
+    // A camera's only value_mismatch is a cooler that Ara switched on and that does not cool. Ara has already
+    // tried to switch it on again: an active run waits for the user, with the reason. False with no run to hold.
+    private async Task<bool> HoldRunsForCoolerAsync(EquipmentFaultEvent fault, string label) {
+        var held = await HoldRunsForUserQuietlyAsync(await ActiveRunIdsQuietlyAsync().ConfigureAwait(false),
+            SequencerService.CoolerStoppedReasonCode, CameraService.CoolerStoppedText).ConfigureAwait(false);
+        if (held == 0) {
+            return false;
+        }
+        await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = held).ConfigureAwait(false);
+        await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Error, "Camera cooler stopped: run paused",
+            $"'{label}': {CameraService.CoolerStoppedText}").ConfigureAwait(false);
+        return true;
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort rung: a sequencer fault reads as no active run (nothing is held). CA1031's log-and-recover boundary applies.")]
+    private async Task<IReadOnlyList<Guid>> ActiveRunIdsQuietlyAsync() {
+        var sequencer = _sequencerResolver?.Invoke();
+        if (sequencer is null) {
+            return [];
+        }
+        try {
+            return await sequencer.ActiveRunIdsAsync(CancellationToken.None).ConfigureAwait(false) ?? [];
+        } catch (Exception ex) {
+            LogRungFailed("active_runs", ex);
+            return [];
+        }
+    }
+
     // 2026-12-03 rig — the mount stopped tracking at its own meridian limit and the run imaged a still
     // mount for 1.5 h. Only runs that still need tracking (a LIGHT frame ahead) are touched: they are
     // paused at once and the trailed light in flight stopped. A fresh read then confirms the stop (a link
@@ -519,7 +553,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         // 2026-12-03 review — every run that needs tracking and is Running or paused by the daemon (another
         // reaction's pause too: its later auto-resume must not image a still mount), not only the ones paused here.
         runs = await RunsNeedingTrackingQuietlyAsync().ConfigureAwait(false);
-        var held = await HoldRunsForUserQuietlyAsync(runs.Holdable, text).ConfigureAwait(false);
+        var held = await HoldRunsForUserQuietlyAsync(runs.Holdable, SequencerService.TrackingLostReasonCode, text).ConfigureAwait(false);
         await PublishActionAsync(fault, "gave_up", persistAs: "gave_up:pause_sequence", extra: p => {
             p["terminal"] = "pause_sequence";
             p["attempts"] = reenableTried ? plan.RetrySchedule.Count : 0;
@@ -753,13 +787,13 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort rung: a sequencer fault must not stop the remaining reaction steps. CA1031's log-and-recover boundary applies.")]
-    private async Task<int> HoldRunsForUserQuietlyAsync(IReadOnlyList<Guid> ids, string text) {
+    private async Task<int> HoldRunsForUserQuietlyAsync(IReadOnlyList<Guid> ids, string reasonCode, string text) {
         var sequencer = _sequencerResolver?.Invoke();
         if (sequencer is null || ids.Count == 0) {
             return 0;
         }
         try {
-            return await sequencer.HoldRunsForUserAsync(ids.ToArray(), SequencerService.TrackingLostReasonCode, text, CancellationToken.None)
+            return await sequencer.HoldRunsForUserAsync(ids.ToArray(), reasonCode, text, CancellationToken.None)
                 .ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("hold", ex);

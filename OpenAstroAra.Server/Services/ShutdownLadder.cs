@@ -417,7 +417,11 @@ public sealed partial class ShutdownLadder {
             return new(LadderOutcome.CutShort, "Ara has no contact with the camera: it was not warmed up and may still be cold. ");
         }
         var runtime = dto?.Runtime;
-        if (runtime is not { CoolerOn: true }) return new(LadderOutcome.Skipped, string.Empty); // nothing to warm
+        if (runtime is not { CoolerOn: true }) {
+            // Nothing to warm. A cooler that stopped by itself is switched off, or Ara would switch it on again.
+            if (camera.CoolerCommandedOn) await camera.SetCoolerAsync(false, null, CancellationToken.None).ConfigureAwait(false);
+            return new(LadderOutcome.Skipped, string.Empty);
+        }
         if (runtime.CcdTemperature is not double startTemp || startTemp >= WarmTargetC) {
             // No readable temperature to ramp from (or already warm): just cut
             // the cooler — with the TEC near ambient there's no thermal shock.

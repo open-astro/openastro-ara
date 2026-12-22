@@ -313,6 +313,20 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Execute_SwitchesOffACoolerThatStoppedByItself() {
+            // It reads off, but Ara had it on and would switch it on again after the stop.
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new CameraDto(
+                "c1", "Cam", EquipmentConnectionState.Connected, null,
+                new CameraStateDto("idle", CcdTemperature: 2, CoolerPowerPct: 0, CoolerOn: false, ExposureProgressPct: null)));
+            camera.Setup(c => c.CoolerCommandedOn).Returns(true);
+            camera.Setup(c => c.SetCoolerAsync(false, null, It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+            await Build().ExecuteAsync();
+
+            camera.Verify(c => c.SetCoolerAsync(false, null, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
         public async Task Execute_ACoolerThatRefuses_IsCalledOut() {
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new CameraDto(
                 "c1", "Cam", EquipmentConnectionState.Connected, null,

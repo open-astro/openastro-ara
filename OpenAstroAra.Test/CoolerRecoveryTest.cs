@@ -1,0 +1,367 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Moq;
+using NUnit.Framework;
+using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Model;
+using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using DeviceType = OpenAstroAra.Server.Contracts.DeviceType;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>
+    /// 2026-12-21: aborting an exposure took a ToupTek camera's cooler to 0 % while it still read on, and a
+    /// 300 s light was taken with the sensor warming. Ara gives the camera its cooler setting again after an
+    /// abort, switches a cooler that stopped on again, and holds a plan's lights and darks until the sensor
+    /// is cold. The clock and the cooling waits are the test's own.
+    /// </summary>
+    [TestFixture]
+    [Category("IO")] // saves its frames to a temp folder
+    public class CoolerRecoveryTest {
+
+        private FakeCameraDevice camera = null!;
+        private CameraService svc = null!;
+        private Mock<ICoolingFanActuator> fan = null!;
+        private readonly List<EquipmentFaultEvent> faults = new();
+        private readonly List<string> statuses = new();
+        private string dir = null!;
+        private long nowTicks;
+        private Action? onDelay;
+        private TimeSpan waited;
+
+        private sealed class Sink(List<EquipmentFaultEvent> into) : IEquipmentFaultSink {
+            public void Publish(EquipmentFaultEvent fault) { lock (into) { into.Add(fault); } }
+        }
+
+        private sealed class Statuses(List<string> into) : IProgress<ApplicationStatus> {
+            public void Report(ApplicationStatus value) => into.Add(value.Status);
+        }
+
+        [SetUp]
+        public async Task SetUp() {
+            faults.Clear();
+            statuses.Clear();
+            waited = TimeSpan.Zero;
+            onDelay = null;
+            nowTicks = new DateTimeOffset(2026, 12, 21, 22, 0, 0, TimeSpan.Zero).UtcTicks;
+            dir = Directory.CreateTempSubdirectory("ara-cooler-").FullName;
+            camera = new FakeCameraDevice { HoldsImage = true };
+            fan = new Mock<ICoolingFanActuator>();
+            fan.Setup(a => a.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new List<SwitchDto> {
+                new("sw-5", 0, "ToupTek Thermal Switch", EquipmentConnectionState.Connected,
+                    [new SwitchPortDto(1, "Fan", Value: 1, Min: 0, Max: 1, CanWrite: true)]),
+            });
+            fan.Setup(a => a.SetFanValueAsync(It.IsAny<string>(), It.IsAny<SwitchValueRequestDto>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            var store = new InMemoryProfileStore();
+            store.PutCoolingFan(new CoolingFanDto("sw-5", 1));
+            svc = new CameraService(frames: new Mock<IFrameRepository>().Object, fallbackFramesDir: dir, profileStore: store,
+                    faults: new Sink(faults), fan: () => fan.Object) {
+                DeviceFactory = _ => camera,
+                RefreshPeriod = TimeSpan.FromMilliseconds(10),
+                Clock = () => new DateTimeOffset(Interlocked.Read(ref nowTicks), TimeSpan.Zero),
+            };
+            svc.CoolingDelay = async (d, ct) => {
+                ct.ThrowIfCancellationRequested();
+                waited += d;
+                onDelay?.Invoke();
+                await PassAsync(d);
+            };
+            await svc.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("cam", "ATR2600M", DeviceType.Camera, "sim", "127.0.0.1", 1, 0, false)),
+                null, CancellationToken.None);
+            await UntilAsync(async () => (await svc.GetAsync(CancellationToken.None)) is { State: EquipmentConnectionState.Connected, Capabilities: not null });
+            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new Statuses([]), CancellationToken.None), Is.True, "cold before the drop");
+            await PassAsync(TimeSpan.Zero);
+            camera.CoolerWrites.Clear();
+        }
+
+        [TearDown]
+        public void TearDown() {
+            svc.Dispose();
+            camera.Dispose();
+            Directory.Delete(dir, recursive: true);
+        }
+
+        private static async Task UntilAsync(Func<Task<bool>> condition) {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            while (!await condition()) {
+                Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "timed out");
+                await Task.Delay(5);
+            }
+        }
+
+        /// <summary>Move the test's clock and let the service read the camera at the new time.</summary>
+        private async Task PassAsync(TimeSpan time) {
+            Interlocked.Add(ref nowTicks, time.Ticks);
+            var reads = camera.RuntimeReads;
+            await UntilAsync(() => Task.FromResult(camera.RuntimeReads >= reads + 3));
+        }
+
+        private async Task PassSecondsAsync(int seconds) {
+            for (var s = 0; s < seconds; s += 2) {
+                await PassAsync(TimeSpan.FromSeconds(2));
+            }
+        }
+
+        // The TEC goes to 0 % and the sensor warms; the cooler still reads on.
+        private void Drop(double sensorC = -2) {
+            camera.PowerPct = 0;
+            camera.SensorC = sensorC;
+        }
+
+        private void RevivesOnTheNextWrite() => camera.OnCoolerWrite = on => camera.PowerPct = on ? 90 : 0;
+
+        private Task<IExposureData> Capture(string type = "LIGHT", double seconds = 0.01, CancellationToken ct = default) =>
+            svc.CaptureImage(new CaptureSequence { ExposureTime = seconds, ImageType = type }, ct, new Statuses(statuses), "M42");
+
+        private string Writes => string.Join(",", camera.CoolerWrites.Select(on => on ? "on" : "off"));
+
+        private List<EquipmentFaultEvent> Warnings() {
+            lock (faults) { return faults.Where(f => f.Kind == EquipmentFaultKind.ValueMismatch).ToList(); }
+        }
+
+        [Test]
+        public async Task A_cancelled_exposure_gives_the_camera_its_cooler_setting_again() {
+            camera.HoldsImage = false;
+            camera.OnAbort = () => camera.PowerPct = 0;
+            RevivesOnTheNextWrite();
+            using var cts = new CancellationTokenSource();
+            var frame = Capture(seconds: 300, ct: cts.Token);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+
+            camera.SetCCDTemperature = 0;
+            await cts.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => frame);
+
+            Assert.That(Writes, Is.EqualTo("on"), "sent before the abort returned, with no time passed");
+            Assert.That(camera.SetCCDTemperature, Is.EqualTo(-10), "the commanded set-point, not the sensor's temperature");
+            Assert.That(camera.PowerPct, Is.EqualTo(90));
+        }
+
+        [Test]
+        public async Task An_exposure_the_user_aborts_gives_the_camera_its_cooler_setting_again() {
+            camera.HoldsImage = false;
+            await svc.StartExposureAsync(new ExposureRequestDto(300, null, 1, 1, null), null, CancellationToken.None);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+
+            await svc.AbortExposureAsync(CancellationToken.None);
+
+            await UntilAsync(() => Task.FromResult(!camera.CoolerWrites.IsEmpty));
+            Assert.That(Writes, Is.EqualTo("on"));
+        }
+
+        [Test]
+        public async Task A_cooler_the_user_switched_off_stays_off_after_an_abort() {
+            camera.HoldsImage = false;
+            using var cts = new CancellationTokenSource();
+            var frame = Capture(seconds: 300, ct: cts.Token);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+            await svc.SetCoolerAsync(false, null, CancellationToken.None);
+
+            await cts.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => frame);
+
+            Assert.That(Writes, Is.EqualTo("off"));
+        }
+
+        [Test]
+        public async Task A_cooler_that_stops_is_switched_on_again_with_no_warning() {
+            RevivesOnTheNextWrite();
+            Drop();
+
+            await PassSecondsAsync(12);
+            await UntilAsync(() => Task.FromResult(camera.PowerPct == 90));
+            await PassSecondsAsync(70);
+
+            Assert.That(Writes, Is.EqualTo("on"));
+            Assert.That(Warnings(), Is.Empty);
+        }
+
+        [Test]
+        public async Task A_cooler_is_not_switched_on_again_during_an_exposure() {
+            // Thermal USB traffic in an exposure can cost the frame.
+            camera.HoldsImage = false;
+            using var cts = new CancellationTokenSource();
+            var frame = Capture(seconds: 300, ct: cts.Token);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+            for (var i = 0; i < 10; i++) {
+                Drop(-2 + i); // a driver that reads on through the exposure
+                await PassAsync(TimeSpan.FromSeconds(2));
+            }
+
+            Assert.That(camera.CoolerWrites, Is.Empty);
+            await cts.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => frame);
+        }
+
+        [Test]
+        public async Task A_cooler_switched_off_at_the_same_moment_is_not_switched_on_again() {
+            // The off lands while the retry starts the fan.
+            var off = Task.CompletedTask;
+            fan.Setup(a => a.SetFanValueAsync(It.IsAny<string>(), It.Is<SwitchValueRequestDto>(r => r.Value == 1), It.IsAny<CancellationToken>()))
+                .Returns(() => off = svc.SetCoolerAsync(false, null, CancellationToken.None));
+            Drop();
+
+            await PassSecondsAsync(20);
+            await UntilAsync(() => Task.FromResult(!camera.CoolerWrites.IsEmpty));
+            await off;
+            await PassSecondsAsync(20);
+
+            Assert.That(Writes, Is.EqualTo("off"), "the off is the last word");
+        }
+
+        [Test]
+        public async Task An_off_the_camera_refuses_still_ends_the_retries() {
+            camera.OnCoolerWrite = _ => throw new InvalidOperationException("USB error");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SetCoolerAsync(false, null, CancellationToken.None));
+            camera.OnCoolerWrite = null;
+            Drop();
+
+            await PassSecondsAsync(70);
+
+            Assert.That(Writes, Is.EqualTo("off"));
+            Assert.That(svc.CoolerCommandedOn, Is.False);
+        }
+
+        [Test]
+        public async Task A_cooler_whose_fan_does_not_start_is_not_switched_on_again() {
+            fan.Setup(a => a.SetFanValueAsync(It.IsAny<string>(), It.IsAny<SwitchValueRequestDto>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TimeoutException("no answer"));
+            Drop();
+
+            await PassSecondsAsync(70);
+
+            Assert.That(camera.CoolerWrites, Is.Empty);
+            Assert.That(faults.Count(f => f.DeviceType == DeviceType.Switch), Is.EqualTo(CoolerResponseWatch.MaxRetries), "a dead fan is not tried on every read");
+            Assert.That(Warnings(), Has.Count.EqualTo(1), "the user is still told");
+        }
+
+        [TestCase("LIGHT")]
+        [TestCase("DARK")]
+        public async Task A_light_or_dark_waits_until_the_sensor_is_cold_again(string type) {
+            RevivesOnTheNextWrite();
+            Drop(sensorC: 0);
+            var startedAt = double.NaN;
+            onDelay = () => {
+                Assert.That(camera.Exposures, Is.Zero, $"no exposure at {camera.SensorC} °C");
+                camera.SensorC -= 2;
+                startedAt = camera.SensorC;
+            };
+
+            await Capture(type);
+
+            Assert.That(startedAt, Is.EqualTo(-10), "-8 °C is not within 1 °C yet");
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+            Assert.That(statuses, Has.Some.EqualTo("Waiting for the camera to cool to -10 °C again"));
+        }
+
+        [TestCase("FLAT")]
+        [TestCase("BIAS")]
+        public async Task A_flat_or_bias_does_not_wait(string type) {
+            Drop();
+            await Capture(type);
+            Assert.That(waited, Is.EqualTo(TimeSpan.Zero));
+        }
+
+        [Test]
+        public async Task A_light_is_not_held_after_the_cooler_was_switched_off() {
+            Drop();
+            await PassSecondsAsync(8);
+            await svc.SetCoolerAsync(false, null, CancellationToken.None);
+            await Capture();
+            Assert.That(waited, Is.EqualTo(TimeSpan.Zero));
+        }
+
+        [Test]
+        public async Task A_light_is_not_held_by_a_set_point_that_was_never_reached() {
+            // The user asked for -20 °C and starts imaging while it cools, or on a night too warm for it.
+            camera.PowerPct = 100;
+            await svc.SetCoolerAsync(true, -20, CancellationToken.None);
+            Drop(sensorC: -5);
+            await Capture();
+            Assert.That(waited, Is.EqualTo(TimeSpan.Zero));
+        }
+
+        [Test]
+        public async Task A_light_goes_on_when_the_cooler_runs_at_full_power_and_gets_no_colder() {
+            camera.OnCoolerWrite = _ => camera.PowerPct = 100;
+            Drop(sensorC: -5);
+            await Capture();
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_light_that_stays_warm_with_the_cooler_barely_working_is_refused_after_two_minutes() {
+            camera.OnCoolerWrite = _ => camera.PowerPct = 40;
+            Drop(sensorC: 5);
+
+            var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
+
+            Assert.That(ex!.Message, Does.Contain("still at 5 °C").And.Contain("press Resume"));
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
+            Assert.That(camera.Exposures, Is.Zero);
+        }
+
+        [Test]
+        public async Task A_dead_cooler_is_retried_then_refuses_the_light_and_resume_tries_again() {
+            Drop();
+
+            var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
+
+            Assert.That(ex!.Message, Is.EqualTo(CameraService.CoolerStoppedText));
+            Assert.That(waited, Is.LessThanOrEqualTo(TimeSpan.FromSeconds(70)), "the one-minute warning ends the wait");
+            Assert.That(camera.CoolerWrites, Has.Count.EqualTo(CoolerResponseWatch.MaxRetries));
+            Assert.That(Warnings(), Has.Count.EqualTo(1));
+            Assert.That(camera.Exposures, Is.Zero);
+
+            // Plugged back in: the sequencer runs the same capture again on Resume.
+            RevivesOnTheNextWrite();
+            onDelay = () => camera.SensorC = -10;
+            await Capture();
+
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+            Assert.That(Warnings(), Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Resume_with_a_cooler_that_is_still_dead_tries_it_again_before_it_refuses() {
+            Drop();
+            await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
+
+            await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
+
+            Assert.That(camera.CoolerWrites, Has.Count.EqualTo(2 * CoolerResponseWatch.MaxRetries));
+            Assert.That(Warnings(), Has.Count.EqualTo(2), "one for the first try, one for the Resume that did not help");
+            Assert.That(camera.Exposures, Is.Zero);
+        }
+
+        [Test]
+        public async Task A_cooler_that_stops_during_a_warm_up_is_left_alone() {
+            onDelay = () => { camera.Cooling = false; camera.PowerPct = 0; }; // the camera drops it by itself
+            Assert.That(await svc.WarmCamera(TimeSpan.Zero, new Statuses([]), CancellationToken.None), Is.True);
+
+            Assert.That(Writes, Is.EqualTo("on,off"), "the warm-up's set-point, then its cooler-off");
+            Assert.That(Warnings(), Is.Empty, "nothing pauses the end of the night");
+        }
+    }
+}

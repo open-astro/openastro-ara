@@ -123,6 +123,9 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
             }
         }
 
+        var imageType = string.IsNullOrWhiteSpace(sequence.ImageType) ? ImageTypes.LIGHT : sequence.ImageType;
+        await WaitForColdSensorAsync(imageType, progress, token).ConfigureAwait(false);
+
         var request = new ExposureRequestDto(
             ExposureSec: sequence.ExposureTime,
             Gain: sequence.Gain < 0 ? null : sequence.Gain, // NINA convention: -1 = camera default
@@ -130,7 +133,6 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
             BinY: Math.Max(1, (int)(sequence.Binning?.Y ?? 1)),
             FilterName: sequence.FilterType?.Name,
             CameraOffset: sequence.Offset < 0 ? null : sequence.Offset); // same -1 convention as Gain
-        var imageType = string.IsNullOrWhiteSpace(sequence.ImageType) ? ImageTypes.LIGHT : sequence.ImageType;
         var effectiveTarget = string.IsNullOrWhiteSpace(targetName) ? "Sequence capture" : targetName;
 
         // Acquire the shared in-flight gate (REST rejects when busy; the sequencer WAITS — a

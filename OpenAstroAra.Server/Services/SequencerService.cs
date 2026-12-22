@@ -152,6 +152,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     /// <summary>2026-12-03 — the run's reason code while it is held because the mount stopped tracking.</summary>
     public const string TrackingLostReasonCode = "tracking_lost";
 
+    /// <summary>The run's reason code while it is held because the camera's cooler stopped.</summary>
+    public const string CoolerStoppedReasonCode = "cooler_stopped";
+
     public Task<SequenceRunStateDto?> GetRunStateAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(_runs.TryGetValue(id, out var run) ? run.ToDto(id) : null);
 
@@ -415,6 +418,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             var telescope = _telescopeServiceResolver?.Invoke();
             var trackingLostHold = run.TryClearReason(TrackingLostReasonCode);
             var wasTrackingLostHold = trackingLostHold;
+            run.TryClearReason(CoolerStoppedReasonCode);
             // A flip that WORKED but whose guiding did not come back leaves the mount on its new side, so the
             // reason below for waiting does not apply: tracking goes back on first, or the guiding-loss check
             // reads "not tracking" and holds the run with no way left to turn it on from Resume.
@@ -2353,11 +2357,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
 
         /// <summary>2026-12-03 — a meridian flip report's reason (a wait, a refusal, or the clear when the flip
-        /// moves on). A tracking_lost hold wins over it until the user's Resume: a flip that reports while the
+        /// moves on). A tracking_lost or cooler_stopped hold wins over it until the user's Resume: a flip that reports while the
         /// hold waits for its pause boundary must not take the reason (and the safety alarm) away.</summary>
         public void SetMeridianReason(string? code, string? text, int? meridianWaitSecondsLeft = null) {
             lock (_gate) {
-                if (_reasonCode == TrackingLostReasonCode) {
+                if (_reasonCode is TrackingLostReasonCode or CoolerStoppedReasonCode) {
                     return;
                 }
                 SetReason(code, text, meridianWaitSecondsLeft);

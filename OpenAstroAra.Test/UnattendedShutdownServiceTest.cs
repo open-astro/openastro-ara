@@ -577,6 +577,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_cooler_that_stopped_by_itself_is_switched_off_so_Ara_does_not_start_it_again() {
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Camera(coolerOn: false, temperature: 2));
+            camera.Setup(c => c.CoolerCommandedOn).Returns(true);
+            using var sut = CreateSUT();
+            sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
+            await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "ladder completes");
+
+            lock (coolerCalls) Assert.That(coolerCalls.Single(), Is.EqualTo((false, (double?)null)));
+        }
+
+        [Test]
         public async Task Cooler_already_off_skips_the_ramp_but_camera_still_disconnects() {
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Camera(coolerOn: false, temperature: 15));

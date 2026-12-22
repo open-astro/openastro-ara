@@ -24,10 +24,14 @@ public enum CoolerResponseVerdict {
     /// <summary>Commanded on and not responding yet, but not for the full window.</summary>
     Settling,
 
+    /// <summary>A cooler that worked has stopped: the caller switches it on again, then tells
+    /// <see cref="CoolerResponseWatch.SwitchedOnAgain"/>.</summary>
+    Retry,
+
     /// <summary>Not responding for the full window. The caller warns exactly once per episode.</summary>
     NotResponding,
 
-    /// <summary>The cooler responds again after a reported episode.</summary>
+    /// <summary>The cooler responds again after a reported episode or a retry.</summary>
     Recovered,
 }
 
@@ -57,6 +61,11 @@ public enum CoolerResponseSymptom {
 /// <see cref="AboveSetpointC"/> above the set-point, and the sensor has not closed by
 /// <see cref="CoolingDriftMonitor.DefaultApproachC"/>, all for <see cref="DefaultWindow"/>.
 ///
+/// A cooler that worked since it was switched on and then stops (2026-12-21: a ToupTek camera drops its
+/// TEC to 0 % when an exposure is aborted) is switched on again first: after <see cref="RetryAfter"/>,
+/// up to <see cref="MaxRetries"/> times until the set-point is reached again. When it had been cold,
+/// <see cref="Dropped"/> keeps lights and darks waiting until the sensor is back.
+///
 /// Only Ara's own cooler commands arm it (<see cref="Command"/>); a cooler that another client or
 /// the driver's session restore switched on is not watched. Wall-clock, like the drift monitor.
 /// Not internally synchronized: the owning CameraService mutates it only under its gate.
@@ -72,8 +81,25 @@ public sealed class CoolerResponseWatch {
     /// <summary>An idle TEC this far above its set-point is not regulating, it is starved.</summary>
     public const double AboveSetpointC = 2.0;
 
+    /// <summary>How long a cooler that worked must be stopped before Ara switches it on again.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(5);
+
+    /// <summary>Between two retries: time for the camera to report the last one.</summary>
+    public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(10);
+
+    /// <summary>Retries until the set-point is reached again.</summary>
+    public const int MaxRetries = 3;
+
     private readonly TimeSpan _window;
     private bool _commanded;
+    private bool _worked; // it showed power, or a cold sensor, since it was switched on
+    private bool _cold;   // the sensor has reached the commanded set-point
+    private bool _retried;
+    private int _retries;
+    private DateTimeOffset? _retriedAtUtc;
+    private DateTimeOffset? _observedAtUtc;
+    private bool _wasExposing;
+    private (double? PowerPct, double? CcdC) _lastRead;
     private DateTimeOffset? _offSinceUtc;
     private DateTimeOffset? _starvedSinceUtc;
     private double _starvedFromC;
@@ -90,24 +116,81 @@ public sealed class CoolerResponseWatch {
     /// <summary>The symptom of the current episode; <see cref="CoolerResponseSymptom.None"/> when none.</summary>
     public CoolerResponseSymptom Symptom { get; private set; }
 
+    /// <summary>Ara switched the cooler on and nothing has switched it off since.</summary>
+    public bool Commanded => _commanded;
+
+    /// <summary>The set-point last commanded; null when the cooler was switched on without one.</summary>
+    public double? TargetC { get; private set; }
+
+    /// <summary>A cooler that had reached its set-point stopped, and the sensor is not back yet.</summary>
+    public bool Dropped { get; private set; }
+
     /// <summary>A commanded cooler change. Off disarms and clears. On arms only when the cooler is
     /// not already commanded on, so a ramp step, a warm-ladder step or a repeated toggle that
-    /// re-sends on does not restart the window or clear a reported episode.</summary>
-    public void Command(bool enabled) {
+    /// re-sends on does not restart the window or clear a reported episode. A new set-point is not
+    /// reached yet, so it ends a drop.</summary>
+    public void Command(bool enabled, double? targetC = null) {
         if (!enabled) {
             Reset();
             return;
         }
-        if (_commanded) {
-            return;
+        if (!_commanded) {
+            Reset();
+            _commanded = true;
         }
-        Reset();
-        _commanded = true;
+        if (targetC is not null && targetC != TargetC) {
+            TargetC = targetC;
+            _cold = false;
+            EndDrop();
+        }
+    }
+
+    /// <summary>The sensor is back, or as cold as it gets: lights and darks go on.</summary>
+    public void EndDrop() {
+        Dropped = false;
+        _retries = 0;
+    }
+
+    /// <summary>The caller switches the cooler on again now.</summary>
+    public void SwitchedOnAgain(DateTimeOffset nowUtc) {
+        _retries++;
+        _retried = true;
+        _retriedAtUtc = nowUtc;
+    }
+
+    /// <summary>A plan's light or dark is about to start, with a fresh read. A reported episode is over: the
+    /// user pressed Resume, so Ara tries again from the start. True when the cooler stopped and must be
+    /// switched on again now; <see cref="Dropped"/> then says whether the frame has to wait.</summary>
+    public bool StoppedBeforeExposure(bool? coolerOn, double? powerPct, double? ccdC, double? setpointC) {
+        if (!_commanded) {
+            return false;
+        }
+        var tryAgain = NotResponding;
+        if (tryAgain) {
+            NotResponding = false;
+            Symptom = CoolerResponseSymptom.None;
+            _offSinceUtc = null;
+            _starvedSinceUtc = null;
+            _retries = 0;
+        }
+        if (coolerOn != false && !(coolerOn == true && Starved(powerPct, ccdC, TargetC ?? setpointC))) {
+            return false;
+        }
+        Dropped |= _cold;
+        return tryAgain || _worked;
     }
 
     /// <summary>Forget everything: a new session, a disconnect or a cooler-off.</summary>
     public void Reset() {
         _commanded = false;
+        TargetC = null;
+        _worked = false;
+        _cold = false;
+        _retried = false;
+        _retriedAtUtc = null;
+        _observedAtUtc = null;
+        _wasExposing = false;
+        EndDrop();
         _offSinceUtc = null;
         _starvedSinceUtc = null;
         _episodeCcdC = null;
@@ -115,9 +198,18 @@ public sealed class CoolerResponseWatch {
         Symptom = CoolerResponseSymptom.None;
     }
 
-    /// <summary>One call per refresh tick with the freshly-read cooler state.</summary>
+    /// <summary>One call per refresh tick with the freshly-read cooler state. <paramref name="exposing"/>: a
+    /// ToupTek driver repeats its last temperature and power until the frame ends, so a repeated
+    /// read during a capture says nothing and its time does not count.</summary>
     public CoolerResponseVerdict Observe(bool coolerOn, bool coolerStateKnown, double? powerPct,
-            double? ccdC, double? setpointC, DateTimeOffset nowUtc) {
+            double? ccdC, double? setpointC, DateTimeOffset nowUtc, bool exposing = false) {
+        if ((exposing || _wasExposing) && _lastRead == (powerPct, ccdC)
+                && _starvedSinceUtc is DateTimeOffset since && _observedAtUtc is DateTimeOffset last) {
+            _starvedSinceUtc = since + (nowUtc - last);
+        }
+        _wasExposing = exposing;
+        _lastRead = (powerPct, ccdC);
+        _observedAtUtc = nowUtc;
         if (!_commanded || !coolerStateKnown) {
             // Unknown: keep both windows as they are; the next known read decides.
             return !_commanded || NotResponding || (_offSinceUtc is null && _starvedSinceUtc is null)
@@ -132,10 +224,18 @@ public sealed class CoolerResponseWatch {
             _offSinceUtc ??= nowUtc;
             return nowUtc - _offSinceUtc.Value >= _window
                 ? Fire(CoolerResponseSymptom.ReadsOff, ccdC)
-                : CoolerResponseVerdict.Settling;
+                : Stopped(_offSinceUtc.Value, nowUtc);
         }
         _offSinceUtc = null;
         var starved = Starved(powerPct, ccdC, setpointC);
+        if (!starved) {
+            var reached = ccdC is double c && (TargetC ?? setpointC) is double t && c <= t + CameraService.CoolingReachedToleranceC;
+            _worked |= reached || powerPct > IdlePowerPct;
+            if (reached) {
+                _cold = true;
+                EndDrop();
+            }
+        }
         if (NotResponding) {
             var progressed = ccdC is double now && _episodeCcdC is double then
                 && then - now >= CoolingDriftMonitor.DefaultApproachC;
@@ -144,13 +244,16 @@ public sealed class CoolerResponseWatch {
                 Symptom = CoolerResponseSymptom.None;
                 _starvedSinceUtc = null;
                 _episodeCcdC = null;
+                _retried = false;
                 return CoolerResponseVerdict.Recovered;
             }
             return CoolerResponseVerdict.Idle; // still starved, already reported
         }
         if (!starved) {
             _starvedSinceUtc = null;
-            return CoolerResponseVerdict.Idle;
+            var recovered = _retried;
+            _retried = false;
+            return recovered ? CoolerResponseVerdict.Recovered : CoolerResponseVerdict.Idle;
         }
         var ccd = ccdC!.Value;
         if (_starvedSinceUtc is null || _starvedFromC - ccd >= CoolingDriftMonitor.DefaultApproachC) {
@@ -161,6 +264,18 @@ public sealed class CoolerResponseWatch {
         }
         return nowUtc - _starvedSinceUtc.Value >= _window
             ? Fire(CoolerResponseSymptom.NoPower, ccdC)
+            : Stopped(_starvedSinceUtc.Value, nowUtc);
+    }
+
+    /// <summary>Not cooling since <paramref name="sinceUtc"/>. A cooler that never worked (no 12 V) is not
+    /// retried: switching it on again cannot help.</summary>
+    private CoolerResponseVerdict Stopped(DateTimeOffset sinceUtc, DateTimeOffset nowUtc) {
+        if (!_worked || nowUtc - sinceUtc < RetryAfter) {
+            return CoolerResponseVerdict.Settling;
+        }
+        Dropped |= _cold;
+        return _retries < MaxRetries && !(nowUtc - _retriedAtUtc < RetryInterval)
+            ? CoolerResponseVerdict.Retry
             : CoolerResponseVerdict.Settling;
     }
 

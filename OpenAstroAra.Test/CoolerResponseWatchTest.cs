@@ -34,6 +34,104 @@ namespace OpenAstroAra.Test {
         private static CoolerResponseVerdict On(CoolerResponseWatch w, double s, double power, double ccd, double setpoint = -10) =>
             w.Observe(coolerOn: true, coolerStateKnown: true, powerPct: power, ccdC: ccd, setpointC: setpoint, At(s));
 
+        // A cooler at -10 °C that worked, switched on by Ara.
+        private static CoolerResponseWatch Cold() {
+            var w = new CoolerResponseWatch();
+            w.Command(true, -10);
+            On(w, 0, power: 60, ccd: -10);
+            return w;
+        }
+
+        [Test]
+        public void A_cooler_that_worked_and_stops_is_retried_three_times_before_the_one_warning() {
+            var w = Cold();
+            var retries = new System.Collections.Generic.List<int>();
+            var warnings = new System.Collections.Generic.List<int>();
+            for (var s = 10; s <= 100; s++) {
+                switch (On(w, s, power: 0, ccd: -5 + s / 10.0)) {
+                    case CoolerResponseVerdict.Retry:
+                        retries.Add(s);
+                        w.SwitchedOnAgain(At(s));
+                        break;
+                    case CoolerResponseVerdict.NotResponding:
+                        warnings.Add(s);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            Assert.That(string.Join(",", retries), Is.EqualTo("15,25,35"), "after 5 s, then every 10 s");
+            Assert.That(string.Join(",", warnings), Is.EqualTo("70"), "one minute, as before");
+        }
+
+        [Test]
+        public void A_cooler_that_worked_and_reads_off_is_retried() {
+            var w = Cold();
+            Assert.That(Off(w, 10), Is.EqualTo(CoolerResponseVerdict.Settling));
+            Assert.That(Off(w, 15), Is.EqualTo(CoolerResponseVerdict.Retry));
+            Assert.That(w.Dropped, Is.True);
+        }
+
+        [Test]
+        public void A_cooler_that_comes_back_after_a_retry_has_recovered_and_the_drop_ends_when_it_is_cold() {
+            var w = Cold();
+            Off(w, 10);
+            Off(w, 15);
+            w.SwitchedOnAgain(At(15));
+
+            Assert.That(On(w, 18, power: 90, ccd: -4), Is.EqualTo(CoolerResponseVerdict.Recovered));
+            Assert.That(w.Dropped, Is.True, "still warm");
+            Assert.That(On(w, 30, power: 90, ccd: -9.2), Is.EqualTo(CoolerResponseVerdict.Idle));
+            Assert.That(w.Dropped, Is.False, "within 1 °C, as Cool Camera judges it");
+        }
+
+        [Test]
+        public void A_cooler_that_never_worked_is_not_retried_and_was_never_cold() {
+            var w = new CoolerResponseWatch();
+            w.Command(true, -10);
+            for (var s = 0; s < 60; s += 5) {
+                Assert.That(On(w, s, power: 0, ccd: 20), Is.EqualTo(CoolerResponseVerdict.Settling));
+            }
+            Assert.That(On(w, 60, power: 0, ccd: 20), Is.EqualTo(CoolerResponseVerdict.NotResponding));
+            Assert.That(w.Dropped, Is.False);
+        }
+
+        [Test]
+        public void A_reading_the_driver_repeats_during_an_exposure_does_not_count() {
+            // 2026-12-21 22:17:45: the warning came from readings frozen when the frame started.
+            var w = Cold();
+            On(w, 10, power: 0, ccd: -2);
+            for (var s = 12; s <= 300; s += 2) {
+                Assert.That(w.Observe(true, true, 0, -2, -10, At(s), exposing: true), Is.EqualTo(CoolerResponseVerdict.Settling), $"{s} s");
+            }
+            Assert.That(On(w, 330, power: 0, ccd: -2), Is.EqualTo(CoolerResponseVerdict.Settling), "the first read after the download is the old one too");
+        }
+
+        [Test]
+        public void A_reading_that_moves_during_an_exposure_does_count() {
+            var w = Cold();
+            On(w, 10, power: 0, ccd: -5);
+            Assert.That(w.Observe(true, true, 0, 5, -10, At(70), exposing: true), Is.EqualTo(CoolerResponseVerdict.NotResponding));
+        }
+
+        [Test]
+        public void A_new_set_point_or_an_off_ends_a_drop() {
+            var w = Cold();
+            Off(w, 10);
+            Off(w, 15);
+            w.Command(true, -10);
+            Assert.That(w.Dropped, Is.True, "the same set-point again changes nothing");
+            w.Command(true, 5);
+            Assert.That(w.Dropped, Is.False, "a new set-point is a cool of its own");
+
+            var off = Cold();
+            Off(off, 10);
+            Off(off, 15);
+            off.Command(false);
+            Assert.That(off.Dropped, Is.False);
+            Assert.That(Off(off, 30), Is.EqualTo(CoolerResponseVerdict.Idle), "a cooler that was switched off is not retried");
+        }
+
         [Test]
         public void A_cooler_commanded_on_that_keeps_reading_off_fires_at_one_minute() {
             var w = new CoolerResponseWatch();
@@ -114,7 +212,7 @@ namespace OpenAstroAra.Test {
             Off(w, 50);
             On(w, 52, power: 40, ccd: 10);
             Assert.That(Off(w, 54), Is.EqualTo(CoolerResponseVerdict.Settling));
-            Assert.That(Off(w, 113), Is.EqualTo(CoolerResponseVerdict.Settling), "59 s since the restart");
+            Assert.That(Off(w, 113), Is.EqualTo(CoolerResponseVerdict.Retry), "59 s since the restart: no warning yet");
             Assert.That(Off(w, 114), Is.EqualTo(CoolerResponseVerdict.NotResponding));
         }
 

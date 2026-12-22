@@ -361,6 +361,7 @@ public sealed partial class CameraService {
         // Reuse the capture path's settings application (bin/gain, full-frame subframe). Applied only
         // when the loop knows the device settings may be stale (first frame of a session, or after a
         // manual capture / error) — see RunLiveViewLoopAsync's settingsApplied tracking.
+        await CoolerRetryDoneAsync(token).ConfigureAwait(false);
         if (applySettings) {
             ApplyExposureSettings(client, new ExposureRequestDto(request.ExposureSec, request.Gain, BinX: request.BinX, BinY: request.BinY));
         }
@@ -377,7 +378,7 @@ public sealed partial class CameraService {
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             // A stop arrived mid-wait: the exposure is still running on the device. Abort it before
             // propagating, so the next session's StartExposure doesn't collide with a live exposure.
-            TryAbortQuietly(client);
+            await AbortKeepingCoolerAsync(client).ConfigureAwait(false);
             throw;
         }
         if (ready != ImageWait.Ready) {
@@ -386,7 +387,7 @@ public sealed partial class CameraService {
             // WaitForImageReadyAsync does NOT abort, so the exposure may still be running — abort it
             // before the loop's next StartExposure (most ASCOM drivers reject a re-StartExposure
             // while one is still in flight). Quiet: a throw here (disconnected client) is ignored.
-            TryAbortQuietly(client);
+            await AbortKeepingCoolerAsync(client).ConfigureAwait(false);
             return null; // skip this frame, the loop retries
         }
         // Exposure already completed (ImageReady): the camera holds a finished image, so a cancel

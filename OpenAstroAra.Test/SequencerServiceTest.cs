@@ -1439,6 +1439,23 @@ namespace OpenAstroAra.Test {
             await WaitForTerminalAsync(svc, id);
         }
 
+        [Test]
+        public async Task A_run_held_for_a_stopped_cooler_goes_on_at_the_users_Resume_without_the_reason() {
+            var (svc, id, _) = await LongWaitRunAsync();
+            var paused = await svc.PauseActiveRunsAsync(adoptable: false, interruptFrames: true, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            await svc.HoldRunsForUserAsync(paused, SequencerService.CoolerStoppedReasonCode, CameraService.CoolerStoppedText, CancellationToken.None);
+            var held = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That((held!.State, held.ReasonCode), Is.EqualTo((SequenceRunState.PausedAwaitingUser, "cooler_stopped")));
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.ReasonCode, Is.Null);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
         private static string? ReasonCodeOf(JsonElement payload) =>
             payload.TryGetProperty("reason_code", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : null;
 
