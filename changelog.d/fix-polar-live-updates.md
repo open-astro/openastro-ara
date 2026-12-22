@@ -1,0 +1,11 @@
+### Fixed (polar alignment)
+- **The live number follows the knob at once**: every photo now shows where the mount points while you turn. Before, the number was an average of up to 8 photos and could trail a slow turn by up to 15 seconds. Ara now averages only while the photos agree, so the number still settles when you let go.
+- **One odd photo no longer misleads you**: a single reading out of line is shown, but it is not averaged in, it does not count as steady, and the hint which way to turn waits until the next photo agrees.
+- **Steady means steady**: it needs five photos that agree and does not come on while you turn slowly. It goes out when a photo does not solve.
+- **In Single each photo shows its own result**, not a mix with the photos before it. "Turn a knob, then tap Take frame" shows under the number in both looks, instead of "Waiting for readings…".
+- **No more false error on the first live photo when you start from where the scope points**: far from the pole the number could be several arcminutes off before you touched a knob, more so with a slow solve. Ara now uses the time the photo was taken.
+- **Long guide exposures work**: Ara now waits the exposure and 31 seconds more for a photo. Before, one of about 30 seconds or longer never arrived.
+- **The live picture is no longer hidden by the Sky Map in Simple**: when a polar align run starts on the Polar align screen, an open Sky Map closes by itself. You can open it again and it stays open.
+- **The enlarged picture in Standard follows the live photos** and keeps your zoom. It used to stay on the photo it was opened with.
+- **With the main camera, Simple says there is no preview**, as Standard does, instead of an empty screen.
+- **Old numbers no longer stay up after a lost connection**: Ara asks the rig for the polar align status again when the connection comes back and when you return to the app on a phone. A connection that died silently is noticed within about 40 seconds and comes back by itself.

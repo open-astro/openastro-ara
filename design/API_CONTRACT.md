@@ -3022,3 +3022,26 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/CoolerResponseWatch.cs`, `Services/CameraService.CoolerRecovery.cs`, `Services/FaultReactionService.cs` (`HoldRunsForCoolerAsync`), `Services/SequencerService.cs`, `OpenAstroAra.Sequencer/Utility/UserFixablePause.cs`, `OpenAstroAra.Sequencer/Interfaces/IStartsWhenReady.cs`, `OpenAstroAra.Sequencer/Container/ExecutionStrategy/SequentialStrategy.cs`; tests `CoolerRecoveryTest`, `CoolerResponseWatchTest`, `SequentialStrategyReadyTest`.
 
 **Related:** #2076, #1076
+
+---
+
+## 2026-12-22 — Polar Align's live number follows a turning knob: `reading_confirmed`
+
+**Endpoint(s) or area:** WS `polar_align.progress` (new field `reading_confirmed`; `live_samples`, `live_sigma_arcmin`, `steady`) and the same live fields of `GET /api/v1/equipment/polaralign/status`.
+
+**Decision:**
+- `reading_confirmed` (bool) is false only while the number shown is one out-of-line reading that the next photo has not confirmed yet, and true in every other case. A client treats a missing field as true and gives no turn advice while it is false.
+- The number is the mean of up to 8 readings while they agree (each within 2.5 noise σ of the mean). A reading outside that is shown as it is and held out of the mean; a second one in a row on the same side starts the mean again from itself. `live_samples` is 1 in both cases.
+- In Single mode each frame shows its own reading.
+- `steady` needs at least 5 readings, a noise of at most 0.25′, no drift over 0.5′ across the readings averaged and no held reading. A live frame that does not solve ends it on the status; the number stays.
+- `live_sigma_arcmin` is a number from the first live reading on (null before it).
+- A live frame is read at the middle of its exposure, against where the scope stood when the mount's tracking-off command returned.
+- The wait for a guide-camera frame is its exposure and 31 s more (it was 31 s for every exposure).
+
+**Reasoning:** 2026-12-21: the plain 8-reading mean showed a number over 1′ from the frame's own reading 34 times in 162 frames, by up to 2.84′, and the solve's time read as a knob turn far from the pole.
+
+**Compatibility:** one additive event field; no status field and no route changes. An older client ignores it.
+
+**Spec ref:** `Services/PolarAlignLiveSmoother.cs`, `Services/PolarAlignService.LiveSmoothing.cs`, `Services/PolarAlignService.Readout.cs`, `Services/PolarAlignService.cs` (`MidExposure`, `CaptureWait`); tests `PolarAlignLiveSmootherTest`, `PolarAlignServiceTest.LiveReadout`.
+
+**Related:** #2072.
