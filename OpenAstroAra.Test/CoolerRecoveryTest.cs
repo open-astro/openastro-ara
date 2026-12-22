@@ -85,6 +85,8 @@ namespace OpenAstroAra.Test {
             fan.Setup(a => a.SetFanValueAsync(It.IsAny<string>(), It.IsAny<SwitchValueRequestDto>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             var store = new InMemoryProfileStore();
             store.PutCoolingFan(new CoolingFanDto("sw-5", 1));
+            // The temp folder is the store: on Linux the default one refuses every frame when no disk is mounted there.
+            store.PutStorageSettings(store.GetStorageSettings() with { SaveDirectory = dir });
             svc = new CameraService(frames: frames.Object, fallbackFramesDir: dir, profileStore: store,
                     faults: new Sink(faults), fan: () => fan.Object) {
                 DeviceFactory = _ => camera,
@@ -743,7 +745,7 @@ namespace OpenAstroAra.Test {
             onDelay = () => camera.SensorC -= 0.2;
             var (block, _, light) = Plan(latestFlipInMinutes: 25);
 
-            await block.Execute(new Statuses(statuses), CancellationToken.None);
+            await block.Execute(new Statuses(statuses), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
 
             Assert.That(record, Is.EqualTo(FlipFirst));
             Assert.That(camera.SensorC, Is.EqualTo(-9).Within(0.21), "and the light still waited for the cold sensor");
@@ -786,7 +788,7 @@ namespace OpenAstroAra.Test {
                 }
             };
 
-            await block.Execute(new Statuses(statuses), stop.Token);
+            await block.Execute(new Statuses(statuses), stop.Token).WaitAsync(TimeSpan.FromSeconds(15));
 
             Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
             Assert.That((camera.Exposures, light.ExposureCount), Is.EqualTo((1, 1)));
