@@ -1007,6 +1007,12 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 }
                 if (state == PhdAppState.GUIDING) {
                     if (waitForSettle) {
+                        // The guider's first "Settling" event comes a guide frame after "Guiding", so mark it here. Marked
+                        // first and checked second: a SettleDone in between clears the open request before the mark.
+                        Settling = true;
+                        if (!_guideRequestOpen) {
+                            Settling = false;
+                        }
                         await WaitForSettling(progress, ct);
                     }
                     return true; // on a calibration made just now, so a wanted calibration is there too

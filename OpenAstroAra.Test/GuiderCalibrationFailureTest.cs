@@ -360,6 +360,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_calibration_found_running_that_works_is_waited_on_until_the_guider_has_settled() {
+            using var guider = await ConnectAsync().ConfigureAwait(false);
+            _fake.Put("Calibrating");
+            var start = guider.StartGuiding(false, NoProgress, CancellationToken.None);
+            await Task.Delay(500).ConfigureAwait(false);
+            var settled = _fake.CompleteCalibrationAsync(); // its SettleDone comes 2.5 s later
+
+            await Task.WhenAny(start, settled).WaitAsync(Soon).ConfigureAwait(false);
+            Assert.That(settled.IsCompleted, Is.True, "the first light would start while the star is still pulled in");
+            await settled.ConfigureAwait(false);
+            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.True, guider.LastStartError);
+            Assert.That(_fake.Commands, Is.Empty);
+        }
+
+        [Test]
         public async Task A_calibration_found_running_that_fails_ends_the_start_too() {
             using var guider = await ConnectAsync().ConfigureAwait(false);
             _fake.Put("Calibrating");
