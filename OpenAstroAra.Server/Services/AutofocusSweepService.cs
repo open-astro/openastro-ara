@@ -237,6 +237,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         // Sweep and Smart Focus land every probe from a direction of their own choosing; the service's backlash overshoot would fight it.
         using var backlashOff = FocuserBacklash.Suppress();
         var settings = _profiles.GetAutofocusSettings();
+        _exposure = settings.ExposureSeconds;
+        _climbOver = false;
         var startInfo = _focuser.GetInfo();
         var startPosition = startInfo?.Position ?? 0;
         var started = DateTimeOffset.UtcNow;
@@ -363,7 +365,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                         ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
                     });
                     var reached = await _focuser.MoveFocuser(position, token).ConfigureAwait(false);
-                    var frame = await _frames.CaptureForAnalysisAsync(settings.ExposureSeconds, settings.Binning, token).ConfigureAwait(false);
+                    var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
                     var result = _metric(frame, token);
                     var hfr = result.AverageHFR;
                     var stars = result.DetectedStars;
@@ -632,7 +634,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     private async Task<(double? Hfr, int? Stars)> ConfirmFocusQuietlyAsync(AutofocusSettingsDto settings, int position, CancellationToken token) {
         try {
             _tracker?.SetPhase("confirming");
-            var frame = await _frames.CaptureForAnalysisAsync(settings.ExposureSeconds, settings.Binning, token).ConfigureAwait(false);
+            var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
             var result = _metric(frame, token);
             var hfr = result.AverageHFR;
             var measurable = result.DetectedStars >= MinStarsPerProbe && hfr > 0 && double.IsFinite(hfr) && !result.NoiseFlooded;

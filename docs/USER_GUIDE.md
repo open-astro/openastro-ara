@@ -156,6 +156,9 @@ The Checklist tab has a **Smart Focus** step between Connect equipment and Polar
   stops a run — including one a sequence started — and the focuser goes back to where it began if
   your profile says so. The same run record is what a sequence's autofocus leaves behind, so you can
   check last night's refocus here in the morning.
+  When a frame near focus shows fewer than 30 stars, Ara takes it again at twice the exposure, up to
+  10 s, and keeps the exposure that found more stars for the rest of that run. Your setting does not
+  change, and a frame with enough stars costs no extra time.
 - **Guide camera** — a live focus readout, not an autofocus: guide scopes and off-axis guiders have
   hand-turned helical focusers. **Start** shows a live view from the guide camera with HFR, star
   count, peak and FWHM per frame, an HFR trend and the best HFR seen so far; turn the focuser slowly

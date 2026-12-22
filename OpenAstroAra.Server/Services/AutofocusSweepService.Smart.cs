@@ -142,7 +142,7 @@ public sealed partial class AutofocusSweepService {
                 (_travelRange is null ? null : await _travelRange(token).ConfigureAwait(false)) ?? (0, int.MaxValue));
             // Shot 1 — read the rig's current defocus where it stands. Published AFTER the prediction so
             // the §59.15 shot_complete event can carry predicted_offset + direction_source.
-            var shot1 = await CaptureSmartShotAsync(1, startPosition, settings, progress, token).ConfigureAwait(false);
+            var shot1 = await CaptureSmartShotAsync(1, startPosition, settings, progress, token, NearFocusHfr()).ConfigureAwait(false);
             if (!shot1.Trustworthy) {
                 await PublishShotCompleteAsync(1, startPosition, shot1, null, null).ConfigureAwait(false);
                 return await FallBackAsync(UntrustworthyReason(shot1, "the Smart shot"),
@@ -170,7 +170,9 @@ public sealed partial class AutofocusSweepService {
                         "bracket_failed", startPosition, restore: false).ConfigureAwait(false);
                 }
                 var minusPosition = await _focuser.MoveFocuser(minusTarget, token).ConfigureAwait(false);
-                var minus = await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false);
+                // Shot 1 was in focus, so both sides are near it whatever they read: too few stars there means
+                // a short exposure (seven brackets were refused for it on 2026-12-21).
+                var minus = await TakeSmartShotAsync(2, minusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false);
                 // The + side is entered from above as well, through an overshoot of at least one bracket (and
                 // never less than the backlash overshoot, BracketMoves), so it is a
                 // downward move like every other sample and backlash cannot shorten it. Compensating an upward
@@ -179,7 +181,23 @@ public sealed partial class AutofocusSweepService {
                 // steps short (1.27 where the downward sweep read 1.8), and the bracket saw "no clear rise".
                 await _focuser.MoveFocuser(overshoot, token).ConfigureAwait(false);
                 var plusPosition = await _focuser.MoveFocuser(plusTarget, token).ConfigureAwait(false);
-                var plus = await TakeSmartShotAsync(3, plusPosition, settings, progress, token).ConfigureAwait(false);
+                var plus = await TakeSmartShotAsync(3, plusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false);
+                var finalShots = 3;
+                // HFR shifts a few percent with the exposure, so the shots taken at a shorter one than the
+                // run ended up with are taken again: the three must compare like with like.
+                if (plus.Trustworthy && minus.Trustworthy) {
+                    if (minus.Exposure < _exposure) {
+                        await _focuser.MoveFocuser(minusPosition, token).ConfigureAwait(false);
+                        minus = await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false);
+                        finalShots++;
+                    }
+                    if (shot1.Exposure < _exposure) {
+                        await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                        var centre = await TakeSmartShotAsync(1, startPosition, settings, progress, token).ConfigureAwait(false);
+                        shot1 = centre.Trustworthy ? centre : shot1;
+                        finalShots++;
+                    }
+                }
                 var verdict = BracketVerdict(shot1.Hfr, plus, minus);
                 LogSmartBracket(bracket, shot1.Hfr, plus.Hfr, minus.Hfr, verdict ?? "confirmed");
                 // Shot 4 — the V through the three shots has a vertex; when it sits off the centre, go
@@ -199,7 +217,6 @@ public sealed partial class AutofocusSweepService {
                         "bracket_failed", back, restore: false).ConfigureAwait(false);
                 }
                 var vertexSteps = (int)Math.Round(vertexOffset!.Value);
-                var finalShots = 3;
                 FocusPoint? vertexShotTaken = null;
                 int final;
                 if (vertexSteps == 0) {
@@ -208,7 +225,7 @@ public sealed partial class AutofocusSweepService {
                     var vertexPosition = await LandFromAboveAsync(startPosition + vertexSteps, landing, token).ConfigureAwait(false);
                     var vertexShot = await TakeSmartShotAsync(4, vertexPosition, settings, progress, token).ConfigureAwait(false);
                     vertexShotTaken = new FocusPoint(vertexPosition, vertexShot.Hfr, vertexShot.Features.StarCount);
-                    finalShots = 4;
+                    finalShots++;
                     var lopsided = Math.Min(plus.Hfr, minus.Hfr) < shot1.Hfr * BracketRiseFactor;
                     if (lopsided && (!vertexShot.Trustworthy || vertexShot.Hfr > shot1.Hfr * VertexNoiseFactor)) {
                         LogSmartVertex(vertexSteps, vertexShot.Hfr, shot1.Hfr, "refused");
@@ -286,7 +303,7 @@ public sealed partial class AutofocusSweepService {
             // Shot 2 — at predicted focus. Every move from here on lands like the calibration's samples:
             // an upward one through the backlash overshoot (LandAsync), a downward one directly.
             var position2 = await LandAsync(startPosition, startPosition + move, landing, token).ConfigureAwait(false);
-            var shot2 = await TakeSmartShotAsync(2, position2, settings, progress, token).ConfigureAwait(false);
+            var shot2 = await TakeSmartShotAsync(2, position2, settings, progress, token, NearFocusHfr()).ConfigureAwait(false);
             if (!shot2.Trustworthy) {
                 // A starless/thin shot 2 (clouds, a bad move) has MedianHFR 0 and would "win" every raw
                 // HFR comparison — never trust it as an improvement (review round-2 finding).
@@ -483,7 +500,7 @@ public sealed partial class AutofocusSweepService {
     private static string? BracketVerdict(double centreHfr, SmartShot plus, SmartShot minus) =>
         BracketVerdict(centreHfr, plus.Hfr, plus.Trustworthy, minus.Hfr, minus.Trustworthy);
 
-    private readonly record struct SmartShot(double Hfr, FocusFeatureVector Features, bool NoiseFlooded = false) {
+    private readonly record struct SmartShot(double Hfr, FocusFeatureVector Features, double Exposure, bool NoiseFlooded = false) {
         /// <summary>Enough real stars to trust the shot's HFR: a noise-flooded frame fails this even
         /// though its blob count is huge.</summary>
         public bool Trustworthy => !NoiseFlooded && Features.StarCount >= SmartMinStars;
@@ -493,23 +510,25 @@ public sealed partial class AutofocusSweepService {
     // so its event can carry predicted_offset + direction_source (computed between the two).
     private async Task<SmartShot> TakeSmartShotAsync(
             int shotIndex, int position, AutofocusSettingsDto settings,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
-        var shot = await CaptureSmartShotAsync(shotIndex, position, settings, progress, token).ConfigureAwait(false);
+            IProgress<ApplicationStatus> progress, CancellationToken token, double? nearFocusHfr = null) {
+        var shot = await CaptureSmartShotAsync(shotIndex, position, settings, progress, token, nearFocusHfr).ConfigureAwait(false);
         await PublishShotCompleteAsync(shotIndex, position, shot, null, null).ConfigureAwait(false);
         return shot;
     }
 
+    // With nearFocusHfr, a shot with too few stars that reads no wider than it is taken again at a longer exposure.
     private async Task<SmartShot> CaptureSmartShotAsync(
             int shotIndex, int position, AutofocusSettingsDto settings,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
+            IProgress<ApplicationStatus> progress, CancellationToken token, double? nearFocusHfr = null) {
         progress.Report(new ApplicationStatus {
             Status = $"Smart Focus: shot {shotIndex} at position {position}",
             Progress = shotIndex,
             MaxProgress = SmartMaxShots,
             ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
         });
-        var frame = await _frames.CaptureForAnalysisAsync(settings.ExposureSeconds, settings.Binning, token).ConfigureAwait(false);
-        var result = _metric(frame, token);
+        var (frame, result) = nearFocusHfr is double near
+            ? await ShootEnoughStarsAsync(settings, position, near, progress, token).ConfigureAwait(false)
+            : await ShootAsync(settings, token).ConfigureAwait(false);
         var features = FocusFeatureExtractor.Extract(result);
         // The COMPARISON metric is the feature median (robust to the outliers a single frame carries),
         // not the detector's AverageHFR — Smart decisions ride on one frame per step, so the median's
@@ -518,12 +537,12 @@ public sealed partial class AutofocusSweepService {
         LogSmartShot(shotIndex, position, hfr, features.StarCount, features.MedianRimCoreAsymmetry);
         await RecordProbeAsync("smart", position, hfr, features.StarCount, kept: true, totalSteps: SmartMaxShots, frame,
             features.StarCount > 0 ? features.MedianRimCoreAsymmetry : null).ConfigureAwait(false);
-        return new SmartShot(hfr, features, result.NoiseFlooded);
+        return new SmartShot(hfr, features, _exposure, result.NoiseFlooded);
     }
 
     private static string UntrustworthyReason(SmartShot shot, string which) => shot.NoiseFlooded
         ? $"{which} is noise, not stars ({shot.Features.StarCount} blobs) — check the camera's gain and offset"
-        : $"only {shot.Features.StarCount} stars on {which} (need {SmartMinStars})";
+        : $"only {shot.Features.StarCount} stars on {which} in {shot.Exposure:0.#} s (need {SmartMinStars})";
 
     // §59.15 — the shot_complete event; shot 1 additionally carries the SIGNED predicted move and where
     // its direction came from ("classifier" | "heuristic") once a prediction exists.

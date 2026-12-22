@@ -1530,6 +1530,12 @@ vertex when shot 4 there reads at most 1.03× the centre; a worse or untrustwort
 normal temperature drift read 1.21× and 2.4× on a ±79 bracket: refused twice, 25 shots each time, for a
 position within 6 steps of the vertex. No new field, event or reason.
 
+**Addendum 2026-12-22:** a Smart shot near focus with under 30 stars is taken again at twice the exposure
+(up to 10 s) before it counts as too few, and the run keeps the exposure that found more. `too_few_stars`
+and a `bracket_failed` for thin sides now mean the longer frame did not help. When a bracket side needed a
+longer exposure, the centre (and the other side) are taken again at it, so the record can carry two `smart`
+probes at one position; `completed_steps` never goes over `total_steps`.
+
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 
 **Where:** `GET /api/v1/equipment/guider/focus` (`GuideFocusStatusDto`).

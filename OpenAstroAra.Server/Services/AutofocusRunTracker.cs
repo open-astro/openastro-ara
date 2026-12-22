@@ -156,9 +156,10 @@ public sealed class AutofocusRunTracker {
             var probe = new AutofocusProbeDto(_probes.Count + 1, phase, position, Finite(hfr), stars, kept,
                 asymmetry is double a && double.IsFinite(a) ? Math.Round(a, 3) : null);
             _probes.Add(probe);
-            // Progress counts the fine sweep's probes, or a Smart run's shots (out of SmartMaxShots).
+            // Progress counts the fine sweep's probes, or a Smart run's shots (out of SmartMaxShots; shots taken
+            // again at a longer exposure can go over it).
             if (phase is "fine" or "smart") {
-                _completedSteps++;
+                _completedSteps = Math.Min(_completedSteps + 1, _totalSteps);
             }
             return probe;
         }
