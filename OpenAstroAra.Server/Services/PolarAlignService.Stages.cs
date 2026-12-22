@@ -213,9 +213,10 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>
         /// §45.8 reverse-projection, one live frame: with tracking stopped the camera is fixed to the mount, so where it
-        /// points now against the seed gives the two knob turns (<see cref="PolarAlignGeometry.KnobTurns"/>, exact at any
-        /// pointing, a start from here included, except with the camera nearly square to the mount axis's azimuth). The
-        /// turned axis is then compared with the pole as the measurement does it (<see cref="PolarAlignGeometry.AxisErrorAt"/>).
+        /// points now against the seed gives the two knob turns (<see cref="PolarAlignGeometry.KnobTurns"/>: exact for
+        /// turns of up to a degree on each knob with the camera up to 75° high, a start from here included, unless it is nearly
+        /// square to the mount axis's azimuth; higher up a big turn can be read as another one). The turned axis is then
+        /// compared with the pole as the measurement does it (<see cref="PolarAlignGeometry.AxisErrorAt"/>).
         /// </summary>
         internal static (double AltErrArcmin, double AzErrArcmin) LiveReadout(double seedAltErr, double seedAzErr,
                 (double AltDeg, double AzDeg) seedPointing, double raDegJnow, double decDegJnow, DateTimeOffset at, SiteSettingsDto site) {

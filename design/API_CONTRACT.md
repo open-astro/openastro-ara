@@ -3037,7 +3037,8 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - `live_sigma_arcmin` is a number from the first live reading on (null before it).
 - A live frame is read at the middle of its exposure, against where the scope stood when the mount's tracking-off command returned.
 - The wait for a guide-camera frame is its exposure and 31 s more (it was 31 s for every exposure).
-- The number is exact for knob turns of any size (it was a small-turn formula). `readout_caution: "altitude_weak"` keeps its 0.2 limit, with ψ now counted from the mount axis's azimuth, not the pole's; under |cos ψ| 0.1 a small altitude turn is still held back until it stands out from solve noise, and only under 0.05 is a big one under-read too (it was 0.1).
+- The number no longer comes from a small-turn formula. It is exact (perfect solves, a rigid mount) for turns of up to a degree on each knob with the camera up to 75° high and |cos ψ| at least 0.1. Higher up, or with |cos ψ| under 0.1, a big turn can carry the camera past the highest point of its path and be read as another turn that gives the same photo, tens of arcminutes off; solve noise also counts for more as a turn nears that point. No caution is sent for a camera near the zenith.
+- `readout_caution: "altitude_weak"` keeps its 0.2 limit, with ψ now counted from the mount axis's azimuth, not the pole's; under |cos ψ| 0.1 a small altitude turn is still held back until it stands out from solve noise, and under 0.05 an altitude turn is misread whatever its size: the altitude reading is short or even goes the wrong way, and the azimuth reading is wrong with it.
 
 **Reasoning:** 2026-12-21: the plain 8-reading mean showed a number over 1′ from the frame's own reading 34 times in 162 frames, by up to 2.84′, and the solve's time read as a knob turn far from the pole.
 

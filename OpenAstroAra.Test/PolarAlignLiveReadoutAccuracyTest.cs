@@ -260,5 +260,21 @@ namespace OpenAstroAra.Test {
                 }
             }
         }
+
+        [TestCase(40.0)]
+        [TestCase(-34.0)]
+        public void Square_to_the_axis_solve_noise_moves_the_altitude_reading_of_a_small_turn_by_about_thirty_times_at_most(double lat) {
+            // The reading goes from steady to sharp over these turns, and shakes most there.
+            const double Arcsec = 0.2;
+            foreach (var up in new[] { 10.0, 30.0, 40.0 }) {
+                foreach (var bearing in SquareBearings) {
+                    var rig = new Rig(lat, 24, -18, CameraAt(up, bearing));
+                    for (var turn = -12.0; turn <= 12.0; turn += 0.1) {
+                        var moved = Math.Abs(rig.Read(turn, 0, 0, Arcsec).Alt - rig.Read(turn, 0, 0, -Arcsec).Alt);
+                        Assert.That(moved, Is.LessThan(32.0 * 2.0 * Arcsec / 60.0), $"{up}° up, {bearing}° from the axis, after {turn:F1}′");
+                    }
+                }
+            }
+        }
     }
 }

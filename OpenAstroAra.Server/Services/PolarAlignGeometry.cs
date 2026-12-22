@@ -528,12 +528,16 @@ public static class PolarAlignGeometry {
         return AltAz(decDeg, latitudeDeg, lst - raDeg);
     }
 
-    /// <summary>Under this |cos ψ| <see cref="KnobTurns"/> reads a small altitude turn as if |cos ψ| were this: solve
-    /// noise then reaches the altitude reading ten times larger at most.</summary>
+    /// <summary>Under this |cos ψ| <see cref="KnobTurns"/> reads a small altitude turn as if |cos ψ| were this, so
+    /// solve noise reaches the altitude reading ten times larger with the knob untouched. While the turn grows out of the
+    /// noise (a few arcminutes) that factor passes through 2 / |cos ψ| − 10, about thirty at
+    /// <see cref="ReadoutCosPsiLimit"/>, and settles at 1 / |cos ψ|: more shake for a while, for a turn read right.</summary>
     public const double ReadoutCosPsiFloor = 0.1;
 
-    /// <summary>Under this |cos ψ| (the camera within 3° of square to the axis) <see cref="KnobTurns"/> under-reads the
-    /// altitude knob whatever the turn: the camera's altitude no longer tells the turn from noise.</summary>
+    /// <summary>Under this |cos ψ| (the camera within 3° of square to the axis) <see cref="KnobTurns"/> misreads a turn
+    /// of the altitude knob, whatever its size: the camera's altitude no longer tells it from noise. The altitude reading
+    /// comes out short, closest to square it can even move the wrong way, and the azimuth reading, worked out from it, goes
+    /// wrong with it.</summary>
     public const double ReadoutCosPsiLimit = 0.05;
 
     // Three times the noise of a poor solve (3″ in the camera's altitude), degrees.
@@ -541,22 +545,25 @@ public static class PolarAlignGeometry {
 
     /// <summary>#2072 — cos ψ of the §45.8 readout: ψ is the camera's azimuth from the mount axis's own at the seed. The
     /// altitude knob moves the camera in altitude by cos ψ of its own move, so near ψ = ±90° (the camera square to the
-    /// axis) solve noise grows by 1 / |cos ψ| in the reading, and under <see cref="ReadoutCosPsiLimit"/> the altitude knob
-    /// is under-read.</summary>
+    /// axis) solve noise grows by 1 / |cos ψ| in the reading, and under <see cref="ReadoutCosPsiLimit"/> an altitude turn is
+    /// misread.</summary>
     public static double ReadoutCosPsi(double seedAzDeg, double axisAzDeg) => Math.Cos(Deg2Rad(seedAzDeg - axisAzDeg));
 
     /// <summary>
     /// §45.8 — the two knob turns (degrees) that carried the camera from <paramref name="seed"/> to
     /// <paramref name="now"/>: how far the altitude knob raised the axis, and how far the azimuth knob turned the mount
-    /// (azimuth increasing). Exact for a rigid mount on a level base, for turns of any size, unless the camera is nearly
-    /// square to the axis: the azimuth knob turns the whole mount about the vertical, and the altitude knob tilts it about
-    /// the level line square to the axis's own azimuth (<paramref name="axisAzDeg"/>, at the seed). All directions are
-    /// where the tube really points (refraction in).
+    /// (azimuth increasing). Worked out without a small-turn formula, for a rigid mount on a level base: the azimuth knob
+    /// turns the whole mount about the vertical, and the altitude knob tilts it about the level line square to the axis's own
+    /// azimuth (<paramref name="axisAzDeg"/>, at the seed). All directions are where the tube really points (refraction in).
+    /// <para>Exact for turns of up to a degree on each knob with the camera up to 75° high and |cos ψ| at least
+    /// <see cref="ReadoutCosPsiFloor"/>. Outside that a turn can carry the camera past the highest point of its path, which is
+    /// atan(|cos ψ| / tan altitude) of the altitude knob away, and be read as another turn that gives the same photo.</para>
     /// <para>The azimuth knob leaves the camera's altitude alone, so that altitude gives the tilt by itself
     /// (<see cref="TiltsReaching"/>), and the azimuth turn is what is left between the tilted camera and the one seen. Two
     /// tilts reach the same altitude, one on each side of the highest point of the camera's path: the smaller move of the
-    /// two knobs together is the one the person made (a camera that went over the zenith needs half a turn of the azimuth
-    /// knob to look like one that did not). Up to 75° of altitude no two turns of a degree or less can be confused.</para>
+    /// two knobs together is taken as the one the person made (a camera that went over the zenith needs half a turn of the azimuth
+    /// knob to look like one that did not). Close to the zenith with both knobs far turned the two can be nearly the same
+    /// size, and the reading then jumps by many arcminutes from one to the other.</para>
     /// </summary>
     public static (double AltTurnDeg, double AzTurnDeg) KnobTurns(
             double axisAltDeg, double axisAzDeg, (double AltDeg, double AzDeg) seed, (double AltDeg, double AzDeg) now) {
@@ -598,7 +605,9 @@ public static class PolarAlignGeometry {
     // The tilt with the camera nearly square to the axis, where the exact one magnifies solve noise without limit. The
     // steady reading holds |cos ψ| at the floor (noise times ten, the turn read short); the sharp one uses the real cos ψ.
     // The steady one stands while the two differ by no more than noise can make them, and past that the reading goes over
-    // to the sharp one without a jump: its noise²/difference shortfall fades as the turn grows.
+    // to the sharp one without a jump: its noise²/difference shortfall fades as the turn grows. A slower change-over would
+    // shake less and stay short for longer: worse in total from 4′ on, with 1″ and with 3″ of solve noise. Nor does holding
+    // the steady one closest to square help: it is as far off there.
     private static double WeakTilt(double seedAltDeg, double nowAltDeg, double cosPsi) {
         var sharpCos = Math.Max(Math.Abs(cosPsi), ReadoutCosPsiLimit);
         var steady = TiltsReaching(seedAltDeg, nowAltDeg, Math.CopySign(ReadoutCosPsiFloor, cosPsi)).Near;

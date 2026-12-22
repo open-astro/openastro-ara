@@ -154,6 +154,52 @@ namespace OpenAstroAra.Test {
             Assert.That(shown[1].Az, Is.EqualTo(shown[0].Az).Within(within), $"azimuth (the machine took {machine:F3} s)");
         }
 
+        // ── the caution near square to the mount axis ─────────────────────────────────────────
+
+        /// <summary>Solves for a mount set down turned about the vertical by <paramref name="turnedDeg"/> (east positive): the
+        /// tube the fake reports, with its bearing that much larger.</summary>
+        private sealed class TurnedMountSolver(FakeGemMount mount, double turnedDeg) : IPolarAlignFrameSolver {
+            public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
+                var (ra, dec) = mount.TrueSky;
+                var lst = SiteAstrometry.LocalSiderealTimeDeg(DateTimeOffset.UtcNow, SiteLonDeg);
+                var (az, alt) = SkyAndHorizon(lst - ra, dec);
+                var (ha, turnedDec) = SkyAndHorizon(az + turnedDeg, alt);
+                return Task.FromResult(new PolarAlignSolveOutcome(true, GemGeometry.Wrap360(lst - ha), turnedDec));
+            }
+        }
+
+        /// <summary>Hour angle and Dec to azimuth and altitude at the test site, and azimuth and altitude to hour angle and
+        /// Dec: the same formula both ways.</summary>
+        private static (double AroundDeg, double UpDeg) SkyAndHorizon(double aroundDeg, double upDeg) {
+            const double R = Math.PI / 180.0;
+            var (sinLat, cosLat) = Math.SinCos(SiteLatDeg * R);
+            var (sinUp, cosUp) = Math.SinCos(upDeg * R);
+            var (sinAround, cosAround) = Math.SinCos(aroundDeg * R);
+            var up = Math.Asin((sinUp * sinLat) + (cosUp * cosLat * cosAround)) / R;
+            var around = Math.Atan2(-cosUp * sinAround, (sinUp * cosLat) - (cosUp * sinLat * cosAround)) / R;
+            return (around, up);
+        }
+
+        // The camera ends 81° or 77° of bearing from the mount axis, and the axis 4° to the other side of the pole: |cos ψ| is
+        // 0.16 from the one and 0.22 from the other, and the caution's limit is 0.2.
+        [TestCase(81.0, -4.0, PolarAlignReadoutCautions.AltitudeWeak)]
+        [TestCase(77.0, 4.0, null)]
+        public async Task The_altitude_weak_caution_of_a_run_counts_from_the_mount_axis_not_from_the_pole(double fromAxisDeg, double axisAzDeg, string? caution) {
+            var (ha, dec) = SkyAndHorizon(fromAxisDeg, 40.0);
+            var mount = GemHere((ha + 20.0) / 15.0, dec); // the measurement's two turns of 10° east end there
+            var ws = new WsRecorder();
+            using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: new TurnedMountSolver(mount, axisAzDeg));
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+            var measured = ShownErrors(ws).FirstOrDefault();
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(status.State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            Assert.That(measured.Az, Is.EqualTo(axisAzDeg * 60.0 * Math.Cos(SiteLatDeg * Math.PI / 180.0)).Within(6.0), "the axis is where the test put it");
+            Assert.That(status.ReadoutCaution, Is.EqualTo(caution));
+        }
+
         // The guider starts the exposure before it answers; a late answer (a slow link) is bounded by when the frame came.
         [TestCase(0.1, 1.4, 0.6)]
         [TestCase(0.9, 1.2, 0.7)]

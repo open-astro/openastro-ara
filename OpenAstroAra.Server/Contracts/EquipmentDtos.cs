@@ -1122,8 +1122,9 @@ public sealed record PolarAlignPrecisionRequestDto(int? Count = null);
 /// <summary>#2072 — the tokens of <see cref="PolarAlignStateDto.ReadoutCaution"/>.</summary>
 public static class PolarAlignReadoutCautions {
     /// <summary>The camera sits nearly square to the mount axis, due east or west of it (|cos ψ| under 0.2): the live readout
-    /// amplifies solve noise in altitude five times or more, and near ψ = ±90° it under-reads the altitude knob. The
-    /// verify measurement (a fresh three-point measurement) is the number to trust.</summary>
+    /// amplifies solve noise in altitude five times or more, and near ψ = ±90° it reads a turn of the altitude knob
+    /// short or even the wrong way, and the azimuth wrong with it. The verify measurement (a fresh three-point measurement)
+    /// is the number to trust.</summary>
     public const string AltitudeWeak = "altitude_weak";
 }
 

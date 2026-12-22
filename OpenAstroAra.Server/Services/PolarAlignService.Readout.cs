@@ -57,7 +57,7 @@ namespace OpenAstroAra.Server.Services {
             "something turned tracking on (the hand pad, another app, the mount's firmware); start again";
 
         /// <summary>Under this |cos ψ| the readout's altitude reading amplifies solve noise five times or more, and under
-        /// <see cref="PolarAlignGeometry.ReadoutCosPsiLimit"/> it under-reads the altitude knob: the run warns
+        /// <see cref="PolarAlignGeometry.ReadoutCosPsiLimit"/> it misreads an altitude turn: the run warns
         /// (<see cref="PolarAlignReadoutCautions.AltitudeWeak"/>).</summary>
         internal const double DefaultWeakReadoutCosPsi = 0.2;
 
