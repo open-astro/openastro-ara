@@ -99,7 +99,8 @@ safety policies, storage, and optional sky-data downloads. Notes:
   wizard sections that need local values. Each profile has a matching **OpenAstro Guider profile**
   (same name) holding its guide calibration and dark library. Deleting a profile asks whether to
   delete that guider profile too (on by default; off when another profile of the same name shares
-  it). The guider profile goes right away when the guider is connected and idle; with no guider
+  it). The guider keeps a letter like "é" as "?", so "Rig é" and "Rig ü" share one guider profile:
+  give your profiles names that differ in plain letters or numbers. The guider profile goes right away when the guider is connected and idle; with no guider
   connected, or while it is guiding or calibrating, the delete waits and runs the next time the
   guider connects or stops — the dialog says which, and a message after Delete reports what
   happened.
