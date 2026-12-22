@@ -57,6 +57,47 @@ namespace OpenAstroAra.Test {
         [SetUp]
         public void ClearMemory() => SolveMemory.Clear();
 
+        [TestCase(0.21, false)] // 2026-12-21 22:25 UTC: "solved" 11.4° from the target at 7 times the scale
+        [TestCase(6.5, false)]
+        [TestCase(2.09, true)] // a 0.7x reducer the profile does not know
+        [TestCase(0.73, true)] // a 2x Barlow
+        public async Task A_solve_at_a_scale_no_optics_explain_is_not_used(double pixscale, bool used) {
+            var near = new ScaleSearchingSolver { SucceedOnCall = 2, Pixscale = pixscale }; // from the scale search on
+            var blind = new RecordingSolver { Pixscale = pixscale };
+
+            var result = await new ImageSolver(near, blind).Solve(Mock.Of<IImageData>(), Hinted(), null, CancellationToken.None);
+
+            Assert.That(result.Success, Is.EqualTo(used));
+            Assert.That(SolveMemory.Recall(), used ? Is.Not.Null : Is.Null, "a false match is not the next search's starting point");
+            Assert.That(blind.Calls, Has.Count.EqualTo(used ? 0 : 1), "the later stages still get their turn");
+        }
+
+        [Test]
+        public async Task Once_a_solve_proves_the_optics_the_scale_is_not_searched_and_no_other_scale_is_used() {
+            await new ImageSolver(new RecordingSolver { SucceedOnCall = 1 }, new RecordingSolver()).Solve(Mock.Of<IImageData>(), Hinted(), null, CancellationToken.None);
+            var near = new ScaleSearchingSolver { SucceedOnCall = 2, Pixscale = 2.09 };
+
+            var result = await new ImageSolver(near, new RecordingSolver()).Solve(Mock.Of<IImageData>(), Hinted(), null, CancellationToken.None);
+
+            Assert.That(result.Success, Is.False);
+            Assert.That(near.Calls.Any(c => c.SearchScale), Is.False);
+        }
+
+        [Test]
+        public void Proven_optics_are_forgotten_by_the_next_night() {
+            var now = new DateTime(2026, 12, 21, 20, 0, 0, DateTimeKind.Utc);
+            var clock = SolveMemory.UtcNow;
+            try {
+                SolveMemory.UtcNow = () => now;
+                SolveMemory.RememberProvenScale(1.46);
+                Assert.That(SolveMemory.IsProvenScale(1.46), Is.True);
+                now = now.AddHours(13);
+                Assert.That(SolveMemory.IsProvenScale(1.46), Is.False);
+            } finally {
+                SolveMemory.UtcNow = clock;
+            }
+        }
+
         [Test]
         public async Task Hint_then_scale_then_wider_radii_then_blind() {
             var near = new ScaleSearchingSolver();
