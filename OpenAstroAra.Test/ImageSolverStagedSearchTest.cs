@@ -84,6 +84,19 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_users_own_solve_still_measures_optics_that_changed_tonight() {
+            await new ImageSolver(new RecordingSolver { SucceedOnCall = 1 }, new RecordingSolver()).Solve(Mock.Of<IImageData>(), Hinted(), null, CancellationToken.None);
+            var near = new ScaleSearchingSolver { SucceedOnCall = 2, Pixscale = 2.09 }; // a 0.7x reducer went on at 22:00
+            var own = Hinted();
+            own.TrustProvenScale = false;
+
+            var result = await new ImageSolver(near, new RecordingSolver()).Solve(Mock.Of<IImageData>(), own, null, CancellationToken.None);
+
+            Assert.That(result.Success, Is.True);
+            Assert.That(near.Calls.Last().SearchScale, Is.True);
+        }
+
+        [Test]
         public void Proven_optics_are_forgotten_by_the_next_night() {
             var now = new DateTime(2026, 12, 21, 20, 0, 0, DateTimeKind.Utc);
             var clock = SolveMemory.UtcNow;

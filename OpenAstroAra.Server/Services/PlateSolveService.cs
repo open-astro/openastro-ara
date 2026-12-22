@@ -107,6 +107,7 @@ public class PlateSolveService : IPlateSolveService {
             Timeout = TimeoutFrom(settings),
             // #1589 — the user's "Use blind solve as fallback" (the parameter defaults to on).
             BlindFailoverEnabled = settings.BlindFailoverEnabled,
+            TrustProvenScale = !learnOptics,
         };
 
         return Remembered(RefusingSolverSetupFaults(() => learnOptics

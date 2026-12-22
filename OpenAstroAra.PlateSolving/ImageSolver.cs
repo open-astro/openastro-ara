@@ -159,7 +159,7 @@ namespace OpenAstroAra.PlateSolving {
                 var hint = parameter.Coordinates != null ? $" around {parameter.Coordinates} within {parameter.SearchRadius}°" : string.Empty;
                 Logger.Info($"Plate solve stage '{name}' failed after {watch.ElapsedMilliseconds} ms{hint}");
             } else if (SolveTuning.FalseScale(ExpectedScale(parameter), result.Pixscale, OpticsProven(parameter))) {
-                Logger.Warning($"Plate solve stage '{name}' matched the wrong stars after {watch.ElapsedMilliseconds} ms: {result.Pixscale:0.00}\"/px at {result.Coordinates}, but this rig images at {ExpectedScale(parameter):0.00}\"/px. Not used.");
+                Logger.Warning($"Plate solve stage '{name}' matched the wrong stars after {watch.ElapsedMilliseconds} ms: {result.Pixscale:0.00}\"/px at {result.Coordinates}, but this rig images at {ExpectedScale(parameter):0.00}\"/px. Not used. If the optics changed tonight, solve a frame by hand to measure them.");
                 return new PlateSolveResult { Success = false };
             } else {
                 Logger.Info($"Plate solve stage '{name}' solved in {watch.ElapsedMilliseconds} ms");
@@ -170,7 +170,7 @@ namespace OpenAstroAra.PlateSolving {
         private static double ExpectedScale(PlateSolveParameter parameter) => AstroUtil.ArcsecPerPixel(parameter.PixelSize, parameter.FocalLength);
 
         // A caller that asks for the scale search itself does not trust the profile's optics.
-        private static bool OpticsProven(PlateSolveParameter parameter) => !parameter.SearchScale && SolveMemory.IsProvenScale(ExpectedScale(parameter));
+        private static bool OpticsProven(PlateSolveParameter parameter) => parameter.TrustProvenScale && !parameter.SearchScale && SolveMemory.IsProvenScale(ExpectedScale(parameter));
 
         /// <summary>Compare the solved pixel scale with the one the profile's optics predict: a mismatch
         /// over <see cref="SolveTuning.ScaleMismatchTolerance"/> means every future hinted solve starts
