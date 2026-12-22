@@ -17,6 +17,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Utility;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -39,7 +40,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
     /// alongside the framing position-angle item.
     /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
-    public class CenterAndRotate : SequenceItem {
+    public class CenterAndRotate : SequenceItem, IGoToTargetStep {
 
         public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorMediator? rotatorMediator = null) {
             this.centeringExecutor = centeringExecutor;
@@ -91,6 +92,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             }
             var target = Coordinates?.Coordinates
                 ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
+            await GoToOrPause.RunAsync(this, () => GoToTarget(centeringExecutor, target, progress, token), progress, token);
+        }
+
+        private async Task GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (rotatorMediator?.GetInfo()?.Connected == true) {
                 // §38 rotation fidelity — the executor rotates to the plan's position angle
                 // (solve → sync → folded relative move, rotate-first like NINA) then centres.

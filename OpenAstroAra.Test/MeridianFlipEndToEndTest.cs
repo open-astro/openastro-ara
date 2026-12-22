@@ -350,7 +350,7 @@ namespace OpenAstroAra.Test {
                     sequencerResolver: () => Sequencer, notifications: notifications.Object);
                 guiderMediator = _guiderService;
             } else {
-                var guider = new Mock<IGuiderMediator>();
+                var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding
                 guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = true, Guiding = Guiding });
                 guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
                     .Returns(() => { SetGuiding(false, "guider stop"); return Task.FromResult(true); });

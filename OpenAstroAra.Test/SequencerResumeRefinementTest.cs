@@ -113,7 +113,11 @@ namespace OpenAstroAra.Test {
                 Microsoft.Extensions.Logging.ILogger<SequencerService>? logger = null, bool wireServices = true,
                 Func<bool>? guiderIsStarting = null, UnattendedShutdownService? shutdown = null, INotificationService? notifications = null) {
             var af = new FakeAutofocus();
-            var factory = HeadlessSequencerFactory.WithDefaults(autofocusExecutor: af);
+            // A mount that goes where it is sent: a run stops at a go-to that fails.
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true });
+            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var factory = HeadlessSequencerFactory.WithDefaults(autofocusExecutor: af, telescopeMediator: mount.Object);
             factory.Items.Add(new AsksDuringTheSolveItem());
             var body = (bodyBuilder ?? DsoBody)(factory);
             var store = new FakeStore(id, body);

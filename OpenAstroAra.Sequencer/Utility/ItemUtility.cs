@@ -200,6 +200,18 @@ namespace OpenAstroAra.Sequencer.Utility {
             return null;
         }
 
+        /// <summary>The block of the target an item belongs to, found as <see cref="ResolveTargetName"/> finds its name. Null
+        /// outside any target.</summary>
+        public static ISequenceContainer? GetTargetBlock(ISequenceItem? item) {
+            for (var c = item?.Parent; c != null; c = c.Parent) {
+                if (c is IDeepSkyObjectContainer
+                    || (c is IConditionable conditionable && c is not ISequenceRootContainer && conditionable.GetConditionsSnapshot().Any(x => x is LoopForAltitudeBase))) {
+                    return c;
+                }
+            }
+            return null;
+        }
+
         public static bool IsInRootContainer(ISequenceContainer? parent) {
             return GetRootContainer(parent) != null;
         }

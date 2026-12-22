@@ -7,7 +7,6 @@
 - **A failed guider calibration is told at once** (#1589): after a calibration failed, Ara kept waiting for five more minutes without a word, and the guider then refused the next start. The run now pauses within seconds and says why, for example "the calibration failed: the guide star did not move enough in RA". The same calibration is not run a second time first, also not after a meridian flip, and Resume starts with a clean guider.
 - **A calibration that loses its star no longer runs for ever** (#1589): when the guide star is gone, or the calibration makes no progress for 90 seconds, Ara stops it, tries once more and then pauses the run with the reason. A calibration that keeps moving gets all the time it needs.
 - **Stopping the guider yourself is not reported as a failure** (#1589): a stop during a calibration used to end in a warning from the guider.
-- **A cleared or failed calibration is never used again** (#1589): the guider could load it back by itself. The next start now always makes a new one.
 - **A slew that cannot bring guiding back pauses the run** (#1589) instead of going on unguided.
 - **"Meridian flip reverses Dec" is learned from real calibrations only** (#1589): the guider turns an old calibration round by itself after a flip, and Ara could take that guess for a measured one and save the wrong answer. Ara now learns only from calibrations it saw being made, one on each side of the pier. Otherwise it saves nothing and calibrates again at the next flip.
 

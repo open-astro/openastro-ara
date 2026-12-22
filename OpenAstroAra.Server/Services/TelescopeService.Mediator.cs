@@ -1093,7 +1093,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         }
         LogSlewTargetRefused(op, limit.Message);
         await NotifyLimitRefusedQuietlyAsync(limit).ConfigureAwait(false);
-        throw new SequenceEntityFailedException(limit.Message, limit);
+        // Its own type: a run skips a target under the horizon, and pauses for the other limits.
+        throw limit.Cause == RefusalCatalog.BelowHorizonLimit
+            ? new TargetBelowHorizonException(limit.Message, limit)
+            : new SequenceEntityFailedException(limit.Message, limit);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
