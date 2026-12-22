@@ -53,6 +53,10 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// itself is not counted, so a routine's own seed slew never reads as another caller's write.</summary>
         long TrackingWriteCount { get; }
 
+        /// <summary>When the mount's driver last answered a tracking write; null when this mediator does not know.
+        /// <see cref="SetTrackingEnabled"/> itself returns later: it reads the mount again first.</summary>
+        DateTimeOffset? TrackingWrittenAt => null;
+
         bool SetTrackingMode(TrackingMode trackingMode);
 
         bool SetCustomTrackingRate(SiderealShiftTrackingRate rate);

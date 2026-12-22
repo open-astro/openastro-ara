@@ -87,8 +87,11 @@ namespace OpenAstroAra.Server.Services {
             timing.ExposureSeconds = exposure;
             var start = Stopwatch.GetTimestamp();
             await PublishFrameStartedAsync(gen, frameId, exposure).ConfigureAwait(false);
+            var asked = DateTimeOffset.UtcNow;
             try {
                 var s = await mainCamera.CaptureAndSolveAsync(exposure, hint, blindFailover, ct).ConfigureAwait(false);
+                // The camera's own start time when it has one: its settings go out first, up to seconds on a slow link.
+                timing.MidExposure = (s.ExposureStart ?? asked) + TimeSpan.FromSeconds(exposure / 2.0);
                 // A result, solved or not, means the frame reached the solver: whatever failed before was
                 // the capture layer's and is over — an unsolved pole field is a sky/focus answer, like the
                 // guider path's. (A stale "camera busy" here would relabel it capture_rejected.)
@@ -186,15 +189,17 @@ namespace OpenAstroAra.Server.Services {
             var north = site.LatitudeDeg > 0;
             var (seedAltErr, seedAzErr) = PolarAlignGeometry.AxisError(
                 axis.RaDeg, axis.DecDeg, site.LatitudeDeg, site.LongitudeDeg, cTime);
-            var seedPointing = PolarAlignGeometry.PointingAltAz(
-                c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, cTime);
             LogSeedFit(axis.RaDeg, axis.DecDeg, axis.ConeDeg, mismatchDeg, seedAltErr, sigma.AltSigmaArcmin, seedAzErr, sigma.AzSigmaArcmin, sigma.TotalSigmaArcmin, sigma.Solves, sigma.Floor);
             SetFitSigma(gen, sigma);
 
             // ── live adjust: tracking OFF makes the camera direction stationary in alt/az, so
             // every subsequent solve's alt/az delta from the seed pointing is purely the user's
             // knob adjustment (§45.8) — and the loop needs no further turns. Confirmed off, and checked every frame.
-            await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
+            // The mount followed the sky from the seed's last frame until then: the pointing the live frames are compared
+            // with is where it stopped, not where it stood at cTime.
+            var stoppedAt = await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
+            var seedPointing = PolarAlignGeometry.PointingAltAz(
+                c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, stoppedAt);
             NoteReadoutReference(gen, seedPointing, site.LatitudeDeg);
             ResetLiveSmoothing(gen);
             SetErrors(gen, seedAltErr, seedAzErr, "adjusting", frameId: null); // keeps the seed-c attempt's id

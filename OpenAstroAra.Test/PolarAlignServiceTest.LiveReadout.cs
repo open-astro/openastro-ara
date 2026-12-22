@@ -16,6 +16,7 @@ using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
+using OpenAstroAra.Test.PolarAlign;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -28,13 +29,113 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Test {
 
     /// <summary>
-    /// The live readout through the routine: Single mode shows each frame's own reading, and a frame that does not solve ends "steady".
+    /// The live readout through the routine: untouched knobs keep the measured error however slow the solver or the mount
+    /// is, Single mode shows each frame's own reading, and a frame that does not solve ends "steady".
     /// </summary>
     public partial class PolarAlignServiceTest {
+
+        /// <summary>The sky in the middle of the last exposure: the mount as it stood when the shutter opened, half the exposure
+        /// later (worked out, so a slow test machine does not move it).</summary>
+        private sealed class Shutter(FakeGemMount mount, double exposureSeconds) {
+            private (double RaDeg, double DecDeg) _shot;
+
+            public DateTimeOffset OpenedAt { get; private set; }
+
+            public void Open() {
+                OpenedAt = DateTimeOffset.UtcNow;
+                var (ra, dec) = mount.TrueSky;
+                _shot = (ra + (mount.Tracking ? 0.0 : exposureSeconds / 2.0 * PolarAlignService.SiderealDegPerSecond), dec);
+            }
+
+            public PolarAlignSolveOutcome Solve() => new(true, _shot.RaDeg, _shot.DecDeg);
+        }
+
+        /// <summary>Solves each frame where the scope pointed while it was exposed, <paramref name="takes"/> later.</summary>
+        private sealed class SlowSolver(Shutter shutter, TimeSpan takes) : IPolarAlignFrameSolver {
+            public async Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
+                await Task.Delay(takes, ct).ConfigureAwait(false);
+                return shutter.Solve();
+            }
+        }
+
+        /// <summary>A main camera that sends its settings before it exposes and solves slowly after it.</summary>
+        private sealed class SlowMainCamera(Shutter shutter, TimeSpan settings, TimeSpan solve) : IPolarAlignMainCameraSolver {
+            public Task<string?> UnavailableReasonAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+            public async Task<PolarAlignSolveOutcome> CaptureAndSolveAsync(double exposureSeconds, (double RaDeg, double DecDeg)? hintJnow, bool blindFailover, CancellationToken ct) {
+                await Task.Delay(settings, ct).ConfigureAwait(false);
+                shutter.Open();
+                await Task.Delay(solve, ct).ConfigureAwait(false);
+                return shutter.Solve() with { ExposureStart = shutter.OpenedAt };
+            }
+        }
 
         private static (double Alt, double Az)[] ShownErrors(WsRecorder ws) =>
             ws.Events.Where(e => e.Type == WsEventCatalog.PolarAlignProgress)
                 .Select(e => (e.Payload.GetProperty("altitude_error_arcmin").GetDouble(), e.Payload.GetProperty("azimuth_error_arcmin").GetDouble())).ToArray();
+
+        // 2026-12-21: far from the pole the first live number was 7′ from the measured one with nobody at the knobs. The
+        // solve's time, the wait for tracking to read off and the mount's own answer were each read as a knob turn.
+        [TestCase("slow solver", 1.0, 0.0, 0.0, 0.0, false)]
+        [TestCase("mount tracks on for a while", 0.0, 1.0, 0.0, 0.0, false)]
+        [TestCase("tracking off confirmed late", 0.0, 0.0, 1.0, 0.0, false)]
+        [TestCase("tracking-off command returns late", 0.0, 0.0, 0.0, 1.0, false)]
+        [TestCase("long exposure", 0.0, 0.0, 0.0, 0.0, false, 2.0)]
+        [TestCase("slow main camera", 1.0, 0.0, 0.0, 0.0, true)]
+        public async Task Far_from_the_pole_with_the_knobs_untouched_the_first_live_number_is_the_measured_error(
+                string what, double solveSeconds, double stopSeconds, double confirmSeconds, double commandSeconds, bool main, double exposureSeconds = 0.2) {
+            var mount = GemHere(-1.0, 10.0);
+            mount.TrackingWriteReturnsAfter = TimeSpan.FromSeconds(commandSeconds);
+            mount.OnTrackingWrite = on => {
+                if (!on) {
+                    Thread.Sleep(TimeSpan.FromSeconds(stopSeconds)); // the mount still follows the sky
+                }
+                if (!on && confirmSeconds > 0) {
+                    mount.SlewingStuck = true;
+                    _ = Task.Delay(TimeSpan.FromSeconds(confirmSeconds)).ContinueWith(_ => mount.SlewingStuck = false, TaskScheduler.Default);
+                }
+            };
+            var shutter = new Shutter(mount, exposureSeconds);
+            var fake = NewFake();
+            fake.Script = _ => {
+                shutter.Open();
+                return FakeCaptureOutcome.Saved;
+            };
+            var store = NewStore();
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with {
+                ExposureSeconds = exposureSeconds, CoarseExposureSeconds = exposureSeconds,
+                Camera = main ? PolarAlignCameras.Main : PolarAlignCameras.Guide,
+            });
+            var ws = new WsRecorder();
+            mount.EventCount = () => ws.Events.Count;
+            var solve = TimeSpan.FromSeconds(solveSeconds);
+            using var svc = NewServiceOn(fake, new SlowSolver(shutter, solve), mount, ws, store,
+                mainCamera: main ? new SlowMainCamera(shutter, TimeSpan.FromSeconds(0.5), solve) : null);
+            svc.AxisRateDegPerSec = 30.0;
+            svc.TrackingConfirmTimeout = TimeSpan.FromSeconds(10);
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That((await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false)).State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, 2).WaitAsync(SignalTimeout).ConfigureAwait(false);
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            var shown = ShownErrors(ws);
+            await TestContext.Out.WriteLineAsync($"{what}: measured {shown[0]}, first live {shown[1]}").ConfigureAwait(false);
+            Assert.That(shown[1].Alt, Is.EqualTo(shown[0].Alt).Within(0.15), "altitude");
+            Assert.That(shown[1].Az, Is.EqualTo(shown[0].Az).Within(0.15), "azimuth");
+        }
+
+        // The guider starts the exposure before it answers; a late answer (a slow link) is bounded by when the frame came.
+        [TestCase(0.1, 1.4, 0.6)]
+        [TestCase(0.9, 1.2, 0.7)]
+        [TestCase(0.1, 0.2, 0.5)]
+        public void The_middle_of_a_guide_exposure_is_worked_out_from_the_guiders_answer_and_the_frames_arrival(
+                double answered, double arrived, double middle) {
+            var asked = new DateTimeOffset(2026, 12, 21, 13, 17, 35, TimeSpan.Zero);
+
+            var mid = PolarAlignService.MidExposure(asked, asked.AddSeconds(answered), asked.AddSeconds(arrived), 1.0);
+
+            Assert.That((mid - asked).TotalSeconds, Is.EqualTo(middle).Within(1e-6));
+        }
 
         // ── Single mode ──────────────────────────────────────────────────────────────────────
 

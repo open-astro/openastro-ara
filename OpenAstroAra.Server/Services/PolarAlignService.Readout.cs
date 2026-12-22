@@ -74,13 +74,19 @@ namespace OpenAstroAra.Server.Services {
         /// connected (a disconnected mount reads tracking off, which confirms nothing), and once the confirm window ends
         /// when it accepts the write and keeps tracking or slewing. A thrown write fails the run as before
         /// (<c>internal_error</c>). A superseded run writes nothing.</summary>
-        private async Task TurnTrackingOffForLiveLoopAsync(int gen, CancellationToken ct) {
+        /// <returns>When the mount stopped following the sky: the moment its tracking-off command returned. The confirm
+        /// polling after it can take seconds, and far from the pole each one is worth arcminutes of false knob turn.</returns>
+        private async Task<DateTimeOffset> TurnTrackingOffForLiveLoopAsync(int gen, CancellationToken ct) {
             if (!TryMarkTrackingTouched(gen)) {
                 throw new OperationCanceledException("the run was superseded before it turned tracking off");
             }
             bool accepted;
+            DateTimeOffset stoppedAt;
+            var asked = DateTimeOffset.UtcNow;
             try {
                 accepted = _mount.SetTrackingEnabled(false);
+                // The mediator reads the whole mount again before it returns; its own stamp is from before that.
+                stoppedAt = _mount.TrackingWrittenAt is { } written && written >= asked ? written : DateTimeOffset.UtcNow;
             } finally {
                 _ownTrackingWrites = _mount.TrackingWriteCount; // a refused or thrown write is still ours
             }
@@ -100,6 +106,7 @@ namespace OpenAstroAra.Server.Services {
                 info = _mount.GetInfo();
             }
             LogTrackingOffConfirmed();
+            return stoppedAt;
         }
 
         /// <summary>Every live frame: the mount must still read tracking off and not slewing (an iOptron reads tracking off

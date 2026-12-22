@@ -68,9 +68,10 @@ public interface IPolarAlignFrameSolver {
 /// single solve): the fit never counts a point surer than the solver's own precision of that mean
 /// (<see cref="PolarAlignService.PointSigmaArcsec"/>). <c>PixelScaleArcsec</c> (#2072) is the arcsec per (binned) pixel of
 /// the frame, from the optics the solver was given (the guide camera's or the main camera's, whichever took it); it
-/// scales that precision floor. Null when unknown.</summary>
+/// scales that precision floor. Null when unknown. <c>ExposureStart</c> is when the main camera's exposure started; null when
+/// it is not known, and from the guide camera's solver, which only sees the file.</summary>
 public sealed record PolarAlignSolveOutcome(bool Success, double RaDegJnow, double DecDegJnow, double? PositionAngleDeg = null,
-    double? SigmaArcsec = null, int Solves = 1, double? PixelScaleArcsec = null) {
+    double? SigmaArcsec = null, int Solves = 1, double? PixelScaleArcsec = null, DateTimeOffset? ExposureStart = null) {
 
     /// <summary>The position angle of a solver's result, or null when it is not a finite number.</summary>
     public static double? PositionAngleOf(PlateSolveResult result) =>

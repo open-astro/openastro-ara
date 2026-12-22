@@ -1083,7 +1083,7 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>The align measurement's live loop, on the guide camera or the main one: each solve is read as a §45.8
         /// reverse-projection from the seed. Captures and solves until <paramref name="ct"/> is cancelled (Done, or a
-        /// Stop). <paramref name="toError"/> turns a good solve (and its time) into the alt/az error.</summary>
+        /// Stop). <paramref name="toError"/> turns a good solve (and the middle of its exposure) into the alt/az error.</summary>
         private async Task SolveLoopAsync(
                 LiveCapture capture,
                 Func<PolarAlignSolveOutcome, DateTimeOffset, (double AltErr, double AzErr)> toError,
@@ -1149,7 +1149,8 @@ namespace OpenAstroAra.Server.Services {
                 }
                 consecutiveFailures = 0;
                 hint = (s.RaDegJnow, s.DecDegJnow);
-                var (altErr, azErr) = toError(s, DateTimeOffset.UtcNow);
+                // Where the scope pointed while the shutter was open: the sky turns 15″ in each second the solve takes.
+                var (altErr, azErr) = toError(s, timing.MidExposure);
                 LogLiveReadout(frameId, altErr, azErr, s.RaDegJnow, s.DecDegJnow, tracking);
                 // The readout averages while the readings agree (single ones jump with seeing); the Polar Aligner acts on each.
                 var smoothed = SmoothLiveReading(gen, frameId, altErr, azErr, alone: settings.LoopMode == PolarAlignLoopModes.SingleFrame);
@@ -1231,6 +1232,9 @@ namespace OpenAstroAra.Server.Services {
         /// reached the solver).</summary>
         private sealed class FrameTiming {
             public double ExposureSeconds { get; set; }
+            /// <summary>The middle of the exposure, set for every frame that solved: what the live readout reads the
+            /// solve at.</summary>
+            public DateTimeOffset MidExposure { get; set; }
             public TimeSpan Capture { get; set; }
             public TimeSpan? Solve { get; set; }
             /// <summary>Ask CaptureAndSolveAsync to keep the frame when it fails to solve (the seed's last attempt).</summary>
@@ -1457,9 +1461,12 @@ namespace OpenAstroAra.Server.Services {
                 // seed retry loop), not hard-fail the routine (§45.11). The rejection text is kept
                 // so an exhausted seed loop can say "the daemon refused the capture" instead of
                 // blaming focus/sky (capture_rejected).
+                var asked = DateTimeOffset.UtcNow;
+                DateTimeOffset started;
                 try {
                     var exposureMs = Math.Max(1, (int)Math.Round(settings.ExposureSeconds * 1000.0));
                     await guiderClient.CaptureFrameAsync(exposureMs, binning > 1 ? binning : null, ct).ConfigureAwait(false);
+                    started = DateTimeOffset.UtcNow; // the guider answers once it has started the exposure
                 } catch (GuiderRpcException ex) {
                     RecordCaptureFault(gen, frameId, ex.Message);
                     return new PolarAlignSolveOutcome(false, 0, 0);
@@ -1481,6 +1488,7 @@ namespace OpenAstroAra.Server.Services {
                     }
                     throw;
                 }
+                timing.MidExposure = MidExposure(asked, started, DateTimeOffset.UtcNow, settings.ExposureSeconds);
                 lock (_gate) {
                     if (_generation == gen) {
                         _framesCaptured++;
@@ -1556,6 +1564,16 @@ namespace OpenAstroAra.Server.Services {
                     timing.Capture = Stopwatch.GetElapsedTime(captureStart); // never reached the solver
                 }
             }
+        }
+
+        /// <summary>The middle of a guide-camera exposure. It started between the request (<paramref name="asked"/>) and
+        /// the guider's answer (<paramref name="answered"/>), at the answer unless that came late: a frame that is here at
+        /// <paramref name="arrived"/> started at least its exposure before.</summary>
+        internal static DateTimeOffset MidExposure(DateTimeOffset asked, DateTimeOffset answered, DateTimeOffset arrived, double exposureSeconds) {
+            var exposure = TimeSpan.FromSeconds(exposureSeconds);
+            var latest = arrived - exposure;
+            var start = answered <= latest ? answered : latest >= asked ? latest : asked;
+            return start + (exposure / 2.0);
         }
 
         // §45 capture-fetch — downloads daemon-saved frames over the guider's HTTP capture endpoint.

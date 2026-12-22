@@ -31,6 +31,10 @@ namespace OpenAstroAra.PlateSolving {
 
         public DateTime SolveTime { get; }
 
+        /// <summary>When the solved frame's exposure started, as the camera's capture stamped it; null when a file was
+        /// solved or the capture gave no time.</summary>
+        public DateTimeOffset? ExposureStart { get; set; }
+
         [Obsolete("Use PositionAngle instead")]
         public double Orientation {
             get => AstroUtil.EuclidianModulus(360 - PositionAngle, 360);

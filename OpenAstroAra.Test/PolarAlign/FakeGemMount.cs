@@ -782,6 +782,12 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         public long TrackingWriteCount => Interlocked.Read(ref _trackingWrites);
 
+        /// <summary>When the mount took its last tracking write; the write itself returns <see cref="TrackingWriteReturnsAfter"/>
+        /// later, as TelescopeService does (it reads the mount again first).</summary>
+        public DateTimeOffset? TrackingWrittenAt { get; private set; }
+
+        public TimeSpan TrackingWriteReturnsAfter { get; set; }
+
         /// <summary>Called with each tracking write's value before the mount takes it.</summary>
         public Action<bool>? OnTrackingWrite { get; set; }
 
@@ -796,8 +802,12 @@ namespace OpenAstroAra.Test.PolarAlign {
                 }
                 _tracking = trackingEnabled;
                 AddSampleLocked(force: true);
-                return true;
+                TrackingWrittenAt = DateTimeOffset.UtcNow;
             }
+            if (TrackingWriteReturnsAfter > TimeSpan.Zero) {
+                Thread.Sleep(TrackingWriteReturnsAfter);
+            }
+            return true;
         }
 
         /// <summary>The mediator's unleased motor command (production's is a no-op stub; PA takes it only off the daemon).</summary>

@@ -508,6 +508,12 @@ public sealed partial class TelescopeService : ITelescopeMediator {
 
     public long TrackingWriteCount => Interlocked.Read(ref _trackingWrites);
 
+    // UTC ticks of the last tracking write the driver answered; 0 = none yet.
+    private long _trackingWrittenAt;
+
+    public DateTimeOffset? TrackingWrittenAt =>
+        Interlocked.Read(ref _trackingWrittenAt) is var ticks and not 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+
     public bool SetTrackingEnabled(bool trackingEnabled) {
         Interlocked.Increment(ref _trackingWrites);
         var client = ConnectedClientOrNull();
@@ -739,6 +745,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     private bool TrySetTracking(ITelescopeDevice client, bool enabled) {
         try {
             client.Tracking = enabled;
+            Interlocked.Exchange(ref _trackingWrittenAt, DateTimeOffset.UtcNow.UtcTicks);
             RefreshCacheOnce();
             return true;
         } catch (Exception ex) {

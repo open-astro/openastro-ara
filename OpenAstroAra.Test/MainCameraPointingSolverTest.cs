@@ -173,5 +173,33 @@ namespace OpenAstroAra.Test {
             Assert.That(outcome.Success, Is.True);
             Assert.That(outcome.PixelScaleArcsec, Is.EqualTo(206.265 * 3.8 * 2 / 800).Within(1e-9));
         }
+
+        [Test]
+        public async Task A_solved_frame_carries_the_cameras_own_exposure_start_through_the_real_capture_solver() {
+            // Polar Align's live readout reads a solve at the time its frame was exposed, not at the time the solve ended.
+            var start = new DateTime(2026, 12, 21, 13, 17, 36, 500, DateTimeKind.Utc);
+            var settings = new Mock<IPlateSolveSettings>();
+            settings.SetupGet(s => s.Binning).Returns((short)1);
+            settings.SetupGet(s => s.SolveTimeoutSeconds).Returns(30);
+            var profileService = ProfileWithOptics(800, 3.8);
+            profileService.SetupGet(p => p.ActiveProfile.PlateSolveSettings).Returns(settings.Object);
+            var frame = new AnalysisFrame(new ushort[64 * 48], 64, 48, new DateTimeOffset(start));
+            var imaging = new Mock<IImagingMediator>();
+            imaging.Setup(i => i.CaptureAndPrepareImage(It.IsAny<CaptureSequence>(), It.IsAny<OpenAstroAra.Core.Utility.PrepareImageParameters>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
+                .ReturnsAsync(CameraService.RenderForSolve(frame, new ExposureRequestDto(ExposureSec: 3, Gain: null), isBayered: false, cameraName: null, profile: null));
+            var imageSolver = new Mock<IImageSolver>();
+            imageSolver.Setup(s => s.Solve(It.IsAny<OpenAstroAra.Image.Interfaces.IImageData>(), It.IsAny<PlateSolveParameter>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new PlateSolveResult { Success = true, Coordinates = new Coordinates(45.0, 85.0, Epoch.JNOW, Coordinates.RAType.Degrees) });
+            var factory = new Mock<IPlateSolverFactory>();
+            factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
+            factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
+            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
+                .Returns(new CaptureSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), imaging.Object, Mock.Of<IFilterWheelMediator>()) { ImageSolver = imageSolver.Object });
+            var solver = Solver(profileService, Camera(EquipmentConnectionState.Connected, free: true).Object, factory.Object);
+
+            var outcome = await solver.CaptureAndSolveAsync(3.0, (45.0, 85.0), blindFailover: false, CancellationToken.None);
+
+            Assert.That((outcome.Success, outcome.ExposureStart), Is.EqualTo((true, (DateTimeOffset?)new DateTimeOffset(start))));
+        }
     }
 }

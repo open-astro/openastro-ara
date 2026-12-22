@@ -203,7 +203,7 @@ public sealed class MainCameraPointingSolver : IPolarAlignMainCameraSolver {
         }
         var apparent = result.Coordinates.Transform(Epoch.JNOW);
         return new PolarAlignSolveOutcome(true, apparent.RADegrees, apparent.Dec, PolarAlignSolveOutcome.PositionAngleOf(result),
-            PixelScaleArcsec: SolvePixelScaleArcsec());
+            PixelScaleArcsec: SolvePixelScaleArcsec(), ExposureStart: result.ExposureStart);
     }
 
     /// <summary>#2072 — the arcsec per pixel of the frame the capture solves: the main optics and the plate-solve
