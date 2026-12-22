@@ -39,8 +39,15 @@ async function phone(bare, w, h, card, foot = 0) {
   };
   return { p, middle };
 }
-// The box, corner to corner, in px: the field of view spans the short side.
-const across = (p, deg) => (deg * D2R * Math.min(p.w.innerWidth, p.w.innerHeight)) / p.stel.core.fov;
+// The box, corner to corner, in px: the field of view spans the canvas's short side.
+const px = (v, full) => {
+  const [, share, more] = v ? /^(?:calc\((\d+)% \+ )?(-?\d+)px\)?$/.exec(v) : [0, 100, 0];
+  return (full * (share || 0)) / 100 + +more;
+};
+const across = (p, deg) => {
+  const s = p.el('stel-canvas').style;
+  return (deg * D2R * Math.min(px(s.width, p.w.innerWidth), px(s.height, p.w.innerHeight))) / p.stel.core.fov;
+};
 
 test('Simple upright: the box stands between the card and the deck, all of it', async () => {
   const { p, middle } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
@@ -49,9 +56,9 @@ test('Simple upright: the box stands between the card and the deck, all of it', 
 });
 
 test('Simple sideways: the box stands beside the card', async () => {
-  const { p, middle } = await phone(true, 844, 390, [466, 136, 740, 302], 80);
-  assert.deepEqual(middle(), [285, 191]);
-  assert.ok(across(p, 3.88) <= 310 - 72, `${across(p, 3.88)} px`);
+  const { p, middle } = await phone(true, 844, 390, [466, 110, 740, 230], 152);
+  assert.deepEqual(middle(), [285, 155]);
+  assert.ok(across(p, 3.88) <= 238 - 72, `${across(p, 3.88)} px`);
 });
 
 test('Standard in a low window keeps the box in the middle: its card stands beside it', async () => {
@@ -93,4 +100,34 @@ test('a wide window keeps the box in the middle of it', async () => {
   const { p, middle } = await phone(true, 1280, 800, [902, 136, 1176, 600]);
   assert.deepEqual(middle(), [640, 400]);
   assert.equal(p.stel.core.fov, 6 * D2R, 'the zoom framing opens with');
+});
+
+test('sideways the box stands under the Preflight steps', async () => {
+  const { p, middle } = await phone(true, 844, 390, [466, 166, 740, 286], 80);
+  await p.cmd({ type: 'cover', px: 56, foot: 80 });
+  assert.deepEqual(middle(), [285, 219]);
+  // Too low for all of it: a place all the same.
+  Object.assign(p.w, { innerHeight: 320 });
+  await p.cmd({ type: 'cover', px: 200, foot: 80 });
+  assert.equal(middle()[1], 210);
+});
+
+test('a place that is small for a moment gives the zoom back, but not over a zoom by hand', async () => {
+  const { p, middle } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
+  const before = p.stel.core.fov;
+  const high = (h) => { p.w.innerHeight = h; p.w.onResize(); };
+  for (const h of [820, 760, 700]) high(h);
+  assert.ok(p.stel.core.fov > before * 1.5, 'precondition: zoomed out for the keyboard');
+  for (const h of [760, 820, 864]) high(h);
+  assert.ok(Math.abs(p.stel.core.fov / before - 1) < 1e-9);
+  assert.deepEqual(middle(), [206, 526]);
+  p.stel.core.fov = 30 * D2R;
+  high(700); high(864);
+  assert.equal(p.stel.core.fov, 30 * D2R);
+});
+
+test('a low place still gets the box, as small as it must be', async () => {
+  const { p, middle } = await phone(true, 375, 667, [16, 144, 359, 264], 344);
+  assert.equal(middle()[1], 293.5);
+  assert.ok(across(p, 3.88) <= 59);
 });

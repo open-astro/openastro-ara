@@ -7,6 +7,7 @@ import 'package:openastroara/screens/album/sky_album_screen.dart';
 import 'package:openastroara/screens/library/image_library_screen.dart';
 import 'package:openastroara/screens/simple/simple_monitor_screen.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart';
+import 'package:openastroara/screens/simple/simple_sky_goto.dart' show SimpleSkyGoToPart;
 import 'package:openastroara/screens/stats/stats_dashboard_screen.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
@@ -18,6 +19,7 @@ import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
+import 'package:openastroara/state/sky_atlas/sky_goto_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
 import 'package:openastroara/widgets/adaptive_refresh.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
@@ -700,4 +702,46 @@ void main() {
       await closeLook(tester, shell);
     });
   }
+
+  for (final size in _small) {
+    testWidgets('on a phone (${_at(size)}) the plan squares wait while the framing box is open', (tester) async {
+      final shell = await _phone(tester, size);
+      shell.read(simpleRunProvider.notifier).state = _oneTarget;
+      await _press(tester, [find.byKey(const Key('simple-sky'))]);
+      final squares = find.byType(SimpleRunTracker);
+      expect(squares, findsWidgets, reason: 'precondition');
+      final foot = shell.read(skyPageProvider.notifier).told('cover')!['foot'];
+      shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
+      await settle(tester);
+      expect(squares, findsNothing);
+      expect(shell.read(skyPageProvider.notifier).told('cover')!['foot'], foot);
+      shell.read(planFramingProvider.notifier).set(PlanFraming.none);
+      await settle(tester);
+      expect(squares, findsWidgets);
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('on a phone a mount on its way keeps its card while the framing box is open', (tester) async {
+    final shell = await _phone(tester, const Size(411, 914));
+    await _press(tester, [find.byKey(const Key('simple-sky'))]);
+    const pick = PlanetariumSelection(
+        name: 'M31', kind: 'Galaxy', raHours: 0.73, decDeg: 41.4, raJ2000Hours: 0.71, decJ2000Deg: 41.27,
+        altDeg: 62.4, maxAltDeg: 74.2);
+    SkyGoTo at(SkyGoToPhase phase) => SkyGoTo(name: 'M31', raHours: 0.73, decDeg: 41.4, phase: phase);
+    shell.read(planetariumSelectionProvider.notifier).set(pick);
+    final goTo = shell.read(skyGoToProvider.notifier)..state = at(SkyGoToPhase.going);
+    shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
+    await settle(tester);
+    expect(find.byType(SimpleSkyGoToPart), findsOneWidget);
+    // Not an old question: framing puts that away.
+    shell.read(planFramingProvider.notifier).set(PlanFraming.none);
+    goTo.state = at(SkyGoToPhase.asking);
+    await settle(tester);
+    shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
+    await settle(tester);
+    expect(shell.read(skyGoToProvider), isNull);
+    expect(find.byType(SimpleSkyGoToPart), findsNothing);
+    await closeLook(tester, shell);
+  });
 }

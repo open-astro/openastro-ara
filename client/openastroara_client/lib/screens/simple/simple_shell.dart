@@ -63,6 +63,7 @@ import '../../state/simple_recent_state.dart' show bundledNameIndexProvider;
 import '../../state/sky_atlas/custom_targets_state.dart';
 import '../../state/sky_atlas/plan_framing_state.dart';
 import '../../state/sky_atlas/planetarium_selection_state.dart';
+import '../../state/sky_atlas/sky_goto_state.dart';
 import '../../state/settings/cooling_fan_state.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../state/simple_messages_state.dart';
@@ -1226,6 +1227,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // Fetched once per rig, so the Ara sheet has its versions on its first frame.
     ref.listen(daemonVersionsProvider, (_, _) {});
     // A pill's answer opens a mode with its panel (Polar align first).
+    // Framing asks for the pick's row, not for an old question or refusal of Go
+    // to; a mount on its way keeps its card.
+    ref.listen(planFramingProvider.select((f) => f.on), (_, on) {
+      if (on) ref.read(skyGoToProvider.notifier).cancel();
+    });
     ref.listen(simpleOpenModeProvider, (_, next) {
       switch (next?.mode) {
         case final mode?:
@@ -1626,9 +1632,20 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         ? (rigBarInRow && !typing ? aboveRow : rowBottom)
         : (rigBarInRow || (statsShown && !sideways) ? kSimpleInset + bottomRow : kSimpleInset) +
               AraSpace.s8;
+    // A phone has no room for the plan squares and the pick's whole card beside
+    // the framing box and the Framing card: the squares wait, and the pick is a
+    // row on the bottom ones, but for a Go to of it that is still open.
+    final sel = ref.watch(planetariumSelectionProvider);
+    final framing =
+        small &&
+        skyAsked &&
+        ref.watch(planFramingProvider.select((f) => f.on));
+    final goingTo = ref.watch(skyGoToProvider.select((g) => g?.name));
+    final slimPick = framing && (goingTo == null || goingTo != sel?.name);
     // Sideways a phone has no room for the squares beside Info or a panel.
     final squaresShown =
         planSquares &&
+        !framing &&
         !infoOverSky &&
         !(sideways &&
             const {
@@ -1661,11 +1678,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         : !deck && safeWidth - betweenRails * 2 >= 360
         ? betweenRails
         : kSimpleInset;
-    // The sky's pick. A phone has no room for its whole card beside the framing
-    // box and the Framing card: a row on the bottom ones then.
-    final sel = ref.watch(planetariumSelectionProvider);
-    final slimPick =
-        small && ref.watch(planFramingProvider.select((f) => f.on));
     final pickBottom = squaresShown && !preflightPanel
         ? popoverBottom
         : deck || slimPick

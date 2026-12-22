@@ -66,6 +66,8 @@ const STATE = {
   // what was posted last, so that the same is not posted twice, and timers; the box
   // size last zoomed for
   ...same('_msgTimer _frameBuildTimer _framingPosted _framingTimer _frameFitted'),
+  // the zoom before the page fitted the box
+  _frameZoom: ['clear', 'keep', 'keep', 'clear'],
   // never written
   ...same('D2R ARA_TOKEN ARA_PAGE NO_ANSWER DSS_BASE FRAME_FOV DISPLAY_LAYERS CAT_COLORS MIN_FOV MAX_FOV DEBUG'),
 };

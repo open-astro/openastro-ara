@@ -31,7 +31,7 @@ function mediaMatches(cond, w, h) {
 
 // The declarations of `.bare #frame` that apply in a w × h view, in source
 // order (a later one wins), from the page's style block and its media blocks.
-function frameRule(w, h) {
+function frameRule(w, h, on = ['.bare #frame']) {
   const css = pageSource().match(/<style>([\s\S]*?)<\/style>/)[1].replace(/\/\*[\s\S]*?\*\//g, '');
   const decls = {};
   (function walk(text) {
@@ -44,7 +44,7 @@ function frameRule(w, h) {
       const head = text.slice(i, open).trim(), body = text.slice(open + 1, close);
       if (head.startsWith('@media')) {
         if (mediaMatches(head.slice(6).trim(), w, h)) walk(body);
-      } else if (head.split(',').some((s) => s.trim() === '.bare #frame')) {
+      } else if (head.split(',').some((s) => on.includes(s.trim()))) {
         for (const d of body.split(';')) {
           const k = d.indexOf(':');
           if (k > 0) decls[d.slice(0, k).trim()] = d.slice(k + 1).trim();
@@ -119,5 +119,30 @@ test('Simple Mode on an upright phone: the framing card leaves the box a place o
     const r = frameRule(w, h), vars = { '--cover': 0, '--foot': foot };
     const bottom = px(r.top, h, vars) + px(r['max-height'], h, vars);
     assert.ok(h - foot - bottom >= 120, `${w}x${h}: ${h - foot - bottom} px`);
+  }
+});
+
+test('the framing card and the line of another hour end over the bottom rows, on every phone', () => {
+  // The rows alone, with the picked object's, with the guiding row, and both.
+  const rows = (w, h) => (w < h ? [152, 216, 280, 344] : [16, 80, 88, 152]);
+  for (const [a, b] of [[640, 360], [667, 375], [844, 390], [915, 412], [932, 430], [884, 560]]) {
+    for (const [w, h] of [[a, b], [b, a]]) {
+      for (const pinned of [false, true]) {
+        const more = pinned ? ['.bare.pinned.carded'] : [];
+        const r = frameRule(w, h, ['.bare #frame', ...more.map((m) => `${m} #frame`)]);
+        const note = frameRule(w, h, more.map((m) => `${m} #t-note`));
+        for (const foot of rows(w, h)) {
+          for (const cover of [0, 60, 136]) {
+            const vars = { '--cover': cover, '--foot': foot }, at = `${w}x${h} pinned ${pinned} foot ${foot} cover ${cover}`;
+            const top = px(r.top, h, vars), bottom = top + px(r['max-height'], h, vars);
+            assert.ok(bottom <= h - foot - 8 + 1e-9, `${at}: the card ends at ${bottom}`);
+            assert.ok(top >= 72, `${at}: the card starts at ${top}`);
+            if (!pinned || w > h) continue;
+            const line = px(note.top, h, vars);
+            assert.ok(line >= bottom && line + 36 <= h - foot, `${at}: card to ${bottom}, line at ${line}`);
+          }
+        }
+      }
+    }
   }
 });
