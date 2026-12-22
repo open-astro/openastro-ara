@@ -31,12 +31,19 @@ class WsSocket {
 /// Opens the socket for a URL + headers. Injectable for tests.
 typedef WsConnector = WsSocket Function(Uri url, Map<String, String> headers);
 
-/// The production dial, exposed for the #1129 test that a failed connect
-/// surfaces no uncaught error.
-@visibleForTesting
-WsSocket defaultWsConnect(Uri url, Map<String, String> headers) => _defaultConnect(url, headers);
+/// How often a native socket pings the rig. One that has not answered by the
+/// next ping is dead: the socket closes and the stream dials again. Every
+/// WebSocket server answers these, so unlike the silence watchdog this also
+/// holds for a link without the control slot, and for an older daemon.
+const Duration wsPingInterval = Duration(seconds: 20);
 
-WsSocket _defaultConnect(Uri url, Map<String, String> headers) {
+/// The production dial, exposed for tests against a real socket: that a failed
+/// connect surfaces no uncaught error (#1129), and that a dead link is noticed.
+@visibleForTesting
+WsSocket defaultWsConnect(Uri url, Map<String, String> headers, {Duration pingInterval = wsPingInterval}) =>
+    _defaultConnect(url, headers, pingInterval: pingInterval);
+
+WsSocket _defaultConnect(Uri url, Map<String, String> headers, {Duration pingInterval = wsPingInterval}) {
   // Cross-platform dial: native uses IOWebSocketChannel (dart:io) so the
   // X-Ara-WS-Version header can be set; browsers cannot set WebSocket request
   // headers, so on web we use the universal WebSocketChannel.connect — the
@@ -44,7 +51,7 @@ WsSocket _defaultConnect(Uri url, Map<String, String> headers) {
   // ?ws_version= query (ResolveRequestedWsVersion: header wins, else query).
   final WebSocketChannel channel = kIsWeb
       ? WebSocketChannel.connect(url)
-      : IOWebSocketChannel.connect(url, headers: headers);
+      : IOWebSocketChannel.connect(url, headers: headers, pingInterval: pingInterval);
   // A failed dial (rig off, stale address) also completes `ready` with the
   // error. The stream's onError already tears the link down and schedules the
   // reconnect; with no listener on `ready` the same failure surfaced again as
