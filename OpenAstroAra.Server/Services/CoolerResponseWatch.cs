@@ -96,6 +96,7 @@ public sealed class CoolerResponseWatch {
     private bool _worked; // it showed power, or a cold sensor, since it was switched on
     private bool _cold;   // the sensor has reached the commanded set-point
     private bool _untilCold; // the drop ends at the set-point, not as soon as the cooler runs
+    private bool _reported; // an episode was reported and the sensor has not been cold since
     private bool _retried;
     private bool _tryingAgain; // Resume after a reported episode: still on trial
     private int _retries;
@@ -130,7 +131,7 @@ public sealed class CoolerResponseWatch {
     public double? TargetC { get; private set; }
 
     /// <summary>A cooler that worked stopped, and it does not run again yet or (when it had reached its
-    /// set-point) the sensor is not back yet.</summary>
+    /// set-point) the sensor is not back yet. After a reported episode the sensor must be cold in any case.</summary>
     public bool Dropped { get; private set; }
 
     /// <summary>The cooler must be switched on again as soon as no exposure is running.</summary>
@@ -142,20 +143,27 @@ public sealed class CoolerResponseWatch {
     /// <summary>A commanded cooler change. Off disarms and clears. On arms only when the cooler is
     /// not already commanded on, so a ramp step, a warm-ladder step or a repeated toggle that
     /// re-sends on does not restart the window or clear a reported episode. A new set-point is not
-    /// reached yet, so it ends a drop.</summary>
+    /// reached yet, so it ends a drop. A reported episode outlasts both: the user who plugs in the
+    /// 12 V may toggle the cooler before Resume, and the sensor is still warm.</summary>
     public void Command(bool enabled, double? targetC = null) {
-        if (!enabled) {
+        if (!enabled || !_commanded) {
+            var reported = _reported;
             Reset();
+            _reported = reported;
+        }
+        if (!enabled) {
             return;
         }
         if (!_commanded) {
-            Reset();
             _commanded = true;
+            Dropped = _untilCold = _reported;
         }
         if (targetC is not null && targetC != TargetC) {
             TargetC = targetC;
             _cold = false;
-            EndDrop();
+            if (!_reported) {
+                EndDrop();
+            }
         }
     }
 
@@ -163,6 +171,7 @@ public sealed class CoolerResponseWatch {
     public void EndDrop() {
         Dropped = false;
         _untilCold = false;
+        _reported = false;
         _retries = 0;
     }
 
@@ -330,6 +339,7 @@ public sealed class CoolerResponseWatch {
         NotResponding = true;
         _tryingAgain = false;
         Symptom = symptom;
+        Dropped = _untilCold = _reported = true;
         _episodeCcdC = ccdC is double c && !double.IsNaN(c) ? c : null;
         return CoolerResponseVerdict.NotResponding;
     }

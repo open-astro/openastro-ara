@@ -254,7 +254,9 @@ namespace OpenAstroAra.Test {
         /// <summary>The camera finishes its exposures and hands over a 2x2 frame.</summary>
         public volatile bool HoldsImage;
         public double CCDTemperature { get { Interlocked.Increment(ref _runtimeReads); return SensorC; } }
-        public bool CoolerOn { get => Cooling; set { CoolerWrites.Enqueue(value); OnCoolerWrite?.Invoke(value); Cooling = value; } }
+        /// <summary>The camera accepts a cooler-on and keeps reading it as off.</summary>
+        public volatile bool No12V;
+        public bool CoolerOn { get => Cooling && !No12V; set { CoolerWrites.Enqueue(value); OnCoolerWrite?.Invoke(value); Cooling = value; } }
         public volatile bool PowerUnreadable;
         public double CoolerPower => PowerUnreadable ? throw new InvalidOperationException("no cooler power") : PowerPct;
         public double SetCCDTemperature { get; set; } = -10;

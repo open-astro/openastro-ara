@@ -92,8 +92,28 @@ namespace OpenAstroAra.Test {
             for (var s = 0; s < 60; s += 5) {
                 Assert.That(On(w, s, power: 0, ccd: 20), Is.EqualTo(CoolerResponseVerdict.Settling));
             }
-            Assert.That(On(w, 60, power: 0, ccd: 20), Is.EqualTo(CoolerResponseVerdict.NotResponding));
             Assert.That(w.Dropped, Is.False);
+            Assert.That(On(w, 60, power: 0, ccd: 20), Is.EqualTo(CoolerResponseVerdict.NotResponding));
+        }
+
+        [Test]
+        public void After_a_reported_episode_lights_wait_for_the_set_point_even_when_it_was_never_reached() {
+            var w = new CoolerResponseWatch();
+            w.Command(true, -10);
+            Off(w, 0);
+            Assert.That(Off(w, 60), Is.EqualTo(CoolerResponseVerdict.NotResponding));
+            Assert.That(On(w, 70, power: 90, ccd: 19), Is.EqualTo(CoolerResponseVerdict.Recovered), "12 V plugged in");
+            Assert.That(w.Dropped, Is.True);
+            w.Command(false);
+            Assert.That(w.Dropped, Is.False, "a cooler that is off holds nothing up");
+            w.Command(true, -10);
+            Assert.That(w.Dropped, Is.True, "off and on again");
+            w.Command(true, -5);
+            Assert.That(w.Dropped, Is.True, "a new set-point");
+            On(w, 600, power: 70, ccd: -4.5, setpoint: -5);
+            Assert.That(w.Dropped, Is.False);
+            w.Command(true, -10);
+            Assert.That(w.Dropped, Is.False, "over once it was cold");
         }
 
         [Test]

@@ -489,23 +489,80 @@ namespace OpenAstroAra.Test {
             Assert.That(camera.Exposures, Is.Zero);
         }
 
+        // A plan's Cool Camera on a camera with no 12 V: it fails after a minute and the warning pauses the run.
+        private async Task CoolWithNo12VAsync(TimeSpan ramp) {
+            await svc.SetCoolerAsync(false, null, CancellationToken.None);
+            camera.PowerPct = 0;
+            camera.SensorC = 20;
+            camera.No12V = true;
+            Assert.That(await svc.CoolCamera(-10, ramp, new Statuses([]), CancellationToken.None), Is.False);
+            Assert.That(Warnings(), Has.Count.EqualTo(1));
+            camera.CoolerWrites.Clear();
+            waited = TimeSpan.Zero;
+            camera.No12V = false; // plugged in: the cooler stays off until it is switched on again
+            camera.Cooling = false;
+        }
+
+        [TestCase(0)]
+        [TestCase(10)]
+        public async Task Resume_after_the_12_V_is_plugged_in_waits_for_a_sensor_that_was_never_cold(int rampMinutes) {
+            await CoolWithNo12VAsync(TimeSpan.FromMinutes(rampMinutes));
+            RevivesOnTheNextWrite();
+            onDelay = () => {
+                Assert.That(camera.Exposures, Is.Zero, $"no exposure at {camera.SensorC} °C");
+                camera.SensorC = Math.Max(camera.SensorC - 2, camera.SetCCDTemperature);
+            };
+
+            await Capture();
+
+            Assert.That(Writes, Is.EqualTo("on"));
+            Assert.That(camera.SetCCDTemperature, Is.EqualTo(-10), "the plan's set-point, not a step of its ramp");
+            Assert.That(camera.SensorC, Is.EqualTo(-10));
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Resume_waits_for_the_sensor_when_the_cooler_came_back_by_itself() {
+            await CoolWithNo12VAsync(TimeSpan.Zero);
+            camera.Cooling = true;
+            camera.PowerPct = 90;
+            await PassAsync(TimeSpan.FromSeconds(2));
+            onDelay = () => camera.SensorC -= 2;
+
+            await Capture();
+
+            Assert.That(camera.SensorC, Is.EqualTo(-10));
+        }
+
+        [Test]
+        public async Task Resume_does_not_hold_up_a_night_too_warm_for_the_set_point() {
+            await CoolWithNo12VAsync(TimeSpan.Zero);
+            camera.OnCoolerWrite = _ => camera.PowerPct = 100;
+            onDelay = () => camera.SensorC = Math.Max(camera.SensorC - 2, 0); // it gets no colder than 0 °C
+
+            await Capture();
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+            Assert.That(waited, Is.LessThan(TimeSpan.FromMinutes(4)));
+
+            waited = TimeSpan.Zero;
+            await Capture();
+            Assert.That(waited, Is.EqualTo(TimeSpan.Zero), "and only once");
+            Assert.That(Warnings(), Has.Count.EqualTo(1));
+        }
+
         [Test]
         public async Task A_dead_cooler_can_be_switched_off_while_Resume_tries_it_again_and_the_plan_goes_on() {
             // The clients offer Off for a cooler that reads off only while the rig says it does not respond.
-            camera.OnCoolerWrite = _ => onDelay = () => camera.Cooling = false; // no 12 V: it never stays on
-            camera.Cooling = false;
+            camera.No12V = true;
             Drop();
             var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
             Assert.That(ex!.Message, Does.Contain("switch the cooler off first"));
             Assert.That(await NotRespondingAsync(), Is.True, "paused");
 
             var offered = false;
-            camera.OnCoolerWrite = on => onDelay = () => {
-                camera.Cooling = false;
-                if (on) {
-                    offered = NotRespondingAsync().GetAwaiter().GetResult();
-                    svc.SetCoolerAsync(false, null, CancellationToken.None).GetAwaiter().GetResult();
-                }
+            onDelay = () => {
+                offered = NotRespondingAsync().GetAwaiter().GetResult();
+                svc.SetCoolerAsync(false, null, CancellationToken.None).GetAwaiter().GetResult();
             };
             await Capture();
 

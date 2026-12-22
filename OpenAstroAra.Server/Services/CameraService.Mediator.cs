@@ -704,7 +704,10 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
                     // #2076 — a long imported ramp must not re-send the set-point (and run the fan
                     // interlock, the cooler reading off) every 15 s for its whole duration.
                     if (cooling && CoolerNotResponding((await ReadCoolingTelemetryAsync().ConfigureAwait(false))?.CoolerOn, CoolingRampInterval)) {
-                        return NotRespondingShortfall();
+                        var shortfall = NotRespondingShortfall();
+                        // The plan's Resume cools to the target, not to a step of this ramp.
+                        await WriteStepAsync(target).ConfigureAwait(false);
+                        return shortfall;
                     }
                 }
             }
