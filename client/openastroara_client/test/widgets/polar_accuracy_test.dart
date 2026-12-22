@@ -100,6 +100,16 @@ void main() {
       expect((live.altSigmaArcmin, live.azSigmaArcmin), (0.1, 0.28));
     });
 
+    test('in Single nobody is told to turn a knob while the motors turn it', () {
+      PolarAlignLive motors(String state) => PolarAlignLive(
+            phase: PolarAlignStates.adjusting,
+            liveSamples: 0,
+            correction: PolarAlignerRun(state: state),
+          );
+      expect(polarSteadyText(_en, motors(PolarAlignerStates.moving), single: true), 'Waiting for readings…');
+      expect(polarSteadyText(_en, motors(PolarAlignerStates.stopped), single: true), 'Turn a knob, then tap Take frame');
+    });
+
     test('a rig that does not count its readings gets no steadiness line; a count of 0 still means waiting', () {
       const before = PolarAlignLive(phase: PolarAlignStates.adjusting, liveSamples: 6);
       const reading = {'iteration': 4, 'total_error_arcmin': 0.57};

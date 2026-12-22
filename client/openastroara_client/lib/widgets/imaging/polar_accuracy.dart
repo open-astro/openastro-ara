@@ -10,6 +10,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import 'polar_align_readout.dart';
+import 'polar_aligner_block.dart' show polarAlignerMotorsBusy;
 import '../equipment/mount_home_question.dart';
 
 // How sure a Polar Align number is, drawn the same in the Setup panel and
@@ -29,6 +30,11 @@ String polarShortDate(DateTime utc) {
   return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
 }
 
+/// In Single, whether the next thing is a turn by hand: not while a photo is
+/// taken, nor while the Polar Aligner's motors are at it.
+bool _waitsForHand(PolarAlignLive live) =>
+    !live.frameInProgress && !polarAlignerMotorsBusy(live);
+
 /// P3 the live readout's steadiness, or null outside the live loop and when an
 /// older rig does not count its readings. In [single] nothing settles by
 /// itself: it says what to do, or that the photo is on its way. Pure —
@@ -36,7 +42,7 @@ String polarShortDate(DateTime utc) {
 String? polarSteadyText(AppLocalizations l, PolarAlignLive live, {bool single = false}) {
   final adjusting = live.phase == PolarAlignStates.adjusting;
   if (single && (adjusting || live.phase == PolarAlignStates.paused)) {
-    return live.frameInProgress ? l.paReading : l.paSingleHint;
+    return _waitsForHand(live) ? l.paSingleHint : l.paReading;
   }
   if (!adjusting || live.liveSamples == null) return null;
   if (live.steady) return l.paSteady;
@@ -133,7 +139,7 @@ class PolarSteadyIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = polarSteadyText(context.l10n, live, single: single);
     if (text == null) return const SizedBox.shrink();
-    final (icon, color) = single && !live.frameInProgress
+    final (icon, color) = single && _waitsForHand(live)
         ? (Icons.touch_app_outlined, AraColors.textSecondary)
         : live.steady && !single
         ? (Icons.check_circle_outline, AraColors.accentConnected)

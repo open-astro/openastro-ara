@@ -70,6 +70,8 @@ class PolarAlignFrameNotifier extends Notifier<Uint8List?> {
   }
 
   Future<void> load() async {
+    // Asked for a moment later (build): the picture may be gone by then.
+    if (!ref.mounted) return;
     final api = ref.read(polarAlignApiProvider);
     if (api == null) return;
     if (_loading) {

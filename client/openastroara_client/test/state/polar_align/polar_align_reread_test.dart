@@ -244,6 +244,75 @@ void main() {
     expect(live().errorStopUnconfirmed, isFalse);
   });
 
+  group('a photo being taken', () {
+    const inLoop = {'state': 'adjusting', 'current_error_arcmin': 6.1};
+    Map<String, Object?> lastFrame(int i) => {'frame_id': 'live-$i', 'solved': true};
+    const started = {'frame_id': 'live-5', 'exposure_seconds': 2.0};
+
+    /// Photo 4 is done and photo 5 begins.
+    Future<void> shoot() async {
+      await link.say(PolarAlignWsEvents.frameComplete, lastFrame(4));
+      await link.say(PolarAlignWsEvents.progress, _reading(4, 6.1));
+      await link.say(PolarAlignWsEvents.frameStarted, started);
+    }
+
+    test('is still being taken after a status read that knows of no newer one', () async {
+      await shoot();
+      final since = live().frameStartedAt;
+      final reading = hydrate();
+      rig.answer(0, {...inLoop, 'last_frame': lastFrame(4)});
+      await reading;
+      expect((live().frameStartedAt, live().frameExposureSeconds), (since, 2.0));
+    });
+
+    test('of the measurement keeps its point too', () async {
+      await link.say(PolarAlignWsEvents.started, _measuring);
+      await link.say(PolarAlignWsEvents.frameComplete, {'frame_id': 'seed-a-1', 'solved': true});
+      await link.say(PolarAlignWsEvents.frameStarted, {'frame_id': 'seed-b-1', 'exposure_seconds': 2.0});
+      final reading = hydrate();
+      rig.answer(0, {
+        ..._measuring,
+        'last_frame_id': 'seed-a-1',
+        'last_frame': {'frame_id': 'seed-a-1', 'solved': true},
+      });
+      await reading;
+      expect((live().frameInProgress, live().measuringPoint), (true, 2));
+    });
+
+    test('is over when the status has a newer one, waits for a tap or is in another phase', () async {
+      for (final status in [
+        {...inLoop, 'last_frame': lastFrame(5)},
+        {...inLoop, 'last_frame': lastFrame(4), 'waiting_for_capture': true},
+        {'state': 'homing', 'last_frame': lastFrame(4)},
+      ]) {
+        await shoot();
+        expect(live().frameInProgress, isTrue);
+        final reading = hydrate();
+        rig.answer(rig.reads.length - 1, status);
+        await reading;
+        expect(live().frameInProgress, isFalse, reason: '$status');
+      }
+    });
+
+    test('is not ended by an answer from before it began', () async {
+      await link.say(PolarAlignWsEvents.frameComplete, lastFrame(4));
+      await link.say(PolarAlignWsEvents.progress, _reading(4, 6.1));
+      final reading = hydrate();
+      await link.say(PolarAlignWsEvents.frameStarted, started);
+      rig.answer(0, {...inLoop, 'last_frame': lastFrame(4), 'waiting_for_capture': true});
+      await reading;
+      expect((live().frameInProgress, live().frameExposureSeconds), (true, 2.0));
+    });
+
+    test('that began during the very first status read counts too', () async {
+      final reading = hydrate();
+      await link.say(PolarAlignWsEvents.frameStarted, started);
+      rig.answer(0, {...inLoop, 'last_frame': lastFrame(4)});
+      await reading;
+      expect((live().phase, live().frameInProgress), (PolarAlignStates.adjusting, true));
+    });
+  });
+
   test('a phone back in front reads the polar align status again', () async {
     await link.say(PolarAlignWsEvents.progress, _reading(4, 6.1));
     final refresh = c.read(rigSnapshotRefreshProvider)();

@@ -296,6 +296,13 @@ class PolarAlignLive {
         errorStoppedBy: was.errorStoppedBy,
         errorStopUnconfirmed: was.errorStopUnconfirmed,
       );
+
+  /// This view, read from the status, with the photo [was] is taking.
+  PolarAlignLive keepingPhotoOf(PolarAlignLive was) => copyWith(
+        frameStartedAt: was.frameStartedAt,
+        frameExposureSeconds: was.frameExposureSeconds,
+        measuringPoint: was.measuringPoint,
+      );
 }
 
 double? _num(Map<String, dynamic> payload, String key) =>
@@ -529,6 +536,7 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
       final api = ref.read(polarAlignApiProvider);
       if (api == null) return null;
       final asked = _changes;
+      final photo = state.frameStartedAt;
       try {
         status = await api.getStatus();
       } catch (_) {
@@ -538,7 +546,7 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
       // Another rig was picked meanwhile: this answer is not about it.
       if (!identical(api, ref.read(polarAlignApiProvider))) continue;
       if (_changes == asked) {
-        hydrateFromStatus(status);
+        hydrateFromStatus(status, photoIsNewer: state.frameStartedAt != photo);
         return status;
       }
     }
@@ -547,12 +555,20 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
 
   /// Hydrate [state] from a REST status snapshot. A result the user already
   /// left with Done stays left, and in an unchanged phase what only the events
-  /// say stays too.
-  void hydrateFromStatus(PolarAlignStatus status) {
+  /// say stays too. So does a photo being taken, which the status does not
+  /// mention, until the status shows that it is over. With [photoIsNewer] it
+  /// began after the status was asked for, which then cannot tell.
+  void hydrateFromStatus(PolarAlignStatus status, {bool photoIsNewer = false}) {
     _changes++;
     final was = state;
     var next = liveFromStatus(status);
     if (next.phase == was.phase) next = next.keepingEventsOf(was);
+    final photoGoesOn = photoIsNewer
+        ? next.isActive
+        : next.phase == was.phase &&
+            next.lastFrame?.frameId == was.lastFrame?.frameId &&
+            !status.waitingForCapture;
+    if (was.frameInProgress && photoGoesOn) next = next.keepingPhotoOf(was);
     final same = was.resultDismissed &&
         next.phase == PolarAlignStates.checked &&
         next.checkResult?.totalErrorArcmin == was.checkResult?.totalErrorArcmin;
