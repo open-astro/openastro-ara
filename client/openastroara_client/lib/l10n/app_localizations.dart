@@ -2274,7 +2274,7 @@ abstract class AppLocalizations {
   /// **'Plan'**
   String get simplePreflightStepPlan;
 
-  /// Preflight's step that starts guiding
+  /// Preflight's step that gets guiding ready; the plan starts it
   ///
   /// In en, this message translates to:
   /// **'Guide'**

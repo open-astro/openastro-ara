@@ -61,6 +61,7 @@ import '../../state/simple_calibration_state.dart'
     show simpleCalibrationPickProvider;
 import '../../state/simple_recent_state.dart' show bundledNameIndexProvider;
 import '../../state/sky_atlas/custom_targets_state.dart';
+import '../../state/sky_atlas/plan_framing_state.dart';
 import '../../state/sky_atlas/planetarium_selection_state.dart';
 import '../../state/settings/cooling_fan_state.dart';
 import '../../state/settings/settings_nav.dart';
@@ -302,12 +303,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   final _deckKey = GlobalKey();
   // #1775 — the portrait deck's height; 0 until measured.
   double _deckHeight = 0;
+  // The slim row of the picked object beside the framing box; 0 without one.
+  final _slimPickKey = GlobalKey();
+  double _slimPickHeight = 0;
 
   void _measure() => WidgetsBinding.instance.addPostFrameCallback((_) {
     final rail = _leftRailKey.currentContext?.size?.height;
     final right = _rightRailKey.currentContext?.size?.height;
     final row = _simplePreflightRowKey.currentContext?.size;
     final deckH = _deckKey.currentContext?.size?.height ?? 0;
+    final slimPick = _slimPickKey.currentContext?.size?.height ?? 0;
     final messages = _messagesKey.currentContext?.size;
     if (!mounted) return;
     if ((rail != null && rail != _leftRailHeight) ||
@@ -316,6 +321,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
             (row.height != _simplePreflightRowHeight ||
                 row.width != _simplePreflightRowWidth)) ||
         deckH != _deckHeight ||
+        slimPick != _slimPickHeight ||
         (messages?.height ?? 0) != _messagesHeight ||
         (messages?.width ?? 0) != _messagesCardWidth) {
       setState(() {
@@ -324,6 +330,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _simplePreflightRowHeight = row?.height ?? _simplePreflightRowHeight;
         _simplePreflightRowWidth = row?.width ?? _simplePreflightRowWidth;
         _deckHeight = deckH;
+        _slimPickHeight = slimPick;
         _messagesHeight = messages?.height ?? 0;
         _messagesCardWidth = messages?.width ?? 0;
       });
@@ -1637,6 +1644,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         : !deck && safeWidth - betweenRails * 2 >= 360
         ? betweenRails
         : kSimpleInset;
+    // The sky's pick. A phone has no room for its whole card beside the framing
+    // box and the Framing card: a row on the bottom ones then.
+    final sel = ref.watch(planetariumSelectionProvider);
+    final slimPick =
+        small && ref.watch(planFramingProvider.select((f) => f.on));
+    final pickBottom = squaresShown && !preflightPanel
+        ? popoverBottom
+        : deck || slimPick
+        ? aboveRow
+        : kSimpleInset * 2 + 40;
     // On a phone the sky page's own buttons (Layers, Framing, the hours) move
     // down under the steps and the status card, which would cover them.
     // They hide while a panel or window is open: it covers only some of them.
@@ -1660,7 +1677,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         'px': !small
             ? 0.0
             : math.max(0.0, math.min(under, lowest) - _kSkyTop).roundToDouble(),
-        'foot': small ? aboveRow.roundToDouble() : 0.0,
+        'foot': !small
+            ? 0.0
+            : _slimPickHeight > 0
+            ? (pickBottom + _slimPickHeight + AraSpace.s8).roundToDouble()
+            : aboveRow.roundToDouble(),
         // Not under the rig card that shows by itself: it has no x, and the
         // sky is for planning without a rig too.
         'behind':
@@ -1674,7 +1695,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
             .tell(told);
       });
     }
-    final sel = ref.watch(planetariumSelectionProvider);
     final motion = reduceMotionOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 220);
@@ -2326,13 +2346,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       : sideways
                                       ? railGap
                                       : 0,
-                                  bottom: squaresShown && !preflightPanel
-                                      ? popoverBottom
-                                      : deck
-                                      ? aboveRow
-                                      : kSimpleInset * 2 + 40,
+                                  bottom: pickBottom,
                                   child: Center(
                                     child: _SkyPick(
+                                      key: slimPick ? _slimPickKey : null,
+                                      slim: slimPick,
                                       selection: sel,
                                       onImage: _imagePick,
                                     ),
@@ -2595,15 +2613,42 @@ Widget simpleArtCredit(
 /// The object picked in the sky, over it: its Album Art and credit if any,
 /// name, type and altitude, Go to (the mount, after one question), and Image
 /// this, which opens Plan's sheet with it. On an upright phone the buttons take
-/// a row of their own, so the name keeps its room.
+/// a row of their own, so the name keeps its room. [slim]: the name and Image
+/// this alone, in one row.
 class _SkyPick extends ConsumerWidget {
-  const _SkyPick({required this.selection, required this.onImage});
+  const _SkyPick({
+    super.key,
+    required this.selection,
+    required this.onImage,
+    this.slim = false,
+  });
 
+  final bool slim;
   final PlanetariumSelection selection;
   final VoidCallback onImage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (slim) {
+      return SimplePanel(
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: AraSpace.s16,
+          children: [
+            Flexible(
+              child: Text(
+                selection.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            _imageThis(context),
+          ],
+        ),
+      );
+    }
     // The card renders at once; the Art joins when the manifest and catalog
     // have loaded.
     final manifest = ref.watch(albumManifestProvider).value;
@@ -2616,6 +2661,12 @@ class _SkyPick extends ConsumerWidget {
     return _card(context, art, survey, companionPortrait(context, ref));
   }
 
+  Widget _imageThis(BuildContext context) => FilledButton(
+    key: const Key('simple-sky-image-this'),
+    onPressed: onImage,
+    child: Text(context.l10n.shellImageThis),
+  );
+
   Widget _card(
     BuildContext context,
     AlbumArt? art,
@@ -2624,11 +2675,7 @@ class _SkyPick extends ConsumerWidget {
   ) {
     final buttons = [
       const SimpleSkyGoToButton(),
-      FilledButton(
-        key: const Key('simple-sky-image-this'),
-        onPressed: onImage,
-        child: Text(context.l10n.shellImageThis),
-      ),
+      _imageThis(context),
     ];
     final row = Row(
       mainAxisSize: MainAxisSize.min,

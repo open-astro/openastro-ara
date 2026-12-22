@@ -1,0 +1,96 @@
+// On a phone the Framing card covers the middle of the sky, where the box is
+// drawn. The sky then takes the middle of the place the card leaves free, and a
+// box too large for that place is zoomed out.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { openPage } = require('./whole_page.js');
+
+const D2R = Math.PI / 180;
+// 3.23 x 2.15 degrees; corner to corner 3.88.
+const OPTICS = { type: 'optics', focal_length_mm: 400, sensor_width_px: 6000, sensor_height_px: 4000, pixel_size_um: 3.76 };
+const rect = (left, top, right, bottom) => () => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+
+async function phone(bare, w, h, card, foot = 0) {
+  const p = await openPage(bare ? { bare: '1' } : {});
+  const props = {};
+  p.root.style.setProperty = (k, v) => { props[k] = v; };
+  p.root.style.getPropertyValue = (k) => props[k] || '';
+  Object.assign(p.w, { innerWidth: w, innerHeight: h });
+  p.el('frame').getBoundingClientRect = rect(...card);
+  p.el('t-note').getBoundingClientRect = rect(0, 0, 0, 0);
+  await p.cmd(OPTICS);
+  await p.cmd({ type: 'cover', px: 0, foot });
+  await p.pick('M 31');
+  p.stel.core.fov = 2 * D2R;
+  await p.click(bare ? 'f-bare' : 'frame-btn');
+  // Where the canvas and the mark have their centre.
+  const at = (v, full, none) => {
+    if (!v) return none;
+    const [, share, px] = /^(?:calc\((\d+)% \+ )?(-?\d+)px\)?$/.exec(v);
+    return (full * (share || 0)) / 100 + +px;
+  };
+  const middle = () => {
+    const s = p.el('stel-canvas').style, c = p.el('f-crosshair').style, W = p.w.innerWidth, H = p.w.innerHeight;
+    const x = at(s.left, W, 0), y = at(s.top, H, 0), right = x + at(s.width, W, W), low = y + at(s.height, H, H);
+    assert.deepEqual([at(c.left, W, W / 2), at(c.top, H, H / 2)], [(x + right) / 2, (y + low) / 2], 'the mark is on the box');
+    assert.ok(x <= 0 && y <= 0 && right >= W && low >= H, 'the sky fills the screen');
+    return [(x + right) / 2, (y + low) / 2];
+  };
+  return { p, middle };
+}
+// The box, corner to corner, in px: the field of view spans the short side.
+const across = (p, deg) => (deg * D2R * Math.min(p.w.innerWidth, p.w.innerHeight)) / p.stel.core.fov;
+
+test('Simple upright: the box stands between the card and the deck, all of it', async () => {
+  const { p, middle } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
+  assert.deepEqual(middle(), [206, 526]);
+  assert.ok(across(p, 3.88) <= 636 - 416, `${across(p, 3.88)} px`);
+});
+
+test('Simple sideways: the box stands beside the card', async () => {
+  const { p, middle } = await phone(true, 844, 390, [466, 136, 740, 302], 80);
+  assert.deepEqual(middle(), [285, 191]);
+  assert.ok(across(p, 3.88) <= 310 - 72, `${across(p, 3.88)} px`);
+});
+
+test('Standard in a low window keeps the box in the middle: its card stands beside it', async () => {
+  const { p, middle } = await phone(false, 1200, 560, [14, 64, 264, 540]);
+  assert.deepEqual(middle(), [600, 280]);
+  assert.equal(p.stel.core.fov, 2 * D2R);
+});
+
+test('a mosaic that grows is zoomed out to fit, a zoom by hand stays', async () => {
+  const { p } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
+  p.stel.core.fov = 1 * D2R;
+  await p.click('f-snap');
+  assert.equal(p.stel.core.fov, 1 * D2R, 'nothing grew');
+  await p.click('f-col+');
+  assert.ok(across(p, Math.hypot(3.23 * 1.9, 2.15)) <= 220);
+  p.stel.core.fov = 40 * D2R;
+  await p.click('f-row+');
+  assert.equal(p.stel.core.fov, 40 * D2R, 'never zoomed in');
+});
+
+test('the box follows the card when it moves, the phone turns, or framing ends', async () => {
+  const { p, middle } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
+  p.el('frame').getBoundingClientRect = rect(16, 204, 396, 416 + 20);
+  await p.cmd({ type: 'cover', px: 60, foot: 228 });
+  assert.deepEqual(middle(), [206, 536]);
+  p.el('t-note').getBoundingClientRect = rect(16, 440, 396, 480);
+  p.w.updateFrame();
+  assert.deepEqual(middle(), [206, 558], 'under the line of another hour too');
+  Object.assign(p.w, { innerWidth: 864, innerHeight: 412 });
+  p.el('frame').getBoundingClientRect = rect(486, 136, 760, 324);
+  p.el('t-note').getBoundingClientRect = rect(0, 0, 0, 0);
+  p.w.onResize();
+  assert.equal(middle()[0], 295);
+  await p.click('f-close');
+  assert.deepEqual(middle(), [432, 206]);
+});
+
+test('a wide window keeps the box in the middle of it', async () => {
+  const { p, middle } = await phone(true, 1280, 800, [902, 136, 1176, 600]);
+  assert.deepEqual(middle(), [640, 400]);
+  assert.equal(p.stel.core.fov, 6 * D2R, 'the zoom framing opens with');
+});

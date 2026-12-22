@@ -1675,7 +1675,7 @@
   },
   "simplePreflightStepGuide": "Guide",
   "@simplePreflightStepGuide": {
-    "description": "Preflight's step that starts guiding"
+    "description": "Preflight's step that gets guiding ready; the plan starts it"
   },
   "simplePreflightStepDone": "{step}, done",
   "@simplePreflightStepDone": {

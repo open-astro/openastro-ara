@@ -28,7 +28,7 @@ function started() {
   const o = { yaw: 0, pitch: 0 };
   const p = loadPageFunctions(['startPitch', 'aimStart', 'onResize'], {
     Math, D2R: Math.PI / 180, startView: null, stel: { core: { observer: o } },
-    window: { innerWidth: 0, innerHeight: 0 }, araIdleThrottle: { wake() {} },
+    window: { innerWidth: 0, innerHeight: 0 }, araIdleThrottle: { wake() {} }, placeFrame() {},
   });
   const size = (w, h) => { Object.assign(p.window, { innerWidth: w, innerHeight: h }); p.onResize(); };
   p.aimStart();

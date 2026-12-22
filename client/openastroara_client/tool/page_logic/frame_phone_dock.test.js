@@ -112,3 +112,12 @@ test('Simple Mode on a phone: the framing card moves down under what covers it, 
     }
   }
 });
+
+test('Simple Mode on an upright phone: the framing card leaves the box a place over the bottom rows', () => {
+  // The rows with the picked object's on them (56 px, 8 px apart).
+  for (const [w, h, foot] of [[375, 667, 280], [412, 864, 292], [440, 860, 216]]) {
+    const r = frameRule(w, h), vars = { '--cover': 0, '--foot': foot };
+    const bottom = px(r.top, h, vars) + px(r['max-height'], h, vars);
+    assert.ok(h - foot - bottom >= 120, `${w}x${h}: ${h - foot - bottom} px`);
+  }
+});

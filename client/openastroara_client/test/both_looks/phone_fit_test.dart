@@ -9,6 +9,7 @@ import 'package:openastroara/screens/simple/simple_monitor_screen.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/screens/stats/stats_dashboard_screen.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunSheet, SimpleRunTracker;
 import 'package:openastroara/screens/simple/simple_preview_panel.dart' show simpleInfoShownProvider;
@@ -671,4 +672,32 @@ void main() {
     expect(tester.getRect(now).left, greaterThanOrEqualTo(cutout));
     await closeLook(tester, shell);
   });
+
+  for (final size in const [..._small, Size(411, 914), Size(914, 411)]) {
+    testWidgets('on a phone (${_at(size)}) the picked object is one row while its framing box is open', (tester) async {
+      final shell = await _phone(tester, size);
+      await _press(tester, [find.byKey(const Key('simple-sky'))]);
+      shell.read(planetariumSelectionProvider.notifier).set(const PlanetariumSelection(
+          name: 'Andromeda Galaxy', kind: 'Galaxy', raHours: 0.73, decDeg: 41.4, raJ2000Hours: 0.71, decJ2000Deg: 41.27,
+          altDeg: 62.4, maxAltDeg: 74.2));
+      await settle(tester);
+      final button = find.byKey(const Key('simple-sky-image-this'));
+      Rect card() => tester.getRect(find.ancestor(of: button, matching: find.byType(SimplePanel)).first);
+      double foot() => shell.read(skyPageProvider.notifier).told('cover')!['foot']! as double;
+      final whole = card().height, rows = foot();
+
+      shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
+      await settle(tester);
+      expect(card().height, lessThan(64), reason: 'was $whole');
+      expect(find.text('Andromeda Galaxy'), findsOneWidget);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(card().overlaps(tester.getRect(find.byType(EmergencyStopButton))), isFalse);
+      expect(foot(), closeTo(size.height - card().top + 8, 1), reason: 'the sky page keeps the box above it');
+
+      shell.read(planFramingProvider.notifier).set(PlanFraming.none);
+      await settle(tester);
+      expect((card().height, foot()), (whole, rows));
+      await closeLook(tester, shell);
+    });
+  }
 }
