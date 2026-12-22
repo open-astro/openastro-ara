@@ -11,7 +11,6 @@ import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
-import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/models/polar_align.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
@@ -167,8 +166,30 @@ void main() {
         isNull, reason: 'the last step');
   });
 
-  test('the Guide step does not start guiding while the main camera is busy: calibration turns the mount '
-      '(review, #1490: Preflight can run over an imaging queue)', () async {
+  test('no step of Preflight starts guiding, whatever the queue does: the plan starts it once Preflight is done', () async {
+    // User, 2026-12-22: entering Guide started the guider, indoors.
+    for (final queue in [null, SequenceRunState.paused, SequenceRunState.pausedAwaitingUser, SequenceRunState.running]) {
+      final guider = _Guider();
+      final (c, _) = await _container(guider: guider, queue: queue);
+      final plan = c.read(simpleRunProvider.notifier) as _Plan;
+      final pilot = c.read(simplePreflightProvider.notifier);
+      pilot.start();
+      plan.queued();
+      c.read(_focus.notifier).set(SetupStepState.done);
+      pilot.next(); // the plan's Next: focus is done, so polar align
+      expect(c.read(simplePreflightProvider), SimplePreflightStep.polarAlign);
+      pilot.next(); // polar align's Done (or Skip)
+      expect(c.read(simplePreflightProvider), SimplePreflightStep.guide);
+      await Future<void>.delayed(Duration.zero); // a mount status read, then a start
+      expect(guider.calls, isEmpty, reason: 'on the Guide step ($queue)');
+      pilot.next(); // Guide's Done · Start imaging
+      await Future<void>.delayed(Duration.zero);
+      expect(plan.starts, hasLength(1), reason: 'imaging starts ($queue)');
+      expect(guider.calls, isEmpty, reason: "the plan's own step starts it, at the target ($queue)");
+    }
+  });
+
+  test('guiding started by hand in Preflight keeps going into imaging', () async {
     final guider = _Guider();
     final (c, _) = await _container(guider: guider);
     final plan = c.read(simpleRunProvider.notifier) as _Plan;
@@ -177,55 +198,13 @@ void main() {
     plan.queued();
     c.read(_focus.notifier).set(SetupStepState.done);
     c.read(_aligned.notifier).set(SetupStepState.done);
-    c.read(captureProgressProvider.notifier).beginExposing(const Duration(seconds: 30));
-    pilot.next(); // the plan's Next: focus and polar align done, so Guide
-    expect(c.read(simplePreflightProvider), SimplePreflightStep.guide, reason: 'the step is held, not skipped');
-    await Future<void>.value();
-    expect(guider.calls, isEmpty, reason: 'no calibration under a frame; the shutter says why');
-    c.read(captureProgressProvider.notifier).reset();
-  });
-
-  test('the Guide step starts guiding under a paused Queue, not under a running or aborting one (#1725)', () async {
-    for (final (queue, starts) in [
-      (SequenceRunState.paused, true),
-      (SequenceRunState.pausedAwaitingUser, true),
-      (SequenceRunState.running, false),
-      (SequenceRunState.aborting, false),
-    ]) {
-      final guider = _Guider();
-      final (c, _) = await _container(guider: guider, queue: queue);
-      final plan = c.read(simpleRunProvider.notifier) as _Plan;
-      final pilot = c.read(simplePreflightProvider.notifier);
-      pilot.start();
-      plan.queued();
-      c.read(_focus.notifier).set(SetupStepState.done);
-      c.read(_aligned.notifier).set(SetupStepState.done);
-      pilot.next();
-      expect(c.read(simplePreflightProvider), SimplePreflightStep.guide);
-      await Future<void>.delayed(Duration.zero); // the mount status read, then the start
-      expect(guider.calls, starts ? ['start'] : isEmpty, reason: '$queue');
-    }
-  });
-
-  test('with a guider connected, polar align hands over to Guide, which starts guiding on entry', () async {
-    final guider = _Guider();
-    final (c, _) = await _container(guider: guider);
-    final plan = c.read(simpleRunProvider.notifier) as _Plan;
-    final pilot = c.read(simplePreflightProvider.notifier);
-    pilot.start();
-    plan.queued();
-    c.read(_focus.notifier).set(SetupStepState.done);
-    pilot.next(); // the plan's Next: focus is done, so polar align
-    expect(c.read(simplePreflightProvider), SimplePreflightStep.polarAlign);
-    pilot.next(); // polar align's Done (or Skip)
+    pilot.next();
     expect(c.read(simplePreflightProvider), SimplePreflightStep.guide);
-    await Future<void>.delayed(Duration.zero); // the mount status read, then the start
-    expect(guider.calls, ['start'], reason: 'entering Guide starts the routine (calibrating when needed)');
     guider.guiding();
-    pilot.next(); // Guide's Done · Start imaging
-    await Future<void>.value();
-    expect(plan.starts, hasLength(1), reason: 'imaging starts');
-    expect(guider.calls, ['start'], reason: 'leaving Guide keeps it guiding for imaging');
+    pilot.next();
+    await Future<void>.delayed(Duration.zero);
+    expect(plan.starts, hasLength(1));
+    expect(guider.calls, isEmpty, reason: 'no stop');
   });
 
   test('Preflight opens on the plan; its Next goes to Focus', () async {

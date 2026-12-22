@@ -16,6 +16,59 @@ import 'simple_status_card.dart' show SimpleCardHairline, NoIntrinsicWidth;
 /// A pill's height when its words take one line (two lines grow it).
 const double kSimpleMessageHeight = 48;
 
+/// On a phone (or a window as small) an open panel, or a page over the shell,
+/// folds the messages into one line, so neither covers the other. A tap opens
+/// them on top. So does a new message that needs the person, by itself.
+class SimpleMessageFold {
+  /// The newest message already seen folded.
+  int? _seen;
+
+  /// The newest message when the fold began: an urgent one after it opens
+  /// even while quiet.
+  int _began = -1;
+  bool _open = false;
+
+  /// Whether the messages show in full. [foldedTo]: the newest one the person
+  /// folded away. [quiet]: nothing the person opened is up (the Rig setup sheet
+  /// came by itself), so only an urgent message opens over it. [lineHidden]: a
+  /// window has the line's place, so a refusal opens too, or nobody sees it.
+  bool opened(
+    List<SimpleMessage> messages, {
+    required bool folds,
+    required int foldedTo,
+    bool quiet = false,
+    bool lineHidden = false,
+  }) {
+    if (!folds) _seen = null;
+    if (!folds || messages.isEmpty) _open = false;
+    if (!folds) return false;
+    if (_seen == null) _began = _newest(messages);
+    if (quiet || _seen == null) _seen = _newest(messages);
+    return _open ||
+        messages.any(
+          (m) =>
+              m.raised > math.max(m.urgent ? _began : _seen!, foldedTo) &&
+              (m.kind != SimpleMessageKind.refused || lineHidden) &&
+              m.kind != SimpleMessageKind.result,
+        );
+  }
+
+  void open() => _open = true;
+
+  /// Folds them again, by the person, on every screen.
+  void close(SimpleMessagesNotifier messages, List<SimpleMessage> shown) {
+    _open = false;
+    messages.foldedTo = math.max(messages.foldedTo, _newest(shown));
+  }
+
+  static int _newest(List<SimpleMessage> messages) =>
+      messages.fold(-1, (newest, m) => math.max(newest, m.raised));
+}
+
+/// Whether the window is a phone's, either way up: messages fold there.
+bool simpleMessagesFold(BuildContext context) =>
+    MediaQuery.sizeOf(context).shortestSide < 600;
+
 /// The messages, newest on top, as many as fit [maxHeight] (above the left
 /// rail), the rest folded into one "+N more" entry that shows them all. In
 /// the status card ([inCard]) they are entries under the status lines, each
@@ -27,9 +80,21 @@ class SimpleMessagePills extends ConsumerStatefulWidget {
     required this.maxHeight,
     this.onOpen,
     this.inCard = false,
+    this.folded = false,
+    this.countOnly = false,
+    this.onFold,
   });
 
   final double maxHeight;
+
+  /// One line: the newest message, cut to fit, and how many more there are.
+  final bool folded;
+
+  /// Folded beside a status line, which has the words' room: the count alone.
+  final bool countOnly;
+
+  /// Opens the folded line, or folds the messages again.
+  final VoidCallback? onFold;
 
   /// Drawn as entries of the status card, which owns the frost and border.
   final bool inCard;
@@ -81,6 +146,14 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
     final messages = ref.watch(simpleMessagesProvider);
     _fadeErrors(messages);
     if (messages.isEmpty) return const SizedBox.shrink();
+    if (widget.folded) {
+      return _FoldedLine(
+        messages: messages,
+        inCard: widget.inCard,
+        countOnly: widget.countOnly,
+        onTap: widget.onFold,
+      );
+    }
     // Budgeted at one line a pill plus the gap; a two-line pill can push the
     // stack a few pixels past it.
     const step = kSimpleMessageHeight + AraSpace.s8;
@@ -118,7 +191,9 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
                 : () => widget.onOpen!(m.origin!),
           ),
         ],
-        if ((folded && !inline) || (_all && messages.length > fit)) ...[
+        if (widget.onFold != null ||
+            (folded && !inline) ||
+            (_all && messages.length > fit)) ...[
           if (inCard) const SimpleCardHairline(),
           Semantics(
             button: true,
@@ -135,7 +210,7 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
               child: InkWell(
                 key: const Key('simple-messages-more'),
                 borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-                onTap: toggle,
+                onTap: widget.onFold ?? toggle,
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 44),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -153,6 +228,106 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// A message's dot, and its outline when it stands free.
+(Color, Color?) _colours(SimpleMessageKind kind) => switch (kind) {
+  SimpleMessageKind.result => (AraColors.accentConnected, null),
+  SimpleMessageKind.refused ||
+  SimpleMessageKind.warning => (AraColors.accentWarning, AraColors.accentWarning),
+  SimpleMessageKind.error => (AraColors.accentError, AraColors.accentError),
+  SimpleMessageKind.question => (AraColors.accentBusy, AraColors.accentBusy),
+};
+
+/// The messages folded into one line ([SimpleMessageFold]).
+class _FoldedLine extends StatelessWidget {
+  const _FoldedLine({
+    required this.messages,
+    required this.inCard,
+    required this.countOnly,
+    required this.onTap,
+  });
+
+  final List<SimpleMessage> messages;
+  final bool inCard;
+  final bool countOnly;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = messages.first;
+    final (dot, outline) = _colours(m.kind);
+    final more = messages.length - (countOnly ? 0 : 1);
+    final words = [m.title, ?m.detail].join(' · ');
+    // The panel under it starts at one line's height: past 2x the words stop
+    // growing here, and opened they have their full size.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 2,
+      child: Semantics(
+        button: true,
+        liveRegion: true,
+        // Whole for a screen reader, however short it is cut.
+        label: [
+          words,
+          if (messages.length > 1)
+            context.l10n.pillsMoreSemantics(messages.length - 1),
+        ].join(', '),
+        onTap: onTap,
+        excludeSemantics: true,
+        child: _framed(
+          inCard,
+          Material(
+            color: inCard ? Colors.transparent : AraColors.overlayScrim,
+            shape: RoundedRectangleBorder(
+              side: inCard
+                  ? BorderSide.none
+                  : BorderSide(color: outline ?? AraColors.border),
+              borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+            ),
+            child: InkWell(
+              key: const Key('simple-messages-folded'),
+              borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+              onTap: onTap,
+              child: Container(
+                constraints: const BoxConstraints(
+                  minHeight: kSimpleMessageHeight,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    Icon(Icons.circle, size: 10, color: dot),
+                    if (!countOnly)
+                      Flexible(
+                        child: Text(
+                          words,
+                          style: kSimpleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    if (more > 0)
+                      Text(
+                        context.l10n.pillsMoreShort(more),
+                        style: kSimpleText.copyWith(
+                          color: AraColors.textSecondary,
+                        ),
+                      ),
+                    const Icon(
+                      Icons.unfold_more,
+                      size: 18,
+                      color: AraColors.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -188,22 +363,7 @@ class _Pill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final m = message;
     final notifier = ref.read(simpleMessagesProvider.notifier);
-    final (dot, outline) = switch (m.kind) {
-      SimpleMessageKind.result => (AraColors.accentConnected, null),
-      SimpleMessageKind.refused => (
-        AraColors.accentWarning,
-        AraColors.accentWarning,
-      ),
-      SimpleMessageKind.error => (AraColors.accentError, AraColors.accentError),
-      SimpleMessageKind.question => (
-        AraColors.accentBusy,
-        AraColors.accentBusy,
-      ),
-      SimpleMessageKind.warning => (
-        AraColors.accentWarning,
-        AraColors.accentWarning,
-      ),
-    };
+    final (dot, outline) = _colours(m.kind);
     final reduced = reduceMotionOf(context);
     // A warning stays and can run long: its × and dot keep to its first line,
     // and its action goes under the words so they keep the width.

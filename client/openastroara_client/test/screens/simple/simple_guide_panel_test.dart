@@ -13,6 +13,7 @@ import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/screens/simple/simple_guide_panel.dart';
 import 'package:openastroara/services/sequence_api.dart' show SequenceClient;
+import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/services/guider_api.dart' show GuiderClient, GuideStartFailed;
 import 'package:openastroara/state/guider/guider_state.dart';
@@ -296,6 +297,20 @@ Future<void> _tapTools(WidgetTester tester, Finder target) async {
 Future<void> _tab(WidgetTester tester, String name) async {
   await tester.tap(find.byKey(Key('simple-guider-tab-$name')));
   await tester.pump();
+}
+
+/// Preflight, on its Guide step.
+class _OnGuide extends SimplePreflightNotifier {
+  @override
+  SimplePreflightStep? build() => SimplePreflightStep.guide;
+}
+
+/// The queue as given.
+class _Queue extends SimpleRunNotifier {
+  _Queue(this.run);
+  final SimpleRun run;
+  @override
+  SimpleRun build() => run;
 }
 
 void main() {
@@ -906,6 +921,48 @@ void main() {
     await _pump(tester, _wire(runtime: 'stopped'));
     expect(find.textContaining('Tap the shutter to start guiding'), findsOneWidget);
     expect(find.text('—'), findsOneWidget, reason: 'no RMS while idle');
+  });
+
+  testWidgets("Preflight's Guide step: idle, it says guiding starts with imaging, and offers Done", (tester) async {
+    await _pump(tester, _wire(runtime: 'stopped'), rig: [simplePreflightProvider.overrideWith(_OnGuide.new)]);
+    expect(find.text('Guiding starts by itself when imaging starts.'), findsOneWidget);
+    expect(find.textContaining('Tap the shutter to start guiding'), findsNothing);
+    expect(find.byKey(const Key('simple-guide-preflight-done')), findsOneWidget);
+  });
+
+  // Plan's Guiding switch is back on once a target is queued: only the queue knows.
+  testWidgets("Preflight's Guide step: a target queued without guiding says how to guide by hand", (tester) async {
+    await _pump(tester, _wire(runtime: 'stopped'), rig: [
+      simplePreflightProvider.overrideWith(_OnGuide.new),
+      simpleRunProvider.overrideWith(
+        () => _Queue(const SimpleRun(sequenceId: 'q', targets: [SimpleTarget(name: 'M31', guide: false)])),
+      ),
+    ]);
+    expect(find.textContaining('Tap the shutter to start guiding'), findsOneWidget);
+    expect(find.text('Guiding starts by itself when imaging starts.'), findsNothing);
+  });
+
+  for (final (name, startAt, begun) in [
+    ('over a run that already images, no promise and no Done', null, true),
+    ('a run that waits for dark still starts guiding by itself', DateTime.now().add(const Duration(hours: 3)), false),
+  ]) {
+    testWidgets("Preflight's Guide step: $name", (tester) async {
+      await _pump(tester, _wire(runtime: 'stopped'), rig: [
+        simplePreflightProvider.overrideWith(_OnGuide.new),
+        simpleRunProvider.overrideWith(
+          () => _Queue(
+            SimpleRun(sequenceId: 'q', targets: const [SimpleTarget(name: 'M31')], started: true, startAt: startAt),
+          ),
+        ),
+      ]);
+      expect(find.text('Guiding starts by itself when imaging starts.'), begun ? findsNothing : findsOneWidget);
+      expect(find.byKey(const Key('simple-guide-preflight-done')), begun ? findsNothing : findsOneWidget);
+    });
+  }
+
+  testWidgets("Preflight's Guide step: no Done over a calibration under way", (tester) async {
+    await _pump(tester, _wire(runtime: 'calibrating'), rig: [simplePreflightProvider.overrideWith(_OnGuide.new)]);
+    expect(find.byKey(const Key('simple-guide-preflight-done')), findsNothing);
   });
 
   testWidgets('no guider: says to connect it', (tester) async {

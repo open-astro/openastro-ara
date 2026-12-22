@@ -3125,6 +3125,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get shellModeGuide => 'Guider';
 
   @override
+  String get preflightGuidingWithImaging =>
+      'Guiding starts by itself when imaging starts.';
+
+  @override
   String get preflightNextGuide => 'Next: Guide';
 
   @override
@@ -13101,6 +13105,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shellModeGuide => 'Guia';
+
+  @override
+  String get preflightGuidingWithImaging =>
+      'A guiagem começa sozinha quando a captura começar.';
 
   @override
   String get preflightNextGuide => 'Próximo: Guiagem';

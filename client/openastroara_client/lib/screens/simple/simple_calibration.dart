@@ -341,6 +341,7 @@ void _askGuideCover(
         SimpleMessageKind.question,
         l.calibrationGuideCover,
         origin: SimpleStatusOrigin.calibration,
+        urgent: true,
         actions: [
           SimpleMessageAction(l.calibrationNotNow, () {}),
           SimpleMessageAction(l.calibrationGuideCovered, build),

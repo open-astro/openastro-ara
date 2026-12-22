@@ -3125,6 +3125,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellModeGuide => 'Guider';
 
   @override
+  String get preflightGuidingWithImaging =>
+      'Guiding starts by itself when imaging starts.';
+
+  @override
   String get preflightNextGuide => 'Next: Guide';
 
   @override

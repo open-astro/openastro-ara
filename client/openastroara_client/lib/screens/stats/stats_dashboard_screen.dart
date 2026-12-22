@@ -38,7 +38,11 @@ class StatsDashboardScreen extends ConsumerWidget {
     // Pull down refreshes every section, as on Sky Album. One Column, not a
     // lazy list: every section is built, so a pull reaches the ones below the
     // fold too.
-    body: AdaptiveRefresh(
+    // Clear of a camera cutout beside a phone held sideways.
+    body: SafeArea(
+      top: false,
+      bottom: false,
+      child: AdaptiveRefresh(
       onRefresh: () => Future.wait([
         for (final refresh in [...ref.read(statsPullRefreshersProvider)])
           refresh(),
@@ -71,6 +75,7 @@ class StatsDashboardScreen extends ConsumerWidget {
           ),
         ),
       ],
+    ),
     ),
   );
 }

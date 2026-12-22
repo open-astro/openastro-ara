@@ -16,7 +16,6 @@ import '../models/autofocus_run.dart' show AutofocusRunStates;
 import '../util/friendly_error.dart';
 import 'app_locale_state.dart';
 import 'guider/guider_state.dart';
-import 'imaging/main_camera_state.dart';
 import 'focus/autofocus_live_state.dart';
 import 'polar_align/polar_align_state.dart';
 import 'setup/setup_readiness.dart';
@@ -367,7 +366,7 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
       }
     });
     // Closing Simple Mode ends the setup flow (not a queue it started): in
-    // Advanced nothing here may move the mount or start the guider (#1513).
+    // Advanced nothing here may move the mount (#1513).
     var was = _simpleModeActive(ref);
     void closed(Object? prev, Object? next) {
       final now = _simpleModeActive(ref);
@@ -396,30 +395,16 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
     ref.read(simpleShowingProvider.notifier)._show(step.screen);
     // Entering polar align does not start the run: it turns the mount, so
     // the user sends the mount Home and starts it.
-    // Entering guide starts the guider's routine; leaving
-    // the step keeps it guiding (imaging wants it). Not while the main camera
-    // is busy (a shot, a loop, a plan's exposure): calibration turns the
-    // mount, the same gate as the Guide shutter, which then says why.
-    if (step == SimplePreflightStep.guide &&
-        !(ref.read(guiderStatusProvider).value?.isBusy ?? false) &&
-        !ref.read(mainCameraTakingFramesProvider)) {
-      unawaited(
-        _stepAction(
-          ref.read(guiderStatusProvider.notifier).startGuidingTracked,
-          (l) => l.guideActionStart,
-          origin: SimpleStatusOrigin.guide,
-        ),
-      );
-    }
+    // Entering guide starts nothing either (user, 2026-12-22): guiding pulls
+    // on the mount, so it waits until Preflight is done. The plan starts it.
   }
 
-  /// A step's start or stop (polar align, guiding); one that fails says why
-  /// in a pill (a step whose routine never started, or a mount still moving).
+  /// Stops the polar routine; a stop that fails says why in a pill (the mount
+  /// may still be moving).
   Future<void> _stepAction(
     Future<void> Function() op,
-    String Function(AppLocalizations l10n) action, {
-    SimpleStatusOrigin origin = SimpleStatusOrigin.polar,
-  }) async {
+    String Function(AppLocalizations l10n) action,
+  ) async {
     try {
       await op();
     } catch (e) {
@@ -430,7 +415,7 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
           .show(
             SimpleMessageKind.error,
             friendlyError(l10n, e, action: action(l10n)),
-            origin: origin,
+            origin: SimpleStatusOrigin.polar,
           );
     }
   }

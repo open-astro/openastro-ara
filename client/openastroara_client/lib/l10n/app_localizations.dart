@@ -5346,6 +5346,12 @@ abstract class AppLocalizations {
   /// **'Guider'**
   String get shellModeGuide;
 
+  /// Preflight's Guide step, while the guider is idle: nothing guides before Preflight is done
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding starts by itself when imaging starts.'**
+  String get preflightGuidingWithImaging;
+
   /// Preflight button moving on to the Guide step
   ///
   /// In en, this message translates to:

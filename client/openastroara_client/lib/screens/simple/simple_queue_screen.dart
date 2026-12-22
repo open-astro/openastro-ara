@@ -114,7 +114,11 @@ class _StopAsk extends Notifier<int?> {
       ref.read(simpleRunProvider.notifier).stop();
       return;
     }
-    state = messages.show(SimpleMessageKind.question, question);
+    state = messages.show(
+      SimpleMessageKind.question,
+      question,
+      urgent: true,
+    );
     _disarm = Timer(const Duration(seconds: 3), () {
       if (state case final asked?) messages.dismiss(asked);
       state = null;

@@ -276,7 +276,11 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
           ],
         ),
       ),
-      body: AdaptiveRefresh(
+      // Clear of a camera cutout beside a phone held sideways.
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: AdaptiveRefresh(
         onRefresh: _refresh,
         slivers: [
           SliverPadding(
@@ -389,6 +393,7 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

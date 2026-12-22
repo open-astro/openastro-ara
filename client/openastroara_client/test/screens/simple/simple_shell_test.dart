@@ -110,6 +110,7 @@ import 'package:openastroara/models/profile_meta.dart';
 import 'package:openastroara/screens/settings/settings_shell.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
+import 'package:openastroara/screens/simple/simple_guide_graph.dart' show simpleGuideGraphShownProvider;
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/services/server_maintenance_api.dart';
 import 'package:openastroara/services/plate_solve_database_api.dart';
@@ -1614,6 +1615,23 @@ void main() {
     expect(find.byKey(const Key('simple-focus-frame')), findsOneWidget);
   });
 
+  testWidgets('on a phone a tap beside the settings picks a guide star, also with Info on', (tester) async {
+    final live = _GuiderLiveStars();
+    const size = Size(914, 411);
+    final container = await _pump(tester, size, linkUp: true, platform: TargetPlatform.android, gear: [
+      guiderLiveProvider.overrideWith(() => live),
+      guiderStatusProvider.overrideWith(() => _GuiderAt('looping')),
+    ]);
+    container.read(previewCameraProvider.notifier).set(PreviewCamera.guide);
+    container.read(simpleInfoShownProvider.notifier).set(true);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('simple-settings')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tapAt(const Offset(200, 300));
+    await tester.pump();
+    expect(live.tapped, hasLength(1));
+  });
+
   testWidgets('with the controls hidden a tap on the guide picture brings them back and picks no star', (tester) async {
     final live = _GuiderLiveStars();
     final container = await _pump(tester, const Size(1024, 768), linkUp: true, gear: [
@@ -2755,6 +2773,80 @@ void main() {
     expect(card.right < strip.left || card.top >= strip.bottom, isTrue, reason: 'strip $strip, card $card');
   });
 
+  for (final size in const [Size(914, 411), Size(411, 914)]) {
+    testWidgets('on a phone (${size.width.toInt()}x${size.height.toInt()}) the immersive view still offers a dropped rig', (tester) async {
+      final c = await _pump(tester, size, platform: TargetPlatform.android);
+      await _frame(tester, c);
+      await tester.tapAt(Offset(size.width / 2, size.height > size.width ? 300 : size.height - 8));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(find.byKey(const Key('simple-settings')).hitTestable(), findsNothing, reason: 'precondition: immersive');
+      expect(find.byKey(const Key('simple-rig-card')).hitTestable(), findsOneWidget);
+    });
+  }
+
+  testWidgets('on a phone the immersive view hides the Info that waited, and one tap brings both back', (tester) async {
+    const size = Size(914, 411);
+    final c = await _pump(tester, size, platform: TargetPlatform.android);
+    await _frame(tester, c);
+    c.read(simpleInfoShownProvider.notifier).set(true);
+    await tester.pump();
+    expect(find.byKey(const Key('simple-rig-card')), findsOneWidget, reason: 'precondition: no rig');
+    Future<void> tapPicture() async {
+      await tester.tapAt(Offset(size.width / 2, size.height - 8));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    final controls = find.byKey(const Key('simple-settings')).hitTestable();
+    await tapPicture();
+    expect(controls, findsNothing, reason: 'precondition: immersive');
+    expect(find.byKey(const Key('simple-background-close')), findsNothing, reason: 'the picture can be zoomed');
+    await tapPicture();
+    expect(controls, findsOneWidget);
+    expect(c.read(simpleInfoShownProvider), isTrue);
+  });
+
+  testWidgets('on a phone sideways the shutter hint waits while a panel is open', (tester) async {
+    await _pump(tester, const Size(914, 411), linkUp: true, platform: TargetPlatform.android);
+    final hint = find.text('Tap the shutter to take a frame');
+    expect(hint, findsOneWidget);
+    final settings = find.byKey(const Key('simple-settings'));
+    await tester.tap(settings);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(hint, findsNothing);
+    await tester.tap(settings);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(hint, findsOneWidget, reason: 'the panel hid it');
+  });
+
+  testWidgets('guiding that starts again under the immersive view leaves the picture free', (tester) async {
+    final guider = _GuiderAt('stopped');
+    final c = await _pump(tester, const Size(1024, 768), linkUp: true,
+        gear: [guiderStatusProvider.overrideWith(() => guider)]);
+    await _frame(tester, c);
+    c.read(simpleGuideGraphShownProvider.notifier).set(true); // it left by itself when guiding stopped
+    await tester.pump();
+    Future<void> tapPicture() async {
+      await tester.tapAt(const Offset(512, 384));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    final controls = find.byKey(const Key('simple-settings')).hitTestable();
+    await tapPicture();
+    expect(controls, findsNothing, reason: 'precondition: immersive');
+    guider.at('guiding');
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('simple-background-close')), findsNothing);
+    await tapPicture();
+    expect(controls, findsOneWidget);
+  });
+
   testWidgets('in the immersive view the status card stays, in the top-left corner', (tester) async {
     final c = await _pump(tester, const Size(1024, 768), linkUp: true);
     await _frame(tester, c);
@@ -3145,6 +3237,41 @@ void main() {
       return container;
     }
 
+    testWidgets('on a phone, Discard answered once the rig is back leaves no rig card for the next drop', (tester) async {
+      var up = false;
+      final container = await _pump(tester, const Size(411, 914), plan: _queuedM31, platform: TargetPlatform.android,
+          gear: [serverLinkUpProvider.overrideWith((ref) => up)]);
+      Future<void> link(bool on) async {
+        up = on;
+        container.invalidate(serverLinkUpProvider);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      await tester.ensureVisible(find.byKey(const Key('companion-section-plan')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('companion-section-plan')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('simple-settings')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.descendant(of: find.byKey(const Key('simple-run-tracker')), matching: find.text('M31')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('simple-run-edit-0')));
+      await tester.pump(const Duration(milliseconds: 300));
+      container.read(simpleRunPlanProvider.notifier).setFrames(0, 5);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('simple-rig-bar-connect')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Discard changes to M31?'), findsOneWidget, reason: 'precondition');
+      await link(true);
+      await tester.tap(find.text('Discard'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(SimpleRunSheet), findsNothing);
+      await link(false);
+      expect(find.byKey(const Key('simple-rig-bar')), findsOneWidget);
+      expect(find.byKey(const Key('simple-rig-card')), findsNothing);
+    });
+
     testWidgets('with a changed row, the tap asks first and the sheet stays; Keep editing keeps the edited rows', (tester) async {
       final container = await edit(tester);
       container.read(simpleRunPlanProvider.notifier).setFrames(0, 5);
@@ -3156,6 +3283,8 @@ void main() {
       await tester.tap(find.byKey(const Key('simple-mode')));
       await tester.pump();
       expect(container.read(simpleMessagesProvider).length, 1, reason: 'one pill at a time');
+      final asked = container.read(simpleMessagesProvider).single;
+      expect(asked.raised, greaterThan(asked.id), reason: 'it asks again');
       await tester.tap(find.text('Keep editing'));
       await tester.pump();
       expect(find.text('Discard changes to M31?'), findsNothing);
@@ -5381,10 +5510,13 @@ void main() {
     await tester.tap(find.byKey(const Key('simple-mode')));
     await tester.pump();
     expect(find.byKey(const Key('simple-device-camera')), findsOneWidget);
-    expect(find.byType(SimpleInfoPanel), findsOneWidget);
-    await tester.tapAt(const Offset(512, 420)); // the middle of the sky
+    expect(find.byType(SimpleInfoPanel), findsNothing, reason: 'in a window this low Info waits under the others');
+    await tester.tapAt(const Offset(526, 300)); // the sky, between the windows
     await tester.pump();
     expect(find.byKey(const Key('simple-device-camera')), findsNothing);
+    expect(find.byType(SimpleInfoPanel), findsOneWidget, reason: 'it waited: the tap that closes the others shows it');
+    await tester.tapAt(const Offset(526, 300));
+    await tester.pump();
     expect(find.byType(SimpleInfoPanel), findsNothing);
     expect(find.text('Polar align'), findsNothing);
   });
@@ -7027,34 +7159,29 @@ void main() {
       return d;
     }
 
-    testWidgets('on a phone the window Switches opens sits above the warning', (tester) async {
+    testWidgets('on a phone the window Switches opens takes the place of the warning', (tester) async {
       await phone(tester, start: {'dew_formation'});
       await tester.tap(find.widgetWithText(TextButton, 'Switches'));
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 300));
       }
-      final overlap = tester.getRect(find.byKey(const Key('simple-device-switches'))).intersect(tester.getRect(pill));
-      expect(overlap.isEmpty, isFalse, reason: 'precondition: the window and the words overlap');
-      final hit = HitTestResult();
-      tester.binding.hitTestInView(hit, overlap.center, tester.view.viewId);
-      expect(hit.path.map((e) => e.target), isNot(contains(tester.renderObject(pill))));
+      expect(find.byKey(const Key('simple-device-switches')).hitTestable(), findsOneWidget);
+      expect(pill, findsNothing);
     });
 
-    testWidgets('on a phone the sheet for editing a queued target sits above the warning', (tester) async {
+    testWidgets('on a phone the warning folds into a line above the sheet for editing a queued target', (tester) async {
       final d = _Diagnostics({'dew_formation'});
       final c = await _pump(tester, const Size(390, 844), plan: _queuedM31, gear: [diagnosticsStateProvider.overrideWith(() => d)]);
       await _frame(tester, c);
-      // A status line above the warning pushes it down behind the sheet (the card no longer reserves a row for it).
+      // A status line keeps its place in the line, the warning is its count.
       c.read(captureProgressProvider.notifier).beginExposing(const Duration(seconds: 5));
       await _openEditOfM31(tester);
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 300));
       }
-      final overlap = tester.getRect(find.byType(SimpleRunSheet)).intersect(tester.getRect(pill));
-      expect(overlap.isEmpty, isFalse, reason: 'precondition: the sheet and the words overlap');
-      final hit = HitTestResult();
-      tester.binding.hitTestInView(hit, overlap.center, tester.view.viewId);
-      expect(hit.path.map((e) => e.target), isNot(contains(tester.renderObject(pill))));
+      expect(pill, findsNothing);
+      final line = tester.getRect(find.byKey(const Key('simple-messages-folded')).hitTestable());
+      expect(line.overlaps(tester.getRect(find.byType(SimpleRunSheet))), isFalse);
       c.read(captureProgressProvider.notifier).reset();
       await tester.pump(const Duration(seconds: 1));
     });

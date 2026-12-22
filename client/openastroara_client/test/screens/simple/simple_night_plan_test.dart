@@ -101,6 +101,8 @@ TonightSkyObject _object(
 final _sky = [
   _object('qm', 'Question Mark region', 90, TonightFilterAdvice.narrowband),
   _object('ros', 'Rosette Nebula', 85, TonightFilterAdvice.broadband),
+  // The catalog's second row of the same nebula: planned once.
+  _object('ros2', 'Rosette Nebula', 84, TonightFilterAdvice.broadband),
   _object('far', 'Far Galaxy', 40, TonightFilterAdvice.broadband),
 ];
 
@@ -195,6 +197,24 @@ void main() {
       expect(added, [for (final t in mine) t.object.name]);
     },
   );
+
+  testWidgets('one nebula under two catalog rows takes one slot of the night', (tester) async {
+    final simple = await _show(
+      tester,
+      SingleChildScrollView(
+        child: SimpleNightPlanForm(onClose: () {}, onAdded: (_, _) {}),
+      ),
+      _Queue(),
+    );
+    await tester.tap(find.byKey(const Key('simple-night-plan-count-3')));
+    await tester.pumpAndSettle();
+    final names = [
+      for (final t in simple.read(sessionPlanProvider).plan!.targets)
+        t.object.name,
+    ];
+    expect(names, hasLength(3));
+    expect(names.where((n) => n == 'Rosette Nebula'), hasLength(1));
+  });
 
   test('a slot becomes rows: the planner\'s frames shared by the filters', () {
     final slot = SessionPlanTarget(

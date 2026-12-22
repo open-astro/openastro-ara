@@ -75,7 +75,11 @@ class ImageLibraryScreen extends ConsumerWidget {
           child: _LibraryToolbar(),
         ),
       ),
-      body: sessions.when(
+      // Clear of a camera cutout beside a phone held sideways.
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: sessions.when(
         loading: () => const Center(child: AdaptiveProgressIndicator()),
         error: (e, _) => _CenteredNotice(
           message: friendlyError(context.l10n, e, action: context.l10n.actionLoadLibrary),
@@ -187,6 +191,7 @@ class ImageLibraryScreen extends ConsumerWidget {
             ],
           );
         },
+      ),
       ),
     );
   }

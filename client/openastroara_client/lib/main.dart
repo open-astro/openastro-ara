@@ -106,7 +106,7 @@ class OpenAstroAraApp extends StatelessWidget {
       showPerformanceOverlay: kAraPerf,
       // The Linux planetarium overlay subscribes to this so the native GTK
       // webview hides when a route is pushed over the shell (no-op elsewhere).
-      navigatorObservers: [planetariumRouteObserver],
+      navigatorObservers: [planetariumRouteObserver, popupOnTopObserver],
       // Up to ShutdownSystemEvents, which tells the system.
       onNavigationNotification: (_) => false,
       // Always the same widget type above the Navigator, on or off — see

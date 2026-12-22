@@ -740,6 +740,60 @@ Map<String, dynamic> withDawnStop(Map<String, dynamic> root, String? dawn) =>
             : c,
     ]);
 
+/// Whether [block] is a target made for a rig with no guider: it measures how
+/// far the mount tracks alone, and nothing in it starts guiding.
+bool madeWithoutGuider(Map<String, dynamic> block) {
+  final types = [for (final c in childrenOf(block)) c[r'$type']];
+  return types.contains(trackingProbeType) && !types.contains(startGuidingType);
+}
+
+/// [root] with each target of [names] that was [madeWithoutGuider] guided: the
+/// probe gives its place, after focus and before the first frame, to Start
+/// Guiding, and dither (every [ditherEveryNExposures] frames, null: none) takes
+/// that of the loops' unguided triggers. The rest of the block stays as it is.
+/// The same [root] when there is none. Pure — unit-tested.
+Map<String, dynamic> withGuiding(
+  Map<String, dynamic> root,
+  Set<String> names, {
+  int? ditherEveryNExposures,
+}) {
+  bool due(Map<String, dynamic> c) =>
+      isContainer(c) && names.contains(c['Name']) && madeWithoutGuider(c);
+  if (!isContainer(root) || !childrenOf(root).any(due)) return root;
+  Map<String, dynamic> guided(Map<String, dynamic> node) {
+    if (node[r'$type'] == trackingProbeType) {
+      return _item(startGuidingType)..['CalibrateEachNight'] = true;
+    }
+    if (!isContainer(node)) return node;
+    final triggers = <Map<String, dynamic>>[];
+    var dither = ditherEveryNExposures;
+    for (final t in triggersOf(node)) {
+      final type = t[r'$type'];
+      if (type == unguidedExposureGuardType || type == centerAfterDriftType) {
+        if (dither != null) {
+          triggers.add(
+            triggerForType(ditherAfterExposuresType)!.build()
+              ..['AfterExposures'] = dither,
+          );
+          dither = null;
+        }
+      } else {
+        triggers.add(
+          type == meridianFlipTriggerType ? {...t, 'RecalibrateGuider': true} : t,
+        );
+      }
+    }
+    return withTriggers(
+      withChildren(node, [for (final c in childrenOf(node)) guided(c)]),
+      triggers,
+    );
+  }
+
+  return withChildren(root, [
+    for (final c in childrenOf(root)) due(c) ? guided(c) : c,
+  ]);
+}
+
 /// A queue of its own for a calibration [block] started with nothing queued.
 Map<String, dynamic> calibrationQueueBody(Map<String, dynamic> block) =>
     withChildren(

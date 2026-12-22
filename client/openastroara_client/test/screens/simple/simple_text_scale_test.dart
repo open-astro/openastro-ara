@@ -54,6 +54,7 @@ import 'package:openastroara/state/library/live_library_state.dart';
 import 'package:openastroara/widgets/inline_choices.dart';
 import 'package:openastroara/widgets/support/bug_report_card.dart';
 import 'package:openastroara/state/rig_setup_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart' show serverLinkUpProvider;
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
@@ -247,6 +248,8 @@ void main() {
               open == 'Calibration guide')
             guiderStatusProvider.overrideWith(_Guiding.new),
           // Both guide sets on file, so their Delete pair and its question show.
+          // On a narrow window the row leaves with the rig.
+          if (open == 'Guiding') serverLinkUpProvider.overrideWithValue(true),
           if (open == 'Calibration guide') guiderCalibrationProvider.overrideWith(_GuideBuilt.new),
           if (open.startsWith('Focus')) focuserProvider.overrideWith(_Focuser.new),
           // #1675: the Offsets picker over a seven-filter wheel, and its results table.
@@ -710,13 +713,15 @@ void main() {
         selectedTabIndexProvider.overrideWith(_StartOnLive.new),
         discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
         serverLinkUpProvider.overrideWithValue(true),
+        // A rig nobody said Not now for: the sheet opens by itself.
+        activeServerProvider.overrideWithValue(const AraServer(hostname: '192.0.2.10', port: 5555, uuid: 'rig-a')),
+        rigSetupDismissedPrefsProvider.overrideWith((ref, key) => _MemPrefs()..value = false),
         // The site, the guide scope and its calibration missing (the Guider not connected).
         rigSetupFactsProvider.overrideWith(
             (ref) => const RigSetupFacts(latitudeDeg: 0, longitudeDeg: 0, opticsConfigured: true, hasGuider: true)),
       ]);
       addTearDown(c.dispose);
       await c.read(simpleModeProvider.future);
-      c.read(rigSetupSheetProvider.notifier).set(true);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
         child: MaterialApp(
@@ -727,7 +732,9 @@ void main() {
           home: const SimpleShell(planetarium: SizedBox()),
         ),
       ));
-      await tester.pump();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       final l = lookupAppLocalizations(locale);
       final sheet = find.byKey(const Key('simple-rig-setup'));
       Finder inSheet(String text) => find.descendant(of: sheet, matching: find.text(text));

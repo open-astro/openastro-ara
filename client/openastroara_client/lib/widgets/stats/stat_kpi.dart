@@ -37,8 +37,7 @@ class StatKpi extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
+                  label, // whole: it wraps beside a wide value (a date on a phone)
                   style: theme.labelMedium?.copyWith(
                     color: AraColors.textSecondary,
                   ),

@@ -1732,7 +1732,7 @@ void main() {
           ]);
       const title = 'Orion Nebula + Running Man (M 42)';
       expect(find.text(title), findsNWidgets(2), reason: "one Tonight's Best tile, one Recent tile: M before NGC");
-      await tester.tap(find.byKey(const Key('simple-run-suggestion-Orion Nebula + Running Man')));
+      await tester.tap(find.byKey(const Key('simple-run-suggestion-NGC1976')));
       await tester.pump();
       expect(find.text(title), findsNWidgets(3), reason: "the plan header after a Tonight's Best tap agrees");
       await tester.tap(find.byKey(const Key('simple-run-recent-0')));
@@ -2250,6 +2250,17 @@ void main() {
       await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
           sel: null, tonight: [o]);
       expect(find.byKey(const Key('simple-run-best-see-all')), findsNothing);
+    });
+
+    testWidgets("tonight's best: one tile per target, also for two that share a name", (tester) async {
+      TonightSkyObject o(String id, double ra) => TonightSkyObject(
+          id: id, name: 'Twin Nebula', type: 'HII', magnitude: 5, raDeg: ra, decDeg: 40, altitudeDeg: 60, maxAltitudeDeg: 70);
+      await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          sel: null, tonight: [o('NGC 1', 10), o('NGC 2', 200), o('NGC 3', 10.2)]);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('simple-run-suggestion-NGC 1')), findsOneWidget);
+      expect(find.byKey(const Key('simple-run-suggestion-NGC 2')), findsOneWidget);
+      expect(find.byKey(const Key('simple-run-suggestion-NGC 3')), findsNothing, reason: 'NGC 1 again');
     });
 
     testWidgets('tonight\'s best: up to four suggestions, one tap picks the target', (tester) async {
@@ -3346,6 +3357,7 @@ void main() {
       await tester.tap(find.byKey(const Key('simple-shutter')));
       await tester.pumpAndSettle();
       expect(_clockQuestions(c), hasLength(1), reason: 'a second tap adds no second pill');
+      expect(_clockQuestions(c).single.raised, greaterThan(_clockQuestions(c).single.id), reason: 'it asks again');
       expect(seq.calls.where((call) => call.startsWith('start ')), isEmpty);
       _clockQuestions(c).single.actions.last.onPressed();
       await tester.pumpAndSettle();

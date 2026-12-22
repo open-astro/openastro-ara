@@ -929,6 +929,18 @@ void main() {
     }
   });
 
+  testWidgets("a page that takes a dead one's place hears how far the app's cards cover it", (tester) async {
+    final c = await _start(tester, Look.simple);
+    await _says(tester, 'ready');
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    await _told(tester);
+    _web.fail(WebViewProcessRecovery.recreate);
+    await settle(tester);
+    await _answersUntil(tester, () => _web.loaded.length > 1);
+    expect([for (final t in await _told(tester)) t['type']], contains('cover'));
+    await closeLook(tester, c);
+  });
+
   testWidgets('a page the system killed while it was put away loads again when it is asked for', (
     tester,
   ) async {

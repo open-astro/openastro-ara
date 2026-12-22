@@ -76,9 +76,19 @@ class SimpleMessage {
     this.origin,
     this.sticky = false,
     this.fromRig = false,
-  });
+    this.urgent = false,
+    int? raised,
+  }) : raised = raised ?? id;
 
   final int id;
+
+  /// Its place in the order of asking: its [id], or later when it was asked
+  /// again ([SimpleMessagesNotifier.raise]).
+  final int raised;
+
+  /// It answers a tap just made, or cannot wait: on a phone it opens over the
+  /// Rig setup sheet too.
+  final bool urgent;
   final SimpleMessageKind kind;
   final String title;
   final String? detail;
@@ -96,6 +106,19 @@ class SimpleMessage {
   /// One of the rig's notices, which can stay up all night: Monitor's top line
   /// puts what is wrong now before it.
   final bool fromRig;
+
+  SimpleMessage _raisedAt(int raised) => SimpleMessage(
+    id: id,
+    kind: kind,
+    title: title,
+    detail: detail,
+    actions: actions,
+    origin: origin,
+    sticky: sticky,
+    fromRig: fromRig,
+    urgent: true,
+    raised: raised,
+  );
 }
 
 /// True while Simple Mode's shell is the screen on top, showing its own
@@ -118,6 +141,10 @@ final simpleShellOnTopProvider =
 /// The pills showing, newest first.
 class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
   var _next = 0;
+
+  /// The newest message the person folded away on a phone, on the main screen
+  /// or on a page over it: neither opens it again by itself.
+  int foldedTo = -1;
   final _timers = <int, Timer>{};
 
   @override
@@ -138,6 +165,7 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
     SimpleStatusOrigin? origin,
     bool sticky = false,
     bool fromRig = false,
+    bool urgent = false,
   }) {
     final id = _next++;
     state = [
@@ -150,6 +178,7 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
         origin: origin,
         sticky: sticky,
         fromRig: fromRig,
+        urgent: urgent,
       ),
       ...state,
     ];
@@ -157,6 +186,18 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
       _timers[id] = Timer(kSimpleResultLife, () => dismiss(id));
     }
     return id;
+  }
+
+  /// Asked again by a tap while it still shows: first in the list, and on a
+  /// phone it opens again if it was folded away.
+  void raise(int id) {
+    final asked = state.where((m) => m.id == id).firstOrNull;
+    if (asked == null) return;
+    state = [
+      asked._raisedAt(_next++),
+      for (final m in state)
+        if (m.id != id) m,
+    ];
   }
 
   /// Drops every question: their buttons belong to the shell that asked.

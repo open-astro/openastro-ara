@@ -12,6 +12,7 @@ import '../services/mount_pose_reason.dart' show MountHomeAsk;
 import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
+import 'guider/guider_state.dart' show guiderStatusProvider;
 import 'saved_server_state.dart';
 import 'sequencer/create_imaging_run.dart';
 import 'sequencer/rig_capabilities_state.dart';
@@ -21,6 +22,7 @@ import 'settings/filter_set_state.dart';
 import 'simple_messages_state.dart';
 import 'time_sync_state.dart';
 import 'settings/imaging_defaults_state.dart';
+import 'settings/phd2_settings_state.dart' show phd2SettingsProvider;
 import 'settings/site_settings_state.dart';
 import '../services/dso_catalog_service.dart'
     show
@@ -1453,7 +1455,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
     final children = childrenOf(body);
     children.insert(to, children.removeAt(from));
-    await api.updateSequence(id, body: withChildren(body, children));
+    await _save(api, id, withChildren(body, children));
   }
 
   /// Edit target [i]'s rows (one not started yet): its block is replaced on
@@ -1574,7 +1576,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final at = indexOfTargetBlock(body, name);
       if (at >= 0) await api.removeRunItem(id, [at]);
     } else if (removeTargetFromRunBody(body, name) case final next?) {
-      await api.updateSequence(id, body: next);
+      await _save(api, id, next);
     }
   }
 
@@ -1701,7 +1703,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           item: block,
         );
       } else {
-        await api.updateSequence(id, body: appendTargetToRunBody(body, block));
+        await _save(api, id, appendTargetToRunBody(body, block));
       }
       final at = targets.indexWhere((t) => t.calibration);
       if (at >= 0) await _moveBefore(id, kEndFlatsBlockName, targets[at].name);
@@ -1764,6 +1766,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             SimpleMessageKind.question,
             l.calibrationStartQueue,
             origin: SimpleStatusOrigin.plan,
+            urgent: true,
             actions: [
               SimpleMessageAction(l.calibrationNotNow, () {}),
               SimpleMessageAction(l.calibrationStartQueueNow, () => startQueue()),
@@ -1814,7 +1817,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           item: block,
         );
       } else {
-        await api.updateSequence(id, body: appendTargetToRunBody(body, block));
+        await _save(api, id, appendTargetToRunBody(body, block));
       }
       state = state.copyWith(
         targets: [...state.targets, _calibrationTarget(calibrationBlockTime(block))],
@@ -1888,6 +1891,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final open = _clockAsk;
     if (open != null && !open.isCompleted) {
       if (ref.read(simpleMessagesProvider).any((m) => m.id == _clockAskId)) {
+        messages.raise(_clockAskId!);
         return false;
       }
       open.complete(false); // its pill went unanswered (the shell closed)
@@ -1899,6 +1903,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       SimpleMessageKind.question,
       clockWrongText(l, clockErr),
       origin: SimpleStatusOrigin.plan,
+      urgent: true,
       actions: [
         SimpleMessageAction(l.calibrationNotNow, () {
           messages.dismiss(qid!);
@@ -1958,6 +1963,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// #1560 — every target stops at dawn only when the queue starts in the
   /// dark: the daemon would read a dawn stop started in daylight as already
   /// past and skip every target. The queue was made with a guess.
+  ///
+  /// A target queued before the rig had a guider has no Start Guiding step,
+  /// and Preflight starts none (user, 2026-12-22): with a guider there now it
+  /// gets one, in the same write, so a start that breaks off loses nothing.
   Future<bool> _settlePlan() async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
@@ -1984,8 +1993,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       final newDawn = dawn != state.dawnStop;
       if (newDawn) settled = withDawnStop(settled, dawn);
+      settled = await _withGuiding(settled);
       if (!identical(settled, body)) {
-        await api.updateSequence(id, body: settled);
+        await _save(api, id, settled);
       }
       if (newDawn) state = state.copyWith(dawnStop: dawn, settleDawn: true);
       return true;
@@ -1997,6 +2007,44 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         ),
       );
       return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _withGuiding(Map<String, dynamic> body) async {
+    final names = {
+      for (final t in state.targets)
+        if (t.guide && !t.calibration) t.name,
+    };
+    final phd2 = ref.read(phd2SettingsProvider.notifier);
+    if (!childrenOf(body).any(
+          (c) => names.contains(c['Name']) && madeWithoutGuider(c),
+        ) ||
+        !guiderConfigured(ref.read(guiderStatusProvider).value, phd2.saved)) {
+      return body;
+    }
+    // Its settings may not be in yet: the dither is never this app's guess.
+    if (phd2.saved == null) await hydratePlanningSettings(ref.container);
+    final guide = phd2.savedOrThrow;
+    return withGuiding(
+      body,
+      names,
+      ditherEveryNExposures: guide.ditherEnabled
+          ? math.max(1, guide.ditherEveryNFrames)
+          : null,
+    );
+  }
+
+  /// Saves the queue's [body] on the rig. Standard's Sequence tab gets it too
+  /// when it holds this queue: the next target is added to what it holds, and
+  /// an old copy there would bring back what was taken out.
+  Future<void> _save(
+    SequenceClient api,
+    String id,
+    Map<String, dynamic> body,
+  ) async {
+    final saved = await api.updateSequence(id, body: body);
+    if (ref.read(sequenceEditorProvider)?.id == id) {
+      ref.read(sequenceEditorProvider.notifier).load(saved);
     }
   }
 

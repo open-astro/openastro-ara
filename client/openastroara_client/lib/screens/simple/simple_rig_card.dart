@@ -40,10 +40,14 @@ AraServer? parseRigAddress(String text) {
 const double _kRowBesideWidth = 260;
 
 class SimpleRigCard extends ConsumerStatefulWidget {
-  const SimpleRigCard({super.key, this.onClose});
+  const SimpleRigCard({super.key, this.onClose, this.address});
 
   /// Folds the card back into its bar (a narrow window); null hides ×.
   final VoidCallback? onClose;
+
+  /// The address being typed, where it outlives the card (a phone turned, a
+  /// panel opened over it); else the card's own.
+  final TextEditingController? address;
 
   @override
   ConsumerState<SimpleRigCard> createState() => _SimpleRigCardState();
@@ -54,9 +58,12 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
   /// the last two rescans, not once while the card was up.
   final _seen = <AraServer, int>{};
   int _scan = 0;
-  final _address = TextEditingController();
+  late final _address = widget.address ?? TextEditingController();
   Timer? _rescan;
-  bool _addressOpen = false;
+  late bool _addressOpen = _address.text.isNotEmpty;
+
+  /// The keyboard comes by itself only for a field that was just asked for.
+  bool _addressAsked = false;
 
   /// The rig being connected, while its handshake runs.
   AraServer? _connecting;
@@ -94,7 +101,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
   void dispose() {
     unawaited(MulticastLock.release());
     _rescan?.cancel();
-    _address.dispose();
+    if (widget.address == null) _address.dispose();
     _closeFocus.dispose();
     super.dispose();
   }
@@ -282,7 +289,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                   alignment: Alignment.centerLeft,
                   child: TextButton(
                     key: const Key('simple-rig-card-address-open'),
-                    onPressed: () => setState(() => _addressOpen = true),
+                    onPressed: () => setState(() => _addressOpen = _addressAsked = true),
                     child: Text(l10n.simpleRigAddByAddress),
                   ),
                 )
@@ -294,7 +301,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                       child: TextField(
                         key: const Key('simple-rig-card-address'),
                         controller: _address,
-                        autofocus: true,
+                        autofocus: _addressAsked,
                         style: kSimpleText,
                         decoration: InputDecoration(
                           labelText: l10n.simpleRigAddByAddress,

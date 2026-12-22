@@ -13,7 +13,6 @@ import 'package:openastroara/state/focus/autofocus_live_state.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
-import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/services/polar_align_api.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
@@ -157,7 +156,7 @@ class _Guider extends GuiderStatusNotifier {
   Future<void> startGuiding() async => _asks.add('startGuiding');
 }
 
-Future<ProviderContainer> _container({bool prefs = true, bool refuseTracking = false}) async {
+Future<ProviderContainer> _container({bool prefs = true}) async {
   _asks.clear();
   final c = ProviderContainer(
     overrides: [
@@ -165,7 +164,7 @@ Future<ProviderContainer> _container({bool prefs = true, bool refuseTracking = f
       nightFocusStateProvider.overrideWith((ref) => ref.watch(_focus)),
       nightPolarAlignStateProvider.overrideWith((ref) => ref.watch(_aligned)),
       polarAlignApiProvider.overrideWithValue(_PolarApi()),
-      mountProvider.overrideWith(() => _Mount()..refuse = refuseTracking),
+      mountProvider.overrideWith(_Mount.new),
       guiderStatusProvider.overrideWith(_Guider.new),
       simplePermanentPierPrefsProvider.overrideWithValue(_Prefs(false)),
       simpleModePrefsProvider.overrideWithValue(_Prefs(prefs)),
@@ -497,8 +496,7 @@ void main() {
     });
   });
 
-  // Falsified by: simple_preflight_state.dart _go, call startGuiding instead of startGuidingTracked.
-  test('2026-11-14: the Guide step turns tracking on before it starts the guider', () async {
+  test('the Guide step asks the rig for nothing: no tracking, no guiding', () async {
     final c = await _container();
     await c.read(simpleModeProvider.future);
     await c.read(guiderStatusProvider.future);
@@ -509,22 +507,6 @@ void main() {
     c.read(simplePreflightProvider.notifier).next();
     await Future<void>.delayed(Duration.zero);
     expect(c.read(simplePreflightProvider), SimplePreflightStep.guide);
-    expect(_asks, ['tracking:true', 'startGuiding']);
-  });
-
-  // Falsified by: mount_state.dart ensureTracking, return true after the last refused try.
-  test('a mount that refuses tracking every time: no guiding, an error pill', () async {
-    final c = await _container(refuseTracking: true);
-    await c.read(simpleModeProvider.future);
-    await c.read(guiderStatusProvider.future);
-    c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
-    c.read(_focus.notifier).set(SetupStepState.done);
-    c.read(_aligned.notifier).set(SetupStepState.done);
-    c.read(simplePreflightProvider.notifier).start();
-    c.read(simplePreflightProvider.notifier).next();
-    await Future<void>.delayed(const Duration(seconds: 6));
-    expect(_asks.where((a) => a == 'tracking:true').length, 5);
-    expect(_asks, isNot(contains('startGuiding')));
-    expect(c.read(simpleMessagesProvider), isNotEmpty);
+    expect(_asks, isEmpty);
   });
 }

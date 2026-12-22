@@ -222,6 +222,10 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     ),
   };
 
+  /// The last word on [type], for tests.
+  @visibleForTesting
+  Map<String, Object?>? told(String type) => _now[type];
+
   void _push(Map<String, Object?> now) => _server?.pushCommand(
     jsonEncode({...now, if (now['type'] == 'site') 'sites': _sites}),
     key: now['type']! as String,
@@ -380,7 +384,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     final url = Uri.parse('${server.baseUrl}/index.html')
         .replace(queryParameters: query);
     _up = false;
-    for (final type in ['visibility', 'scopeBox']) {
+    for (final type in ['visibility', 'scopeBox', 'cover']) {
       if (_now[type] case final now?) _push(now);
     }
     // Linux: Flutter's GTK embedder can't give an embedded web view a shared GL

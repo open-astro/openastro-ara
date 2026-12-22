@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../screens/simple/simple_shell.dart' show SimpleSegments;
+import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 import '../../state/sky_atlas/tonight_sky_state.dart';
 import '../../state/sky_atlas/tonights_best_list_state.dart';
 import '../../theme/ara_colors.dart';
@@ -199,11 +200,10 @@ class BestControls extends ConsumerWidget {
 /// the list is ranked.
 String? bestCount(BuildContext context, WidgetRef ref) {
   final shown = ref.watch(tonightsBestListProvider).value?.length;
-  final total = ref
-      .watch(tonightsBestProvider)
-      .value
-      ?.where((o) => o.maxAltitudeDeg > 0)
-      .length;
+  final ranked = ref.watch(tonightsBestProvider).value;
+  final total = ranked == null
+      ? null
+      : oneRowPerTarget(ranked).where((o) => o.maxAltitudeDeg > 0).length;
   return shown == null || total == null
       ? null
       : context.l10n.bestCount(shown, total);
