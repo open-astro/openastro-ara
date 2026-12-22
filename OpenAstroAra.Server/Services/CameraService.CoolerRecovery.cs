@@ -136,11 +136,12 @@ public sealed partial class CameraService {
     }
 
     /// <summary>
-    /// Holds a plan's light or dark (anything filed as one) while the sensor is still warm from a cooler
-    /// that had been cold and stopped. Reached is judged as in <see cref="CoolCamera"/>. A cooler that does
-    /// not come back, or a sensor that stays warm, pauses the run (<see cref="CoolerStoppedException"/>);
-    /// one that runs at full power and gets no colder is a warm night, and the plan goes on. A cooler that
-    /// is switched off or given a new set-point meanwhile holds nothing up.
+    /// Holds a plan's light or dark (anything filed as one) after a cooler that worked has stopped
+    /// (<see cref="CoolerResponseWatch.Dropped"/>). Reached, progress and giving up are judged as in
+    /// <see cref="CoolCamera"/>. A cooler that does not come back, or a sensor that stays warm with power to
+    /// spare, pauses the run (<see cref="CoolerStoppedException"/>), and Resume waits again. A cooler that runs
+    /// at full power and gets no colder is a warm night: the plan goes on. A cooler that is switched off or
+    /// given a new set-point meanwhile holds nothing up.
     /// </summary>
     private async Task WaitForColdSensorAsync(string imageType, IProgress<ApplicationStatus>? progress, CancellationToken ct) {
         if (MapFrameType(imageType) is not (FrameType.Light or FrameType.Dark) || !CoolerCommandedOn) {
@@ -157,8 +158,7 @@ public sealed partial class CameraService {
         if (stopped) {
             await RetryCoolerAsync().ConfigureAwait(false);
         }
-        var best = double.PositiveInfinity;
-        TimeSpan waited = TimeSpan.Zero, idle = TimeSpan.Zero, pinned = TimeSpan.Zero;
+        CoolingStall? stall = null;
         while (true) {
             double target;
             lock (_gate) {
@@ -175,25 +175,22 @@ public sealed partial class CameraService {
                 }
             }
             var distance = Distance(now.Temperature, target);
-            if (best - distance >= CoolingProgressC) {
-                best = distance;
-                idle = TimeSpan.Zero;
-                pinned = TimeSpan.Zero;
+            if (stall is null) {
+                stall = new CoolingStall(distance);
+                LogWaitingForColdSensor(now.Temperature, target);
+            } else {
+                stall.Poll(distance, Saturated(now.CoolerPowerPct, cooling: true));
             }
-            if (idle >= CoolingStallTimeout || waited >= CoolingRegulatingTimeout) {
+            if (stall.AtFullPower || (stall.WithHeadroom && distance <= AtTargetToleranceC)) {
                 lock (_gate) {
-                    // Resume goes on from here, unless the cooler is found stopped again.
                     _coolerResponse.EndDrop();
                 }
-                if (pinned >= CoolingStallTimeout || distance <= AtTargetToleranceC) {
-                    LogColdSensorGoesOn(now.Temperature, target);
-                    return;
-                }
-                throw new CoolerStoppedException(string.Create(CultureInfo.InvariantCulture,
-                    $"The camera's cooler stopped, and the sensor is still at {now.Temperature:0.#} °C (set-point {target:0.#} °C) after Ara switched it on again. Check the camera's 12 V cable, then press Resume."));
+                LogColdSensorGoesOn(now.Temperature, target);
+                return;
             }
-            if (waited == TimeSpan.Zero) {
-                LogWaitingForColdSensor(now.Temperature, target);
+            if (stall.WithHeadroom) {
+                throw new CoolerStoppedException(string.Create(CultureInfo.InvariantCulture,
+                    $"The camera's cooler stopped, and the sensor is still at {now.Temperature:0.#} °C (set-point {target:0.#} °C) after Ara switched it on again. Check the camera's 12 V cable, then press Resume and Ara waits for it again. {GoOnWithoutCooling}"));
             }
             progress?.Report(new ApplicationStatus {
                 Status = string.Create(CultureInfo.InvariantCulture, $"Waiting for the camera to cool to {target:0.#} °C again"),
@@ -201,9 +198,6 @@ public sealed partial class CameraService {
             await CoolingDelay(CoolingPollInterval, ct).ConfigureAwait(false);
             now = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
                 ?? throw new CameraUnavailableException(CameraNotConnectedMessage);
-            waited += CoolingPollInterval;
-            idle += CoolingPollInterval;
-            pinned = now.CoolerPowerPct >= 99 ? pinned + CoolingPollInterval : TimeSpan.Zero;
         }
     }
 
@@ -221,7 +215,9 @@ public sealed partial class CameraService {
     /// <summary>What a run paused for a dead cooler tells the user.</summary>
     internal const string CoolerStoppedText =
         "The camera's cooler is not cooling. Check the camera's 12 V cable, then press Resume and Ara switches the cooler on again. "
-        + "To go on without cooling, switch the cooler off first.";
+        + GoOnWithoutCooling;
+
+    private const string GoOnWithoutCooling = "To go on without cooling, switch the cooler off first.";
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera cooler switched {State}, set-point {TargetC} °C")]
     private partial void LogCoolerSet(string state, double? targetC);

@@ -714,9 +714,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
 
             var telemetry = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
                 ?? throw new InvalidOperationException("camera is not connected");
-            var best = Distance(telemetry.Temperature, target);
-            var idle = TimeSpan.Zero;
-            var pinned = TimeSpan.Zero; // consecutive no-progress polls at saturated (or unreadable) power
+            var stall = new CoolingStall(Distance(telemetry.Temperature, target));
             while (!Reached(telemetry.Temperature, target, cooling)) {
                 var span = Math.Abs(start - target);
                 ReportCooling(progress, label, target, double.IsNaN(span) || span == 0 ? 0 : 1 - (Distance(telemetry.Temperature, target) / span));
@@ -726,22 +724,14 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
                 if (CoolerNotResponding(telemetry.CoolerOn, CoolingPollInterval)) {
                     return NotRespondingShortfall();
                 }
-                var distance = Distance(telemetry.Temperature, target);
-                if (best - distance >= CoolingProgressC) {
-                    best = distance;
-                    idle = TimeSpan.Zero;
-                    pinned = TimeSpan.Zero;
-                    continue;
-                }
-                idle += CoolingPollInterval;
-                pinned = Saturated(telemetry.CoolerPowerPct, cooling) ? pinned + CoolingPollInterval : TimeSpan.Zero;
-                if (pinned >= CoolingStallTimeout || idle >= CoolingRegulatingTimeout) {
+                stall.Poll(Distance(telemetry.Temperature, target), Saturated(telemetry.CoolerPowerPct, cooling));
+                if (stall.AtFullPower || stall.WithHeadroom) {
                     var power = telemetry.CoolerPowerPct is double p ? p.ToString("0", CultureInfo.InvariantCulture) + " %" : "unknown";
-                    var bound = pinned >= CoolingStallTimeout
-                        ? string.Create(CultureInfo.InvariantCulture, $"pinned at that power for {pinned.TotalMinutes:0} min")
-                        : string.Create(CultureInfo.InvariantCulture, $"still regulating after {idle.TotalMinutes:0} min");
+                    var bound = stall.AtFullPower
+                        ? string.Create(CultureInfo.InvariantCulture, $"pinned at that power for {stall.Pinned.TotalMinutes:0} min")
+                        : string.Create(CultureInfo.InvariantCulture, $"still regulating after {stall.Idle.TotalMinutes:0} min");
                     return string.Create(CultureInfo.InvariantCulture,
-                        $"could not reach {target:0.#} °C (sensor at {telemetry.Temperature:0.#} °C, cooler power {power}, no progress for {idle.TotalMinutes:0} min, {bound})");
+                        $"could not reach {target:0.#} °C (sensor at {telemetry.Temperature:0.#} °C, cooler power {power}, no progress for {stall.Idle.TotalMinutes:0} min, {bound})");
                 }
             }
             return null;
@@ -750,6 +740,30 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
             // toward a target nobody is waiting for.
             await HoldSetpointAtSensorAsync(offsAtStart).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>How long a sensor has not closed on its target, one poll at a time. Progress restarts it.</summary>
+    private sealed class CoolingStall(double distance) {
+        private double _best = distance;
+
+        /// <summary>Time without progress.</summary>
+        public TimeSpan Idle { get; private set; }
+
+        /// <summary>Consecutive no-progress polls at saturated (or unreadable) power.</summary>
+        public TimeSpan Pinned { get; private set; }
+
+        public bool AtFullPower => Pinned >= CoolingStallTimeout;
+        public bool WithHeadroom => Idle >= CoolingRegulatingTimeout;
+
+        public void Poll(double distance, bool saturated) {
+            if (_best - distance >= CoolingProgressC) {
+                _best = distance;
+                Idle = Pinned = TimeSpan.Zero;
+                return;
+            }
+            Idle += CoolingPollInterval;
+            Pinned = saturated ? Pinned + CoolingPollInterval : TimeSpan.Zero;
         }
     }
 

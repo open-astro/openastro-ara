@@ -402,15 +402,57 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_light_that_stays_warm_with_the_cooler_barely_working_is_refused_after_two_minutes() {
+        public async Task A_light_goes_on_when_the_power_dips_below_full_once() {
+            camera.OnCoolerWrite = _ => camera.PowerPct = 100;
+            Drop(sensorC: -5);
+            var polls = 0;
+            onDelay = () => camera.PowerPct = ++polls == 3 ? 98 : 100;
+            await Capture();
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromSeconds(135)), "2 min from the dip");
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_light_goes_on_after_two_minutes_when_the_power_cannot_be_read() {
+            camera.PowerUnreadable = true;
+            Drop(sensorC: -5);
+            camera.Cooling = false; // the write switches it on again
+            await Capture();
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_light_waits_as_long_as_the_sensor_gets_colder() {
+            camera.OnCoolerWrite = _ => camera.PowerPct = 100;
+            Drop(sensorC: 20);
+            onDelay = () => camera.SensorC -= 0.2; // 2.4 °C a minute
+
+            await Capture();
+
+            Assert.That(camera.SensorC, Is.EqualTo(-9).Within(0.21));
+            Assert.That(waited, Is.GreaterThan(TimeSpan.FromMinutes(11)));
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_light_that_stays_warm_with_power_to_spare_is_refused_after_ten_minutes_and_Resume_waits_again() {
             camera.OnCoolerWrite = _ => camera.PowerPct = 40;
             Drop(sensorC: 5);
 
             var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
 
-            Assert.That(ex!.Message, Does.Contain("still at 5 °C").And.Contain("press Resume"));
-            Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
+            Assert.That(ex!.Message, Does.Contain("still at 5 °C").And.Contain("press Resume").And.Contain("switch the cooler off first"));
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(10)));
             Assert.That(camera.Exposures, Is.Zero);
+
+            onDelay = () => {
+                Assert.That(camera.Exposures, Is.Zero, "Resume does not take the light warm");
+                camera.SensorC -= 5;
+            };
+            await Capture();
+            Assert.That(camera.SensorC, Is.EqualTo(-10));
+            Assert.That(camera.Exposures, Is.EqualTo(1));
         }
 
         [Test]

@@ -255,7 +255,8 @@ namespace OpenAstroAra.Test {
         public volatile bool HoldsImage;
         public double CCDTemperature { get { Interlocked.Increment(ref _runtimeReads); return SensorC; } }
         public bool CoolerOn { get => Cooling; set { CoolerWrites.Enqueue(value); OnCoolerWrite?.Invoke(value); Cooling = value; } }
-        public double CoolerPower => PowerPct;
+        public volatile bool PowerUnreadable;
+        public double CoolerPower => PowerUnreadable ? throw new InvalidOperationException("no cooler power") : PowerPct;
         public double SetCCDTemperature { get; set; } = -10;
         public double HeatSinkTemperature => throw new ASCOM.NotImplementedException(nameof(HeatSinkTemperature));
         public short PercentCompleted => 0;
