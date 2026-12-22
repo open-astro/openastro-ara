@@ -3037,11 +3037,12 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - `live_sigma_arcmin` is a number from the first live reading on (null before it).
 - A live frame is read at the middle of its exposure, against where the scope stood when the mount's tracking-off command returned.
 - The wait for a guide-camera frame is its exposure and 31 s more (it was 31 s for every exposure).
+- The number is exact for knob turns of any size (it was a small-turn formula). `readout_caution: "altitude_weak"` keeps its 0.2 limit, with ψ now counted from the mount axis's azimuth, not the pole's; under |cos ψ| 0.1 a small altitude turn is still held back until it stands out from solve noise, and only under 0.05 is a big one under-read too (it was 0.1).
 
 **Reasoning:** 2026-12-21: the plain 8-reading mean showed a number over 1′ from the frame's own reading 34 times in 162 frames, by up to 2.84′, and the solve's time read as a knob turn far from the pole.
 
 **Compatibility:** one additive event field; no status field and no route changes. An older client ignores it.
 
-**Spec ref:** `Services/PolarAlignLiveSmoother.cs`, `Services/PolarAlignService.LiveSmoothing.cs`, `Services/PolarAlignService.Readout.cs`, `Services/PolarAlignService.cs` (`MidExposure`, `CaptureWait`); tests `PolarAlignLiveSmootherTest`, `PolarAlignServiceTest.LiveReadout`.
+**Spec ref:** `Services/PolarAlignLiveSmoother.cs`, `Services/PolarAlignService.LiveSmoothing.cs`, `Services/PolarAlignService.Readout.cs`, `Services/PolarAlignService.cs` (`MidExposure`, `CaptureWait`); `Services/PolarAlignGeometry.cs` (`KnobTurns`); tests `PolarAlignLiveSmootherTest`, `PolarAlignLiveReadoutAccuracyTest`, `PolarAlignServiceTest.LiveReadout`.
 
 **Related:** #2072.
