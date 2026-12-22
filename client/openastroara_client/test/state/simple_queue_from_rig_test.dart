@@ -377,6 +377,40 @@ void main() {
     );
   });
 
+  test("a target removed in Simple leaves the unsaved settings of Standard's Sequence tab", () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _oiii);
+    final id = rig.bodies.keys.single;
+    final editor = phone.read(sequenceEditorProvider.notifier)..load(await rig.getSequenceDetail(id));
+    Iterable<Object?> exposures(Map<String, dynamic> n) => [n['ExposureTime'], ...childrenOf(n).expand(exposures)].nonNulls;
+    NodePath? exposure(Map<String, dynamic> n, NodePath at) {
+      if (n['ExposureTime'] != null) return at;
+      for (final (i, c) in childrenOf(n).indexed) {
+        if (exposure(c, [...at, i]) case final found?) return found;
+      }
+      return null;
+    }
+
+    Map<String, dynamic> body() => phone.read(sequenceEditorProvider)!.body;
+    final m42 = indexOfTargetBlock(body(), 'M42');
+    editor.setNodeField(exposure(childrenOf(body())[m42], [m42])!, 'ExposureTime', 77.0);
+    expect(exposures(body()), contains(77.0), reason: 'precondition');
+
+    await phone.read(simpleRunProvider.notifier).remove(0);
+
+    expect(indexOfTargetBlock(body(), 'Andromeda Galaxy'), -1);
+    expect(exposures(body()), contains(77.0));
+    expect(phone.read(sequenceEditorProvider)!.isDirty, isTrue, reason: 'still to be saved');
+
+    // A step moved there has no place in the new queue: the tab shows the queue as it is.
+    await _queue(phone, _m31, _lrgb);
+    editor.load(await rig.getSequenceDetail(id));
+    editor.removeNode([indexOfTargetBlock(body(), 'M42')]);
+    expect(phone.read(sequenceEditorProvider)!.isDirty, isTrue, reason: 'precondition');
+    await phone.read(simpleRunProvider.notifier).remove(1);
+    expect(body(), rig.bodies[id]);
+  });
+
   test('a target queued without guiding stays so when the queue starts', () async {
     final c = _device(rig, guider: true);
     await _queue(c, _m31, _lrgb, guide: false);

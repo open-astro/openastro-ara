@@ -2036,7 +2036,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// Saves the queue's [body] on the rig. Standard's Sequence tab gets it too
   /// when it holds this queue: the next target is added to what it holds, and
-  /// an old copy there would bring back what was taken out.
+  /// an old copy there would bring back what was taken out. Settings changed
+  /// there and not saved yet stay; steps moved or added there and not saved do
+  /// not, since they have no place in the new queue.
   Future<void> _save(
     SequenceClient api,
     String id,
@@ -2044,7 +2046,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   ) async {
     final saved = await api.updateSequence(id, body: body);
     if (ref.read(sequenceEditorProvider)?.id == id) {
-      ref.read(sequenceEditorProvider.notifier).load(saved);
+      final editor = ref.read(sequenceEditorProvider.notifier)..adopt(saved);
+      if (!identical(ref.read(sequenceEditorProvider)?.originalBody, saved.body)) {
+        editor.load(saved);
+      }
     }
   }
 
