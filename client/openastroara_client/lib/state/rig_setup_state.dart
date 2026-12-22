@@ -182,6 +182,11 @@ class RigSetupSheetController extends Notifier<bool> {
   @override
   bool build() => false;
 
+  // Set again for another rig while still on: its readers also check which rig
+  // it opened for.
+  @override
+  bool updateShouldNotify(bool previous, bool next) => true;
+
   void set(bool open) => state = open;
 }
 

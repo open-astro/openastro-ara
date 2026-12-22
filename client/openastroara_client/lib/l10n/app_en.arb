@@ -1675,7 +1675,7 @@
   },
   "simplePreflightStepGuide": "Guide",
   "@simplePreflightStepGuide": {
-    "description": "Preflight's step that starts guiding"
+    "description": "Preflight's step that gets guiding ready; the plan starts it"
   },
   "simplePreflightStepDone": "{step}, done",
   "@simplePreflightStepDone": {
@@ -4056,6 +4056,10 @@
   "shellModeGuide": "Guider",
   "@shellModeGuide": {
     "description": "Guider mode: the guider's settings and guiding with the guide camera, started by the shutter"
+  },
+  "preflightGuidingWithImaging": "Guiding starts by itself when imaging starts.",
+  "@preflightGuidingWithImaging": {
+    "description": "Preflight's Guide step, while the guider is idle: nothing guides before Preflight is done"
   },
   "preflightNextGuide": "Next: Guide",
   "@preflightNextGuide": {

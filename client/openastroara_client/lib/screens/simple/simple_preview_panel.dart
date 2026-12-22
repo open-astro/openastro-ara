@@ -30,6 +30,7 @@ import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/guider/guider_build_activity_state.dart';
+import 'simple_message_pills.dart' show simpleMessagesFold;
 import 'simple_calibration.dart' show simpleCalibrationProgress;
 import 'simple_solve_panel.dart';
 import 'companion_portrait_shell.dart' show companionPortrait;
@@ -375,7 +376,10 @@ class SimpleInfoPanel extends ConsumerWidget {
       (l10n.previewClipped, clipped),
     ];
     // Solve frame beside the numbers, on the frame shown (ADR 0027).
-    return SimpleSolvePanel(facts: facts, phone: companionPortrait(context, ref));
+    return SimpleSolvePanel(
+      facts: facts,
+      phone: companionPortrait(context, ref) || simpleMessagesFold(context),
+    );
   }
 }
 
@@ -1528,11 +1532,12 @@ class SimpleShutterButton extends StatelessWidget {
 void simpleSayWhy(BuildContext context, String why) {
   final container = ProviderScope.containerOf(context, listen: false);
   final messages = container.read(simpleMessagesProvider.notifier);
-  if (container.read(simpleMessagesProvider).any((m) => m.title == why)) {
-    return;
-  }
-  final id = messages.show(SimpleMessageKind.warning, why);
-  Timer(kSimpleResultLife, () => messages.dismiss(id));
+  final shown = container
+      .read(simpleMessagesProvider)
+      .where((m) => m.title == why)
+      .firstOrNull;
+  if (shown != null) return messages.raise(shown.id);
+  messages.show(SimpleMessageKind.refused, why);
 }
 
 /// What the camera is doing, as a small pill on the image (like a camera's
@@ -1760,10 +1765,14 @@ class SimpleStatusPill extends ConsumerStatefulWidget {
     this.onFirstHeight,
     this.onOpen,
     this.hairlineBelow = false,
+    this.firstOnly = false,
   });
 
   /// Messages follow in the card: a hairline closes the last line.
   final bool hairlineBelow;
+
+  /// The top line alone, with no hairline: the card is folded.
+  final bool firstOnly;
 
   /// The top pill's height, 0 with none: a pill grows with large text.
   final ValueChanged<double>? onFirstHeight;
@@ -2535,6 +2544,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
       pills: pills,
       onFirstHeight: widget.onFirstHeight,
       onOpen: widget.onOpen,
+      firstOnly: widget.firstOnly,
       hairlineBelow: widget.hairlineBelow,
     );
   }
@@ -2563,10 +2573,13 @@ class _StatusPillStack extends StatefulWidget {
     this.onFirstHeight,
     this.onOpen,
     this.hairlineBelow = false,
+    this.firstOnly = false,
   });
 
   /// Messages follow in the card: a hairline closes the last line.
   final bool hairlineBelow;
+
+  final bool firstOnly;
 
   final ValueChanged<double>? onFirstHeight;
 
@@ -2592,7 +2605,12 @@ class _StatusPillStackState extends State<_StatusPillStack> {
       kept.minimum.cancel();
       _kept.remove(origin);
     } else {
+      // By a timer, not the fade's end: folded, only the first line is drawn.
       kept.fading = true;
+      kept.minimum.cancel();
+      kept.minimum = Timer(_kPillFade, () {
+        if (mounted && kept.fading) setState(() => _kept.remove(origin));
+      });
     }
   }
 
@@ -2666,22 +2684,21 @@ class _StatusPillStackState extends State<_StatusPillStack> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (i, k) in pills.indexed) ...[
+        for (final (i, k)
+            in pills.take(widget.firstOnly ? 1 : pills.length).indexed) ...[
           AnimatedOpacity(
             key: ValueKey(k.data.origin),
             opacity: k.fading ? 0 : 1,
             duration: _kPillFade,
             curve: Curves.easeOut,
-            onEnd: () {
-              if (k.fading) setState(() => _kept.remove(k.data.origin));
-            },
             child: _StatusPill(
               data: k.data,
               onHeight: i == 0 ? widget.onFirstHeight : null,
               onOpen: widget.onOpen,
             ),
           ),
-          if (i < pills.length - 1 || widget.hairlineBelow)
+          if (!widget.firstOnly &&
+              (i < pills.length - 1 || widget.hairlineBelow))
             const SimpleCardHairline(),
         ],
       ],

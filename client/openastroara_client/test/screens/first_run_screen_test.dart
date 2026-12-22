@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -52,13 +54,14 @@ class _MemLastRig extends LastRigService {
 /// ALP-4890: the scan screen with a remembered rig and a handshake that
 /// answers with the rig's nickname, without a network.
 Future<ProviderContainer> _scan(WidgetTester tester, List<AraServer> rigs, _MemLastRig last,
-    {bool chooser = false, Locale? locale}) async {
+    {bool chooser = false, Locale? locale, Future<ServerInfo> Function()? answer}) async {
   FlutterSecureStorage.setMockInitialValues({});
   final container = ProviderContainer(overrides: [
     discoveryServiceProvider.overrideWithValue(_FakeDiscovery(rigs)),
     lastRigServiceProvider.overrideWithValue(last),
     serverHandshakeProvider.overrideWith((ref) async {
       final s = ref.watch(selectedServerProvider);
+      if (s != null && answer != null) return answer();
       return s == null
           ? null
           : ServerInfo(name: s.mdnsName ?? s.hostname, version: '1', apiVersion: '1', uuid: 'uuid-${s.hostname}');
@@ -170,6 +173,125 @@ void main() {
     expect(c.read(selectedServerProvider), isNull);
     expect(await c.read(savedServersProvider.future), isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Joey's Pixel 6a, 2026-12-21: the system bars and a short screen.
+  group('on a phone', () {
+    const rig = AraServer(hostname: '10.0.0.5', port: 5555, mdnsName: 'astro');
+
+    Future<Rect> phone(WidgetTester tester, Size size, EdgeInsets bars, {Future<ServerInfo> Function()? answer}) async {
+      final padding = FakeViewPadding(left: bars.left, top: bars.top, right: bars.right, bottom: bars.bottom);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size
+        ..padding = padding
+        ..viewPadding = padding;
+      addTearDown(tester.view.reset);
+      await _scan(tester, const [rig], _MemLastRig(), answer: answer);
+      return bars.deflateRect(Offset.zero & size);
+    }
+
+    Future<void> pick(WidgetTester tester, String name) async {
+      await tester.tap(find.text(name));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    void expectInside(WidgetTester tester, Finder button, Rect clear) {
+      expect(button.hitTestable(), findsOneWidget);
+      final r = tester.getRect(button);
+      expect(clear.expandToInclude(r), clear, reason: '$r is under a system bar of $clear');
+    }
+
+    testWidgets('held sideways, picking a rig brings Continue into view, clear of the system bars', (tester) async {
+      for (final size in const [Size(914, 411), Size(844, 390)]) {
+        final clear = await phone(tester, size, const EdgeInsets.only(top: 24, right: 48));
+        expectInside(tester, find.widgetWithText(FilledButton, 'Use'), clear);
+        await pick(tester, 'astro');
+        expect(tester.takeException(), isNull, reason: '$size');
+        expectInside(tester, find.text('Continue'), clear);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('picking the same rig again brings its answer back into view', (tester) async {
+      final clear = await phone(tester, const Size(844, 390), const EdgeInsets.only(top: 24, right: 48));
+      await pick(tester, 'astro');
+      await tester.drag(find.text('Connected to astro'), const Offset(0, 170));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Continue').hitTestable(), findsNothing);
+      await pick(tester, 'astro');
+      expectInside(tester, find.text('Continue'), clear);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('reopened with the last rig still selected, the list stays in view', (tester) async {
+      await phone(tester, const Size(844, 390), const EdgeInsets.only(top: 24, right: 48));
+      final c = ProviderScope.containerOf(tester.element(find.byType(FirstRunScreen)));
+      final top = tester.getTopLeft(find.text('Rigs found on your network'));
+      c.read(selectedServerProvider.notifier).select(rig);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Connected to astro', skipOffstage: false), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Rigs found on your network')), top);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('on a narrow phone the Connecting line wraps inside its card', (tester) async {
+      final answer = Completer<ServerInfo>();
+      await phone(tester, const Size(320, 640), EdgeInsets.zero, answer: () => answer.future);
+      await pick(tester, 'astro');
+      expect(find.textContaining('Connecting to'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'a row that runs over reports it');
+      answer.complete(ServerInfo(name: 'astro', version: '1', apiVersion: '1', uuid: 'u'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a rig slow to answer shows Connecting at once, and never pulls back who scrolled away', (tester) async {
+      final answer = Completer<ServerInfo>();
+      final clear = await phone(tester, const Size(844, 390), const EdgeInsets.only(top: 24, right: 48),
+          answer: () => answer.future);
+      await pick(tester, 'astro');
+      expectInside(tester, find.textContaining('Connecting to'), clear);
+      await tester.drag(find.text('Or add manually:'), const Offset(0, 60));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final left = tester.getTopLeft(find.text('Or add manually:'));
+      answer.complete(ServerInfo(name: 'astro', version: '1', apiVersion: '1', uuid: 'u'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Connected to astro', skipOffstage: false), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Or add manually:')), left);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('held upright, Continue sits above the navigation bar', (tester) async {
+      final clear = await phone(tester, const Size(411, 914), const EdgeInsets.only(top: 24, bottom: 48));
+      await pick(tester, 'astro');
+      expectInside(tester, find.byWidgetPredicate((w) => w is FilledButton && w.onPressed != null).last, clear);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a later answer from the same rig does not scroll again', (tester) async {
+      await phone(tester, const Size(844, 390), const EdgeInsets.only(top: 24, right: 48));
+      await pick(tester, 'astro');
+      final c = ProviderScope.containerOf(tester.element(find.byType(FirstRunScreen)));
+      final shown = tester.getTopLeft(find.text('Continue'));
+      await tester.drag(find.text('Connected to astro'), const Offset(0, 80));
+      await tester.pump(const Duration(milliseconds: 100));
+      final moved = tester.getTopLeft(find.text('Continue'));
+      expect(moved.dy, greaterThan(shown.dy));
+      c.invalidate(serverHandshakeProvider);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.getTopLeft(find.text('Continue')), moved);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   testWidgets('⟳ Rescan forgets the shared sweep before re-running discovery', (

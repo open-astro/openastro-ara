@@ -123,7 +123,8 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
     return Scaffold(
       key: const Key('simple-monitor'),
       backgroundColor: AraColors.bgPrimary,
-      body: SafeArea(
+      // The tiles work out their widths from the screen's: less a camera cutout.
+      body: _LessCutouts(
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: AraSpace.s12,
@@ -161,6 +162,24 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A [SafeArea] whose child reads the width it really has as the screen's.
+class _LessCutouts extends StatelessWidget {
+  const _LessCutouts({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.of(context);
+    return MediaQuery(
+      data: screen.copyWith(
+        size: Size(screen.size.width - screen.padding.horizontal, screen.size.height),
+      ),
+      child: SafeArea(child: child),
     );
   }
 }

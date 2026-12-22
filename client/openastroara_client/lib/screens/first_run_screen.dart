@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,6 +13,7 @@ import '../state/launch_gate_state.dart';
 import '../state/saved_server_state.dart';
 import '../state/server_state.dart';
 import '../util/friendly_error.dart';
+import '../util/reduce_motion.dart';
 import '../l10n/l10n.dart';
 import '../widgets/adaptive_refresh.dart';
 import '../widgets/plan_offline_button.dart';
@@ -38,6 +40,11 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
   /// confirms it the same way.
   AraServer? _autoPicked;
   bool _autoConfirmed = false;
+
+  final _panelKey = GlobalKey();
+
+  /// A rig was tapped here and its answer is still to come into view.
+  bool _awaitingAnswer = false;
 
   @override
   void initState() {
@@ -84,6 +91,10 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
     });
     ref.listen(lastRigProvider, (_, _) => _maybeAutoPick());
     ref.listen(serverHandshakeProvider, (_, next) {
+      if (_awaitingAnswer && !next.isLoading) {
+        _awaitingAnswer = false;
+        _showPanel();
+      }
       final picked = _autoPicked;
       if (picked != null &&
           !_autoConfirmed &&
@@ -108,119 +119,180 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              context.l10n.firstRunRigsFound,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            // #1111 — the OS refused our multicast queries, so discovery
-            // cannot work until the user allows it; say so instead of
-            // showing "looking for servers" forever.
-            ValueListenableBuilder<bool>(
-              valueListenable:
-                  ref.watch(discoveryServiceProvider).localNetworkBlocked,
-              builder: (context, blocked, _) => blocked
-                  ? const _LocalNetworkBlockedBanner()
-                  : const SizedBox.shrink(),
-            ),
-            Expanded(
-              // Pull down to rescan, the same as ⟳ (the list must always
-              // scroll for the gesture to work when it is empty or short).
+      // One scroll view for the whole screen, clear of the system bars: a phone
+      // held sideways is too short for the list, the address and Continue.
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          // Pull down to rescan, the same as ⟳.
+          child: NotificationListener<UserScrollNotification>(
+              onNotification: (n) {
+                if (n.direction != ScrollDirection.idle) _movedOn();
+                return false;
+              },
               child: AdaptiveRefresh(
-                onRefresh: () async {
-                  _rescan();
-                  await Future<void>.delayed(const Duration(seconds: 1));
-                },
-                slivers: [
-                  if (_discovered.isEmpty)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          context.l10n.firstRunLooking,
-                          textAlign: TextAlign.center,
-                        ),
+              onRefresh: () async {
+                _rescan();
+                await Future<void>.delayed(const Duration(seconds: 1));
+              },
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 16, bottom: 8),
+                    child: Text(
+                      context.l10n.firstRunRigsFound,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ),
+                // #1111 — the OS refused our multicast queries, so discovery
+                // cannot work until the user allows it; say so instead of
+                // showing "looking for servers" forever.
+                SliverToBoxAdapter(
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable:
+                        ref.watch(discoveryServiceProvider).localNetworkBlocked,
+                    builder: (context, blocked, _) => blocked
+                        ? const _LocalNetworkBlockedBanner()
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+                if (_discovered.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        context.l10n.firstRunLooking,
+                        textAlign: TextAlign.center,
                       ),
-                    )
-                  else
-                    SliverList.list(
-                      children: _discovered
-                          .map(
-                            (s) => ListTile(
-                              leading: const Icon(Icons.dns),
-                              title: Text(
-                                s.mdnsName ?? '${s.hostname}:${s.port}',
-                              ),
-                              subtitle: Text('${s.hostname}:${s.port}'),
-                              selected: selected == s,
-                              onTap: () => ref
-                                  .read(selectedServerProvider.notifier)
-                                  .select(s),
+                    ),
+                  )
+                else
+                  SliverList.list(
+                    children: _discovered
+                        .map(
+                          (s) => ListTile(
+                            leading: const Icon(Icons.dns),
+                            title: Text(
+                              s.mdnsName ?? '${s.hostname}:${s.port}',
                             ),
-                          )
-                          .toList(),
-                    ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Text(
-              context.l10n.firstRunAddManually,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _manualHostCtrl,
-                    decoration: InputDecoration(
-                      labelText: context.l10n.firstRunHostLabel,
+                            subtitle: Text('${s.hostname}:${s.port}'),
+                            selected: selected == s,
+                            onTap: () => _pick(s),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                // The rest sits at the bottom while there is room, and scrolls
+                // with the list when there is not.
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Divider(),
+                        Text(
+                          context.l10n.firstRunAddManually,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _manualHostCtrl,
+                                onTap: _movedOn,
+                                decoration: InputDecoration(
+                                  labelText: context.l10n.firstRunHostLabel,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 100,
+                              child: TextField(
+                                controller: _manualPortCtrl,
+                                onTap: _movedOn,
+                                decoration: InputDecoration(
+                                  labelText: context.l10n.firstRunPortLabel,
+                                ),
+                                keyboardType: TextInputType.number,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              onPressed: _addManual,
+                              child: Text(context.l10n.firstRunUse),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        // §2 offline planning — the client can do real work without the Pi:
+                        // enter the shell with no server to build the night's plan; drafts
+                        // push to a daemon once one is connected. Self-gated: disabled
+                        // until a profile has been cached from a connected session.
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: PlanOfflineButton(
+                            label: context.l10n.firstRunPlanOffline,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (selected != null)
+                          _HandshakePanel(
+                            key: _panelKey,
+                            handshake: handshake,
+                            server: selected,
+                            onConfirm: () => _confirm(selected),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 100,
-                  child: TextField(
-                    controller: _manualPortCtrl,
-                    decoration:
-                        InputDecoration(labelText: context.l10n.firstRunPortLabel),
-                    keyboardType: TextInputType.number,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(onPressed: _addManual, child: Text(context.l10n.firstRunUse)),
               ],
             ),
-            const SizedBox(height: 16),
-            // §2 offline planning — the client can do real work without the Pi:
-            // enter the shell with no server to build the night's plan; drafts
-            // push to a daemon once one is connected. Self-gated: disabled
-            // until a profile has been cached from a connected session.
-            Align(
-              alignment: Alignment.centerLeft,
-              child: PlanOfflineButton(
-                label: context.l10n.firstRunPlanOffline,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (selected != null)
-              _HandshakePanel(
-                handshake: handshake,
-                server: selected,
-                onConfirm: () => _confirm(selected),
-              ),
-          ],
+          ),
         ),
       ),
     );
   }
+
+  /// A rig tapped or typed here. On a short screen its answer and Continue are
+  /// below the edge, so the screen goes there now and again when the answer is
+  /// in, unless the person has moved on by then.
+  void _pick(AraServer server) {
+    final answer = ref.read(serverHandshakeProvider);
+    final again = ref.read(selectedServerProvider) == server;
+    _awaitingAnswer = !again || answer.value == null;
+    // Tapped again after a failure: ask it again.
+    if (again && answer.hasError) ref.invalidate(serverHandshakeProvider);
+    ref.read(selectedServerProvider.notifier).select(server);
+    _showPanel();
+  }
+
+  void _showPanel() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final panel = _panelKey.currentContext;
+      if (panel == null || !panel.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          panel,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: reduceMotionOf(panel)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        ),
+      );
+    });
+    // The same rig tapped twice changes nothing, so no frame is due by itself.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _movedOn() => _awaitingAnswer = false;
 
   // mDNS discovery is a one-shot lookup per provider instance — a server that
   // comes up *after* the initial scan won't appear on its own. Rescan clears the
@@ -237,9 +309,7 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
     final host = _manualHostCtrl.text.trim();
     final port = int.tryParse(_manualPortCtrl.text.trim()) ?? 5555;
     if (host.isEmpty) return;
-    ref
-        .read(selectedServerProvider.notifier)
-        .select(AraServer(hostname: host, port: port));
+    _pick(AraServer(hostname: host, port: port));
   }
 
   /// Select the last rig once it shows up, unless the user came here to
@@ -276,6 +346,7 @@ class _HandshakePanel extends StatelessWidget {
   final AraServer server;
   final VoidCallback onConfirm;
   const _HandshakePanel({
+    super.key,
     required this.handshake,
     required this.server,
     required this.onConfirm,
@@ -317,7 +388,9 @@ class _HandshakePanel extends StatelessWidget {
                 child: AdaptiveProgressIndicator(strokeWidth: 2),
               ),
               const SizedBox(width: 12),
-              Text(context.l10n.firstRunConnecting(server.baseUrl)),
+              Expanded(
+                child: Text(context.l10n.firstRunConnecting(server.baseUrl)),
+              ),
             ],
           ),
           error: (e, _) => Column(

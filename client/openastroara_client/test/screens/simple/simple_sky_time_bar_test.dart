@@ -1,11 +1,14 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/screens/simple/simple_status_card.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/state/simple_preflight_state.dart';
+import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
 
 import '../../both_looks/fake_rig.dart';
 import '../../both_looks/looks.dart';
@@ -84,31 +87,57 @@ Map<String, String> _rule(String selector, double w, double h) {
   return decls;
 }
 
-/// `Npx`, or `calc(A% - Bpx)` of [of].
-double _px(String value, double of) {
-  final calc = RegExp(r'^calc\((\d+(?:\.\d+)?)% - (\d+(?:\.\d+)?)px\)$')
-      .firstMatch(value);
-  if (calc != null) {
-    return of * double.parse(calc[1]!) / 100 - double.parse(calc[2]!);
+/// A length in px: `Npx`, a `calc` that adds and takes away px, percents of
+/// [of] and the page's `--cover` and `--foot` (what the app says on a phone),
+/// or the `min` or `max` of two of them.
+double _px(String value, double of, {double cover = 0, double foot = 0}) {
+  final two = RegExp(r'^(min|max)\((.*)\)$').firstMatch(value);
+  if (two != null) {
+    var depth = 0, comma = -1;
+    final inner = two[2]!;
+    for (var i = 0; i < inner.length && comma < 0; i++) {
+      if (inner[i] == '(') depth++;
+      if (inner[i] == ')') depth--;
+      if (inner[i] == ',' && depth == 0) comma = i;
+    }
+    final a = _px(inner.substring(0, comma).trim(), of, cover: cover, foot: foot);
+    final b = _px(inner.substring(comma + 1).trim(), of, cover: cover, foot: foot);
+    return two[1] == 'min' ? math.min(a, b) : math.max(a, b);
   }
-  final m = RegExp(r'^(\d+(?:\.\d+)?)px$').firstMatch(value);
-  if (m == null) throw StateError('not a px length: $value');
-  return double.parse(m[1]!);
+  final sum = value
+      .replaceAll('var(--cover, 0px)', '${cover}px')
+      .replaceAll('var(--foot, 0px)', '${foot}px')
+      .replaceFirstMapped(RegExp(r'^calc\((.*)\)$'), (m) => m[1]!);
+  var total = 0.0, sign = 1;
+  for (final part in sum.split(' ')) {
+    if (part == '+' || part == '-') {
+      sign = part == '+' ? 1 : -1;
+      continue;
+    }
+    final m = RegExp(r'^(\d+(?:\.\d+)?)(px|%)$').firstMatch(part);
+    if (m == null) throw StateError('not a px length: $value');
+    final n = double.parse(m[1]!);
+    total += sign * (m[2] == '%' ? of * n / 100 : n);
+  }
+  return total;
 }
 
 /// Where the page puts the time bar: four buttons of a fixed width, the bar's
 /// 4 px padding and gaps and its half-pixel border, in a row or a column.
-Rect _timeBar(double w, double h) {
+Rect _timeBar(double w, double h, {double cover = 0}) {
   final bar = _rule('.bare #timebar', w, h);
   final button = _rule('.bare #timebar button', w, h);
-  final bw = _px(button['width']!, w);
+  final bw = button['width'] == 'auto' ? 0.0 : _px(button['width']!, w);
   final bh = _px(button['min-height']!, h);
   final gap = _px(bar['gap']!, w);
   final column = bar['flex-direction'] == 'column';
-  final width = (column ? bw : bw * 4 + gap * 3) + 8 + 1;
+  // Upright on a phone it is as wide as the screen's insets leave it.
+  final width = bar['left'] != 'auto'
+      ? w - _px(bar['left']!, w) - _px(bar['right']!, w)
+      : (column ? bw : bw * 4 + gap * 3) + 8 + 1;
   final height = (column ? bh * 4 + gap * 3 : bh) + 8 + 1;
   final right = _px(bar['right']!, w);
-  return Rect.fromLTWH(w - right - width, _px(bar['top']!, h), width, height);
+  return Rect.fromLTWH(w - right - width, _px(bar['top']!, h, cover: cover), width, height);
 }
 
 /// Where the page puts the amber line at its widest; its height wraps, so
@@ -206,4 +235,96 @@ void main() {
       }
     },
   );
+
+  /// What the app last told the sky page about the room it covers.
+  Map<String, Object?> told(ProviderContainer c) =>
+      c.read(skyPageProvider.notifier).told('cover') ?? const {};
+  double cover(ProviderContainer c) => (told(c)['px'] as double?) ?? 0;
+
+  for (final size in const [Size(375, 667), Size(411, 914), Size(667, 375), Size(914, 411)]) {
+    final at = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets(
+      "on a phone ($at) the sky's own buttons stand under the messages and the Preflight steps",
+      (tester) async {
+        final c = await showLook(tester, Look.phone, FakeRig(), size: size);
+        for (final m in c.read(simpleMessagesProvider)) {
+          c.read(simpleMessagesProvider.notifier).dismiss(m.id);
+        }
+        expect(
+          await follow(tester, Look.phone, const Way(['#simple-sky'], shows: '#sky')),
+          isNull,
+        );
+        await settle(tester);
+
+        // The hours, where the window has them, and an open Layers card: on the
+        // screen and over the app's bottom rows. Below what covers them.
+        void fits(Rect covers) {
+          final foot = told(c)['foot']! as double;
+          final floor = size.height - foot;
+          if (_rule('.bare #timebar', size.width, size.height)['display'] != 'none') {
+            final bar = _timeBar(size.width, size.height, cover: cover(c));
+            expect(bar.bottom, lessThanOrEqualTo(floor), reason: 'the hours $bar, rows from $floor');
+            expect(bar.overlaps(covers), isFalse, reason: 'the hours $bar, under $covers');
+          }
+          final card = {
+            ..._rule('#l-card', size.width, size.height),
+            ..._rule('.bare #l-card', size.width, size.height),
+          };
+          final top = _px(card['top']!, size.height, cover: cover(c), foot: foot);
+          expect(top + 120, lessThanOrEqualTo(floor), reason: 'an open card from $top, rows from $floor');
+        }
+
+        // Layers and Framing: 200 px wide, 44 px high.
+        Rect tools() {
+          final rule = _rule('.bare #bare-tools', size.width, size.height);
+          final base = _rule('#bare-tools', size.width, size.height);
+          final right = _px(rule['right'] ?? base['right']!, size.width);
+          final top = _px(base['top']!, size.height, cover: cover(c));
+          return Rect.fromLTWH(size.width - right - 200, top, 200, 44);
+        }
+
+        c.read(simpleMessagesProvider.notifier).show(
+          SimpleMessageKind.warning,
+          'The mount did not answer in time, so Ara stopped what it was doing.',
+        );
+        await settle(tester);
+        final card = tester.getRect(find.byType(SimpleStatusCard));
+        expect(card.overlaps(tools()), isFalse, reason: 'card $card, buttons ${tools()}');
+        expect(tools().bottom, lessThan(size.height - 60), reason: 'still on the screen');
+        fits(card);
+        for (final m in c.read(simpleMessagesProvider)) {
+          c.read(simpleMessagesProvider.notifier).dismiss(m.id);
+        }
+        await settle(tester);
+        // One status line (Guiding) may stay: a line and its gap at the most.
+        expect(tools().top, lessThanOrEqualTo(144), reason: 'back up');
+
+        c.read(simplePreflightProvider.notifier).start();
+        await settle(tester);
+        await settle(tester);
+        final steps = tester.getRect(find.byKey(const Key('preflight-strip')));
+        expect(steps.overlaps(tools()), isFalse, reason: 'steps $steps, buttons ${tools()}');
+        fits(steps);
+        c.read(simpleMessagesProvider.notifier).show(
+          SimpleMessageKind.warning,
+          'The mount did not answer in time, so Ara stopped what it was doing.',
+        );
+        await settle(tester);
+        fits(Rect.zero);
+        c.read(simplePreflightProvider.notifier).stop();
+        await settle(tester);
+
+        // Behind an open panel or window they would look out at its edges.
+        c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.focus);
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('simple-search-button')));
+        await settle(tester);
+        expect(told(c)['behind'], isTrue);
+        await tester.tap(find.byKey(const Key('simple-search-button')));
+        await settle(tester);
+        expect(told(c)['behind'], isFalse);
+        await closeLook(tester, c);
+      },
+    );
+  }
 }

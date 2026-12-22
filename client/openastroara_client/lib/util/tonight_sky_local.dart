@@ -10,6 +10,7 @@ import '../state/settings/filter_set_state.dart';
 import '../state/settings/optics_settings_state.dart';
 import '../state/settings/site_settings_state.dart';
 import 'filter_advice.dart';
+import 'dedupe_catalog.dart' show separationArcmin;
 import 'imaging_regions.dart';
 import 'integration_budget.dart';
 import 'optimal_sub.dart';
@@ -621,6 +622,24 @@ List<TonightSkyObject> computeTonightSkyLocal({
       ? scored.sublist(0, limit)
       : scored;
   return [for (final s in capped) s.$2];
+}
+
+/// Whether a person would take two ranked rows for one target: one common name
+/// in one spot of the sky. The catalog keeps NGC 2238 and NGC 2239 as rows of
+/// their own, and both are the Rosette Nebula.
+bool isSameTarget(TonightSkyObject a, TonightSkyObject b) =>
+    a.name == b.name &&
+    separationArcmin(a.raDeg, a.decDeg, b.raDeg, b.decDeg) <= 60;
+
+/// [ranked] for a list to show or plan from: each target once, as its first
+/// row. The ranking itself keeps every row, so a lookup by designation still
+/// gets that row's own place.
+List<TonightSkyObject> oneRowPerTarget(Iterable<TonightSkyObject> ranked) {
+  final out = <TonightSkyObject>[];
+  for (final o in ranked) {
+    if (!out.any((kept) => isSameTarget(kept, o))) out.add(o);
+  }
+  return out;
 }
 
 /// #1176 moon multiplier: 1 − maxPenalty × lit × moonUpFraction × proximity;

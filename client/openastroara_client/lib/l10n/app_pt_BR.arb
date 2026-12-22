@@ -880,6 +880,7 @@
   "shellFromMainCamera": "Preenchido quando a câmera principal conecta",
   "searchWordsGuideScope": "luneta guia guiagem câmera pixel distância focal polar guide scope",
   "shellModeGuide": "Guia",
+  "preflightGuidingWithImaging": "A guiagem começa sozinha quando a captura começar.",
   "preflightNextGuide": "Próximo: Guiagem",
   "guideStart": "Iniciar guiagem",
   "guideStop": "Parar guiagem",

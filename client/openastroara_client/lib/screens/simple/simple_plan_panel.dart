@@ -28,6 +28,7 @@ import '../../state/simple_run_state.dart';
 import '../../state/plate_solve/plate_solve_api_state.dart';
 import '../../util/coord_parse.dart' show looksLikeCoordinates;
 import '../../util/friendly_error.dart';
+import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 export '../../state/simple_run_state.dart';
 import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/settings_nav.dart';
@@ -687,6 +688,7 @@ Future<bool> simpleAskPolarAlign(WidgetRef ref) {
     l.planNotPolarAligned,
     detail: l.planNotPolarAlignedDetail,
     origin: SimpleStatusOrigin.plan,
+    urgent: true,
     actions: [
       SimpleMessageAction(l.planCancel, () => answered(false)),
       SimpleMessageAction(l.planPolarAlignFirst, () {
@@ -1254,7 +1256,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         : _pickedStart ?? kept ?? dark;
     final queueOff =
         sel == null || typing != null || sel.neverRises || run.busy;
-    final best = (ref.watch(tonightsBestProvider).value ?? const [])
+    final best = oneRowPerTarget(
+      ref.watch(tonightsBestProvider).value ?? const [],
+    )
         .where((o) => o.maxAltitudeDeg > 0)
         .take(4)
         .toList();
@@ -1329,7 +1333,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           children: [
             for (final o in best)
               _ListTile(
-                key: Key('simple-run-suggestion-${o.name}'),
+                key: Key('simple-run-suggestion-${o.id}'),
                 width: tileWidth,
                 title: objectTitle(o.id, o.aliases, o.name),
                 line: simpleSuggestionLine(context.l10n, o),
@@ -2010,8 +2014,10 @@ class _ListTile extends StatelessWidget {
     final fg = selected ? AraColors.selectionFg : null;
     return Semantics(
       selected: selected,
-      child: SizedBox(
-        width: width,
+      child: LayoutBuilder(
+        builder: (context, box) => SizedBox(
+        // Where two don't fit (a phone upright) each takes the row.
+        width: box.maxWidth < 400 ? box.maxWidth : width,
         child: Material(
           color: selected ? AraColors.selectionBg : AraColors.tileFill,
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
@@ -2056,6 +2062,7 @@ class _ListTile extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:openastroara/models/sequence/instruction_catalog.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/queued_targets.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/models/sequence/trigger_catalog.dart';
 import 'package:openastroara/screens/simple/simple_queue_screen.dart';
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/custom_targets_service.dart';
@@ -15,6 +16,7 @@ import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/plan_edit_lost_state.dart';
+import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
@@ -81,6 +83,8 @@ class _Rig implements SequenceClient {
   final planFrames = <String, Map<String, List<int>>>{};
   DateTime now = DateTime.utc(2026, 12, 16, 20);
 
+  int writes = 0;
+
   /// Runs while the rig answers a read of a sequence.
   void Function()? whileReading;
 
@@ -113,6 +117,7 @@ class _Rig implements SequenceClient {
     Map<String, dynamic>? body,
   }) async {
     if (body != null) bodies[id] = body;
+    writes++;
     changed[id] = now;
     return SequenceDetail(id: id, body: bodies[id]!);
   }
@@ -308,6 +313,111 @@ void main() {
   setUp(() {
     rig = _Rig();
     phone = _device(rig);
+  });
+
+  /// The kinds of step in each target's block, by its name.
+  Map<String, List<Object?>> stepsOf(_Rig rig) => {
+    for (final b in childrenOf(rig.bodies.values.single))
+      if (isContainer(b)) b['Name'] as String: [for (final c in childrenOf(b)) c[r'$type']],
+  };
+
+  // Preflight starts no guiding, so the queue must hold the step (user, 2026-12-22).
+  test('a queue made before the rig had a guider starts guiding once one is there', () async {
+    await _queue(phone, _m31, _lrgb, gain: 100);
+    await _queue(phone, _m42, _oiii);
+    expect(stepsOf(rig)['Andromeda Galaxy'], isNot(contains(startGuidingType)), reason: 'precondition: no guider yet');
+    // A change made in Standard, which Simple does not read.
+    final body = rig.bodies.values.single;
+    rig.bodies[rig.bodies.keys.single] = withChildren(body, [
+      for (final b in childrenOf(body))
+        b['Name'] == 'M42' ? withChildren(b, [...childrenOf(b), {r'$type': annotationType, 'Text': 'mine'}]) : b,
+    ]);
+    final later = _device(rig, guider: true);
+    await later.read(guiderStatusProvider.future);
+    await _open(later);
+    rig.writes = 0;
+    expect(await later.read(simpleRunProvider.notifier).start(), isTrue);
+    expect(rig.writes, 1, reason: 'one write: a start that breaks off loses no target');
+    expect(stepsOf(rig)['M42'], contains(annotationType));
+    final steps = stepsOf(rig);
+    expect(steps.keys.where({'Andromeda Galaxy', 'M42'}.contains), ['Andromeda Galaxy', 'M42'], reason: 'their order');
+    for (final name in ['Andromeda Galaxy', 'M42']) {
+      expect(steps[name], contains(startGuidingType), reason: name);
+      expect(steps[name], isNot(contains(trackingProbeType)), reason: name);
+    }
+    // The loops: dither for the unguided guard and re-centre, the flip calibrates.
+    final triggers = <Object?>[];
+    void walk(Map<String, dynamic> n) {
+      for (final t in triggersOf(n)) {
+        triggers.add(t[r'$type']);
+        if (t[r'$type'] == meridianFlipTriggerType) expect(t['RecalibrateGuider'], isTrue);
+      }
+      childrenOf(n).forEach(walk);
+    }
+
+    walk(rig.bodies.values.single);
+    expect(triggers.where((t) => t == ditherAfterExposuresType), hasLength(3), reason: 'one per filter loop');
+    expect(triggers, isNot(contains(unguidedExposureGuardType)));
+    expect(triggers, isNot(contains(centerAfterDriftType)));
+    final run = later.read(simpleRunProvider);
+    expect(_rows(run.targets.first), [('L', 120, 30), ('Ha', 300, 12)]);
+    expect(run.targets.first.gain, 100);
+    expect(rig.runs.values, [SequenceRunState.running]);
+  });
+
+  test("a target edited while Standard's Sequence tab holds the queue is on the rig once", () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _oiii);
+    final id = rig.bodies.keys.single;
+    phone.read(sequenceEditorProvider.notifier).load(await rig.getSequenceDetail(id));
+    expect(await phone.read(simpleRunProvider.notifier).edit(0, _oiii), isTrue);
+    expect(
+      [for (final b in childrenOf(rig.bodies[id]!)) if (isContainer(b)) b['Name']].where({'Andromeda Galaxy', 'M42'}.contains),
+      ['Andromeda Galaxy', 'M42'],
+    );
+  });
+
+  test("a target removed in Simple leaves the unsaved settings of Standard's Sequence tab", () async {
+    await _queue(phone, _m31, _lrgb);
+    await _queue(phone, _m42, _oiii);
+    final id = rig.bodies.keys.single;
+    final editor = phone.read(sequenceEditorProvider.notifier)..load(await rig.getSequenceDetail(id));
+    Iterable<Object?> exposures(Map<String, dynamic> n) => [n['ExposureTime'], ...childrenOf(n).expand(exposures)].nonNulls;
+    NodePath? exposure(Map<String, dynamic> n, NodePath at) {
+      if (n['ExposureTime'] != null) return at;
+      for (final (i, c) in childrenOf(n).indexed) {
+        if (exposure(c, [...at, i]) case final found?) return found;
+      }
+      return null;
+    }
+
+    Map<String, dynamic> body() => phone.read(sequenceEditorProvider)!.body;
+    final m42 = indexOfTargetBlock(body(), 'M42');
+    editor.setNodeField(exposure(childrenOf(body())[m42], [m42])!, 'ExposureTime', 77.0);
+    expect(exposures(body()), contains(77.0), reason: 'precondition');
+
+    await phone.read(simpleRunProvider.notifier).remove(0);
+
+    expect(indexOfTargetBlock(body(), 'Andromeda Galaxy'), -1);
+    expect(exposures(body()), contains(77.0));
+    expect(phone.read(sequenceEditorProvider)!.isDirty, isTrue, reason: 'still to be saved');
+
+    // A step moved there has no place in the new queue: the tab shows the queue as it is.
+    await _queue(phone, _m31, _lrgb);
+    editor.load(await rig.getSequenceDetail(id));
+    editor.removeNode([indexOfTargetBlock(body(), 'M42')]);
+    expect(phone.read(sequenceEditorProvider)!.isDirty, isTrue, reason: 'precondition');
+    await phone.read(simpleRunProvider.notifier).remove(1);
+    expect(body(), rig.bodies[id]);
+  });
+
+  test('a target queued without guiding stays so when the queue starts', () async {
+    final c = _device(rig, guider: true);
+    await _queue(c, _m31, _lrgb, guide: false);
+    final before = stepsOf(rig);
+    expect(await c.read(simpleRunProvider.notifier).start(), isTrue);
+    expect(stepsOf(rig)['Andromeda Galaxy'], before['Andromeda Galaxy']);
+    expect(before['Andromeda Galaxy'], isNot(contains(startGuidingType)));
   });
 
   test('a second device shows the whole list, not started', () async {

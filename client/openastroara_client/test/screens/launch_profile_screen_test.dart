@@ -299,6 +299,17 @@ void main() {
     await tester.pump();
     expect(container.read(serverChooserRequestedProvider), isTrue);
   });
+
+  testWidgets('on a phone a long profile name ends before the arrow, inside its box', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(375, 667));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final api = _FakeApi()
+      ..profiles = const [ProfileMeta(id: 'id-1', name: 'Askar 120APO + ASI2600MM Pro at the dark site')];
+    await _pump(tester, api);
+    final name = tester.getRect(find.text('Askar 120APO + ASI2600MM Pro at the dark site').first);
+    final arrow = tester.getRect(find.byIcon(Icons.arrow_drop_down));
+    expect(name.right, lessThanOrEqualTo(arrow.left), reason: 'name $name, arrow $arrow');
+  });
 }
 
 class _UnreachableApi extends _FakeApi {

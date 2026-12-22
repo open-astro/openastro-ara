@@ -27,7 +27,20 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
     required this.maxHeight,
     this.onOpen,
     this.onFirstHeight,
+    this.folded = false,
+    this.wordsFirst = false,
+    this.onFold,
   });
+
+  /// One line high: a panel starts right under it ([SimpleMessageFold]).
+  final bool folded;
+
+  /// Folded, the newest message's words take the line from the status lines,
+  /// not only while they are passing (nothing the person opened is up).
+  final bool wordsFirst;
+
+  /// Opens the folded messages, or folds them again; null where they don't.
+  final VoidCallback? onFold;
 
   /// The room above the left rail: messages beyond it fold into "+N more".
   final double maxHeight;
@@ -44,6 +57,8 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
 
 class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
   final _linesKey = GlobalKey();
+  // Keeps the fading errors' timers through a fold.
+  final _pillsKey = GlobalKey();
   double _linesHeight = 0;
 
   @override
@@ -57,33 +72,67 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
       final h = _linesKey.currentContext?.size?.height ?? 0;
       if (mounted && h != _linesHeight) setState(() => _linesHeight = h);
     });
+    final folded = widget.folded;
+    // One line holds a status line and the messages' count, or the words of the
+    // newest message: a passing one would be gone before anyone opened it.
+    final newest = messages.firstOrNull;
+    final passing =
+        newest != null &&
+        (widget.wordsFirst ||
+            newest.kind == SimpleMessageKind.result ||
+            newest.kind == SimpleMessageKind.refused ||
+            (newest.kind == SimpleMessageKind.error && !newest.sticky));
+    final countOnly = folded && _linesHeight > 0 && !passing;
+    final status = SimpleStatusPill(
+      key: _linesKey,
+      onFirstHeight: widget.onFirstHeight,
+      onOpen: widget.onOpen,
+      hairlineBelow: messages.isNotEmpty,
+      firstOnly: folded,
+    );
+    final pills = SimpleMessagePills(
+      key: _pillsKey,
+      inCard: true,
+      onOpen: widget.onOpen,
+      folded: folded,
+      countOnly: countOnly,
+      onFold: widget.onFold,
+      maxHeight: widget.maxHeight.isFinite
+          ? math.max(0, widget.maxHeight - _linesHeight)
+          : widget.maxHeight,
+    );
     return simpleFrost(
       _CardSurface(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minWidth: asking ? kSimpleMessagesMaxWidth : 0,
+            minWidth: asking && !folded ? kSimpleMessagesMaxWidth : 0,
             maxWidth: kSimpleMessagesMaxWidth,
           ),
           child: IntrinsicWidth(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SimpleStatusPill(
-                  key: _linesKey,
-                  onFirstHeight: widget.onFirstHeight,
-                  onOpen: widget.onOpen,
-                  hairlineBelow: messages.isNotEmpty,
-                ),
-                SimpleMessagePills(
-                  inCard: true,
-                  onOpen: widget.onOpen,
-                  maxHeight: widget.maxHeight.isFinite
-                      ? math.max(0, widget.maxHeight - _linesHeight)
-                      : widget.maxHeight,
-                ),
-              ],
-            ),
+            child: folded
+                ? countOnly || messages.isEmpty
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [Expanded(child: status), pills],
+                        )
+                      : Stack(
+                          children: [
+                            // Measured but not drawn, so the next build knows
+                            // of a line that just started.
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              child: Offstage(child: status),
+                            ),
+                            pills,
+                          ],
+                        )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [status, pills],
+                  ),
           ),
         ),
       ),

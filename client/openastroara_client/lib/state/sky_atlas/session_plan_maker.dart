@@ -6,6 +6,7 @@ import '../../models/stats/stats_target.dart';
 import '../../services/tonight_sky_api.dart';
 import '../../util/banked_hours.dart';
 import '../../util/session_planner.dart';
+import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 import '../settings/autofocus_settings_state.dart';
 import '../settings/phd2_settings_state.dart';
 import '../stats/stats_targets_state.dart';
@@ -56,7 +57,9 @@ Future<void> makeSessionPlan(
     (_, _) {},
   );
   try {
-    ranked = await ref.read(tonightSkyAtProvider(mid.toUtc()).future);
+    ranked = oneRowPerTarget(
+      await ref.read(tonightSkyAtProvider(mid.toUtc()).future),
+    );
   } catch (e) {
     debugPrint('[session-plan] ranking failed: $e');
     if (!alive()) return;

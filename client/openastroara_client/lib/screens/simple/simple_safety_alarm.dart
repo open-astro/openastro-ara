@@ -16,7 +16,12 @@ import '../../widgets/shutdown_window.dart';
 import '../../theme/ara_metrics.dart';
 import 'simple_message_pills.dart';
 import 'simple_shell.dart'
-    show kSimpleInset, kSimpleMessagesMaxWidth, simpleTheme;
+    show
+        kSimpleInset,
+        kSimpleMessagesMaxWidth,
+        kSimpleStopSize,
+        simpleRailScale,
+        simpleTheme;
 
 /// The safety alarm over every screen, each look with its own face:
 /// MaterialApp's builder puts it above the Navigator, so a page pushed over
@@ -48,8 +53,51 @@ class SafetyAlarmLayer extends ConsumerWidget {
   }
 }
 
+/// Tells whether a dialog or a bottom sheet is the screen on top. It has no
+/// Stop to sit beside, and its buttons are at the bottom, so there a phone's
+/// messages show at the top.
+class PopupOnTopObserver extends NavigatorObserver {
+  final onTop = ValueNotifier(false);
+  final _routes = <Route<dynamic>>[];
+
+  void _tell() {
+    // A frame late: a route can change while the tree builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final top = _routes.lastOrNull;
+      onTop.value = top is RawDialogRoute || top is ModalBottomSheetRoute;
+    });
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.add(route);
+    _tell();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      didRemove(route, previousRoute);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    _tell();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final at = oldRoute == null ? -1 : _routes.indexOf(oldRoute);
+    if (newRoute != null && at >= 0) _routes[at] = newRoute;
+    _tell();
+  }
+}
+
+final popupOnTopObserver = PopupOnTopObserver();
+
 /// The message pills over a page pushed on the shell: top left as ever, under
-/// its app bar and clear of Back. An Overlay of its own, for the × tooltip.
+/// its app bar and clear of Back; on a phone, where they would cover the page's
+/// own controls, one line beside Stop ([SimpleMessageFold]), or at the top over
+/// a dialog. An Overlay of its own, for the × tooltip.
 class _MessagesOverRoutes extends StatelessWidget {
   const _MessagesOverRoutes();
 
@@ -61,30 +109,112 @@ class _MessagesOverRoutes extends StatelessWidget {
       child: Overlay(
         initialEntries: [
           OverlayEntry(
-            builder: (context) {
-              final media = MediaQuery.of(context);
-              return Stack(
-                children: [
-                  Positioned(
-                    left: kSimpleInset,
-                    top: media.padding.top + kToolbarHeight + kSimpleInset,
-                    width: math.min(
-                      kSimpleMessagesMaxWidth,
-                      media.size.width - kSimpleInset * 2,
-                    ),
-                    child: const Material(
-                      type: MaterialType.transparency,
-                      child: SimpleMessagePills(maxHeight: double.infinity),
-                    ),
-                  ),
-                ],
-              );
-            },
+            builder: (_) => ValueListenableBuilder(
+              valueListenable: popupOnTopObserver.onTop,
+              builder: (_, popup, _) => _RoutePills(overPopup: popup),
+            ),
           ),
         ],
       ),
     ),
   );
+}
+
+class _RoutePills extends ConsumerStatefulWidget {
+  const _RoutePills({required this.overPopup});
+
+  final bool overPopup;
+
+  @override
+  ConsumerState<_RoutePills> createState() => _RoutePillsState();
+}
+
+class _RoutePillsState extends ConsumerState<_RoutePills> {
+  final _fold = SimpleMessageFold();
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final messages = ref.watch(simpleMessagesProvider);
+    final folds = simpleMessagesFold(context);
+    final notifier = ref.read(simpleMessagesProvider.notifier);
+    final open = _fold.opened(
+      messages,
+      folds: folds,
+      foldedTo: notifier.foldedTo,
+    );
+    final pills = Material(
+      type: MaterialType.transparency,
+      child: SimpleMessagePills(
+        maxHeight: double.infinity,
+        folded: folds && !open,
+        onFold: folds
+            ? () => setState(
+                open ? () => _fold.close(notifier, messages) : _fold.open,
+              )
+            : null,
+      ),
+    );
+    final top = media.padding.top + kToolbarHeight + kSimpleInset;
+    if (!folds) {
+      return Stack(
+        children: [
+          Positioned(
+            left: kSimpleInset,
+            top: top,
+            width: math.min(
+              kSimpleMessagesMaxWidth,
+              media.size.width - kSimpleInset * 2,
+            ),
+            child: pills,
+          ),
+        ],
+      );
+    }
+    // Level with the page's Stop (PageWithStop), and clear of it; over it once
+    // opened, when large text leaves too little room beside it.
+    final stop = kSimpleStopSize * simpleRailScale(context);
+    final beside =
+        media.size.width - media.padding.horizontal - AraSpace.s12 * 3 - stop;
+    final above = open && beside < 240;
+    final popup = widget.overPopup;
+    final popupTop = media.padding.top + AraSpace.s8;
+    final bottom =
+        math.max(media.padding.bottom, media.viewInsets.bottom) +
+        AraSpace.s8 +
+        (above
+            ? stop + AraSpace.s8
+            : open || popup
+            ? 0
+            : math.max(0, (stop - kSimpleMessageHeight) / 2));
+    return Stack(
+      children: [
+        Positioned(
+          left: media.padding.left + AraSpace.s12,
+          right:
+              media.padding.right +
+              AraSpace.s12 +
+              (above || popup ? 0 : AraSpace.s12 + stop),
+          top: popup ? popupTop : null,
+          bottom: popup ? null : bottom,
+          child: Align(
+            alignment: popup ? Alignment.topLeft : Alignment.bottomLeft,
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: kSimpleMessagesMaxWidth,
+                maxHeight: math.max(
+                  kSimpleMessageHeight,
+                  media.size.height - bottom - (popup ? popupTop : top),
+                ),
+              ),
+              child: SingleChildScrollView(child: pills),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Simple Mode's safety alarm (unsafe conditions or an emergency stop): the

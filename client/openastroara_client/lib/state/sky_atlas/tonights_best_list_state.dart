@@ -9,6 +9,7 @@ import '../../services/dso_catalog_service.dart' show designationKey;
 import '../../services/tonight_sky_api.dart';
 import '../../models/stats/stats_target.dart';
 import '../../util/sky_tonight.dart' show isDarkNow;
+import '../../util/tonight_sky_local.dart' show isSameTarget;
 import '../settings/site_settings_state.dart';
 import '../simple_run_state.dart';
 import '../stats/stats_targets_state.dart';
@@ -247,6 +248,10 @@ List<BestRow> bestRows(
         o.framing != TonightFraming.good) {
       continue;
     }
+    // One row per target, after the filters: the row that passes them stands
+    // for the target, and carries the marks of its other rows.
+    if (rows.any((r) => isSameTarget(r.object, o))) continue;
+    final same = [for (final t in ranked) if (isSameTarget(t, o)) t];
     final sep = o.moonSeparationDeg;
     final moonHurts =
         sep != null &&
@@ -262,8 +267,8 @@ List<BestRow> bestRows(
         // flat defaultHorizonAltitudeDeg nor the custom skyline: the row
         // carries no azimuth to test a skyline against.
         belowHorizon: o.altitudeDeg < 0,
-        inQueue: any(queuedKeys, o),
-        collected: any(collectedKeys, o),
+        inQueue: same.any((t) => any(queuedKeys, t)),
+        collected: same.any((t) => any(collectedKeys, t)),
         moonSeparationDeg: moonHurts ? sep : null,
       ),
     );

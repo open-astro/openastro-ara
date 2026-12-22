@@ -77,6 +77,27 @@ class _GatedPrefs extends TonightsBestPrefsService {
 }
 
 void main() {
+  group('one row per target', () {
+    final big = _o('NGC6992', name: 'Eastern Veil', framing: TonightFraming.tooBig);
+    final small = _o('NGC6995', name: 'Eastern Veil', framing: TonightFraming.goodFit);
+
+    test('two rows of one target show as the better scored one', () {
+      expect(_ids(_rows([big, small])), ['NGC6992']);
+    });
+
+    test('when a filter takes the better row, the other one stands for the target', () {
+      expect(
+        _ids(_rows([big, small], const BestChoices(fitsField: true))),
+        ['NGC6995'],
+      );
+    });
+
+    test('the row is marked for what was queued or taken under the other one', () {
+      final r = _rows([big, small], const BestChoices(), ['NGC 6995'], ['NGC 6995']).single;
+      expect((r.inQueue, r.collected), (true, true));
+    });
+  });
+
   // N1: B and C tie on altitude; ranker order C, B disagrees with name and
   // with score order (B 90 > C 70).
   final a = _o(

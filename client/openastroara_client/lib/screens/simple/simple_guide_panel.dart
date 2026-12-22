@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/guider/guiding_assistant_state.dart';
+import '../../state/guider/guiding_tune_state.dart';
 import '../../state/guider/guider_live_state.dart';
 import '../../models/guiding_assistant.dart';
 import '../../models/guider_status.dart';
@@ -14,6 +15,7 @@ import '../../state/guider/guider_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../../widgets/guiding_assistant_tip_listener.dart' show guidingAssistantTipText;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -201,10 +203,30 @@ class SimpleGuidePanel extends ConsumerWidget {
     final total = guiding ? g!.rmsTotalArcsec : null;
     final ra = guiding ? g!.rmsRaArcsec : null;
     final dec = guiding ? g!.rmsDecArcsec : null;
-    // Preflight's Guide step, the last before imaging: its Done starts it.
+    // Preflight's Guide step, the last before imaging: its Done starts it, and
+    // the plan then starts guiding. Not over a calibration under way, and not
+    // over a run that already images (a paused one too): that start is past.
+    // One that waits for dark has not started.
+    final imaging = ref.watch(
+      simpleRunProvider.select(
+        (r) =>
+            r.started &&
+            !(r.startAt?.isAfter(ref.read(clockProvider)()) ?? false),
+      ),
+    );
+    final inPreflight =
+        ref.watch(simplePreflightProvider) == SimplePreflightStep.guide;
+    // What the queue holds, not Plan's switch for the next target.
+    final planGuides = ref.watch(
+      simpleRunProvider.select(
+        (r) => r.targets.where((t) => !t.calibration).firstOrNull?.guide ?? true,
+      ),
+    );
     final preflightDone =
-        guiding &&
-        ref.watch(simplePreflightProvider) == SimplePreflightStep.guide &&
+        inPreflight &&
+        (guiding || (!active && !imaging)) &&
+        pending == null &&
+        !ref.watch(guidingTuneProvider.select((s) => s.tune.isRunning)) &&
         simplePreflightNext(ref, after: SimplePreflightStep.guide) == null;
     return SimplePanel(
       key: const Key('simple-guide-panel'),
@@ -224,7 +246,13 @@ class SimpleGuidePanel extends ConsumerWidget {
               onResume: () => _resume(ref),
             ),
             if (connected && !active && pending == null)
-              Text(g.outOfStepReason ?? l10n.guideTapShutter, style: AraText.caption),
+              Text(
+                g.outOfStepReason ??
+                    (inPreflight && planGuides && !imaging
+                        ? l10n.preflightGuidingWithImaging
+                        : l10n.guideTapShutter),
+                style: AraText.caption,
+              ),
             if (!connected)
               Text(l10n.guideConnectFirst, style: AraText.caption),
             if (preflightDone)

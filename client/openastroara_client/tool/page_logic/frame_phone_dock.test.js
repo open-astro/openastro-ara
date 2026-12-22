@@ -31,7 +31,7 @@ function mediaMatches(cond, w, h) {
 
 // The declarations of `.bare #frame` that apply in a w × h view, in source
 // order (a later one wins), from the page's style block and its media blocks.
-function frameRule(w, h) {
+function frameRule(w, h, on = ['.bare #frame']) {
   const css = pageSource().match(/<style>([\s\S]*?)<\/style>/)[1].replace(/\/\*[\s\S]*?\*\//g, '');
   const decls = {};
   (function walk(text) {
@@ -44,7 +44,7 @@ function frameRule(w, h) {
       const head = text.slice(i, open).trim(), body = text.slice(open + 1, close);
       if (head.startsWith('@media')) {
         if (mediaMatches(head.slice(6).trim(), w, h)) walk(body);
-      } else if (head.split(',').some((s) => s.trim() === '.bare #frame')) {
+      } else if (head.split(',').some((s) => on.includes(s.trim()))) {
         for (const d of body.split(';')) {
           const k = d.indexOf(':');
           if (k > 0) decls[d.slice(0, k).trim()] = d.slice(k + 1).trim();
@@ -56,13 +56,18 @@ function frameRule(w, h) {
   return decls;
 }
 
-// `Npx` or `calc(A% - Bpx)` of the view height, in px.
-function px(value, h) {
-  const calc = value.match(/^calc\((\d+(?:\.\d+)?)% - (\d+(?:\.\d+)?)px\)$/);
-  if (calc) return (h * +calc[1]) / 100 - +calc[2];
-  const m = value.match(/^(\d+(?:\.\d+)?)px$/);
-  if (!m) throw new Error(`not a px length: ${value}`);
-  return +m[1];
+// A length of the view height in px: `Npx`, `N%`, and calc, min and max of them.
+// `vars` are what the app told the page (the `cover` command); without one, the
+// page's own fallback counts.
+function px(value, h, vars = {}) {
+  const js = value
+    .replace(/var\((--[a-z]+),\s*([^()]+)\)/g, (_, name, fallback) => (name in vars ? `${vars[name]}px` : fallback))
+    .replace(/(\d+(?:\.\d+)?)px/g, '$1')
+    .replace(/(\d+(?:\.\d+)?)%/g, (_, n) => `${(h * +n) / 100}`)
+    .replace(/\bcalc\(/g, '(')
+    .replace(/\b(min|max)\(/g, 'Math.$1(');
+  if (!/^(?:Math\.(?:min|max)|[\d.+\-*/(), ])+$/.test(js)) throw new Error(`not a px length: ${value}`);
+  return Function(`return ${js}`)();
 }
 
 test('Simple Mode on an upright phone: the framing card docks under the status card, clear of the box', () => {
@@ -90,7 +95,54 @@ test('Simple Mode beside the right rail: the framing card keeps its place', () =
   // with the 15 px side padding (a view under 560 px high pads 13 px).
   for (const [w, h] of [[1280, 800], [844, 390]]) {
     const r = frameRule(w, h);
-    assert.deepEqual([r.left, r.right, r.top, r.width, r['box-sizing']],
-      ['auto', '104px', '136px', '274px', 'border-box'], `${w}x${h}`);
+    assert.deepEqual([r.left, r.right, px(r.top, h), r.width, r['box-sizing']],
+      ['auto', '104px', 136, '274px', 'border-box'], `${w}x${h}`);
+  }
+});
+
+test('Simple Mode on a phone: the framing card moves down under what covers it, and stays above the bottom rows', () => {
+  for (const [w, h, foot] of [[390, 844, DECK_AND_ROW], [844, 390, INSET]]) {
+    const r = frameRule(w, h);
+    const free = px(r.top, h);
+    assert.equal(px(r.top, h, { '--cover': 60, '--foot': foot }), free + 60, `${w}x${h}`);
+    for (const cover of [0, 60, 2000]) {
+      const vars = { '--cover': cover, '--foot': foot };
+      assert.ok(px(r['max-height'], h, vars) >= 120, `${w}x${h}: room to use the card`);
+      assert.ok(px(r.top, h, vars) + 120 <= h - foot, `${w}x${h}: 120 px of it above the bottom rows`);
+    }
+  }
+});
+
+test('Simple Mode on an upright phone: the framing card leaves the box a place over the bottom rows', () => {
+  // The rows with the picked object's on them (56 px, 8 px apart).
+  for (const [w, h, foot] of [[375, 667, 280], [412, 864, 292], [440, 860, 216]]) {
+    const r = frameRule(w, h), vars = { '--cover': 0, '--foot': foot };
+    const bottom = px(r.top, h, vars) + px(r['max-height'], h, vars);
+    assert.ok(h - foot - bottom >= 120, `${w}x${h}: ${h - foot - bottom} px`);
+  }
+});
+
+test('the framing card and the line of another hour end over the bottom rows, on every phone', () => {
+  // The rows alone, with the picked object's, with the guiding row, and both.
+  const rows = (w, h) => (w < h ? [152, 216, 280, 344] : [16, 80, 88, 152]);
+  for (const [a, b] of [[640, 360], [667, 375], [844, 390], [915, 412], [932, 430], [884, 560]]) {
+    for (const [w, h] of [[a, b], [b, a]]) {
+      for (const pinned of [false, true]) {
+        const more = pinned ? ['.bare.pinned.carded'] : [];
+        const r = frameRule(w, h, ['.bare #frame', ...more.map((m) => `${m} #frame`)]);
+        const note = frameRule(w, h, more.map((m) => `${m} #t-note`));
+        for (const foot of rows(w, h)) {
+          for (const cover of [0, 60, 136]) {
+            const vars = { '--cover': cover, '--foot': foot }, at = `${w}x${h} pinned ${pinned} foot ${foot} cover ${cover}`;
+            const top = px(r.top, h, vars), bottom = top + px(r['max-height'], h, vars);
+            assert.ok(bottom <= h - foot - 8 + 1e-9, `${at}: the card ends at ${bottom}`);
+            assert.ok(top >= 72, `${at}: the card starts at ${top}`);
+            if (!pinned || w > h) continue;
+            const line = px(note.top, h, vars);
+            assert.ok(line >= bottom && line + 36 <= h - foot, `${at}: card to ${bottom}, line at ${line}`);
+          }
+        }
+      }
+    }
   }
 });

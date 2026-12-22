@@ -195,9 +195,14 @@ class _LaunchProfileScreenState extends ConsumerState<LaunchProfileScreen> {
             // (review #844).
             key: ValueKey('launch-profile-dropdown-${list.activeId}'),
             initialValue: selected,
+            // A long name ends in … before the arrow.
+            isExpanded: true,
             items: [
               for (final p in list.profiles)
-                DropdownMenuItem(value: p.id, child: Text(p.name)),
+                DropdownMenuItem(
+                  value: p.id,
+                  child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
             ],
             onChanged: (v) => setState(() => _pickedId = v),
           ),

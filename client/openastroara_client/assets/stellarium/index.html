@@ -48,13 +48,16 @@
      over a bright nebula in a sky photo too. */
   :root.bare:not(.no-glass) { --mat: rgba(26,26,26,0.90); }
   /* Clear of Simple Mode's own chrome: the device strip (16 + 56 px from the top)
-     and the right rail (16 + 72 px from the right), each plus a 16 px gap. */
-  .bare #frame { left: auto; right: 104px; top: 136px; }
+     and the right rail (16 + 72 px from the right), each plus a 16 px gap. On a
+     phone the app says how far its cards reach below that strip (--cover, 0
+     elsewhere): everything here moves down by it. A card stops moving where
+     120 px of it still stand above the app's bottom rows (--foot). */
+  .bare #frame { left: auto; right: 104px; top: min(calc(136px + var(--cover, 0px)), calc(100% - 128px - var(--foot, 0px))); }
   .bare #frame .full-only { display: none; }
   /* Simple Mode density (DESIGN.md): 44 px targets and 14 px type; the card,
      padding and border included, stops above the bottom row (16 + 56 px plus
      a 16 px gap). */
-  .bare #frame { box-sizing: border-box; width: 274px; max-height: calc(100% - 224px); }
+  .bare #frame { box-sizing: border-box; width: 274px; max-height: max(min(calc(100% - 224px - var(--cover, 0px)), calc(100% - 144px - var(--cover, 0px) - var(--foot, 0px))), 120px); }
   .bare #frame .card-title, .bare #frame .frow .k, .bare #frame .frow .val, .bare #frame #f-msg, .bare #frame #f-dss { font-size: 14px; }
   .bare #frame .card-title .close { min-width: 44px; min-height: 44px; }
   .bare #frame .frot button { width: 44px; height: 44px; }
@@ -79,7 +82,7 @@
      card (88 + 48 + 8 px): the angle beside its title, Snap beside the dial; it
      stops 16 px short of the view centre, where the box sits. */
   @media (max-width: 599px) and (orientation: portrait) {
-    .bare #frame { top: 144px; left: 16px; right: 16px; width: auto; max-height: calc(50% - 160px); padding: 4px 12px 10px; }
+    .bare #frame { top: min(calc(144px + var(--cover, 0px)), calc(100% - 128px - var(--foot, 0px))); left: 16px; right: 16px; width: auto; max-height: max(min(calc(50% - 160px - var(--cover, 0px)), calc(100% - 294px - var(--cover, 0px) - var(--foot, 0px))), 120px); padding: 4px 12px 10px; }
     .bare #frame .card-title { margin-bottom: 4px; }
     .bare #frame .frow { position: absolute; top: 4px; right: 64px; height: 44px; padding: 0; gap: 8px; }
     .bare #frame .frot { float: left; gap: 8px; padding: 0; }
@@ -93,7 +96,7 @@
   }
   /* Simple Mode's Layers and Framing buttons, side by side; Framing only with a
      picked Target. Fixed widths, so the time bar beside them knows its place. */
-  #bare-tools { display: none; left: auto; right: 104px; top: 88px; gap: 8px; }
+  #bare-tools { display: none; left: auto; right: 104px; top: calc(88px + var(--cover, 0px)); gap: 8px; }
   .bare #bare-tools { display: flex; }
   #bare-tools button { min-width: 96px; padding: 8px 14px; background: var(--mat);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 0.5px solid var(--hair);
@@ -103,8 +106,8 @@
 
   /* Simple Mode's Layers card, in the Framing card's place: Sky (the full UI's
      Display) and Catalogues (its Catalogs), one set of choices for both looks. */
-  #l-card { display: none; left: auto; right: 104px; top: 136px; box-sizing: border-box; width: 274px;
-    max-height: calc(100% - 224px); overflow-y: auto; padding: 10px 15px 15px;
+  #l-card { display: none; left: auto; right: 104px; top: min(calc(136px + var(--cover, 0px)), calc(100% - 128px - var(--foot, 0px))); box-sizing: border-box; width: 274px;
+    max-height: max(calc(100% - 224px - var(--cover, 0px)), 120px); overflow-y: auto; padding: 10px 15px 15px;
     background: var(--mat); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
     border: 0.5px solid var(--hair); border-radius: 14px; box-shadow: var(--shadow); }
   #l-card .card-title { font-size: 16px; margin-bottom: 6px; }
@@ -131,12 +134,12 @@
      keep clear of the app's status card, top left, at most 420 px wide and,
      when it is tall, moved right of the left rail to x 524
      (test/screens/simple/simple_sky_time_bar_test.dart measures both). */
-  .bare #timebar { top: 88px !important; left: auto; right: 312px; transform: none; gap: 4px; }
+  .bare #timebar { top: calc(88px + var(--cover, 0px)) !important; left: auto; right: 312px; transform: none; gap: 4px; }
   .bare #timebar button { min-height: 44px; width: 64px; padding: 0; font-size: 14px; font-weight: 600; color: var(--txt); }
   .bare #timebar #t-now.on { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
   .bare #clock { display: none; }
   #t-note { display: none; }
-  .bare.pinned #t-note { display: flex; align-items: center; gap: 8px; top: 144px; left: auto; right: 386px;
+  .bare.pinned #t-note { display: flex; align-items: center; gap: 8px; top: calc(144px + var(--cover, 0px)); left: auto; right: 386px;
     max-width: calc(100% - 918px); min-height: 36px; box-sizing: border-box; padding: 6px 12px; border-radius: 10px;
     background: var(--mat); font-size: 14px; color: #ffd54f; }
   .bare.pinned #t-note::before { content: ''; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #ffb300; }
@@ -145,12 +148,22 @@
      Framing, by the right rail, and the line under it; an open card takes the
      bar's place and moves down under the line. */
   @media (min-width: 600px) and (max-width: 1199px), (max-width: 599px) and (orientation: landscape) {
-    .bare #timebar { top: 144px !important; right: 104px; flex-direction: column; }
+    .bare #timebar { top: calc(144px + var(--cover, 0px)) !important; right: 104px; flex-direction: column; }
     .bare.carded #timebar { display: none !important; }
-    .bare.pinned #t-note { top: 352px; right: 104px; max-width: calc(100% - 636px); }
-    .bare.pinned.carded #t-note { top: 144px; }
-    .bare.pinned.carded #l-card, .bare.pinned.carded #frame { top: 224px; max-height: calc(100% - 312px); }
+    .bare.pinned #t-note { top: calc(352px + var(--cover, 0px)); right: 104px; max-width: calc(100% - 636px); }
+    .bare.pinned.carded #t-note { top: calc(144px + var(--cover, 0px)); }
+    .bare.pinned.carded #l-card, .bare.pinned.carded #frame { top: min(calc(224px + var(--cover, 0px)), calc(100% - 128px - var(--foot, 0px))); max-height: max(min(calc(100% - 312px - var(--cover, 0px)), calc(100% - 232px - var(--cover, 0px) - var(--foot, 0px))), 120px); }
   }
+  /* A large phone on its side: a column would reach the app's bottom row, so
+     the bar lies in one row under Layers and Framing. */
+  @media (min-width: 760px) and (max-width: 1199px) and (max-height: 500px) {
+    .bare #timebar { flex-direction: row; }
+    .bare.pinned #t-note { top: calc(204px + var(--cover, 0px)); }
+    .bare.pinned.carded #t-note { top: calc(144px + var(--cover, 0px)); }
+  }
+  /* While one of the app's own panels or windows is open on a phone, the
+     buttons would look out from behind it. */
+  .bare.behind #bare-tools, .bare.behind #timebar, .bare.behind #t-note { visibility: hidden; }
   /* Narrower still, but no upright phone (a phone on its side): no room for
      the bar beside a status card moved by the left rail, so none, and the sky
      goes back to now (renderTimeNote). An upright phone has its own row. */
@@ -163,14 +176,15 @@
      stands under the card, which stops short of it, clear of the view centre. */
   @media (max-width: 599px) and (orientation: portrait) {
     .bare #bare-tools { right: 16px; }
-    .bare #timebar { top: 144px !important; left: 16px; right: 16px; }
+    .bare #timebar { top: calc(144px + var(--cover, 0px)) !important; left: 16px; right: 16px; }
     .bare #timebar button { flex: 1; width: auto; min-width: 0; padding: 6px 4px; }
     .bare.carded #timebar { display: none !important; }
-    .bare.pinned #t-note { top: 204px; left: 16px; right: 16px; }
-    .bare.pinned.carded #t-note { top: calc(50% - 52px); }
-    .bare #l-card { top: 144px; left: 16px; right: 16px; width: auto; max-height: calc(50% - 160px); }
-    .bare.pinned.carded #l-card { max-height: calc(50% - 212px); }
-    .bare.pinned.carded #frame { max-height: calc(50% - 212px); }
+    .bare.pinned #t-note { top: calc(204px + var(--cover, 0px)); left: 16px; right: 16px; }
+    .bare.pinned.carded #t-note { top: max(min(calc(50% - 52px), calc(100% - 186px - var(--foot, 0px))), min(calc(272px + var(--cover, 0px)), calc(100% - 44px - var(--foot, 0px)))); }
+    .bare.pinned.carded #l-card, .bare.pinned.carded #frame { top: min(calc(144px + var(--cover, 0px)), calc(100% - 172px - var(--foot, 0px))); }
+    .bare #l-card { top: min(calc(144px + var(--cover, 0px)), calc(100% - 128px - var(--foot, 0px))); left: 16px; right: 16px; width: auto; max-height: max(calc(50% - 160px - var(--cover, 0px)), 120px); }
+    .bare.pinned.carded #l-card { max-height: max(min(calc(50% - 212px - var(--cover, 0px)), calc(100% - 346px - var(--cover, 0px) - var(--foot, 0px))), 120px); }
+    .bare.pinned.carded #frame { max-height: max(min(calc(50% - 212px - var(--cover, 0px)), calc(100% - 346px - var(--cover, 0px) - var(--foot, 0px))), 120px); }
   }
   button { font: inherit; font-size: 13px; font-weight: 500; color: var(--txt); background: transparent;
     border: none; border-radius: 8px; padding: 6px 11px; cursor: pointer;
@@ -2146,6 +2160,66 @@ function updateScopeBox() {
   _scopeGeo.data = show ? scopeBoxData() : { type: 'FeatureCollection', features: [] };
 }
 
+// On a phone (always Simple Mode) the Framing card covers the middle of the sky,
+// where the box is. The largest place it leaves free, { x, y, w, h } in px; null
+// on a wider view.
+function frameRoom() {
+  var W = window.innerWidth, H = window.innerHeight;
+  if (!CHART || !frameOn || Math.min(W, H) >= 600) return null;
+  var card = document.getElementById('frame').getBoundingClientRect();
+  var note = document.getElementById('t-note').getBoundingClientRect();
+  var told = document.documentElement.style;
+  var foot = parseFloat(told.getPropertyValue('--foot')) || 0, cover = parseFloat(told.getPropertyValue('--cover')) || 0;
+  // Clear of the app's strip and what it says is under that, of its rails (none
+  // upright) and its bottom rows.
+  var side = W > H ? 104 : 0, bottom = H - foot;
+  var top = Math.max(72, Math.min(72 + cover, bottom - 60));
+  var under = note.height > 0 && note.top >= card.bottom - 1 ? note.bottom : card.bottom;
+  var best = null;
+  [[side, under, W - side, bottom], [side, top, card.left, bottom], [card.right, top, W - side, bottom]]
+    .forEach(function (r) {
+      var w = r[2] - r[0], h = r[3] - r[1];
+      if (!best || Math.min(w, h) > Math.min(best.w, best.h)) best = { x: r[0], y: r[1], w: w, h: h };
+    });
+  return Math.min(best.w, best.h) >= 32 ? best : null;
+}
+// Puts the view's centre, and the box with it, in the middle of that place: the
+// sky's canvas grows past the far edge by twice the way. A box too large for the
+// place is zoomed out. A place that is small for a moment (a keyboard, a turn)
+// gives the person's own zoom back; one by hand after it stays.
+var _frameFitted = '';
+var _frameZoom = null;      // { from, to }: the zoom before the page's own, and that one
+function placeFrame() {
+  var room = frameRoom(), W = window.innerWidth, H = window.innerHeight;
+  var dx = room ? Math.round(room.x + room.w / 2 - W / 2) : 0;
+  var dy = room ? Math.round(room.y + room.h / 2 - H / 2) : 0;
+  var sky = document.getElementById('stel-canvas').style, cross = document.getElementById('f-crosshair').style;
+  function put(style, from, size, d) {
+    style[from] = d < 0 ? 2 * d + 'px' : '';
+    style[size] = d ? 'calc(100% + ' + 2 * Math.abs(d) + 'px)' : '';
+    cross[from] = d ? 'calc(50% + ' + d + 'px)' : '';
+  }
+  put(sky, 'left', 'width', dx);
+  put(sky, 'top', 'height', dy);
+  araIdleThrottle.wake();                   // the engine fits its canvas on the next frame
+  if (!frameOn) _frameZoom = null;
+  if (!room) { _frameFitted = ''; return; }
+  if (!optics || !optics.ok) return;
+  var step = 1 - frameOverlap / 100;
+  // Corner to corner: the box can stand at any angle on the screen.
+  var across = Math.hypot(optics.fovWDeg * (1 + (frameCols - 1) * step), optics.fovHDeg * (1 + (frameRows - 1) * step));
+  // The field of view spans the short side of the canvas.
+  var spans = Math.min(W + 2 * Math.abs(dx), H + 2 * Math.abs(dy)), free = Math.min(room.w, room.h) - 16;
+  var key = [across, spans, free].join();
+  if (key === _frameFitted) return;
+  _frameFitted = key;
+  var now = stel.core.fov, mine = _frameZoom && Math.abs(now / _frameZoom.to - 1) < 1e-3;
+  var from = mine ? _frameZoom.from : now;
+  var to = Math.max(from, Math.min(MAX_FOV, across * D2R * spans / free));
+  _frameZoom = to > from ? { from: from, to: to } : null;
+  if (to !== now) stel.zoomTo(to, 0);
+}
+
 function updateFrame() {
   // A geojson added straight to core never renders — it has to live inside a
   // `layer` (whose render explicitly draws its children). Setting `.data` runs
@@ -2158,6 +2232,7 @@ function updateFrame() {
   var show = frameOn && optics && optics.ok && frameRaDeg != null;
   _frameGeo.data = show ? mosaicData() : { type: 'FeatureCollection', features: [] };
   renderFramePanel();
+  placeFrame();
   postFraming();
 }
 
@@ -2421,6 +2496,12 @@ function wireFrame() {
   document.getElementById('f-panels').onclick = function () { addMosaicToPlan(); };
   document.getElementById('f-rotcam').onclick = openRotateCamera;
   document.getElementById('f-snap').onclick = snapToCatalogueAngle;
+  // A turned phone tells its new size in steps, and the card grows by a line.
+  if (window.ResizeObserver) {
+    var sizes = new ResizeObserver(function () { if (frameOn) placeFrame(); });
+    sizes.observe(document.documentElement);
+    sizes.observe(document.getElementById('frame'));
+  }
   // Pick up optics edited in Options → Imaging → Optics without reopening Frame.
   setInterval(function () { if (frameOn && !araSky.hidden) loadOptics(); }, 3000);
 }
@@ -2525,6 +2606,7 @@ function aimStart() {
 }
 function onResize() {
   araIdleThrottle.wake();                   // the engine fits its canvas on the next frame
+  if (stel) placeFrame();
   if (!stel || !startView) return;
   var o = stel.core.observer;
   if (Math.abs(o.yaw - startView[0]) > 1e-4 || Math.abs(o.pitch - startView[1]) > 1e-4) startView = null;
@@ -2612,6 +2694,16 @@ function runCmd(c) {
   debugEvent({ cmd: c.type });
   if (c.type === 'visibility') { setHidden(!!c.hidden); return; }
   if (c.type === 'look') { setLook(!!c.bare, c.turn); return; }
+  // A phone: how far the app's own cards reach down over this page's buttons,
+  // the room its bottom rows take, and whether one of its panels is open.
+  if (c.type === 'cover') {
+    var root = document.documentElement;
+    root.style.setProperty('--cover', Math.max(0, +c.px || 0) + 'px');
+    root.style.setProperty('--foot', Math.max(0, +c.foot || 0) + 'px');
+    if (stel) placeFrame();                 // the card moved with them
+    root.classList.toggle('behind', !!c.behind);
+    return;
+  }
   if (c.type === 'api') { setApi(c.url); return; }
   if (c.type === 'stopped') { stopMoves(); return; }   // Emergency Stop, pressed in the app
   if (c.type === 'late') { if (move && move.id === c.id) dropMove('late'); return; }   // it waited too long

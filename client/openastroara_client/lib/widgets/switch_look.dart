@@ -147,6 +147,7 @@ Future<int?> _ask(
     SimpleMessageKind.question,
     title,
     detail: detail,
+    urgent: true,
     actions: [
       for (final (i, answer) in answers.indexed)
         SimpleMessageAction(answer, () => answered.complete(i)),

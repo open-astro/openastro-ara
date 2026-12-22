@@ -2274,7 +2274,7 @@ abstract class AppLocalizations {
   /// **'Plan'**
   String get simplePreflightStepPlan;
 
-  /// Preflight's step that starts guiding
+  /// Preflight's step that gets guiding ready; the plan starts it
   ///
   /// In en, this message translates to:
   /// **'Guide'**
@@ -5345,6 +5345,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Guider'**
   String get shellModeGuide;
+
+  /// Preflight's Guide step, while the guider is idle: nothing guides before Preflight is done
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding starts by itself when imaging starts.'**
+  String get preflightGuidingWithImaging;
 
   /// Preflight button moving on to the Guide step
   ///

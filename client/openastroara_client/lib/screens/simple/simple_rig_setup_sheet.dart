@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/server.dart';
 import '../../state/rig_setup_state.dart';
 import '../../state/saved_server_state.dart';
 import '../../state/simple_messages_state.dart';
@@ -10,6 +11,14 @@ import '../../theme/ara_metrics.dart';
 import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
+
+/// Whether the Rig setup sheet is on screen: open, for the rig in use, by the
+/// shell that [opened] it (its flag outlives a change of rig or look), and with
+/// facts to show.
+bool rigSetupShowing(WidgetRef ref, Set<String> opened) =>
+    ref.watch(rigSetupSheetProvider) &&
+    opened.contains(rigSetupRigKey(ref.watch(activeServerProvider))) &&
+    ref.watch(rigSetupFactsProvider) != null;
 
 /// #1562 — Simple Mode's first-time Rig setup: the sheet that lists what the
 /// rig still needs before a first night, each line with the button that opens
@@ -63,7 +72,8 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
       // Nothing missing and trusted facts (not a dropped link): done.
       if (facts != null &&
           rigSetupGaps(facts).isEmpty &&
-          ref.read(rigSetupSheetProvider)) {
+          ref.read(rigSetupSheetProvider) &&
+          _openedHere(ref.read(activeServerProvider))) {
         _close();
         ref
             .read(simpleMessagesProvider.notifier)
@@ -72,15 +82,30 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
     });
   }
 
-  void _autoOpen() {
+  /// Whether this shell opened the sheet for [server]. The open flag outlives a
+  /// change of rig or look, and must not show the sheet for another rig, or
+  /// again after Standard's Not now.
+  bool _openedHere(AraServer? server) =>
+      widget.autoOpened.contains(rigSetupRigKey(server));
+
+  /// The rig the sheet is still to open for by itself, or null.
+  String? get _rigToOpenFor {
     final key = rigSetupRigKey(ref.read(activeServerProvider));
-    if (key == null || widget.autoOpened.contains(key)) return;
-    if (ref.read(rigSetupDismissedProvider).value != false) return;
-    if (ref.read(rigSetupGapsProvider).isEmpty) return;
-    widget.autoOpened.add(key);
-    // A frame late: this can fire while the tree builds.
+    if (key == null || widget.autoOpened.contains(key)) return null;
+    if (ref.read(rigSetupDismissedProvider).value != false) return null;
+    return ref.read(rigSetupGapsProvider).isEmpty ? null : key;
+  }
+
+  void _autoOpen() {
+    if (_rigToOpenFor == null) return;
+    // A frame late: this can fire while the tree builds. The rig counts as
+    // opened for only then, so a host replaced in between leaves it to the next.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(rigSetupSheetProvider.notifier).set(true);
+      if (!mounted) return;
+      final key = _rigToOpenFor;
+      if (key == null) return;
+      widget.autoOpened.add(key);
+      ref.read(rigSetupSheetProvider.notifier).set(true);
     });
   }
 
@@ -96,7 +121,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
   @override
   Widget build(BuildContext context) {
     final facts = ref.watch(rigSetupFactsProvider);
-    if (!ref.watch(rigSetupSheetProvider) || facts == null) {
+    if (!rigSetupShowing(ref, widget.autoOpened) || facts == null) {
       return const SizedBox.shrink();
     }
     final l10n = context.l10n;
