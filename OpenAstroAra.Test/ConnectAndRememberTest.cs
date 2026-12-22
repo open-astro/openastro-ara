@@ -93,6 +93,24 @@ namespace OpenAstroAra.Test {
             Assert.That(store.Remembered, Is.Empty, "a device that failed to connect must NOT be remembered");
         }
 
+        [Test]
+        public async Task A_request_that_names_no_device_is_refused_and_connects_nothing() {
+            var store = new FakeSelectionStore();
+            var connectCalled = false;
+
+            var result = await EquipmentEndpoints.ConnectAndRememberAsync(
+                new ConnectRequestDto(null!), store,
+                _ => { connectCalled = true; return Task.FromResult(Accepted); },
+                CancellationToken.None);
+
+            var problem = result as ProblemHttpResult;
+            Assert.Multiple(() => {
+                Assert.That(problem?.StatusCode, Is.EqualTo(400));
+                Assert.That(connectCalled, Is.False);
+                Assert.That(store.Remembered, Is.Empty);
+            });
+        }
+
         private static ConnectRequestDto At(string host, string ip) =>
             new(new DiscoveredDeviceDto(
                 UniqueId: "ZWO_EAF_0", Name: "ZWO EAF", Type: DeviceType.Focuser,

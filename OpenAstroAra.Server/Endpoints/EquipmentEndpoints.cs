@@ -1656,12 +1656,20 @@ public static partial class EquipmentEndpoints {
     /// whatever address the client discovered it under (the CM4's hotspot, field and home addresses
     /// all named the same bridge on 2026-10-16, and each move left half the rig "offline" at boot).</summary>
     internal static ConnectRequestDto Localized(ConnectRequestDto request) =>
-        request.Device is null ? request : request with { Device = HostLocality.LocalizeDevice(request.Device) };
+        request with { Device = HostLocality.LocalizeDevice(request.Device) };
 
     public static async Task<IResult> ConnectAndRememberAsync(
             ConnectRequestDto request, IEquipmentSelectionStore selectionStore,
             System.Func<ConnectRequestDto, Task<OperationAcceptedDto>> connect, CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
+        if (request?.Device is null) {
+            return Results.Problem(
+                type: "https://openastro.net/errors/no-device",
+                title: "No device in the connect request",
+                statusCode: StatusCodes.Status400BadRequest,
+                detail: "The body must name the device to connect: { \"device\": { ... } }, as GET /equipment/discover/{type} returns it. " +
+                        "To connect the remembered device again, use POST /equipment/{type}/reconnect.");
+        }
         // The route connects the request it is handed, never its own: one localized record is both
         // dialled and remembered.
         var local = Localized(request);

@@ -2973,3 +2973,17 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Contracts/GuidingTuneDtos.cs`, `Contracts/GuideDarksDtos.cs`, `Contracts/EquipmentDtos.cs`, `Contracts/ImageDtos.cs`, `Contracts/StatsDtos.cs`, `Contracts/ProfileDtos.cs`, `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs`, `Endpoints/StatsEndpoints.cs`, `Services/StoreBackedProfileService.cs`, `Services/ProfileSections.cs`, `Services/PolarAlignSettingsClamp.cs`, `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/GuidingUnits.cs`.
 
 **Related:** #2249, ADR 0002, ADR 0020, ADR 0022, ADR 0024; the changelog fragment `changelog.d/checklist-guiding-step.md`.
+
+---
+
+## 2026-12-21 — A connect request with no device is a 400, not a 500
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/{camera,telescope,focuser,filterwheel,rotator,dome,switch,observingconditions,safetymonitor,flatdevice}/connect`.
+
+**Decision:** a body without `device` (`{}` or `{"device":null}`) answers 400 with a problem of type `https://openastro.net/errors/no-device`, and nothing is connected or remembered. Before, the service threw and the answer was a bare 500. The guider's connect takes no device and does not change; `/reconnect` is the route that connects the remembered device without a body.
+
+**Compatibility:** no request that worked before is refused. Ara's own app always sends the device.
+
+**Spec ref:** `OpenAstroAra.Server/Endpoints/EquipmentEndpoints.cs` (`ConnectAndRememberAsync`).
+
+**Related:** tests `ConnectAndRememberTest`, `ConnectWithoutDeviceTest`.
