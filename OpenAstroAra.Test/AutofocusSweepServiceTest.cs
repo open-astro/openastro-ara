@@ -554,7 +554,7 @@ namespace OpenAstroAra.Test {
             var (focuser, moves) = Focuser();
             using var svc = new AutofocusSweepService(
                 Profiles(Settings(restore: true)).Object, focuser.Object, Frames().Object,
-                metric: (_, _) => Result(1.5, 42),
+                metric: (_, _) => Result(1.5, 42, Enumerable.Repeat(new DetectedStar { HFR = 1.5 }, 42).ToList()),
                 coarseMetric: (_, _) => double.PositiveInfinity);
 
             var ok = await svc.RunAutofocusAsync(NoProgress, CancellationToken.None);
@@ -1685,6 +1685,20 @@ namespace OpenAstroAra.Test {
             Assert.That(exposures.Take(5), Is.All.EqualTo(2.0));
             Assert.That(exposures.Skip(5), Is.All.EqualTo(4.0), "the search again, the sweep and the confirmation");
             Assert.That(moves[^1], Is.EqualTo(StartPosition).Within(5));
+        }
+
+        [TestCase(6, "2 2 2 2 2", Description = "big discs at 2 s: no longer frame at all")]
+        [TestCase(0, "2 2 2 2 2 4", Description = "nothing at 2 s: one longer frame, and it shows big discs")]
+        public async Task A_blurred_start_never_runs_the_search_at_a_longer_exposure(int starsInTwoSeconds, string taken) {
+            // HFR 8, and 4 s brings the discs out in the binned frame too: more light, but no less blurred.
+            var (svc, _, exposures) = BuildSky((_, exposure) => exposure < 4
+                ? (starsInTwoSeconds == 0 ? 0 : 8.0, starsInTwoSeconds, double.PositiveInfinity)
+                : (8.0, 12, 20.0));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.False);
+
+            Assert.That(string.Join(" ", exposures), Is.EqualTo(taken));
         }
 
         [Test]

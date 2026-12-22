@@ -158,7 +158,8 @@ The Checklist tab has a **Smart Focus** step between Connect equipment and Polar
   check last night's refocus here in the morning.
   When a frame near focus shows fewer than 30 stars, Ara takes it again at twice the exposure, up to
   10 s, and keeps the exposure that found more stars for the rest of that run. Your setting does not
-  change, and a frame with enough stars costs no extra time.
+  change, and a frame with enough stars costs no extra time. A start that shows no stars at all gets
+  one longer frame before Ara gives up; a very blurred one does not, as more time does not sharpen it.
 - **Guide camera** — a live focus readout, not an autofocus: guide scopes and off-axis guiders have
   hand-turned helical focusers. **Start** shows a live view from the guide camera with HFR, star
   count, peak and FWHM per frame, an HFR trend and the best HFR seen so far; turn the focuser slowly

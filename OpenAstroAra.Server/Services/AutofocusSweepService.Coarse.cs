@@ -228,12 +228,15 @@ public sealed partial class AutofocusSweepService {
                         probeStep = baseStep;
                         continue;
                     }
-                    // One longer frame before giving up. It only starts the search again when it shows something to
-                    // search with, so a covered or clouded sky costs that one frame.
-                    await _focuser.MoveFocuser(start, token).ConfigureAwait(false);
-                    if (await ShootLongerAsync(settings, start, sharpReads[start].DetectedStars, progress, token).ConfigureAwait(false) is { } longer
-                            && (double.IsFinite(_coarseMetric(longer.Frame, token)) || LooksSharp(longer.Result, NearFocusHfr()))) {
-                        return await CoarseCentreAsync(settings, start, travel, progress, token).ConfigureAwait(false);
+                    // One longer frame before giving up, unless the start already read as blurred. It only starts
+                    // the search again when it shows sharp stars, so a covered or clouded sky, or a focuser far
+                    // out, costs that one frame.
+                    if (!Measurable(sharpReads[start]) || LooksSharp(sharpReads[start], NearFocusHfr())) {
+                        await _focuser.MoveFocuser(start, token).ConfigureAwait(false);
+                        if (await ShootLongerAsync(settings, start, sharpReads[start].DetectedStars, progress, token).ConfigureAwait(false) is { } longer
+                                && LooksSharp(longer.Result, NearFocusHfr())) {
+                            return await CoarseCentreAsync(settings, start, travel, progress, token).ConfigureAwait(false);
+                        }
                     }
                     _lastCoarseFailure = _mostStars == 0
                         ? $"no measurable stars at {start} or ±{probeStep} in frames of up to {_longestExposure:0.#} s — check for clouds or a cover, or rough-focus by hand"
