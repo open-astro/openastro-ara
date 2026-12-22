@@ -139,6 +139,8 @@ namespace OpenAstroAra.Test {
             lock (faults) { return faults.Where(f => f.Kind == EquipmentFaultKind.ValueMismatch).ToList(); }
         }
 
+        private async Task<bool> NotRespondingAsync() => (await svc.GetAsync(CancellationToken.None))!.Runtime.CoolerNotResponding;
+
         [Test]
         public async Task A_cancelled_exposure_gives_the_camera_its_cooler_setting_again() {
             camera.HoldsImage = false;
@@ -341,6 +343,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(camera.Exposures, Is.EqualTo(1));
             Assert.That(Warnings(), Has.Count.EqualTo(1));
+            Assert.That(await NotRespondingAsync(), Is.False, "it cools again");
         }
 
         [Test]
@@ -353,6 +356,31 @@ namespace OpenAstroAra.Test {
             Assert.That(camera.CoolerWrites, Has.Count.EqualTo(2 * CoolerResponseWatch.MaxRetries));
             Assert.That(Warnings(), Has.Count.EqualTo(2), "one for the first try, one for the Resume that did not help");
             Assert.That(camera.Exposures, Is.Zero);
+        }
+
+        [Test]
+        public async Task A_dead_cooler_can_be_switched_off_while_Resume_tries_it_again_and_the_plan_goes_on() {
+            // The clients offer Off for a cooler that reads off only while the rig says it does not respond.
+            camera.OnCoolerWrite = _ => onDelay = () => camera.Cooling = false; // no 12 V: it never stays on
+            camera.Cooling = false;
+            Drop();
+            var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
+            Assert.That(ex!.Message, Does.Contain("switch the cooler off first"));
+            Assert.That(await NotRespondingAsync(), Is.True, "paused");
+
+            var offered = false;
+            camera.OnCoolerWrite = on => onDelay = () => {
+                camera.Cooling = false;
+                if (on) {
+                    offered = NotRespondingAsync().GetAwaiter().GetResult();
+                    svc.SetCoolerAsync(false, null, CancellationToken.None).GetAwaiter().GetResult();
+                }
+            };
+            await Capture();
+
+            Assert.That(offered, Is.True, "Off is still offered while Ara tries again");
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+            Assert.That(await NotRespondingAsync(), Is.False);
         }
 
         [Test]

@@ -195,7 +195,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
           child: Row(
             children: [
               const Expanded(child: Text('Cooler')),
-              Switch(value: s.coolerOn, onChanged: (v) => _setCooler(v)),
+              Switch(value: s.coolerSwitchedOn, onChanged: (v) => _setCooler(v)),
             ],
           ),
         ),

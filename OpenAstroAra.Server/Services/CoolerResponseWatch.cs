@@ -95,6 +95,7 @@ public sealed class CoolerResponseWatch {
     private bool _worked; // it showed power, or a cold sensor, since it was switched on
     private bool _cold;   // the sensor has reached the commanded set-point
     private bool _retried;
+    private bool _tryingAgain; // Resume after a reported episode: still on trial
     private int _retries;
     private DateTimeOffset? _retriedAtUtc;
     private DateTimeOffset? _observedAtUtc;
@@ -112,6 +113,10 @@ public sealed class CoolerResponseWatch {
     /// <summary>True from the firing observation until the cooler responds, is commanded off, or
     /// the session resets.</summary>
     public bool NotResponding { get; private set; }
+
+    /// <summary>What the clients show: a reported cooler stays reported while Resume tries it again, so the
+    /// user can still switch off a cooler that reads off.</summary>
+    public bool ShownNotResponding => NotResponding || _tryingAgain;
 
     /// <summary>The symptom of the current episode; <see cref="CoolerResponseSymptom.None"/> when none.</summary>
     public CoolerResponseSymptom Symptom { get; private set; }
@@ -174,8 +179,10 @@ public sealed class CoolerResponseWatch {
             _retries = 0;
         }
         if (coolerOn != false && !(coolerOn == true && Starved(powerPct, ccdC, TargetC ?? setpointC))) {
+            _tryingAgain = false;
             return false;
         }
+        _tryingAgain |= tryAgain;
         Dropped |= _cold;
         return tryAgain || _worked;
     }
@@ -187,6 +194,7 @@ public sealed class CoolerResponseWatch {
         _worked = false;
         _cold = false;
         _retried = false;
+        _tryingAgain = false;
         _retriedAtUtc = null;
         _observedAtUtc = null;
         _wasExposing = false;
@@ -229,6 +237,7 @@ public sealed class CoolerResponseWatch {
         _offSinceUtc = null;
         var starved = Starved(powerPct, ccdC, setpointC);
         if (!starved) {
+            _tryingAgain = false;
             var reached = ccdC is double c && (TargetC ?? setpointC) is double t && c <= t + CameraService.CoolingReachedToleranceC;
             _worked |= reached || powerPct > IdlePowerPct;
             if (reached) {
@@ -296,6 +305,7 @@ public sealed class CoolerResponseWatch {
 
     private CoolerResponseVerdict Fire(CoolerResponseSymptom symptom, double? ccdC) {
         NotResponding = true;
+        _tryingAgain = false;
         Symptom = symptom;
         _episodeCcdC = ccdC is double c && !double.IsNaN(c) ? c : null;
         return CoolerResponseVerdict.NotResponding;

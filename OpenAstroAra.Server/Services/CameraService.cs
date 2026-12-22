@@ -2010,7 +2010,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                         runtime.CoolerPowerPct, runtime.CcdTemperature, runtime.CoolerSetpointC, _clock(), exposing);
                 }
                 responseSymptom = _coolerResponse.Symptom;
-                runtime = runtime with { CoolerNotResponding = _coolerResponse.NotResponding };
+                runtime = runtime with { CoolerNotResponding = _coolerResponse.ShownNotResponding };
                 _runtime = runtime;
                 if (caps is not null) {
                     _capabilities = caps;
