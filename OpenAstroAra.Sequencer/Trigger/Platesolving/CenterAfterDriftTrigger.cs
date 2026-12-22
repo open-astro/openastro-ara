@@ -258,21 +258,28 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             });
             Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Center after drift: {drift:0.##}′ from {target} — re-centering"));
             // A failed re-centre may leave the mount off the target: tried once more, then the run pauses, as a go-to does.
-            await GoToOrPause.RunAsync(ItemUtility.GetPauseGate(context), endsBelowHorizon: true,
-                () => RecenterAsync(centeringExecutor, target, progress, token), progress, token);
+            var block = ItemUtility.GetTargetBlockFrom(context);
+            try {
+                await GoToOrPause.RunAsync(ItemUtility.GetPauseGate(context), endsBelowHorizon: block is not null,
+                    () => RecenterAsync(centeringExecutor, target, progress, token), progress, token);
+            } catch (TargetBelowHorizonException) when (block is not null) {
+                Logger.Error($"Center after drift: the target is below the horizon limit, so the rest of {block.Name} is skipped.");
+                _ = block.Interrupt();
+                throw;
+            }
         }
 
         private async Task RecenterAsync(ICenteringExecutor executor, Coordinates target, IProgress<ApplicationStatus>? progress, CancellationToken token) {
             var converged = (await executor.CenterAsync(target, progress ?? new Progress<ApplicationStatus>(), token)).Success;
-            // Whatever the outcome the stale measurement is gone: the next solve decides again. The
-            // generation bump also orphans a solve still running for the frame taken BEFORE this
+            // The generation bump orphans a solve still running for the frame taken BEFORE this
             // re-centre (AfterExposures = 1 starts one on the same boundary that fired); landing late
             // it would write the old drift back and buy a second, needless re-centre.
             Interlocked.Increment(ref blockGeneration);
-            ResetSolveState();
             if (!converged) {
+                // The drift stays measured: a pause that ends this trigger must find it due again on Resume.
                 throw new SequenceEntityFailedException("Center-after-drift: centering did not converge within the profile's threshold/attempts.");
             }
+            ResetSolveState();
         }
 
         public override void AfterParentChanged() {

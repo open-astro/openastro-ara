@@ -141,11 +141,11 @@ namespace OpenAstroAra.Test {
             return (svc, centering, af);
         }
 
-        private static async Task PauseAtBoundaryAsync(SequencerService svc, Guid id) {
+        private static async Task PauseAtBoundaryAsync(SequencerService svc, Guid id, int afterSteps = 0) {
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             for (var i = 0; i < 250; i++) {
                 var s = await svc.GetRunStateAsync(id, CancellationToken.None);
-                if (s?.State == SequenceRunState.Running) break;
+                if (s?.State == SequenceRunState.Running && s.InstructionsCompleted >= afterSteps) break;
                 await Task.Delay(20);
             }
             await svc.PauseAsync(id, null, CancellationToken.None);
@@ -492,7 +492,7 @@ namespace OpenAstroAra.Test {
             var id = Guid.NewGuid();
             var (svc, _, af) = BuildService(id, bodyBuilder: FocusNextBody);
             af.Converge = converges;
-            await PauseAtBoundaryAsync(svc, id);
+            await PauseAtBoundaryAsync(svc, id, afterSteps: 1);
 
             await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: refocus), null, CancellationToken.None);
 
@@ -613,7 +613,7 @@ namespace OpenAstroAra.Test {
         public async Task A_later_Resume_lets_the_plans_autofocus_run_again() {
             var id = Guid.NewGuid();
             var (svc, _, af) = BuildService(id, bodyBuilder: FocusNextBody);
-            await PauseAtBoundaryAsync(svc, id);
+            await PauseAtBoundaryAsync(svc, id, afterSteps: 1);
             await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: true), null, CancellationToken.None);
             for (var i = 0; i < 250 && af.Runs == 0; i++) {
                 await Task.Delay(10);

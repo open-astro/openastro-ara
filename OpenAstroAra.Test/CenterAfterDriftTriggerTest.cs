@@ -256,6 +256,61 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_recentre_that_failed_is_still_due_when_a_pause_ends_the_trigger() {
+            using var pause = new CancellationTokenSource();
+            var tries = 0;
+            var executor = new Mock<ICenteringExecutor>();
+            executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => {
+                    if (++tries == 1) {
+                        return CenteringResult.Failed(CenteringStep.Centre);
+                    }
+                    await pause.CancelAsync(); // the user pauses during the second try
+                    throw new OperationCanceledException(pause.Token);
+                });
+            var root = new SequenceRootContainer { PauseGate = new OpenAstroAra.Sequencer.Utility.PauseGate() };
+            var block = new SequentialContainer();
+            root.Add(block);
+            var feed = new ScriptedSolveFeed();
+            var t = Trigger(feed, executor.Object);
+            feed.Save(OffsetBy(15));
+            t.ShouldTrigger(Light(), Light());
+            await SettleAsync(t);
+
+            await Assert.ThatAsync(() => t.Execute(block, new Progress<ApplicationStatus>(), pause.Token), Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(t.ShouldTrigger(null, Light()), Is.True, "the next light would be taken off the target");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_recentre_refused_under_the_horizon_ends_the_target_or_pauses_a_run_with_none(bool isTarget) {
+            var executor = new Mock<ICenteringExecutor>();
+            executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TargetBelowHorizonException("too low"));
+            var gate = new OpenAstroAra.Sequencer.Utility.PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var block = new Mock<SequentialContainer> { CallBase = true };
+            if (isTarget) {
+                block.As<IDeepSkyObjectContainer>();
+            }
+            root.Add(block.Object);
+            var t = Trigger(new ScriptedSolveFeed(), executor.Object);
+            using var stop = new CancellationTokenSource();
+
+            var recentre = t.Execute(block.Object, new Progress<ApplicationStatus>(), stop.Token);
+            var sw = Stopwatch.StartNew();
+            while (!gate.IsPauseRequested && !recentre.IsCompleted && sw.Elapsed < TimeSpan.FromSeconds(10)) {
+                await Task.Delay(5);
+            }
+
+            Assert.That(gate.IsPauseRequested, Is.EqualTo(!isTarget));
+            block.Verify(b => b.Interrupt(), Times.Exactly(isTarget ? 1 : 0));
+            await stop.CancelAsync();
+            await Assert.ThatAsync(() => recentre, isTarget ? Throws.TypeOf<TargetBelowHorizonException>() : Throws.InstanceOf<OperationCanceledException>());
+        }
+
+        [Test]
         public void Validate_needs_coordinates() {
             var t = new CenterAfterDriftTrigger { Coordinates = null! };
             Assert.That(t.Validate(), Is.False);

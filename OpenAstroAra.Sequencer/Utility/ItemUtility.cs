@@ -202,8 +202,11 @@ namespace OpenAstroAra.Sequencer.Utility {
 
         /// <summary>The block of the target an item belongs to, found as <see cref="ResolveTargetName"/> finds its name. Null
         /// outside any target.</summary>
-        public static ISequenceContainer? GetTargetBlock(ISequenceItem? item) {
-            for (var c = item?.Parent; c != null; c = c.Parent) {
+        public static ISequenceContainer? GetTargetBlock(ISequenceItem? item) => GetTargetBlockFrom(item?.Parent);
+
+        /// <summary>As <see cref="GetTargetBlock"/>, from a container that may be the target's block itself (where a trigger runs).</summary>
+        public static ISequenceContainer? GetTargetBlockFrom(ISequenceContainer? container) {
+            for (var c = container; c != null; c = c.Parent) {
                 if (c is IDeepSkyObjectContainer
                     || (c is IConditionable conditionable && c is not ISequenceRootContainer && conditionable.GetConditionsSnapshot().Any(x => x is LoopForAltitudeBase))) {
                     return c;
