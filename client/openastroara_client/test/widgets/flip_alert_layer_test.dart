@@ -66,10 +66,8 @@ final _popup = find.byKey(const Key('flip-alert'));
 const _home = Scaffold(body: Text('the sky'));
 
 void main() {
-  for (final simple in [false, true]) {
-    testWidgets('the flip alert covers a pushed page and counts down, in ${simple ? 'Simple' : 'Full'} mode', (
-      tester,
-    ) async {
+  for (final (look, simple) in [('Full', false), ('Simple', true)]) {
+    testWidgets('the flip alert covers a pushed page and counts down, in $look mode', (tester) async {
       final rig = FlipRig(simple: simple);
       await _app(tester, rig, _home);
       final nav = tester.state<NavigatorState>(find.byType(Navigator));
@@ -90,45 +88,45 @@ void main() {
       expect(find.text('the library'), findsOneWidget, reason: 'the page under it stays');
       expect(rig.sequences.stops, isEmpty);
     });
+
+    testWidgets('Stop run stops the run, then says the mount tracks and offers the mount, in $look mode', (tester) async {
+      final rig = FlipRig(simple: simple);
+      await _app(tester, rig, _home);
+      rig.frame();
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('flip-alert-stop')));
+      await _settle(tester);
+      expect(rig.sequences.stops, ['seq-1']);
+      expect(find.text('Stopping the run…'), findsOneWidget);
+      expect(find.byKey(const Key('flip-alert-park')), findsNothing);
+      expect(find.textContaining('The mount moves in'), findsOneWidget, reason: 'the rig has not answered yet');
+
+      rig.frame(state: 'stopped', flag: false, left: null);
+      await _settle(tester);
+      expect(find.text('Stopping the run…'), findsOneWidget);
+      expect(find.byKey(const Key('flip-alert-countdown')), findsNothing, reason: 'no flip is coming');
+
+      rig.frame(type: 'sequence.stopped', state: 'stopped', flag: false, left: null);
+      await _settle(tester);
+      expect(find.text('The run is stopped'), findsOneWidget);
+      expect(find.textContaining('The mount is tracking again'), findsOneWidget);
+
+      rig.mount.error = StateError('Mount is not connected');
+      await tester.tap(find.byKey(const Key('flip-alert-park')));
+      await _settle(tester);
+      expect(find.textContaining('Mount is not connected'), findsOneWidget);
+
+      rig.mount.error = null;
+      await tester.tap(find.byKey(const Key('flip-alert-stop-tracking')));
+      await _settle(tester);
+      expect(rig.mount.commands, ['park', 'tracking:false']);
+      expect(find.text('The mount has stopped tracking.'), findsOneWidget);
+      expect(find.byKey(const Key('flip-alert-stop-tracking')), findsNothing);
+      await tester.tap(find.byKey(const Key('flip-alert-close')));
+      await _settle(tester);
+      expect(_popup, findsNothing);
+    });
   }
-
-  testWidgets('Stop run stops the run, then says the mount tracks and offers the mount', (tester) async {
-    final rig = FlipRig();
-    await _app(tester, rig, _home);
-    rig.frame();
-    await _settle(tester);
-    await tester.tap(find.byKey(const Key('flip-alert-stop')));
-    await _settle(tester);
-    expect(rig.sequences.stops, ['seq-1']);
-    expect(find.text('Stopping the run…'), findsOneWidget);
-    expect(find.byKey(const Key('flip-alert-park')), findsNothing);
-    expect(find.textContaining('The mount moves in'), findsOneWidget, reason: 'the rig has not answered yet');
-
-    rig.frame(state: 'stopped', flag: false, left: null);
-    await _settle(tester);
-    expect(find.text('Stopping the run…'), findsOneWidget);
-    expect(find.byKey(const Key('flip-alert-countdown')), findsNothing, reason: 'no flip is coming');
-
-    rig.frame(type: 'sequence.stopped', state: 'stopped', flag: false, left: null);
-    await _settle(tester);
-    expect(find.text('The run is stopped'), findsOneWidget);
-    expect(find.textContaining('The mount is tracking again'), findsOneWidget);
-
-    rig.mount.error = StateError('Mount is not connected');
-    await tester.tap(find.byKey(const Key('flip-alert-park')));
-    await _settle(tester);
-    expect(find.textContaining('Mount is not connected'), findsOneWidget);
-
-    rig.mount.error = null;
-    await tester.tap(find.byKey(const Key('flip-alert-stop-tracking')));
-    await _settle(tester);
-    expect(rig.mount.commands, ['park', 'tracking:false']);
-    expect(find.text('The mount has stopped tracking.'), findsOneWidget);
-    expect(find.byKey(const Key('flip-alert-stop-tracking')), findsNothing);
-    await tester.tap(find.byKey(const Key('flip-alert-close')));
-    await _settle(tester);
-    expect(_popup, findsNothing);
-  });
 
   testWidgets('the safety alarm shows first, and silencing it leaves the flip alert and the page', (tester) async {
     final rig = FlipRig();
