@@ -52,12 +52,14 @@ namespace OpenAstroAra.Test {
 
         private FakeDeviceAdapter Current { get { lock (_devices) { return _devices[^1]; } } }
 
-        private DeviceLifecycle<FakeDeviceAdapter> Build(int failedReadThreshold = DeviceHealthTracker.DefaultThreshold) {
+        private DeviceLifecycle<FakeDeviceAdapter> Build(int failedReadThreshold = DeviceHealthTracker.DefaultThreshold, TimeProvider? clock = null, bool regularTicks = false) {
             var lifecycle = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator",
                 _ => { var d = new FakeDeviceAdapter { ReadFails = _readsFailOnConnect }; lock (_devices) { _devices.Add(d); } return d; },
                 d => new DeviceRead(d.ReadFails ? "CAA not responding" : null, CommitLocked: () => { }),
-                resetSessionLocked: () => { }, failedReadThreshold, NullLogger.Instance, events: null, _faults);
-            lifecycle.RefreshPeriod = TimeSpan.FromMilliseconds(20);
+                resetSessionLocked: () => { }, failedReadThreshold, NullLogger.Instance, events: null, _faults, clock: clock);
+            if (!regularTicks) {
+                lifecycle.RefreshPeriod = TimeSpan.FromMilliseconds(20);
+            }
             return lifecycle;
         }
 
@@ -137,6 +139,25 @@ namespace OpenAstroAra.Test {
             var fault = _faults.Faults.Single();
             Assert.That(fault.Kind, Is.EqualTo(EquipmentFaultKind.Degraded));
             Assert.That(fault.Details, Does.Contain("failed 1 ticks in a row"), "degraded on the first failed read, not the third");
+        }
+
+        [Test]
+        public async Task Extra_refreshes_do_not_degrade_a_device_before_its_regular_ticks_would() {
+            // Rig night 2026-12-21: refreshes came faster around a slew, so 3 failed reads fell inside 1 s.
+            var clock = new DeviceHealthTrackerTest.ManualClock();
+            using var l = Build(clock: clock, regularTicks: true); // the clock stands still until the test moves it
+            await l.ConnectAsync(Device, null);
+            await WaitForAsync(() => l.HasCleanReadSinceConnect, "the seed read");
+            Current.ReadFails = true;
+            for (var i = 0; i < 10; i++) {
+                l.RequestRefresh();
+            }
+            Assert.That(_faults.Faults, Is.Empty, "ten failed reads at one moment are no outage yet");
+
+            clock.Advance(TimeSpan.FromSeconds(4)); // where the third regular tick of a real outage falls
+            l.RequestRefresh();
+            await WaitForAsync(() => _faults.Faults.Count > 0, "the degraded fault");
+            Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.Degraded));
         }
 
         [Test]
