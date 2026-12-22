@@ -279,6 +279,32 @@ void main() {
       expect((live().frameInProgress, live().measuringPoint), (true, 2));
     });
 
+    test('is still being taken when the rig began a new measurement and has no last photo', () async {
+      await link.say(PolarAlignWsEvents.frameComplete, lastFrame(4));
+      await link.say(PolarAlignWsEvents.stage, {'state': 'checking', 'stage': 'verify'});
+      await link.say(PolarAlignWsEvents.frameStarted, {'frame_id': 'check-1-1', 'exposure_seconds': 2.0});
+      final reading = hydrate();
+      rig.answer(0, {'state': 'checking', 'stage': 'verify', 'waiting_for_capture': false});
+      await reading;
+      expect((live().frameInProgress, live().frameExposureSeconds), (true, 2.0));
+    });
+
+    test('that this app did not see begin is known from the status until an event tells more', () async {
+      var reading = hydrate();
+      rig.answer(0, {...inLoop, 'waiting_for_capture': false});
+      await reading;
+      expect(live().waitingForCapture, isFalse);
+      await link.say(PolarAlignWsEvents.frameComplete, {'frame_id': 'live-4', 'solved': false});
+      expect(live().waitingForCapture, isNull);
+
+      // One that ends while the status is read: the answer is from before.
+      reading = hydrate();
+      await link.say(PolarAlignWsEvents.frameComplete, {'frame_id': 'live-5', 'solved': false});
+      rig.answer(1, {...inLoop, 'waiting_for_capture': false});
+      await reading;
+      expect(live().waitingForCapture, isNull);
+    });
+
     test('is over when the status has a newer one, waits for a tap or is in another phase', () async {
       for (final status in [
         {...inLoop, 'last_frame': lastFrame(5)},

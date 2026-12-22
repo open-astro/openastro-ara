@@ -30,10 +30,14 @@ String polarShortDate(DateTime utc) {
   return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
 }
 
-/// In Single, whether the next thing is a turn by hand: not while a photo is
-/// taken, nor while the Polar Aligner's motors are at it.
-bool _waitsForHand(PolarAlignLive live) =>
-    !live.frameInProgress && !polarAlignerMotorsBusy(live);
+/// In Single, what the rig waits for the user to do: turn a knob and tap, or
+/// only tap once the Polar Aligner's motors have turned. Null while a photo is
+/// taken or the motors turn.
+String? _singleHint(AppLocalizations l, PolarAlignLive live) {
+  if (live.frameInProgress || live.waitingForCapture == false) return null;
+  if (!polarAlignerMotorsBusy(live)) return l.paSingleHint;
+  return live.correction?.state == PolarAlignerStates.measuring ? l.paSingleTapHint : null;
+}
 
 /// P3 the live readout's steadiness, or null outside the live loop and when an
 /// older rig does not count its readings. In [single] nothing settles by
@@ -42,7 +46,7 @@ bool _waitsForHand(PolarAlignLive live) =>
 String? polarSteadyText(AppLocalizations l, PolarAlignLive live, {bool single = false}) {
   final adjusting = live.phase == PolarAlignStates.adjusting;
   if (single && (adjusting || live.phase == PolarAlignStates.paused)) {
-    return _waitsForHand(live) ? l.paSingleHint : l.paReading;
+    return _singleHint(l, live) ?? l.paReading;
   }
   if (!adjusting || live.liveSamples == null) return null;
   if (live.steady) return l.paSteady;
@@ -139,7 +143,7 @@ class PolarSteadyIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = polarSteadyText(context.l10n, live, single: single);
     if (text == null) return const SizedBox.shrink();
-    final (icon, color) = single && _waitsForHand(live)
+    final (icon, color) = single && _singleHint(context.l10n, live) != null
         ? (Icons.touch_app_outlined, AraColors.textSecondary)
         : live.steady && !single
         ? (Icons.check_circle_outline, AraColors.accentConnected)

@@ -42,6 +42,7 @@ List<String?> _failuresTold(ProviderContainer c) => [
 ];
 const _failed = 'Polar alignment failed';
 const _turnAKnob = 'Turn a knob, then tap Take frame';
+const _tapAgain = 'Tap Take frame to measure again';
 
 /// Polar Align as each look opens it.
 Future<void> _open(WidgetTester tester, Look look) async {
@@ -381,18 +382,52 @@ void main() {
     );
 
     testWidgets(
+      '${look.title}: opened in the middle of a Single polar align photo, it asks for no knob until the photo is over',
+      (tester) async {
+        final link = RigLink();
+        final rig = _singleRig();
+        final c = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester, look);
+        rig.answers[_status] = {
+          'state': 'adjusting',
+          'stage': 'align',
+          'camera': 'guide',
+          'current_error_arcmin': 6.1,
+          'waiting_for_capture': false,
+        };
+        unawaited(c.read(rigSnapshotRefreshProvider)());
+        await settle(tester);
+        expect(find.text(_turnAKnob), findsNothing);
+        expect(find.text('Waiting for readings…'), findsOneWidget);
+        await _reading(tester, link, 1, 5);
+        expect(find.text(_turnAKnob), findsOneWidget);
+        await closeLook(tester, c);
+      },
+    );
+
+    testWidgets(
       '${look.title}: in Single no knob is to be turned while the Polar Aligner turns it',
       (tester) async {
         final link = RigLink();
         final c = await showLook(tester, look, _singleRig(), socket: link.call);
         await _open(tester, look);
         await _run(tester, link);
-        for (final state in ['probing', 'moving', 'settling', 'measuring']) {
+        for (final state in ['probing', 'moving', 'settling']) {
           link.send('polar_align.correction', {'state': state, 'axis': 'azimuth', 'arcmin': 6.1, 'seconds': 2.0});
           await settle(tester);
           expect(find.text(_turnAKnob), findsNothing, reason: state);
           expect(find.byIcon(Icons.touch_app_outlined), findsNothing, reason: state);
         }
+        // Nothing is measured before the user taps.
+        link.send('polar_align.correction', {'state': 'measuring'});
+        await settle(tester);
+        expect(find.text(_turnAKnob), findsNothing);
+        expect(find.text(_tapAgain), findsOneWidget);
+        link.send('polar_align.frame_started', {'frame_id': 'live-1', 'exposure_seconds': 1.0});
+        await settle(tester);
+        expect(find.text(_tapAgain), findsNothing);
+        expect(find.text('Waiting for readings…'), findsOneWidget);
+        await _reading(tester, link, 1, 5);
         link.send('polar_align.correction', {'state': 'stopped', 'cause': 'stopped_by_user'});
         await settle(tester);
         expect(find.text(_turnAKnob), findsOneWidget, reason: 'by hand from here');

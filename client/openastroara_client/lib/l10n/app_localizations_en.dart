@@ -9282,6 +9282,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paSingleHint => 'Turn a knob, then tap Take frame';
 
   @override
+  String get paSingleTapHint => 'Tap Take frame to measure again';
+
+  @override
   String get paNoPreview => 'No preview with the main camera';
 
   @override

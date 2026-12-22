@@ -9282,6 +9282,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get paSingleHint => 'Turn a knob, then tap Take frame';
 
   @override
+  String get paSingleTapHint => 'Tap Take frame to measure again';
+
+  @override
   String get paNoPreview => 'No preview with the main camera';
 
   @override
@@ -19316,6 +19319,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get paSingleHint => 'Gire um parafuso e toque em Fazer quadro';
+
+  @override
+  String get paSingleTapHint => 'Toque em Fazer quadro para medir de novo';
 
   @override
   String get paNoPreview => 'Sem prévia com a câmera principal';

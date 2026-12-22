@@ -107,6 +107,7 @@ void main() {
             correction: PolarAlignerRun(state: state),
           );
       expect(polarSteadyText(_en, motors(PolarAlignerStates.moving), single: true), 'Waiting for readings…');
+      expect(polarSteadyText(_en, motors(PolarAlignerStates.measuring), single: true), 'Tap Take frame to measure again');
       expect(polarSteadyText(_en, motors(PolarAlignerStates.stopped), single: true), 'Turn a knob, then tap Take frame');
     });
 

@@ -126,6 +126,11 @@ class PolarAlignLive {
   /// photo has not confirmed yet.
   final bool readingConfirmed;
 
+  /// In Single, whether the rig waited for a tap when the status was read.
+  /// Null when no status said so, and from the next event on: a photo this app
+  /// did not see begin ends with one.
+  final bool? waitingForCapture;
+
   /// P1 the spread this run measures with, and the daemon's sentence when it
   /// cut it below the setting.
   final double? turnSpreadDeg;
@@ -175,6 +180,7 @@ class PolarAlignLive {
     this.liveSamples,
     this.steady = false,
     this.readingConfirmed = true,
+    this.waitingForCapture,
     this.turnSpreadDeg,
     this.turnSpreadNote,
     this.precisionRun = false,
@@ -231,6 +237,7 @@ class PolarAlignLive {
     bool clearLiveSamples = false,
     bool? steady,
     bool? readingConfirmed,
+    bool clearWaitingForCapture = false,
     double? turnSpreadDeg,
     String? turnSpreadNote,
     PolarAlignPrecision? precision,
@@ -276,6 +283,7 @@ class PolarAlignLive {
         liveSamples: clearReadout || clearLiveSamples ? null : liveSamples ?? this.liveSamples,
         steady: clearReadout ? false : steady ?? this.steady,
         readingConfirmed: clearReadout || (readingConfirmed ?? this.readingConfirmed),
+        waitingForCapture: clearWaitingForCapture ? null : waitingForCapture,
         turnSpreadDeg: turnSpreadDeg ?? this.turnSpreadDeg,
         turnSpreadNote: turnSpreadNote ?? this.turnSpreadNote,
         precisionRun: precisionRun,
@@ -500,6 +508,9 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
   /// count, as they say neither.
   int _changes = 0;
 
+  /// Counts the events of single photos.
+  int _photos = 0;
+
   @override
   PolarAlignLive build() {
     final stream = ref.watch(wsEventStreamProvider);
@@ -511,8 +522,9 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
       if (folded == null) return;
       final aboutOnePhoto = event.type == PolarAlignWsEvents.frameStarted ||
           event.type == PolarAlignWsEvents.frameComplete;
+      if (aboutOnePhoto) _photos++;
       if (!aboutOnePhoto || folded.steady != state.steady) _changes++;
-      state = folded;
+      state = folded.copyWith(clearWaitingForCapture: true);
     });
     // The rig may have restarted, or finished the run, while nobody told us.
     ref.listen(wsConnectionStateProvider, (prev, next) {
@@ -536,7 +548,7 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
       final api = ref.read(polarAlignApiProvider);
       if (api == null) return null;
       final asked = _changes;
-      final photo = state.frameStartedAt;
+      final photos = _photos;
       try {
         status = await api.getStatus();
       } catch (_) {
@@ -546,7 +558,7 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
       // Another rig was picked meanwhile: this answer is not about it.
       if (!identical(api, ref.read(polarAlignApiProvider))) continue;
       if (_changes == asked) {
-        hydrateFromStatus(status, photoIsNewer: state.frameStartedAt != photo);
+        hydrateFromStatus(status, photoIsNewer: _photos != photos);
         return status;
       }
     }
@@ -556,18 +568,20 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
   /// Hydrate [state] from a REST status snapshot. A result the user already
   /// left with Done stays left, and in an unchanged phase what only the events
   /// say stays too. So does a photo being taken, which the status does not
-  /// mention, until the status shows that it is over. With [photoIsNewer] it
-  /// began after the status was asked for, which then cannot tell.
+  /// mention, until the status shows that it is over. With [photoIsNewer] one
+  /// began or ended after the status was asked for, which then cannot tell.
   void hydrateFromStatus(PolarAlignStatus status, {bool photoIsNewer = false}) {
     _changes++;
     final was = state;
     var next = liveFromStatus(status);
     if (next.phase == was.phase) next = next.keepingEventsOf(was);
+    if (photoIsNewer) next = next.copyWith(clearWaitingForCapture: true);
     final photoGoesOn = photoIsNewer
         ? next.isActive
         : next.phase == was.phase &&
-            next.lastFrame?.frameId == was.lastFrame?.frameId &&
-            !status.waitingForCapture;
+            // The rig forgets its last frame when a measurement begins.
+            (next.lastFrame == null || next.lastFrame?.frameId == was.lastFrame?.frameId) &&
+            status.waitingForCapture != true;
     if (was.frameInProgress && photoGoesOn) next = next.keepingPhotoOf(was);
     final same = was.resultDismissed &&
         next.phase == PolarAlignStates.checked &&
@@ -610,6 +624,7 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       measurementNoisy: status.measurementNoisy,
       liveSamples: status.liveSamples,
       steady: status.steady,
+      waitingForCapture: status.waitingForCapture,
       turnSpreadDeg: status.turnSpreadDeg,
       turnSpreadNote: status.turnSpreadNote,
       precisionRun: status.precision != null,

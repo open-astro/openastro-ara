@@ -15168,6 +15168,12 @@ abstract class AppLocalizations {
   /// **'Turn a knob, then tap Take frame'**
   String get paSingleHint;
 
+  /// Polar align in Single, after the Polar Aligner's motors turned: the rig waits for a tap. Take frame is the button polarTakeFrame
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Take frame to measure again'**
+  String get paSingleTapHint;
+
   /// Polar align with the main camera: where the guide camera's live picture would be
   ///
   /// In en, this message translates to:
