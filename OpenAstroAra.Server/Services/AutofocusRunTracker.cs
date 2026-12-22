@@ -156,12 +156,25 @@ public sealed class AutofocusRunTracker {
             var probe = new AutofocusProbeDto(_probes.Count + 1, phase, position, Finite(hfr), stars, kept,
                 asymmetry is double a && double.IsFinite(a) ? Math.Round(a, 3) : null);
             _probes.Add(probe);
-            // Progress counts the fine sweep's probes, or a Smart run's shots (out of SmartMaxShots; shots taken
-            // again at a longer exposure can go over it).
+            // Progress counts the fine sweep's probes, or a Smart run's shots (out of SmartMaxShots, plus the
+            // shots taken again: ShotRepeated).
             if (phase is "fine" or "smart") {
-                _completedSteps = Math.Min(_completedSteps + 1, _totalSteps);
+                _completedSteps++;
             }
             return probe;
+        }
+    }
+
+    /// <summary>A Smart shot was taken again at <paramref name="position"/>: the run is one shot longer, and
+    /// the one of the two that is not used (the earlier, unless <paramref name="useNew"/> is false) is not kept.</summary>
+    public void ShotRepeated(int position, bool useNew) {
+        lock (_gate) {
+            _totalSteps++;
+            bool AtPosition(AutofocusProbeDto p) => p.Phase == "smart" && p.Position == position;
+            var unused = useNew ? _probes.FindIndex(AtPosition) : _probes.FindLastIndex(AtPosition);
+            if (unused >= 0) {
+                _probes[unused] = _probes[unused] with { Kept = false };
+            }
         }
     }
 

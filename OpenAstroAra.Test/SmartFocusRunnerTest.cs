@@ -395,8 +395,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_thin_plus_side_also_repeats_the_minus_side_and_progress_stays_within_its_total() {
-            // Focus 20 steps up, so the vertex shot runs as well: six recorded shots against a total of five.
+        public async Task A_thin_plus_side_also_repeats_the_minus_side_and_the_total_grows_with_the_repeats() {
+            // Focus 20 steps up, so the vertex shot runs as well: six recorded shots and the confirmation.
             var rig = Build(realBest: StartPosition + 20, calibration: Calibration(bestPosition: StartPosition),
                 skyStarsAt: (exposure, position) => (int)((position == StartPosition + 200 ? 9 : 40) * exposure));
             using var _ = rig.Service;
@@ -407,7 +407,23 @@ namespace OpenAstroAra.Test {
                 "centre, − side, + side twice, − side and centre again, vertex, confirmation");
             Assert.That(rig.Moves.Count(p => p == StartPosition - 200), Is.EqualTo(2));
             var record = rig.Tracker.Snapshot();
-            Assert.That((record.CompletedSteps, record.TotalSteps), Is.EqualTo((5, 5)));
+            Assert.That(record.Probes, Has.Count.EqualTo(6));
+            Assert.That((record.CompletedSteps, record.TotalSteps), Is.EqualTo((6, 7)), "five shots, and the two taken again");
+            Assert.That(record.Probes.Where(p => !p.Kept).Select(p => (p.Index, p.Position)),
+                Is.EqualTo(new[] { (1, StartPosition), (2, StartPosition - 200) }), "the 2 s shots are not on the V");
+        }
+
+        [Test]
+        public async Task A_centre_taken_again_under_a_cloud_is_the_one_the_record_drops() {
+            // The sides need 4 s, and the 4 s centre finds only 10 stars: the 2 s centre stays in use.
+            var rig = Build(realBest: StartPosition, calibration: Calibration(bestPosition: StartPosition),
+                skyStarsAt: (exposure, position) => position == StartPosition ? (exposure < 4 ? 40 : 10) : (int)(9 * exposure));
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            var centres = rig.Tracker.Snapshot().Probes.Where(p => p.Position == StartPosition).Select(p => (p.Stars, p.Kept));
+            Assert.That(centres, Is.EqualTo(new[] { (40, true), (10, false) }));
         }
 
         [Test]

@@ -1,4 +1,4 @@
-import 'package:fl_chart/fl_chart.dart' show LineChart;
+import 'package:fl_chart/fl_chart.dart' show FlDotCirclePainter, LineChart;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
@@ -46,5 +46,28 @@ void main() {
     final data = tester.widget<LineChart>(find.byType(LineChart)).data;
     expect(data.extraLinesData.verticalLines, isEmpty);
     expect(data.maxX, lessThan(2), reason: 'the empty frame keeps its 0..1 axis');
+  });
+
+  testWidgets('a Smart shot taken again shows two dots at one position, the replaced one hollow', (tester) async {
+    const run = AutofocusRun(state: AutofocusRunStates.running, phase: 'smart', probes: [
+      AutofocusProbe(index: 1, phase: 'smart', position: 10000, hfr: 1.5, stars: 40, kept: false),
+      AutofocusProbe(index: 2, phase: 'smart', position: 9800, hfr: 3.0, stars: 40, kept: true),
+      AutofocusProbe(index: 3, phase: 'smart', position: 10200, hfr: 3.1, stars: 40, kept: true),
+      AutofocusProbe(index: 4, phase: 'smart', position: 10000, hfr: 1.6, stars: 80, kept: true),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(body: SizedBox(width: 400, height: 200, child: VCurveChart(run: run, simple: true))),
+    ));
+    await tester.pump();
+    // Each dot at 10000: its HFR, and whether it is filled.
+    final dots = [
+      for (final bar in tester.widget<LineChart>(find.byType(LineChart)).data.lineBarsData)
+        for (final (i, spot) in bar.spots.indexed)
+          if (spot.x == 10000)
+            (spot.y, (bar.dotData.getDotPainter(spot, 0, bar, i) as FlDotCirclePainter).color != Colors.transparent),
+    ];
+    expect(dots, [(1.5, false), (1.6, true)]);
   });
 }

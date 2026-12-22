@@ -59,7 +59,8 @@ public sealed partial class AutofocusSweepService {
     /// is the looser <see cref="MinStarsPerProbe"/>).</summary>
     internal const int SmartMinStars = 30;
 
-    /// <summary>The Smart run's shot budget — its progress denominator on the run record.</summary>
+    /// <summary>The Smart run's shot budget — its progress denominator on the run record. A bracket shot taken
+    /// again at a longer exposure adds one to that.</summary>
     internal const int SmartMaxShots = 5;
     /// <summary>The vertex shot must beat the centre shot by this much to move focus there.</summary>
     internal const double VertexImprovementFactor = 0.97;
@@ -189,12 +190,14 @@ public sealed partial class AutofocusSweepService {
                     if (minus.Exposure < _exposure) {
                         await _focuser.MoveFocuser(minusPosition, token).ConfigureAwait(false);
                         minus = await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false);
+                        _tracker?.ShotRepeated(minusPosition, useNew: true);
                         finalShots++;
                     }
                     if (shot1.Exposure < _exposure) {
                         await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
                         var centre = await TakeSmartShotAsync(1, startPosition, settings, progress, token).ConfigureAwait(false);
                         shot1 = centre.Trustworthy ? centre : shot1;
+                        _tracker?.ShotRepeated(startPosition, useNew: centre.Trustworthy);
                         finalShots++;
                     }
                 }

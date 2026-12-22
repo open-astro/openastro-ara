@@ -1534,7 +1534,9 @@ position within 6 steps of the vertex. No new field, event or reason.
 (up to 10 s) before it counts as too few, and the run keeps the exposure that found more. `too_few_stars`
 and a `bracket_failed` for thin sides now mean the longer frame did not help. When a bracket side needed a
 longer exposure, the centre (and the other side) are taken again at it, so the record can carry two `smart`
-probes at one position; `completed_steps` never goes over `total_steps`.
+probes at one position: the one not used has `kept: false`. Each shot taken again adds one to `total_steps`
+(5 → at most 7), so `completed_steps` counts every shot and never goes over it. Clients show those two
+numbers and do not count `probes`.
 
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 

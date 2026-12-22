@@ -532,7 +532,7 @@ class MainFocusCard extends ConsumerWidget {
     switch (run.state) {
       case AutofocusRunStates.running:
         return switch (run.phase) {
-          'smart' => l.focusCardSmart('${run.sweepProbes.length}', '${run.totalSteps > 0 ? run.totalSteps : 5}'),
+          'smart' => l.focusCardSmart('${run.completedSteps}', '${run.totalSteps > 0 ? run.totalSteps : 5}'),
           'coarse' => l.focusCardCoarse,
           'sweep' => l.focusCardSweeping('${run.completedSteps}', '${run.totalSteps}') +
               (run.sweepAttempt > 1 ? ' ${l.focusCardPass('${run.sweepAttempt}')}' : ''),
