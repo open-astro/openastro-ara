@@ -1424,7 +1424,7 @@ namespace OpenAstroAra.Server.Services {
             Justification = "A corrupt/truncated guider FITS or solver fault is one failed solve, not a routine abort (§45.11); configuration exceptions are deliberately excluded and fail the routine with an actionable message.")]
         private async Task<PolarAlignSolveOutcome> CaptureAndSolveAsync(
                 IGuideCaptureLink guiderClient, string workDir, string frameId,
-                (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, int gen, FrameTiming timing, CancellationToken ct) {
+                (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, bool live, int gen, FrameTiming timing, CancellationToken ct) {
             var localPath = Path.Combine(workDir, frameId + ".fits");
             var binning = PolarAlignBinning.Resolve(settings.Binning, _runFrameSize);
             var captureStart = Stopwatch.GetTimestamp();
@@ -1532,7 +1532,9 @@ namespace OpenAstroAra.Server.Services {
                 timing.Capture = Stopwatch.GetElapsedTime(captureStart);
                 var solveStart = Stopwatch.GetTimestamp();
                 try {
-                    var outcome = await _solver.SolveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false);
+                    var outcome = live
+                        ? await _solver.SolveLiveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false)
+                        : await _solver.SolveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false);
                     if (!outcome.Success && timing.KeepUnsolvedFrame) {
                         timing.KeptFramePath = localPath;
                     }

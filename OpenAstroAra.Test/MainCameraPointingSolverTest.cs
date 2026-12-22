@@ -144,9 +144,13 @@ namespace OpenAstroAra.Test {
             Assert.That(param!.BlindFailoverEnabled, Is.EqualTo(blindFailover));
             Assert.That(param.StagedSearchEnabled, Is.EqualTo(blindFailover));
             Assert.That(param.Attempts, Is.EqualTo(1), "one look; the caller decides what to do next");
+            Assert.That(param.QuietWhenUnsolved, Is.EqualTo(!blindFailover), "only a live frame, which a turning knob blurs, posts no message");
             // The hint reaches the solver in its own epoch (J2000); the caller's apparent Dec 85° is ~84.89° there.
             var expectedHint = new Coordinates(45.0, 85.0, Epoch.JNOW, Coordinates.RAType.Degrees).Transform(Epoch.J2000);
             Assert.That(param.Coordinates!.Dec, Is.EqualTo(expectedHint.Dec).Within(1e-6), "the caller's hint, not the mount's reading");
+
+            await solver.CaptureAndSolveRawAsync(3.0, null, blindFailover, "Cannot verify the position", CancellationToken.None);
+            Assert.That(param.QuietWhenUnsolved, Is.False, "Verify Position and the plate-solve check keep theirs");
         }
 
         [Test]

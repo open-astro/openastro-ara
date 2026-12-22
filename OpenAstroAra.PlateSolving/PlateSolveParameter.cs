@@ -64,6 +64,11 @@ namespace OpenAstroAra.PlateSolving {
 
         public bool DisableNotifications { get; set; }
 
+        /// <summary>Whether a frame that plainly does not solve (no match, or too few stars) stays out of the messages:
+        /// for a caller that expects some (polar alignment, while a knob turns) and shows its own failed solves. A failure
+        /// the solver gives a reason for (no star database), and one with no answer at all, are still shown.</summary>
+        public bool QuietWhenUnsolved { get; set; }
+
         public bool BlindFailoverEnabled { get; set; } = true;
 
         private Coordinates? coordinates;

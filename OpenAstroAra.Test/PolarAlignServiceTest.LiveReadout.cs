@@ -296,6 +296,42 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>Passes each photo on, noting which ones the run asked for as live.</summary>
+        private sealed class LiveNotingSolver(IPolarAlignFrameSolver inner) : IPolarAlignFrameSolver {
+            public System.Collections.Concurrent.ConcurrentQueue<(string Photo, bool Live)> Asked { get; } = new();
+
+            public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
+                Asked.Enqueue((System.IO.Path.GetFileNameWithoutExtension(fitsPath), false));
+                return inner.SolveAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, ct);
+            }
+
+            public Task<PolarAlignSolveOutcome> SolveLiveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
+                Asked.Enqueue((System.IO.Path.GetFileNameWithoutExtension(fitsPath), true));
+                return inner.SolveLiveAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, ct);
+            }
+        }
+
+        [Test]
+        public async Task Only_the_photos_taken_while_the_knobs_turn_are_asked_for_as_live_ones() {
+            // A live photo that does not solve posts no message. The measurement and the check after Done keep theirs: nobody
+            // turns a knob then, and it is what reaches a user who has left the page.
+            var mount = GemAtHome();
+            var solver = new LiveNotingSolver(new OffAxisCameraSolver(mount));
+            var ws = new WsRecorder();
+            using var svc = NewGemServiceWith(mount, ws, solver);
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, 3).WaitAsync(SignalTimeout).ConfigureAwait(false); // the measurement and two live photos
+            await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var status = await PollStateAsync(svc, "checked", "failed").ConfigureAwait(false);
+
+            Assert.That(status.State, Is.EqualTo("checked"), ErrorReason(ws) + " " + mount.Describe());
+            var asked = solver.Asked.ToArray();
+            Assert.That(asked.Count(a => a.Live), Is.GreaterThanOrEqualTo(2), "the live loop ran");
+            Assert.That(asked.Count(a => !a.Live), Is.GreaterThanOrEqualTo(6), "three points, and three again after Done");
+            Assert.That(asked.Where(a => a.Live != a.Photo.StartsWith("live-", StringComparison.Ordinal)), Is.Empty);
+        }
+
         // ── long exposures ───────────────────────────────────────────────────────────────────
 
         [Test]

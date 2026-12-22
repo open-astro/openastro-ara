@@ -68,12 +68,13 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>The camera a measurement shoots: the main camera (<paramref name="mainCamera"/>, when the profile's
         /// <c>polar_align.camera</c> is <c>main</c>) or the guide camera through the guider.</summary>
         /// <param name="blindFailover">A main-camera frame may fall back to the blind solver: a measurement's points
-        /// (the mount can be degrees off the pole), never the live loop's frames, which take one fast look and shoot again.</param>
+        /// (the mount can be degrees off the pole), never the live loop's frames, which take one fast look and shoot again. A live frame that does not solve posts no
+        /// message, on either camera: a turning knob blurs it, and the loop counts and shows it.</param>
         private LiveCapture CaptureWith(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, bool blindFailover, int gen) =>
             mainCamera is not null
                 ? (frameId, hint, s, timing, token) => CaptureMainCameraAsync(mainCamera, frameId, hint, s, blindFailover, gen, timing, token)
-                : (frameId, hint, s, timing, token) => CaptureAndSolveAsync(guiderClient, workDir, frameId, hint, s, gen, timing, token);
+                : (frameId, hint, s, timing, token) => CaptureAndSolveAsync(guiderClient, workDir, frameId, hint, s, live: !blindFailover, gen, timing, token);
 
         /// <summary>One main-camera frame: the camera's snapshot, solved with the main optics. A busy
         /// camera or an unsolved frame is one failed iteration (the loop's pause/retry path); unset
