@@ -100,6 +100,8 @@ public sealed partial class CameraService {
             }
             if (retry) {
                 _coolerResponse.SwitchedOnAgain(_clock()); // counts whether or not it works
+            } else {
+                _coolerResponse.Aborted(_clock());
             }
         }
         try {
@@ -168,16 +170,18 @@ public sealed partial class CameraService {
     /// at full power and gets no colder is a warm night: the plan goes on. A cooler that is switched off or
     /// given a new set-point meanwhile holds nothing up.
     /// <para>It returns after <paramref name="slice"/> at the latest, and the next call goes on with what this one
-    /// learned. False when the frame can start and no time was spent here.</para>
+    /// learned. False when the frame can start and no time was spent here. While the status reads show a
+    /// cooler that works, the camera is not asked again for each frame.</para>
     /// </summary>
     private async Task<bool> HoldForColdSensorAsync(string imageType, TimeSpan slice, IProgress<ApplicationStatus>? progress, CancellationToken ct) {
         if (MapFrameType(imageType) is not (FrameType.Light or FrameType.Dark)) {
             return false;
         }
         var waited = TimeSpan.Zero;
-        bool shown;
+        bool shown, inDoubt;
         lock (_gate) {
             shown = _coldWait is not null;
+            inDoubt = _coolerResponse.InDoubt(_clock());
         }
         bool Over() {
             if (shown) {
@@ -185,7 +189,7 @@ public sealed partial class CameraService {
             }
             return waited > TimeSpan.Zero;
         }
-        if (!CoolerCommandedOn) {
+        if (!inDoubt) {
             lock (_gate) {
                 _coldWait = null;
             }

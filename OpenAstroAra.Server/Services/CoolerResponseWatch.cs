@@ -103,6 +103,7 @@ public sealed class CoolerResponseWatch {
     private int _retries;
     private DateTimeOffset? _retriedAtUtc;
     private DateTimeOffset? _observedAtUtc;
+    private DateTimeOffset? _abortedAtUtc;
     private bool _wasExposing;
     private (double? PowerPct, double? CcdC) _lastRead;
     private DateTimeOffset? _offSinceUtc;
@@ -148,6 +149,14 @@ public sealed class CoolerResponseWatch {
 
     /// <summary>The cooler must be switched on again as soon as no exposure is running.</summary>
     public bool RetryDue { get; private set; }
+
+    /// <summary>The cooler may not be running: the last status read showed it stopped, or an exposure was aborted so
+    /// short a time ago that the status reads cannot show it yet. When false, a frame needs no read of its own.</summary>
+    public bool InDoubt(DateTimeOffset nowUtc) => _commanded && (Dropped || RetryDue || ShownNotResponding
+        || _offSinceUtc is not null || _starvedSinceUtc is not null || nowUtc - _abortedAtUtc <= RetryAfter);
+
+    /// <summary>An exposure was aborted, which can stop the cooler.</summary>
+    public void Aborted(DateTimeOffset nowUtc) => _abortedAtUtc = nowUtc;
 
     /// <summary>The sensor had reached the set-point and now reads <paramref name="ccdC"/>, well above it.</summary>
     public bool HasWarmed(double? ccdC, double? setpointC) => _commanded && _cold && ccdC - (TargetC ?? setpointC) > AboveSetpointC;
@@ -229,6 +238,7 @@ public sealed class CoolerResponseWatch {
         _tryingAgain = false;
         _retriedAtUtc = null;
         _observedAtUtc = null;
+        _abortedAtUtc = null;
         _wasExposing = false;
         RetryDue = false;
         EndDrop();

@@ -139,6 +139,12 @@ namespace OpenAstroAra.Test {
             camera.SensorC = sensorC;
         }
 
+        /// <summary>A drop that a status read has seen: they come every few seconds, and a frame relies on them.</summary>
+        private Task SeenDropAsync(double sensorC = -2) {
+            Drop(sensorC);
+            return PassAsync(TimeSpan.Zero);
+        }
+
         private void RevivesOnTheNextWrite() => camera.OnCoolerWrite = on => camera.PowerPct = on ? 90 : 0;
 
         private Task<IExposureData> Capture(string type = "LIGHT", double seconds = 0.01, CancellationToken ct = default) =>
@@ -199,7 +205,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_cooler_that_stops_is_switched_on_again_with_no_warning() {
             RevivesOnTheNextWrite();
-            Drop();
+            await SeenDropAsync();
 
             await PassSecondsAsync(12);
             await UntilAsync(() => Task.FromResult(camera.PowerPct == 90));
@@ -285,7 +291,7 @@ namespace OpenAstroAra.Test {
             var off = Task.CompletedTask;
             fan.Setup(a => a.SetFanValueAsync(It.IsAny<string>(), It.Is<SwitchValueRequestDto>(r => r.Value == 1), It.IsAny<CancellationToken>()))
                 .Returns(() => off = svc.SetCoolerAsync(false, null, CancellationToken.None));
-            Drop();
+            await SeenDropAsync();
 
             await PassSecondsAsync(20);
             await UntilAsync(() => Task.FromResult(!camera.CoolerWrites.IsEmpty));
@@ -300,7 +306,7 @@ namespace OpenAstroAra.Test {
             camera.OnCoolerWrite = _ => throw new InvalidOperationException("USB error");
             await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SetCoolerAsync(false, null, CancellationToken.None));
             camera.OnCoolerWrite = null;
-            Drop();
+            await SeenDropAsync();
 
             await PassSecondsAsync(70);
 
@@ -312,7 +318,7 @@ namespace OpenAstroAra.Test {
         public async Task A_cooler_whose_fan_does_not_start_is_not_switched_on_again() {
             fan.Setup(a => a.SetFanValueAsync(It.IsAny<string>(), It.IsAny<SwitchValueRequestDto>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new TimeoutException("no answer"));
-            Drop();
+            await SeenDropAsync();
 
             await PassSecondsAsync(70);
 
@@ -325,7 +331,7 @@ namespace OpenAstroAra.Test {
         [TestCase("DARK")]
         public async Task A_light_or_dark_waits_until_the_sensor_is_cold_again(string type) {
             RevivesOnTheNextWrite();
-            Drop(sensorC: 0);
+            await SeenDropAsync(sensorC: 0);
             var startedAt = double.NaN;
             onDelay = () => {
                 Assert.That(camera.Exposures, Is.Zero, $"no exposure at {camera.SensorC} °C");
@@ -340,17 +346,56 @@ namespace OpenAstroAra.Test {
             Assert.That(statuses, Has.Some.EqualTo("Waiting for the camera to cool to -10 °C again"));
         }
 
+        // Holds the status reads back, so that only what a capture itself reads is counted.
+        private async Task<IDisposable> NoStatusReadsAsync() {
+            var gate = new TaskCompletionSource();
+            var held = false;
+            camera.OnStatusRead = () => { Volatile.Write(ref held, true); gate.Task.Wait(TimeSpan.FromSeconds(15)); };
+            await UntilAsync(() => Task.FromResult(Volatile.Read(ref held)));
+            return new Release(() => { camera.OnStatusRead = null; gate.SetResult(); });
+        }
+
+        private sealed class Release(Action action) : IDisposable {
+            public void Dispose() => action();
+        }
+
+        [Test]
+        public async Task A_light_with_a_healthy_cooler_reads_nothing_more_from_the_camera() {
+            using var held = await NoStatusReadsAsync();
+            var reads = camera.RuntimeReads;
+
+            Assert.That(await svc.WaitForColdSensor("LIGHT", CancellationToken.None, new Statuses(statuses)), Is.False);
+            Assert.That(camera.RuntimeReads, Is.EqualTo(reads));
+        }
+
+        [Test]
+        public async Task A_light_right_after_an_aborted_exposure_waits_with_no_status_read_in_between() {
+            camera.HoldsImage = false;
+            camera.OnAbort = () => Drop(); // and it stays stopped
+            using var cts = new CancellationTokenSource();
+            var frame = Capture(seconds: 300, ct: cts.Token);
+            await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
+            using var held = await NoStatusReadsAsync();
+            await cts.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => frame);
+            camera.HoldsImage = true;
+
+            await Assert.ThrowsAsync<SequenceItemNotReadyException>(() => svc.CaptureImage(
+                new CaptureSequence { ExposureTime = 0.01, WaitsInPlan = true }, CancellationToken.None, new Statuses(statuses), "M42"));
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
         [TestCase("FLAT")]
         [TestCase("BIAS")]
         public async Task A_flat_or_bias_does_not_wait(string type) {
-            Drop();
+            await SeenDropAsync();
             await Capture(type);
             Assert.That(waited, Is.EqualTo(TimeSpan.Zero));
         }
 
         [Test]
         public async Task A_light_is_not_held_after_the_cooler_was_switched_off() {
-            Drop();
+            await SeenDropAsync();
             await PassSecondsAsync(8);
             await svc.SetCoolerAsync(false, null, CancellationToken.None);
             await Capture();
@@ -373,7 +418,7 @@ namespace OpenAstroAra.Test {
             await svc.SetCoolerAsync(true, -20, CancellationToken.None);
             await PassAsync(TimeSpan.Zero);
             camera.CoolerWrites.Clear();
-            Drop(sensorC: -5);
+            await SeenDropAsync(sensorC: -5);
             camera.OnCoolerWrite = _ => camera.PowerPct = camera.CoolerWrites.Count == 3 ? 100 : 0;
 
             await Capture();
@@ -391,7 +436,7 @@ namespace OpenAstroAra.Test {
             camera.HoldsImage = false;
             var frame = Capture(type, seconds: 300);
             await UntilAsync(() => Task.FromResult(camera.Exposures == 1));
-            Drop(endsAtC);
+            await SeenDropAsync(endsAtC);
             camera.HoldsImage = true;
             await frame;
 
@@ -402,7 +447,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_light_goes_on_when_the_cooler_runs_at_full_power_and_gets_no_colder() {
             camera.OnCoolerWrite = _ => camera.PowerPct = 100;
-            Drop(sensorC: -5);
+            await SeenDropAsync(sensorC: -5);
             await Capture();
             Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
             Assert.That(camera.Exposures, Is.EqualTo(1));
@@ -411,7 +456,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_light_goes_on_when_the_power_dips_below_full_once() {
             camera.OnCoolerWrite = _ => camera.PowerPct = 100;
-            Drop(sensorC: -5);
+            await SeenDropAsync(sensorC: -5);
             var polls = 0;
             onDelay = () => camera.PowerPct = ++polls == 3 ? 98 : 100;
             await Capture();
@@ -422,8 +467,8 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_light_goes_on_after_two_minutes_when_the_power_cannot_be_read() {
             camera.PowerUnreadable = true;
-            Drop(sensorC: -5);
             camera.Cooling = false; // the write switches it on again
+            await SeenDropAsync(sensorC: -5);
             await Capture();
             Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
             Assert.That(camera.Exposures, Is.EqualTo(1));
@@ -432,7 +477,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_light_waits_as_long_as_the_sensor_gets_colder() {
             camera.OnCoolerWrite = _ => camera.PowerPct = 100;
-            Drop(sensorC: 20);
+            await SeenDropAsync(sensorC: 20);
             onDelay = () => camera.SensorC -= 0.2; // 2.4 °C a minute
 
             await Capture();
@@ -451,7 +496,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_light_waits_for_a_sensor_that_warmed_up_before_the_retry_worked() {
-            Drop(sensorC: -7);
+            await SeenDropAsync(sensorC: -7);
             WarmsUntilTheThirdRetry(warmestC: -1);
 
             await Capture();
@@ -482,7 +527,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_light_goes_on_two_minutes_after_the_cooler_runs_again_on_a_night_too_warm() {
-            Drop(sensorC: -7);
+            await SeenDropAsync(sensorC: -7);
             WarmsUntilTheThirdRetry(warmestC: -1);
             var warms = onDelay;
             var fullPower = 0;
@@ -504,7 +549,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_light_that_stays_warm_with_power_to_spare_is_refused_after_ten_minutes_and_Resume_waits_again() {
             camera.OnCoolerWrite = _ => camera.PowerPct = 40;
-            Drop(sensorC: 5);
+            await SeenDropAsync(sensorC: 5);
 
             var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
 
@@ -523,7 +568,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_dead_cooler_is_retried_then_refuses_the_light_and_resume_tries_again() {
-            Drop();
+            await SeenDropAsync();
 
             var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
 
@@ -545,7 +590,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Resume_with_a_cooler_that_is_still_dead_tries_it_again_before_it_refuses() {
-            Drop();
+            await SeenDropAsync();
             await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
 
             await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
@@ -620,7 +665,7 @@ namespace OpenAstroAra.Test {
         public async Task A_dead_cooler_can_be_switched_off_while_Resume_tries_it_again_and_the_plan_goes_on() {
             // The clients offer Off for a cooler that reads off only while the rig says it does not respond.
             camera.No12V = true;
-            Drop();
+            await SeenDropAsync();
             var ex = await Assert.ThrowsAsync<CoolerStoppedException>(() => Capture());
             Assert.That(ex!.Message, Does.Contain("switch the cooler off first"));
             Assert.That(await NotRespondingAsync(), Is.True, "paused");
@@ -694,7 +739,7 @@ namespace OpenAstroAra.Test {
         public async Task A_flip_that_becomes_due_while_a_light_waits_for_the_sensor_runs_before_the_light() {
             // The light fits before the flip when it is due, but not any more once the sensor is cold, 12 min later.
             camera.OnCoolerWrite = _ => camera.PowerPct = 100;
-            Drop(sensorC: 20);
+            await SeenDropAsync(sensorC: 20);
             onDelay = () => camera.SensorC -= 0.2;
             var (block, _, light) = Plan(latestFlipInMinutes: 25);
 
@@ -707,7 +752,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_flip_that_becomes_due_while_the_run_waits_for_a_dead_cooler_runs_before_the_light() {
-            Drop();
+            await SeenDropAsync();
             var (block, gate, light) = Plan(latestFlipInMinutes: 60);
             var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             gate.PauseEntered += (_, _) => paused.TrySetResult();
@@ -732,7 +777,7 @@ namespace OpenAstroAra.Test {
         public async Task A_light_in_a_plan_goes_on_after_two_minutes_at_full_power_on_a_night_too_warm() {
             // The wait is cut in slices of 30 s: the two minutes are counted across them.
             camera.OnCoolerWrite = _ => camera.PowerPct = 100;
-            Drop(sensorC: -5);
+            await SeenDropAsync(sensorC: -5);
             var (block, _, light) = Plan(latestFlipInMinutes: 300);
             using var stop = new CancellationTokenSource();
             onDelay = () => {
@@ -752,7 +797,7 @@ namespace OpenAstroAra.Test {
         // 90 s of the 2 min at full power are used up.
         private async Task WaitThreeSlicesOnAWarmNightAsync() {
             camera.OnCoolerWrite = _ => camera.PowerPct = 100;
-            Drop(sensorC: -5);
+            await SeenDropAsync(sensorC: -5);
             for (var i = 0; i < 3; i++) {
                 Assert.That(await SliceAsync(), Is.True);
             }
@@ -766,7 +811,7 @@ namespace OpenAstroAra.Test {
             camera.SensorC = -10;
             await PassAsync(TimeSpan.FromSeconds(2)); // cold: the first drop is over
             camera.OnCoolerWrite = null;
-            Drop(sensorC: -5);
+            await SeenDropAsync(sensorC: -5);
             await PassSecondsAsync(8);
             camera.PowerPct = 100;
 
@@ -789,7 +834,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_capture_of_a_light_that_waits_in_its_plan_goes_back_to_the_plan_when_the_cooler_stopped() {
-            Drop(sensorC: -5);
+            await SeenDropAsync(sensorC: -5);
 
             await Assert.ThrowsAsync<SequenceItemNotReadyException>(() => svc.CaptureImage(
                 new CaptureSequence { ExposureTime = 300, WaitsInPlan = true }, CancellationToken.None, new Statuses(statuses), "M42"));
