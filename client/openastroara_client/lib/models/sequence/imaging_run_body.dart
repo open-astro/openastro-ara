@@ -123,7 +123,10 @@ Map<String, dynamic> buildImagingRunBody({
   bool warmAtEnd = false,
   bool autofocusAtStart = true,
   int? autofocusEveryNExposures,
-  // The profile's "refocus when it drifts N °C"; null or 0 = off.
+  // The profile's "refocus when the stars get N% bigger"; null or 0 = off.
+  double? autofocusAfterHfrIncreasePct,
+  // The profile's "refocus when it drifts N °C"; null or 0 = off. The backup:
+  // it also works when the frames give no star size to judge.
   double? autofocusAfterTempChangeC,
   double? positionAngleDeg,
   List<FilterPlanStep>? filterPlan,
@@ -170,6 +173,7 @@ Map<String, dynamic> buildImagingRunBody({
     filterName: filterName,
     autofocusAtStart: autofocusAtStart,
     autofocusEveryNExposures: autofocusEveryNExposures,
+    autofocusAfterHfrIncreasePct: autofocusAfterHfrIncreasePct,
     autofocusAfterTempChangeC: autofocusAfterTempChangeC,
     positionAngleDeg: positionAngleDeg,
     filterPlan: filterPlan,
@@ -261,7 +265,10 @@ Map<String, dynamic> buildTargetBlock({
   String? filterName,
   bool autofocusAtStart = true,
   int? autofocusEveryNExposures,
-  // The profile's "refocus when it drifts N °C"; null or 0 = off.
+  // The profile's "refocus when the stars get N% bigger"; null or 0 = off.
+  double? autofocusAfterHfrIncreasePct,
+  // The profile's "refocus when it drifts N °C"; null or 0 = off. The backup:
+  // it also works when the frames give no star size to judge.
   double? autofocusAfterTempChangeC,
   double? positionAngleDeg,
   List<FilterPlanStep>? filterPlan,
@@ -309,6 +316,9 @@ Map<String, dynamic> buildTargetBlock({
   final dither = guide ? ditherEveryNExposures : null;
   final afAtStart = autofocusAtStart && hasFocuser;
   final afEvery = hasFocuser ? autofocusEveryNExposures : null;
+  final afHfr = hasFocuser && (autofocusAfterHfrIncreasePct ?? 0) > 0
+      ? autofocusAfterHfrIncreasePct
+      : null;
   final afTemp = hasFocuser && (autofocusAfterTempChangeC ?? 0) > 0
       ? autofocusAfterTempChangeC
       : null;
@@ -432,6 +442,17 @@ Map<String, dynamic> buildTargetBlock({
                   .round(),
             );
       triggers.add(afTriggerDef.build()..['AfterExposures'] = scaled);
+    }
+    // Star size first: it shows soft focus whatever caused it (2026-12-21: the
+    // stars grew from 1.5 to 2.4 px in an hour and the temperature said nothing).
+    if (afHfr != null) {
+      final def = triggerForType(autofocusAfterHfrIncreaseType);
+      if (def == null) {
+        throw StateError(
+          'AutofocusAfterHFRIncreaseTrigger missing from the trigger catalog',
+        );
+      }
+      triggers.add(def.build()..['Amount'] = afHfr);
     }
     if (afTemp != null) {
       final def = triggerForType(autofocusAfterTempChangeType);

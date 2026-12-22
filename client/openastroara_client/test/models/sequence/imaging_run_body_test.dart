@@ -220,6 +220,30 @@ void main() {
       expect(loopTriggers(childrenOf(run).singleWhere((c) => c['Name'] == 'T')), contains(autofocusAfterTempChangeType));
     });
 
+    test('a refocus on bigger stars comes before the temperature one, on every filter loop; none without a focuser', () {
+      Map<String, dynamic> block(double? pct, {RigCapabilities rig = RigCapabilities.everything}) => buildTargetBlock(
+            raDeg: 1, decDeg: 2, exposureSeconds: 60, frameCount: 10, rig: rig,
+            autofocusAfterHfrIncreasePct: pct, autofocusAfterTempChangeC: 1.5,
+            filterPlan: const [
+              FilterPlanStep(filterName: 'Ha', exposureSeconds: 60, frameCount: 5),
+              FilterPlanStep(filterName: 'OIII', exposureSeconds: 60, frameCount: 5),
+            ],
+          );
+      List<List<Map<String, dynamic>>> loops(Map<String, dynamic> b) => [
+            for (final l in childrenOf(childrenOf(b).singleWhere((c) => c['Name'] == kImagingGroupName)))
+              if (isContainer(l)) triggersOf(l),
+          ];
+      final on = loops(block(15));
+      expect(on, hasLength(2));
+      for (final triggers in on) {
+        expect([for (final t in triggers.take(2)) t[r'$type']], [autofocusAfterHfrIncreaseType, autofocusAfterTempChangeType]);
+        expect(triggers.first['Amount'], 15.0);
+      }
+      Iterable<Object?> types(Map<String, dynamic> b) => loops(b).expand((l) => l).map((t) => t[r'$type']);
+      expect(types(block(0)), isNot(contains(autofocusAfterHfrIncreaseType)), reason: '0 = off');
+      expect(types(block(15, rig: RigCapabilities.nothing)), isNot(contains(autofocusAfterHfrIncreaseType)));
+    });
+
     test('a chosen filter emits a SwitchFilter matched by name (slot -1)', () {
       final root = build(filterName: 'Ha');
       final filter = childrenOf(targetBlockOf(root))
