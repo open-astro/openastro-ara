@@ -60,8 +60,9 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                     // item waits to start (see below).
                     var finished = previous;
                     // The triggers that ran since that item finished: while the next one waits to start, no
-                    // trigger but the meridian flip runs twice.
+                    // trigger but the meridian flip runs twice, unless the run was paused in between.
                     var ran = new HashSet<ISequenceTrigger>();
+                    var pausesSeen = pauseGate?.Pauses ?? 0;
                     var endedInWait = false;
                     void AskAgain() {
                         finished = null;
@@ -71,14 +72,18 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                     while (next != null && canContinue) {
                         token.ThrowIfCancellationRequested();
                         if (pauseGate != null) {
+                            var pauses = pauseGate.Pauses;
                             await pauseGate.WaitWhilePausedAsync(token);
+                            if (pauseGate.Pauses != pausesSeen) {
+                                ran.Clear(); // much can change in a pause (it got colder: focus again)
+                            }
+                            pausesSeen = pauses; // one that began since then is seen at the next look
                         }
                         var triggersInterrupt = pauseGate?.InterruptToken ?? CancellationToken.None;
                         await RunTriggers(context, finished, next, ran, progress, token);
                         if (triggersInterrupt.IsCancellationRequested && !token.IsCancellationRequested) {
                             // A pause stopped a trigger (an autofocus): suspend, then ask the
                             // triggers again before this item.
-                            ran.Clear();
                             continue;
                         }
                         if (pauseGate != null) {
@@ -106,7 +111,6 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                                 // Autofocus after exposures) would count that frame twice, and a Dither
                                 // that fired on the recount started guiding ahead of the flip trigger.
                                 finished = null;
-                                ran.Clear();
                                 continue;
                             }
                         }

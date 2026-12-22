@@ -45,6 +45,8 @@ namespace OpenAstroAra.Test {
 
         private static readonly string[] AskedBeforeEachLook = { "asked", "frame", "asked, counts frame", "wait", "asked", "wait", "asked", "frame" };
         private static readonly string[] FailsOnce = { "fails", "wait", "wait", "wait", "frame" };
+        private static readonly string[] AgainAfterThePause = { "fails", "wait", "fails", "frame" };
+        private static readonly string[] AgainBeforeTheSecondTry = { "fails", "frame", "fails", "frame" };
         private static readonly string[] FlipEachTime = { "flip", "wait", "flip", "wait", "flip", "frame" };
         private static readonly string[] OneFrameThenTheWait = { "frame", "wait" };
         private static readonly string[] BackToTheWait = { "asked", "frame", "asked", "wait", "asked", "frame" };
@@ -203,6 +205,57 @@ namespace OpenAstroAra.Test {
             gate.Resume();
             await run.WaitAsync(Soon);
             Assert.That((frame.Runs, frame.Status), Is.EqualTo((1, SequenceEntityStatus.FINISHED)));
+        }
+
+        [Test]
+        public async Task A_trigger_that_ran_is_asked_again_after_a_pause_in_the_wait() {
+            var (wait, began) = Endless();
+            var (_, block, gate) = Plan(new Frame(record, waits: 1) { InTheWait = wait });
+            block.Add(new Failing(record));
+            var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            gate.PauseEntered += (_, _) => paused.TrySetResult();
+
+            var run = block.Execute(NoProgress, CancellationToken.None);
+            await began.WaitAsync(Soon);
+            gate.RequestPause();
+            await paused.Task.WaitAsync(Soon);
+            gate.Resume();
+            await run.WaitAsync(Soon);
+
+            Assert.That(record, Is.EqualTo(AgainAfterThePause));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_trigger_that_ran_is_asked_again_after_a_pause_in_the_light(bool cameraLost) {
+            var camera = new Mock<ICameraMediator>();
+            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
+            var (_, block, gate) = Plan();
+            var imaging = new Mock<IImagingMediator>();
+            var calls = 0;
+            imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
+                .Returns(async (CaptureSequence _, CancellationToken token, IProgress<ApplicationStatus>? _, string _) => {
+                    record.Add("frame");
+                    if (++calls == 1) {
+                        if (cameraLost) {
+                            throw new CameraUnavailableException("The camera stopped responding.");
+                        }
+                        gate.RequestPause(FrameInterrupt.All); // the user's Pause
+                        token.ThrowIfCancellationRequested();
+                    }
+                    return new Mock<IExposureData>().Object;
+                });
+            block.Add(new TakeExposure(camera.Object, imaging.Object) { ExposureTime = 300 });
+            block.Add(new Failing(record));
+            var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            gate.PauseEntered += (_, _) => paused.TrySetResult();
+
+            var run = block.Execute(NoProgress, CancellationToken.None);
+            await paused.Task.WaitAsync(Soon);
+            gate.Resume();
+            await run.WaitAsync(Soon);
+
+            Assert.That(record, Is.EqualTo(AgainBeforeTheSecondTry));
         }
 
         [Test]
