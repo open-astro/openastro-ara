@@ -405,6 +405,24 @@ namespace OpenAstroAra.Test {
             return await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
+        /// <summary>Starts a run and returns the status as progress event <paramref name="iteration"/> went out: read on the
+        /// publisher's own thread, so no later live reading is in it (each one changes the σ and the sample count). 0 is the
+        /// measurement itself, before the first live reading: its σ is the fit's alone. A run that fails returns its status
+        /// then.</summary>
+        private static async Task<PolarAlignStateDto> StartAndReadStatusAtProgressAsync(PolarAlignService svc, WsRecorder ws, int iteration = 0) {
+            PolarAlignStateDto? status = null;
+            var progressEvents = 0;
+            ws.OnPublish = type => {
+                if (type == WsEventCatalog.PolarAlignProgress ? progressEvents++ == iteration : type == WsEventCatalog.PolarAlignError) {
+                    status ??= svc.GetStatusAsync(CancellationToken.None).GetAwaiter().GetResult();
+                }
+            };
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await ws.WhenAsync(events => events.Any(e => e.Type == WsEventCatalog.PolarAlignError)
+                || events.Count(e => e.Type == WsEventCatalog.PolarAlignProgress) > iteration).WaitAsync(SignalTimeout).ConfigureAwait(false);
+            return status!;
+        }
+
         // ── lifecycle ────────────────────────────────────────────────────────────────────────
 
         [Test]

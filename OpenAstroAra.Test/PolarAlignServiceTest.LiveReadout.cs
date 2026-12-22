@@ -43,11 +43,22 @@ namespace OpenAstroAra.Test {
 
             public DateTimeOffset OpenedAt { get; private set; }
 
+            /// <summary>When the routine said it asks for the photo.</summary>
+            public DateTimeOffset AskedAt { get; set; }
+
+            /// <summary>How far the routine's idea of when the shutter opened can be off because the test machine stood still:
+            /// the time from its asking to its having the photo (this shutter takes none of its own), or, for a camera that
+            /// tells when it started, the time the opening took.</summary>
+            public TimeSpan Slack { get; private set; }
+
             public void Open() {
                 OpenedAt = DateTimeOffset.UtcNow;
                 var (ra, dec) = mount.TrueSky;
                 _shot = (ra + (mount.Tracking ? 0.0 : exposureSeconds / 2.0 * PolarAlignService.SiderealDegPerSecond), dec);
+                Slack = DateTimeOffset.UtcNow - OpenedAt;
             }
+
+            public void Arrived() => Slack = DateTimeOffset.UtcNow - AskedAt;
 
             public PolarAlignSolveOutcome Solve() => new(true, _shot.RaDeg, _shot.DecDeg);
         }
@@ -55,6 +66,7 @@ namespace OpenAstroAra.Test {
         /// <summary>Solves each frame where the scope pointed while it was exposed, <paramref name="takes"/> later.</summary>
         private sealed class SlowSolver(Shutter shutter, TimeSpan takes) : IPolarAlignFrameSolver {
             public async Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
+                shutter.Arrived();
                 await Task.Delay(takes, ct).ConfigureAwait(false);
                 return shutter.Solve();
             }
@@ -109,6 +121,16 @@ namespace OpenAstroAra.Test {
             });
             var ws = new WsRecorder();
             mount.EventCount = () => ws.Events.Count;
+            var slack = new List<TimeSpan>(); // of the photo behind each number shown
+            ws.OnPublish = type => {
+                if (type == WsEventCatalog.PolarAlignFrameStarted) {
+                    shutter.AskedAt = DateTimeOffset.UtcNow;
+                } else if (type == WsEventCatalog.PolarAlignProgress) {
+                    lock (slack) {
+                        slack.Add(shutter.Slack);
+                    }
+                }
+            };
             var solve = TimeSpan.FromSeconds(solveSeconds);
             using var svc = NewServiceOn(fake, new SlowSolver(shutter, solve), mount, ws, store,
                 mainCamera: main ? new SlowMainCamera(shutter, TimeSpan.FromSeconds(0.5), solve) : null);
@@ -121,9 +143,15 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             var shown = ShownErrors(ws);
-            await TestContext.Out.WriteLineAsync($"{what}: measured {shown[0]}, first live {shown[1]}").ConfigureAwait(false);
-            Assert.That(shown[1].Alt, Is.EqualTo(shown[0].Alt).Within(0.15), "altitude");
-            Assert.That(shown[1].Az, Is.EqualTo(shown[0].Az).Within(0.15), "azimuth");
+            double machine;
+            lock (slack) {
+                machine = slack[1].TotalSeconds;
+            }
+            // The sky turns on while a busy test machine stands still between two lines: a second is worth 0.9′ here.
+            var within = 0.15 + (1.0 * machine);
+            await TestContext.Out.WriteLineAsync($"{what}: measured {shown[0]}, first live {shown[1]}, the machine took {machine:F3} s: within {within:F2}′").ConfigureAwait(false);
+            Assert.That(shown[1].Alt, Is.EqualTo(shown[0].Alt).Within(within), $"altitude (the machine took {machine:F3} s)");
+            Assert.That(shown[1].Az, Is.EqualTo(shown[0].Az).Within(within), $"azimuth (the machine took {machine:F3} s)");
         }
 
         // The guider starts the exposure before it answers; a late answer (a slow link) is bounded by when the frame came.
