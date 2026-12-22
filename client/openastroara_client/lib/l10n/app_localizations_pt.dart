@@ -9896,6 +9896,58 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get paHereModeHere => 'Here';
+
+  @override
+  String get flipAlertTitle => 'The mount is about to flip';
+
+  @override
+  String flipAlertMovesIn(String time) {
+    return 'The mount moves in $time';
+  }
+
+  @override
+  String get flipAlertMovesSoon => 'The mount moves soon';
+
+  @override
+  String get flipAlertMoving => 'The mount is moving now';
+
+  @override
+  String get flipAlertWhy =>
+      'No meridian flip is confirmed on this profile yet. Stop the run if the scope could hit the mount.';
+
+  @override
+  String get flipAlertStopRun => 'Stop run';
+
+  @override
+  String get flipAlertKeepGoing => 'OK, keep going';
+
+  @override
+  String get flipAlertStopping => 'Stopping the run…';
+
+  @override
+  String get flipAlertStopped => 'The run is stopped';
+
+  @override
+  String get flipAlertTrackingAgain =>
+      'The mount is tracking again, so the scope keeps moving with the sky. Stop tracking or park the mount if the scope could hit it.';
+
+  @override
+  String get flipAlertTrackingStopped => 'The mount has stopped tracking.';
+
+  @override
+  String get flipAlertParking => 'The mount is parking.';
+
+  @override
+  String get flipAlertStopTracking => 'Stop tracking';
+
+  @override
+  String get flipAlertActionStopTracking => 'stop tracking';
+
+  @override
+  String get flipAlertActionPark => 'park the mount';
+
+  @override
+  String get guidePausedRun => 'The run is paused. Press Resume to carry on.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -19880,4 +19932,57 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get paHereModeHere => 'Aqui';
+
+  @override
+  String get flipAlertTitle => 'A montagem está prestes a virar';
+
+  @override
+  String flipAlertMovesIn(String time) {
+    return 'A montagem se move em $time';
+  }
+
+  @override
+  String get flipAlertMovesSoon => 'A montagem se move em breve';
+
+  @override
+  String get flipAlertMoving => 'A montagem está se movendo agora';
+
+  @override
+  String get flipAlertWhy =>
+      'Nenhuma virada de meridiano foi confirmada neste perfil ainda. Pare a sessão se o telescópio puder bater na montagem.';
+
+  @override
+  String get flipAlertStopRun => 'Parar a sessão';
+
+  @override
+  String get flipAlertKeepGoing => 'OK, continuar';
+
+  @override
+  String get flipAlertStopping => 'Parando a sessão…';
+
+  @override
+  String get flipAlertStopped => 'A sessão foi parada';
+
+  @override
+  String get flipAlertTrackingAgain =>
+      'A montagem voltou a rastrear, então o telescópio continua se movendo com o céu. Pare o rastreamento ou estacione a montagem se o telescópio puder bater nela.';
+
+  @override
+  String get flipAlertTrackingStopped => 'A montagem parou de rastrear.';
+
+  @override
+  String get flipAlertParking => 'A montagem está estacionando.';
+
+  @override
+  String get flipAlertStopTracking => 'Parar rastreamento';
+
+  @override
+  String get flipAlertActionStopTracking => 'parar o rastreamento';
+
+  @override
+  String get flipAlertActionPark => 'estacionar a montagem';
+
+  @override
+  String get guidePausedRun =>
+      'A sessão está pausada. Pressione Retomar para continuar.';
 }

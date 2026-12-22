@@ -136,7 +136,7 @@ void main() {
     final alert = _Alert();
     await t.pumpWidget(ProviderScope(
       overrides: [flipAlertProvider.overrideWith(() => alert)],
-      child: const MaterialApp(home: LinuxPlanetariumOverlay(url: 'http://127.0.0.1:1/')),
+      child: const MaterialApp(home: LinuxPlanetariumOverlay()),
     ));
     await t.pump();
     expect(calls.last, 'setVisible true');

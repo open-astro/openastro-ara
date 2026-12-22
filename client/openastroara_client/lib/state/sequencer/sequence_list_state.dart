@@ -372,7 +372,7 @@ class RigRunsNotifier extends Notifier<Map<String, SequenceRunState>> {
     final load = ++_load;
     _retry?.cancel();
     try {
-      final items = await SequenceListNotifier._loadFirstPage(api);
+      final items = await loadSequencePages(api);
       if (!ref.mounted || load != _load) return;
       _listed = true;
       // An event that came in meanwhile is newer than the list.

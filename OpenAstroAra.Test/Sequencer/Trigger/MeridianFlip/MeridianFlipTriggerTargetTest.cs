@@ -346,8 +346,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 Connected = true, TrackingEnabled = true, Coordinates = at, TimeToMeridianFlip = slews == 0 ? 1.9 / 60 : 1.2,
             });
             telescope.Setup(t => t.GetCurrentPosition()).Returns(() => at);
-            telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
-                .Callback<Coordinates, CancellationToken>((to, _) => { at = to; slews++; }).ReturnsAsync(true);
+            telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .Callback<Coordinates, MoveAsker, CancellationToken>((to, _, _) => { at = to; slews++; }).ReturnsAsync(true);
             profile.SetupGet(p => p.ActiveProfile.MeridianFlipSettings).Returns(Mock.Of<IMeridianFlipSettings>(s =>
                 s.AutoFlip == true && s.MinutesAfterMeridian == 5 && s.MaxMinutesAfterMeridian == 5));
             var block = new SequentialContainer { Name = "second" };

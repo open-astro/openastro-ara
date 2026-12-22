@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
@@ -9,7 +9,6 @@ import '../state/alarm/flip_alert_state.dart';
 import '../state/alarm/safety_alarm_state.dart';
 import '../state/equipment/mount_state.dart';
 import '../state/launch_gate_state.dart';
-import '../state/simple_mode_state.dart' show simpleModeActiveProvider;
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
 import '../util/friendly_error.dart';
@@ -38,12 +37,8 @@ class _FlipAlertLayerState extends ConsumerState<FlipAlertLayer> {
     final inShell = ref.watch(profileGatePassedProvider);
     _entered = _entered || inShell;
     final alert = _entered ? ref.watch(flipAlertProvider) : null;
-    var covered = false;
-    if (alert != null) {
-      // One at a time: the full UI's safety alarm is a dialog under this layer.
-      final safety = ref.watch(safetyAlarmProvider.select((s) => s.pending || s.ringing));
-      covered = safety && (inShell || ref.watch(simpleModeActiveProvider));
-    }
+    // One at a time: the safety alarm lies above this layer, in either look.
+    final covered = alert != null && ref.watch(safetyAlarmShowingProvider);
     return Stack(
       fit: StackFit.expand,
       children: [

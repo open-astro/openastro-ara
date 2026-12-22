@@ -16139,6 +16139,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Here'**
   String get paHereModeHere;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: title. Shown only while the profile has no confirmed meridian flip
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is about to flip'**
+  String get flipAlertTitle;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: countdown to the moment the mount really moves; time is like 10:36
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moves in {time}'**
+  String flipAlertMovesIn(String time);
+
+  /// Meridian flip alert (#1589), over every screen in both modes: in place of the countdown while the rig has not said when
+  ///
+  /// In en, this message translates to:
+  /// **'The mount moves soon'**
+  String get flipAlertMovesSoon;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: the flip began before Stop run got through
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is moving now'**
+  String get flipAlertMoving;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: why it warns and what to do
+  ///
+  /// In en, this message translates to:
+  /// **'No meridian flip is confirmed on this profile yet. Stop the run if the scope could hit the mount.'**
+  String get flipAlertWhy;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: red button that stops the run, so the mount does not flip
+  ///
+  /// In en, this message translates to:
+  /// **'Stop run'**
+  String get flipAlertStopRun;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: button that closes the alert and its sound; the flip goes on
+  ///
+  /// In en, this message translates to:
+  /// **'OK, keep going'**
+  String get flipAlertKeepGoing;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after Stop run, until the run has ended
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping the run…'**
+  String get flipAlertStopping;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: title after Stop run worked
+  ///
+  /// In en, this message translates to:
+  /// **'The run is stopped'**
+  String get flipAlertStopped;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after the run was stopped
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is tracking again, so the scope keeps moving with the sky. Stop tracking or park the mount if the scope could hit it.'**
+  String get flipAlertTrackingAgain;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after Stop tracking worked
+  ///
+  /// In en, this message translates to:
+  /// **'The mount has stopped tracking.'**
+  String get flipAlertTrackingStopped;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: after the mount took Park
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is parking.'**
+  String get flipAlertParking;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: button after the run was stopped
+  ///
+  /// In en, this message translates to:
+  /// **'Stop tracking'**
+  String get flipAlertStopTracking;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'stop tracking'**
+  String get flipAlertActionStopTracking;
+
+  /// Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'park the mount'**
+  String get flipAlertActionPark;
+
+  /// Guider panels in both modes (#1589): shown beside a Resume button while a run is paused, also while the guider guides
+  ///
+  /// In en, this message translates to:
+  /// **'The run is paused. Press Resume to carry on.'**
+  String get guidePausedRun;
 }
 
 class _AppLocalizationsDelegate

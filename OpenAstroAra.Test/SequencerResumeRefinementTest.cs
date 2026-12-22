@@ -624,16 +624,6 @@ namespace OpenAstroAra.Test {
             Assert.That(af.Runs, Is.EqualTo(2));
         }
 
-        private static async Task WaitForStateAsync(SequencerService svc, Guid id, SequenceRunState state) {
-            SequenceRunStateDto? s = null;
-            for (var i = 0; i < 500; i++) {
-                s = await svc.GetRunStateAsync(id, CancellationToken.None);
-                if (s?.State == state) return;
-                await Task.Delay(20);
-            }
-            Assert.Fail($"the run never became {state}; it is {s?.State}");
-        }
-
         [Test]
         public void Only_an_autofocus_that_comes_before_a_frame_a_filter_change_or_a_mount_move_is_the_next_one() {
             SequentialContainer Block(params OpenAstroAra.Sequencer.SequenceItem.ISequenceItem[] steps) {

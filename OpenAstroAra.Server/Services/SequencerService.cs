@@ -603,7 +603,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (child.Status != SequenceEntityStatus.RUNNING) {
                 continue;
             }
-            return child is IDeepSkyObjectContainer || SimpleModeCoordinates(child) is not null
+            return child is IDeepSkyObjectContainer || OpenAstroAra.Sequencer.Utility.ItemUtility.CarriesTarget(child)
                 || IsFlatsOrCalibration(child) ? child : RunningTarget(child);
         }
         return null;

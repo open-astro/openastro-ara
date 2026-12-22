@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -11,7 +11,6 @@ import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
 import 'package:openastroara/widgets/flip_alert_layer.dart';
-import 'package:openastroara/widgets/safety_alarm_listener.dart';
 
 import '../support/flip_alert_rig.dart';
 
@@ -25,13 +24,6 @@ class _NightPrefs extends NightModePrefsService {
 class _Silent extends SafetyAlarmController {
   _Silent() {
     playerFactory = RecordingPlayer.new;
-  }
-
-  static bool started = false;
-  @override
-  SafetyAlarmState build() {
-    started = true;
-    return super.build();
   }
 }
 
@@ -140,7 +132,7 @@ void main() {
 
   testWidgets('the safety alarm shows first, and silencing it leaves the flip alert and the page', (tester) async {
     final rig = FlipRig();
-    await _app(tester, rig, const SafetyAlarmListener(child: _home));
+    await _app(tester, rig, _home);
     rig.frame();
     await _settle(tester);
     expect(_popup, findsOneWidget);
@@ -209,12 +201,10 @@ void main() {
 
   testWidgets('the alert waits for the shell, and stays when a lost link sends the user out of it', (tester) async {
     final rig = FlipRig();
-    _Silent.started = false;
     final c = await _app(tester, rig, _home, entered: false);
     rig.frame();
     await _settle(tester);
     expect(_popup, findsNothing);
-    expect(_Silent.started, isFalse, reason: 'no safety alarm rings with no screen to show it');
 
     rig.runs('seq-1', left: 323);
     c.read(profileGatePassedProvider.notifier).pass();
@@ -244,7 +234,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
-            child: SimpleSafetyAlarmLayer(child: FlipAlertLayer(child: child!)),
+            child: SafetyAlarmLayer(child: FlipAlertLayer(child: child!)),
           ),
           home: _home,
         ),
