@@ -1433,6 +1433,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     () => WriteCheckpointIfOwner(run, sequenceId), CheckpointMinInterval);
                 var checkpoints = checkpointWriter;
                 var progress = new Progress<ApplicationStatus>(status => {
+                    if (status.Source == CameraService.ColdSensorWaitSource && string.IsNullOrEmpty(status.Status)) {
+                        run.ShowRunningLeafAgain(); // the wait is over: the line says what the light does, not that it waits
+                    }
                     // Tree-derived status first, so the instruction's own report wins.
                     RefreshLiveStatus(run);
                     // #1596 — only the executor's wait / refusal report is a reason; any other flip report
@@ -2293,6 +2296,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 FramesCaptured = count;
                 return true;
             }
+        }
+
+        /// <summary>The next <see cref="ApplyRunningLeaf"/> writes the description, also of the same item.</summary>
+        public void ShowRunningLeafAgain() {
+            lock (_gate) { _lastLeafDescription = null; }
         }
 
         /// <summary>

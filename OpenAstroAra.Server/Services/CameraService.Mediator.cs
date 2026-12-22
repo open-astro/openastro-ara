@@ -124,7 +124,10 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
         }
 
         var imageType = string.IsNullOrWhiteSpace(sequence.ImageType) ? ImageTypes.LIGHT : sequence.ImageType;
-        await WaitForColdSensorAsync(imageType, progress, token).ConfigureAwait(false);
+        if (await HoldForColdSensorAsync(imageType, sequence.WaitsInPlan ? TimeSpan.Zero : TimeSpan.MaxValue, progress, token).ConfigureAwait(false)
+                && sequence.WaitsInPlan) {
+            throw new SequenceItemNotReadyException("the camera's cooler stopped");
+        }
 
         var request = new ExposureRequestDto(
             ExposureSec: sequence.ExposureTime,

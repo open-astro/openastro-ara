@@ -305,6 +305,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                                 break;
                             } catch (SequenceItemSkippedException) {
                                 throw;
+                            } catch (SequenceItemNotReadyException) {
+                                throw;
                             } catch (OperationCanceledException) {
                                 throw;
                             } catch (Exception ex) {
@@ -341,6 +343,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                         Logger.Error($"Failed validation: {this} - " + ex.Message);
                         Status = SequenceEntityStatus.FAILED;
                         root?.RaiseFailureEvent(this, ex);
+                    } catch (SequenceItemNotReadyException ex) {
+                        // Neither run nor failed: SequentialStrategy asks the triggers again, then this item.
+                        Logger.Info($"Not started: {this} - {ex.Message}");
+                        Status = SequenceEntityStatus.CREATED;
                     } catch (SequenceItemSkippedException) {
                         Logger.Warning($"Skipped {this}");
                         Status = SequenceEntityStatus.SKIPPED;
@@ -358,6 +364,39 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                         if (root != null && !(this is ISequenceContainer)) {
                             root.RemoveRunningItem(this);
                         }
+                    }
+                }
+            }
+        }
+
+        /// <summary>Asked by SequentialStrategy right before <see cref="Run"/>: may the item start now
+        /// (<see cref="IStartsWhenReady"/>)? While it waits it is the running item, for the live status, Skip and live
+        /// edits; after that it is as if it had not started. True after a Skip, so that the plan goes on past it.</summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Instruction boundary: WaitUntilReady runs arbitrary instruction code. A fault is logged and the item runs, where its attempts and error behavior apply; it must not end the run from here.")]
+        public async Task<bool> BecomeReady(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (this is not IStartsWhenReady waits || Status != SequenceEntityStatus.CREATED) {
+                return true;
+            }
+            var root = ItemUtility.GetRootContainer(this.Parent);
+            using (localCts = CancellationTokenSource.CreateLinkedTokenSource(token)) {
+                Status = SequenceEntityStatus.RUNNING;
+                Volatile.Write(ref _runningSinceTicks, 0); // the wait is no part of its duration
+                LastRunFinished = false;
+                root?.AddRunningItem(this);
+                try {
+                    return await waits.WaitUntilReady(progress, localCts.Token);
+                } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                    throw;
+                } catch (OperationCanceledException) {
+                    return true;
+                } catch (Exception ex) {
+                    Logger.Error($"{this} - ", ex);
+                    return true;
+                } finally {
+                    root?.RemoveRunningItem(this);
+                    if (Status == SequenceEntityStatus.RUNNING) {
+                        Status = SequenceEntityStatus.CREATED;
                     }
                 }
             }

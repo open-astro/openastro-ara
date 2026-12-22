@@ -95,6 +95,7 @@ public sealed class CoolerResponseWatch {
     private bool _commanded;
     private bool _worked; // it showed power, or a cold sensor, since it was switched on
     private bool _cold;   // the sensor has reached the commanded set-point
+    private bool _dropped;
     private bool _untilCold; // the drop ends at the set-point, not as soon as the cooler runs
     private bool _reported; // an episode was reported and the sensor has not been cold since
     private bool _retried;
@@ -132,7 +133,18 @@ public sealed class CoolerResponseWatch {
 
     /// <summary>A cooler that worked stopped, and it does not run again yet or (when it had reached its
     /// set-point) the sensor is not back yet. After a reported episode the sensor must be cold in any case.</summary>
-    public bool Dropped { get; private set; }
+    public bool Dropped {
+        get => _dropped;
+        private set {
+            if (value && !_dropped) {
+                Drops++;
+            }
+            _dropped = value;
+        }
+    }
+
+    /// <summary>Counts the drops, so a wait can tell a new one from the one it knows.</summary>
+    public int Drops { get; private set; }
 
     /// <summary>The cooler must be switched on again as soon as no exposure is running.</summary>
     public bool RetryDue { get; private set; }

@@ -14,9 +14,16 @@
 
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.SequenceItem.Imaging;
+using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -628,6 +635,168 @@ namespace OpenAstroAra.Test {
             Assert.That(offered, Is.True, "Off is still offered while Ara tries again");
             Assert.That(camera.Exposures, Is.EqualTo(1));
             Assert.That(await NotRespondingAsync(), Is.False);
+        }
+
+        // ── in a plan, with the real strategy and the real flip trigger ──
+
+        private readonly List<string> record = new();
+        private bool flipped;
+        private double minutesToFlip;
+        private DateTimeOffset planStart;
+
+        private DateTimeOffset Now => new(Interlocked.Read(ref nowTicks), TimeSpan.Zero);
+
+        /// <summary>The flip works at once and notes the sensor's temperature.</summary>
+        private sealed class NotedFlip(Action flip) : IMeridianFlipExecutor {
+            public Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
+                flip();
+                return Task.FromResult(true);
+            }
+        }
+
+        /// <summary>One 300 s light under the flip trigger, on a mount that tracks toward the meridian on the test's
+        /// clock. "Stop before meridian" is 5 min.</summary>
+        private (SequentialContainer Block, PauseGate Gate, TakeExposure Light) Plan(double latestFlipInMinutes) {
+            record.Clear();
+            flipped = false;
+            minutesToFlip = latestFlipInMinutes;
+            planStart = Now;
+            var profile = new HeadlessProfileService();
+            var flip = profile.ActiveProfile.MeridianFlipSettings;
+            flip.AutoFlip = true;
+            flip.UseSideOfPier = false;
+            flip.MinutesAfterMeridian = 5;
+            flip.MaxMinutesAfterMeridian = 5;
+            flip.PauseTimeBeforeMeridian = 5;
+            var target = new Coordinates(Angle.ByHours(5), Angle.ByDegree(20), Epoch.J2000);
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, Coordinates = target,
+                TimeToMeridianFlip = flipped ? 11 : (minutesToFlip - (Now - planStart).TotalMinutes) / 60,
+            });
+            mount.Setup(t => t.GetCurrentPosition()).Returns(target);
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var block = new SequentialContainer();
+            block.AttachNewParent(root);
+            var light = new TakeExposure(svc, svc) { ExposureTime = 300 };
+            block.Add(light);
+            block.Add(new MeridianFlipTrigger(profile, mount.Object, new NotedFlip(() => {
+                flipped = true;
+                record.Add($"flip with {camera.Exposures} lights taken");
+            })));
+            return (block, gate, light);
+        }
+
+        private static readonly string[] FlipFirst = { "flip with 0 lights taken" };
+
+        [Test]
+        public async Task A_flip_that_becomes_due_while_a_light_waits_for_the_sensor_runs_before_the_light() {
+            // The light fits before the flip when it is due, but not any more once the sensor is cold, 12 min later.
+            camera.OnCoolerWrite = _ => camera.PowerPct = 100;
+            Drop(sensorC: 20);
+            onDelay = () => camera.SensorC -= 0.2;
+            var (block, _, light) = Plan(latestFlipInMinutes: 25);
+
+            await block.Execute(new Statuses(statuses), CancellationToken.None);
+
+            Assert.That(record, Is.EqualTo(FlipFirst));
+            Assert.That(camera.SensorC, Is.EqualTo(-9).Within(0.21), "and the light still waited for the cold sensor");
+            Assert.That((camera.Exposures, light.ExposureCount), Is.EqualTo((1, 1)));
+        }
+
+        [Test]
+        public async Task A_flip_that_becomes_due_while_the_run_waits_for_a_dead_cooler_runs_before_the_light() {
+            Drop();
+            var (block, gate, light) = Plan(latestFlipInMinutes: 60);
+            var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            gate.PauseEntered += (_, _) => paused.TrySetResult();
+
+            var run = block.Execute(new Statuses(statuses), CancellationToken.None);
+            await paused.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(statuses[^1], Is.EqualTo(CameraService.CoolerStoppedText));
+            Assert.That(record, Is.Empty);
+
+            await PassAsync(TimeSpan.FromMinutes(50));
+            camera.PowerPct = 90;
+            camera.SensorC = -10; // plugged in, and cold by the time the user comes back
+            gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(15));
+
+            Assert.That(record, Is.EqualTo(FlipFirst));
+            Assert.That((camera.Exposures, light.ExposureCount), Is.EqualTo((1, 1)));
+        }
+
+        [Test]
+        public async Task A_light_in_a_plan_goes_on_after_two_minutes_at_full_power_on_a_night_too_warm() {
+            // The wait is cut in slices of 30 s: the two minutes are counted across them.
+            camera.OnCoolerWrite = _ => camera.PowerPct = 100;
+            Drop(sensorC: -5);
+            var (block, _, light) = Plan(latestFlipInMinutes: 300);
+            using var stop = new CancellationTokenSource();
+            onDelay = () => {
+                if (waited > TimeSpan.FromMinutes(5)) {
+                    stop.Cancel(); // or a wait that forgets itself never ends
+                }
+            };
+
+            await block.Execute(new Statuses(statuses), stop.Token);
+
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
+            Assert.That((camera.Exposures, light.ExposureCount), Is.EqualTo((1, 1)));
+        }
+
+        private Task<bool> SliceAsync() => svc.WaitForColdSensor("LIGHT", CancellationToken.None, new Statuses(statuses));
+
+        // 90 s of the 2 min at full power are used up.
+        private async Task WaitThreeSlicesOnAWarmNightAsync() {
+            camera.OnCoolerWrite = _ => camera.PowerPct = 100;
+            Drop(sensorC: -5);
+            for (var i = 0; i < 3; i++) {
+                Assert.That(await SliceAsync(), Is.True);
+            }
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromSeconds(90)));
+            waited = TimeSpan.Zero;
+        }
+
+        [Test]
+        public async Task A_new_drop_between_two_slices_starts_the_wait_from_the_beginning() {
+            await WaitThreeSlicesOnAWarmNightAsync();
+            camera.SensorC = -10;
+            await PassAsync(TimeSpan.FromSeconds(2)); // cold: the first drop is over
+            camera.OnCoolerWrite = null;
+            Drop(sensorC: -5);
+            await PassSecondsAsync(8);
+            camera.PowerPct = 100;
+
+            while (await SliceAsync()) { }
+
+            Assert.That(waited, Is.EqualTo(TimeSpan.FromMinutes(2)));
+        }
+
+        [Test]
+        public async Task A_wait_that_was_left_for_a_long_flip_starts_from_the_beginning() {
+            await WaitThreeSlicesOnAWarmNightAsync();
+            camera.SensorC = 0; // it warmed up meanwhile and cools now
+            await PassAsync(TimeSpan.FromMinutes(5));
+            onDelay = () => camera.SensorC -= 0.2;
+
+            while (await SliceAsync()) { }
+
+            Assert.That(camera.SensorC, Is.EqualTo(-9).Within(0.21));
+        }
+
+        [Test]
+        public async Task A_capture_of_a_light_that_waits_in_its_plan_goes_back_to_the_plan_when_the_cooler_stopped() {
+            Drop(sensorC: -5);
+
+            await Assert.ThrowsAsync<SequenceItemNotReadyException>(() => svc.CaptureImage(
+                new CaptureSequence { ExposureTime = 300, WaitsInPlan = true }, CancellationToken.None, new Statuses(statuses), "M42"));
+
+            Assert.That(waited, Is.EqualTo(TimeSpan.Zero), "no second wait inside the light's own step");
+            Assert.That(Writes, Is.EqualTo("on"), "the cooler is switched on again already");
+            Assert.That(camera.Exposures, Is.Zero);
         }
 
         [Test]

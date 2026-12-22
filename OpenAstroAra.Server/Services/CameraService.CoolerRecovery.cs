@@ -135,6 +135,31 @@ public sealed partial class CameraService {
         }
     }
 
+    // How long a plan's light waits before the plan's triggers and conditions are asked again.
+    internal static readonly TimeSpan ColdSensorSlice = TimeSpan.FromSeconds(30);
+
+    /// <summary>The <see cref="ApplicationStatus.Source"/> of the wait's reports. An empty one says that it is over.</summary>
+    internal const string ColdSensorWaitSource = "ColdSensorWait";
+
+    // One wait for a cold sensor, kept between the slices of a plan's light. Guarded by _gate.
+    private sealed class ColdSensorWait(int drop, double targetC, double distance, DateTimeOffset nowUtc) {
+        public int Drop { get; } = drop;
+        public double TargetC { get; } = targetC;
+        public CoolingStall Stall { get; } = new(distance);
+        public DateTimeOffset PolledUtc { get; set; } = nowUtc;
+    }
+
+    private ColdSensorWait? _coldWait;
+
+    // Caller holds the gate. A new drop, a cooler reported dead (the user pressed Resume since) and a wait that was left
+    // for a minute (a pause, a flip) start again: the readings of the old wait say nothing about the sensor now.
+    private bool ColdWaitGoesOnLocked() =>
+        _coldWait is { } wait && _coolerResponse.Dropped && wait.Drop == _coolerResponse.Drops
+        && !_coolerResponse.NotResponding && _clock() - wait.PolledUtc <= TimeSpan.FromMinutes(1);
+
+    public Task<bool> WaitForColdSensor(string imageType, CancellationToken token, IProgress<ApplicationStatus>? progress) =>
+        HoldForColdSensorAsync(imageType, ColdSensorSlice, progress, token);
+
     /// <summary>
     /// Holds a plan's light or dark (anything filed as one) after a cooler that worked has stopped
     /// (<see cref="CoolerResponseWatch.Dropped"/>). Reached, progress and giving up are judged as in
@@ -142,63 +167,106 @@ public sealed partial class CameraService {
     /// spare, pauses the run (<see cref="CoolerStoppedException"/>), and Resume waits again. A cooler that runs
     /// at full power and gets no colder is a warm night: the plan goes on. A cooler that is switched off or
     /// given a new set-point meanwhile holds nothing up.
+    /// <para>It returns after <paramref name="slice"/> at the latest, and the next call goes on with what this one
+    /// learned. False when the frame can start and no time was spent here.</para>
     /// </summary>
-    private async Task WaitForColdSensorAsync(string imageType, IProgress<ApplicationStatus>? progress, CancellationToken ct) {
-        if (MapFrameType(imageType) is not (FrameType.Light or FrameType.Dark) || !CoolerCommandedOn) {
-            return;
+    private async Task<bool> HoldForColdSensorAsync(string imageType, TimeSpan slice, IProgress<ApplicationStatus>? progress, CancellationToken ct) {
+        if (MapFrameType(imageType) is not (FrameType.Light or FrameType.Dark)) {
+            return false;
+        }
+        var waited = TimeSpan.Zero;
+        bool shown;
+        lock (_gate) {
+            shown = _coldWait is not null;
+        }
+        bool Over() {
+            if (shown) {
+                progress?.Report(new ApplicationStatus { Source = ColdSensorWaitSource });
+            }
+            return waited > TimeSpan.Zero;
+        }
+        if (!CoolerCommandedOn) {
+            lock (_gate) {
+                _coldWait = null;
+            }
+            return Over();
         }
         if (await ReadCoolingTelemetryAsync().ConfigureAwait(false) is not { } now) {
-            return; // the capture itself reports a missing camera
+            return false; // the capture itself reports a missing camera
         }
-        bool stopped;
+        var stopped = false;
         lock (_gate) {
-            stopped = !_sequencerCoolingActive
-                && _coolerResponse.StoppedBeforeExposure(now.CoolerOn, now.CoolerPowerPct, now.Temperature, _runtime.CoolerSetpointC);
+            if (!ColdWaitGoesOnLocked()) {
+                _coldWait = null;
+                stopped = !_sequencerCoolingActive
+                    && _coolerResponse.StoppedBeforeExposure(now.CoolerOn, now.CoolerPowerPct, now.Temperature, _runtime.CoolerSetpointC);
+            }
         }
         if (stopped) {
             await RetryCoolerAsync().ConfigureAwait(false);
         }
-        CoolingStall? stall = null;
         while (true) {
             double target;
+            var started = false;
+            bool warmNight, givesUp;
             lock (_gate) {
                 if (!_coolerResponse.Dropped || _sequencerCoolingActive || (_coolerResponse.TargetC ?? _runtime.CoolerSetpointC) is not double t) {
-                    return;
+                    _coldWait = null;
+                    return Over();
                 }
                 target = t;
                 if (now.CoolerOn != false && Reached(now.Temperature, target, cooling: true)) {
                     _coolerResponse.EndDrop();
-                    return;
+                    _coldWait = null;
+                    return Over();
                 }
                 if (_coolerResponse.NotResponding) {
+                    _coldWait = null;
                     throw new CoolerStoppedException(CoolerStoppedText);
                 }
-            }
-            var distance = Distance(now.Temperature, target);
-            if (stall is null) {
-                stall = new CoolingStall(distance);
-                LogWaitingForColdSensor(now.Temperature, target);
-            } else {
-                stall.Poll(distance, Saturated(now.CoolerPowerPct, cooling: true),
-                    CoolerResponseWatch.Runs(now.CoolerOn, now.CoolerPowerPct, now.Temperature, target));
-            }
-            if (stall.AtFullPower || (stall.WithHeadroom && distance <= AtTargetToleranceC)) {
-                lock (_gate) {
+                var distance = Distance(now.Temperature, target);
+                if (_coldWait is not { } wait || wait.Drop != _coolerResponse.Drops || wait.TargetC != target) {
+                    _coldWait = wait = new ColdSensorWait(_coolerResponse.Drops, target, distance, _clock());
+                    started = true;
+                } else if (waited > TimeSpan.Zero) {
+                    wait.Stall.Poll(distance, Saturated(now.CoolerPowerPct, cooling: true),
+                        CoolerResponseWatch.Runs(now.CoolerOn, now.CoolerPowerPct, now.Temperature, target));
+                    wait.PolledUtc = _clock();
+                }
+                warmNight = wait.Stall.AtFullPower || (wait.Stall.WithHeadroom && distance <= AtTargetToleranceC);
+                givesUp = !warmNight && wait.Stall.WithHeadroom;
+                if (warmNight) {
                     _coolerResponse.EndDrop();
                 }
-                LogColdSensorGoesOn(now.Temperature, target);
-                return;
+                if (warmNight || givesUp) {
+                    _coldWait = null;
+                }
             }
-            if (stall.WithHeadroom) {
+            if (started) {
+                LogWaitingForColdSensor(now.Temperature, target);
+            }
+            if (warmNight) {
+                LogColdSensorGoesOn(now.Temperature, target);
+                return Over();
+            }
+            if (givesUp) {
                 throw new CoolerStoppedException(string.Create(CultureInfo.InvariantCulture,
                     $"The camera's cooler stopped, and the sensor is still at {now.Temperature:0.#} °C (set-point {target:0.#} °C) after Ara switched it on again. Check the camera's 12 V cable, then press Resume and Ara waits for it again. {GoOnWithoutCooling}"));
             }
+            shown = true;
             progress?.Report(new ApplicationStatus {
+                Source = ColdSensorWaitSource,
                 Status = string.Create(CultureInfo.InvariantCulture, $"Waiting for the camera to cool to {target:0.#} °C again"),
             });
+            if (waited >= slice) {
+                return true;
+            }
             await CoolingDelay(CoolingPollInterval, ct).ConfigureAwait(false);
-            now = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
-                ?? throw new CameraUnavailableException(CameraNotConnectedMessage);
+            waited += CoolingPollInterval;
+            if (await ReadCoolingTelemetryAsync().ConfigureAwait(false) is not { } next) {
+                return true; // the capture itself reports a missing camera
+            }
+            now = next;
         }
     }
 

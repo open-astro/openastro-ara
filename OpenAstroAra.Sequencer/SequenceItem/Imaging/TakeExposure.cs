@@ -40,7 +40,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
     /// already persisted server-side; the WPF-era in-memory image pipeline is not ported).
     /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
-    public class TakeExposure : SequenceItem, IValidatable, IExposureItem, IEstimatesOwnDuration {
+    public class TakeExposure : SequenceItem, IValidatable, IExposureItem, IEstimatesOwnDuration, IStartsWhenReady {
 
         private readonly ICameraMediator cameraMediator;
         private readonly IImagingMediator imagingMediator;
@@ -148,6 +148,24 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
             set { issues = value; RaisePropertyChanged(); }
         }
 
+        // The plan asks this item before it starts (SequentialStrategy), so whatever has to wait goes back to the plan.
+        private bool askedBeforeStart;
+
+        /// <summary>A light or dark waits for a cold sensor after the cooler stopped. A cooler that does not come back
+        /// pauses the run, and after Resume the plan's triggers are asked before the light.</summary>
+        public async Task<bool> WaitUntilReady(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if ((ItemUtility.GetRootContainer(Parent) as IPauseGateHost)?.PauseGate is not { } gate) {
+                return true; // nothing can pause here: the capture itself waits, or refuses
+            }
+            askedBeforeStart = true;
+            try {
+                return !await imagingMediator.WaitForColdSensor(ImageType, token, progress);
+            } catch (CoolerStoppedException ex) {
+                await UserFixablePause.WaitAsync(gate, "Take exposure", ex, progress, token);
+                return false;
+            }
+        }
+
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             var sequence = new CaptureSequence(
                 ExposureTime,
@@ -158,7 +176,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
                 Gain = Gain,
                 Offset = Offset,
                 Night = CalibrationFiling.ParseNight(CalibrationNight),
+                WaitsInPlan = askedBeforeStart,
             };
+            var tried = false;
             // A missing storage disk or a lost camera parks the run awaiting the user and Resume takes
             // the frame again — never a failed frame per exposure (2026-10-16: the drive fell off, every
             // frame failed at once and the run dithered between them for half an hour; 2026-10-21: the
@@ -169,8 +189,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
             // The TARGET's name, not the imaging loop's ("Imaging"): frames file under the target folder
             // and the catalog's target_name (the night of 2026-10-02 they all landed under "Imaging").
             _ = await UserFixablePause.RetryAfterUserFixAsync(this, "Take exposure",
-                () => imagingMediator.CaptureImage(sequence, token, progress,
-                    CalibrationFiling.Target(CalibrationTarget) ?? ItemUtility.ResolveTargetName(this) ?? Parent?.Name ?? string.Empty),
+                () => {
+                    if (tried && askedBeforeStart) {
+                        // The mount tracked on during the pause: the triggers (a flip) come before the frame.
+                        throw new SequenceItemNotReadyException("the run was paused");
+                    }
+                    tried = true;
+                    return imagingMediator.CaptureImage(sequence, token, progress,
+                        CalibrationFiling.Target(CalibrationTarget) ?? ItemUtility.ResolveTargetName(this) ?? Parent?.Name ?? string.Empty);
+                },
                 progress, token);
             // Atomic: a ParallelContainer can drive concurrent executions, and a lost update would
             // persist a wrong count through the [JsonProperty] backing field.
@@ -207,6 +234,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
             Array.Exists(RecognizedImageTypes, t => string.Equals(t, imageType, StringComparison.OrdinalIgnoreCase));
 
         public override void AfterParentChanged() {
+            askedBeforeStart = false;
             Validate();
         }
 
