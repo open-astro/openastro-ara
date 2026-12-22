@@ -200,7 +200,7 @@ namespace OpenAstroAra.Server.Services {
             var stoppedAt = await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
             var seedPointing = PolarAlignGeometry.PointingAltAz(
                 c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, stoppedAt);
-            NoteReadoutReference(gen, seedPointing, site.LatitudeDeg);
+            NoteReadoutReference(gen, seedPointing, PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg).AzDeg);
             ResetLiveSmoothing(gen);
             SetErrors(gen, seedAltErr, seedAzErr, "adjusting", frameId: null); // keeps the seed-c attempt's id
             await PublishProgressAsync(gen, 0, seedAltErr, seedAzErr, solved: true).ConfigureAwait(false);
@@ -212,29 +212,21 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>
-        /// §45.8 reverse-projection, one live frame: the pointing's alt/az delta since the seed is the knob adjustment seen
-        /// from the camera (rigid mount, tracking stopped); far from the pole it is mapped back to the axis's shift
-        /// (<see cref="PolarAlignGeometry.AxisShiftFromPointingShift"/>), a general small-angle model that holds at any
-        /// pointing (a start from here included) except with the camera near due east or west of the pole's azimuth. The
-        /// azimuth-knob shift is an ANGLE about the vertical; it becomes an arc-distance at the AXIS altitude (the pole's
-        /// altitude + current alt error), with the same east-positive sign convention as <see cref="PolarAlignGeometry.AxisError"/>.
+        /// §45.8 reverse-projection, one live frame: with tracking stopped the camera is fixed to the mount, so where it
+        /// points now against the seed gives the two knob turns (<see cref="PolarAlignGeometry.KnobTurns"/>, exact at any
+        /// pointing, a start from here included, except with the camera nearly square to the mount axis's azimuth). The
+        /// turned axis is then compared with the pole as the measurement does it (<see cref="PolarAlignGeometry.AxisErrorAt"/>).
         /// </summary>
         internal static (double AltErrArcmin, double AzErrArcmin) LiveReadout(double seedAltErr, double seedAzErr,
                 (double AltDeg, double AzDeg) seedPointing, double raDegJnow, double decDegJnow, DateTimeOffset at, SiteSettingsDto site) {
             ArgumentNullException.ThrowIfNull(site);
-            var north = site.LatitudeDeg > 0;
+            var axis = PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg);
             var p = PolarAlignGeometry.PointingAltAz(raDegJnow, decDegJnow, site.LatitudeDeg, site.LongitudeDeg, at);
             // Both pointings where the tube really points (refraction raises each solve), the fit's own frame.
-            var seedAltDeg = PolarAlignGeometry.ApparentAltitudeDeg(seedPointing.AltDeg);
-            var nowAltDeg = PolarAlignGeometry.ApparentAltitudeDeg(p.AltDeg);
-            var (altShiftDeg, azShiftDeg) = PolarAlignGeometry.AxisShiftFromPointingShift(
-                seedAltDeg, seedPointing.AzDeg, nowAltDeg - seedAltDeg,
-                Wrap180(p.AzDeg - seedPointing.AzDeg), site.LatitudeDeg);
-            var altErr = seedAltErr + altShiftDeg * 60.0;
-            var axisAltDeg = Math.Abs(site.LatitudeDeg) + altErr / 60.0;
-            var azErr = seedAzErr + azShiftDeg
-                * Math.Cos(axisAltDeg * Math.PI / 180.0) * 60.0 * (north ? 1.0 : -1.0);
-            return (altErr, azErr);
+            var (altTurnDeg, azTurnDeg) = PolarAlignGeometry.KnobTurns(axis.AltDeg, axis.AzDeg,
+                (PolarAlignGeometry.ApparentAltitudeDeg(seedPointing.AltDeg), seedPointing.AzDeg),
+                (PolarAlignGeometry.ApparentAltitudeDeg(p.AltDeg), p.AzDeg));
+            return PolarAlignGeometry.AxisErrorAt(axis.AltDeg + altTurnDeg, axis.AzDeg + azTurnDeg, site.LatitudeDeg);
         }
 
         // ── verify ───────────────────────────────────────────────────────────────────────────

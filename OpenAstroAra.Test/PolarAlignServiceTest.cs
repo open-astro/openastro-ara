@@ -1806,13 +1806,15 @@ namespace OpenAstroAra.Test {
             // #2072 — the readout reads the altitude bolt poorly near ψ = ±90°: a seed there cautions it, the next
             // seed facing the pole clears it (the wire is A_weak_seed_puts_the_caution_on_each_progress_event…).
             using var svc = NewService(NewFake(), new ScriptedSolver());
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 88.0), latitudeDeg: SiteLatDeg),
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 88.0), axisAzDeg: 0.0),
                 Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak));
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 101.0), latitudeDeg: SiteLatDeg),
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 101.0), axisAzDeg: 0.0),
                 Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak), "|cos ψ| 0.19, inside the 0.2 band");
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 40.0, AzDeg: 5.0), latitudeDeg: SiteLatDeg), Is.Null);
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), latitudeDeg: SiteLatDeg), Is.Null,
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 40.0, AzDeg: 5.0), axisAzDeg: 0.0), Is.Null);
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), axisAzDeg: 0.0), Is.Null,
                 "|cos ψ| 0.22, outside the band");
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), axisAzDeg: -4.0),
+                Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak), "|cos ψ| 0.16 from an axis 4° west of the pole");
         }
 
         [Test]

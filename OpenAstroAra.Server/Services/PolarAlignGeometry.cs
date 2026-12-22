@@ -457,18 +457,30 @@ public static class PolarAlignGeometry {
         var haDeg = lst - axisRaDeg;
         var (altDeg, azDeg) = AltAz(axisDecDeg, latitudeDeg, haDeg);
 
-        var north = latitudeDeg > 0;
-        var poleAltDeg = Math.Abs(latitudeDeg);
-        var poleAzDeg = north ? 0.0 : 180.0;
+        return AxisErrorAt(altDeg, azDeg, latitudeDeg);
+    }
 
-        var altErrArcmin = (altDeg - poleAltDeg) * 60.0;
+    /// <summary><see cref="AxisError"/>'s two numbers for a mechanical axis given in alt/az (degrees).</summary>
+    public static (double AltErrorArcmin, double AzErrorArcmin) AxisErrorAt(double axisAltDeg, double axisAzDeg, double latitudeDeg) {
+        var altErrArcmin = (axisAltDeg - Math.Abs(latitudeDeg)) * 60.0;
         // Azimuth difference wrapped to ±180°, then cos-scaled to a true arc-distance. Sign
         // convention: positive = the axis sits EAST of the pole as seen facing it (for a north
         // observer facing north, east is to the right, i.e. increasing azimuth).
-        var dAz = ((azDeg - poleAzDeg + 540.0) % 360.0) - 180.0;
-        var azErrArcmin = dAz * Math.Cos(Deg2Rad(altDeg)) * 60.0 * (north ? 1.0 : -1.0);
+        var dAz = Wrap180(axisAzDeg - PoleAzimuthDeg(latitudeDeg));
+        var azErrArcmin = dAz * Math.Cos(Deg2Rad(axisAltDeg)) * 60.0 * EastSign(latitudeDeg);
         return (altErrArcmin, azErrArcmin);
     }
+
+    /// <summary>Where the mechanical axis points (alt/az, degrees) for <see cref="AxisError"/>'s two numbers.</summary>
+    public static (double AltDeg, double AzDeg) AxisAltAz(double altErrorArcmin, double azErrorArcmin, double latitudeDeg) {
+        var altDeg = Math.Abs(latitudeDeg) + altErrorArcmin / 60.0;
+        return (altDeg, PoleAzimuthDeg(latitudeDeg) + azErrorArcmin / 60.0 / Math.Cos(Deg2Rad(altDeg)) * EastSign(latitudeDeg));
+    }
+
+    private static double PoleAzimuthDeg(double latitudeDeg) => latitudeDeg > 0 ? 0.0 : 180.0;
+
+    // East of the pole is a larger azimuth facing north and a smaller one facing south.
+    private static double EastSign(double latitudeDeg) => latitudeDeg > 0 ? 1.0 : -1.0;
 
     /// <summary>
     /// #1971 — the move that brings the polar axis onto the true pole, in the PolarAlign
@@ -490,8 +502,7 @@ public static class PolarAlignGeometry {
         var poleAltDeg = Math.Abs(latitudeDeg);
         // Short of the zenith: next to a geographic pole the sum passes 90° and the cosine would flip the move.
         var axisAltDeg = Math.Min(poleAltDeg + altErrorArcmin / 60.0, 89.9);
-        // East of the pole is a larger azimuth facing north and a smaller one facing south.
-        var azimuthOffsetArcmin = azErrorArcmin / Math.Cos(Deg2Rad(axisAltDeg)) * (latitudeDeg > 0 ? 1.0 : -1.0);
+        var azimuthOffsetArcmin = azErrorArcmin / Math.Cos(Deg2Rad(axisAltDeg)) * EastSign(latitudeDeg);
         return (-azimuthOffsetArcmin, -altErrorArcmin);
     }
 
@@ -501,7 +512,7 @@ public static class PolarAlignGeometry {
     /// at <paramref name="atUtc"/>. The live-adjust loop's reverse-projection needs this: with
     /// tracking stopped the camera direction is FIXED in alt/az, so each new solve's alt/az delta
     /// from the seed pointing is the knob adjustment the user just made, seen from the camera; the axis
-    /// error updates by that shift mapped through <see cref="AxisShiftFromPointingShift"/>, without re-slewing (§45.8).
+    /// error updates by the knob turns <see cref="KnobTurns"/> reads from the two pointings, without re-slewing (§45.8).
     /// </summary>
     public static (double AltDeg, double AzDeg) PointingAltAz(
             double raDeg, double decDeg, double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
@@ -517,39 +528,84 @@ public static class PolarAlignGeometry {
         return AltAz(decDeg, latitudeDeg, lst - raDeg);
     }
 
-    /// <summary>The floor <see cref="AxisShiftFromPointingShift"/> puts under |cos ψ|.</summary>
+    /// <summary>Under this |cos ψ| <see cref="KnobTurns"/> reads a small altitude turn as if |cos ψ| were this: solve
+    /// noise then reaches the altitude reading ten times larger at most.</summary>
     public const double ReadoutCosPsiFloor = 0.1;
 
-    /// <summary>#2072 — cos ψ of the §45.8 readout: ψ is the camera's azimuth from the pole's at the seed. The
-    /// altitude knob moves the camera in altitude by cos ψ of its own move, so near ψ = ±90° (the camera due east or
-    /// west of the pole's azimuth) the readout divides by a small number: solve noise grows by 1 / |cos ψ|, and under
-    /// <see cref="ReadoutCosPsiFloor"/> the altitude knob is under-read.</summary>
-    public static double ReadoutCosPsi(double seedAzDeg, double latitudeDeg) =>
-        Math.Cos(CameraAzimuthFromPoleRad(seedAzDeg, latitudeDeg));
+    /// <summary>Under this |cos ψ| (the camera within 3° of square to the axis) <see cref="KnobTurns"/> under-reads the
+    /// altitude knob whatever the turn: the camera's altitude no longer tells the turn from noise.</summary>
+    public const double ReadoutCosPsiLimit = 0.05;
 
-    private static double CameraAzimuthFromPoleRad(double seedAzDeg, double latitudeDeg) =>
-        Deg2Rad(seedAzDeg - (latitudeDeg > 0 ? 0.0 : 180.0));
+    // Three times the noise of a poor solve (3″ in the camera's altitude), degrees.
+    private const double ReadoutNoiseDeg = 9.0 / 3600.0;
+
+    /// <summary>#2072 — cos ψ of the §45.8 readout: ψ is the camera's azimuth from the mount axis's own at the seed. The
+    /// altitude knob moves the camera in altitude by cos ψ of its own move, so near ψ = ±90° (the camera square to the
+    /// axis) solve noise grows by 1 / |cos ψ| in the reading, and under <see cref="ReadoutCosPsiLimit"/> the altitude knob
+    /// is under-read.</summary>
+    public static double ReadoutCosPsi(double seedAzDeg, double axisAzDeg) => Math.Cos(Deg2Rad(seedAzDeg - axisAzDeg));
 
     /// <summary>
-    /// §45.8 — the camera's alt/az shift since the seed (<paramref name="dAltDeg"/>, <paramref name="dAzDeg"/>,
-    /// azimuth wrapped to ±180°) mapped back to the shift of the polar axis: the altitude knob's raise of the
-    /// pole and the azimuth knob's turn about the vertical (both degrees, azimuth increasing). Small-angle
-    /// model of a rigid mount whose camera sits at (<paramref name="seedAltDeg"/>, <paramref name="seedAzDeg"/>):
-    /// with ψ the camera's azimuth from the pole's, Δalt = δalt·cos ψ and Δaz = δaz + δalt·sin ψ·tan alt.
+    /// §45.8 — the two knob turns (degrees) that carried the camera from <paramref name="seed"/> to
+    /// <paramref name="now"/>: how far the altitude knob raised the axis, and how far the azimuth knob turned the mount
+    /// (azimuth increasing). Exact for a rigid mount on a level base, for turns of any size, unless the camera is nearly
+    /// square to the axis: the azimuth knob turns the whole mount about the vertical, and the altitude knob tilts it about
+    /// the level line square to the axis's own azimuth (<paramref name="axisAzDeg"/>, at the seed). All directions are
+    /// where the tube really points (refraction in).
+    /// <para>The azimuth knob leaves the camera's altitude alone, so that altitude gives the tilt by itself
+    /// (<see cref="TiltsReaching"/>), and the azimuth turn is what is left between the tilted camera and the one seen. Two
+    /// tilts reach the same altitude, one on each side of the highest point of the camera's path: the smaller move of the
+    /// two knobs together is the one the person made (a camera that went over the zenith needs half a turn of the azimuth
+    /// knob to look like one that did not). Up to 75° of altitude no two turns of a degree or less can be confused.</para>
     /// </summary>
-    public static (double AltShiftDeg, double AzShiftDeg) AxisShiftFromPointingShift(
-            double seedAltDeg, double seedAzDeg, double dAltDeg, double dAzDeg, double latitudeDeg) {
-        var psi = CameraAzimuthFromPoleRad(seedAzDeg, latitudeDeg);
-        // shortcut: |cos ψ| is floored at ReadoutCosPsiFloor (keeping its sign), so a camera within ~6° of ψ = ±90°
-        // under-reads the altitude knob; the align measurement can leave the camera there. The routine warns in that band and
-        // near it (#2072, PolarAlignService.WeakReadoutCosPsi). Upgrade if that band needs a real reading.
+    public static (double AltTurnDeg, double AzTurnDeg) KnobTurns(
+            double axisAltDeg, double axisAzDeg, (double AltDeg, double AzDeg) seed, (double AltDeg, double AzDeg) now) {
+        var psi = Deg2Rad(seed.AzDeg - axisAzDeg);
         var cosPsi = Math.Cos(psi);
         if (Math.Abs(cosPsi) < ReadoutCosPsiFloor) {
-            cosPsi = Math.CopySign(ReadoutCosPsiFloor, cosPsi);
+            return AzimuthTurnAfter(WeakTilt(seed.AltDeg, now.AltDeg, cosPsi));
         }
-        var altShiftDeg = dAltDeg / cosPsi;
-        var tanAlt = Math.Tan(Deg2Rad(Math.Min(seedAltDeg, 89.9)));
-        return (altShiftDeg, dAzDeg - altShiftDeg * Math.Sin(psi) * tanAlt);
+        var (near, far) = TiltsReaching(seed.AltDeg, now.AltDeg, cosPsi);
+        var a = AzimuthTurnAfter(near);
+        var b = AzimuthTurnAfter(far);
+        return Size(a) <= Size(b) ? a : b;
+
+        (double AltTurnDeg, double AzTurnDeg) AzimuthTurnAfter(double tiltDeg) {
+            var (up, level) = Math.SinCos(Deg2Rad(seed.AltDeg));
+            var (sin, cos) = Math.SinCos(Deg2Rad(tiltDeg));
+            var tiltedAz = axisAzDeg + Math.Atan2(level * Math.Sin(psi), level * cosPsi * cos - up * sin) * 180.0 / Math.PI;
+            return (tiltDeg, Wrap180(now.AzDeg - tiltedAz));
+        }
+        double Size((double AltTurnDeg, double AzTurnDeg) t) {
+            var azArc = t.AzTurnDeg * Math.Cos(Deg2Rad(axisAltDeg));
+            return Math.Sqrt(t.AltTurnDeg * t.AltTurnDeg + azArc * azArc);
+        }
+    }
+
+    // The two tilts of the altitude knob (degrees, the smaller first) that carry a camera from one altitude to another:
+    // sin(now) = sin(seed)·cos d + cos(seed)·cos ψ·sin d = R·sin(d + φ).
+    private static (double Near, double Far) TiltsReaching(double seedAltDeg, double nowAltDeg, double cosPsi) {
+        var (up, level) = Math.SinCos(Deg2Rad(seedAltDeg));
+        var ahead = level * cosPsi;
+        var phi = Math.Atan2(up, ahead);
+        // Clamped: noise can put the camera a hair above the highest point of its path.
+        var reach = Math.Asin(Math.Clamp(Math.Sin(Deg2Rad(nowAltDeg)) / Math.Sqrt(up * up + ahead * ahead), -1.0, 1.0));
+        var a = Wrap180((reach - phi) * 180.0 / Math.PI);
+        var b = Wrap180((Math.PI - reach - phi) * 180.0 / Math.PI);
+        return Math.Abs(a) <= Math.Abs(b) ? (a, b) : (b, a);
+    }
+
+    // The tilt with the camera nearly square to the axis, where the exact one magnifies solve noise without limit. The
+    // steady reading holds |cos ψ| at the floor (noise times ten, the turn read short); the sharp one uses the real cos ψ.
+    // The steady one stands while the two differ by no more than noise can make them, and past that the reading goes over
+    // to the sharp one without a jump: its noise²/difference shortfall fades as the turn grows.
+    private static double WeakTilt(double seedAltDeg, double nowAltDeg, double cosPsi) {
+        var sharpCos = Math.Max(Math.Abs(cosPsi), ReadoutCosPsiLimit);
+        var steady = TiltsReaching(seedAltDeg, nowAltDeg, Math.CopySign(ReadoutCosPsiFloor, cosPsi)).Near;
+        var sharp = TiltsReaching(seedAltDeg, nowAltDeg, Math.CopySign(sharpCos, cosPsi)).Near;
+        var noise = ReadoutNoiseDeg * (1.0 / sharpCos - 1.0 / ReadoutCosPsiFloor);
+        var difference = sharp - steady;
+        return Math.Abs(difference) <= noise ? steady : sharp - noise * noise / difference;
     }
 
     // ── spherical helpers (unit-vector algebra; RA/Dec degrees) ─────────────────────────────
@@ -598,6 +654,8 @@ public static class PolarAlignGeometry {
     }
 
     private static double Wrap360(double deg) => ((deg % 360.0) + 360.0) % 360.0;
+
+    private static double Wrap180(double deg) => Wrap360(deg + 180.0) - 180.0;
 
     private static double Deg2Rad(double deg) => deg * Math.PI / 180.0;
 

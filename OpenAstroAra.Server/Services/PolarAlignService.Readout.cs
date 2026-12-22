@@ -57,7 +57,7 @@ namespace OpenAstroAra.Server.Services {
             "something turned tracking on (the hand pad, another app, the mount's firmware); start again";
 
         /// <summary>Under this |cos ψ| the readout's altitude reading amplifies solve noise five times or more, and under
-        /// <see cref="PolarAlignGeometry.ReadoutCosPsiFloor"/> it under-reads the altitude knob: the run warns
+        /// <see cref="PolarAlignGeometry.ReadoutCosPsiLimit"/> it under-reads the altitude knob: the run warns
         /// (<see cref="PolarAlignReadoutCautions.AltitudeWeak"/>).</summary>
         internal const double DefaultWeakReadoutCosPsi = 0.2;
 
@@ -128,8 +128,8 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>Log the seed pointing the live readout is anchored to, and set or clear the readout's caution for it.
         /// Returns the caution (<see cref="PolarAlignReadoutCautions"/>), or null for a sound readout.</summary>
-        internal string? NoteReadoutReference(int gen, (double AltDeg, double AzDeg) seedPointing, double latitudeDeg) {
-            var cosPsi = PolarAlignGeometry.ReadoutCosPsi(seedPointing.AzDeg, latitudeDeg);
+        internal string? NoteReadoutReference(int gen, (double AltDeg, double AzDeg) seedPointing, double axisAzDeg) {
+            var cosPsi = PolarAlignGeometry.ReadoutCosPsi(seedPointing.AzDeg, axisAzDeg);
             var caution = Math.Abs(cosPsi) < WeakReadoutCosPsi ? PolarAlignReadoutCautions.AltitudeWeak : null;
             LogReadoutReference(seedPointing.AltDeg, seedPointing.AzDeg, cosPsi);
             if (caution is not null) {
