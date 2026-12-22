@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -30,7 +31,8 @@ namespace OpenAstroAra.Test {
 
     /// <summary>
     /// The live readout through the routine: untouched knobs keep the measured error however slow the solver or the mount
-    /// is, Single mode shows each frame's own reading, and a frame that does not solve ends "steady".
+    /// is, Single mode shows each frame's own reading, a frame that does not solve ends "steady", and a frame of any allowed
+    /// exposure is waited for.
     /// </summary>
     public partial class PolarAlignServiceTest {
 
@@ -218,6 +220,65 @@ namespace OpenAstroAra.Test {
                 Assert.That(seen["live-8"], Is.EqualTo((false, 7)), "the number on the screen is old now");
                 Assert.That(seen["live-9"], Is.EqualTo((true, 8)), "the readings before it still count");
             }
+        }
+
+        // ── long exposures ───────────────────────────────────────────────────────────────────
+
+        [Test]
+        public void The_wait_for_a_guide_frame_grows_with_its_exposure() {
+            using var svc = NewService(NewFake(), new ScriptedSolver());
+
+            Assert.That(svc.CaptureWait(1.0), Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(31)), "never shorter than it was");
+            Assert.That(svc.CaptureWait(60.0), Is.GreaterThanOrEqualTo(TimeSpan.FromSeconds(90)), "the longest exposure Polar Align takes, and its download");
+        }
+
+        [Test]
+        public async Task A_guide_frame_that_takes_longer_than_the_margin_alone_still_arrives() {
+            var fake = NewFake(answerCaptures: false);
+            fake.Script = n => {
+                var frame = $"frame_{n}.fits";
+                _ = Task.Delay(TimeSpan.FromSeconds(0.6)).ContinueWith(
+                    _ => fake.RaiseFrameComplete(new SingleFrameCompleteEventArgs(true, null, "/fake/guider/" + frame, frame)), TaskScheduler.Default);
+                return FakeCaptureOutcome.NeverCompletes;
+            };
+            var solver = new ScriptedSolver();
+            solver.Enqueue(SolveA, SolveB, SolveC);
+            var ws = new WsRecorder();
+            using var svc = NewService(fake, solver, ws: ws, store: StoreWith(s => s with { ExposureSeconds = 0.5 }));
+            svc.CaptureCompleteTimeout = TimeSpan.FromSeconds(0.4);
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(status.State, Is.EqualTo("adjusting"));
+            var frames = ws.Events.Where(e => e.Type == WsEventCatalog.PolarAlignFrameComplete).Select(e => e.Payload).Take(3).ToArray();
+            Assert.That(frames.Select(p => p.GetProperty("solved").GetBoolean()), Has.Exactly(3).True.And.All.True, "no frame was given up on");
+        }
+
+        [Test]
+        public async Task A_late_frame_of_a_long_exposure_is_still_known_as_the_abandoned_ones() {
+            // The guider can deliver an abandoned frame as late as its exposure's end: how long it stays owed counts from there.
+            var fake = NewFake();
+            var stale = new SingleFrameCompleteEventArgs(true, null, "/fake/guider/frame_stale.fits", "frame_stale.fits");
+            fake.Script = n => {
+                if (n == 2) {
+                    fake.RaiseFrameComplete(stale);
+                }
+                return n == 1 ? FakeCaptureOutcome.NeverCompletes : FakeCaptureOutcome.Saved;
+            };
+            var fetcher = new FakeFrameFetcher();
+            var solver = new ScriptedSolver();
+            solver.Enqueue(SolveA, SolveB, SolveC);
+            using var svc = NewService(fake, solver, fetcher: fetcher, store: StoreWith(s => s with { ExposureSeconds = 1.0 }));
+            svc.CaptureCompleteTimeout = TimeSpan.FromMilliseconds(50);
+            svc.StaleDebtTtl = TimeSpan.Zero;
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(fetcher.Fetched.Select(f => f.Filename), Is.Not.Empty.And.None.EqualTo("frame_stale.fits"));
         }
     }
 }

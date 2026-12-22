@@ -88,7 +88,12 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>How long a start waits for a looping Guide Camera to stop (#1749).</summary>
         internal TimeSpan LoopStopTimeout { get; set; } = TimeSpan.FromSeconds(10);
         internal TimeSpan PausedRetryDelay { get; set; } = TimeSpan.FromSeconds(5);
+        /// <summary>How long after its exposure a guide-camera frame may take to arrive (download and save).</summary>
         internal TimeSpan CaptureCompleteTimeout { get; set; } = TimeSpan.FromSeconds(31);
+        /// <summary>The whole wait for a frame of <paramref name="exposureSeconds"/>. A fixed 31 s never let a frame of 30 s
+        /// or more arrive, and Polar Align takes up to 60 s.</summary>
+        internal TimeSpan CaptureWait(double exposureSeconds) =>
+            CaptureCompleteTimeout + TimeSpan.FromSeconds(Math.Max(0.0, exposureSeconds));
         internal TimeSpan RunUnwindGrace { get; set; } = TimeSpan.FromSeconds(15);
         /// <summary>The clock <see cref="RunUnwindGrace"/> runs on: a test ends the grace when its scenario is in place.</summary>
         internal TimeProvider RunUnwindClock { get; set; } = TimeProvider.System;
@@ -1476,7 +1481,7 @@ namespace OpenAstroAra.Server.Services {
                 }
                 SingleFrameCompleteEventArgs completed;
                 try {
-                    completed = await tcs.Task.WaitAsync(CaptureCompleteTimeout, ct).ConfigureAwait(false);
+                    completed = await tcs.Task.WaitAsync(CaptureWait(settings.ExposureSeconds), ct).ConfigureAwait(false);
                 } catch (OperationCanceledException) {
                     // Stop/restart cancelled the wait AFTER the RPC ack — the daemon still owes this
                     // capture's event, and without the debt the NEXT run would adopt it as fresh
@@ -1484,7 +1489,7 @@ namespace OpenAstroAra.Server.Services {
                     // this wait already swallowed one (see swallowedThisWait) — then the books are
                     // square and a second debt would cascade (review r3).
                     if (Volatile.Read(ref swallowedThisWait) == 0) {
-                        RecordAbandonedCapture();
+                        RecordAbandonedCapture(settings.ExposureSeconds);
                     }
                     throw;
                 }
@@ -1551,7 +1556,7 @@ namespace OpenAstroAra.Server.Services {
                 // and enqueueing a new one would hand the mistake to the next capture in a chain
                 // (review r3). No swallow → genuinely lost event → record the debt.
                 if (Volatile.Read(ref swallowedThisWait) == 0) {
-                    RecordAbandonedCapture();
+                    RecordAbandonedCapture(settings.ExposureSeconds);
                 }
                 RecordCaptureFault(gen, frameId, "SingleFrameComplete timed out");
                 return new PolarAlignSolveOutcome(false, 0, 0);
@@ -1583,8 +1588,8 @@ namespace OpenAstroAra.Server.Services {
         // §45 capture-fetch — timestamps of ABANDONED captures (timed out OR cancelled by a
         // Stop/restart after the RPC ack) that still owe a SingleFrameComplete. Guarded by _gate.
         // Debts survive run boundaries by design (review r2: a Stop→Start abandons a capture whose
-        // late event would otherwise be adopted by the NEW run as fresh data) and EXPIRE after
-        // StaleDebtTtl so a daemon that never delivers can't starve future captures — worst case
+        // late event would otherwise be adopted by the NEW run as fresh data) and EXPIRE StaleDebtTtl after
+        // the exposure could have ended, so a daemon that never delivers can't starve future captures — worst case
         // one swallowed-then-retried capture per anomaly.
         private readonly Queue<DateTimeOffset> _abandonedCaptureDebts = new();
         internal TimeSpan StaleDebtTtl { get; set; } = TimeSpan.FromSeconds(60);
@@ -1599,9 +1604,9 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
-        private void RecordAbandonedCapture() {
+        private void RecordAbandonedCapture(double exposureSeconds) {
             lock (_gate) {
-                _abandonedCaptureDebts.Enqueue(DateTimeOffset.UtcNow);
+                _abandonedCaptureDebts.Enqueue(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(Math.Max(0.0, exposureSeconds)));
             }
         }
 
