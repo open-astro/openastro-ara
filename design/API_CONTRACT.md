@@ -26,10 +26,6 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
-## 2026-12-16 — Bias on file can be shot again: `include_covered_bias`
-
----
-
 ## 2026-12-15 — #1589 rig night: `meridian_flip_unconfirmed` on the run status
 
 **Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` (`SequenceRunStateDto`) and every `sequence.*` frame that carries the run status gain `meridian_flip_unconfirmed` (bool, default false).
@@ -144,6 +140,8 @@ A Resume that arrives while a start of guiding still runs (star, calibration, se
 **Related:** #1589, #1664, #1875; tests `GuiderCalibrationFailureTest`, `StartGuidingPauseTest`, `MeridianFlipExecutorTest`.
 
 ---
+
+## 2026-12-16 — Bias on file can be shot again: `include_covered_bias`
 
 **Endpoint(s) or area:** `POST /api/v1/calibration/sessions/{id}/matching-flats` (`MatchingFlatsRequestDto.include_covered_bias`, boolean, default false).
 
