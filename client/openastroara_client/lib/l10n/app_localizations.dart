@@ -15162,6 +15162,18 @@ abstract class AppLocalizations {
   /// **'Waiting for readings…'**
   String get paReading;
 
+  /// Polar align live readout in Single: the rig waits for the user. Take frame is the button polarTakeFrame
+  ///
+  /// In en, this message translates to:
+  /// **'Turn a knob, then tap Take frame'**
+  String get paSingleHint;
+
+  /// Polar align with the main camera: where the guide camera's live picture would be
+  ///
+  /// In en, this message translates to:
+  /// **'No preview with the main camera'**
+  String get paNoPreview;
+
   /// Polar align: the rig measured with a smaller spread than the setting, for safety
   ///
   /// In en, this message translates to:

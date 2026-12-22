@@ -9279,6 +9279,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paReading => 'Waiting for readings…';
 
   @override
+  String get paSingleHint => 'Turn a knob, then tap Take frame';
+
+  @override
+  String get paNoPreview => 'No preview with the main camera';
+
+  @override
   String paSpreadCut(String used, String setting) {
     return 'Turned $used° in all, not the $setting° set: a wider turn could lift the counterweight above level.';
   }

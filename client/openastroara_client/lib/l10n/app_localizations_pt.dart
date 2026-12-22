@@ -9279,6 +9279,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get paReading => 'Waiting for readings…';
 
   @override
+  String get paSingleHint => 'Turn a knob, then tap Take frame';
+
+  @override
+  String get paNoPreview => 'No preview with the main camera';
+
+  @override
   String paSpreadCut(String used, String setting) {
     return 'Turned $used° in all, not the $setting° set: a wider turn could lift the counterweight above level.';
   }
@@ -19307,6 +19313,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get paReading => 'Aguardando leituras…';
+
+  @override
+  String get paSingleHint => 'Gire um parafuso e toque em Fazer quadro';
+
+  @override
+  String get paNoPreview => 'Sem prévia com a câmera principal';
 
   @override
   String paSpreadCut(String used, String setting) {

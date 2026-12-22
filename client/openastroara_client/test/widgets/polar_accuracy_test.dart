@@ -10,6 +10,7 @@ import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/polar_align_api.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/widgets/imaging/polar_accuracy.dart';
+import 'package:openastroara/widgets/imaging/polar_align_readout.dart' show BoltNudgeTracker;
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -67,7 +68,7 @@ class _Daemon implements HttpClientAdapter {
 void main() {
   group('P3 honest readout', () {
     test('every live step says whether the smoothed readout is steady', () {
-      const base = PolarAlignLive(phase: PolarAlignStates.adjusting);
+      const base = PolarAlignLive(phase: PolarAlignStates.adjusting, liveSamples: 0);
       expect(polarSteadyText(_en, base), 'Waiting for readings…');
       expect(polarSteadyText(_en, base.copyWith(liveSamples: 3)), 'Settling…');
       expect(polarSteadyText(_en, base.copyWith(liveSamples: 8, steady: true)), 'Steady');
@@ -97,6 +98,55 @@ void main() {
       )!;
       expect((live.liveSamples, live.steady), (6, true));
       expect((live.altSigmaArcmin, live.azSigmaArcmin), (0.1, 0.28));
+    });
+
+    test('a rig that does not count its readings gets no steadiness line; a count of 0 still means waiting', () {
+      const before = PolarAlignLive(phase: PolarAlignStates.adjusting, liveSamples: 6);
+      const reading = {'iteration': 4, 'total_error_arcmin': 0.57};
+      PolarAlignLive after(Map<String, dynamic> payload) =>
+          foldPolarAlignEvent(before, _event(PolarAlignWsEvents.progress, payload))!;
+      expect(polarSteadyText(_en, after(reading)), isNull);
+      expect(polarSteadyText(_en, after({...reading, 'live_samples': 0})), 'Waiting for readings…');
+
+      PolarAlignLive read(Map<String, dynamic> status) =>
+          liveFromStatus(PolarAlignStatus.fromJson({'state': 'adjusting', ...status}));
+      expect(polarSteadyText(_en, read(const {})), isNull);
+      expect(polarSteadyText(_en, read(const {'live_samples': 0})), 'Waiting for readings…');
+    });
+
+    test('a live photo that did not solve is no longer Steady; one that did stays so', () {
+      const live = PolarAlignLive(phase: PolarAlignStates.adjusting, liveSamples: 8, steady: true);
+      PolarAlignLive after(bool solved) => foldPolarAlignEvent(
+          live, _event(PolarAlignWsEvents.frameComplete, {'frame_id': 'live-9', 'solved': solved}))!;
+      expect(polarSteadyText(_en, after(false)), 'Settling…');
+      expect(polarSteadyText(_en, after(true)), 'Steady');
+    });
+
+    test('one odd reading does not say the bolt was turned the wrong way; the next that agrees does', () {
+      var live = const PolarAlignLive();
+      final bolt = BoltNudgeTracker();
+      void reading(int i, double alt, {bool? confirmed}) {
+        live = foldPolarAlignEvent(live, _event(PolarAlignWsEvents.progress, {
+          'iteration': i,
+          'altitude_error_arcmin': alt,
+          'azimuth_error_arcmin': 1.0,
+          'reading_confirmed': ?confirmed,
+        }))!;
+        bolt.track(live);
+      }
+
+      reading(1, 4, confirmed: true);
+      reading(2, 7, confirmed: false);
+      expect(bolt.nudge, isNull);
+      reading(3, 4, confirmed: true);
+      expect(bolt.nudge, isNull, reason: 'it was one bad photo');
+      reading(4, 7, confirmed: false);
+      reading(5, 7.1, confirmed: true);
+      expect(bolt.nudge, isTrue, reason: 'altitude, measured from before the turn');
+      reading(6, 4);
+      expect(bolt.nudge, isNull);
+      reading(7, 7);
+      expect(bolt.nudge, isTrue, reason: 'an older rig says nothing, and each reading counts');
     });
 
     testWidgets('the steady chip shows Steady once the readings agree', (tester) async {
