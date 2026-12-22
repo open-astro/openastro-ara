@@ -118,6 +118,7 @@ CameraStatus _status({
   bool? hasCooler,
   bool coolerOn = false,
   double? coolerSetpointC,
+  bool coolerNotResponding = false,
 }) =>
     CameraStatus(
       deviceId: 'cam-0',
@@ -147,6 +148,7 @@ CameraStatus _status({
       coolerOn: coolerOn,
       exposureProgressPct: null,
       coolerSetpointC: coolerSetpointC,
+      coolerNotResponding: coolerNotResponding,
     );
 
 Future<_FakeCameraApi> _pump(
@@ -262,6 +264,18 @@ void main() {
     expect(sw.calls.where((c) => c == 'getAll').length,
         greaterThan(readsBefore),
         reason: 'the list is pull-on-demand; refresh after the cooler command');
+  });
+
+  testWidgets('a cooler that Ara switched on and that reads off shows on, and '
+      'the switch turns it off (#2076)', (tester) async {
+    // The run's pause says "switch the cooler off first".
+    final api = await _pump(
+        tester, _status(coolerOn: false, coolerNotResponding: true));
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(api.calls,
+        contains('command:cooler:enabled=false:target=null:fan=null'));
   });
 
   testWidgets('a fan designation not loaded: the cooler command still goes, '

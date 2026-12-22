@@ -235,10 +235,30 @@ namespace OpenAstroAra.Test {
         public volatile bool Cooling;
         private int _aborts;
         public int Aborts => Volatile.Read(ref _aborts);
-        public CameraState CameraState { get { ThrowIfReadFails(); return CameraState.Idle; } }
-        public double CCDTemperature => -10;
-        public bool CoolerOn { get => Cooling; set => Cooling = value; }
-        public double CoolerPower => 30;
+        /// <summary>Runs inside a status read, which a capture never makes (block it to hold the watch still).</summary>
+        public volatile Action? OnStatusRead;
+        public CameraState CameraState { get { OnStatusRead?.Invoke(); ThrowIfReadFails(); return CameraState.Idle; } }
+        private double _sensorC = -10;
+        public double SensorC { get => Volatile.Read(ref _sensorC); set => Volatile.Write(ref _sensorC, value); }
+        private double _powerPct = 30;
+        public double PowerPct { get => Volatile.Read(ref _powerPct); set => Volatile.Write(ref _powerPct, value); }
+        /// <summary>Every CoolerOn write, in order; <see cref="OnCoolerWrite"/> runs inside it (or throws from it).</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<bool> CoolerWrites { get; } = new();
+        public volatile Action<bool>? OnCoolerWrite;
+        /// <summary>Runs inside an abort (a ToupTek camera drops its TEC there).</summary>
+        public volatile Action? OnAbort;
+        private int _runtimeReads;
+        public int RuntimeReads => Volatile.Read(ref _runtimeReads);
+        private int _exposures;
+        public int Exposures => Volatile.Read(ref _exposures);
+        /// <summary>The camera finishes its exposures and hands over a 2x2 frame.</summary>
+        public volatile bool HoldsImage;
+        public double CCDTemperature { get { Interlocked.Increment(ref _runtimeReads); return SensorC; } }
+        /// <summary>The camera accepts a cooler-on and keeps reading it as off.</summary>
+        public volatile bool No12V;
+        public bool CoolerOn { get => Cooling && !No12V; set { CoolerWrites.Enqueue(value); OnCoolerWrite?.Invoke(value); Cooling = value; } }
+        public volatile bool PowerUnreadable;
+        public double CoolerPower => PowerUnreadable ? throw new InvalidOperationException("no cooler power") : PowerPct;
         public double SetCCDTemperature { get; set; } = -10;
         public double HeatSinkTemperature => throw new ASCOM.NotImplementedException(nameof(HeatSinkTemperature));
         public short PercentCompleted => 0;
@@ -254,7 +274,7 @@ namespace OpenAstroAra.Test {
         public int NumY { get; set; } = 100;
         public int StartX { get; set; }
         public int StartY { get; set; }
-        public bool ImageReady => false;
+        public bool ImageReady => HoldsImage;
         public object ImageArray => throw new InvalidOperationException("the fake camera holds no image");
         public SensorType SensorType => SensorType.Monochrome;
         public int CameraXSize => 100;
@@ -283,11 +303,12 @@ namespace OpenAstroAra.Test {
             if (ExposureFails) {
                 throw new InvalidOperationException("the fake camera cannot expose");
             }
+            Interlocked.Increment(ref _exposures);
         }
-        public void AbortExposure() => Interlocked.Increment(ref _aborts);
+        public void AbortExposure() { Interlocked.Increment(ref _aborts); OnAbort?.Invoke(); }
         public override void Stop() => AbortExposure();
         public System.Threading.Tasks.Task<(ushort[] Pixels, int Width, int Height)?> DownloadImageBytesAsync(CancellationToken ct) =>
-            System.Threading.Tasks.Task.FromResult<(ushort[] Pixels, int Width, int Height)?>(null);
+            System.Threading.Tasks.Task.FromResult<(ushort[] Pixels, int Width, int Height)?>(HoldsImage ? (new ushort[] { 100, 200, 300, 400 }, 2, 2) : null);
     }
 
     /// <summary>ADR 0011 rule 4 — a mount for the lifecycle tests. <see cref="Latched"/> is AlpacaBridge's

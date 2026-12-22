@@ -52,6 +52,7 @@ internal sealed class FrameSaveJob {
     // The sensor temperature for the catalog row, from the status cache at capture time.
     public double? CcdTemperatureC { get; init; }
     public ObservingConditionsDto? Conditions { get; init; }
+    public IReadOnlyList<string> Tags { get; init; } = [];
     // A light's guiding while it was exposed (null: nothing guided) and where North-South ran in the picture.
     public GuidingFrameStats? Guiding { get; init; }
     // True when the light started before the dither before it had settled (the guider ran out of settle time).
@@ -135,7 +136,7 @@ public sealed partial class CameraService {
             await RegisterFrameAsync(job.FrameId, job.Request, job.FrameType, job.TargetName, job.CapturedAt, path,
                 job.Width, job.Height, job.FocuserPosition, appliedBin: job.Applied.BinX, rotatorMechanicalDeg: job.RotatorDeg,
                 coolerSetpointC: job.CoolerSetpointC, sessionId: job.SessionId, ccdTemperatureC: job.CcdTemperatureC,
-                pointing: job.Pointing).ConfigureAwait(false);
+                pointing: job.Pointing, tags: job.Tags).ConfigureAwait(false);
             job.Registered = true;
             await RecordFrameGuidingBestEffortAsync(job).ConfigureAwait(false);
         }

@@ -244,12 +244,14 @@ public partial class Program {
         builder.Services.AddSingleton<IDiagnosticsService, SqliteDiagnosticsService>();
         // §59.9 — autofocus triggers defer while diagnostics carries an open sky-condition
         // issue (clouds_passing / aperture_blocked / dew_formation); the user is notified
-        // once per episode. Fail-open: a broken diagnostics read never freezes focusing.
+        // once per episode. Fail-open: a broken diagnostics read never freezes focusing. They wait on a
+        // parked mount too.
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Interfaces.IAutofocusConditionGate>(sp =>
             new DiagnosticsAutofocusGate(
                 sp.GetRequiredService<IDiagnosticsService>(),
                 sp.GetRequiredService<INotificationService>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DiagnosticsAutofocusGate>>()));
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DiagnosticsAutofocusGate>>(),
+                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()));
         // Phase 13.6 — placeholder IStatsService covering all 8 §50 chart
         // views with synthetic fixture data. Numbers are intentionally small
         // so the Stats tab renders something sensible without claiming the

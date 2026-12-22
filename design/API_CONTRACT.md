@@ -1530,6 +1530,14 @@ vertex when shot 4 there reads at most 1.03× the centre; a worse or untrustwort
 normal temperature drift read 1.21× and 2.4× on a ±79 bracket: refused twice, 25 shots each time, for a
 position within 6 steps of the vertex. No new field, event or reason.
 
+**Addendum 2026-12-22:** a Smart shot near focus with under 30 stars is taken again at twice the exposure
+(up to 10 s) before it counts as too few, and the run keeps the exposure that found more. `too_few_stars`
+and a `bracket_failed` for thin sides now mean the longer frame did not help. When a bracket side needed a
+longer exposure, the centre (and the other side) are taken again at it, so the record can carry two `smart`
+probes at one position: the one not used has `kept: false`. Each shot taken again adds one to `total_steps`
+(5 → at most 7), so `completed_steps` counts every shot and never goes over it. Clients show those two
+numbers and do not count `probes`.
+
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 
 **Where:** `GET /api/v1/equipment/guider/focus` (`GuideFocusStatusDto`).
@@ -2211,6 +2219,8 @@ The push applies the same limits to values already saved: a bad value is left ou
 **Related:** #2048
 
 ## 2026-11-19 — `CameraStateDto.cooler_not_responding` (#2076)
+
+**Superseded in part on 2026-12-21** (`cooler_stopped`): the daemon does send the cooler write again, and a dead cooler pauses the run.
 
 **Endpoint(s) or area:** `GET /api/v1/equipment/camera` (`runtime`): `CameraStateDto` gains the optional `cooler_not_responding` (bool, default false).
 
@@ -2973,3 +2983,42 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Contracts/GuidingTuneDtos.cs`, `Contracts/GuideDarksDtos.cs`, `Contracts/EquipmentDtos.cs`, `Contracts/ImageDtos.cs`, `Contracts/StatsDtos.cs`, `Contracts/ProfileDtos.cs`, `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs`, `Endpoints/StatsEndpoints.cs`, `Services/StoreBackedProfileService.cs`, `Services/ProfileSections.cs`, `Services/PolarAlignSettingsClamp.cs`, `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/GuidingUnits.cs`.
 
 **Related:** #2249, ADR 0002, ADR 0020, ADR 0022, ADR 0024; the changelog fragment `changelog.d/checklist-guiding-step.md`.
+
+---
+
+## 2026-12-21 — A connect request with no device is a 400, not a 500
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/{camera,telescope,focuser,filterwheel,rotator,dome,switch,observingconditions,safetymonitor,flatdevice}/connect`.
+
+**Decision:** a body without `device` (`{}` or `{"device":null}`) answers 400 with a problem of type `https://openastro.net/errors/no-device`, and nothing is connected or remembered. Before, the service threw and the answer was a bare 500. The guider's connect takes no device and does not change; `/reconnect` is the route that connects the remembered device without a body.
+
+**Compatibility:** no request that worked before is refused. Ara's own app always sends the device.
+
+**Spec ref:** `OpenAstroAra.Server/Endpoints/EquipmentEndpoints.cs` (`ConnectAndRememberAsync`).
+
+**Related:** tests `ConnectAndRememberTest`, `ConnectWithoutDeviceTest`.
+
+---
+
+## 2026-12-21 — A cooler that stops by itself is switched on again, and a dead one holds the run: `reason_code` `cooler_stopped`
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/camera` (`runtime.cooler_not_responding`), `GET /api/v1/sequences/{id}/state` and every WS `sequence.*` frame (`reason_code`, `reason_text`), WS `equipment.fault_action_taken` for a camera `value_mismatch`.
+
+**Decision:** this replaces "The daemon never re-sends the cooler write" and "notify-only: no pause" of the 2026-11-19 `cooler_not_responding` entry.
+- After every exposure abort Ara sends the commanded fan, set-point and cooler-on again.
+- A cooler that worked since Ara switched it on and then reads off, or on at no power with a warm sensor, for 5 s is switched on again, at most 3 times 10 s apart, until the set-point is reached again. A cooler that never worked (no 12 V) is not retried. Nothing is sent during an exposure: a retry that falls due in one is sent as soon as it ends, before the next frame, and the exposure time meanwhile does not count toward the minute of `cooler_not_responding`. Nothing is sent once the cooler was switched off (the user, Warm Camera, End Night, the unattended shutdown, Emergency Stop).
+- A plan's exposure filed as a light or dark waits until such a cooler runs again and, when it had reached its set-point, until the sensor is within 1 °C of it.
+- The mount tracks on meanwhile, so the plan waits in slices of 30 s before the light starts. After each one the triggers and the block's conditions are asked again: a meridian flip that became due runs before the light, and a target that set or a time that ran out ends the block without it. Any other trigger that already ran for this light (an autofocus that failed) is not run again, unless the run was paused meanwhile. Pause, Skip and Stop end the wait at once. The waiting light is the running instruction, and `current_instruction_description` says "Waiting for the camera to cool to -10 °C again" until it is taken. After a pause inside a light's step (cooler, camera or drive) the triggers are asked before the light is taken too. A Take Exposure placed directly in a parallel block, which has no triggers between its items, still waits inside its own step.
+- A light or dark that ends with the sensor more than 2 °C above a set-point it had reached is kept and catalogued with the tag `warm sensor`.
+- The wait ends the plan step in a pause when the cooler is reported dead, or after 10 min without progress while the cooler has power to spare; Resume then waits again. A cooler at full (or unreadable) power that gets no colder for 2 min lets the plan go on. As long as the sensor gets colder there is no limit. Progress counts from the reading at which the cooler runs again, so a sensor that warmed up while it was stopped can come back first (a Cool Camera step counts the same way). A running cooler that has not reached its set-point yet, a new set-point and a cooler that is off hold nothing up.
+- When `cooler_not_responding` is set (after 1 min, as before), an active run is held in `PausedAwaitingUser` with `reason_code` `cooler_stopped` and a plain `reason_text`, and `equipment.fault_action_taken` says `sequence_paused` instead of `notify_only`. Like `tracking_lost`, `cooler_stopped` wins over `meridian` and `meridian_refused`. The user's Resume clears the reason, and the next light or dark tries the cooler again. It then waits for the set-point as above, also when that was never reached before (no 12 V), and also when the user switched the cooler off and on again meanwhile. With no run it stays `notify_only`.
+- After that Resume `cooler_not_responding` stays set until the cooler works, so a client can offer the cooler-off all the time: such a cooler can read `cooler_on` false while Ara still counts it as switched on. Both looks show it as on, and its off ends the retries.
+- A temperature and power that repeat unchanged during an exposure do not count toward the minute (a ToupTek driver repeats its last reading until the frame ends).
+
+**Reasoning:** 2026-12-21: aborting an exposure on a ToupTek camera took its TEC to 0 % while `CoolerOn` still read true. Ara warned after a minute, did nothing, and a 300 s light started with the sensor at about -2 °C and warming, set-point -10 °C.
+
+**Compatibility:** no new routes, fields or events; an older client shows "Paused · <text>".
+
+**Spec ref:** `Services/CoolerResponseWatch.cs`, `Services/CameraService.CoolerRecovery.cs`, `Services/FaultReactionService.cs` (`HoldRunsForCoolerAsync`), `Services/SequencerService.cs`, `OpenAstroAra.Sequencer/Utility/UserFixablePause.cs`, `OpenAstroAra.Sequencer/Interfaces/IStartsWhenReady.cs`, `OpenAstroAra.Sequencer/Container/ExecutionStrategy/SequentialStrategy.cs`; tests `CoolerRecoveryTest`, `CoolerResponseWatchTest`, `SequentialStrategyReadyTest`.
+
+**Related:** #2076, #1076

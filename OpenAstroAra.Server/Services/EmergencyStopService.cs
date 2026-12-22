@@ -203,9 +203,10 @@ public sealed partial class EmergencyStopService {
             _flatDevice is null ? null : async () => (await _flatDevice.GetAsync(CancellationToken.None).ConfigureAwait(false))?.State == EquipmentConnectionState.Connected,
             _flatDevice is null ? null : async ct => await _flatDevice.ApplyFlatPanelAsync(new FlatPanelRequestDto(LightOn: false), null, ct).ConfigureAwait(false)).ConfigureAwait(false);
         if (flatOutcome is RungOutcome.Failed) { failedRungs.Add("flat_panel_light_off"); }
-        // A camera whose cooler is already off has nothing to switch off (not a failure).
+        // A camera whose cooler is already off has nothing to switch off (not a failure), unless Ara had it
+        // on and it stopped by itself: Ara would switch that one on again.
         var coolerOutcome = await RungAsync("cooler off",
-            _camera is null ? null : async () => (await _camera.GetAsync(CancellationToken.None).ConfigureAwait(false)) is { State: EquipmentConnectionState.Connected, Runtime.CoolerOn: true },
+            _camera is null ? null : async () => (await _camera.GetAsync(CancellationToken.None).ConfigureAwait(false)) is { State: EquipmentConnectionState.Connected } camera && (camera.Runtime is { CoolerOn: true } || _camera.CoolerCommandedOn),
             _camera is null ? null : ct => _camera.SetCoolerAsync(false, null, ct)).ConfigureAwait(false);
         if (coolerOutcome is RungOutcome.Failed) { failedRungs.Add("cooler_off"); }
         var coolerOff = coolerOutcome is RungOutcome.Done;

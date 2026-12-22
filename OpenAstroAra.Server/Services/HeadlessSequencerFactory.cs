@@ -379,7 +379,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // real plans). Execution goes through the §59 AutofocusSweepService and the §28
             // CenteringService (Program.cs wires both); a null executor keeps the prototype
             // JSON-resolvable and its Execute fails loudly rather than skipping focus/centering.
-            [typeof(RunAutofocus)] = () => new RunAutofocus(autofocusExecutor),
+            [typeof(RunAutofocus)] = () => new RunAutofocus(autofocusExecutor, telescopeMediator),
             [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotatorMediator),
             // #1264 — the unguided tracking probe (run builder emits it only without a guider).
             // Executes through ITrackingProbeExecutor (TrackingProbeService in Program.cs DI); a
@@ -436,7 +436,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // Smart Exposure). Carries AfterExposures + a TriggerRunner holding a Dither.
             [typeof(DitherAfterExposures)] = () => new DitherAfterExposures(),
             // §38 NINA import fidelity — the autofocus sibling: run autofocus every N exposures.
-            [typeof(AutofocusAfterExposures)] = () => new AutofocusAfterExposures(autofocusConditionGate),
+            [typeof(AutofocusAfterExposures)] = () => new AutofocusAfterExposures(autofocusConditionGate, imageHistory),
             // #1264 — the unguided exposure guard: steps the imaging loop's exposure down/up a rung
             // from the §59.5 analysis of each light (through IFrameQualityFeed).
             [typeof(OpenAstroAra.Sequencer.Trigger.Telescope.UnguidedExposureGuard)] = () => new OpenAstroAra.Sequencer.Trigger.Telescope.UnguidedExposureGuard(frameQualityFeed),

@@ -135,7 +135,8 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
     /// <param name="read">The runtime read, off the gate, on a device that answered its probe.</param>
     /// <param name="resetSessionLocked">Clears the class's session state; called under the gate on
     /// adopt, disconnect and trip.</param>
-    /// <param name="failedReadThreshold">Consecutive failed essential reads that make the device degraded.</param>
+    /// <param name="failedReadThreshold">Consecutive failed essential reads that make the device degraded,
+    /// once they also lasted as long as that many regular ticks (<see cref="DeviceHealthWatch.RefreshPeriod"/>).</param>
     /// <param name="prepareSession">Optional read-once work (capabilities), off the gate after the connect;
     /// the action it returns runs under the gate on adopt, before the device reads Connected.</param>
     /// <param name="onConnected">Optional, runs off the gate once a connect adopted and its seed read
@@ -144,6 +145,7 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
     /// its blocking image download this way, since a serializing Alpaca bridge queues every request behind it.</param>
     /// <param name="stopOnTeardown">Optional: false makes a teardown skip <see cref="IDeviceAdapter.Stop"/>. The Camera
     /// aborts its exposure only while a capture is in flight (ZWO and QHY drivers throw from AbortExposure when idle).</param>
+    /// <param name="clock">Times the failed reads (monotonic); tests hand in their own.</param>
     /// <param name="failedReadTrips">A failed essential read or a failed connection probe is a lost connection:
     /// the device goes to Error with a Disconnected fault on that read or probe, instead of a degraded episode
     /// or a lost streak after their thresholds (SafetyMonitor, ADR 0011 rule 3: a dead monitor is never read as safe).</param>
@@ -152,7 +154,7 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
             Action resetSessionLocked, int failedReadThreshold, ILogger logger,
             EquipmentEventPublisher? events, IEquipmentFaultSink? faults,
             Func<TDevice, Action>? prepareSession = null, Action? onConnected = null, bool failedReadTrips = false,
-            Func<bool>? skipTick = null, Func<bool>? stopOnTeardown = null) {
+            Func<bool>? skipTick = null, Func<bool>? stopOnTeardown = null, TimeProvider? clock = null) {
         _skipTick = skipTick;
         _stopOnTeardown = stopOnTeardown;
         _owner = owner;
@@ -167,14 +169,19 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
         _logger = logger;
         _events = events;
         _faults = faults;
-        _health = new DeviceHealthWatch(type, faults, failedReadThreshold);
+        _health = new DeviceHealthWatch(type, faults, failedReadThreshold, clock) { RefreshPeriod = DefaultRefreshInterval };
         _refreshTimer = new Timer(_ => Refresh(), state: null, DefaultRefreshInterval, DefaultRefreshInterval);
     }
 
     public object Gate { get; } = new();
 
     // #1265 — bench-test knob: a fixture that needs "several ticks" waits milliseconds.
-    public TimeSpan RefreshPeriod { set => _refreshTimer.Change(value, value); }
+    public TimeSpan RefreshPeriod {
+        set {
+            _health.RefreshPeriod = value;
+            _refreshTimer.Change(value, value);
+        }
+    }
 
     public bool IsDisposed { get { lock (Gate) { return _disposed; } } }
 

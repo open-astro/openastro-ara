@@ -5,6 +5,7 @@ import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
+import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
 import 'package:openastroara/models/switch_device.dart' show CoolingFan;
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/settings/cooling_fan_state.dart';
@@ -152,6 +153,23 @@ void main() {
     await _pump(tester, wire);
     expect(caption, findsOneWidget);
     expect(find.text("Cooler not responding: is the camera's 12 V connected?"), findsOneWidget);
+  });
+
+  testWidgets('a cooler that Ara switched on and that reads off shows On, and Off switches it off, on a phone too (#2076)', (tester) async {
+    // The run's pause says "switch the cooler off first".
+    addTearDown(tester.view.reset);
+    for (final size in const [Size(1280, 800), Size(390, 844)]) {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      final wire = _wire(on: false);
+      (wire['runtime'] as Map<String, dynamic>)['cooler_not_responding'] = true;
+      final (_, camera) = await _pump(tester, wire);
+      expect(tester.widget<SimpleSegment>(find.byKey(const Key('simple-camera-cooler-on'))).selected, isTrue);
+      await tester.tap(find.byKey(const Key('simple-camera-cooler-off')));
+      await tester.pump();
+      expect(camera.calls, [(false, null)], reason: '$size');
+    }
   });
 
   testWidgets('Off turns the cooler off; On cools to the target', (

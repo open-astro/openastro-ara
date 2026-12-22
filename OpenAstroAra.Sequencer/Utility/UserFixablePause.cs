@@ -22,19 +22,20 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.Utility {
 
     /// <summary>
-    /// Captures that can't go on until the user fixes the rig — the store disk is gone, or the
-    /// camera is — park the run awaiting the user instead of failing every remaining frame, and
+    /// Captures that can't go on until the user fixes the rig — the store disk is gone, the
+    /// camera is, or its cooler stopped — park the run awaiting the user instead of failing every remaining frame, and
     /// Resume tries again. Shared by the steps that capture (Take Exposure, the flat sets).
     /// </summary>
     public static class UserFixablePause {
 
         /// <summary>True for the capture failures a person has to fix.</summary>
-        public static bool Applies(Exception ex) => ex is StoreUnavailableException or CameraUnavailableException;
+        public static bool Applies(Exception ex) => ex is StoreUnavailableException or CameraUnavailableException or CoolerStoppedException;
 
         /// <summary>What the user is asked to do, after the failure's own message.</summary>
         public static string Prompt(Exception ex) => ex switch {
             StoreUnavailableException => $"{ex.Message} Plug the drive back in, then press Resume",
             CameraUnavailableException camera => $"{camera.Cause} Check its USB cable and power, reconnect it if it doesn't come back by itself, then press Resume",
+            CoolerStoppedException => ex.Message,
             _ => $"{ex.Message} Check its USB cable and power, reconnect it if it doesn't come back by itself, then press Resume",
         };
 
@@ -56,7 +57,7 @@ namespace OpenAstroAra.Sequencer.Utility {
         }
 
         /// <summary>Pause the run awaiting the user and wait for Resume.</summary>
-        private static async Task WaitAsync(PauseGate gate, string step, Exception ex, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+        internal static async Task WaitAsync(PauseGate gate, string step, Exception ex, IProgress<ApplicationStatus>? progress, CancellationToken token) {
             Logger.Warning($"{step}: {(ex is CameraUnavailableException camera ? camera.Cause : ex.Message)} — pausing the run awaiting the user");
             progress?.Report(new ApplicationStatus() { Status = Prompt(ex) });
             gate.RequestPause(PauseKind.AwaitingUser);

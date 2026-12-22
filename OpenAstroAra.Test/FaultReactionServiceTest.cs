@@ -1577,6 +1577,23 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_cooler_that_does_not_cool_holds_an_active_run_for_the_user_with_the_reason() {
+            var run = Guid.NewGuid();
+            sequencer.Setup(s => s.ActiveRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid> { run });
+            sequencer.Setup(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(1);
+
+            service.OnFault(Fault(DeviceType.Camera, EquipmentFaultKind.ValueMismatch));
+            await service.WhenIdleAsync();
+
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(run)),
+                SequencerService.CoolerStoppedReasonCode, CameraService.CoolerStoppedText, It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(PostedMessage("Camera cooler stopped: run paused"), Does.Contain("12 V cable").And.Contain("press Resume"));
+            Assert.That(posted, Has.Count.EqualTo(1));
+            Assert.That(Actions(), Does.Contain("sequence_paused"));
+        }
+
+        [Test]
         public async Task Notify_only_faults_are_never_deduped_against_each_other() {
             service.OnFault(Fault(kind: EquipmentFaultKind.ValueMismatch));
             service.OnFault(Fault(kind: EquipmentFaultKind.ValueMismatch));

@@ -99,7 +99,8 @@ safety policies, storage, and optional sky-data downloads. Notes:
   wizard sections that need local values. Each profile has a matching **OpenAstro Guider profile**
   (same name) holding its guide calibration and dark library. Deleting a profile asks whether to
   delete that guider profile too (on by default; off when another profile of the same name shares
-  it). The guider profile goes right away when the guider is connected and idle; with no guider
+  it). The guider keeps a letter like "é" as "?", so "Rig é" and "Rig ü" share one guider profile:
+  give your profiles names that differ in plain letters or numbers. The guider profile goes right away when the guider is connected and idle; with no guider
   connected, or while it is guiding or calibrating, the delete waits and runs the next time the
   guider connects or stops — the dialog says which, and a message after Delete reports what
   happened.
@@ -119,6 +120,13 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
 - **Camera** — cooler on/off with a target set-point ("Cooling to −10.0 °C" shows next to the live
   sensor temperature), gain/offset/binning capabilities, readout-mode picker where the driver
   offers modes. Connecting a camera auto-fills your profile's optics geometry for framing.
+  If the cooler stops by itself, Ara switches it on again at the same set-point (after the exposure,
+  when one is running), and the plan's next light or dark waits until the sensor is cold again. A
+  meridian flip that comes due during that wait runs first, and a target that sets meanwhile ends. A
+  frame that ended with a warm sensor is tagged "warm sensor". If the cooler does not come back within
+  a minute, Ara warns you and pauses the plan; **Resume** tries again and waits for the cold sensor. On
+  a night too warm for the set-point, with the cooler at full power, the plan goes on. To go on without
+  cooling, switch the cooler off first.
 - **Mount** — slew/park/tracking controls plus a big Stop. Ara's meridian-flip handling is on the
   Sequencer side (see §7). **Pointing → Check** takes a short photo, solves it and says how far the
   telescope is from where the last GoTo aimed. It moves nothing. **Center** then slews and solves
@@ -156,6 +164,10 @@ The Checklist tab has a **Smart Focus** step between Connect equipment and Polar
   stops a run — including one a sequence started — and the focuser goes back to where it began if
   your profile says so. The same run record is what a sequence's autofocus leaves behind, so you can
   check last night's refocus here in the morning.
+  When a frame near focus shows fewer than 30 stars, Ara takes it again at twice the exposure, up to
+  10 s, and keeps the exposure that found more stars for the rest of that run. Your setting does not
+  change, and a frame with enough stars costs no extra time. A start that shows no stars at all gets
+  one longer frame before Ara gives up; a very blurred one does not, as more time does not sharpen it.
 - **Guide camera** — a live focus readout, not an autofocus: guide scopes and off-axis guiders have
   hand-turned helical focusers. **Start** shows a live view from the guide camera with HFR, star
   count, peak and FWHM per frame, an HFR trend and the best HFR seen so far; turn the focuser slowly
@@ -237,7 +249,10 @@ The **Sequencer** tab is where the night gets defined.
 
 Add autofocus **triggers** to a sequence container and ARA refocuses on its own when it matters:
 
-- **After N exposures** — the classic cadence trigger.
+- **After N exposures** — the classic cadence trigger: it refocuses before the light frame that
+  follows, so not when the plan parks the mount instead. In a loop that light frame can be the first
+  one of the next pass. When the refocus is already waiting for that frame and the plan or you focus
+  first, it does not focus again.
 - **After time** — once a set number of minutes has passed since the last autofocus (the
   long-term drift catch-all).
 - **After temperature change** — when the focuser temperature drifts a set number of °C from
@@ -252,8 +267,10 @@ Add autofocus **triggers** to a sequence container and ARA refocuses on its own 
 All of them yield to an imminent meridian flip, and all of them **defer during bad sky** —
 if diagnostics reports clouds passing, a blocked aperture, or dew forming, the trigger waits
 ("Autofocus deferred — clouds passing. Will run when conditions recover.") instead of burning
-sky time on a sweep that would fail, then fires as soon as conditions clear. Imported NINA
-plans carry these triggers over natively.
+sky time on a sweep that would fail, then fires as soon as conditions clear. They also wait while
+the mount is parked, and refocus before the first light frame after the unpark. A **Run Autofocus**
+step that comes up while the mount is parked is skipped. Without a connected mount nothing waits.
+Imported NINA plans carry these triggers over natively.
 
 When you choose to refocus on **Resume** and the plan's next step that needs focus is its own **Run
 Autofocus**, that step is skipped once: the scope was focused minutes ago. It still runs if the

@@ -107,7 +107,7 @@ namespace OpenAstroAra.Test {
         /// <paramref name="starCount"/> stars. Captures are counted so tests can assert the shot budget.</summary>
         private static (AutofocusSweepService Service, InMemoryProfileStore Store, List<int> Moves,
                 List<(string Type, JsonElement Payload)> Events, Func<int> CaptureCount,
-                List<NotificationDto> Notifications, AutofocusRunTracker Tracker) Build(
+                List<NotificationDto> Notifications, AutofocusRunTracker Tracker, List<double> Exposures) Build(
                 int realBest = CalibratedBest,
                 FocusCalibrationDto? calibration = null,
                 double focuserTemperature = 12.5,
@@ -123,7 +123,9 @@ namespace OpenAstroAra.Test {
                 int start = StartPosition,
                 Func<CancellationToken, Task<(int Min, int Max)?>>? travelRange = null,
                 Func<int, double>? skyAsymmetry = null,
-                Action<string>? onEvent = null) {
+                Action<string>? onEvent = null,
+                Func<double, int, int>? skyStarsAt = null,
+                double longestExposure = double.PositiveInfinity) {
             var store = new InMemoryProfileStore();
             store.PutAutofocusSettings(Settings(restoreOnFailure, telescopeType));
             if (calibration is not null) {
@@ -150,9 +152,15 @@ namespace OpenAstroAra.Test {
                     return Task.FromResult(p);
                 });
 
+            var exposures = new List<double>();
             var frames = new Mock<IAnalysisFrameSource>();
             frames.Setup(f => f.CaptureForAnalysisAsync(It.IsAny<double>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new AnalysisFrame(new ushort[16], 4, 4, DateTimeOffset.UnixEpoch));
+                .Returns<double, int, CancellationToken>((exposure, _, _) => {
+                    exposures.Add(exposure);
+                    return exposure > longestExposure
+                        ? throw new ArgumentOutOfRangeException(nameof(exposure), "longer than the camera allows")
+                        : Task.FromResult(new AnalysisFrame(new ushort[16], 4, 4, DateTimeOffset.UnixEpoch));
+                });
 
             var events = new List<(string Type, JsonElement Payload)>();
             var ws = new Mock<IWsBroadcaster>();
@@ -176,7 +184,7 @@ namespace OpenAstroAra.Test {
                 metric: (_, _) => {
                     captures++;
                     var hfr = skyHfr is null ? VCurveHfr(physical, realBest) : skyHfr(captures, physical);
-                    var stars = skyStars is null ? starCount : skyStars(captures);
+                    var stars = skyStarsAt?.Invoke(exposures[^1], physical) ?? skyStars?.Invoke(captures) ?? starCount;
                     // The physical §59.3 side signal: the sky's skew depends on which side of the REAL
                     // best focus the focuser currently sits (0 when the rig carries no aberration).
                     var skew = skySkew?.Invoke(physical) ?? 0.0;
@@ -186,7 +194,7 @@ namespace OpenAstroAra.Test {
                         NoiseFlooded = noiseFlooded?.Invoke(captures) ?? false,
                     };
                 });
-            return (svc, store, moves, events, () => captures, posted, tracker);
+            return (svc, store, moves, events, () => captures, posted, tracker, exposures);
         }
 
         /// <summary>A Smart success must close the §59.12 run record and announce it: a record left
@@ -216,6 +224,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(ok, Is.True);
             Assert.That(rig.CaptureCount(), Is.EqualTo(2), "the §59.2 payoff — 2 exposures, not 9 probes");
+            Assert.That(rig.Exposures, Is.All.EqualTo(2.0), "enough stars: the profile's exposure");
             Assert.That(rig.Moves[^1], Is.EqualTo(CalibratedBest).Within(30));
             var started = rig.Events.Where(e => e.Type == WsEventCatalog.AutofocusStarted).ToList();
             Assert.That(started, Has.Count.EqualTo(1));
@@ -294,7 +303,8 @@ namespace OpenAstroAra.Test {
             var ok = await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None);
 
             Assert.That(ok, Is.True, "Classic tolerates 12 stars (its per-probe gate is 3)");
-            Assert.That(rig.CaptureCount(), Is.EqualTo(1 + 9 + 1 + 2), "one Smart shot, then the full sweep and its confirmation frame (+2: the §59.7 backlash probe's control and return shots on this zero-backlash focuser)");
+            Assert.That(rig.CaptureCount(), Is.EqualTo(1 + 1 + 9 + 1 + 2), "one Smart shot and one longer one that found no more stars, then the full sweep and its confirmation frame (+2: the §59.7 backlash probe's control and return shots on this zero-backlash focuser)");
+            Assert.That(string.Join(" ", rig.Exposures.Where(e => e > 2)), Is.EqualTo("4"), "tried once, then back to the profile's exposure");
             var fallback = rig.Events.Where(e => e.Type == WsEventCatalog.AutofocusFallbackClassic).ToList();
             Assert.That(fallback, Has.Count.EqualTo(1));
             Assert.That(fallback[0].Payload.GetProperty("reason").GetString(), Is.EqualTo("too_few_stars"));
@@ -303,6 +313,117 @@ namespace OpenAstroAra.Test {
             var record = rig.Tracker.Snapshot();
             Assert.That(record.Mode, Is.EqualTo("classic"));
             Assert.That(record.Probes.Any(p => p.Phase == "smart"), Is.False, "the refused Smart shot is not a V-curve point");
+        }
+
+        [Test]
+        public async Task Too_few_stars_near_focus_are_shot_again_at_a_longer_exposure_that_the_run_keeps() {
+            // 2026-12-21: 8 to 22 sharp stars in 2 s, and Smart Focus gave up nine times. Here 2 s finds 16
+            // and 4 s finds 32.
+            var rig = Build(calibration: Calibration(), skyStarsAt: (exposure, _) => (int)(8 * exposure));
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(string.Join(" ", rig.Exposures), Is.EqualTo("2 4 4"), "shot 1, shot 1 again, shot 2");
+            Assert.That(Types(rig.Events), Does.Not.Contain(WsEventCatalog.AutofocusFallbackClassic.Token));
+            AssertSmartRunRecorded(rig.Tracker, rig.Events, rig.Moves[^1]);
+        }
+
+        [Test]
+        public async Task The_longer_exposure_stops_at_the_cap_and_the_classic_sweep_keeps_it() {
+            // 2 s: 6 stars, 4 s: 12, 8 s: 24. Still under 30, so the sweep runs, at the 8 s that found the most.
+            var rig = Build(calibration: Calibration(), realBest: StartPosition, skyStarsAt: (exposure, _) => (int)(3 * exposure));
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(string.Join(" ", rig.Exposures.Take(2)), Is.EqualTo("2 4"));
+            Assert.That(rig.Exposures.Skip(2), Is.All.EqualTo(8.0), "the last Smart shot, the sweep, its confirmation and the backlash probe");
+            Assert.That(rig.Tracker.Snapshot().Mode, Is.EqualTo("classic"));
+        }
+
+        [Test]
+        public async Task A_profile_exposure_over_half_the_cap_is_never_lengthened() {
+            var rig = Build(calibration: Calibration(), starCount: 12, realBest: StartPosition);
+            using var _ = rig.Service;
+            rig.Store.PutAutofocusSettings(Settings() with { ExposureSeconds = 6 });
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(rig.Exposures, Is.All.EqualTo(6.0));
+        }
+
+        [Test]
+        public async Task Few_stars_on_big_discs_do_not_lengthen_the_exposure() {
+            // HFR 3.5 against 1.5 in focus: the light is spread out, a longer frame is not the cure.
+            var rig = Build(calibration: Calibration(), realBest: StartPosition, skyStarsAt: (exposure, _) => (int)(6 * exposure),
+                skyHfr: (capture, position) => capture == 1 ? 3.5 : VCurveHfr(position, StartPosition));
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(rig.Exposures, Is.All.EqualTo(2.0));
+        }
+
+        [Test]
+        public async Task A_camera_that_refuses_the_longer_frame_goes_on_with_the_short_one() {
+            var rig = Build(calibration: Calibration(), starCount: 12, realBest: StartPosition, longestExposure: 3);
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(rig.Exposures.Count(e => e > 2), Is.EqualTo(1), "asked once");
+            Assert.That(rig.Events.First(e => e.Type == WsEventCatalog.AutofocusFallbackClassic).Payload.GetProperty("reason").GetString(),
+                Is.EqualTo("too_few_stars"), "not a device error");
+        }
+
+        [Test]
+        public async Task A_bracket_side_with_too_few_stars_lengthens_all_three_shots() {
+            // 2026-12-21, seven times: up to 86 stars in focus, a handful on the blurred sides, and a full sweep
+            // instead of three shots. The − side goes to 4 s, so the centre is taken again at 4 s to compare.
+            var rig = Build(realBest: StartPosition, calibration: Calibration(bestPosition: StartPosition),
+                skyStarsAt: (exposure, position) => (int)((position == StartPosition ? 40 : 9) * exposure));
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(string.Join(" ", rig.Exposures), Is.EqualTo("2 2 4 4 4 4"),
+                "centre, − side twice, + side, centre again, confirmation");
+            Assert.That(rig.Moves, Is.EqualTo(new[] { StartPosition - 200, StartPosition + 400, StartPosition + 200,
+                StartPosition + 100, StartPosition, StartPosition + 100, StartPosition }));
+            AssertSmartRunRecorded(rig.Tracker, rig.Events, StartPosition);
+        }
+
+        [Test]
+        public async Task A_thin_plus_side_also_repeats_the_minus_side_and_the_total_grows_with_the_repeats() {
+            // Focus 20 steps up, so the vertex shot runs as well: six recorded shots and the confirmation.
+            var rig = Build(realBest: StartPosition + 20, calibration: Calibration(bestPosition: StartPosition),
+                skyStarsAt: (exposure, position) => (int)((position == StartPosition + 200 ? 9 : 40) * exposure));
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(string.Join(" ", rig.Exposures), Is.EqualTo("2 2 2 4 4 4 4 4"),
+                "centre, − side, + side twice, − side and centre again, vertex, confirmation");
+            Assert.That(rig.Moves.Count(p => p == StartPosition - 200), Is.EqualTo(2));
+            var record = rig.Tracker.Snapshot();
+            Assert.That(record.Probes, Has.Count.EqualTo(6));
+            Assert.That((record.CompletedSteps, record.TotalSteps), Is.EqualTo((6, 7)), "five shots, and the two taken again");
+            Assert.That(record.Probes.Where(p => !p.Kept).Select(p => (p.Index, p.Position)),
+                Is.EqualTo(new[] { (1, StartPosition), (2, StartPosition - 200) }), "the 2 s shots are not on the V");
+        }
+
+        [Test]
+        public async Task A_centre_taken_again_under_a_cloud_is_the_one_the_record_drops() {
+            // The sides need 4 s, and the 4 s centre finds only 10 stars: the 2 s centre stays in use.
+            var rig = Build(realBest: StartPosition, calibration: Calibration(bestPosition: StartPosition),
+                skyStarsAt: (exposure, position) => position == StartPosition ? (exposure < 4 ? 40 : 10) : (int)(9 * exposure));
+            using var _ = rig.Service;
+
+            Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            var centres = rig.Tracker.Snapshot().Probes.Where(p => p.Position == StartPosition).Select(p => (p.Stars, p.Kept));
+            Assert.That(centres, Is.EqualTo(new[] { (40, true), (10, false) }));
         }
 
         [Test]

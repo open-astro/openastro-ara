@@ -44,8 +44,7 @@ namespace OpenAstroAra.Test {
         /// <summary>A counterweight-down mount pointed at (<paramref name="haHours"/>, <paramref name="decDeg"/>) that can find
         /// Home and is not there, in real time, its sidereal time the site's now.</summary>
         private static FakeGemMount GemHere(double haHours, double decDeg) {
-            var lst = SiteAstrometry.LocalSiderealTimeDeg(DateTimeOffset.UtcNow, SiteLonDeg) / 15.0;
-            var mount = FakeGemMount.CounterweightDownAt(haHours, decDeg, lst, SiteLatDeg);
+            var mount = FakeGemMount.CounterweightDownAt(haHours, decDeg, SiteLstHoursNow(), SiteLatDeg);
             mount.CanFindHome = true;
             return mount;
         }

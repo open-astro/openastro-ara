@@ -554,13 +554,13 @@ namespace OpenAstroAra.Test {
             var (focuser, moves) = Focuser();
             using var svc = new AutofocusSweepService(
                 Profiles(Settings(restore: true)).Object, focuser.Object, Frames().Object,
-                metric: (_, _) => Result(1.5, 42),
+                metric: (_, _) => Result(1.5, 42, Enumerable.Repeat(new DetectedStar { HFR = 1.5 }, 42).ToList()),
                 coarseMetric: (_, _) => double.PositiveInfinity);
 
             var ok = await svc.RunAutofocusAsync(NoProgress, CancellationToken.None);
 
             Assert.That(ok, Is.False);
-            Assert.That(moves, Has.Count.EqualTo(6), "start, ±one step, ±the half-width, then the restore");
+            Assert.That(moves, Has.Count.EqualTo(7), "start, ±one step, ±the half-width, the start again for one longer frame, then the restore");
             Assert.That(moves[^1], Is.EqualTo(StartPosition));
         }
 
@@ -1599,6 +1599,121 @@ namespace OpenAstroAra.Test {
 
             Assert.That(ok, Is.True);
             Assert.That(Current(), Is.EqualTo(best).Within(30));
+        }
+
+        /// <summary>A run whose sky answers (HFR, stars, binned HFR) from the focuser's offset to the start and the
+        /// exposure. Records the exposures and the moves.</summary>
+        private static (AutofocusSweepService Service, List<int> Moves, List<double> Exposures) BuildSky(
+                Func<int, double, (double Hfr, int Stars, double Binned)> sky, int stepSize = 100) {
+            var (focuser, moves) = Focuser();
+            var exposures = new List<double>();
+            var frames = new Mock<IAnalysisFrameSource>();
+            frames.Setup(f => f.CaptureForAnalysisAsync(It.IsAny<double>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Callback<double, int, CancellationToken>((exposure, _, _) => exposures.Add(exposure))
+                .ReturnsAsync(new AnalysisFrame(new ushort[16], 4, 4, DateTimeOffset.UnixEpoch));
+            (double Hfr, int Stars, double Binned) Now() => sky(moves.Count == 0 ? 0 : moves[^1] - StartPosition, exposures[^1]);
+            var svc = new AutofocusSweepService(
+                Profiles(Settings(steps: 4, stepSize: stepSize, stepSizeAuto: false)).Object, focuser.Object, frames.Object,
+                metric: (_, _) => {
+                    var (hfr, stars, _) = Now();
+                    return Result(hfr, stars, Enumerable.Range(0, stars).Select(_ => new DetectedStar { HFR = hfr }).ToList());
+                },
+                coarseMetric: (_, _) => Now().Binned);
+            return (svc, moves, exposures);
+        }
+
+        private static double V(int offset, int best) => 1.5 + 0.2 * Math.Pow((offset - best) / 100.0, 2);
+
+        [Test]
+        public async Task Coarse_search_centres_on_the_sharpest_full_resolution_read_when_binning_loses_every_star() {
+            // 2026-12-21 22:00: 23 stars at HFR 1.6 one step up and 6 at 3.6 at the far side, yet the search failed with
+            // "no measurable stars", because the binned frame showed none.
+            var (svc, moves, exposures) = BuildSky((offset, _) => (V(offset, 100), Math.Max(6, 23 - Math.Abs(offset - 100) / 20), double.PositiveInfinity));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(moves[5], Is.EqualTo(StartPosition + 100 + 500), "start, ±100, ±400, then the sweep's overshoot above a centre at +100");
+            Assert.That(moves[^1], Is.EqualTo(StartPosition + 100).Within(5));
+            Assert.That(exposures.Count(e => e > 2), Is.EqualTo(1), "a longer frame found no more stars here, so it was tried once");
+        }
+
+        [Test]
+        public async Task Coarse_search_stays_at_focus_when_only_a_far_neighbour_shows_up_binned() {
+            // 2026-12-21 15:50 and 16:09: 70 to 85 stars at the start, all lost by binning, and one binned reading 70
+            // steps below. The search walked down to it and the sweep had to run twice.
+            var (svc, moves, exposures) = BuildSky((offset, _) => (V(offset, 0), 60, offset == -400 ? 7.7 : double.PositiveInfinity));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(moves.GetRange(5, 1), Is.EqualTo(new[] { StartPosition + 500 }), "no walk: the sweep is centred on the start");
+            Assert.That(exposures, Is.All.EqualTo(2.0));
+        }
+
+        [Test]
+        public async Task A_covered_sky_costs_one_longer_frame_and_says_no_measurable_stars() {
+            var (svc, _, exposures) = BuildSky((_, _) => (0, 0, double.PositiveInfinity));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.False);
+
+            Assert.That(string.Join(" ", exposures), Is.EqualTo("2 2 2 2 2 4"));
+            Assert.That(svc.LastFailure!.Reason, Does.StartWith("no measurable stars").And.Contain("up to 4 s"));
+        }
+
+        [TestCase(20, false, Description = "20 stars, equally sharp everywhere: no V to centre on")]
+        [TestCase(8, true, Description = "a V, but on 8 stars")]
+        public async Task A_coarse_search_that_saw_some_stars_does_not_claim_there_were_none(int stars, bool v) {
+            var (svc, _, exposures) = BuildSky((offset, _) => (v ? V(offset, 0) : 2.0, stars, double.PositiveInfinity));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.False);
+
+            Assert.That(svc.LastFailure!.Reason, Does.Contain($"at most {stars} stars").And.Not.Contain("no measurable"));
+            Assert.That(exposures.Count(e => e > 2), Is.EqualTo(1), "one longer frame found no more stars, so it is not tried again");
+        }
+
+        [Test]
+        public async Task A_start_with_no_stars_is_searched_again_when_a_longer_frame_shows_them() {
+            var (svc, moves, exposures) = BuildSky((offset, exposure) =>
+                exposure < 4 ? (0, 0, double.PositiveInfinity) : (V(offset, 0), 40, 2.0 + Math.Abs(offset) / 50.0));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            Assert.That(exposures.Take(5), Is.All.EqualTo(2.0));
+            Assert.That(exposures.Skip(5), Is.All.EqualTo(4.0), "the search again, the sweep and the confirmation");
+            Assert.That(moves[^1], Is.EqualTo(StartPosition).Within(5));
+        }
+
+        [TestCase(6, "2 2 2 2 2", Description = "big discs at 2 s: no longer frame at all")]
+        [TestCase(0, "2 2 2 2 2 4", Description = "nothing at 2 s: one longer frame, and it shows big discs")]
+        public async Task A_blurred_start_never_runs_the_search_at_a_longer_exposure(int starsInTwoSeconds, string taken) {
+            // HFR 8, and 4 s brings the discs out in the binned frame too: more light, but no less blurred.
+            var (svc, _, exposures) = BuildSky((_, exposure) => exposure < 4
+                ? (starsInTwoSeconds == 0 ? 0 : 8.0, starsInTwoSeconds, double.PositiveInfinity)
+                : (8.0, 12, 20.0));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.False);
+
+            Assert.That(string.Join(" ", exposures), Is.EqualTo(taken));
+        }
+
+        [Test]
+        public async Task A_search_that_ends_on_too_few_stars_finds_the_sweeps_exposure_there() {
+            // The start is far out (big discs, no longer frame), focus is 1200 up with 10 stars in 2 s and 20 in 4 s.
+            var (svc, moves, exposures) = BuildSky((offset, exposure) =>
+                (V(offset, 1200), (int)(5 * exposure), 2.0 + Math.Abs(offset - 1200) / 50.0));
+            using var _ = svc;
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            var first = exposures.IndexOf(4.0);
+            Assert.That(first, Is.GreaterThan(3), "not at the start, nor during the walk");
+            Assert.That(exposures.Skip(first + 1), Is.All.EqualTo(8.0), "4 s, 8 s, then the whole sweep at 8 s");
+            Assert.That(moves[^1], Is.EqualTo(StartPosition + 1200).Within(5));
         }
 
         private static readonly int[] PlateauDropped = { 796, 760, 724, 688, 652, 616 };

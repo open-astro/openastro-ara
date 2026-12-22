@@ -74,11 +74,16 @@ namespace OpenAstroAra.Test {
             return svc;
         }
 
-        /// <summary>A counterweight-down mount at (<paramref name="haHours"/>, Dec 85°), LST 20 h, that tracks, on a
+        /// <summary>The site's sidereal time (hours) now. The routine reads refraction at the wall clock's sky, so a fake
+        /// whose axis error a test asserts stands under that sky: with a fixed sidereal time the tube's altitude, and with it
+        /// the error read, would change with the hour the test runs.</summary>
+        private static double SiteLstHoursNow() => SiteAstrometry.LocalSiderealTimeDeg(DateTimeOffset.UtcNow, SiteLonDeg) / 15.0;
+
+        /// <summary>A counterweight-down mount at (<paramref name="haHours"/>, Dec 85°) under the site's sky, that tracks, on a
         /// <see cref="ManualMountClock"/> that the routine's timed turns move: a turn takes no real time, and where it
         /// lands does not depend on the test machine's load.</summary>
         private static FakeGemMount PolledGemAt(double haHours) =>
-            GemAt(haHours, 85.0, lstHours: 20.0, clock: new ManualMountClock { AutoAdvance = true });
+            GemAt(haHours, 85.0, lstHours: SiteLstHoursNow(), clock: new ManualMountClock { AutoAdvance = true });
 
         /// <summary>The index of the last <paramref name="type"/> event: the run's end event for the common asserts.</summary>
         private static int LastEventIndex(WsRecorder ws, string type) {

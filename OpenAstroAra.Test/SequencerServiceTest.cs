@@ -96,6 +96,50 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_status_line_says_that_a_light_waits_for_the_cooler_and_then_that_it_is_taken() {
+            var imaging = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>();
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var exposure = new TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData>(TaskCreationOptions.RunContinuationsAsynchronously);
+            const string waiting = "Waiting for the camera to cool to -10 °C again";
+            var asks = 0;
+            imaging.Setup(m => m.WaitForColdSensor("LIGHT", It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>()))
+                .Returns(async (string _, CancellationToken _, IProgress<ApplicationStatus>? progress) => {
+                    var first = ++asks == 1;
+                    progress!.Report(new ApplicationStatus { Source = CameraService.ColdSensorWaitSource, Status = first ? waiting : string.Empty });
+                    if (first) {
+                        await release.Task;
+                    }
+                    return first;
+                });
+            imaging.Setup(m => m.CaptureImage(It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
+                .Returns(exposure.Task);
+            var camera = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>();
+            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
+            var factory = HeadlessSequencerFactory.WithDefaults(cameraMediator: camera.Object, imagingMediator: imaging.Object);
+            var id = Guid.NewGuid();
+            var svc = BuildService(id, BuildBody(c => c.Items.Add(
+                new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(camera.Object, imaging.Object) { ExposureTime = 300 }), factory), factory: factory);
+            async Task<string?> LineAsync(string expected) {
+                string? line = null;
+                for (var i = 0; i < 250 && line != expected; i++) {
+                    await Task.Delay(20);
+                    line = (await svc.GetRunStateAsync(id, CancellationToken.None))?.CurrentInstructionDescription;
+                }
+                return line;
+            }
+
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            Assert.That(await LineAsync(waiting), Is.EqualTo(waiting));
+            await Task.Delay(1200); // the live-status poll reads the running item once a second
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.CurrentInstructionDescription, Is.EqualTo(waiting), "and keeps saying it");
+
+            release.SetResult();
+            Assert.That(await LineAsync("Exposure 300 s LIGHT"), Is.EqualTo("Exposure 300 s LIGHT"));
+            exposure.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
+        }
+
+        [Test]
         public async Task A_run_started_with_no_polar_align_open_leaves_the_routine_alone() {
             var id = Guid.NewGuid();
             var polar = new Mock<IPolarAlignService>();
@@ -1435,6 +1479,23 @@ namespace OpenAstroAra.Test {
                 "the client's alarm rings on this frame");
             Assert.That(await svc.ResumeRunsAsync(new[] { id }, CancellationToken.None), Is.Zero, "no daemon resume releases it");
 
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        [Test]
+        public async Task A_run_held_for_a_stopped_cooler_goes_on_at_the_users_Resume_without_the_reason() {
+            var (svc, id, _) = await LongWaitRunAsync();
+            var paused = await svc.PauseActiveRunsAsync(adoptable: false, interruptFrames: true, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            await svc.HoldRunsForUserAsync(paused, SequencerService.CoolerStoppedReasonCode, CameraService.CoolerStoppedText, CancellationToken.None);
+            var held = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That((held!.State, held.ReasonCode), Is.EqualTo((SequenceRunState.PausedAwaitingUser, "cooler_stopped")));
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+
+            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.ReasonCode, Is.Null);
             await svc.StopAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
         }

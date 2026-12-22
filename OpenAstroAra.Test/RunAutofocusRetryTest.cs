@@ -16,12 +16,14 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyFocuser;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.Trigger.Autofocus;
 using OpenAstroAra.Sequencer.Utility;
+using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -104,6 +106,24 @@ namespace OpenAstroAra.Test {
             await item.Execute(NoProgress, CancellationToken.None);
 
             Assert.That(af.Calls, Is.EqualTo(1));
+        }
+
+        [TestCase(true, true, 0, TestName = "A_plan_step_on_a_parked_mount_is_skipped")]
+        [TestCase(true, false, 1, TestName = "A_plan_step_on_an_unparked_mount_focuses")]
+        [TestCase(false, true, 1, TestName = "A_plan_step_with_the_mount_not_connected_focuses")]
+        public async Task A_plan_step_focuses_unless_the_mount_is_parked(bool connected, bool parked, int sweeps) {
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(new TelescopeInfo { Connected = connected, AtPark = parked });
+            var af = new ScriptedAutofocus(null);
+            // As a plan gets it: a clone of the factory's prototype.
+            var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: mount.Object, autofocusExecutor: af);
+            var item = (RunAutofocus)factory.GetItem<RunAutofocus>()!.Clone();
+            string? status = null;
+
+            await item.Execute(new SyncProgress(s => status = s.Status), CancellationToken.None);
+
+            Assert.That(af.Calls, Is.EqualTo(sweeps));
+            Assert.That(status, sweeps == 0 ? Is.EqualTo("Autofocus skipped: the mount is parked") : Is.Null);
         }
 
         [Test]

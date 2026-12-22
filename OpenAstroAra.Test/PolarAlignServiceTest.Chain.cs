@@ -70,7 +70,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A mount at Home (counterweight down, the tube on the pole) that tracks and finds Home by itself.</summary>
         private static FakeGemMount GemAtHome(ManualMountClock? clock = null) =>
-            new(GemGeometry.Home(south: false), lstHours: 20.0, clock: clock ?? new ManualMountClock { AutoAdvance = true });
+            new(GemGeometry.Home(south: false), lstHours: SiteLstHoursNow(), clock: clock ?? new ManualMountClock { AutoAdvance = true });
 
         /// <summary>The routine on the fake at Home, at the daemon's own 3°/s with NINA's 10° steps.</summary>
         private static PolarAlignService NewHomeService(FakeGemMount mount, WsRecorder ws, IPolarAlignmentLog? log = null) {

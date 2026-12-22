@@ -15,6 +15,7 @@
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
+using System;
 using System.Collections.Generic;
 
 namespace OpenAstroAra.Test {
@@ -48,6 +49,20 @@ namespace OpenAstroAra.Test {
             watch.Observe(true, null, Wheel);
             Assert.That(sink.Recovered, Has.Count.EqualTo(1));
             Assert.That(sink.Recovered[0], Is.SameAs(sink.Published[0]), "the same fault is resolved");
+        }
+
+        [Test]
+        public void An_outage_at_the_regular_pace_is_still_reported_on_the_third_tick() {
+            var clock = new DeviceHealthTrackerTest.ManualClock();
+            var sink = new RecordingSink();
+            var watch = new DeviceHealthWatch(DeviceType.Telescope, sink, clock: clock) { RefreshPeriod = TimeSpan.FromSeconds(2) };
+            watch.Observe(false, "timeout", Wheel);
+            clock.Advance(TimeSpan.FromSeconds(1.9)); // a timer is never exact
+            watch.Observe(false, "timeout", Wheel);
+            Assert.That(sink.Published, Is.Empty);
+            clock.Advance(TimeSpan.FromSeconds(1.9));
+            watch.Observe(false, "timeout", Wheel);
+            Assert.That(sink.Published, Has.Count.EqualTo(1));
         }
 
         [Test]

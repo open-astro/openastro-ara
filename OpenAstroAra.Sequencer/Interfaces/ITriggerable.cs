@@ -30,7 +30,10 @@ namespace OpenAstroAra.Sequencer.Trigger {
 
         bool Remove(ISequenceTrigger trigger);
 
-        Task RunTriggers(ISequenceItem? previousItem, ISequenceItem? nextItem, IProgress<ApplicationStatus> progress, CancellationToken token);
+        /// <summary>Ask every trigger before <paramref name="nextItem"/>. With <paramref name="ran"/> the triggers that ran are
+        /// noted there, and one noted before is passed over: while an item waits to start, an autofocus that failed
+        /// must not run at every ask. A meridian flip trigger is always asked.</summary>
+        Task RunTriggers(ISequenceItem? previousItem, ISequenceItem? nextItem, IProgress<ApplicationStatus> progress, CancellationToken token, ISet<ISequenceTrigger>? ran = null);
 
         Task RunTriggersAfter(ISequenceItem? previousItem, ISequenceItem? nextItem, IProgress<ApplicationStatus> progress, CancellationToken token);
     }

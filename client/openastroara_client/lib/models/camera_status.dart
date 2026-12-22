@@ -245,6 +245,10 @@ class CameraStatus extends EquipmentDeviceStatus {
     this.coolerNotResponding = false,
   });
 
+  /// Switched on as far as Ara counts: a cooler that does not respond can read
+  /// off, and Ara switches it on again until it is switched off here.
+  bool get coolerSwitchedOn => coolerOn || coolerNotResponding;
+
   bool get isExposing => runtimeState == 'exposing' || runtimeState == 'downloading';
 
   @override

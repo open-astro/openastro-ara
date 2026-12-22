@@ -446,6 +446,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         // already cancelled, which would silently skip the abort — same hazard as the mount's
         // AbortSlew panic stop.
         await Task.Run(() => client.AbortExposure(), CancellationToken.None).ConfigureAwait(false);
+        LogExposureAbortSent();
         // Flag the wait only once the camera accepted the abort: a driver that refuses it
         // (CanAbortExposure false, an HTTP error) keeps exposing, and its frame must still land
         // rather than be discarded as "aborted" while the sensor is busy.
@@ -510,8 +511,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         // §42.2 — a commanded cooler change starts a fresh drift baseline BEFORE the write is
         // dispatched (a new set-point legitimately starts far from the sensor; the old episode
         // and accumulation must not carry into it).
+        bool changed;
         lock (_gate) {
             _coolingDrift.Reset();
+            changed = _coolerResponse.Commanded != enabled || (targetTemperatureC is not null && targetTemperatureC != _coolerResponse.TargetC);
         }
         var skipped = false;
         try {
@@ -523,6 +526,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                     }
                     if (!enabled) {
                         Interlocked.Increment(ref _coolerOffs);
+                        // Before the write: even an off the camera refuses must not be undone by a retry.
+                        lock (_gate) {
+                            _coolerResponse.Command(false);
+                        }
                     }
                     if (targetTemperatureC is double target) {
                         client.SetCCDTemperature = target;
@@ -534,8 +541,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                     // the camera did: recorded after the gate, an Emergency Stop's off could land
                     // before an in-flight ramp step's on and leave the watch armed on a cooler
                     // that was switched off, which then warns "12 V?" a minute later.
-                    lock (_gate) {
-                        _coolerResponse.Command(enabled);
+                    if (enabled) {
+                        lock (_gate) {
+                            _coolerResponse.Command(true, targetTemperatureC);
+                        }
                     }
                 }
             }, CancellationToken.None).ConfigureAwait(false);
@@ -548,6 +557,9 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         }
         if (skipped) {
             return;
+        }
+        if (changed) {
+            LogCoolerSet(enabled ? "on" : "off", targetTemperatureC);
         }
         RefreshCacheOnce();
         // §25.5.6 / #1065 — on DISABLE the fan is stopped AFTER the cooler write is committed and
@@ -748,6 +760,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         // Entry checkpoint: ApplyExposureSettings is up to 18 synchronous Alpaca round-trips with no
         // ct hook, so honor a cancel that arrived before any device work begins. Inert for REST.
         ct.ThrowIfCancellationRequested();
+        await FinishCoolerRetryAsync(ct).ConfigureAwait(false);
         var announced = false;
         try {
             return await ExposeAndDownloadCoreAsync(client, frameId, request, kind, () => announced = true, ct, guiding).ConfigureAwait(false);
@@ -802,7 +815,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         try {
             ready = await WaitForImageReadyAsync(client, request.ExposureSec, ct).ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-            TryAbortQuietly(client); // sequencer cancel mid-exposure: stop the camera, then propagate
+            // sequencer cancel mid-exposure: stop the camera, then propagate
+            await AbortKeepingCoolerAsync(client).ConfigureAwait(false);
             throw;
         } finally {
             guiding?.End();
@@ -817,6 +831,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                 // A user's abort is not a device fault: no equipment.fault, no stall ladder.
                 LogCaptureAborted(frameId, request.ExposureSec);
                 _events?.ExposureFailed(frameId, kind, "aborted");
+                await SwitchCoolerOnAgainAsync().ConfigureAwait(false);
                 return null;
             case ImageWait.Timeout:
                 NoteDeviceFailure();
@@ -959,6 +974,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             FocuserPosition = focuserPos, RotatorDeg = rotatorDeg, Pointing = pointing, SensorTemp = sensorTemp,
             TempSetPoint = tempSetPoint, CoolerSetpointC = CoolerSetpointFrom(coolerOn, tempSetPoint), Conditions = conditions,
             Night = night, SessionId = CaptureSessionScope.Current, CcdTemperatureC = CachedCcdTemperature(),
+            Tags = WarmSensorTags(frameId, frameType, sensorTemp, tempSetPoint),
             Guiding = guiding?.Stats, StartedUnsettled = guiding?.StartedUnsettled, SkyNorthImageDeg = frameType == FrameType.Light ? SkyNorthFor(pointing) : null,
         };
         if (saveInBackground) {
@@ -1206,11 +1222,14 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort cancellation abort: AbortExposure on a cancelled capture can throw driver/HTTP exceptions which must not mask the OperationCanceledException being propagated. CA1031's log-and-recover boundary applies.")]
-    private void TryAbortQuietly(ICameraDevice client) {
+    private bool TryAbortQuietly(ICameraDevice client) {
         try {
             client.AbortExposure();
+            LogExposureAbortSent();
+            return true;
         } catch (Exception ex) {
             LogTeardownIgnored(ex);
+            return false;
         }
     }
 
@@ -1910,7 +1929,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // appliedBin: the binning the driver ACTUALLY used (read back after the exposure, like XBINNING in
     // the header), not the requested one — a driver can coerce a 2 to 1, and the #1140 pixel scale
     // must follow the frame. Null = no read-back available (the request's value is the best we have).
-    internal async Task RegisterFrameAsync(Guid frameId, ExposureRequestDto request, FrameType frameType, string targetName, DateTimeOffset capturedAt, string filePath, int width, int height, int? focuserPosition = null, int? appliedBin = null, double? rotatorMechanicalDeg = null, double? coolerSetpointC = null, Guid? sessionId = null, double? ccdTemperatureC = null, FramePointing? pointing = null) {
+    internal async Task RegisterFrameAsync(Guid frameId, ExposureRequestDto request, FrameType frameType, string targetName, DateTimeOffset capturedAt, string filePath, int width, int height, int? focuserPosition = null, int? appliedBin = null, double? rotatorMechanicalDeg = null, double? coolerSetpointC = null, Guid? sessionId = null, double? ccdTemperatureC = null, FramePointing? pointing = null, IReadOnlyList<string>? tags = null) {
         // §40/§50 — a capture that runs INSIDE a sequence run carries the run's
         // catalog session via the ambient CaptureSessionScope (AsyncLocal set by
         // the run worker); everything else — the REST snapshot path — falls back
@@ -1950,7 +1969,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             Hfr: null, StarCount: null, Eccentricity: null, GuidingRmsArcsec: null, SnrEstimate: null,
             QualityScore: null,
             Rating: 0,
-            Tags: Array.Empty<string>(),
+            Tags: tags ?? [],
             FocuserPosition: focuserPosition,
             Bin: bin,
             RotatorMechanicalDeg: rotatorMechanicalDeg,
@@ -1976,6 +1995,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         lock (_gate) {
             needCaps = _capabilities is null;
         }
+        var exposing = Volatile.Read(ref _captureInFlight) == 1;
         var runtime = ReadRuntime(client, _heatSink, out var readError);
         var caps = needCaps ? ReadCapabilities(client) : null;
         var driftVerdict = CoolingDriftVerdict.Idle;
@@ -1985,10 +2005,13 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         return new DeviceRead(readError,
             CommitLocked: () => {
                 // #2076 — the cooler-response watch, on the same commit lock as the drift monitor.
-                responseVerdict = _coolerResponse.Observe(runtime.CoolerOn, runtime.CoolerStateKnown,
-                    runtime.CoolerPowerPct, runtime.CcdTemperature, runtime.CoolerSetpointC, _clock());
+                // Not during a warm-up: a cooler that stops then has nothing left to do.
+                if (!SequencerWarmingLocked) {
+                    responseVerdict = _coolerResponse.Observe(runtime.CoolerOn, runtime.CoolerStateKnown,
+                        runtime.CoolerPowerPct, runtime.CcdTemperature, runtime.CoolerSetpointC, _clock(), exposing);
+                }
                 responseSymptom = _coolerResponse.Symptom;
-                runtime = runtime with { CoolerNotResponding = _coolerResponse.NotResponding };
+                runtime = runtime with { CoolerNotResponding = _coolerResponse.ShownNotResponding };
                 _runtime = runtime;
                 if (caps is not null) {
                     _capabilities = caps;
@@ -2015,6 +2038,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                 }
                 if (responseVerdict == CoolerResponseVerdict.NotResponding) {
                     PublishCoolerNotResponding(watchedDevice, responseSymptom, runtime);
+                } else if (responseVerdict == CoolerResponseVerdict.Retry) {
+                    _ = RetryCoolerAsync();
                 } else if (responseVerdict == CoolerResponseVerdict.Recovered) {
                     LogCoolerResponding(watchedDevice?.Name ?? "?");
                 }
@@ -2366,9 +2391,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     private partial void LogCoolingRecovered(string device);
 
     /// <summary>#2076 — the one warning per episode, from the refresh pass or from a Cool Camera
-    /// step that counted the minute first. Notify-only: ValueMismatch is "a commanded value read
-    /// back wrong", a Warning with no retry, pause or escalation (FaultPolicyMatrix,
-    /// OpFaultEscalator). Nothing re-sends the cooler write.</summary>
+    /// step that counted the minute first. The fault pauses an active run for the user
+    /// (<see cref="FaultReactionService"/>).</summary>
     private void PublishCoolerNotResponding(DiscoveredDeviceDto? device, CoolerResponseSymptom symptom, CameraStateDto runtime) {
         var detail = CoolerNotRespondingDetail(symptom, runtime);
         LogCoolerNotResponding(device?.Name ?? "?", detail);
@@ -2407,7 +2431,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     /// <summary>#2076 — the one user-facing sentence (the client's pill says the same).</summary>
     internal const string CoolerNotRespondingSentence = "Cooler not responding: is the camera's 12 V connected?";
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera '{Device}': {Detail} — #2076 fault published; the cooler write is not retried")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera '{Device}': {Detail} — #2076 fault published")]
     private partial void LogCoolerNotResponding(string device, string detail);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera '{Device}' cooler responds again — cooler-response watch re-armed (#2076)")]

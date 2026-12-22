@@ -231,7 +231,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
             context.l10n.deviceCooler,
             _OnOff(
               id: 'simple-camera-cooler',
-              on: s.coolerOn,
+              on: s.coolerSwitchedOn,
               onChanged: (on) => _run(
                 () => ref
                     .read(cameraStatusProvider.notifier)

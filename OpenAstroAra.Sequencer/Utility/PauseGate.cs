@@ -92,6 +92,13 @@ namespace OpenAstroAra.Sequencer.Utility {
             get { lock (_lock) { return _resume != null; } }
         }
 
+        private int _pauses;
+
+        /// <summary>How many pauses there were so far, the pending one included.</summary>
+        public int Pauses {
+            get { lock (_lock) { return _pauses; } }
+        }
+
         /// <summary>
         /// Why the pending pause was requested. Only meaningful while
         /// <see cref="IsPauseRequested"/>; resets to <see cref="PauseKind.User"/>
@@ -124,7 +131,10 @@ namespace OpenAstroAra.Sequencer.Utility {
                     exposureInterrupt = _exposureInterrupt;
                     _exposureInterruptHandedOut = true;
                 }
-                _resume ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (_resume is null) {
+                    _resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _pauses++;
+                }
                 if (kind > _kind) {
                     _kind = kind;
                 }

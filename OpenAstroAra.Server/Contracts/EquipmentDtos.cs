@@ -173,7 +173,8 @@ public sealed record CameraStateDto(
     double? HeatSinkTemperatureC = null,
     // #2076 — true while a cooler Ara switched on does not respond: CoolerOn has read back off
     // for a minute, or on at 0 % power with the sensor well above its set-point and not moving
-    // (a camera with no 12 V). Cleared when the cooler responds, is switched off, or on reconnect.
+    // (a camera with no 12 V). Cleared when the cooler responds, is switched off, or on reconnect; not by
+    // Ara trying the cooler again after a Resume.
     bool CoolerNotResponding = false);
 
 // §64 Live View: a server-driven short-exposure loop that renders the latest

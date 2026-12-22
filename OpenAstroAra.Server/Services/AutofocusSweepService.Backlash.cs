@@ -210,7 +210,7 @@ public sealed partial class AutofocusSweepService {
 
     /// <summary>One probe frame for the backlash phase: its HFR, or null when it had too few stars.</summary>
     private async Task<double?> BacklashShotAsync(AutofocusSettingsDto settings, int position, int index, CancellationToken token) {
-        var frame = await _frames.CaptureForAnalysisAsync(settings.ExposureSeconds, settings.Binning, token).ConfigureAwait(false);
+        var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
         var result = _metric(frame, token);
         var hfr = result.AverageHFR;
         var kept = result.DetectedStars >= MinStarsPerProbe && hfr > 0 && double.IsFinite(hfr) && !result.NoiseFlooded;

@@ -68,6 +68,10 @@ public interface ICameraService {
     Task<ExposureResponseDto> StartExposureAsync(ExposureRequestDto request, string? idempotencyKey, CancellationToken ct);
     Task AbortExposureAsync(CancellationToken ct);
     Task SetCoolerAsync(bool enabled, double? targetTemperatureC, CancellationToken ct);
+
+    /// <summary>Ara switched the cooler on and nothing has switched it off since, whatever the camera
+    /// reports now: Ara switches such a cooler on again when it stops by itself.</summary>
+    bool CoolerCommandedOn => false;
     // §25.5.5 — select a readout mode by index into CameraCapabilitiesDto.ReadoutModes.
     Task SetReadoutModeAsync(int modeIndex, CancellationToken ct);
     // §64 Live View: a short-exposure render loop for framing/focus (no catalog write).

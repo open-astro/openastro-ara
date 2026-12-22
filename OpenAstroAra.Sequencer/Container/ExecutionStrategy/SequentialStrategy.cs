@@ -56,15 +56,31 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
 
                     (next, canContinue) = GetNextItem(context, previous);
                     // The finished item the triggers are told of before the next one. Null once they
-                    // are asked a second time after a pause that a trigger armed (see below).
+                    // are asked a second time: after a pause that a trigger armed, or while the next
+                    // item waits to start (see below).
                     var finished = previous;
+                    // The triggers that ran since that item finished: while the next one waits to start, no
+                    // trigger but the meridian flip runs twice, unless the run was paused in between.
+                    var ran = new HashSet<ISequenceTrigger>();
+                    var pausesSeen = pauseGate?.Pauses ?? 0;
+                    var endedInWait = false;
+                    void AskAgain() {
+                        finished = null;
+                        (next, canContinue) = GetNextItem(context, previous);
+                        endedInWait = next != null && !canContinue;
+                    }
                     while (next != null && canContinue) {
                         token.ThrowIfCancellationRequested();
                         if (pauseGate != null) {
+                            var pauses = pauseGate.Pauses;
                             await pauseGate.WaitWhilePausedAsync(token);
+                            if (pauseGate.Pauses != pausesSeen) {
+                                ran.Clear(); // much can change in a pause (it got colder: focus again)
+                            }
+                            pausesSeen = pauses; // one that began since then is seen at the next look
                         }
                         var triggersInterrupt = pauseGate?.InterruptToken ?? CancellationToken.None;
-                        await RunTriggers(context, finished, next, progress, token);
+                        await RunTriggers(context, finished, next, ran, progress, token);
                         if (triggersInterrupt.IsCancellationRequested && !token.IsCancellationRequested) {
                             // A pause stopped a trigger (an autofocus): suspend, then ask the
                             // triggers again before this item.
@@ -108,6 +124,13 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                             (next, canContinue) = GetNextItem(context, previous);
                             continue;
                         }
+                        // An item can have to wait before it starts (a light for a cold sensor). The mount
+                        // tracks on, so it waits a short while at a time: before it is asked again, the pause
+                        // gate, the triggers (a flip that became due) and the conditions have their turn.
+                        if (!await IsReady(next, pauseGate, progress, token)) {
+                            AskAgain();
+                            continue;
+                        }
                         // A user's pause stops the instruction in progress, and it runs again on
                         // Resume (user, 2026-11-11); a frame (and a container, whose frames are
                         // its own items) still finishes first (unless the pause is a guiding-lost one, which
@@ -133,13 +156,21 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                         } else {
                             await next.Run(progress, token);
                         }
+                        if (next is IStartsWhenReady && next.Status == SequenceEntityStatus.CREATED) {
+                            AskAgain(); // it found at its start that it has to wait after all
+                            continue;
+                        }
                         previous = next;
                         finished = previous;
+                        ran.Clear();
 
                         (next, canContinue) = GetNextItem(context, previous);
                         await RunTriggersAfter(context, previous, next, progress, token);
                     }
 
+                    if (endedInWait) {
+                        break; // the block's time ran out while its item waited: this pass was not finished, so no loop counts it
+                    }
                     FinishBlock(context);
 
                     if (CanContinue(context, previous, next)) {
@@ -159,6 +190,20 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                 }
             } finally {
                 TeardownBlock(context);
+            }
+        }
+
+        /// <summary>A user's pause ends the wait at once, like any instruction in progress.</summary>
+        private static async Task<bool> IsReady(ISequenceItem next, PauseGate? pauseGate, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (next is not IStartsWhenReady || next is not SequenceItem.SequenceItem item) {
+                return true;
+            }
+            var interrupt = pauseGate?.InterruptToken ?? CancellationToken.None;
+            using var interruptible = CancellationTokenSource.CreateLinkedTokenSource(token, interrupt);
+            try {
+                return await item.BecomeReady(progress, interruptible.Token);
+            } catch (OperationCanceledException) when (interrupt.IsCancellationRequested && !token.IsCancellationRequested) {
+                return false;
             }
         }
 
@@ -212,14 +257,14 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
             return (next, canContinue);
         }
 
-        private static async Task RunTriggers(ISequenceContainer container, ISequenceItem? previousItem, ISequenceItem? nextItem, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private static async Task RunTriggers(ISequenceContainer container, ISequenceItem? previousItem, ISequenceItem? nextItem, ISet<ISequenceTrigger> ran, IProgress<ApplicationStatus> progress, CancellationToken token) {
             var triggerable = container as ITriggerable;
             if (triggerable != null) {
-                await triggerable.RunTriggers(previousItem, nextItem, progress, token);
+                await triggerable.RunTriggers(previousItem, nextItem, progress, token, ran);
             }
 
             if (container?.Parent != null) {
-                await RunTriggers(container.Parent, previousItem, nextItem, progress, token);
+                await RunTriggers(container.Parent, previousItem, nextItem, ran, progress, token);
             }
         }
 

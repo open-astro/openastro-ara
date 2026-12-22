@@ -25,18 +25,25 @@ namespace OpenAstroAra.Server.Services;
 internal sealed class DeviceHealthWatch {
     private readonly DeviceType _deviceType;
     private readonly IEquipmentFaultSink? _faults;
+    private readonly int _threshold;
     private readonly DeviceHealthTracker _tracker;
     private EquipmentFaultEvent? _degradedFault; // the standing fault to resolve when the reads come back
 
     public DeviceHealthWatch(DeviceType deviceType, IEquipmentFaultSink? faults,
-            int threshold = DeviceHealthTracker.DefaultThreshold) {
+            int threshold = DeviceHealthTracker.DefaultThreshold, TimeProvider? clock = null) {
         _deviceType = deviceType;
         _faults = faults;
-        _tracker = new DeviceHealthTracker(threshold);
+        _threshold = threshold;
+        _tracker = new DeviceHealthTracker(threshold, clock);
     }
 
+    /// <summary>The pace of the regular ticks. A streak must last about as long as its reads take at this
+    /// pace (3 s for 3 reads at 2 s; a quarter is left for timer jitter), so a real outage is reported on the
+    /// same tick as before and a burst of extra ticks reports nothing sooner.</summary>
+    public TimeSpan RefreshPeriod { set => _tracker.MinDuration = value * (_threshold - 1) * 0.75; }
+
     /// <summary>One call per refresh tick with the essential read's outcome. Publishes the
-    /// <c>degraded</c> fault once when the streak reaches the threshold and the <c>recovered</c>
+    /// <c>degraded</c> fault once when the streak is long enough and the <c>recovered</c>
     /// action on the first good read afterwards.</summary>
     public void Observe(bool ok, string? reason, DiscoveredDeviceDto? device) {
         switch (_tracker.Observe(ok, reason)) {

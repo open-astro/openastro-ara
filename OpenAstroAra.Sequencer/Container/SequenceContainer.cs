@@ -522,17 +522,21 @@ namespace OpenAstroAra.Sequencer.Container {
             this.Parent?.ResetProgressCascaded();
         }
 
-        public async Task RunTriggers(ISequenceItem? previousItem, ISequenceItem? nextItem, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        public async Task RunTriggers(ISequenceItem? previousItem, ISequenceItem? nextItem, IProgress<ApplicationStatus> progress, CancellationToken token, ISet<ISequenceTrigger>? ran = null) {
             IList<ISequenceTrigger> localTriggers;
             lock (lockObj) {
                 localTriggers = Triggers.ToArray();
             }
             foreach (var trigger in localTriggers) {
                 if (trigger.Status == SequenceEntityStatus.DISABLED) { continue; }
+                if (ran?.Contains(trigger) == true && trigger is not Interfaces.IMeridianFlipTrigger) { continue; }
                 try {
                     if (trigger.ShouldTrigger(previousItem, nextItem)) {
                         var context = nextItem?.Parent ?? previousItem?.Parent ?? this;
                         await trigger.Run(context, progress, token);
+                        if (trigger.Status != SequenceEntityStatus.CREATED) { // CREATED: a pause cut it short
+                            ran?.Add(trigger);
+                        }
                     }
                 } catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OperationCanceledException or System.IO.IOException) {
                     Logger.Error(ex);

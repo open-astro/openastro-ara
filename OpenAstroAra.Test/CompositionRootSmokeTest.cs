@@ -391,6 +391,14 @@ namespace OpenAstroAra.Test {
         }
 
         [Test] public void SafetyMonitor_mediator_is_the_live_service() => AssertLive<ISafetyMonitorMediator, SafetyMonitorService>();
+        [Test]
+        public void The_autofocus_gate_watches_the_live_mount() {
+            var gate = app.Services.GetRequiredService<OpenAstroAra.Sequencer.Interfaces.IAutofocusConditionGate>();
+            Assert.That(typeof(DiagnosticsAutofocusGate)
+                .GetField("_telescope", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(gate), Is.InstanceOf<TelescopeService>(), "without it a trigger focuses on a parked mount");
+        }
+
         [Test] public void Telescope_mediator_is_the_live_service() => AssertLive<ITelescopeMediator, TelescopeService>();
         [Test] public void Guider_mediator_is_the_live_service() => AssertLive<IGuiderMediator, GuiderService>();
 

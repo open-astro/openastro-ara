@@ -6,7 +6,8 @@ import '../../models/autofocus_run.dart';
 import '../../theme/ara_colors.dart';
 
 /// The autofocus V-curve: HFR against focuser position. Kept fine probes are
-/// solid dots, dropped probes hollow, coarse-search probes small and dim; the
+/// solid dots, dropped probes hollow (also a Smart shot taken again: both sit at
+/// one position, the one in use solid), coarse-search probes small and dim; the
 /// daemon's sampled fit is the line; the fitted best position and the final
 /// (confirmed) position are dashed markers. Everything the sweep measured is
 /// on the chart, so a bad night reads as a bad night, not a tidy parabola.

@@ -632,7 +632,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(delays, Has.Count.EqualTo(4).And.All.EqualTo(TimeSpan.FromSeconds(15)), "four ramp steps = 1 min");
             // 20 → -10 °C over 10 min in whole degrees: 19, (19), 18, 17 — then it stops.
-            Assert.That(cam.Setpoints, Is.EqualTo(FirstMinuteOfTenMinuteRamp), "not the full 40-step ramp");
+            Assert.That(cam.Setpoints, Is.EqualTo([.. FirstMinuteOfTenMinuteRamp, -10.0]), "not the full 40-step ramp, but the target for a Resume");
             Assert.That(log.Statuses, Has.Some.Contains("12 V"));
         }
 
