@@ -151,14 +151,17 @@ namespace OpenAstroAra.Test {
             public IPolarAligner? Current() => Device;
         }
 
-        /// <summary>Seed frames A, B and C as the bench's fixed sky; every live frame is C's pointing moved by the
+        /// <summary>Seed frames A, B and C with B on the meridian now, whatever hour the test runs: refraction then tilts the
+        /// fitted axis the same way every time, with no azimuth part. Every live frame is C's pointing moved by the
         /// aligner's offset: azimuth is a turn about the vertical, altitude a tilt.</summary>
         private sealed class CorrectedSky(FakeAligner aligner, double latDeg = SiteLatDeg) : IPolarAlignFrameSolver {
             // The bench's three seed frames, mirrored to the southern sky for a southern site.
-            private readonly PolarAlignSolveOutcome _a = new(true, SolveA.RaDegJnow, Math.Sign(latDeg) * SolveA.DecDegJnow);
-            private readonly PolarAlignSolveOutcome _b = new(true, SolveB.RaDegJnow, Math.Sign(latDeg) * SolveB.DecDegJnow);
-            private readonly PolarAlignSolveOutcome _c = new(true, SolveC.RaDegJnow, Math.Sign(latDeg) * SolveC.DecDegJnow);
+            private readonly PolarAlignSolveOutcome _a = Seed(SolveA, latDeg);
+            private readonly PolarAlignSolveOutcome _b = Seed(SolveB, latDeg);
+            private readonly PolarAlignSolveOutcome _c = Seed(SolveC, latDeg);
             private int _solves;
+            private static PolarAlignSolveOutcome Seed(PolarAlignSolveOutcome bench, double latDeg) =>
+                new(true, (bench.RaDegJnow - SolveB.RaDegJnow + (SiteLstHoursNow() * 15.0) + 360.0) % 360.0, Math.Sign(latDeg) * bench.DecDegJnow);
             public Task<double?> MeasureFocalLengthAsync(string fitsPath, int binning, double? hintRa, double? hintDec, CancellationToken ct) =>
                 Task.FromResult<double?>(null);
             public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRa, double? hintDec, CancellationToken ct) {
