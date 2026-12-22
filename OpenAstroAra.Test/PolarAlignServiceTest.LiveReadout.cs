@@ -265,14 +265,14 @@ namespace OpenAstroAra.Test {
             var fake = NewFake(answerCaptures: false);
             fake.Script = n => {
                 var frame = $"frame_{n}.fits";
-                _ = Task.Delay(TimeSpan.FromSeconds(0.6)).ContinueWith(
+                _ = Task.Delay(TimeSpan.FromSeconds(1.0)).ContinueWith(
                     _ => fake.RaiseFrameComplete(new SingleFrameCompleteEventArgs(true, null, "/fake/guider/" + frame, frame)), TaskScheduler.Default);
                 return FakeCaptureOutcome.NeverCompletes;
             };
             var solver = new ScriptedSolver();
             solver.Enqueue(SolveA, SolveB, SolveC);
             var ws = new WsRecorder();
-            using var svc = NewService(fake, solver, ws: ws, store: StoreWith(s => s with { ExposureSeconds = 0.5 }));
+            using var svc = NewService(fake, solver, ws: ws, store: StoreWith(s => s with { ExposureSeconds = 5.0, CoarseExposureSeconds = 5.0 }));
             svc.CaptureCompleteTimeout = TimeSpan.FromSeconds(0.4);
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
