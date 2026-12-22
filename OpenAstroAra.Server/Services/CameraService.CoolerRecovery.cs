@@ -179,7 +179,8 @@ public sealed partial class CameraService {
                 stall = new CoolingStall(distance);
                 LogWaitingForColdSensor(now.Temperature, target);
             } else {
-                stall.Poll(distance, Saturated(now.CoolerPowerPct, cooling: true));
+                stall.Poll(distance, Saturated(now.CoolerPowerPct, cooling: true),
+                    CoolerResponseWatch.Runs(now.CoolerOn, now.CoolerPowerPct, now.Temperature, target));
             }
             if (stall.AtFullPower || (stall.WithHeadroom && distance <= AtTargetToleranceC)) {
                 lock (_gate) {

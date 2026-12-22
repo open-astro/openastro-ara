@@ -727,7 +727,8 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
                 if (CoolerNotResponding(telemetry.CoolerOn, CoolingPollInterval)) {
                     return NotRespondingShortfall();
                 }
-                stall.Poll(Distance(telemetry.Temperature, target), Saturated(telemetry.CoolerPowerPct, cooling));
+                stall.Poll(Distance(telemetry.Temperature, target), Saturated(telemetry.CoolerPowerPct, cooling),
+                    !cooling || CoolerResponseWatch.Runs(telemetry.CoolerOn, telemetry.CoolerPowerPct, telemetry.Temperature, target));
                 if (stall.AtFullPower || stall.WithHeadroom) {
                     var power = telemetry.CoolerPowerPct is double p ? p.ToString("0", CultureInfo.InvariantCulture) + " %" : "unknown";
                     var bound = stall.AtFullPower
@@ -746,9 +747,12 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
         }
     }
 
-    /// <summary>How long a sensor has not closed on its target, one poll at a time. Progress restarts it.</summary>
+    /// <summary>How long a sensor has not closed on its target, one poll at a time. Progress restarts it.
+    /// Progress counts from the reading at which the cooler started to run: a sensor that warmed up while the
+    /// cooler was stopped has to come back first.</summary>
     private sealed class CoolingStall(double distance) {
         private double _best = distance;
+        private bool _ran;
 
         /// <summary>Time without progress.</summary>
         public TimeSpan Idle { get; private set; }
@@ -759,14 +763,18 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
         public bool AtFullPower => Pinned >= CoolingStallTimeout;
         public bool WithHeadroom => Idle >= CoolingRegulatingTimeout;
 
-        public void Poll(double distance, bool saturated) {
+        public void Poll(double distance, bool saturated, bool runs) {
+            if (!runs || !_ran) {
+                _best = Math.Max(_best, distance);
+            }
+            _ran = runs;
             if (_best - distance >= CoolingProgressC) {
                 _best = distance;
                 Idle = Pinned = TimeSpan.Zero;
                 return;
             }
             Idle += CoolingPollInterval;
-            Pinned = saturated ? Pinned + CoolingPollInterval : TimeSpan.Zero;
+            Pinned = saturated && runs ? Pinned + CoolingPollInterval : TimeSpan.Zero;
         }
     }
 

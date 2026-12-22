@@ -435,6 +435,65 @@ namespace OpenAstroAra.Test {
             Assert.That(camera.Exposures, Is.EqualTo(1));
         }
 
+        /// <summary>Two retries do nothing and the sensor warms at 2 °C a poll; the third works at full power, and
+        /// then it cools at 2.4 °C a minute.</summary>
+        private void WarmsUntilTheThirdRetry(double warmestC) {
+            camera.OnCoolerWrite = _ => camera.PowerPct = camera.CoolerWrites.Count >= 3 ? 100 : 0;
+            onDelay = () => camera.SensorC = camera.PowerPct > 0 ? camera.SensorC - 0.2 : Math.Min(camera.SensorC + 2, warmestC);
+        }
+
+        [Test]
+        public async Task A_light_waits_for_a_sensor_that_warmed_up_before_the_retry_worked() {
+            Drop(sensorC: -7);
+            WarmsUntilTheThirdRetry(warmestC: -1);
+
+            await Capture();
+
+            Assert.That(Writes, Is.EqualTo("on,on,on"));
+            Assert.That(camera.SensorC, Is.EqualTo(-9).Within(0.21), "it got colder all the time the cooler ran");
+            Assert.That(camera.Exposures, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_cool_down_goes_on_after_its_cooler_stopped_and_the_sensor_warmed_up() {
+            camera.PowerPct = 100;
+            camera.SensorC = 5;
+            await PassAsync(TimeSpan.Zero);
+            onDelay = () => {
+                camera.SensorC -= 2;
+                if (camera.SensorC <= -5) {
+                    Drop(sensorC: -5);
+                    WarmsUntilTheThirdRetry(warmestC: 2);
+                }
+            };
+            camera.CoolerWrites.Clear();
+
+            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new Statuses(statuses), CancellationToken.None), Is.True, string.Join("; ", statuses.TakeLast(1)));
+
+            Assert.That(camera.SensorC, Is.EqualTo(-9).Within(0.21));
+        }
+
+        [Test]
+        public async Task A_light_goes_on_two_minutes_after_the_cooler_runs_again_on_a_night_too_warm() {
+            Drop(sensorC: -7);
+            WarmsUntilTheThirdRetry(warmestC: -1);
+            var warms = onDelay;
+            var fullPower = 0;
+            onDelay = () => {
+                fullPower += camera.PowerPct > 0 ? 1 : 0;
+                warms!();
+                camera.SensorC = Math.Max(camera.SensorC, -1);
+            };
+
+            await Capture();
+            Assert.That(fullPower * 5, Is.EqualTo(115), "2 min with the 5 s in which it came back");
+
+            waited = TimeSpan.Zero;
+            await Capture();
+            Assert.That(waited, Is.EqualTo(TimeSpan.Zero), "and only once");
+            Assert.That(camera.Exposures, Is.EqualTo(2));
+        }
+
         [Test]
         public async Task A_light_that_stays_warm_with_power_to_spare_is_refused_after_ten_minutes_and_Resume_waits_again() {
             camera.OnCoolerWrite = _ => camera.PowerPct = 40;

@@ -198,7 +198,7 @@ public sealed class CoolerResponseWatch {
             _starvedSinceUtc = null;
             _retries = 0;
         }
-        if (coolerOn != false && !(coolerOn == true && Starved(powerPct, ccdC, TargetC ?? setpointC))) {
+        if (Runs(coolerOn, powerPct, ccdC, TargetC ?? setpointC)) {
             _tryingAgain = false;
             return false;
         }
@@ -343,6 +343,10 @@ public sealed class CoolerResponseWatch {
         _episodeCcdC = ccdC is double c && !double.IsNaN(c) ? c : null;
         return CoolerResponseVerdict.NotResponding;
     }
+
+    /// <summary>One read: false when the cooler reads off, or on at no power with the sensor well above the set-point.</summary>
+    public static bool Runs(bool? coolerOn, double? powerPct, double? ccdC, double? setpointC) =>
+        coolerOn != false && !(coolerOn == true && Starved(powerPct, ccdC, setpointC));
 
     /// <summary>An idle TEC well above a known set-point. Unknown power, sensor or set-point is
     /// never evidence.</summary>
