@@ -243,7 +243,7 @@ namespace OpenAstroAra.Server.Services {
                     Camera: _camera,
                     MeasurementNoisy: _measurementNoisy,
                     // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it: the fit's, with
-                    // the smoothed live readings' noise in the live loop.
+                    // the live readings' noise in the live loop.
                     CurrentSigmaArcmin: total is null ? null : RoundedSigma(sigma?.TotalSigmaArcmin),
                     AzimuthSigmaArcmin: total is null ? null : RoundedSigma(sigma?.AzSigmaArcmin),
                     AltitudeSigmaArcmin: total is null ? null : RoundedSigma(sigma?.AltSigmaArcmin),
@@ -1127,6 +1127,7 @@ namespace OpenAstroAra.Server.Services {
                 var tracking = RequireTrackingOff(frameId);
                 if (!s.Success) {
                     consecutiveFailures++;
+                    ClearSteady(gen);
                     await CompleteFrameAsync(gen, frameId, s, timing, consecutiveFailures).ConfigureAwait(false);
                     if (consecutiveFailures == MaxConsecutiveSolveFailures) {
                         // Park in paused (§45.11: "no solve — check sky") but KEEP retrying at a
@@ -1150,8 +1151,8 @@ namespace OpenAstroAra.Server.Services {
                 hint = (s.RaDegJnow, s.DecDegJnow);
                 var (altErr, azErr) = toError(s, DateTimeOffset.UtcNow);
                 LogLiveReadout(frameId, altErr, azErr, s.RaDegJnow, s.DecDegJnow, tracking);
-                // The readout shows the smoothed mean (single readings jump with seeing); the Polar Aligner acts on each.
-                var smoothed = SmoothLiveReading(gen, frameId, altErr, azErr);
+                // The readout averages while the readings agree (single ones jump with seeing); the Polar Aligner acts on each.
+                var smoothed = SmoothLiveReading(gen, frameId, altErr, azErr, alone: settings.LoopMode == PolarAlignLoopModes.SingleFrame);
                 SetErrors(gen, smoothed.AltArcmin, smoothed.AzArcmin, "adjusting", frameId);
                 lock (_gate) {
                     if (_generation == gen) {
@@ -1166,10 +1167,12 @@ namespace OpenAstroAra.Server.Services {
                     movesBefore = _alignerMoves;
                 }
                 await CorrectAsync(gen, altErr, azErr, settings, ct).ConfigureAwait(false);
+                bool motorsMoved;
                 lock (_gate) {
-                    if (_alignerMoves != movesBefore) {
-                        _smoother.Reset(); // the motors moved the axis: readings from before the move no longer stand
-                    }
+                    motorsMoved = _alignerMoves != movesBefore;
+                }
+                if (motorsMoved) {
+                    ForgetReadingsBeforeMove(gen);
                 }
 
                 var elapsed = DateTimeOffset.UtcNow - iterationStart;
@@ -1812,6 +1815,7 @@ namespace OpenAstroAra.Server.Services {
             int liveSamples;
             double? liveSigma;
             bool steady;
+            bool readingConfirmed;
             lock (_gate) {
                 stage = _stage;
                 caution = _readoutCaution;
@@ -1820,6 +1824,7 @@ namespace OpenAstroAra.Server.Services {
                 liveSamples = _liveSamples;
                 liveSigma = LiveSigmaLocked();
                 steady = _steady;
+                readingConfirmed = _readingConfirmed;
             }
             return PublishAsync(WsEventCatalog.PolarAlignProgress, new JsonObject {
                 ["stage"] = stage,
@@ -1835,10 +1840,12 @@ namespace OpenAstroAra.Server.Services {
                 ["total_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.TotalSigmaArcmin, 2),
                 ["zone"] = total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
                 ["solved"] = solved,
-                // The smoothed live readout: how many readings it rests on, their noise, and whether it is steady.
+                // The live readout: how many readings it rests on, their noise, and whether it is steady.
                 ["live_samples"] = liveSamples,
                 ["live_sigma_arcmin"] = liveSigma is double ls ? Math.Round(ls, 2) : null,
                 ["steady"] = steady,
+                // False only while the number is one out-of-line reading: the next photo confirms a knob turn or drops it.
+                ["reading_confirmed"] = readingConfirmed,
             });
         }
 

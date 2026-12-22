@@ -19,19 +19,40 @@ using System.Linq;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// The live readout, smoothed. On the rig (2026-12-16) single readings jumped −0.27′ → −0.97′ → −0.20′ within 5 s with the
-/// knobs still: seeing and mount jitter, not the knobs. The readout shows the mean of the last <see cref="Window"/> readings
-/// with the 1σ of that mean from their scatter (per axis, standard deviation over √n), and calls it steady once it rests on
-/// <see cref="SteadySamples"/> readings or more and that σ is at most <see cref="SteadySigmaArcmin"/>.
-/// <para>Eight readings: the σ estimated from n readings is itself uncertain by about 1/√(2(n−1)), 27% at eight against 50%
-/// at three, and at the guide camera's frame a second the mean lags a knob turn by a few seconds only. A reading that jumps
-/// from the mean by more than <see cref="KnobJumpArcmin"/> and four times the window's scatter is a knob turn: the window
-/// starts again from it, so the readout follows the knob at once instead of averaging old and new.</para>
+/// The live readout: it follows a turning knob at once and averages only while the readings agree. On the rig (2026-12-16)
+/// single readings jumped −0.27′ → −0.97′ → −0.20′ within 5 s with the knobs still, so still knobs need a mean. The plain
+/// 8-reading mean that did this trailed a slow knob by up to 15 s (the 2026-12-21 log: 34 of 162 values shown were over 1′
+/// from the frame's own reading), hence the rule, worked per axis:
+/// <list type="bullet">
+/// <item>A reading within <see cref="OutlierSigmas"/> noise σ of the window's mean joins the window, and the mean is
+/// shown.</item>
+/// <item>A reading outside it is shown as it is, and held out of the mean: one bad solve is gone with the next photo.</item>
+/// <item>A second one in a row outside, on the same side of the same axis, is a turning knob: the window starts again
+/// from it.</item>
+/// </list>
+/// The noise comes from the readings' second differences, which a turn at constant speed cancels out of, so a slow turn
+/// does not raise the limit it has to cross.
 /// </summary>
 internal sealed class PolarAlignLiveSmoother {
 
-    /// <summary>The readings averaged (the newest ones).</summary>
+    /// <summary>The most readings averaged (the newest ones).</summary>
     public const int Window = 8;
+
+    /// <summary>How many noise σ from the mean a reading may be and still join it. 2 follows a little sooner but starts the
+    /// window again on still knobs twice as often; 3 lets twice as many of the log's values stay over 1′ off.</summary>
+    public const double OutlierSigmas = 2.5;
+
+    /// <summary>The least noise σ (arcmin) the limit is worked out from: a few readings that happen to agree do not make
+    /// the next one an outlier.</summary>
+    public const double NoiseFloorArcmin = 0.10;
+
+    /// <summary>The noise σ (arcmin) assumed until <see cref="MinNoiseValues"/> second differences are in.</summary>
+    public const double StartNoiseArcmin = 0.25;
+
+    /// <summary>The second differences the noise is the median of (the newest ones).</summary>
+    public const int NoiseValues = 15;
+
+    private const int MinNoiseValues = 4;
 
     /// <summary>The fewest readings a steady readout rests on.</summary>
     public const int SteadySamples = 5;
@@ -39,68 +60,149 @@ internal sealed class PolarAlignLiveSmoother {
     /// <summary>The largest noise σ (arcmin, the length of the per-axis σ of the mean) a steady readout has.</summary>
     public const double SteadySigmaArcmin = 0.25;
 
-    /// <summary>The least jump (arcmin) read as a knob turn, whatever the window's scatter.</summary>
-    public const double KnobJumpArcmin = 1.0;
+    /// <summary>The most a steady window may drift from its first reading to its last on either axis (arcmin, the fitted
+    /// line). A mean trails a turn by half its drift, so this keeps it within <see cref="SteadySigmaArcmin"/>. Without
+    /// it a 0.2′-a-photo turn on noisy readings showed "steady" for a third of its length.</summary>
+    public const double SteadyDriftArcmin = 0.5;
 
-    private readonly List<(double Alt, double Az)> _readings = new(Window);
+    private readonly List<(double Alt, double Az)> _window = new(Window);
+    private readonly Axis _alt = new();
+    private readonly Axis _az = new();
 
-    /// <summary>The smoothed readout after a reading.</summary>
-    /// <param name="AltArcmin">The mean altitude error of the window.</param>
-    /// <param name="AzArcmin">The mean azimuth error of the window.</param>
-    /// <param name="AltSigmaArcmin">The 1σ of the mean altitude, from the window's scatter; null under two readings.</param>
+    // The last reading, when it was outside: shown, but not in the window.
+    private (double Alt, double Az)? _held;
+
+    /// <summary>The readout after a reading.</summary>
+    /// <param name="AltArcmin">The altitude error shown: the window's mean, or the newest reading while it is outside.</param>
+    /// <param name="AzArcmin">The azimuth error shown.</param>
+    /// <param name="AltSigmaArcmin">The 1σ of the altitude shown: the larger of the window's scatter and the noise, over √n.</param>
     /// <param name="AzSigmaArcmin">The same in azimuth.</param>
-    /// <param name="Samples">The readings in the window.</param>
-    /// <param name="Steady">At least <see cref="SteadySamples"/> readings and a noise σ of at most <see cref="SteadySigmaArcmin"/>.</param>
-    /// <param name="Restarted">This reading was read as a knob turn and started the window again.</param>
-    public readonly record struct Readout(double AltArcmin, double AzArcmin, double? AltSigmaArcmin, double? AzSigmaArcmin,
-            int Samples, bool Steady, bool Restarted) {
-        /// <summary>The noise σ of the mean as one length, √(σalt² + σaz²); null under two readings.</summary>
-        public double? SigmaArcmin => AltSigmaArcmin is double a && AzSigmaArcmin is double z ? Math.Sqrt(a * a + z * z) : null;
+    /// <param name="Samples">The readings the number shown rests on.</param>
+    /// <param name="Steady">At least <see cref="SteadySamples"/> readings, a σ of at most <see cref="SteadySigmaArcmin"/>, no
+    /// drift over <see cref="SteadyDriftArcmin"/> and no held reading.</param>
+    /// <param name="Restarted">This reading confirmed a knob turn and started the window again.</param>
+    /// <param name="Confirmed">False while the number shown is one out-of-line reading the next photo has not confirmed.</param>
+    public readonly record struct Readout(double AltArcmin, double AzArcmin, double AltSigmaArcmin, double AzSigmaArcmin,
+            int Samples, bool Steady, bool Restarted, bool Confirmed) {
+        /// <summary>The noise σ of the number shown as one length, √(σalt² + σaz²).</summary>
+        public double SigmaArcmin => Length(AltSigmaArcmin, AzSigmaArcmin);
     }
 
-    /// <summary>Forget every reading (a new seed).</summary>
-    public void Reset() => _readings.Clear();
+    /// <summary>Forget everything (a new seed).</summary>
+    public void Reset() {
+        ClearWindow();
+        _alt.ForgetNoise();
+        _az.ForgetNoise();
+    }
 
-    /// <summary>Add a reading and return the smoothed readout.</summary>
+    /// <summary>The axis was moved on purpose (the motors), or the next reading stands alone (Single): no earlier reading
+    /// counts for the next one. How noisy the readings are still holds.</summary>
+    public void ClearWindow() {
+        _window.Clear();
+        _held = null;
+        _alt.ForgetReadings();
+        _az.ForgetReadings();
+    }
+
+    /// <summary>Add a reading and return the readout.</summary>
     public Readout Add(double altArcmin, double azArcmin) {
+        // The noise before this reading: a jump must not raise the limit it is judged by.
+        var (altNoise, azNoise) = (_alt.Noise, _az.Noise);
+        _alt.Note(altArcmin);
+        _az.Note(azArcmin);
         var restarted = false;
-        if (_readings.Count >= 2) {
-            var (mAlt, mAz) = Mean(_readings);
-            var (sAlt, sAz) = SampleSd(_readings, mAlt, mAz);
-            var jump = Math.Sqrt(Sq(altArcmin - mAlt) + Sq(azArcmin - mAz));
-            var scatter = Math.Sqrt(Sq(sAlt) + Sq(sAz));
-            if (jump > Math.Max(KnobJumpArcmin, 4.0 * scatter)) {
-                _readings.Clear();
-                restarted = true;
-            }
-        } else if (_readings.Count == 1) {
-            var (alt, az) = _readings[0];
-            if (Math.Sqrt(Sq(altArcmin - alt) + Sq(azArcmin - az)) > KnobJumpArcmin * 4.0) {
-                _readings.Clear();
-                restarted = true;
+        if (_window.Count > 0) {
+            var (meanAlt, meanAz) = (_window.Average(r => r.Alt), _window.Average(r => r.Az));
+            var altLimit = Limit(altNoise, _window.Count);
+            var azLimit = Limit(azNoise, _window.Count);
+            var side = (Alt: Side(altArcmin - meanAlt, altLimit), Az: Side(azArcmin - meanAz, azLimit));
+            if (side != (0, 0)) {
+                restarted = _held is var (heldAlt, heldAz)
+                    && (SameSide(Side(heldAlt - meanAlt, altLimit), side.Alt) || SameSide(Side(heldAz - meanAz, azLimit), side.Az));
+                if (!restarted) {
+                    _held = (altArcmin, azArcmin);
+                    return new Readout(altArcmin, azArcmin, altNoise, azNoise, 1, Steady: false, Restarted: false, Confirmed: false);
+                }
+                _window.Clear();
             }
         }
-        _readings.Add((altArcmin, azArcmin));
-        if (_readings.Count > Window) {
-            _readings.RemoveAt(0);
+        _held = null;
+        _window.Add((altArcmin, azArcmin));
+        if (_window.Count > Window) {
+            _window.RemoveAt(0);
         }
-        var n = _readings.Count;
-        var (meanAlt, meanAz) = Mean(_readings);
+        var n = _window.Count;
+        var alt = Fit(r => r.Alt);
+        var az = Fit(r => r.Az);
+        var readout = new Readout(alt.Mean, az.Mean, Math.Max(alt.Sd, altNoise) / Math.Sqrt(n), Math.Max(az.Sd, azNoise) / Math.Sqrt(n),
+            n, Steady: false, restarted, Confirmed: true);
+        return readout with {
+            Steady = n >= SteadySamples && readout.SigmaArcmin <= SteadySigmaArcmin
+                && Math.Max(Math.Abs(alt.Drift), Math.Abs(az.Drift)) <= SteadyDriftArcmin,
+        };
+    }
+
+    private static double Limit(double noise, int n) =>
+        OutlierSigmas * Math.Max(noise, NoiseFloorArcmin) * Math.Sqrt(1.0 + (1.0 / n));
+
+    private static int Side(double off, double limit) => Math.Abs(off) <= limit ? 0 : Math.Sign(off);
+
+    private static bool SameSide(int a, int b) => a != 0 && a == b;
+
+    private static double Length(double a, double b) => Math.Sqrt((a * a) + (b * b));
+
+    /// <summary>One axis of the window: its mean, its standard deviation (0 for one reading) and how far the line fitted
+    /// through it runs from the first reading to the last.</summary>
+    private (double Mean, double Sd, double Drift) Fit(Func<(double Alt, double Az), double> axis) {
+        var n = _window.Count;
+        var mean = _window.Average(axis);
         if (n < 2) {
-            return new Readout(meanAlt, meanAz, null, null, n, Steady: false, restarted);
+            return (mean, 0.0, 0.0);
         }
-        var (sdAlt, sdAz) = SampleSd(_readings, meanAlt, meanAz);
-        var root = Math.Sqrt(n);
-        var readout = new Readout(meanAlt, meanAz, sdAlt / root, sdAz / root, n, Steady: false, restarted);
-        return readout with { Steady = n >= SteadySamples && readout.SigmaArcmin <= SteadySigmaArcmin };
+        double squares = 0, cross = 0;
+        for (var i = 0; i < n; i++) {
+            var off = axis(_window[i]) - mean;
+            squares += off * off;
+            cross += (i - ((n - 1) / 2.0)) * off;
+        }
+        var slope = cross / (n * ((n * (double)n) - 1.0) / 12.0);
+        return (mean, Math.Sqrt(squares / (n - 1)), slope * (n - 1));
     }
 
-    private static (double Alt, double Az) Mean(List<(double Alt, double Az)> r) => (r.Average(x => x.Alt), r.Average(x => x.Az));
+    /// <summary>One axis's noise σ, from how far each reading is from the middle of its two neighbours.</summary>
+    private sealed class Axis {
+        private readonly Queue<double> _bends = new(NoiseValues);
+        private double? _last;
+        private double? _beforeLast;
 
-    private static (double Alt, double Az) SampleSd(List<(double Alt, double Az)> r, double mAlt, double mAz) {
-        var n = r.Count;
-        return (Math.Sqrt(r.Sum(x => Sq(x.Alt - mAlt)) / (n - 1)), Math.Sqrt(r.Sum(x => Sq(x.Az - mAz)) / (n - 1)));
+        public double Noise {
+            get {
+                if (_bends.Count < MinNoiseValues) {
+                    return StartNoiseArcmin;
+                }
+                var sorted = _bends.Order().ToArray();
+                var median = (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2.0;
+                // 1.4826: a median deviation to σ. √1.5: the noise of a reading and of the middle of two others together.
+                return 1.4826 * median / Math.Sqrt(1.5);
+            }
+        }
+
+        public void Note(double reading) {
+            if (_last is double last && _beforeLast is double beforeLast) {
+                _bends.Enqueue(Math.Abs(last - ((beforeLast + reading) / 2.0)));
+                if (_bends.Count > NoiseValues) {
+                    _bends.Dequeue();
+                }
+            }
+            _beforeLast = _last;
+            _last = reading;
+        }
+
+        public void ForgetReadings() {
+            _last = null;
+            _beforeLast = null;
+        }
+
+        public void ForgetNoise() => _bends.Clear();
     }
-
-    private static double Sq(double x) => x * x;
 }

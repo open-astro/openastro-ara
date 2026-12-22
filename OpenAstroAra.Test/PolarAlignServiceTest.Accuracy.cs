@@ -107,7 +107,8 @@ namespace OpenAstroAra.Test {
             Assert.That((status.TurnSpreadDeg, status.TurnSpreadNote), Is.EqualTo(((double?)60.0, (string?)null)));
             Assert.That(status.LiveSamples, Is.GreaterThanOrEqualTo(PolarAlignLiveSmoother.SteadySamples));
             Assert.That(status.Steady, Is.True);
-            Assert.That(status.LiveSigmaArcmin, Is.EqualTo(0.0).Within(0.005));
+            // Its first readings carry the noise assumed until the readings show their own.
+            Assert.That(status.LiveSigmaArcmin, Is.GreaterThan(0.0).And.LessThanOrEqualTo(PolarAlignLiveSmoother.SteadySigmaArcmin));
             Assert.That(status.CurrentSigmaArcmin, Is.Not.Null, "the error is never shown without its ±");
             var progress = ws.Events.Last(e => e.Type == WsEventCatalog.PolarAlignProgress).Payload;
             Assert.That(progress.GetProperty("steady").GetBoolean(), Is.True);

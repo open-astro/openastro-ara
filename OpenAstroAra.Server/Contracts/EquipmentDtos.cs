@@ -1038,8 +1038,9 @@ public sealed record PolarAlignStateDto(
     // a run. TurnSpreadNote says in plain words when it is less than polar_align.turn_spread_deg, and why.
     double? TurnSpreadDeg = null,
     string? TurnSpreadNote = null,
-    // The live loop's smoothed readout: the readings its errors average (0 outside it), their noise 1σ (arcmin; null under
-    // two readings; already inside CurrentSigmaArcmin there) and whether the readout is steady.
+    // The live loop's readout: the readings its errors rest on (0 outside it; 1 while a knob turns and in Single mode), their
+    // noise 1σ (arcmin; null before the first live reading; already inside CurrentSigmaArcmin) and whether it is steady: five
+    // or more readings that agree. A live frame that does not solve ends steady, the number stays.
     int LiveSamples = 0,
     double? LiveSigmaArcmin = null,
     bool Steady = false,
