@@ -43,6 +43,12 @@ public interface IPolarAlignFrameSolver {
     /// 2×2 frame is searched at half its true scale and never solves.</param>
     Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct);
 
+    /// <summary><see cref="SolveAsync(string, int, double?, double?, CancellationToken)"/> for a photo of the live loop: a
+    /// knob that turns blurs some of them, and the loop counts and shows those itself, so one that plainly does not solve
+    /// posts no message.</summary>
+    Task<PolarAlignSolveOutcome> SolveLiveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) =>
+        SolveAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, ct);
+
     /// <summary>#2173 — <see cref="SolveAsync(string, int, double?, double?, CancellationToken)"/> that may widen to the
     /// staged search and the blind solver when the near solve misses (<paramref name="blindFailover"/>): the plate-solve
     /// check of an unverified mount, whose hint may be a false zero degrees away. Never the §45 loop's frames.</summary>
@@ -68,9 +74,10 @@ public interface IPolarAlignFrameSolver {
 /// single solve): the fit never counts a point surer than the solver's own precision of that mean
 /// (<see cref="PolarAlignService.PointSigmaArcsec"/>). <c>PixelScaleArcsec</c> (#2072) is the arcsec per (binned) pixel of
 /// the frame, from the optics the solver was given (the guide camera's or the main camera's, whichever took it); it
-/// scales that precision floor. Null when unknown.</summary>
+/// scales that precision floor. Null when unknown. <c>ExposureStart</c> is when the main camera's exposure started; null when
+/// it is not known, and from the guide camera's solver, which only sees the file.</summary>
 public sealed record PolarAlignSolveOutcome(bool Success, double RaDegJnow, double DecDegJnow, double? PositionAngleDeg = null,
-    double? SigmaArcsec = null, int Solves = 1, double? PixelScaleArcsec = null) {
+    double? SigmaArcsec = null, int Solves = 1, double? PixelScaleArcsec = null, DateTimeOffset? ExposureStart = null) {
 
     /// <summary>The position angle of a solver's result, or null when it is not a finite number.</summary>
     public static double? PositionAngleOf(PlateSolveResult result) =>
@@ -130,9 +137,18 @@ public sealed class PolarAlignFrameSolver : IPolarAlignFrameSolver {
             string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) =>
         SolveAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, blindFailover: false, ct);
 
-    public async Task<PolarAlignSolveOutcome> SolveAsync(
-            string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, bool blindFailover, CancellationToken ct) {
-        var (result, binnedPixelSizeUm, focalLengthMm) = await SolveCoreAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, searchScale: false, ct, blindFailover).ConfigureAwait(false);
+    public Task<PolarAlignSolveOutcome> SolveLiveAsync(
+            string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) =>
+        SolveAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, blindFailover: false, quietWhenUnsolved: true, ct);
+
+    public Task<PolarAlignSolveOutcome> SolveAsync(
+            string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, bool blindFailover, CancellationToken ct) =>
+        SolveAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, blindFailover, quietWhenUnsolved: false, ct);
+
+    private async Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow,
+            bool blindFailover, bool quietWhenUnsolved, CancellationToken ct) {
+        var (result, binnedPixelSizeUm, focalLengthMm) = await SolveCoreAsync(fitsPath, binning, hintRaDegJnow, hintDecDegJnow, searchScale: false, ct,
+            blindFailover, quietWhenUnsolved).ConfigureAwait(false);
         if (result?.Success != true || result.Coordinates is null) {
             return new PolarAlignSolveOutcome(false, 0, 0);
         }
@@ -159,7 +175,7 @@ public sealed class PolarAlignFrameSolver : IPolarAlignFrameSolver {
     // searchScale: ask the solver to find the pixel scale itself (ASTAP -fov 0) instead of trusting the profile's.
     private async Task<(PlateSolveResult? Result, double BinnedPixelSizeUm, double FocalLengthMm)> SolveCoreAsync(
             string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, bool searchScale, CancellationToken ct,
-            bool blindFailover = false) {
+            bool blindFailover = false, bool quietWhenUnsolved = false) {
         ArgumentException.ThrowIfNullOrWhiteSpace(fitsPath);
         ArgumentOutOfRangeException.ThrowIfLessThan(binning, 1);
 
@@ -223,6 +239,7 @@ public sealed class PolarAlignFrameSolver : IPolarAlignFrameSolver {
             // duration. The §45 loop's contract is fail-fast-and-retry; a failed near solve is one
             // failed iteration, not a cue to search the entire sky near the sparse pole field.
             BlindFailoverEnabled = blindFailover, // #2173: only the plate-solve check of an unverified mount asks for it
+            QuietWhenUnsolved = quietWhenUnsolved,
             SearchScale = searchScale,
         };
 

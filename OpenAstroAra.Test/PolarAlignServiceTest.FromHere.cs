@@ -42,9 +42,9 @@ namespace OpenAstroAra.Test {
         private static readonly double[] ThreeRepeatsAndBack = { -10.0, -10.0, 10.0, 10.0, -10.0, -10.0, 10.0, 10.0 };
 
         /// <summary>A counterweight-down mount pointed at (<paramref name="haHours"/>, <paramref name="decDeg"/>) that can find
-        /// Home and is not there, in real time, its sidereal time the site's now.</summary>
-        private static FakeGemMount GemHere(double haHours, double decDeg) {
-            var mount = FakeGemMount.CounterweightDownAt(haHours, decDeg, SiteLstHoursNow(), SiteLatDeg);
+        /// Home and is not there, in real time unless <paramref name="clock"/> says otherwise, its sidereal time the site's now.</summary>
+        private static FakeGemMount GemHere(double haHours, double decDeg, TimeProvider? clock = null) {
+            var mount = FakeGemMount.CounterweightDownAt(haHours, decDeg, SiteLstHoursNow(), SiteLatDeg, clock: clock);
             mount.CanFindHome = true;
             return mount;
         }
@@ -135,7 +135,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_repeat_test_from_here_alternates_its_turns_and_turns_an_odd_count_back_without_Home() {
-            var mount = GemHere(-2.0, 30.0);
+            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             using var svc = NewHereService(mount, ws, TenDegreeStore());
 
@@ -145,7 +145,7 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo("checked"), mount.Describe());
             Assert.That(status.Precision!.Done, Is.EqualTo(3));
             Assert.That(mount.Motions.Select(m => m.Kind), Has.All.EqualTo(MotionKind.RaMotor), "no Find Home. " + mount.Describe());
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(ThreeRepeatsAndBack).Within(RealTimeTurnToleranceDeg),
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(ThreeRepeatsAndBack).Within(TrueTurnToleranceDeg),
                 "out and back, out and back, out and back: the run ends where it started. " + mount.Describe());
         }
 

@@ -405,6 +405,24 @@ namespace OpenAstroAra.Test {
             return await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
+        /// <summary>Starts a run and returns the status as progress event <paramref name="iteration"/> went out: read on the
+        /// publisher's own thread, so no later live reading is in it (each one changes the σ and the sample count). 0 is the
+        /// measurement itself, before the first live reading: its σ is the fit's alone. A run that fails returns its status
+        /// then.</summary>
+        private static async Task<PolarAlignStateDto> StartAndReadStatusAtProgressAsync(PolarAlignService svc, WsRecorder ws, int iteration = 0) {
+            PolarAlignStateDto? status = null;
+            var progressEvents = 0;
+            ws.OnPublish = type => {
+                if (type == WsEventCatalog.PolarAlignProgress ? progressEvents++ == iteration : type == WsEventCatalog.PolarAlignError) {
+                    status ??= svc.GetStatusAsync(CancellationToken.None).GetAwaiter().GetResult();
+                }
+            };
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await ws.WhenAsync(events => events.Any(e => e.Type == WsEventCatalog.PolarAlignError)
+                || events.Count(e => e.Type == WsEventCatalog.PolarAlignProgress) > iteration).WaitAsync(SignalTimeout).ConfigureAwait(false);
+            return status!;
+        }
+
         // ── lifecycle ────────────────────────────────────────────────────────────────────────
 
         [Test]
@@ -1788,13 +1806,15 @@ namespace OpenAstroAra.Test {
             // #2072 — the readout reads the altitude bolt poorly near ψ = ±90°: a seed there cautions it, the next
             // seed facing the pole clears it (the wire is A_weak_seed_puts_the_caution_on_each_progress_event…).
             using var svc = NewService(NewFake(), new ScriptedSolver());
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 88.0), latitudeDeg: SiteLatDeg),
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 88.0), axisAzDeg: 0.0),
                 Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak));
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 101.0), latitudeDeg: SiteLatDeg),
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 101.0), axisAzDeg: 0.0),
                 Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak), "|cos ψ| 0.19, inside the 0.2 band");
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 40.0, AzDeg: 5.0), latitudeDeg: SiteLatDeg), Is.Null);
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), latitudeDeg: SiteLatDeg), Is.Null,
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 40.0, AzDeg: 5.0), axisAzDeg: 0.0), Is.Null);
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), axisAzDeg: 0.0), Is.Null,
                 "|cos ψ| 0.22, outside the band");
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), axisAzDeg: -4.0),
+                Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak), "|cos ψ| 0.16 from an axis 4° west of the pole");
         }
 
         [Test]

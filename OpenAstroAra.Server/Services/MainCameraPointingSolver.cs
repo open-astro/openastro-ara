@@ -134,9 +134,11 @@ public sealed class MainCameraPointingSolver : IPolarAlignMainCameraSolver {
 
     /// <summary>Capture one snapshot and solve it. <paramref name="purpose"/> prefixes the
     /// configuration messages ("Cannot verify the position", "Cannot polar-align"). <paramref name="exposed"/>
-    /// (#2173) runs once, synchronously, when the frame is read out and before it is solved.</summary>
+    /// (#2173) runs once, synchronously, when the frame is read out and before it is solved.
+    /// <paramref name="quietWhenUnsolved"/> keeps a frame that does not solve out of the messages.</summary>
     public async Task<PlateSolveResult> CaptureAndSolveRawAsync(
-            double exposureSeconds, Coordinates? hint, bool blindFailover, string purpose, CancellationToken ct, Action? exposed = null) {
+            double exposureSeconds, Coordinates? hint, bool blindFailover, string purpose, CancellationToken ct, Action? exposed = null,
+            bool quietWhenUnsolved = false) {
         LegacyProfileBridge.SyncPlateSolve(_profileService, _profileStore);
         var profile = _profileService.ActiveProfile
             ?? throw new PlateSolverConfigurationException($"{purpose}: no active profile is loaded.");
@@ -173,6 +175,7 @@ public sealed class MainCameraPointingSolver : IPolarAlignMainCameraSolver {
             StagedSearchEnabled = blindFailover, // no widening either when the caller wants one fast look
             Attempts = 1,                    // one look; the caller decides what to do next
             ReattemptDelay = TimeSpan.Zero,
+            QuietWhenUnsolved = quietWhenUnsolved,
         };
         var solveProgress = exposed is null ? null : new ExposedOnce(exposed);
         return await captureSolver.Solve(sequence, parameter, solveProgress, null, ct).ConfigureAwait(false);
@@ -197,13 +200,14 @@ public sealed class MainCameraPointingSolver : IPolarAlignMainCameraSolver {
         Coordinates? hint = hintJnow is { } h
             ? new Coordinates(h.RaDeg, h.DecDeg, Epoch.JNOW, Coordinates.RAType.Degrees)
             : MountPointing();
-        var result = await CaptureAndSolveRawAsync(exposureSeconds, hint, blindFailover, "Cannot polar-align", ct).ConfigureAwait(false);
+        var result = await CaptureAndSolveRawAsync(exposureSeconds, hint, blindFailover, "Cannot polar-align", ct,
+            quietWhenUnsolved: !blindFailover).ConfigureAwait(false); // a live frame: a turning knob blurs it, and the loop shows that itself
         if (result?.Success != true || result.Coordinates is null) {
             return new PolarAlignSolveOutcome(false, 0, 0);
         }
         var apparent = result.Coordinates.Transform(Epoch.JNOW);
         return new PolarAlignSolveOutcome(true, apparent.RADegrees, apparent.Dec, PolarAlignSolveOutcome.PositionAngleOf(result),
-            PixelScaleArcsec: SolvePixelScaleArcsec());
+            PixelScaleArcsec: SolvePixelScaleArcsec(), ExposureStart: result.ExposureStart);
     }
 
     /// <summary>#2072 — the arcsec per pixel of the frame the capture solves: the main optics and the plate-solve

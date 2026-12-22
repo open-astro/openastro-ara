@@ -269,5 +269,21 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.TrackingWriteCount, Is.EqualTo(before + 1));
             Assert.That(Current.TrackingOn, Is.True);
         }
+
+        // Polar Align reads where the scope stood when the mount stopped tracking: the write's own time, not the end of the
+        // cache refresh that follows it.
+        [Test]
+        public async Task A_tracking_write_is_stamped_when_the_driver_took_it() {
+            using var svc = Build();
+            await ConnectAsync(svc, Mount);
+            await ConnectedAsync(svc);
+            Assert.That(svc.TrackingWrittenAt, Is.Null, "nothing written yet");
+
+            var before = DateTimeOffset.UtcNow;
+            Assert.That(svc.SetTrackingEnabled(false), Is.True);
+
+            Assert.That(svc.TrackingWrittenAt, Is.InRange(before, DateTimeOffset.UtcNow));
+            Assert.That(Current.TrackingOn, Is.False);
+        }
     }
 }

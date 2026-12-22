@@ -88,7 +88,12 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>How long a start waits for a looping Guide Camera to stop (#1749).</summary>
         internal TimeSpan LoopStopTimeout { get; set; } = TimeSpan.FromSeconds(10);
         internal TimeSpan PausedRetryDelay { get; set; } = TimeSpan.FromSeconds(5);
+        /// <summary>How long after its exposure a guide-camera frame may take to arrive (download and save).</summary>
         internal TimeSpan CaptureCompleteTimeout { get; set; } = TimeSpan.FromSeconds(31);
+        /// <summary>The whole wait for a frame of <paramref name="exposureSeconds"/>. A fixed 31 s never let a frame of 30 s
+        /// or more arrive, and Polar Align takes up to 60 s.</summary>
+        internal TimeSpan CaptureWait(double exposureSeconds) =>
+            CaptureCompleteTimeout + TimeSpan.FromSeconds(Math.Max(0.0, exposureSeconds));
         internal TimeSpan RunUnwindGrace { get; set; } = TimeSpan.FromSeconds(15);
         /// <summary>The clock <see cref="RunUnwindGrace"/> runs on: a test ends the grace when its scenario is in place.</summary>
         internal TimeProvider RunUnwindClock { get; set; } = TimeProvider.System;
@@ -243,7 +248,7 @@ namespace OpenAstroAra.Server.Services {
                     Camera: _camera,
                     MeasurementNoisy: _measurementNoisy,
                     // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it: the fit's, with
-                    // the smoothed live readings' noise in the live loop.
+                    // the live readings' noise in the live loop.
                     CurrentSigmaArcmin: total is null ? null : RoundedSigma(sigma?.TotalSigmaArcmin),
                     AzimuthSigmaArcmin: total is null ? null : RoundedSigma(sigma?.AzSigmaArcmin),
                     AltitudeSigmaArcmin: total is null ? null : RoundedSigma(sigma?.AltSigmaArcmin),
@@ -1083,7 +1088,7 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>The align measurement's live loop, on the guide camera or the main one: each solve is read as a §45.8
         /// reverse-projection from the seed. Captures and solves until <paramref name="ct"/> is cancelled (Done, or a
-        /// Stop). <paramref name="toError"/> turns a good solve (and its time) into the alt/az error.</summary>
+        /// Stop). <paramref name="toError"/> turns a good solve (and the middle of its exposure) into the alt/az error.</summary>
         private async Task SolveLoopAsync(
                 LiveCapture capture,
                 Func<PolarAlignSolveOutcome, DateTimeOffset, (double AltErr, double AzErr)> toError,
@@ -1127,6 +1132,7 @@ namespace OpenAstroAra.Server.Services {
                 var tracking = RequireTrackingOff(frameId);
                 if (!s.Success) {
                     consecutiveFailures++;
+                    ClearSteady(gen);
                     await CompleteFrameAsync(gen, frameId, s, timing, consecutiveFailures).ConfigureAwait(false);
                     if (consecutiveFailures == MaxConsecutiveSolveFailures) {
                         // Park in paused (§45.11: "no solve — check sky") but KEEP retrying at a
@@ -1148,10 +1154,11 @@ namespace OpenAstroAra.Server.Services {
                 }
                 consecutiveFailures = 0;
                 hint = (s.RaDegJnow, s.DecDegJnow);
-                var (altErr, azErr) = toError(s, DateTimeOffset.UtcNow);
+                // Where the scope pointed while the shutter was open: the sky turns 15″ in each second the solve takes.
+                var (altErr, azErr) = toError(s, timing.MidExposure);
                 LogLiveReadout(frameId, altErr, azErr, s.RaDegJnow, s.DecDegJnow, tracking);
-                // The readout shows the smoothed mean (single readings jump with seeing); the Polar Aligner acts on each.
-                var smoothed = SmoothLiveReading(gen, frameId, altErr, azErr);
+                // The readout averages while the readings agree (single ones jump with seeing); the Polar Aligner acts on each.
+                var smoothed = SmoothLiveReading(gen, frameId, altErr, azErr, alone: settings.LoopMode == PolarAlignLoopModes.SingleFrame);
                 SetErrors(gen, smoothed.AltArcmin, smoothed.AzArcmin, "adjusting", frameId);
                 lock (_gate) {
                     if (_generation == gen) {
@@ -1166,10 +1173,12 @@ namespace OpenAstroAra.Server.Services {
                     movesBefore = _alignerMoves;
                 }
                 await CorrectAsync(gen, altErr, azErr, settings, ct).ConfigureAwait(false);
+                bool motorsMoved;
                 lock (_gate) {
-                    if (_alignerMoves != movesBefore) {
-                        _smoother.Reset(); // the motors moved the axis: readings from before the move no longer stand
-                    }
+                    motorsMoved = _alignerMoves != movesBefore;
+                }
+                if (motorsMoved) {
+                    ForgetReadingsBeforeMove(gen);
                 }
 
                 var elapsed = DateTimeOffset.UtcNow - iterationStart;
@@ -1228,6 +1237,9 @@ namespace OpenAstroAra.Server.Services {
         /// reached the solver).</summary>
         private sealed class FrameTiming {
             public double ExposureSeconds { get; set; }
+            /// <summary>The middle of the exposure, set for every frame that solved: what the live readout reads the
+            /// solve at.</summary>
+            public DateTimeOffset MidExposure { get; set; }
             public TimeSpan Capture { get; set; }
             public TimeSpan? Solve { get; set; }
             /// <summary>Ask CaptureAndSolveAsync to keep the frame when it fails to solve (the seed's last attempt).</summary>
@@ -1412,7 +1424,7 @@ namespace OpenAstroAra.Server.Services {
             Justification = "A corrupt/truncated guider FITS or solver fault is one failed solve, not a routine abort (§45.11); configuration exceptions are deliberately excluded and fail the routine with an actionable message.")]
         private async Task<PolarAlignSolveOutcome> CaptureAndSolveAsync(
                 IGuideCaptureLink guiderClient, string workDir, string frameId,
-                (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, int gen, FrameTiming timing, CancellationToken ct) {
+                (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, bool live, int gen, FrameTiming timing, CancellationToken ct) {
             var localPath = Path.Combine(workDir, frameId + ".fits");
             var binning = PolarAlignBinning.Resolve(settings.Binning, _runFrameSize);
             var captureStart = Stopwatch.GetTimestamp();
@@ -1454,9 +1466,12 @@ namespace OpenAstroAra.Server.Services {
                 // seed retry loop), not hard-fail the routine (§45.11). The rejection text is kept
                 // so an exhausted seed loop can say "the daemon refused the capture" instead of
                 // blaming focus/sky (capture_rejected).
+                var asked = DateTimeOffset.UtcNow;
+                DateTimeOffset started;
                 try {
                     var exposureMs = Math.Max(1, (int)Math.Round(settings.ExposureSeconds * 1000.0));
                     await guiderClient.CaptureFrameAsync(exposureMs, binning > 1 ? binning : null, ct).ConfigureAwait(false);
+                    started = DateTimeOffset.UtcNow; // the guider answers once it has started the exposure
                 } catch (GuiderRpcException ex) {
                     RecordCaptureFault(gen, frameId, ex.Message);
                     return new PolarAlignSolveOutcome(false, 0, 0);
@@ -1466,7 +1481,7 @@ namespace OpenAstroAra.Server.Services {
                 }
                 SingleFrameCompleteEventArgs completed;
                 try {
-                    completed = await tcs.Task.WaitAsync(CaptureCompleteTimeout, ct).ConfigureAwait(false);
+                    completed = await tcs.Task.WaitAsync(CaptureWait(settings.ExposureSeconds), ct).ConfigureAwait(false);
                 } catch (OperationCanceledException) {
                     // Stop/restart cancelled the wait AFTER the RPC ack — the daemon still owes this
                     // capture's event, and without the debt the NEXT run would adopt it as fresh
@@ -1474,10 +1489,11 @@ namespace OpenAstroAra.Server.Services {
                     // this wait already swallowed one (see swallowedThisWait) — then the books are
                     // square and a second debt would cascade (review r3).
                     if (Volatile.Read(ref swallowedThisWait) == 0) {
-                        RecordAbandonedCapture();
+                        RecordAbandonedCapture(settings.ExposureSeconds);
                     }
                     throw;
                 }
+                timing.MidExposure = MidExposure(asked, started, DateTimeOffset.UtcNow, settings.ExposureSeconds);
                 lock (_gate) {
                     if (_generation == gen) {
                         _framesCaptured++;
@@ -1516,7 +1532,9 @@ namespace OpenAstroAra.Server.Services {
                 timing.Capture = Stopwatch.GetElapsedTime(captureStart);
                 var solveStart = Stopwatch.GetTimestamp();
                 try {
-                    var outcome = await _solver.SolveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false);
+                    var outcome = live
+                        ? await _solver.SolveLiveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false)
+                        : await _solver.SolveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false);
                     if (!outcome.Success && timing.KeepUnsolvedFrame) {
                         timing.KeptFramePath = localPath;
                     }
@@ -1540,7 +1558,7 @@ namespace OpenAstroAra.Server.Services {
                 // and enqueueing a new one would hand the mistake to the next capture in a chain
                 // (review r3). No swallow → genuinely lost event → record the debt.
                 if (Volatile.Read(ref swallowedThisWait) == 0) {
-                    RecordAbandonedCapture();
+                    RecordAbandonedCapture(settings.ExposureSeconds);
                 }
                 RecordCaptureFault(gen, frameId, "SingleFrameComplete timed out");
                 return new PolarAlignSolveOutcome(false, 0, 0);
@@ -1555,6 +1573,16 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
+        /// <summary>The middle of a guide-camera exposure. It started between the request (<paramref name="asked"/>) and
+        /// the guider's answer (<paramref name="answered"/>), at the answer unless that came late: a frame that is here at
+        /// <paramref name="arrived"/> started at least its exposure before.</summary>
+        internal static DateTimeOffset MidExposure(DateTimeOffset asked, DateTimeOffset answered, DateTimeOffset arrived, double exposureSeconds) {
+            var exposure = TimeSpan.FromSeconds(exposureSeconds);
+            var latest = arrived - exposure;
+            var start = answered <= latest ? answered : latest >= asked ? latest : asked;
+            return start + (exposure / 2.0);
+        }
+
         // §45 capture-fetch — downloads daemon-saved frames over the guider's HTTP capture endpoint.
         private readonly IPolarAlignFrameFetcher _frameFetcher;
         private readonly bool _ownsFetcher;
@@ -1562,8 +1590,8 @@ namespace OpenAstroAra.Server.Services {
         // §45 capture-fetch — timestamps of ABANDONED captures (timed out OR cancelled by a
         // Stop/restart after the RPC ack) that still owe a SingleFrameComplete. Guarded by _gate.
         // Debts survive run boundaries by design (review r2: a Stop→Start abandons a capture whose
-        // late event would otherwise be adopted by the NEW run as fresh data) and EXPIRE after
-        // StaleDebtTtl so a daemon that never delivers can't starve future captures — worst case
+        // late event would otherwise be adopted by the NEW run as fresh data) and EXPIRE StaleDebtTtl after
+        // the exposure could have ended, so a daemon that never delivers can't starve future captures — worst case
         // one swallowed-then-retried capture per anomaly.
         private readonly Queue<DateTimeOffset> _abandonedCaptureDebts = new();
         internal TimeSpan StaleDebtTtl { get; set; } = TimeSpan.FromSeconds(60);
@@ -1578,9 +1606,9 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
-        private void RecordAbandonedCapture() {
+        private void RecordAbandonedCapture(double exposureSeconds) {
             lock (_gate) {
-                _abandonedCaptureDebts.Enqueue(DateTimeOffset.UtcNow);
+                _abandonedCaptureDebts.Enqueue(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(Math.Max(0.0, exposureSeconds)));
             }
         }
 
@@ -1812,6 +1840,7 @@ namespace OpenAstroAra.Server.Services {
             int liveSamples;
             double? liveSigma;
             bool steady;
+            bool readingConfirmed;
             lock (_gate) {
                 stage = _stage;
                 caution = _readoutCaution;
@@ -1820,6 +1849,7 @@ namespace OpenAstroAra.Server.Services {
                 liveSamples = _liveSamples;
                 liveSigma = LiveSigmaLocked();
                 steady = _steady;
+                readingConfirmed = _readingConfirmed;
             }
             return PublishAsync(WsEventCatalog.PolarAlignProgress, new JsonObject {
                 ["stage"] = stage,
@@ -1835,10 +1865,12 @@ namespace OpenAstroAra.Server.Services {
                 ["total_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.TotalSigmaArcmin, 2),
                 ["zone"] = total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
                 ["solved"] = solved,
-                // The smoothed live readout: how many readings it rests on, their noise, and whether it is steady.
+                // The live readout: how many readings it rests on, their noise, and whether it is steady.
                 ["live_samples"] = liveSamples,
                 ["live_sigma_arcmin"] = liveSigma is double ls ? Math.Round(ls, 2) : null,
                 ["steady"] = steady,
+                // False only while the number is one out-of-line reading: the next photo confirms a knob turn or drops it.
+                ["reading_confirmed"] = readingConfirmed,
             });
         }
 

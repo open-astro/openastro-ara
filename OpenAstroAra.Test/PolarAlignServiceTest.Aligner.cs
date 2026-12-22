@@ -266,6 +266,26 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task After_a_motor_move_the_number_shown_rests_on_the_frame_after_it_alone() {
+            // Moves of half an arcminute, too small for the readout to tell from noise by itself.
+            var aligner = new FakeAligner(azOffset: 0, altOffset: 3) { InfoReply = AlignerInfo(maxMove: 0.5) };
+            var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
+            using var _ = svc;
+
+            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Converged).ConfigureAwait(false);
+
+            var events = ws.Events.ToArray();
+            var after = Enumerable.Range(1, events.Length - 1)
+                .Where(i => events[i].Type == WsEventCatalog.PolarAlignProgress
+                    && events[..i].Reverse().TakeWhile(e => e.Type != WsEventCatalog.PolarAlignProgress).Any(e =>
+                        e.Type == WsEventCatalog.PolarAlignCorrection && e.Payload.GetProperty("state").GetString() == PolarAlignCorrectionStates.Moving))
+                .Select(i => events[i].Payload).ToArray();
+            Assert.That(after, Has.Length.GreaterThanOrEqualTo(3), "the motors moved more than once");
+            Assert.That(after.Select(p => p.GetProperty("live_samples").GetInt32()), Has.All.EqualTo(1));
+            Assert.That(after.Select(p => p.GetProperty("reading_confirmed").GetBoolean()), Has.All.True);
+        }
+
+        [Test]
         public async Task At_a_southern_site_the_motors_turn_the_right_way() {
             // The same misplaced axis in the device's directions (20′ clockwise of the pole, 10′ high): east-positive,
             // its azimuth error has the opposite sign from the north, and the move sent must not.

@@ -91,7 +91,7 @@ lib/widgets/imaging/guider_advanced_dialog.dart 15
 lib/widgets/imaging/guiding_assistant_dialog.dart 28
 lib/widgets/imaging/guiding_strip.dart 23
 lib/widgets/imaging/guiding_tune_dialog.dart 19
-lib/widgets/imaging/polar_align_panel.dart 23
+lib/widgets/imaging/polar_align_panel.dart 21
 lib/widgets/imaging/solve_panel.dart 10
 lib/widgets/library/bulk_action_bar.dart 25
 lib/widgets/library/frame_thumbnail.dart 4

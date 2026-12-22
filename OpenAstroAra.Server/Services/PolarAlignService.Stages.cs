@@ -68,12 +68,13 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>The camera a measurement shoots: the main camera (<paramref name="mainCamera"/>, when the profile's
         /// <c>polar_align.camera</c> is <c>main</c>) or the guide camera through the guider.</summary>
         /// <param name="blindFailover">A main-camera frame may fall back to the blind solver: a measurement's points
-        /// (the mount can be degrees off the pole), never the live loop's frames, which take one fast look and shoot again.</param>
+        /// (the mount can be degrees off the pole), never the live loop's frames, which take one fast look and shoot again. A live frame that does not solve posts no
+        /// message, on either camera: a turning knob blurs it, and the loop counts and shows it.</param>
         private LiveCapture CaptureWith(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, bool blindFailover, int gen) =>
             mainCamera is not null
                 ? (frameId, hint, s, timing, token) => CaptureMainCameraAsync(mainCamera, frameId, hint, s, blindFailover, gen, timing, token)
-                : (frameId, hint, s, timing, token) => CaptureAndSolveAsync(guiderClient, workDir, frameId, hint, s, gen, timing, token);
+                : (frameId, hint, s, timing, token) => CaptureAndSolveAsync(guiderClient, workDir, frameId, hint, s, live: !blindFailover, gen, timing, token);
 
         /// <summary>One main-camera frame: the camera's snapshot, solved with the main optics. A busy
         /// camera or an unsolved frame is one failed iteration (the loop's pause/retry path); unset
@@ -87,8 +88,11 @@ namespace OpenAstroAra.Server.Services {
             timing.ExposureSeconds = exposure;
             var start = Stopwatch.GetTimestamp();
             await PublishFrameStartedAsync(gen, frameId, exposure).ConfigureAwait(false);
+            var asked = DateTimeOffset.UtcNow;
             try {
                 var s = await mainCamera.CaptureAndSolveAsync(exposure, hint, blindFailover, ct).ConfigureAwait(false);
+                // The camera's own start time when it has one: its settings go out first, up to seconds on a slow link.
+                timing.MidExposure = (s.ExposureStart ?? asked) + TimeSpan.FromSeconds(exposure / 2.0);
                 // A result, solved or not, means the frame reached the solver: whatever failed before was
                 // the capture layer's and is over — an unsolved pole field is a sky/focus answer, like the
                 // guider path's. (A stale "camera busy" here would relabel it capture_rejected.)
@@ -186,16 +190,18 @@ namespace OpenAstroAra.Server.Services {
             var north = site.LatitudeDeg > 0;
             var (seedAltErr, seedAzErr) = PolarAlignGeometry.AxisError(
                 axis.RaDeg, axis.DecDeg, site.LatitudeDeg, site.LongitudeDeg, cTime);
-            var seedPointing = PolarAlignGeometry.PointingAltAz(
-                c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, cTime);
             LogSeedFit(axis.RaDeg, axis.DecDeg, axis.ConeDeg, mismatchDeg, seedAltErr, sigma.AltSigmaArcmin, seedAzErr, sigma.AzSigmaArcmin, sigma.TotalSigmaArcmin, sigma.Solves, sigma.Floor);
             SetFitSigma(gen, sigma);
 
             // ── live adjust: tracking OFF makes the camera direction stationary in alt/az, so
             // every subsequent solve's alt/az delta from the seed pointing is purely the user's
             // knob adjustment (§45.8) — and the loop needs no further turns. Confirmed off, and checked every frame.
-            await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
-            NoteReadoutReference(gen, seedPointing, site.LatitudeDeg);
+            // The mount followed the sky from the seed's last frame until then: the pointing the live frames are compared
+            // with is where it stopped, not where it stood at cTime.
+            var stoppedAt = await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
+            var seedPointing = PolarAlignGeometry.PointingAltAz(
+                c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, stoppedAt);
+            NoteReadoutReference(gen, seedPointing, PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg).AzDeg);
             ResetLiveSmoothing(gen);
             SetErrors(gen, seedAltErr, seedAzErr, "adjusting", frameId: null); // keeps the seed-c attempt's id
             await PublishProgressAsync(gen, 0, seedAltErr, seedAzErr, solved: true).ConfigureAwait(false);
@@ -207,29 +213,22 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>
-        /// §45.8 reverse-projection, one live frame: the pointing's alt/az delta since the seed is the knob adjustment seen
-        /// from the camera (rigid mount, tracking stopped); far from the pole it is mapped back to the axis's shift
-        /// (<see cref="PolarAlignGeometry.AxisShiftFromPointingShift"/>), a general small-angle model that holds at any
-        /// pointing (a start from here included) except with the camera near due east or west of the pole's azimuth. The
-        /// azimuth-knob shift is an ANGLE about the vertical; it becomes an arc-distance at the AXIS altitude (the pole's
-        /// altitude + current alt error), with the same east-positive sign convention as <see cref="PolarAlignGeometry.AxisError"/>.
+        /// §45.8 reverse-projection, one live frame: with tracking stopped the camera is fixed to the mount, so where it
+        /// points now against the seed gives the two knob turns (<see cref="PolarAlignGeometry.KnobTurns"/>: exact for
+        /// turns of up to a degree on each knob with the camera up to 75° high, a start from here included, unless it is nearly
+        /// square to the mount axis's azimuth; higher up a big turn can be read as another one). The turned axis is then
+        /// compared with the pole as the measurement does it (<see cref="PolarAlignGeometry.AxisErrorAt"/>).
         /// </summary>
         internal static (double AltErrArcmin, double AzErrArcmin) LiveReadout(double seedAltErr, double seedAzErr,
                 (double AltDeg, double AzDeg) seedPointing, double raDegJnow, double decDegJnow, DateTimeOffset at, SiteSettingsDto site) {
             ArgumentNullException.ThrowIfNull(site);
-            var north = site.LatitudeDeg > 0;
+            var axis = PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg);
             var p = PolarAlignGeometry.PointingAltAz(raDegJnow, decDegJnow, site.LatitudeDeg, site.LongitudeDeg, at);
             // Both pointings where the tube really points (refraction raises each solve), the fit's own frame.
-            var seedAltDeg = PolarAlignGeometry.ApparentAltitudeDeg(seedPointing.AltDeg);
-            var nowAltDeg = PolarAlignGeometry.ApparentAltitudeDeg(p.AltDeg);
-            var (altShiftDeg, azShiftDeg) = PolarAlignGeometry.AxisShiftFromPointingShift(
-                seedAltDeg, seedPointing.AzDeg, nowAltDeg - seedAltDeg,
-                Wrap180(p.AzDeg - seedPointing.AzDeg), site.LatitudeDeg);
-            var altErr = seedAltErr + altShiftDeg * 60.0;
-            var axisAltDeg = Math.Abs(site.LatitudeDeg) + altErr / 60.0;
-            var azErr = seedAzErr + azShiftDeg
-                * Math.Cos(axisAltDeg * Math.PI / 180.0) * 60.0 * (north ? 1.0 : -1.0);
-            return (altErr, azErr);
+            var (altTurnDeg, azTurnDeg) = PolarAlignGeometry.KnobTurns(axis.AltDeg, axis.AzDeg,
+                (PolarAlignGeometry.ApparentAltitudeDeg(seedPointing.AltDeg), seedPointing.AzDeg),
+                (PolarAlignGeometry.ApparentAltitudeDeg(p.AltDeg), p.AzDeg));
+            return PolarAlignGeometry.AxisErrorAt(axis.AltDeg + altTurnDeg, axis.AzDeg + azTurnDeg, site.LatitudeDeg);
         }
 
         // ── verify ───────────────────────────────────────────────────────────────────────────

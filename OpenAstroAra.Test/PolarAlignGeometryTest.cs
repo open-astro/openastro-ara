@@ -573,9 +573,8 @@ namespace OpenAstroAra.Test {
                 foreach (var (altMove, azMove) in new[] { (moveDeg, 0.0), (0.0, moveDeg), (-moveDeg, 0.0), (0.0, -moveDeg) }) {
                     var moved = Rotate(Rotate(camera, raiseAxis, altMove), clockwiseAxis, azMove);
                     var after = AltAzOf(moved);
-                    var dAz = ((after.AzDeg - seed.AzDeg + 540.0) % 360.0) - 180.0;
-                    var (altShift, azShift) = PolarAlignGeometry.AxisShiftFromPointingShift(
-                        seed.AltDeg, seed.AzDeg, after.AltDeg - seed.AltDeg, dAz, latitudeDeg);
+                    // The axis on the pole itself.
+                    var (altShift, azShift) = PolarAlignGeometry.KnobTurns(Math.Abs(latitudeDeg), poleAz, seed, after);
                     var where = $"lat {latitudeDeg}, {distanceDeg}° from the pole, position angle {positionAngle}°, move alt {altMove} az {azMove}";
                     Assert.That(altShift, Is.EqualTo(altMove).Within(moveDeg * 0.02), where);
                     Assert.That(azShift, Is.EqualTo(azMove).Within(moveDeg * 0.02), where);
@@ -583,21 +582,22 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        // #2072 — ψ is the camera's azimuth from the pole's: cos ψ is 1 facing the pole and 0 due east or west of it,
-        // in either hemisphere; the routine warns under PolarAlignService.WeakReadoutCosPsi.
-        [TestCase(45.0, 0.0, 1.0)]
-        [TestCase(45.0, 350.0, 0.985)]
-        [TestCase(45.0, 90.0, 0.0)]
-        [TestCase(45.0, 275.0, 0.087)]
-        [TestCase(-33.0, 180.0, 1.0)]
-        [TestCase(-33.0, 270.0, 0.0)]
-        [TestCase(-33.0, 95.0, 0.087)]
-        [TestCase(45.0, 120.0, -0.5)]
-        [TestCase(-33.0, 60.0, -0.5)]
+        // #2072 — ψ is the camera's azimuth from the mount axis's: cos ψ is 1 facing the way the axis does and 0 square
+        // to it, in either hemisphere; the routine warns under PolarAlignService.WeakReadoutCosPsi.
+        [TestCase(0.0, 0.0, 1.0)]
+        [TestCase(0.0, 350.0, 0.985)]
+        [TestCase(0.0, 90.0, 0.0)]
+        [TestCase(0.0, 275.0, 0.087)]
+        [TestCase(180.0, 180.0, 1.0)]
+        [TestCase(180.0, 270.0, 0.0)]
+        [TestCase(180.0, 95.0, 0.087)]
+        [TestCase(0.0, 120.0, -0.5)]
+        [TestCase(180.0, 60.0, -0.5)]
+        [TestCase(-4.0, 90.0, -0.070)]
         public void The_readout_cos_psi_is_one_facing_the_pole_and_zero_due_east_or_west_of_it(
-                double latitudeDeg, double seedAzDeg, double expected) {
+                double axisAzDeg, double seedAzDeg, double expected) {
             // Signed: past ψ = ±90° the altitude knob moves the camera the other way (#1983 keeps that sign).
-            Assert.That(PolarAlignGeometry.ReadoutCosPsi(seedAzDeg, latitudeDeg), Is.EqualTo(expected).Within(0.001));
+            Assert.That(PolarAlignGeometry.ReadoutCosPsi(seedAzDeg, axisAzDeg), Is.EqualTo(expected).Within(0.001));
         }
 
         // ── #2082: a point's frames averaged as unit vectors ─────────────────────────────────

@@ -42,7 +42,9 @@ class SimplePolarScreen extends SimpleScreen {
       : null;
 
   /// A routine that fails says why on the left, fading like any error
-  /// (user, 2026-11-04: not a sticky status pill).
+  /// (user, 2026-11-04: not a sticky status pill). Only one of a run that was
+  /// being followed, or that the rig tells of (with a reason): a status read
+  /// can also find one that ended long before.
   @override
   void listen(BuildContext context, WidgetRef ref) {
     ref.listen(polarAlignLiveProvider, (prev, next) {
@@ -50,6 +52,7 @@ class SimplePolarScreen extends SimpleScreen {
           next.phase != PolarAlignStates.failed) {
         return;
       }
+      if (prev?.isActive != true && next.errorReason == null) return;
       ref
           .read(simpleMessagesProvider.notifier)
           .show(

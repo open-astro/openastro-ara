@@ -83,8 +83,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: StoreWith(s => s with { FramesPerPoint = 3 }));
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             var progress = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignProgress).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
@@ -106,10 +105,10 @@ namespace OpenAstroAra.Test {
             // point counts the 1″ fallback per axis, and the fit's log line says which floor it used.
             var solver = new ScatterSolver();
             var logger = new CapturingLogger();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: NewStore(), logger: logger);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: NewStore(), logger: logger);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             var expected = ExpectedSigma(solver.RaOf("seed-a-1"), solver.RaOf("seed-b-1"), solver.RaOf("seed-c-1"), 1.0);
@@ -125,10 +124,10 @@ namespace OpenAstroAra.Test {
             // so the fit's σ is 1.2 times the 1″ fallback's, and the log line says how the floor was reached.
             var solver = new ScatterSolver { PixelScaleArcsec = 8.0 };
             var logger = new CapturingLogger();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: NewStore(), logger: logger);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: NewStore(), logger: logger);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             var (ra, rb, rc) = (solver.RaOf("seed-a-1"), solver.RaOf("seed-b-1"), solver.RaOf("seed-c-1"));
@@ -165,10 +164,10 @@ namespace OpenAstroAra.Test {
         public async Task Done_inside_the_tolerance_completes_even_while_the_error_plus_two_sigma_is_over_it() {
             var log = new RecordingLog();
             var store = NewStore();
-            using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), store: store, log: log);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), ws, store: store, log: log);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             var total = status.CurrentErrorArcmin!.Value;
             var sigma = status.CurrentSigmaArcmin!.Value;
             Assert.That(sigma, Is.GreaterThan(0.01), "the single-frame floor gives the fit a σ");
@@ -179,8 +178,9 @@ namespace OpenAstroAra.Test {
             await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
             await log.FirstRow.WaitAsync(SignalTimeout).ConfigureAwait(false);
             Assert.That(log.Rows.TryPeek(out var row) && row.Outcome == "complete", Is.True);
-            // The status gives the σ at 0.01′ (#2072 review); the row keeps it unrounded.
-            Assert.That(row!.FinalSigmaArcmin, Is.EqualTo(sigma).Within(0.005), "the row keeps the readout's σ");
+            // The measurement's status gives the σ at 0.01′ (#2072 review); the row keeps it unrounded, without the noise the
+            // live readings add on the screen.
+            Assert.That(row!.FinalSigmaArcmin, Is.EqualTo(sigma).Within(0.005), "the row keeps the fit's σ");
         }
 
         [Test]
@@ -205,10 +205,10 @@ namespace OpenAstroAra.Test {
             // the point is no surer than the solver's own precision of a mean of three, 1″ / √3.
             var solver = new ScatterSolver();
             var logger = new CapturingLogger();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: StoreWith(s => s with { FramesPerPoint = 3 }), logger: logger);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: StoreWith(s => s with { FramesPerPoint = 3 }), logger: logger);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             var expected = ExpectedSigma(solver.RaOf("seed-a-1"), solver.RaOf("seed-b-1"), solver.RaOf("seed-c-1"), 1.0 / Math.Sqrt(3.0));

@@ -114,7 +114,7 @@ namespace OpenAstroAra.Test {
             Assert.That(PolarAlignService.SafeTurnSpread(slow, 3).SpreadDeg, Is.LessThan(spread));
         }
 
-        // ── the smoothed live readout ────────────────────────────────────────────────────────
+        // ── the live readout (its rule: PolarAlignLiveSmootherTest) ───────────────────────────
 
         [Test]
         public void The_smoothed_live_readout_carries_its_own_sigma_and_jumps_far_less_than_single_readings() {
@@ -128,10 +128,9 @@ namespace OpenAstroAra.Test {
                 var alt = -0.3 + (0.4 * Gauss(rng));
                 var r = smoother.Add(alt, 0.5 + (0.4 * Gauss(rng)));
                 raw.Add(alt);
-                if (i >= PolarAlignLiveSmoother.Window) {
+                if (r.Samples == PolarAlignLiveSmoother.Window) { // a reading out of line is shown alone, and starts again
                     shown.Add(r.AltArcmin);
-                    sigmas.Add(r.AltSigmaArcmin!.Value);
-                    Assert.That(r.Samples, Is.EqualTo(PolarAlignLiveSmoother.Window));
+                    sigmas.Add(r.AltSigmaArcmin);
                 }
             }
             static double Sd(IReadOnlyList<double> v) {
@@ -139,6 +138,7 @@ namespace OpenAstroAra.Test {
                 return Math.Sqrt(v.Sum(x => (x - m) * (x - m)) / (v.Count - 1));
             }
             var expected = 0.4 / Math.Sqrt(PolarAlignLiveSmoother.Window);
+            Assert.That(shown, Has.Count.GreaterThan(200), "still knobs are averaged over the full window most of the time");
             Assert.That(Sd(shown), Is.LessThan(Sd(raw) / 2.0), "the shown value jumps far less than a single reading");
             Assert.That(sigmas.Average(), Is.EqualTo(expected).Within(0.03), "its own σ is the noise of an 8-reading mean");
             Assert.That(Sd(shown), Is.EqualTo(expected).Within(0.04), "and that σ is what the shown value really scatters by");
@@ -155,17 +155,18 @@ namespace OpenAstroAra.Test {
             }
             Assert.That(r.SigmaArcmin, Is.LessThanOrEqualTo(PolarAlignLiveSmoother.SteadySigmaArcmin));
 
-            // A 5′ knob turn: the window starts again from it, not averaged with the old readings.
+            // A 5′ knob turn: shown at once, and the second reading there starts the average again.
             r = smoother.Add(6.0, 2.0);
-            Assert.That((r.Restarted, r.Samples, r.AltArcmin, r.Steady), Is.EqualTo((true, 1, 6.0, false)));
-            Assert.That(r.SigmaArcmin, Is.Null, "one reading has no noise estimate");
+            Assert.That((r.Restarted, r.Samples, r.AltArcmin, r.Steady), Is.EqualTo((false, 1, 6.0, false)));
+            r = smoother.Add(6.1, 2.0);
+            Assert.That((r.Restarted, r.Samples, r.AltArcmin, r.Steady), Is.EqualTo((true, 1, 6.1, false)));
 
             // Readings that swing by 2′ are never steady: their mean is not sure to 0.25′.
             var noisy = new PolarAlignLiveSmoother();
             for (var i = 0; i < 8; i++) {
                 r = noisy.Add(i % 2 == 0 ? 0.0 : 2.0, 0.0);
+                Assert.That(r.Steady, Is.False);
             }
-            Assert.That(r.Steady, Is.False);
         }
 
         // ── the repeat test ──────────────────────────────────────────────────────────────────
