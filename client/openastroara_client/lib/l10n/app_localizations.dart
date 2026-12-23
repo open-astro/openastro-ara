@@ -2490,6 +2490,78 @@ abstract class AppLocalizations {
   /// **'{mode}, running'**
   String shellRailTabRunning(String mode);
 
+  /// Phone app, top bar: the button that shows every connected device, and the title of what it opens. Short: about 40 px
+  ///
+  /// In en, this message translates to:
+  /// **'Gear'**
+  String get shellGear;
+
+  /// Phone app, Settings: the line under Rig; what is behind it
+  ///
+  /// In en, this message translates to:
+  /// **'Name, place, storage and help'**
+  String get shellSettingsRigHint;
+
+  /// Phone app, Settings: the row to the telescope's and the cameras' figures
+  ///
+  /// In en, this message translates to:
+  /// **'Telescope and cameras'**
+  String get shellSettingsOptics;
+
+  /// Phone app, Settings: the line under All devices
+  ///
+  /// In en, this message translates to:
+  /// **'Connect, add or remove'**
+  String get shellSettingsDevicesHint;
+
+  /// Phone app, Gear panel: the last tile, which opens Settings at the list of devices to add or connect one
+  ///
+  /// In en, this message translates to:
+  /// **'All devices'**
+  String get shellGearAll;
+
+  /// Phone app, bottom bar of a page that is none of the menu's own: the button that opens the menu
+  ///
+  /// In en, this message translates to:
+  /// **'Menu'**
+  String get shellMenu;
+
+  /// Phone app, Polar align: the first of four steps in a row over its panel; 12 px, about 75 px each
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get polarStepHome;
+
+  /// No description provided for @polarStepMeasure.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure'**
+  String get polarStepMeasure;
+
+  /// No description provided for @polarStepAdjust.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust'**
+  String get polarStepAdjust;
+
+  /// No description provided for @polarStepCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check'**
+  String get polarStepCheck;
+
+  /// Heading in the phone app's menu, over Library, Stats, Sky Album, Monitor, Best and Info
+  ///
+  /// In en, this message translates to:
+  /// **'Pages'**
+  String get shellMenuPages;
+
+  /// Calibration on the phone's 58 px menu button, where the whole word doesn't fit; the menu itself writes it whole
+  ///
+  /// In en, this message translates to:
+  /// **'Calib.'**
+  String get shellDeckCalibration;
+
   /// Simple Mode screen reader label of the mode button on the right rail; mode is the mode name
   ///
   /// In en, this message translates to:
@@ -3095,6 +3167,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit {name}'**
   String planEditTarget(String name);
+
+  /// Phone app, the Plan sheet: opens the search and the lists of targets
+  ///
+  /// In en, this message translates to:
+  /// **'Find a target'**
+  String get planFindTarget;
 
   /// Plan sheet search field hint
   ///
@@ -11440,6 +11518,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'for the rest of tonight · updated {time}'**
   String bestSubtitle(String time);
+
+  /// Phone app: a page's button in the bottom bar; 12 px, about 70 px wide
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get phoneSearch;
+
+  /// Phone app, Library: the bar's button (and its sheet) to group and filter the sessions; 12 px, about 70 px wide
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions'**
+  String get phoneSessions;
+
+  /// Phone app, Sky Album: the bar's button (and its sheet) for the catalogs shown; 12 px, about 70 px wide
+  ///
+  /// In en, this message translates to:
+  /// **'Catalogs'**
+  String get phoneCatalogs;
+
+  /// Phone app, Sky Map: the title over the Go to question
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mount?'**
+  String get phoneMoveMount;
+
+  /// Phone app, Tonight's Best: the bar's button and its sheet; 12 px, about 70 px wide
+  ///
+  /// In en, this message translates to:
+  /// **'Filter'**
+  String get phoneFilter;
+
+  /// Phone app, Tonight's Best: the same button with how many filters are on
+  ///
+  /// In en, this message translates to:
+  /// **'Filter · {count}'**
+  String phoneFilterCount(int count);
+
+  /// Phone app, over the list: how it is sorted; the filters follow
+  ///
+  /// In en, this message translates to:
+  /// **'Sort: {sort}'**
+  String bestSortedBy(String sort);
+
+  /// Phone app, Sort sheet: under Best
+  ///
+  /// In en, this message translates to:
+  /// **'Height, time left, moon and fit together'**
+  String get bestSortScoreHint;
+
+  /// Under Most hours
+  ///
+  /// In en, this message translates to:
+  /// **'Most time left before dawn'**
+  String get bestSortHoursHint;
+
+  /// Under Transit
+  ///
+  /// In en, this message translates to:
+  /// **'Reaches its highest point first'**
+  String get bestSortTransitHint;
+
+  /// Under Altitude now
+  ///
+  /// In en, this message translates to:
+  /// **'Highest in the sky right now'**
+  String get bestSortAltitudeHint;
+
+  /// Phone app, over the list: the peak altitude filter
+  ///
+  /// In en, this message translates to:
+  /// **'above {deg}°'**
+  String bestAbove(int deg);
+
+  /// Phone app, Filter sheet: closes it over the list
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Show 1 target} other{Show {count} targets}}'**
+  String bestShowTargets(int count);
+
+  /// Phone app, a target's row: how long it can still be imaged tonight
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h left'**
+  String bestHoursLeft(String hours);
+
+  /// A target's card: hours left, over 'left tonight'
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} h'**
+  String bestHoursShort(String hours);
+
+  /// Phone app, a target's row: it is not up yet
+  ///
+  /// In en, this message translates to:
+  /// **'from {time}'**
+  String bestFrom(String time);
+
+  /// A target's card, under the hours
+  ///
+  /// In en, this message translates to:
+  /// **'left tonight'**
+  String get bestFactLeft;
+
+  /// A target's card, under the time it stands highest
+  ///
+  /// In en, this message translates to:
+  /// **'highest'**
+  String get bestFactHighest;
+
+  /// A target's card, under its greatest altitude
+  ///
+  /// In en, this message translates to:
+  /// **'at its best'**
+  String get bestFactPeak;
+
+  /// A target's card: beside the hours, from–to
+  ///
+  /// In en, this message translates to:
+  /// **'Can be imaged'**
+  String get bestFactWindow;
+
+  /// A target's card: over the reasons
+  ///
+  /// In en, this message translates to:
+  /// **'Why it is on the list'**
+  String get bestWhyHead;
+
+  /// A target's card: closes the page over the sky
+  ///
+  /// In en, this message translates to:
+  /// **'Show on the Sky Map'**
+  String get bestShowSky;
 
   /// Plan sheet button that opens Tonight's Best
   ///

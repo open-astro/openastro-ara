@@ -80,6 +80,7 @@ import '../../widgets/equipment/switch_port_layout.dart'
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart' show StatusBlink, StatusDot;
 import 'simple_preview_panel.dart' show SimpleStopSquare, kSimpleText;
+import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimpleSegment, SimpleSegments, simpleRailScale;
 import 'simple_mount_controls.dart';
 import 'simple_mount_limits.dart';
@@ -107,29 +108,61 @@ class SimpleDeviceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = status;
-    final color = switch (s?.connectionState) {
-      EquipmentConnectionState.connected => AraColors.accentConnected,
-      EquipmentConnectionState.connecting ||
-      EquipmentConnectionState.waiting => AraColors.accentInfo,
-      EquipmentConnectionState.error => AraColors.accentError,
-      _ => AraColors.textDisabled,
-    };
-    return Row(
-      spacing: AraSpace.s8,
-      children: [
-        StatusDot(
-          color: color,
-          ring: (s?.isConnecting ?? false) || (s?.isWaiting ?? false),
-        ),
-        Expanded(
-          child: Text(
-            s == null || s.name.isEmpty ? type : '$type · ${s.name}',
-            style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
+    return _WindowHeader(
+      dot: simpleDeviceDot(s),
+      title: s == null || s.name.isEmpty ? type : '$type · ${s.name}',
     );
   }
+}
+
+/// A device's state as its window's dot.
+StatusDot simpleDeviceDot(EquipmentDeviceStatus? s) => StatusDot(
+  color: switch (s?.connectionState) {
+    EquipmentConnectionState.connected => AraColors.accentConnected,
+    EquipmentConnectionState.connecting ||
+    EquipmentConnectionState.waiting => AraColors.accentInfo,
+    EquipmentConnectionState.error => AraColors.accentError,
+    _ => AraColors.textDisabled,
+  },
+  ring: (s?.isConnecting ?? false) || (s?.isWaiting ?? false),
+);
+
+/// The guider's, whose states are its own.
+StatusDot simpleGuiderDot(GuiderConnectionState? state) => StatusDot(
+  color: switch (state) {
+    GuiderConnectionState.connected => AraColors.accentConnected,
+    GuiderConnectionState.connecting ||
+    GuiderConnectionState.waiting => AraColors.accentInfo,
+    GuiderConnectionState.error => AraColors.accentError,
+    _ => AraColors.textDisabled,
+  },
+  ring:
+      state == GuiderConnectionState.connecting ||
+      state == GuiderConnectionState.waiting,
+);
+
+class _WindowHeader extends StatelessWidget {
+  const _WindowHeader({required this.dot, required this.title});
+
+  final Widget dot;
+  final String title;
+
+  // An upright phone's sheet has the device's name and state on it.
+  @override
+  Widget build(BuildContext context) => PhoneLook.of(context)
+      ? const SizedBox.shrink()
+      : Row(
+          spacing: AraSpace.s8,
+          children: [
+            dot,
+            Expanded(
+              child: Text(
+                title,
+                style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        );
 }
 
 /// Under the header of a window whose device is not connected: that it connects,
@@ -312,12 +345,10 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
         _versions(context, ref.watch(deviceDriverProvider('camera')).value),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-camera'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
       // Tight: each row is already 44 pt, and a slider sits under its row.
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -635,7 +666,27 @@ Widget simpleWindowRow(
   bool labelInControl = false,
 }) => LayoutBuilder(
   key: Key('simple-window-row-$id'),
-  builder: (context, box) => box.maxWidth < kSimpleWindowControlWidth + 96
+  builder: (context, box) => PhoneLook.of(context)
+      // Side by side as long as the words and the control have the room.
+      ? ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            heightFactor: 1,
+            child: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              spacing: AraSpace.s12,
+              children: [
+                ExcludeSemantics(
+                  excluding: labelInControl,
+                  child: Text(label, style: kPhoneText),
+                ),
+                value,
+              ],
+            ),
+          ),
+        )
+      : box.maxWidth < kSimpleWindowControlWidth + 96
       ? Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: AraSpace.s4,
@@ -761,7 +812,23 @@ class _OnOff extends StatelessWidget {
   final bool fill;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget build(BuildContext context) =>
+      // A choice between two things ("Open" / "Closed") stays a pair.
+      PhoneLook.of(context) && known && !fill && ids.$2 == 'off'
+      ? PhoneSwitch(
+          id: id,
+          on: on,
+          words: (
+            labels?.$1 ?? context.l10n.deviceOn,
+            labels?.$2 ?? context.l10n.deviceOff,
+          ),
+          onId: ids.$1,
+          group: group,
+          onChanged: enabled ? onChanged : null,
+        )
+      : _pair(context);
+
+  Widget _pair(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: AraColors.tileFill,
       borderRadius: BorderRadius.circular(AraRadius.container),
@@ -815,6 +882,18 @@ class SimpleChipsRow<T> extends StatelessWidget {
     spacing: AraSpace.s4,
     children: [
       Text(label, style: kSimpleText),
+      // Few enough to share an upright phone's line.
+      if (PhoneLook.of(context) &&
+          options.length <= 3 &&
+          MediaQuery.textScalerOf(context).scale(1) <= 1.3)
+        SimpleSegments<T?>(
+          keyPrefix: keyPrefix,
+          group: label,
+          options: options,
+          selected: selected,
+          onPick: (v) => onPick(v as T),
+        )
+      else
       Wrap(
         spacing: AraSpace.s4,
         runSpacing: AraSpace.s4,
@@ -1293,18 +1372,16 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       _addPadAndPointing(context, children, m, planRunning: planRunning);
       // #2044 — what the mount must not do, across the full width under the
       // rows and the pad, so the pad and Check stay at the top of the window.
-      children.add(const SimpleMountLimits());
+      children.add(const PhoneLoose(child: SimpleMountLimits()));
     }
     if (widget.inSettings) {
       children.addAll(
         _versions(context, ref.watch(deviceDriverProvider('telescope')).value),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-mount'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -1364,6 +1441,24 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
         : null;
     final pointing = SimpleMountPointingRow(mount: m, busy: checkBusy);
     const divider = Divider(height: AraSpace.s12, color: AraColors.border);
+    final result = SimpleMountPointingResult(
+      busy: checkBusy,
+      idle: !planRunning && !guiding && !m.isBusy && !m.parked,
+    );
+    if (PhoneLook.of(context)) {
+      children.addAll([
+        divider,
+        PhoneCell(
+          padding: const EdgeInsets.all(AraSpace.s12),
+          child: Center(child: pad),
+        ),
+        divider,
+        pointing,
+        result,
+        divider,
+      ]);
+      return;
+    }
     final rows = children.sublist(1);
     children.removeRange(1, children.length);
     children
@@ -1397,12 +1492,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                 ),
         ),
       )
-      ..add(
-        SimpleMountPointingResult(
-          busy: checkBusy,
-          idle: !planRunning && !guiding && !m.isBusy && !m.parked,
-        ),
-      );
+      ..add(result);
   }
 
   // Item L — a park or Home refused for an unverified mount asks "Is the
@@ -2134,11 +2224,9 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         ..._versions(context, ref.watch(deviceDriverProvider('focuser')).value),
       ]);
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-focuser'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }
@@ -2741,34 +2829,12 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
   Widget build(BuildContext context) {
     final g = ref.watch(guiderStatusProvider).value;
     final camera = ref.watch(deviceDriverProvider('guidecamera')).value;
-    final colour = switch (g?.connectionState) {
-      GuiderConnectionState.connected => AraColors.accentConnected,
-      GuiderConnectionState.connecting ||
-      GuiderConnectionState.waiting => AraColors.accentInfo,
-      GuiderConnectionState.error => AraColors.accentError,
-      _ => AraColors.textDisabled,
-    };
     final children = <Widget>[
-      Row(
-        spacing: AraSpace.s8,
-        children: [
-          StatusDot(
-            color: colour,
-            ring: switch (g?.connectionState) {
-              GuiderConnectionState.connecting ||
-              GuiderConnectionState.waiting => true,
-              _ => false,
-            },
-          ),
-          Expanded(
-            child: Text(
-              camera?.name == null
-                  ? context.l10n.deviceGuiderCamera
-                  : '${context.l10n.deviceGuiderCamera} · ${camera!.name}',
-              style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
+      _WindowHeader(
+        dot: simpleGuiderDot(g?.connectionState),
+        title: camera?.name == null
+            ? context.l10n.deviceGuiderCamera
+            : '${context.l10n.deviceGuiderCamera} · ${camera!.name}',
       ),
     ];
     if (g == null || !g.isConnected) {
@@ -2805,11 +2871,9 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
       ),
     );
     if (widget.inSettings) children.addAll(_versions(context, camera));
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-guider'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }
@@ -3299,11 +3363,9 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
         _versions(context, ref.watch(deviceDriverProvider('rotator')).value),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-rotator'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }
@@ -3678,11 +3740,9 @@ class _SimpleFilterWheelWindowState
         ),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-filterwheel'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -3839,6 +3899,8 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
     final async = ref.watch(switchListProvider);
     final acting = ref.watch(switchActingProvider);
     final fan = ref.watch(coolingFanProvider).value ?? CoolingFan.none;
+    // Settings lists the versions and the sensors too, in its own columns.
+    final phone = PhoneLook.of(context) && !widget.inSettings;
     final connected = [
       for (final d in async.value ?? const <SwitchDevice>[])
         if (d.isConnected) d,
@@ -3868,17 +3930,9 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
         ),
     ].where((e) => widget.inSettings || e.ports.isNotEmpty).toList();
     final children = <Widget>[
-      Row(
-        spacing: AraSpace.s8,
-        children: [
-          StatusDot.of(switchChipLevel(async, acting: acting)),
-          Expanded(
-            child: Text(
-              l10n.shellSwitches,
-              style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
+      _WindowHeader(
+        dot: StatusDot.of(switchChipLevel(async, acting: acting)),
+        title: l10n.shellSwitches,
       ),
     ];
     final waiting = async.value?.any((d) => d.isWaiting) ?? false;
@@ -3905,6 +3959,20 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
     final locked = acting || _asked != null;
     for (final (i, (:device, :ports, :readings)) in devices.indexed) {
       final name = device.name.isEmpty ? l10n.shellSwitches : device.name;
+      if (phone) {
+        children.add(
+          PhoneGroup(
+            key: Key('simple-switch-device-${device.deviceId}'),
+            head: ports.isEmpty
+                ? name
+                : l10n.deviceSwitchPorts(name, ports.length),
+            rows: [
+              for (final p in ports) PhoneCell(child: _port(device, p, locked)),
+            ],
+          ),
+        );
+        continue;
+      }
       children.add(
         Column(
           key: Key('simple-switch-device-${device.deviceId}'),
@@ -3954,11 +4022,9 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
         ),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-switches'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -4362,11 +4428,9 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
         _versions(context, ref.watch(deviceDriverProvider('flatdevice')).value),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-flat'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -4613,11 +4677,9 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         ),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-weather'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -5421,11 +5483,9 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
         _versions(context, ref.watch(deviceDriverProvider('dome')).value),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-dome'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -6242,11 +6302,9 @@ class _SimpleSafetyMonitorWindowState
         ),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-safety'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }

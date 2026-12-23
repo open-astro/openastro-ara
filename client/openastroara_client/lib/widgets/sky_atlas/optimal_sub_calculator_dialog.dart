@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../screens/simple/phone_page.dart' show pageBar;
 import '../../state/planning/planning_prefs_state.dart';
 import '../../state/planning/sky_model_calibration_state.dart';
 import '../../state/settings/camera_electronics_state.dart';
@@ -55,10 +56,15 @@ Future<void> openSubCalculatorPage(BuildContext context, WidgetRef ref) {
   final form = _seededForm(ref);
   return Navigator.of(context).push(
     AraPageRoute<void>(
-      builder: (context) => Scaffold(
-        appBar: AppBar(
-          title: Text(context.l10n.subCalculatorTitle),
-          actions: const [HelpIcon(helpKey: 'plan.optimal_sub_calculator')],
+      builder: (_) => Builder(builder: (context) => Scaffold(
+        appBar: pageBar(
+          context,
+          title: context.l10n.subCalculatorTitle,
+          about: const HelpIcon(helpKey: 'plan.optimal_sub_calculator'),
+          AppBar(
+            title: Text(context.l10n.subCalculatorTitle),
+            actions: const [HelpIcon(helpKey: 'plan.optimal_sub_calculator')],
+          ),
         ),
         body: SingleChildScrollView(
           padding: const EdgeInsets.all(AraSpace.s16),
@@ -69,7 +75,7 @@ Future<void> openSubCalculatorPage(BuildContext context, WidgetRef ref) {
             ),
           ),
         ),
-      ),
+      )),
     ),
   );
 }

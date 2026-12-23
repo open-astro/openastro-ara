@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+import '../../screens/simple/phone_sheet.dart' show PhoneSheetHeader;
 import '../../services/notifications_api.dart';
 import '../../state/notifications/notifications_state.dart';
 import '../../theme/ara_colors.dart';
@@ -177,9 +178,13 @@ class NotificationList extends ConsumerWidget {
     super.key,
     required this.onClose,
     this.footer = const [],
+    this.phone = false,
   });
 
   final VoidCallback onClose;
+
+  /// On an upright phone's sheet: its header, and larger targets.
+  final bool phone;
 
   /// Always in view under the list; on a small or sideways phone the first rows
   /// of the list, scrolling with it.
@@ -206,7 +211,21 @@ class NotificationList extends ConsumerWidget {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _Header(unread: unread, onClose: onClose),
+              if (phone)
+                PhoneSheetHeader(
+                  title: context.l10n.noticesTitle,
+                  about: unread == 0
+                      ? null
+                      : TextButton(
+                          onPressed: () => ref
+                              .read(notificationInboxProvider.notifier)
+                              .markAllRead(),
+                          child: Text(context.l10n.noticesMarkAllRead),
+                        ),
+                  onClose: onClose,
+                )
+              else
+                _Header(unread: unread, onClose: onClose),
               Flexible(
                 child: AnimatedSize(
                   duration: const Duration(milliseconds: 180),

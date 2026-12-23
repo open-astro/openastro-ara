@@ -136,7 +136,7 @@ void main() {
       final container = await showLook(tester, look, _rig());
       expect(await follow(tester, look, _all), isNull);
       for (final back in [
-        () => tester.tap(find.byType(BackButtonIcon).hitTestable()),
+        () => tester.tap(find.byTooltip('Back').hitTestable().last),
         () => tester.binding.handlePopRoute(),
       ]) {
         await tester.tap(find.text('When to stop').first);

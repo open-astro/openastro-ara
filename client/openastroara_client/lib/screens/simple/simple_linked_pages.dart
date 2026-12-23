@@ -8,6 +8,7 @@ import '../../theme/ara_metrics.dart';
 import '../../widgets/help_dialog.dart';
 import '../../widgets/page_with_stop.dart';
 import '../../widgets/preflight/pre_sleep_check.dart';
+import 'phone_page.dart' show pageBar;
 import 'simple_rig_storage.dart' show SimpleHostedText;
 
 /// What the full UI shows and Simple Mode only links to (record 0027 rule 5),
@@ -44,8 +45,12 @@ Future<void> _open(
   List<Widget> children,
 ) => Navigator.of(context).push(
   AraPageRoute<void>(
-    builder: (context) => Scaffold(
-      appBar: AppBar(title: Text(title(context.l10n))),
+    builder: (_) => Builder(builder: (context) => Scaffold(
+      appBar: pageBar(
+        context,
+        title: title(context.l10n),
+        AppBar(title: Text(title(context.l10n))),
+      ),
       body: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -63,6 +68,6 @@ Future<void> _open(
           ),
         ),
       ),
-    ),
+    )),
   ),
 );

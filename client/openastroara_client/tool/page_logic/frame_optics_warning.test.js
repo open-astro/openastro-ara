@@ -27,7 +27,7 @@ function render(chart, optics) {
   const p = loadPageFunctions(['renderFramePanel'], {
     CHART: chart, API: 'http://daemon', optics,
     frameRotDeg: 0, frameCols: 1, frameRows: 1, frameOverlap: 10, frameOn: true,
-    frameRaDeg: 10.685, frameCatPaDeg: null,
+    frameRaDeg: 10.685, frameTargetRaDeg: 10.685, frameCatPaDeg: null,
     document: { getElementById: (id) => (els[id] = els[id] || el()), querySelector: () => null },
     fmtFovDeg: (x) => x.toFixed(2) + '°', snapEnabled: () => false, setFrameCoordText() {},
   });

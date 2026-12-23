@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../screens/simple/phone_sheet.dart' show PhoneLook;
 import '../../screens/simple/simple_shell.dart' show SimpleSegments;
 import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 import '../../state/sky_atlas/tonight_sky_state.dart';
@@ -9,7 +10,8 @@ import '../../state/sky_atlas/tonights_best_list_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 
-String _minHhmm(int m) =>
+/// A minute of the day as a clock time.
+String bestMinute(int m) =>
     '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
 
 /// Sort, the filters and the count of Tonight's Best, the same in both looks:
@@ -69,7 +71,7 @@ class BestControls extends ConsumerWidget {
                     (BestSort.transit, l10n.bestSortTransit, 'transit'),
                     (BestSort.altitudeNow, l10n.bestSortAltitude, 'altitude'),
                   ])
-                    _Chip(
+                    BestChip(
                       key: Key('best-sort-$id'),
                       group: l10n.bestSort,
                       label: label,
@@ -142,22 +144,22 @@ class BestControls extends ConsumerWidget {
             child: Row(
               spacing: AraSpace.s8,
               children: [
-                _Chip(
+                BestChip(
                   key: const Key('best-window-any'),
                   label: l10n.bestHoursAny,
                   selected: choices.windowFromMin == null,
                   onTap: n.clearWindow,
                 ),
-                _Chip(
+                BestChip(
                   key: const Key('best-window-pick'),
                   label: choices.windowFromMin == null
                       ? l10n.bestHoursPick
                       : l10n.bestHoursRange(
-                          _minHhmm(choices.windowFromMin!),
-                          _minHhmm(choices.windowToMin!),
+                          bestMinute(choices.windowFromMin!),
+                          bestMinute(choices.windowToMin!),
                         ),
                   selected: choices.windowFromMin != null,
-                  onTap: () => _pickWindow(context, choices, n),
+                  onTap: () => pickBestWindow(context, choices, n),
                 ),
               ],
             ),
@@ -171,7 +173,7 @@ class BestControls extends ConsumerWidget {
               spacing: AraSpace.s8,
               children: [
                 for (final (t, label, id) in types)
-                  _Chip(
+                  BestChip(
                     key: Key('best-type-$id'),
                     label: label,
                     selected: t == null
@@ -212,7 +214,7 @@ String? bestCount(BuildContext context, WidgetRef ref) {
 /// From, then To, in the system time picker; backing out of either keeps
 /// the range as it was. Hours are the device's local day, as the rows show,
 /// and read 24-hour like the chip and the rows.
-Future<void> _pickWindow(
+Future<void> pickBestWindow(
   BuildContext context,
   BestChoices choices,
   TonightsBestChoicesNotifier n,
@@ -241,8 +243,9 @@ Future<void> _pickWindow(
   n.setWindow(from.hour * 60 + from.minute, to.hour * 60 + to.minute);
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({
+/// One of a set of choices, solid blue when picked.
+class BestChip extends StatelessWidget {
+  const BestChip({
     super.key,
     required this.label,
     this.group,
@@ -270,13 +273,16 @@ class _Chip extends StatelessWidget {
         borderRadius: BorderRadius.circular(AraRadius.container),
         child: Container(
           constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: PhoneLook.of(context) ? 6 : 14,
+          ),
           child: Center(
             widthFactor: 1,
             heightFactor: 1,
             child: Text(
               label,
-              maxLines: 1,
+              textAlign: TextAlign.center,
+              maxLines: PhoneLook.of(context) ? 2 : 1,
               style: kSimpleText.copyWith(
                 color: selected
                     ? AraColors.selectionFg

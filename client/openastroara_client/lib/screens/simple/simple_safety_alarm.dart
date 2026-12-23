@@ -14,6 +14,7 @@ import '../../widgets/emergency_stop_button.dart' show EmergencyStopButton;
 import '../../widgets/safety_alarm.dart';
 import '../../widgets/shutdown_window.dart';
 import '../../theme/ara_metrics.dart';
+import 'phone_page.dart' show phonePageBar;
 import 'simple_message_pills.dart';
 import 'simple_shell.dart'
     show
@@ -96,8 +97,8 @@ final popupOnTopObserver = PopupOnTopObserver();
 
 /// The message pills over a page pushed on the shell: top left as ever, under
 /// its app bar and clear of Back; on a phone, where they would cover the page's
-/// own controls, one line beside Stop ([SimpleMessageFold]), or at the top over
-/// a dialog. An Overlay of its own, for the × tooltip.
+/// own controls, one line beside Stop ([SimpleMessageFold]), upright over the
+/// page's bar, or at the top over a dialog. An Overlay of its own, for the × tooltip.
 class _MessagesOverRoutes extends StatelessWidget {
   const _MessagesOverRoutes();
 
@@ -109,9 +110,17 @@ class _MessagesOverRoutes extends StatelessWidget {
       child: Overlay(
         initialEntries: [
           OverlayEntry(
-            builder: (_) => ValueListenableBuilder(
-              valueListenable: popupOnTopObserver.onTop,
-              builder: (_, popup, _) => _RoutePills(overPopup: popup),
+            builder: (_) => ListenableBuilder(
+              listenable: Listenable.merge([
+                popupOnTopObserver.onTop,
+                phonePageBar,
+              ]),
+              builder: (_, _) => _RoutePills(
+                overPopup:
+                    popupOnTopObserver.onTop.value ||
+                    (phonePageBar.value?.sheet ?? false),
+                bar: phonePageBar.value?.height,
+              ),
             ),
           ),
         ],
@@ -121,9 +130,13 @@ class _MessagesOverRoutes extends StatelessWidget {
 }
 
 class _RoutePills extends ConsumerStatefulWidget {
-  const _RoutePills({required this.overPopup});
+  const _RoutePills({required this.overPopup, this.bar});
 
+  /// Over a dialog or one of a page's own sheets.
   final bool overPopup;
+
+  /// How high the bar under an upright phone's page is; null: no such page.
+  final double? bar;
 
   @override
   ConsumerState<_RoutePills> createState() => _RoutePillsState();
@@ -179,10 +192,14 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
     final above = open && beside < 240;
     final popup = widget.overPopup;
     final popupTop = media.padding.top + AraSpace.s8;
+    // Upright the bar fills the whole row: the line stands over it.
+    final bar = widget.bar;
     final bottom =
         math.max(media.padding.bottom, media.viewInsets.bottom) +
-        AraSpace.s8 +
-        (above
+        (bar ?? AraSpace.s8) +
+        (bar != null
+            ? 0
+            : above
             ? stop + AraSpace.s8
             : open || popup
             ? 0
@@ -194,7 +211,7 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
           right:
               media.padding.right +
               AraSpace.s12 +
-              (above || popup ? 0 : AraSpace.s12 + stop),
+              (above || popup || bar != null ? 0 : AraSpace.s12 + stop),
           top: popup ? popupTop : null,
           bottom: popup ? null : bottom,
           child: Align(

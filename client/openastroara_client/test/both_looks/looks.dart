@@ -222,6 +222,7 @@ Future<ProviderContainer> showLook(
   bool frame = true,
   DateTime Function()? clock,
   bool rigSetup = false,
+  List<Object> overrides = const [],
 }) async {
   HttpOverrides.global = rig;
   final report = FlutterError.onError;
@@ -236,6 +237,7 @@ Future<ProviderContainer> showLook(
   addTearDown(tester.view.reset);
   final container = ProviderContainer(
     overrides: [
+      ...overrides.cast(),
       companionPlatformProvider.overrideWithValue(
         look == Look.phone ? TargetPlatform.iOS : TargetPlatform.linux,
       ),

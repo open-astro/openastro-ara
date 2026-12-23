@@ -19,6 +19,8 @@ import '../../widgets/sky_atlas/best_controls.dart';
 import '../../widgets/sky_atlas/optimal_sub_calculator_dialog.dart';
 import '../../widgets/sky_atlas/target_why.dart';
 import '../../state/settings/site_settings_state.dart';
+import 'phone_page.dart' show phonePageOf;
+import 'simple_best_phone.dart';
 import 'simple_plan_panel.dart' show simpleSelectionOf;
 import 'simple_shell.dart' show kSimpleStopSize, simpleRailScale;
 
@@ -37,6 +39,7 @@ class TonightsBestScreen extends ConsumerWidget {
     required this.onBack,
     this.onSearch,
     this.onSetSite,
+    this.onShowSky,
   });
 
   /// Image this with no plan running: the shell closes this page and opens
@@ -47,6 +50,9 @@ class TonightsBestScreen extends ConsumerWidget {
   /// The empty states' actions (Search, Set site); the shell wires both.
   final VoidCallback? onSearch;
   final VoidCallback? onSetSite;
+
+  /// A target's card on a phone: closes this page over the sky, on it.
+  final VoidCallback? onShowSky;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -119,6 +125,30 @@ class TonightsBestScreen extends ConsumerWidget {
       (_, AsyncData()) => null,
       _ => const _Skeleton(),
     };
+    if (phonePageOf(context)) {
+      void pick(TonightSkyObject o) => ref
+          .read(planetariumSelectionProvider.notifier)
+          .set(simpleSelectionOf(o));
+      return Scaffold(
+        key: const Key('best-screen'),
+        backgroundColor: AraColors.bgPrimary,
+        body: PhoneBestPage(
+          empty: empty,
+          controls: showControls,
+          note: linkUp ? null : const _OfflineNote(),
+          onBack: onBack,
+          onQueue: (o) => _addToQueue(context, ref, o),
+          onImage: (o) {
+            pick(o);
+            onImage(o);
+          },
+          onShowSky: (o) {
+            pick(o);
+            (onShowSky ?? onBack)();
+          },
+        ),
+      );
+    }
     final stop = kSimpleStopSize * simpleRailScale(context);
     // One scrolling page: on a phone the controls would leave the rows no room.
     return Scaffold(
@@ -548,31 +578,41 @@ class _RowState extends ConsumerState<_Row> {
 
   Future<void> _image(BuildContext context, WidgetRef ref, bool running) async {
     final o = row.object;
-    final l10n = context.l10n;
-    final selection = simpleSelectionOf(o);
-    ref.read(planetariumSelectionProvider.notifier).set(selection);
+    if (running) return _addToQueue(context, ref, o);
+    ref.read(planetariumSelectionProvider.notifier).set(simpleSelectionOf(o));
     // No plan running (no rig included): the plan sheet plans it.
-    if (!running) return widget.onImage(o);
-    final messages = ref.read(simpleMessagesProvider.notifier);
-    final run = ref.read(simpleRunProvider.notifier);
-    // Read before the await: Back may close this page before the rig answers.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final added = await run.create();
-    if (added) {
-      // The person's own tap, so the pill is posted directly (ADR 0021 rule 5).
-      messages.show(
-        SimpleMessageKind.result,
-        l10n.bestAdded(selection.name),
-        origin: SimpleStatusOrigin.plan,
-      );
-    } else if (container.read(simpleRunProvider).error case final error?) {
-      // A refused add says why, through the existing error text.
-      messages.show(
-        SimpleMessageKind.error,
-        error,
-        origin: SimpleStatusOrigin.plan,
-      );
-    }
+    widget.onImage(o);
+  }
+}
+
+/// Puts [o] in the queue, and says so, or why not.
+Future<void> _addToQueue(
+  BuildContext context,
+  WidgetRef ref,
+  TonightSkyObject o,
+) async {
+  final l10n = context.l10n;
+  final selection = simpleSelectionOf(o);
+  ref.read(planetariumSelectionProvider.notifier).set(selection);
+  final messages = ref.read(simpleMessagesProvider.notifier);
+  final run = ref.read(simpleRunProvider.notifier);
+  // Read before the await: Back may close this page before the rig answers.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final added = await run.create();
+  if (added) {
+    // The person's own tap, so the pill is posted directly (ADR 0021 rule 5).
+    messages.show(
+      SimpleMessageKind.result,
+      l10n.bestAdded(selection.name),
+      origin: SimpleStatusOrigin.plan,
+    );
+  } else if (container.read(simpleRunProvider).error case final error?) {
+    // A refused add says why, through the existing error text.
+    messages.show(
+      SimpleMessageKind.error,
+      error,
+      origin: SimpleStatusOrigin.plan,
+    );
   }
 }
 

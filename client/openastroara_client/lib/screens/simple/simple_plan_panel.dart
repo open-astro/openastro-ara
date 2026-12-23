@@ -64,6 +64,7 @@ import '../../state/simple_recent_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../l10n/l10n.dart';
+import 'phone_sheet.dart';
 import 'simple_live_stack_row.dart';
 import 'simple_night_plan.dart';
 import '../../util/sky_tonight.dart'
@@ -931,6 +932,10 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   int _timeKeyed = 0;
   bool _picking = false;
 
+  /// An upright phone's sheet: the search and the lists are out, to pick
+  /// another target than the one it shows.
+  bool _finding = false;
+
   // #1560 — the dawn of the night a start at [start] runs into (local), and
   // whether it starts in the dark; a minute-by-minute sun scan, so worked out
   // once per minute and site (Start now is a new instant on every rebuild).
@@ -1085,6 +1090,26 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     if (_rotating && (widget.editing != null || (info?.state?.isActive ?? false))) {
       _rotating = false;
     }
+    if (PhoneLook.of(context)) {
+      Widget whole(Widget child) => PhoneSheetBody(
+        children: [
+          PhoneGroup(
+            rows: [
+              PhoneCell(padding: const EdgeInsets.all(14), child: child),
+            ],
+          ),
+        ],
+      );
+      return simpleRunPhase(run, info) == SimpleRunPhase.done
+          ? whole(_NightDone(run: run, info: info!))
+          : _rotating
+          ? whole(
+              RotationAssistPanel(
+                onClose: () => setState(() => _rotating = false),
+              ),
+            )
+          : _plan(run);
+    }
     return SimplePanel(
       padding: const EdgeInsets.all(18),
       // A short window scrolls the sheet rather than cutting it.
@@ -1107,16 +1132,6 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             : _plan(run),
       ),
     );
-  }
-
-  /// The picked object's Album Art, as the Sky Map's pick shows it; null
-  /// until the manifest and catalog load, or for an object without Art.
-  AlbumArt? _artOf(PlanetariumSelection sel) {
-    final manifest = ref.watch(albumManifestProvider).value;
-    final catalog = ref.watch(bundledCatalogProvider).value;
-    return manifest == null || catalog == null
-        ? null
-        : skyPickArt(sel.designations, sel.name, catalog, manifest);
   }
 
   List<Widget> _coordinatesForm(TargetCoordinates form) => [
@@ -1161,7 +1176,12 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     // An edit whose target went (deleted, or the queue ended) plans anew.
     final editing = run.targetNamed(widget.editing);
     ref.listen(planetariumSelectionProvider, (_, next) {
-      if (next != null && _added != null) setState(() => _added = null);
+      if (next != null && (_added != null || _finding)) {
+        setState(() {
+          _added = null;
+          _finding = false;
+        });
+      }
     });
     // Typed in the strip's search while the sheet is up.
     ref.listen(simpleTypedCoordinatesProvider, (_, typed) {
@@ -1305,9 +1325,13 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         editing == null &&
         MediaQuery.sizeOf(context).width >= _kTwoColumnWidth;
     final tileWidth = wide ? _kListsWidth : (400 - AraSpace.s8) / 2;
+    final phone = PhoneLook.of(context);
     final lists = <Widget>[
       // Tonight's best, ranked for the rest of tonight: one tap picks a target.
       if (best.isNotEmpty) ...[
+        if (phone)
+          PanelHead(context.l10n.planTonightsBest)
+        else
         Row(
           children: [
             Expanded(
@@ -1327,9 +1351,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ),
           ],
         ),
-        Wrap(
-          spacing: AraSpace.s8,
-          runSpacing: AraSpace.s8,
+        _Tiles(
           children: [
             for (final o in best)
               _ListTile(
@@ -1345,8 +1367,15 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ],
         ),
       ],
+      if (phone && best.isNotEmpty && widget.onSeeAll != null)
+        PhoneRow(
+          key: const Key('simple-run-best-see-all'),
+          label: context.l10n.bestSeeAll,
+          onTap: widget.onSeeAll,
+        ),
       // Plan my night: the hours shared between tonight's best (ADR 0027).
-      OutlinedButton.icon(
+      if (!phone)
+        OutlinedButton.icon(
         key: const Key('simple-night-plan-open'),
         style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44)),
         icon: const Icon(Icons.event_note_outlined, size: 18),
@@ -1359,10 +1388,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       // The last targets imaged or searched; one that never clears 30°
       // tonight stays, greyed.
       if (recent.isNotEmpty) ...[
-        Text(context.l10n.planRecent, style: AraText.caption),
-        Wrap(
-          spacing: AraSpace.s8,
-          runSpacing: AraSpace.s8,
+        PanelHead(context.l10n.planRecent, style: AraText.caption),
+        _Tiles(
           children: [
             for (final (i, r) in recent.indexed)
               _ListTile(
@@ -1405,28 +1432,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         ),
       ],
     ];
-    final main = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
-      children: [
-        // No title: the chip (or Preflight's step strip) already says Plan
-        // (user, 2026-11-04); editing names the target.
-        if (editing != null)
-          Text(
-            context.l10n.planEditTarget(editing.name),
-            style: _head,
-          ),
-        // The picked target, whatever list it came from.
-        if (sel != null && editing == null && typing == null)
-          _TargetCard(
-            sel: sel,
-            hours: selHours,
-            art: _artOf(sel),
-            onPickInSky: widget.onPickInSky,
-          ),
-        if (typing != null) ..._coordinatesForm(typing),
-        if (!wide && editing == null && typing == null) ...lists,
+    final search = <Widget>[
         // Editing keeps the target: to change it, delete it and add another.
         if (editing == null && typing == null) ...[
           TextField(
@@ -1498,6 +1504,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ],
             ),
         ],
+    ];
+    final framing = <Widget>[
         if (editing != null)
           _EditedFraming(editing)
         else if (sel != null && typing == null)
@@ -1507,7 +1515,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             // a rotator turns the camera itself.
             onRotate: imaging ? null : () => setState(() => _rotating = true),
           ),
-        const Divider(height: 1),
+    ];
+    final filterLines = <Widget>[
         // No rows while the imaging defaults are not loaded (ADR 0015: no
         // client default sub): say so, with Retry.
         if (steps.isEmpty)
@@ -1543,22 +1552,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 ),
             ],
           ),
-        for (var i = 0; i < steps.length; i++)
-          Row(
-            // A tile's list folds out below it: its neighbours stay at the top.
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: AraSpace.s8,
-            children: [
-              SizedBox(
-                width: nameWidth,
-                child: Text(
-                  steps[i].filterName.isEmpty ? '—' : steps[i].filterName,
-                  style: nameStyle,
-                  maxLines: 1,
-                ),
-              ),
-              Expanded(
-                child: SimplePresetTile<Duration>(
+    ];
+    Widget exposure(int i) => SimplePresetTile<Duration>(
                   key: Key('simple-run-exposure-$i'),
                   label: context.l10n.planExposure,
                   value: dur(steps[i].exposureSeconds),
@@ -1572,18 +1567,14 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                       : formatExposure(d),
                   onSelected: (d) =>
                       plan.setExposure(i, d.inMilliseconds / 1000),
-                ),
-              ),
-              Expanded(
-                child: SimpleCountField(
+                );
+    Widget frames(int i) => SimpleCountField(
                   id: 'simple-run-frames-$i',
                   label: context.l10n.planFrames,
                   value: steps[i].frameCount,
                   onChanged: (n) => plan.setFrames(i, n),
-                ),
-              ),
-            ],
-          ),
+                );
+    final gain =
         // The plan's gain: starts from the camera's; changing it here leaves
         // the camera's alone, and a queued target keeps the one it was made
         // with.
@@ -1593,7 +1584,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ref.watch(simpleRunGainProvider) ??
               ref.watch(exposureControllerProvider).gain,
           onSet: ref.read(simpleRunGainProvider.notifier).set,
-        ),
+        );
+    final totals = <Widget>[
         if (hint != null)
           Row(
             children: [
@@ -1632,6 +1624,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             key: const Key('simple-run-frames-fit'),
             style: kSimpleText.copyWith(color: AraColors.accentBusy),
           ),
+    ];
+    final notAligned = <Widget>[
         // The full UI asks before Run; here it only warns (a permanent pier
         // or a daytime test runs fine unaligned).
         if (editing == null &&
@@ -1641,13 +1635,16 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             context.l10n.planNotPolarAligned,
             style: kSimpleText.copyWith(color: AraColors.accentBusy),
           ),
+    ];
+    final news = <Widget>[
         if (_added != null)
           Text(
             _added!,
             style: kSimpleText.copyWith(color: AraColors.accentConnected),
           ),
         if (run.error != null || run.noStorage) _RunError(run),
-        if (editing == null) ...const [_TargetFlats(), _TargetGuiding()],
+    ];
+    final starts = <Widget>[
         if (inPreflight && editing == null)
           Text(context.l10n.preflightImagingStartsAfter, style: _dim)
         else if (editing == null && !imaging) ...[
@@ -1719,8 +1716,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ),
             ),
         ],
-        if (editing != null)
-          Row(
+    ];
+    final foot = editing != null
+        ? Row(
             spacing: AraSpace.s8,
             children: [
               Expanded(
@@ -1755,8 +1753,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ),
             ],
           )
-        else
-          Row(
+        : Row(
             spacing: AraSpace.s8,
             children: [
               Expanded(
@@ -1832,7 +1829,143 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 ),
               ),
             ],
+          );
+    if (PhoneLook.of(context) && !_nightPlan) {
+      final finding =
+          editing == null && typing == null && (_finding || sel == null);
+      return PhoneSheetBody(
+        foot: foot,
+        children: phoneGroups([
+          for (final line in [...notAligned, ...news])
+            PhoneGroup(
+              rows: [
+                PhoneCell(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: line,
+                ),
+              ],
+            ),
+          if (editing != null) PanelHead(context.l10n.planEditTarget(editing.name)),
+          if (typing != null) ..._coordinatesForm(typing),
+          if (editing == null && typing == null)
+            PhoneGroup(
+              rows: [
+                PhoneRow(
+                  key: const Key('simple-night-plan-open'),
+                  leading: const Icon(
+                    Icons.event_note_outlined,
+                    size: 22,
+                    color: AraColors.linkText,
+                  ),
+                  label: context.l10n.planMyNight,
+                  onTap: () => setState(() {
+                    _nightPlan = true;
+                    _added = null;
+                  }),
+                ),
+                if (finding)
+                  ...search.map((line) => PhoneCell(child: line))
+                else
+                  PhoneRow(
+                    key: const Key('simple-run-find'),
+                    leading: const Icon(
+                      Icons.search,
+                      size: 22,
+                      color: AraColors.linkText,
+                    ),
+                    label: context.l10n.planFindTarget,
+                    onTap: () => setState(() => _finding = true),
+                  ),
+              ],
+            ),
+          if (finding) ...lists,
+          if (sel != null && editing == null && typing == null)
+            PhoneCell(
+              padding: const EdgeInsets.fromLTRB(14, 8, 2, 8),
+              child: _TargetCard(
+                sel: sel,
+                hours: selHours,
+                onPickInSky: widget.onPickInSky,
+              ),
+            )
+          else
+            const Divider(),
+          ...framing,
+          ...filterLines,
+          for (var i = 0; i < steps.length; i++) ...[
+            if (steps[i].filterName.isNotEmpty) PanelHead(steps[i].filterName),
+            exposure(i),
+            frames(i),
+          ],
+          if (steps.firstOrNull?.filterName.isNotEmpty ?? false) const Divider(),
+          gain,
+          for (final line in totals) PhoneCell(child: line),
+          if (editing == null) ...const [
+            PhoneLoose(child: _TargetFlats()),
+            PhoneLoose(child: _TargetGuiding()),
+          ],
+          const Divider(),
+          for (final line in starts)
+            PhoneCell(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: line,
+            ),
+        ]),
+      );
+    }
+    final main = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s8,
+      children: [
+        // No title: the chip (or Preflight's step strip) already says Plan
+        // (user, 2026-11-04); editing names the target.
+        if (editing != null)
+          Text(
+            context.l10n.planEditTarget(editing.name),
+            style: _head,
           ),
+        // The picked target, whatever list it came from.
+        if (sel != null && editing == null && typing == null)
+          _TargetCard(
+            sel: sel,
+            hours: selHours,
+            onPickInSky: widget.onPickInSky,
+          ),
+        if (typing != null) ..._coordinatesForm(typing),
+        if (!wide && editing == null && typing == null) ...lists,
+        ...search,
+        ...framing,
+        const Divider(height: 1),
+        ...filterLines,
+        for (var i = 0; i < steps.length; i++)
+          Row(
+            // A tile's list folds out below it: its neighbours stay at the top.
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AraSpace.s8,
+            children: [
+              SizedBox(
+                width: nameWidth,
+                child: Text(
+                  steps[i].filterName.isEmpty ? '—' : steps[i].filterName,
+                  style: nameStyle,
+                  maxLines: 1,
+                ),
+              ),
+              Expanded(child: exposure(i)),
+              Expanded(child: frames(i)),
+            ],
+          ),
+        gain,
+        ...totals,
+        ...notAligned,
+        ...news,
+        if (editing == null) ...const [_TargetFlats(), _TargetGuiding()],
+        ...starts,
+        foot,
       ],
     );
     // Plan my night in place of the plan while it is open.
@@ -1852,6 +1985,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             }),
           )
         : main;
+    if (PhoneLook.of(context)) return body;
     if (!wide) return SizedBox(width: 400, child: body);
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1989,6 +2123,23 @@ class _EditedFraming extends ConsumerWidget {
   }
 }
 
+/// The tiles of one of Plan's lists, two across; on an upright phone the lines
+/// of its group.
+class _Tiles extends StatelessWidget {
+  const _Tiles({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => PhoneLook.of(context)
+      ? PhoneLines(line: true, children: children)
+      : Wrap(
+          spacing: AraSpace.s8,
+          runSpacing: AraSpace.s8,
+          children: children,
+        );
+}
+
 /// A target in one of Plan's lists: its name and a line under it; blue when
 /// picked, its title dimmed when [greyed] (it doesn't rise above 30° tonight).
 class _ListTile extends StatelessWidget {
@@ -2012,6 +2163,29 @@ class _ListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = selected ? AraColors.selectionFg : null;
+    if (PhoneLook.of(context)) {
+      return Semantics(
+        selected: selected,
+        child: InkWell(
+          onTap: onTap,
+          child: PhoneRow(
+            label: title,
+            sub: line,
+            dim: greyed,
+            trailing: selected
+                ? const Padding(
+                    padding: EdgeInsets.only(right: AraSpace.s8),
+                    child: Icon(
+                      Icons.check,
+                      size: 20,
+                      color: AraColors.linkText,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+      );
+    }
     return Semantics(
       selected: selected,
       child: LayoutBuilder(
@@ -2068,21 +2242,96 @@ class _ListTile extends StatelessWidget {
   }
 }
 
+/// A target's picture, [size] square: its Album Art, else the survey's cutout,
+/// else a drawn placeholder. Decorative: the name beside it says it all.
+class SimpleTargetPicture extends ConsumerWidget {
+  const SimpleTargetPicture({
+    super.key,
+    required this.sel,
+    this.size = 40,
+    required this.id,
+  });
+
+  final PlanetariumSelection sel;
+  final double size;
+
+  /// Names the keys: '[id]-art', '[id]-survey'.
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final manifest = ref.watch(albumManifestProvider).value;
+    final catalog = ref.watch(bundledCatalogProvider).value;
+    // Null until the manifest and catalog load, or for an object without Art.
+    final art = manifest == null || catalog == null
+        ? null
+        : skyPickArt(sel.designations, sel.name, catalog, manifest);
+    if (art != null) {
+      return simpleArtCredit(
+              context,
+              art,
+              Key('$id-art-credit'),
+              ExcludeSemantics(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+                  child: ColoredBox(
+                    color: AraColors.albumArtBackdrop,
+                    child: Image.asset(
+                      art.asset!,
+                      key: Key('$id-art'),
+                      width: size,
+                      height: size,
+                      fit: BoxFit.cover,
+                      cacheWidth: (size * 3).round(), // 3x (iPad)
+                      errorBuilder: (_, _, _) =>
+                          SizedBox(width: size, height: size),
+                    ),
+                  ),
+                ),
+              ),
+            );
+    }
+                final survey = surveyPicture(ref, sel);
+                return survey != null
+                    ? SurveyThumb(
+                        key: Key('$id-survey'),
+                        bytes: survey,
+                        size: size,
+                        radius: AraRadius.simplePanel,
+                      )
+                    : ExcludeSemantics(
+                        child: Container(
+                          width: size,
+                          height: size,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(
+                              AraRadius.simplePanel,
+                            ),
+                            gradient: const RadialGradient(
+                              colors: [
+                                AraColors.targetArtGlow,
+                                AraColors.targetArtNight,
+                              ],
+                            ),
+                          ),
+                          child: Icon(Icons.auto_awesome, size: size / 2),
+                        ),
+                      );
+  }
+}
+
 /// The picked target at the top of Plan: art, name, altitude now and the
 /// hours it stays above 30° before dawn ([hours] null: unknown, left out).
 class _TargetCard extends StatelessWidget {
   const _TargetCard({
     required this.sel,
     required this.hours,
-    required this.art,
     required this.onPickInSky,
   });
 
   final PlanetariumSelection sel;
   final double? hours;
 
-  /// The object's Album Art, null for none (the drawn placeholder stands in).
-  final AlbumArt? art;
   final VoidCallback onPickInSky;
 
   @override
@@ -2099,76 +2348,21 @@ class _TargetCard extends StatelessWidget {
             ? l.planNotAbove30
             : l.planHoursLeft(hours.toStringAsFixed(1)),
     ].join(' · ');
+    final phone = PhoneLook.of(context);
     return Container(
       key: const Key('simple-run-target-card'),
-      padding: const EdgeInsets.only(left: AraSpace.s8),
+      padding: EdgeInsets.only(left: phone ? 0 : AraSpace.s8),
       decoration: BoxDecoration(
         // 25 %: textPrimary reads at 7.9:1 and linkText at 4.7:1 on it over
-        // a bright frame (at 32 % linkText fell to 4.4:1).
-        color: AraColors.selectionTint,
+        // a bright frame (at 32 % linkText fell to 4.4:1). On a phone it is
+        // the first line of the plan's own card.
+        color: phone ? null : AraColors.selectionTint,
         borderRadius: BorderRadius.circular(AraRadius.simplePanel),
       ),
       child: Row(
         spacing: AraSpace.s8,
         children: [
-          // Decorative: the name beside it says it all.
-          if (art case final art?)
-            simpleArtCredit(
-              context,
-              art,
-              const Key('simple-run-target-art-credit'),
-              ExcludeSemantics(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-                  child: ColoredBox(
-                    color: AraColors.albumArtBackdrop,
-                    child: Image.asset(
-                      art.asset!,
-                      key: const Key('simple-run-target-art'),
-                      width: 40,
-                      height: 40,
-                      fit: BoxFit.cover,
-                      cacheWidth: 120, // 3x of 40 px (iPad)
-                      errorBuilder: (_, _, _) =>
-                          const SizedBox(width: 40, height: 40),
-                    ),
-                  ),
-                ),
-              ),
-            )
-          else
-            // No Art: the survey cutout when there is one, else the drawn
-            // placeholder.
-            Consumer(
-              builder: (context, ref, _) {
-                final survey = surveyPicture(ref, sel);
-                return survey != null
-                    ? SurveyThumb(
-                        key: const Key('simple-run-target-survey'),
-                        bytes: survey,
-                        size: 40,
-                        radius: AraRadius.simplePanel,
-                      )
-                    : ExcludeSemantics(
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(
-                              AraRadius.simplePanel,
-                            ),
-                            gradient: const RadialGradient(
-                              colors: [
-                                AraColors.targetArtGlow,
-                                AraColors.targetArtNight,
-                              ],
-                            ),
-                          ),
-                          child: const Icon(Icons.auto_awesome, size: 20),
-                        ),
-                      );
-              },
-            ),
+          SimpleTargetPicture(sel: sel, id: 'simple-run-target'),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2592,6 +2786,30 @@ class _TargetFlats extends ConsumerWidget {
         if (s.filterName.isNotEmpty) s.filterName,
     ];
     if (filters.isEmpty) return const SizedBox.shrink();
+    final choice = SimpleSegments<SimpleTargetFlats>(
+      keyPrefix: 'simple-run-flats',
+      group: l10n.planFlats,
+      options: [
+        (SimpleTargetFlats.none, l10n.planFlatsNone, 'none'),
+        (SimpleTargetFlats.afterTarget, l10n.planFlatsAfterTarget, 'after'),
+        (SimpleTargetFlats.endOfNight, l10n.planFlatsEndOfNight, 'end'),
+      ],
+      selected: ref.watch(simpleRunFlatsProvider),
+      onPick: ref.read(simpleRunFlatsProvider.notifier).set,
+    );
+    final hint = ref.watch(simpleRunFlatsProvider) == SimpleTargetFlats.none
+        ? null
+        : l10n.planFlatsHint;
+    if (PhoneLook.of(context)) {
+      return PhoneGroup(
+        key: const Key('simple-run-flats'),
+        head: '${l10n.planFlats} · ${l10n.planFlatsFor(filters.join(', '))}',
+        rows: [
+          PhoneCell.choice(child: choice),
+          if (hint != null) PhoneNote(hint),
+        ],
+      );
+    }
     return Column(
       key: const Key('simple-run-flats'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2610,19 +2828,8 @@ class _TargetFlats extends ConsumerWidget {
             ),
           ],
         ),
-        SimpleSegments<SimpleTargetFlats>(
-          keyPrefix: 'simple-run-flats',
-          group: l10n.planFlats,
-          options: [
-            (SimpleTargetFlats.none, l10n.planFlatsNone, 'none'),
-            (SimpleTargetFlats.afterTarget, l10n.planFlatsAfterTarget, 'after'),
-            (SimpleTargetFlats.endOfNight, l10n.planFlatsEndOfNight, 'end'),
-          ],
-          selected: ref.watch(simpleRunFlatsProvider),
-          onPick: ref.read(simpleRunFlatsProvider.notifier).set,
-        ),
-        if (ref.watch(simpleRunFlatsProvider) != SimpleTargetFlats.none)
-          Text(l10n.planFlatsHint, style: _dim),
+        choice,
+        if (hint != null) Text(hint, style: _dim),
       ],
     );
   }
@@ -2642,6 +2849,24 @@ class _TargetGuiding extends ConsumerWidget {
     }
     final l10n = context.l10n;
     final on = ref.watch(simpleRunGuideProvider);
+    if (PhoneLook.of(context)) {
+      return PhoneGroup(
+        key: const Key('simple-run-guiding'),
+        rows: [
+          PhoneRow(
+            label: l10n.planGuiding,
+            trailing: PhoneSwitch(
+              id: 'simple-run-guiding',
+              on: on,
+              words: (l10n.deviceOn, l10n.deviceOff),
+              group: l10n.planGuiding,
+              onChanged: ref.read(simpleRunGuideProvider.notifier).set,
+            ),
+          ),
+          if (!on) PhoneNote(l10n.planGuidingOffHint),
+        ],
+      );
+    }
     return Column(
       key: const Key('simple-run-guiding'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2701,15 +2926,10 @@ class SimpleRunPanel extends ConsumerWidget {
     final liveStackShown = ref.watch(
       simpleLiveStackProvider.select(simpleLiveStackRowShown),
     );
-    return SimplePanel(
+    return PanelFrame(
       padding: const EdgeInsets.all(AraSpace.s16),
-      child: SizedBox(
-        width: 248,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: AraSpace.s8,
-          children: [
+      width: 248,
+          lines: [
             if (imaging) ...[
               Text(
                 context.l10n.planImagingTarget(
@@ -2803,8 +3023,10 @@ class SimpleRunPanel extends ConsumerWidget {
             ],
             // Under the progress, above the queue; also before Start, to set it.
             // Left out while hidden: an empty child would double the 8 px gap.
+            if (PhoneLook.of(context)) const Divider(),
             if (liveStackShown) const SimpleLiveStackRow(),
             // One target imaging is the headline; before that it's the way to edit it.
+            if (PhoneLook.of(context)) const Divider(),
             if (run.targets.length > 1 || (run.targets.isNotEmpty && !imaging))
               _QueueList(run: run, onEdit: onEdit),
             if (run.error != null || run.noStorage) _RunError(run),
@@ -2869,7 +3091,7 @@ class SimpleRunPanel extends ConsumerWidget {
                 onConfirm: ref.read(simpleRunProvider.notifier).stop,
               ),
             // Solid like the sheet's Add to queue (user, 2026-11-04).
-            FilledButton(
+            PanelFoot(child: FilledButton(
               key: const Key('simple-run-add'),
               style: FilledButton.styleFrom(
                 backgroundColor: AraColors.buttonPrimary,
@@ -2877,10 +3099,8 @@ class SimpleRunPanel extends ConsumerWidget {
               ),
               onPressed: onAdd,
               child: Text(context.l10n.planAddTarget),
-            ),
+            )),
           ],
-        ),
-      ),
     );
   }
 }

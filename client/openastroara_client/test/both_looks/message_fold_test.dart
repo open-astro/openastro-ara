@@ -14,6 +14,7 @@ import 'package:openastroara/widgets/emergency_stop_button.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 const _question = "Choose your camera's cooling fan so it runs with the cooler.";
 final _line = find.byKey(const Key('simple-messages-folded'));
@@ -68,8 +69,9 @@ Future<ProviderContainer> _phone(
   return shell;
 }
 
-/// Upright from the deck, sideways from the rails.
+/// Upright from the deck's menu, sideways from the rails.
 Future<void> _go(WidgetTester tester, String section, String rail) async {
+  await openPhoneMenu(tester);
   var button = find.byKey(Key('companion-section-$section'));
   if (button.evaluate().isEmpty) {
     if (section == 'plan') {
@@ -121,7 +123,7 @@ void main() {
       await closeLook(tester, shell);
     });
 
-    testWidgets('on a phone ($at) a page folds the messages into one line beside Stop', (tester) async {
+    testWidgets('on a phone ($at) a page folds the messages into one line over its bar, clear of Stop', (tester) async {
       final shell = await _phone(tester, size: size);
       _ask(shell);
       await settle(tester);
@@ -130,7 +132,13 @@ void main() {
       final stop = tester.getRect(find.byType(EmergencyStopButton).hitTestable());
       final line = tester.getRect(_line.hitTestable());
       expect(line.overlaps(stop), isFalse);
-      expect(line.center.dy, closeTo(stop.center.dy, 8), reason: 'level with Stop');
+      if (size.width < size.height) {
+        final menu = tester.getRect(find.byKey(const Key('companion-menu-button')).hitTestable());
+        expect(line.bottom, lessThanOrEqualTo(menu.top), reason: 'the bar stays in reach');
+        expect(line.width, greaterThan(size.width - 48), reason: 'the whole row');
+      } else {
+        expect(line.center.dy, closeTo(stop.center.dy, 8), reason: 'level with Stop');
+      }
 
       await tester.tap(_line);
       await settle(tester);
@@ -278,7 +286,8 @@ void main() {
   });
 
   testWidgets('on a phone a message folded away on a page stays folded on the main screen', (tester) async {
-    final shell = await _phone(tester);
+    // Sideways: the panel stays open under the page, so messages still fold.
+    final shell = await _phone(tester, size: const Size(914, 411));
     await tester.tap(find.byKey(const Key('simple-settings')));
     await settle(tester);
     await _go(tester, 'best', 'simple-best-open');
@@ -449,10 +458,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.settings_outlined).hitTestable());
     await settle(tester);
     expect(find.byKey(const Key('simple-menu')), findsOneWidget);
-    final devices = find.descendant(
-      of: find.byKey(const Key('simple-menu-nav-Devices')),
-      matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.selected == true),
-    );
+    final devices = find.byKey(const Key('simple-gear'));
     expect(devices, findsNothing);
     tester.widget<SimpleRigPrompts>(find.byType(SimpleRigPrompts)).onDevices();
     await settle(tester);

@@ -87,3 +87,31 @@ class PlanFramingNotifier extends Notifier<PlanFraming> {
 final planFramingProvider = NotifierProvider<PlanFramingNotifier, PlanFraming>(
   PlanFramingNotifier.new,
 );
+
+/// The card the sky page has open ('frame', 'layers' or 'time'), null for none.
+/// On an upright phone it stands where the app's own sheets do.
+class SkyPageCardNotifier extends Notifier<String?> {
+  @override
+  String? build() {
+    ref.watch(simpleModeActiveProvider);
+    return null;
+  }
+
+  void set(String? card) => state = card;
+}
+
+final skyPageCardProvider = NotifierProvider<SkyPageCardNotifier, String?>(
+  SkyPageCardNotifier.new,
+);
+
+/// Counts the presses of the Framing card's Image this (an upright phone's).
+class SkyImageThisNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void press() => state++;
+}
+
+final skyImageThisProvider = NotifierProvider<SkyImageThisNotifier, int>(
+  SkyImageThisNotifier.new,
+);

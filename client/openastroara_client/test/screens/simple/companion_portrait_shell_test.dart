@@ -29,7 +29,7 @@ import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/screens/simple/simple_preview_panel.dart'
-    show SimpleStatusPill;
+    show SimpleStatusPill, simpleInfoShownProvider;
 import 'package:openastroara/screens/simple/simple_status_card.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
@@ -160,14 +160,20 @@ void main() {
   Finder section(String name) => find.byKey(Key('companion-section-$name'));
   final stop = find.byType(EmergencyStopButton);
 
-  /// The row swipes: bring the word into view, then tap it.
+  final menuButton = find.byKey(const Key('companion-menu-button'));
+  final menu = find.byKey(const Key('companion-menu'));
+
+  Future<void> openMenu(WidgetTester tester) async {
+    await tester.tap(menuButton);
+    await tester.pump();
+    expect(menu, findsOneWidget);
+  }
+
+  /// Opens the menu and taps the tile, scrolled to where large text needs it.
   Future<void> tapSection(WidgetTester tester, String name) async {
-    final row = find.byKey(const Key('companion-sections'));
-    final screen = tester.view.physicalSize.width;
-    while (tester.getRect(section(name)).right > screen - 20) {
-      await tester.drag(row, Offset(-screen / 2, 0));
-      await tester.pump(const Duration(milliseconds: 500));
-    }
+    await openMenu(tester);
+    await tester.ensureVisible(section(name));
+    await tester.pump();
     await tester.tap(section(name));
     await tester.pump();
   }
@@ -194,29 +200,10 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('on a phone held upright (390x844) both rails fold into one deck with every mode and page, '
+  testWidgets('on a phone held upright (390x844) both rails fold into one deck: the menu, Sky Map, '
       'the shutter, the chip and STOP', (tester) async {
     await _pump(tester, _portrait);
     expect(find.byKey(const Key('companion-deck')), findsOneWidget);
-    final words = tester.widgetList<Text>(
-      find.descendant(
-        of: find.byKey(const Key('companion-sections')),
-        matching: find.byType(Text),
-      ),
-    );
-    expect(words.map((t) => t.data), [
-      'Preview',
-      'Focus',
-      'P.A.',
-      'Guider',
-      'Plan',
-      'Calibration',
-      'Preflight',
-      'Stats',
-      'Sky Album',
-      'Monitor',
-      'Best',
-    ]);
     expect(
       find.byKey(const Key('simple-mode')),
       findsNothing,
@@ -228,32 +215,75 @@ void main() {
       reason: 'the left rail is gone',
     );
     for (final k in [
+      'companion-menu-button',
       'simple-sky',
-      'simple-info',
-      'simple-library',
       'simple-shutter',
       'simple-settings',
     ]) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
-    // STOP at the bottom right of the deck, the shutter and chip in the middle.
-    expect(
-      tester.getCenter(stop).dx,
-      greaterThan(tester.getCenter(find.byKey(const Key('simple-shutter'))).dx),
-    );
+    expect(menu, findsNothing, reason: 'the menu starts closed');
     expect(
       tester.getBottomRight(find.byKey(const Key('companion-deck'))).dy,
       lessThanOrEqualTo(844),
     );
   });
 
+  testWidgets('the menu shows every mode, every page and Info at once, over the deck', (
+    tester,
+  ) async {
+    await _pump(tester, _portrait);
+    await openMenu(tester);
+    final words = tester.widgetList<Text>(
+      find.descendant(of: menu, matching: find.byType(Text)),
+    );
+    expect(words.map((t) => t.data), [
+      'Modes',
+      'Preview',
+      'Focus',
+      'Polar align',
+      'Guider',
+      'Plan',
+      'Calibration',
+      'Preflight',
+      'Pages',
+      'Library',
+      'Stats',
+      'Sky Album',
+      'Monitor',
+      'Best',
+      'Info',
+    ]);
+    for (final t in words.skip(1)) {
+      if (t.data == 'Pages') continue;
+      expect(
+        find.descendant(of: menu, matching: find.text(t.data!)).hitTestable(),
+        findsOneWidget,
+        reason: '${t.data} needs no scrolling',
+      );
+    }
+    expect(
+      tester.getRect(menu).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const Key('companion-deck'))).top,
+      ),
+    );
+    await expectHoldable(tester, 'with the menu open');
+  });
+
   testWidgets(
-    'the deck lights the current section and a tap on another one shows it',
+    'the menu button names the mode that shows, and a tap on another one shows it',
     (tester) async {
       final c = await _pump(tester, _portrait);
+      Finder named(String word) =>
+          find.descendant(of: menuButton, matching: find.text(word));
       expect(c.read(simpleShowingProvider), SimpleModeScreen.preview);
+      expect(named('Preview'), findsOneWidget);
       await tapSection(tester, 'focus');
       expect(c.read(simpleShowingProvider), SimpleModeScreen.focus);
+      expect(menu, findsNothing, reason: 'the pick closes the menu');
+      expect(named('Focus'), findsOneWidget);
+      await openMenu(tester);
       Color? fill(String name) => tester
           .widget<Material>(
             find
@@ -264,39 +294,65 @@ void main() {
       expect(
         fill('focus'),
         AraColors.selectionBg,
-        reason: 'the current section is lit',
+        reason: 'the current mode is lit',
       );
-      expect(fill('preview'), Colors.transparent);
+      expect(fill('preview'), AraColors.tileFill);
+      expect(
+        tester.getSemantics(section('focus')),
+        isSemantics(isSelected: true),
+      );
     },
   );
 
-  testWidgets('a tap on Calibration shows it, lit and in view', (tester) async {
-    final c = await _pump(tester, _portrait);
-    await tapSection(tester, 'calibration');
-    expect(c.read(simpleShowingProvider), SimpleModeScreen.calibration);
-    expect(find.text('Calibration').hitTestable(), findsWidgets);
-    expect(
-      tester.getSemantics(section('calibration')),
-      isSemantics(isSelected: true),
-    );
-    expect(
-      tester.getSemantics(section('guide')),
-      isSemantics(isSelected: false),
-    );
-  });
-
-  testWidgets('the word of a mode that something else opened comes into view', (
+  testWidgets('the menu closes by its button, by a tap beside it, and by a pick of the mode that shows', (
     tester,
   ) async {
     final c = await _pump(tester, _portrait);
-    expect(section('calibration').hitTestable(), findsNothing);
-    c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.calibration);
+    await openMenu(tester);
+    await tester.tap(menuButton);
     await tester.pump();
+    expect(menu, findsNothing, reason: 'the button again');
+    await openMenu(tester);
+    await tester.tapAt(const Offset(195, 200));
     await tester.pump();
-    expect(section('calibration').hitTestable(), findsOneWidget);
-    final word = tester.getRect(section('calibration'));
-    expect(word.left, greaterThan(0));
-    expect(word.right, lessThan(_portrait.width));
+    expect(menu, findsNothing, reason: 'a tap beside it');
+    await tapSection(tester, 'preview');
+    expect(menu, findsNothing, reason: 'the mode that shows');
+    expect(c.read(simpleShowingProvider), SimpleModeScreen.preview);
+  });
+
+  testWidgets('Sky Map closes the menu, so the sky it shows is in view', (
+    tester,
+  ) async {
+    await _pump(tester, _portrait);
+    await openMenu(tester);
+    await tester.tap(find.byKey(const Key('simple-sky')));
+    await tester.pump();
+    expect(menu, findsNothing);
+    expect(
+      tester.getSemantics(find.byKey(const Key('simple-sky'))),
+      isSemantics(isSelected: true),
+    );
+  });
+
+  testWidgets("the menu's Info switches the picture's details on, lit, and off", (
+    tester,
+  ) async {
+    final c = await _pump(tester, _portrait);
+    for (final on in [true, false]) {
+      await openMenu(tester);
+      await tester.tap(find.byKey(const Key('simple-info')));
+      await tester.pump();
+      expect(menu, findsNothing);
+      expect(c.read(simpleInfoShownProvider), on);
+      await openMenu(tester);
+      expect(
+        tester.getSemantics(find.byKey(const Key('simple-info'))),
+        isSemantics(isSelected: on),
+      );
+      await tester.tap(menuButton);
+      await tester.pump();
+    }
   });
 
   testWidgets('Preflight is lit while it runs, not its step', (tester) async {
@@ -304,6 +360,11 @@ void main() {
     c.read(simplePreflightProvider.notifier).start();
     await tester.pump();
     await tester.pump();
+    expect(
+      find.descendant(of: menuButton, matching: find.text('Preflight')),
+      findsOneWidget,
+    );
+    await openMenu(tester);
     expect(
       tester.getSemantics(section('preflight')),
       isSemantics(isSelected: true),
@@ -330,7 +391,7 @@ void main() {
     }
   }
 
-  testWidgets('the Monitor word opens the page, whose STOP is a 60 px square', (
+  testWidgets("the menu's Monitor opens the page, whose STOP is a 60 px square", (
     tester,
   ) async {
     await _pump(tester, _portrait);
@@ -359,7 +420,7 @@ void main() {
   for (final size in [_portrait, const Size(360, 780)]) {
     for (final (locale, scale) in _textSizes) {
       testWidgets(
-        'opened from the deck at $size in $locale at text ${scale}x, Monitor gives the verdict a line of its own and fits the Stop label',
+        'opened from the menu at $size in $locale at text ${scale}x, Monitor gives the verdict a line of its own and fits the Stop label',
         skip: !hasFonts,
         (tester) async {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -416,15 +477,12 @@ void main() {
             isTrue,
             reason: 'the Stop label $drawn lies inside its button $button',
           );
-          final end = tester
-              .widget<ListView>(find.byKey(const Key('simple-monitor-column')))
-              .padding!
-              .resolve(TextDirection.ltr)
-              .bottom;
+          // The bar has the only STOP, under the page and never over it.
+          expect(stop, findsOneWidget);
           expect(
-            end,
-            greaterThan(tester.getSize(stop).height),
-            reason: 'the column\'s end scrolls clear of Stop',
+            tester.getRect(find.byKey(const Key('simple-monitor-column'))).bottom,
+            lessThanOrEqualTo(tester.getRect(stop).top),
+            reason: 'the column ends over the bar',
           );
         },
       );
@@ -594,14 +652,14 @@ void main() {
     },
   );
 
-  // 360 and 375 px: the narrowest phones, where the split row is tightest.
+  // 360 and 375 px: the narrowest phones, where the button row is tightest.
   for (final (size, locale, scale) in [
     for (final size in [const Size(360, 780), const Size(375, 667), _portrait])
       for (final locale in [const Locale('en'), const Locale('pt', 'BR')])
         for (final scale in [1.0, 1.25, 1.5, 1.75, 2.0]) (size, locale, scale),
   ]) {
     testWidgets(
-      'on a phone upright at $size in $locale at text ${scale}x no deck label is cut and every target is 44 px',
+      'on a phone upright at $size in $locale at text ${scale}x no label of the deck or its menu is cut and every target is 44 px',
       skip: !hasFonts,
       (tester) async {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -609,9 +667,21 @@ void main() {
         await _pump(tester, size, locale: locale);
         expect(tester.takeException(), isNull);
         final deck = find.byKey(const Key('companion-deck'));
-        for (final p in tester.renderObjectList<RenderParagraph>(
-          find.descendant(of: deck, matching: find.byType(RichText)),
-        )) {
+        await openMenu(tester);
+        for (final p in [
+          for (final part in [deck, menu])
+            ...tester.renderObjectList<RenderParagraph>(
+              find.descendant(of: part, matching: find.byType(RichText)),
+            ),
+        ]) {
+          // One word is never broken over two lines.
+          expect(
+            p.size.width,
+            greaterThanOrEqualTo(
+              p.getMinIntrinsicWidth(double.infinity) - precisionErrorTolerance,
+            ),
+            reason: '"${p.text.toPlainText()}" is broken inside a word',
+          );
           expect(
             p.didExceedMaxLines,
             isFalse,
@@ -629,6 +699,7 @@ void main() {
           );
         }
         for (final k in [
+          'companion-menu-button',
           'simple-sky',
           'simple-info',
           'simple-library',
@@ -651,7 +722,44 @@ void main() {
     );
   }
 
-  // 430 px wide: one row; 412, 390, 375 and 360: two.
+  for (final size in [
+    const Size(360, 780),
+    const Size(375, 667),
+    _portrait,
+    const Size(412, 915),
+    const Size(430, 932),
+  ]) {
+    for (final locale in [const Locale('en'), const Locale('pt', 'BR')]) {
+      testWidgets(
+        'at $size in $locale the deck is one row high with the shutter in its centre',
+        (tester) async {
+          await _pump(tester, size, locale: locale);
+          Rect at(String key) => tester.getRect(find.byKey(Key(key)));
+          final row = [
+            at('companion-menu-button'),
+            at('simple-sky'),
+            at('simple-shutter'),
+            at('simple-settings'),
+            tester.getRect(stop),
+          ];
+          for (final r in row) {
+            expect(r.center.dy, moreOrLessEquals(row.first.center.dy));
+          }
+          final deck = tester.getRect(
+            find
+                .ancestor(
+                  of: find.byKey(const Key('companion-deck')),
+                  matching: find.byType(SimplePanel),
+                )
+                .first,
+          );
+          expect(deck.height, lessThanOrEqualTo(76));
+          expect(row[2].center.dx, moreOrLessEquals(size.width / 2));
+        },
+      );
+    }
+  }
+
   for (final size in [
     _portrait,
     const Size(360, 780),
@@ -661,18 +769,17 @@ void main() {
   ]) {
     for (final locale in [const Locale('en'), const Locale('pt', 'BR')]) {
       testWidgets(
-        'at $size in $locale the deck keeps 8 px between Sky Map, Info, Library, the shutter, the chip and STOP',
+        'at $size in $locale the deck keeps 8 px between the menu, Sky Map, the shutter, the chip and STOP',
         (tester) async {
           await _pump(tester, size, locale: locale);
           Rect at(String key) => tester.getRect(find.byKey(Key(key)));
           for (final (what, a, b) in [
-            ('Sky Map to Info', at('simple-sky'), at('simple-info')),
-            ('Info to Library', at('simple-info'), at('simple-library')),
             (
-              'Library to the shutter',
-              at('simple-library'),
-              at('simple-shutter'),
+              'the menu to Sky Map',
+              at('companion-menu-button'),
+              at('simple-sky'),
             ),
+            ('Sky Map to the shutter', at('simple-sky'), at('simple-shutter')),
             (
               'the shutter to the chip',
               at('simple-shutter'),

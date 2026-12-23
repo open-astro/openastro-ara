@@ -19,6 +19,7 @@ import '../../theme/ara_metrics.dart';
 import '../../util/imaging_regions.dart' show regionAwareName;
 import '../../util/session_planner.dart';
 import '../../widgets/adaptive_controls.dart';
+import 'phone_sheet.dart';
 import 'simple_plan_panel.dart' show simpleSelectionOf;
 import 'simple_preview_panel.dart' show formatExposure;
 import 'simple_shell.dart' show SimpleSegments;
@@ -175,13 +176,8 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     final wheel = _wheel;
     final head = kSimpleHeading;
     final dim = kSimpleText.copyWith(color: AraColors.textSecondary);
-    return Column(
-      key: const Key('simple-night-plan'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
-      children: [
-        Text(l10n.planMyNight, style: head),
+    final lines = <Widget>[
+        PanelHead(l10n.planMyNight, style: head),
         Text(l10n.nightPlanIntro, style: dim),
         Row(
           spacing: AraSpace.s8,
@@ -246,7 +242,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
         else if (plan.targets.isEmpty)
           Text(plan.notes.join(' '), style: dim)
         else ...[
-          Text(l10n.nightPlanSuggests, style: AraText.caption),
+          PanelHead(l10n.nightPlanSuggests, style: AraText.caption),
           for (final (i, t) in plan.targets.indexed)
             _Slot(
               key: Key('simple-night-plan-slot-$i'),
@@ -260,7 +256,8 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
               steps: _steps(t, s.overheads),
             ),
         ],
-        Row(
+    ];
+    final foot = Row(
           mainAxisAlignment: MainAxisAlignment.end,
           spacing: AraSpace.s8,
           children: [
@@ -287,9 +284,17 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
               ),
             ),
           ],
-        ),
-      ],
-    );
+        );
+    const key = Key('simple-night-plan');
+    return PhoneLook.of(context)
+        ? PhoneSheetBody(key: key, foot: foot, children: phoneGroups(lines))
+        : Column(
+            key: key,
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s8,
+            children: [...lines, foot],
+          );
   }
 }
 
@@ -323,13 +328,14 @@ class _Slot extends StatelessWidget {
             ),
           );
     final line = [if (filters.isNotEmpty) filters.join(', '), ?frames];
+    final phone = PhoneLook.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AraSpace.s12,
+      padding: EdgeInsets.symmetric(
+        horizontal: phone ? 0 : AraSpace.s12,
         vertical: AraSpace.s8,
       ),
       decoration: BoxDecoration(
-        color: AraColors.tileFill,
+        color: phone ? null : AraColors.tileFill,
         borderRadius: BorderRadius.circular(AraRadius.container),
       ),
       child: Row(

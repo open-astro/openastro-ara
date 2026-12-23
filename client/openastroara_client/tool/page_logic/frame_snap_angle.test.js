@@ -122,13 +122,32 @@ test('the Snap label shows the angle Snap turns the dial to', () => {
   const p = loadPageFunctions(['snapDialDeg', 'snapEnabled', 'renderFramePanel'], {
     CHART: true, API: 'http://daemon', optics: LANDSCAPE,
     frameOn: true, frameRotDeg: 0, frameCols: 1, frameRows: 1, frameOverlap: 10,
-    frameRaDeg: 10.685, frameCatPaDeg: 35,
+    frameRaDeg: 10.685, frameTargetRaDeg: 10.685, frameCatPaDeg: 35,
     document: { getElementById: (id) => (els[id] = els[id] || el()), querySelector: () => null },
     fmtFovDeg: (x) => x.toFixed(2) + '°', setFrameCoordText() {},
   });
   p.renderFramePanel();
   assert.equal(els['f-snap'].textContent, 'Snap to catalogue angle (125°)');
   assert.equal(els['f-snap'].disabled, false);
+});
+
+test('an upright phone names Snap by its angle alone, and has no words for it without one', () => {
+  const said = {};
+  const el = () => ({ style: {}, setAttribute(k, v) { said[k] = v; }, classList: { add() {}, remove() {}, toggle() {} } });
+  const els = {};
+  const p = loadPageFunctions(['snapDialDeg', 'snapEnabled', 'renderFramePanel'], {
+    CHART: true, API: 'http://daemon', optics: LANDSCAPE,
+    frameOn: true, frameRotDeg: 0, frameCols: 1, frameRows: 1, frameOverlap: 10,
+    frameRaDeg: 10.685, frameTargetRaDeg: 10.685, frameCatPaDeg: 35,
+    document: { getElementById: (id) => (els[id] = els[id] || el()), querySelector: () => null },
+    fmtFovDeg: (x) => x.toFixed(2) + '°', setFrameCoordText() {},
+  });
+  p.renderFramePanel();
+  assert.equal(said['data-short'], 'Line up · 125°');
+  assert.equal(said['aria-label'], 'Snap to catalogue angle (125°)');
+  p.frameCatPaDeg = null;
+  p.renderFramePanel();
+  assert.equal(said['data-short'], '');
 });
 
 test('setFrameTarget keeps the catalogue angle of the new Target and clears it without one', () => {

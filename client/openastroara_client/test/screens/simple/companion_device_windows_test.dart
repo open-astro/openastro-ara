@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/widgets/equipment_chip.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
@@ -406,11 +406,11 @@ void main() {
     }
   }
 
-  // The strip with a rig: eleven device icons in a row that swipes sideways.
+  // The strip with a rig: one button, whose sheet names every device.
   for (final size in [const Size(360, 780), _portrait]) {
     for (final (locale, scale) in _textSizes) {
       testWidgets(
-        'on a phone upright at $size in $locale at text ${scale}x the strip\'s device icons swipe, each a 44 px target with 8 px between',
+        'on a phone upright at $size in $locale at text ${scale}x the Gear sheet names the eleven devices, each row a 44 px target that opens its window',
         skip: !hasFonts,
         (tester) async {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -418,49 +418,30 @@ void main() {
           await _pump(tester, size, locale: locale, gear: _rig);
           await tester.pump(const Duration(milliseconds: 100));
           expect(tester.takeException(), isNull);
-          final row = find.byKey(const Key('simple-strip-devices'));
-          expect(row, findsOneWidget);
-          final chips = find.descendant(
-            of: row,
-            matching: find.byType(InkWell),
-          );
-          expect(chips, findsNWidgets(11));
-          final rects = [
-            for (var i = 0; i < 11; i++) tester.getRect(chips.at(i)),
-          ];
-          for (var i = 0; i < rects.length; i++) {
-            expect(rects[i].width, greaterThanOrEqualTo(44), reason: '$i');
-            expect(rects[i].height, greaterThanOrEqualTo(44), reason: '$i');
-            if (i > 0) {
-              expect(
-                rects[i].left - rects[i - 1].right,
-                greaterThanOrEqualTo(8 - precisionErrorTolerance),
-                reason: 'chip $i touches the one before',
-              );
-            }
-          }
-          expect(rects.last.right, greaterThan(size.width), reason: 'swipes');
-          // One row: the strip is as tall as it is without the deck.
-          expect(
-            tester
-                .getSize(
-                  find.ancestor(of: row, matching: find.byType(SimplePanel)),
-                )
-                .height,
-            kSimpleBarHeight,
-            reason: 'a second strip row came back',
-          );
-          final end = rects.last.right;
-          await tester.drag(row, Offset(-end, 0));
+          final gear = find.byKey(const Key('simple-gear-button'));
+          expect(tester.getSize(gear).height, greaterThanOrEqualTo(44));
+          await tester.tap(gear);
           await tester.pump(const Duration(milliseconds: 500));
-          expect(
-            tester.getRect(chips.last).right,
-            lessThanOrEqualTo(size.width),
-            reason: 'the last one swipes into view',
+          final sheet = find.byKey(const Key('simple-gear-panel'));
+          final rows = find.descendant(
+            of: sheet,
+            matching: find.byWidgetPredicate(
+              (w) => w is EquipmentChip,
+            ),
           );
-          await tester.tap(chips.last);
+          expect(rows, findsNWidgets(11));
+          for (var i = 0; i < 11; i++) {
+            final r = tester.getRect(rows.at(i));
+            expect(r.height, greaterThanOrEqualTo(44), reason: '$i');
+            expect(r.left, greaterThanOrEqualTo(0), reason: '$i');
+            expect(r.right, lessThanOrEqualTo(size.width), reason: '$i');
+          }
+          await tester.ensureVisible(rows.last);
+          await tester.pump();
+          await tester.tap(rows.last);
           await tester.pump(const Duration(milliseconds: 500));
           expect(find.byKey(const Key('simple-device-dome')), findsOneWidget);
+          expect(tester.takeException(), isNull);
         },
       );
     }

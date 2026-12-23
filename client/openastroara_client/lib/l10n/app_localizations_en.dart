@@ -1411,6 +1411,42 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get shellGear => 'Gear';
+
+  @override
+  String get shellSettingsRigHint => 'Name, place, storage and help';
+
+  @override
+  String get shellSettingsOptics => 'Telescope and cameras';
+
+  @override
+  String get shellSettingsDevicesHint => 'Connect, add or remove';
+
+  @override
+  String get shellGearAll => 'All devices';
+
+  @override
+  String get shellMenu => 'Menu';
+
+  @override
+  String get polarStepHome => 'Home';
+
+  @override
+  String get polarStepMeasure => 'Measure';
+
+  @override
+  String get polarStepAdjust => 'Adjust';
+
+  @override
+  String get polarStepCheck => 'Check';
+
+  @override
+  String get shellMenuPages => 'Pages';
+
+  @override
+  String get shellDeckCalibration => 'Calib.';
+
+  @override
   String shellModeSemantics(String mode) {
     return 'Mode: $mode';
   }
@@ -1756,6 +1792,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String planEditTarget(String name) {
     return 'Edit $name';
   }
+
+  @override
+  String get planFindTarget => 'Find a target';
 
   @override
   String get planSearchObjects => 'Search objects';
@@ -6884,6 +6923,92 @@ class AppLocalizationsEn extends AppLocalizations {
   String bestSubtitle(String time) {
     return 'for the rest of tonight · updated $time';
   }
+
+  @override
+  String get phoneSearch => 'Search';
+
+  @override
+  String get phoneSessions => 'Sessions';
+
+  @override
+  String get phoneCatalogs => 'Catalogs';
+
+  @override
+  String get phoneMoveMount => 'Move the mount?';
+
+  @override
+  String get phoneFilter => 'Filter';
+
+  @override
+  String phoneFilterCount(int count) {
+    return 'Filter · $count';
+  }
+
+  @override
+  String bestSortedBy(String sort) {
+    return 'Sort: $sort';
+  }
+
+  @override
+  String get bestSortScoreHint => 'Height, time left, moon and fit together';
+
+  @override
+  String get bestSortHoursHint => 'Most time left before dawn';
+
+  @override
+  String get bestSortTransitHint => 'Reaches its highest point first';
+
+  @override
+  String get bestSortAltitudeHint => 'Highest in the sky right now';
+
+  @override
+  String bestAbove(int deg) {
+    return 'above $deg°';
+  }
+
+  @override
+  String bestShowTargets(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Show $count targets',
+      one: 'Show 1 target',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bestHoursLeft(String hours) {
+    return '$hours h left';
+  }
+
+  @override
+  String bestHoursShort(String hours) {
+    return '$hours h';
+  }
+
+  @override
+  String bestFrom(String time) {
+    return 'from $time';
+  }
+
+  @override
+  String get bestFactLeft => 'left tonight';
+
+  @override
+  String get bestFactHighest => 'highest';
+
+  @override
+  String get bestFactPeak => 'at its best';
+
+  @override
+  String get bestFactWindow => 'Can be imaged';
+
+  @override
+  String get bestWhyHead => 'Why it is on the list';
+
+  @override
+  String get bestShowSky => 'Show on the Sky Map';
 
   @override
   String get bestSeeAll => 'See all';

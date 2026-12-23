@@ -24,6 +24,8 @@ import '../../widgets/library/mosaics_section.dart';
 import '../../widgets/library/frame_thumbnail.dart';
 import '../../widgets/library/load_more_button.dart';
 import '../calibration/calibration_screen.dart';
+import '../simple/phone_page.dart';
+import '../simple/phone_sheet.dart';
 import 'live_frame_viewer_screen.dart';
 import '../../widgets/adaptive_dialog.dart';
 import '../../widgets/adaptive_controls.dart';
@@ -68,18 +70,21 @@ class ImageLibraryScreen extends ConsumerWidget {
     final grouping = ref.watch(libraryGroupingProvider);
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: pageBar(
+        context,
+        title: context.l10n.shellLibrary,
+        AppBar(
         title: const Text('Image Library'),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(52),
           child: _LibraryToolbar(),
         ),
-      ),
+      )),
       // Clear of a camera cutout beside a phone held sideways.
       body: SafeArea(
         top: false,
         bottom: false,
-        child: sessions.when(
+        child: _PhoneTools(child: sessions.when(
         loading: () => const Center(child: AdaptiveProgressIndicator()),
         error: (e, _) => _CenteredNotice(
           message: friendlyError(context.l10n, e, action: context.l10n.actionLoadLibrary),
@@ -191,7 +196,7 @@ class ImageLibraryScreen extends ConsumerWidget {
             ],
           );
         },
-      ),
+      )),
       ),
     );
   }
@@ -284,6 +289,146 @@ class _GroupLabel extends StatelessWidget {
   }
 }
 
+/// The grouping's names.
+const _groupingLabels = {
+  LibraryGrouping.bySession: 'All Sessions',
+  LibraryGrouping.byTarget: 'By Target',
+  LibraryGrouping.byDate: 'By Month',
+};
+
+/// What an upright phone's bar opens over the library: the search over the
+/// list, or the sheet that groups and filters it.
+enum _LibraryOpen { search, sessions }
+
+/// The toolbar's controls on an upright phone: Search, Sessions and Refresh in
+/// the bottom bar. Anywhere else [child] alone.
+class _PhoneTools extends ConsumerStatefulWidget {
+  const _PhoneTools({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_PhoneTools> createState() => _PhoneToolsState();
+}
+
+class _PhoneToolsState extends ConsumerState<_PhoneTools> {
+  _LibraryOpen? _open;
+
+  void _toggle(_LibraryOpen what) =>
+      setState(() => _open = _open == what ? null : what);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final filter = ref.watch(libraryFilterProvider);
+    final grouping = ref.watch(libraryGroupingProvider);
+    return PhonePageBody(
+      tools: [
+        PhoneTool(
+          key: const Key('library-search'),
+          icon: Icons.search,
+          label: l10n.phoneSearch,
+          selected: _open == _LibraryOpen.search,
+          lit: filter.query.isNotEmpty,
+          onTap: () => _toggle(_LibraryOpen.search),
+        ),
+        PhoneTool(
+          key: const Key('library-sessions'),
+          icon: Icons.filter_list,
+          label: l10n.phoneSessions,
+          selected: _open == _LibraryOpen.sessions,
+          lit: filter.filterName != null || filter.minRating > 0,
+          onTap: () => _toggle(_LibraryOpen.sessions),
+        ),
+        PhoneTool(
+          key: const Key('library-refresh'),
+          icon: Icons.refresh,
+          label: l10n.bestRefresh,
+          onTap: () => ref.read(liveLibrarySessionsProvider.notifier).refresh(),
+        ),
+      ],
+      under: _open == _LibraryOpen.search || filter.query.isNotEmpty
+          ? const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: _SearchField(wide: true),
+            )
+          : null,
+      sheet: _open != _LibraryOpen.sessions
+          ? null
+          : PhonePageSheet(
+              title: l10n.phoneSessions,
+              onClose: () => setState(() => _open = null),
+              child: _sessions(filter, grouping),
+            ),
+      child: widget.child,
+    );
+  }
+
+  Widget _sessions(LibraryFilter filter, LibraryGrouping grouping) {
+    final names = <String>{
+      for (final s
+          in ref.watch(liveLibrarySessionsProvider).value ??
+              const <LibrarySession>[])
+        ...s.filtersUsed,
+    }.toList()..sort();
+    final n = ref.read(libraryFilterProvider.notifier);
+    return PhoneSheetBody(
+      foot: !filter.isActive
+          ? null
+          : FilledButton(
+              style: PhoneFoot.quiet,
+              onPressed: n.clear,
+              child: Text(context.l10n.bestClearFilters),
+            ),
+      children: [
+        PhonePick(
+          options: [
+            for (final e in _groupingLabels.entries)
+              (
+                Key('library-group-${e.key.name}'),
+                e.value,
+                null,
+                grouping == e.key,
+                () => ref.read(libraryGroupingProvider.notifier).set(e.key),
+              ),
+          ],
+        ),
+        PhonePick(
+          options: [
+            (
+              const Key('library-filter-all'),
+              'All filters',
+              null,
+              filter.filterName == null,
+              () => n.setFilterName(null),
+            ),
+            for (final name in names)
+              (
+                Key('library-filter-$name'),
+                name,
+                null,
+                filter.filterName == name,
+                () => n.setFilterName(name),
+              ),
+          ],
+        ),
+        PhonePick(
+          options: [
+            for (var i = 0; i <= 5; i++)
+              (
+                Key('library-rating-$i'),
+                i == 0 ? 'Any rating' : '$i+ stars',
+                null,
+                filter.minRating == i,
+                () => n.setMinRating(i),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// Quiet toolbar under the app bar: grouping popup, filter/rating pills, and
 /// an inline search field — no dialogs for typing a search.
 class _LibraryToolbar extends ConsumerWidget {
@@ -296,11 +441,6 @@ class _LibraryToolbar extends ConsumerWidget {
     final sessions = ref.watch(liveLibrarySessionsProvider).value ?? const [];
     final filterNames = {for (final s in sessions) ...s.filtersUsed}.toList()
       ..sort();
-    const groupingLabels = {
-      LibraryGrouping.bySession: 'All Sessions',
-      LibraryGrouping.byTarget: 'By Target',
-      LibraryGrouping.byDate: 'By Month',
-    };
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -319,7 +459,7 @@ class _LibraryToolbar extends ConsumerWidget {
                     onSelected: (g) =>
                         ref.read(libraryGroupingProvider.notifier).set(g),
                     itemBuilder: (context) => [
-                      for (final e in groupingLabels.entries)
+                      for (final e in _groupingLabels.entries)
                         CheckedPopupMenuItem(
                           value: e.key,
                           checked: grouping == e.key,
@@ -335,7 +475,7 @@ class _LibraryToolbar extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            groupingLabels[grouping]!,
+                            _groupingLabels[grouping]!,
                             style: Theme.of(context).textTheme.titleSmall
                                 ?.copyWith(fontWeight: FontWeight.w600),
                           ),
@@ -421,14 +561,19 @@ class _LibraryToolbar extends ConsumerWidget {
 
 /// Inline debounced search over target names.
 class _SearchField extends ConsumerStatefulWidget {
-  const _SearchField();
+  const _SearchField({this.wide = false});
+
+  /// The page's whole width and a finger's height: an upright phone's.
+  final bool wide;
 
   @override
   ConsumerState<_SearchField> createState() => _SearchFieldState();
 }
 
 class _SearchFieldState extends ConsumerState<_SearchField> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(
+    text: ref.read(libraryFilterProvider).query,
+  );
   Timer? _debounce;
 
   @override
@@ -456,12 +601,15 @@ class _SearchFieldState extends ConsumerState<_SearchField> {
       }
     });
     return SizedBox(
-      width: 220,
-      height: 32,
+      width: widget.wide ? null : 220,
+      height: widget.wide ? 48 : 32,
       child: TextField(
         controller: _controller,
         onChanged: _onChanged,
-        style: Theme.of(context).textTheme.bodySmall,
+        autofocus: widget.wide && _controller.text.isEmpty,
+        style: widget.wide
+            ? kPhoneText
+            : Theme.of(context).textTheme.bodySmall,
         decoration: InputDecoration(
           isDense: true,
           contentPadding: EdgeInsets.zero,

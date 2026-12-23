@@ -63,12 +63,36 @@ class EquipmentChipHideDisconnected extends InheritedWidget {
   bool updateShouldNotify(EquipmentChipHideDisconnected oldWidget) => false;
 }
 
+/// Under it a chip is a tile of the phone's Gear panel: the icon over the whole
+/// name, the status dot in the corner (DESIGN.md "Simple Mode on a phone").
+/// [width] is a tile's, its margin included.
+class EquipmentChipTiles extends InheritedWidget {
+  const EquipmentChipTiles({
+    super.key,
+    required this.width,
+    required super.child,
+  });
+
+  final double width;
+
+  static double? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<EquipmentChipTiles>()
+      ?.width;
+
+  @override
+  bool updateShouldNotify(EquipmentChipTiles oldWidget) =>
+      width != oldWidget.width;
+}
+
 class EquipmentChip extends StatelessWidget {
   final IconData icon;
 
   /// Drawn instead of [icon] for a device Material Icons has no glyph for.
   final Widget? glyph;
   final String label;
+
+  /// The name on a tile ([EquipmentChipTiles]), which shows it; null: [label].
+  final String? tileLabel;
   final StatusLevel status;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -81,6 +105,7 @@ class EquipmentChip extends StatelessWidget {
     required this.icon,
     this.glyph,
     required this.label,
+    this.tileLabel,
     required this.status,
     this.onTap,
     this.onLongPress,
@@ -93,6 +118,8 @@ class EquipmentChip extends StatelessWidget {
         EquipmentChipHideDisconnected.of(context)) {
       return const SizedBox.shrink();
     }
+    final tile = EquipmentChipTiles.maybeOf(context);
+    if (tile != null) return _tile(context, tile);
     // shortestSide, not width: a phone in landscape is wide enough for the
     // desktop layout but not for eleven named chips plus the top-bar icons.
     final compact =
@@ -161,6 +188,72 @@ class EquipmentChip extends StatelessWidget {
             child: chip,
           )
         : chip;
+  }
+
+  Widget _tile(BuildContext context, double width) {
+    final name = tileLabel ?? label;
+    final waiting = status == StatusLevel.waiting ? this.waiting : null;
+    return SizedBox(
+      width: width,
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Semantics(
+          label: waiting ?? '$name (${status.name})',
+          button: onTap != null,
+          excludeSemantics: true,
+          onTap: onTap,
+          child: Material(
+            color: AraColors.bgInput,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(12),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 72),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 8,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          glyph ??
+                              Icon(
+                                icon,
+                                size: 28,
+                                color: AraColors.textPrimary,
+                              ),
+                          Text(
+                            name,
+                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AraColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: _StatusDot(status: status),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

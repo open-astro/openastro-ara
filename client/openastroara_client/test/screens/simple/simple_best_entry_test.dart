@@ -142,9 +142,11 @@ void main() {
   });
 
   testWidgets(
-    "the phone deck opens Tonight's Best from its last word and Back returns",
+    "the phone's menu opens Tonight's Best, after Monitor, and Back returns",
     (tester) async {
       await _pump(tester, const Size(390, 844), phone: true);
+      await tester.tap(find.byKey(const Key('companion-menu-button')));
+      await tester.pump();
       final monitor = tester.getTopLeft(
         find.byKey(const Key('companion-section-monitor')),
       );
@@ -152,9 +154,9 @@ void main() {
         find.byKey(const Key('companion-section-best')),
       );
       expect(
-        best.dx,
-        greaterThan(monitor.dx),
-        reason: 'Best sits right of Monitor',
+        best.dy > monitor.dy || best.dx > monitor.dx,
+        isTrue,
+        reason: 'Best comes after Monitor',
       );
       await tester.ensureVisible(
         find.byKey(const Key('companion-section-best')),
@@ -167,6 +169,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('best-screen')), findsNothing);
       expect(find.byKey(const Key('companion-deck')), findsOneWidget);
+      expect(
+        find.byKey(const Key('companion-menu')),
+        findsNothing,
+        reason: 'the menu closed as the page opened',
+      );
     },
   );
 }

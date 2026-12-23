@@ -143,3 +143,75 @@ test('a new Target in Simple Mode starts with one frame again', async () => {
   await p.pick('M 42');
   assert.deepEqual([p.w.frameCols, p.w.frameRows], [1, 1]);
 });
+
+// ---- an upright phone's sheets -------------------------------------------------
+
+async function upright() {
+  const p = await simple();
+  Object.assign(p.w, { innerWidth: 390, innerHeight: 844 });
+  p.root.style.getPropertyValue = () => '';
+  return p;
+}
+const open = (p) => p.said('card').at(-1)?.open;
+
+test("the app hears which of the page's cards is open, one at a time", async () => {
+  const p = await upright();
+  await p.pick('M 31');
+  assert.equal(open(p), undefined);
+  for (const [button, card] of [['t-bare', 'time'], ['l-bare', 'layers'], ['t-bare', 'time'], ['f-bare', 'frame'], ['t-bare', 'time'], ['t-close', '']]) {
+    await p.click(button);
+    assert.equal(open(p), card, button);
+    assert.equal(p.root.classList.contains('timed'), card === 'time', button);
+    assert.equal(p.el('l-card').style.display === 'block', card === 'layers', button);
+    assert.equal(p.w.frameOn, card === 'frame', button);
+  }
+});
+
+test('a tap on an object puts Layers and Time away on an upright phone only', async () => {
+  for (const [w, h, left] of [[390, 844, ''], [1280, 800, 'layers']]) {
+    const p = await simple();
+    Object.assign(p.w, { innerWidth: w, innerHeight: h });
+    await p.click('l-bare');
+    await p.pick('M 31');
+    assert.equal(open(p), left, `${w}x${h}`);
+  }
+});
+
+test('the Time card says how far from now the sky is', async () => {
+  const p = await upright();
+  await p.click('t-bare');
+  p.w.renderClock();
+  assert.equal(p.el('t-from').textContent, 'now');
+  await p.click('t+1h');
+  await p.click('t+1h');
+  p.w.renderClock();
+  assert.equal(p.el('t-from').textContent, '2 h from now');
+  await p.click('t-now');
+  await p.click('t-1h');
+  p.w.renderClock();
+  assert.equal(p.el('t-from').textContent, '1 h ago');
+});
+
+test('Image this on the Framing card of one panel goes to the app, a mosaic as panels', async () => {
+  const p = await upright();
+  await p.cmd({ type: 'optics', focal_length_mm: 400, sensor_width_px: 6000, sensor_height_px: 4000, pixel_size_um: 3.76 });
+  await p.pick('M 31');
+  await p.click('f-bare');
+  assert.equal(p.el('f-panels').textContent, 'Image this');
+  await p.click('f-panels');
+  assert.deepEqual([p.said('imageThis').length, p.said('addMosaic').length], [1, 0]);
+  await p.click('f-col+');
+  assert.equal(p.el('f-panels').textContent, 'Add 2 panels to the plan');
+  await p.click('f-panels');
+  assert.deepEqual([p.said('imageThis').length, p.said('addMosaic').length], [1, 1]);
+});
+
+test("the Framing card's slider turns the box", async () => {
+  const p = await upright();
+  await p.pick('M 31');
+  await p.click('f-bare');
+  p.el('f-slide').fire('input', { target: { value: '125' } });
+  assert.deepEqual([p.w.frameRotDeg, p.el('f-rot').textContent], [125, '125°']);
+  p.el('f-slide+').fire('pointerdown'); p.el('f-slide+').fire('pointerup');
+  assert.equal(p.el('f-slide').value, 126);
+});

@@ -20,7 +20,7 @@ const _pages = [
   (Look.simple, 'Stats', Way(['#simple-stats'], shows: 'tip:Back')),
   (Look.simple, 'Sky Album', Way(['#simple-album'], shows: 'tip:Back')),
   (Look.phone, 'Image Library', Way(['#simple-library'], shows: 'Horsehead')),
-  (Look.phone, 'Settings', Way(['tip:Settings'], shows: 'Language')),
+  (Look.phone, 'Settings', Way(['tip:Settings'], shows: '#simple-menu-nav-Rig')),
   (
     Look.phone,
     'All settings',

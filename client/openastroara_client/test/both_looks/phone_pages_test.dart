@@ -1,0 +1,181 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/screens/simple/simple_message_pills.dart';
+import 'package:openastroara/screens/simple/simple_plan_panel.dart';
+import 'package:openastroara/services/tonight_sky_api.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
+
+import 'fake_rig.dart';
+import 'looks.dart';
+import 'way_in.dart';
+
+TonightSkyObject _target(
+  String id,
+  String type,
+  double altitude, {
+  double score = 50,
+  double hours = 5,
+}) => TonightSkyObject(
+  id: id,
+  name: 'Target $id',
+  type: type,
+  magnitude: 6,
+  raDeg: 83,
+  decDeg: 20,
+  altitudeDeg: altitude,
+  maxAltitudeDeg: 70,
+  score: score,
+  hoursLeft: hours,
+  windowStartUtc: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+  windowEndUtc: DateTime.now().toUtc().add(const Duration(hours: 4)),
+  framing: TonightFraming.good,
+);
+
+/// A phone held upright on a rig, Tonight's Best with three targets.
+Future<ProviderContainer> _phone(WidgetTester tester, {Size? size}) => showLook(
+  tester,
+  Look.phone,
+  FakeRig(),
+  size: size,
+  overrides: [
+    tonightsBestProvider.overrideWith(
+      (ref) async => [
+        _target('NGC1976', 'HII', 37, score: 90, hours: 3),
+        _target('NGC224', 'G', 71, score: 80, hours: 8.5),
+        _target('NGC2099', 'OCl', 50, score: 70, hours: 4),
+      ],
+    ),
+  ],
+);
+
+Finder _key(String key) => find.byKey(Key(key));
+
+Future<void> _tap(WidgetTester tester, String key) async {
+  await tester.ensureVisible(_key(key));
+  await tester.pump();
+  await tester.tap(_key(key).hitTestable());
+  await settle(tester);
+}
+
+/// The targets' rows, from the top.
+List<String> _rows(WidgetTester tester) {
+  final rows = [
+    for (final id in ['NGC1976', 'NGC224', 'NGC2099'])
+      if (_key('best-row-$id').evaluate().isNotEmpty)
+        (tester.getTopLeft(_key('best-row-$id')).dy, id),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  return [for (final (_, id) in rows) id];
+}
+
+/// The phone's own pages and their sheets (DESIGN.md "Pages on a phone").
+void main() {
+  setUpAll(prepareLooks);
+
+  testWidgets("on a phone Tonight's Best sorts from its Sort sheet, which closes on a pick", (tester) async {
+    final shell = await _phone(tester);
+    await tapInPhoneMenu(tester, 'companion-section-best');
+    expect(_rows(tester), ['NGC1976', 'NGC224', 'NGC2099']);
+    await _tap(tester, 'best-sort');
+    await _tap(tester, 'best-sort-hours');
+    expect(_key('phone-sheet'), findsNothing);
+    expect(_rows(tester), ['NGC224', 'NGC2099', 'NGC1976']);
+    expect(find.text('8.5 h left'), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets("on a phone Tonight's Best filters behind one button, which counts what is on", (tester) async {
+    final shell = await _phone(tester);
+    await tapInPhoneMenu(tester, 'companion-section-best');
+    expect(_key('best-type-galaxy'), findsNothing, reason: 'nothing over the list');
+    await _tap(tester, 'best-filter');
+    await _tap(tester, 'best-type-galaxy');
+    expect(find.text('Show 1 target'), findsOneWidget);
+    await _tap(tester, 'best-filter-done');
+    expect(_rows(tester), ['NGC224']);
+    expect(find.text('Filter · 1'), findsOneWidget);
+    await _tap(tester, 'best-filter');
+    await _tap(tester, 'best-filter-clear');
+    await _tap(tester, 'best-filter-done');
+    expect(_rows(tester), hasLength(3));
+    await closeLook(tester, shell);
+  });
+
+  testWidgets("on a phone a target's sheet opens Plan with Image this, or shows it on the Sky Map", (tester) async {
+    for (final (key, there) in [
+      ('best-image-NGC224', find.byType(SimpleRunSheet)),
+      ('best-sky-NGC224', _key('simple-sky-image-this')),
+    ]) {
+      final shell = await _phone(tester);
+      await tapInPhoneMenu(tester, 'companion-section-best');
+      await _tap(tester, 'best-row-NGC224');
+      expect(_key('best-card-NGC224'), findsOneWidget);
+      await _tap(tester, key);
+      expect(_key('best-screen'), findsNothing);
+      expect(there, findsOneWidget, reason: key);
+      expect(shell.read(planetariumSelectionProvider)?.name, contains('Target'));
+      await closeLook(tester, shell);
+    }
+  });
+
+  testWidgets('on a phone a message stands over the bar of a page, and at the top over its sheet', (tester) async {
+    final shell = await _phone(tester);
+    await tapInPhoneMenu(tester, 'companion-section-best');
+    shell.read(simpleMessagesProvider.notifier).show(SimpleMessageKind.error, 'Something failed');
+    await settle(tester);
+    Rect pills() => tester.getRect(find.byType(SimpleMessagePills).last);
+    final bar = tester.getRect(_key('companion-menu-button').hitTestable());
+    expect(pills().bottom, lessThanOrEqualTo(bar.top));
+    await _tap(tester, 'best-sort');
+    await settle(tester);
+    final sheet = tester.getRect(_key('phone-sheet'));
+    expect(pills().bottom, lessThanOrEqualTo(sheet.top), reason: 'clear of the sheet');
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone Settings is a list by name, and Back on a page of it returns to the list', (tester) async {
+    final shell = await _phone(tester);
+    await tester.tap(find.byTooltip('Settings').hitTestable());
+    await settle(tester);
+    for (final section in ['Rig', 'Mount']) {
+      await _tap(tester, 'simple-menu-nav-$section');
+      expect(_key('simple-menu-nav-Rig'), findsNothing);
+      await _tap(tester, 'phone-sheet-back');
+      expect(_key('simple-menu-nav-Rig'), findsOneWidget);
+    }
+    await _tap(tester, 'phone-sheet-close');
+    expect(_key('simple-menu'), findsNothing);
+    await closeLook(tester, shell);
+  });
+
+  // Each page of the menu with each of its sheets, at the smallest phone and
+  // twice the text: nothing overflows, and the bar keeps its STOP.
+  const sheets = {
+    'companion-section-best': ['best-sort', 'best-filter'],
+    'companion-section-album': ['album-catalogs', 'album-show'],
+    'simple-library': ['library-search', 'library-sessions'],
+    'companion-section-stats': <String>[],
+    'companion-section-monitor': <String>[],
+  };
+  for (final MapEntry(key: page, value: tools) in sheets.entries) {
+    for (final text in [1.0, 2.0]) {
+      testWidgets('on a phone 360 wide at ${text}x text $page and its sheets fit', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final shell = await _phone(tester, size: const Size(360, 740));
+        await tapInPhoneMenu(tester, page);
+        expect(tester.takeException(), isNull);
+        expect(stopInReach(), isTrue);
+        for (final tool in tools) {
+          await _tap(tester, tool);
+          expect(tester.takeException(), isNull, reason: tool);
+          expect(stopInReach(), isTrue, reason: tool);
+          await _tap(tester, tool);
+        }
+        await closeLook(tester, shell);
+      });
+    }
+  }
+}

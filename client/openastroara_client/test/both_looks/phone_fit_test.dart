@@ -7,7 +7,6 @@ import 'package:openastroara/screens/album/sky_album_screen.dart';
 import 'package:openastroara/screens/library/image_library_screen.dart';
 import 'package:openastroara/screens/simple/simple_monitor_screen.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart';
-import 'package:openastroara/screens/simple/simple_sky_goto.dart' show SimpleSkyGoToPart;
 import 'package:openastroara/screens/stats/stats_dashboard_screen.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
@@ -27,6 +26,7 @@ import 'package:openastroara/widgets/stats/stat_kpi.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 /// What a phone has room for (Pixel tour, 2026-12-22): a field being typed in
 /// stays in sight over the keyboard, and sideways a window, Info and the sky's
@@ -287,16 +287,14 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets("on a phone upright the deck's Info takes the place of an open panel", (tester) async {
+  testWidgets("on a phone upright the menu's Info takes the place of an open panel", (tester) async {
     final shell = await _phone(tester, const Size(411, 914));
     await tester.tap(find.byKey(const Key('simple-settings')));
     await settle(tester);
-    await tester.tap(find.byKey(const Key('simple-info')));
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'simple-info');
     expect(find.byKey(const Key('simple-offset-binning')), findsNothing);
     expect(find.byKey(const Key('simple-solve-panel')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('simple-info')));
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'simple-info');
     expect(find.byKey(const Key('simple-solve-panel')), findsNothing, reason: 'with nothing open it is a switch');
     await closeLook(tester, shell);
   });
@@ -367,8 +365,7 @@ void main() {
     final shell = await _phone(tester, size, link: link);
     link.drop();
     await settle(tester);
-    await tester.tap(find.byKey(const Key('companion-section-plan')));
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'companion-section-plan');
     final sheet = find.byType(SimpleRunSheet);
     final field = find.descendant(of: sheet, matching: find.byType(TextField)).first;
     await tester.ensureVisible(field);
@@ -443,9 +440,7 @@ void main() {
   testWidgets('on a phone Info closes with one tap after the guiding graph left by itself', (tester) async {
     final rig = FakeRig();
     final shell = await showLook(tester, Look.phone, rig, size: const Size(411, 914), socket: RigLink().call);
-    final info = find.byKey(const Key('simple-info'));
-    await tester.tap(info);
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'simple-info');
     await tester.tap(find.byKey(const Key('simple-guide-bar')));
     await settle(tester);
     expect(find.byKey(const Key('simple-guide-graph-panel')), findsOneWidget, reason: 'precondition');
@@ -457,8 +452,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('simple-guide-graph-panel')), findsNothing, reason: 'precondition: it left');
     expect(shell.read(simpleInfoShownProvider), isTrue, reason: 'precondition');
-    await tester.tap(info);
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'simple-info');
     expect(shell.read(simpleInfoShownProvider), isFalse);
     await closeLook(tester, shell);
   });
@@ -503,7 +497,7 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets("on a phone upright Plan's tiles take the whole row", (tester) async {
+  testWidgets("on a phone upright Plan's tiles stand one under the other, sideways two in a row", (tester) async {
     for (final (size, whole) in const [(Size(411, 914), true), (Size(914, 411), false)]) {
       final shell = await _phone(tester, size);
       shell.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.plan);
@@ -518,8 +512,9 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump();
       }
-      final row = tester.getSize(find.byKey(const Key('simple-night-plan-open'))).width;
-      expect(tester.getSize(tile.first).width, whole ? row : (row - 8) / 2, reason: '$size');
+      final (a, b) = (tester.getRect(tile.at(0)), tester.getRect(tile.at(1)));
+      expect(b.top >= a.bottom, whole, reason: '$size');
+      if (whole) expect(a.width, greaterThan(size.width * 0.75), reason: '$size');
       await closeLook(tester, shell);
     }
   });
@@ -585,7 +580,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final shell = await _phone(tester, const Size(375, 640));
-    await _press(tester, [find.byKey(const Key('simple-info'))]);
+    await tapInPhoneMenu(tester, 'simple-info');
     final info = tester.getRect(find.byKey(const Key('simple-solve-panel')));
     final strip = tester.getRect(find.byKey(const Key('simple-search-button')));
     expect(info.top, greaterThanOrEqualTo(strip.bottom), reason: 'info $info, strip $strip');
@@ -676,7 +671,7 @@ void main() {
   });
 
   for (final size in const [..._small, Size(411, 914), Size(914, 411)]) {
-    testWidgets('on a phone (${_at(size)}) the picked object is one row while its framing box is open', (tester) async {
+    testWidgets('on a phone (${_at(size)}) the picked object gives way to its framing box', (tester) async {
       final shell = await _phone(tester, size);
       await _press(tester, [find.byKey(const Key('simple-sky'))]);
       shell.read(planetariumSelectionProvider.notifier).set(const PlanetariumSelection(
@@ -689,7 +684,19 @@ void main() {
       final whole = card().height, rows = foot();
 
       shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
+      // The page says which card of its own it has open.
+      shell.read(skyPageCardProvider.notifier).set('frame');
       await settle(tester);
+      if (size.width < size.height) {
+        // Upright its card, with Image this on it, takes the place of this one.
+        expect(button, findsNothing);
+        expect(foot(), rows, reason: 'it stands where this one stood');
+        shell.read(skyImageThisProvider.notifier).press();
+        await settle(tester);
+        expect(find.byType(SimpleRunSheet), findsOneWidget);
+        await closeLook(tester, shell);
+        return;
+      }
       expect(card().height, lessThan(64), reason: 'was $whole');
       expect(find.text('Andromeda Galaxy'), findsOneWidget);
       expect(button.hitTestable(), findsOneWidget);
@@ -732,8 +739,9 @@ void main() {
     shell.read(planetariumSelectionProvider.notifier).set(pick);
     final goTo = shell.read(skyGoToProvider.notifier)..state = at(SkyGoToPhase.going);
     shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
+    shell.read(skyPageCardProvider.notifier).set('frame');
     await settle(tester);
-    expect(find.byType(SimpleSkyGoToPart), findsOneWidget);
+    expect(find.byKey(const Key('simple-sky-goto-going')), findsOneWidget);
     // Not an old question: framing puts that away.
     shell.read(planFramingProvider.notifier).set(PlanFraming.none);
     goTo.state = at(SkyGoToPhase.asking);
@@ -741,7 +749,7 @@ void main() {
     shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
     await settle(tester);
     expect(shell.read(skyGoToProvider), isNull);
-    expect(find.byType(SimpleSkyGoToPart), findsNothing);
+    expect(find.byKey(const Key('simple-sky-goto-ask')), findsNothing);
     await closeLook(tester, shell);
   });
 }

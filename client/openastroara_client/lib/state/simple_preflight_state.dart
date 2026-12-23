@@ -23,7 +23,7 @@ import 'simple_messages_state.dart';
 import 'simple_mode_state.dart';
 
 /// The one list of Simple Mode's modes, in the order of the night (#1911):
-/// the right rail, the mode grid, search and the phone's deck all follow it.
+/// the right rail, the mode grid, search and the phone's menu all follow it.
 /// Preflight comes last, as it is on its way out.
 enum SimpleModeScreen {
   preview,
@@ -42,7 +42,7 @@ final railOrder = List<SimpleModeScreen>.unmodifiable(
 );
 
 /// The one list of pages that open over Simple Mode: the left rail has them
-/// under Sky Map, the phone's deck after the modes (Library beside Info).
+/// under Sky Map, the phone's menu under the modes.
 enum SimplePage { library, stats, album, monitor, best }
 
 extension SimplePageLabels on SimplePage {

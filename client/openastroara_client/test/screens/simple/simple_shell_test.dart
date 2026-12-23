@@ -3248,6 +3248,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       }
 
+      await tester.tap(find.byKey(const Key('companion-menu-button')));
+      await tester.pump();
       await tester.ensureVisible(find.byKey(const Key('companion-section-plan')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('companion-section-plan')));

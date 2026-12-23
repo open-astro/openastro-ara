@@ -17,6 +17,10 @@ void main() {
       final c = await showLook(tester, look, rig);
       await tester.tap(find.byTooltip('Settings').first);
       await settle(tester);
+      if (look == Look.phone) {
+        await tester.tap(find.byKey(const Key('simple-menu-nav-Rig')));
+        await settle(tester);
+      }
       for (var opened = 1; opened <= 2; opened++) {
         final link = find.byKey(const Key('simple-pre-sleep'));
         await tester.ensureVisible(link);

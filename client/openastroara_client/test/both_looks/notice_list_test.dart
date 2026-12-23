@@ -54,7 +54,11 @@ void main() {
       expect(find.byType(NotificationList), findsOneWidget);
       expect(find.text('Mark all read').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('Close notifications'));
+      await tester.tap(
+        look == Look.phone
+            ? find.byKey(const Key('phone-sheet-close'))
+            : find.byTooltip('Close notifications'),
+      );
       await settle(tester);
       expect(find.byType(NotificationList), findsNothing);
       await closeLook(tester, shell);
