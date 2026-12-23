@@ -10732,10 +10732,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceReverse => 'Reverse';
 
   @override
-  String get deviceCouldntReverse =>
-      'Couldn\'t change the rotator\'s direction';
-
-  @override
   String get padStopGuidingShort => 'Stop guiding to move';
 
   @override

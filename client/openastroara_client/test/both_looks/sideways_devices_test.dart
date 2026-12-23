@@ -237,15 +237,18 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets('sideways Reverse rests while a plan runs', (tester) async {
-    for (final running in [false, true]) {
-      final rig = FakeRig(running ? _planRunning : const {});
-      final shell = await _open(tester, rig, 'rotator');
-      rig.told.clear();
-      await _tap(tester, 'simple-rotator-reverse-switch');
-      expect(rig.told.where((p) => p.contains('reverse')), hasLength(running ? 0 : 1));
-      await closeLook(tester, shell);
-    }
+  testWidgets('sideways Reverse says how it is set and opens the rotator page in Settings', (tester) async {
+    final rig = FakeRig();
+    final shell = await _open(tester, rig, 'rotator');
+    rig.told.clear();
+    expect(
+      find.descendant(of: _key('simple-rotator-reverse'), matching: find.text('Off')),
+      findsOneWidget,
+    );
+    await _tap(tester, 'simple-rotator-reverse');
+    expect(find.text('Reverse direction'), findsOneWidget);
+    expect(rig.told.where((p) => p.contains('reverse')), isEmpty);
+    await closeLook(tester, shell);
   });
 
   testWidgets('sideways the dome slider only sets where to turn', (tester) async {

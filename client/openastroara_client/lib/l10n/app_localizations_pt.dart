@@ -10732,10 +10732,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceReverse => 'Reverse';
 
   @override
-  String get deviceCouldntReverse =>
-      'Couldn\'t change the rotator\'s direction';
-
-  @override
   String get padStopGuidingShort => 'Stop guiding to move';
 
   @override
@@ -21894,10 +21890,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceReverse => 'Inverter';
-
-  @override
-  String get deviceCouldntReverse =>
-      'Não foi possível mudar o sentido do rotador';
 
   @override
   String get padStopGuidingShort => 'Pare o guiamento para mover';

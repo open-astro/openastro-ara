@@ -44,7 +44,10 @@ Future<void> _page(
     final report = FlutterError.onError;
     addTearDown(() => FlutterError.onError = report);
     FlutterError.onError = (d) {
-      if (!'${d.exception}'.contains('overflowed')) return report?.call(d);
+      // A failed expectation quotes the overflow: that one is the test's own.
+      if (d.exception is TestFailure || !'${d.exception}'.contains('overflowed')) {
+        return report?.call(d);
+      }
       // The main screen under the page is not this file's.
       if (!'$d'.contains('simple_shell.dart')) cut.add('$d');
     };

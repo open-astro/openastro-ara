@@ -303,6 +303,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
 
   /// The phone's STOP: one widget that moves between the deck, the sideways
   /// bar and the full picture, so a hold goes on through all of them.
+  /// Only one of the three is built at a time: two would share the key.
   final _stopKey = GlobalKey(debugLabel: 'phone STOP');
 
   /// Closes a panel from the banner or the menu button.
@@ -869,8 +870,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
 
   /// The guider's settings page, over Simple Mode: its camera and mount are
   /// chosen there. Selected by id, as a tap on its dot opens its window.
-  void _openGuiderPage() {
-    ref.read(selectedSettingsPanelProvider.notifier).select('eq.guider');
+  void _openGuiderPage() => _openFullPage('eq.guider');
+
+  void _openFullPage(String panel) {
+    ref.read(selectedSettingsPanelProvider.notifier).select(panel);
     unawaited(_openSettings(SettingsPlace.page));
   }
 
@@ -8222,6 +8225,12 @@ class _RigBreak extends PhoneLoose {
       ? const SizedBox(height: 1, width: double.infinity)
       : child;
 }
+
+/// Opens the full UI's own page of [panel] ('eq.rotator') over Simple Mode:
+/// what a device's window links to for its rare controls (ADR 0027).
+void openSimpleSettingsPage(BuildContext context, String panel) => context
+    .findAncestorStateOfType<_SimpleShellState>()
+    ?._openFullPage(panel);
 
 /// Settings over Simple Mode, closed with Back. Turning Simple Mode off in
 /// it closes it onto the full UI.

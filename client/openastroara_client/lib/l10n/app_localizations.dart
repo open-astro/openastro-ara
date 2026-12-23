@@ -17580,12 +17580,6 @@ abstract class AppLocalizations {
   /// **'Reverse'**
   String get deviceReverse;
 
-  /// Message title: the rotator refused the Reverse switch
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t change the rotator\'s direction'**
-  String get deviceCouldntReverse;
-
   /// Mount pad on a sideways phone, in place of the speeds: why the pad is off
   ///
   /// In en, this message translates to:

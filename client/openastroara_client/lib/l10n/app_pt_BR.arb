@@ -2911,7 +2911,6 @@
   "deviceKeepSharp": "Manter nítido",
   "deviceTurnToLabel": "Girar até",
   "deviceReverse": "Inverter",
-  "deviceCouldntReverse": "Não foi possível mudar o sentido do rotador",
   "padStopGuidingShort": "Pare o guiamento para mover",
   "limitsAndUp": "{deg}° para cima",
   "limitsBetween": "{low}° a {high}°",

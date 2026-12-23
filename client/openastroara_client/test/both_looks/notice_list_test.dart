@@ -94,7 +94,12 @@ void main() {
       await settle(tester);
       await tester.tap(find.byTooltip('12 unread notifications'));
       await settle(tester);
-      expect(find.text('Warning 0').hitTestable(), findsOneWidget);
+      // Not the message about them, which is beside the list sideways.
+      final list = find.byType(NotificationList);
+      expect(
+        find.descendant(of: list, matching: find.text('Warning 0')).hitTestable(),
+        findsOneWidget,
+      );
       // Sideways the all-clear lines follow the notices.
       final faults = find.text('Faults: none standing');
       if (size.width > size.height) {
@@ -118,8 +123,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
       final notice = find.descendant(
-        // Not the message about them, which is beside the list sideways.
-        of: find.byType(NotificationList),
+        of: list,
         matching: find.textContaining(RegExp(r'^Warning \d+$')),
       ).hitTestable();
       expect(notice, findsWidgets);

@@ -84,7 +84,8 @@ import 'simple_preview_panel.dart' show SimpleStopSquare, kSimpleText;
 import 'companion_portrait_shell.dart' show kSidewaysPanelWidth;
 import 'phone_sheet.dart';
 import 'sideways_rows.dart';
-import 'simple_shell.dart' show SimpleSegment, SimpleSegments, simpleRailScale;
+import 'simple_shell.dart'
+    show SimpleSegment, SimpleSegments, openSimpleSettingsPage, simpleRailScale;
 import 'simple_mount_controls.dart';
 import 'simple_mount_limits.dart';
 import '../../util/tracking_rate_words.dart';
@@ -3893,7 +3894,8 @@ String simpleDegrees(double a) => '${a.round() % 360}°';
 /// where it will go: each click is a degree, and the target waits for the
 /// dial's middle, Start (move there), which turns into Stop while the rotator
 /// turns, or for Sync under the dial (tell the rotator it is there, without
-/// moving; user, 2026-11-07). Reverse stays in the full UI.
+/// moving; user, 2026-11-07). Reverse stays on the full UI's page, which a
+/// sideways phone links to.
 class SimpleRotatorWindow extends ConsumerStatefulWidget {
   const SimpleRotatorWindow({super.key, this.inSettings = false});
 
@@ -3906,23 +3908,6 @@ class SimpleRotatorWindow extends ConsumerStatefulWidget {
 }
 
 class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
-  /// The Reverse switch: the rig keeps it. Says why when it can't.
-  Future<void> _reverse(bool on) async {
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.rotator);
-    final l10n = context.l10n;
-    try {
-      if (!await ref.read(rotatorProvider.notifier).setReverse(on)) {
-        _sayBusy(ref, l10n);
-      }
-    } catch (e) {
-      notify(
-        l10n.deviceCouldntReverse,
-        detail: failureReason(l10n, e),
-        error: true,
-      );
-    }
-  }
-
   /// Where the dial was turned to, waiting for Rotate or Sync.
   double? _target;
 
@@ -4230,8 +4215,6 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
       }
       final target = _target == null ? null : simpleDegrees(_target!);
       if (sideways) {
-        // Reverse turns every later move round: not while a plan frames by it.
-        final planQuiet = ref.watch(planOnRigProvider) == false;
         return _SideBody(
           key: const Key('simple-device-rotator'),
           groups: [
@@ -4319,19 +4302,15 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
                 ),
                 if (s.capabilities?.canReverse ?? false)
                   PhoneGroup(
-                    rows: sideLines([
-                      simpleWindowRow(
-                        l10n.deviceReverse,
-                        id: 'Reverse',
-                        _OnOff(
-                          id: 'simple-rotator-reverse',
-                          on: s.reverse,
-                          group: l10n.deviceReverse,
-                          enabled: !s.isMoving && planQuiet,
-                          onChanged: _reverse,
-                        ),
+                    rows: [
+                      PhoneRow(
+                        key: const Key('simple-rotator-reverse'),
+                        label: l10n.deviceReverse,
+                        value: s.reverse ? l10n.deviceOn : l10n.deviceOff,
+                        onTap: () =>
+                            openSimpleSettingsPage(context, 'eq.rotator'),
                       ),
-                    ]),
+                    ],
                   ),
               ],
             ),

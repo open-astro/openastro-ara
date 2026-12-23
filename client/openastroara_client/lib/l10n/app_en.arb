@@ -11687,10 +11687,6 @@
   "@deviceReverse": {
     "description": "Rotator panel on a sideways phone: switches the rotator's direction round"
   },
-  "deviceCouldntReverse": "Couldn't change the rotator's direction",
-  "@deviceCouldntReverse": {
-    "description": "Message title: the rotator refused the Reverse switch"
-  },
   "padStopGuidingShort": "Stop guiding to move",
   "@padStopGuidingShort": {
     "description": "Mount pad on a sideways phone, in place of the speeds: why the pad is off"

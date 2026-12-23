@@ -178,7 +178,7 @@ void main() {
     expect(curve.bottom, lessThanOrEqualTo(tester.getRect(_key('simple-focus-go')).top));
     expect(find.descendant(of: _key('simple-focus-go'), matching: find.text('Cancel autofocus')), findsOneWidget);
     await _press(tester, 'simple-focus-go');
-    expect(rig.told.where((p) => p.contains('autofocus')), isNotEmpty);
+    expect(rig.told, contains('/api/v1/autofocus/cancel'));
     await closeLook(tester, shell);
   });
 

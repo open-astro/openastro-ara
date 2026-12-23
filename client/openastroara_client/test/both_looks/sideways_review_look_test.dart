@@ -626,6 +626,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.textContaining(' / 960'), findsAtLeastNWidgets(2));
+      _whole(tester, 'Luminance');
       await closeLook(tester, shell);
     });
   }
