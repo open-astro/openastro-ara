@@ -9,6 +9,7 @@ import 'package:openastroara/services/tonight_sky_api.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
+import 'package:openastroara/widgets/status_indicator.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -177,6 +178,34 @@ void main() {
     await settle(tester);
     expect(queue().onPressed, isNull);
     await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone the Gear button shows the worst state of the devices and their faults', (tester) async {
+    const mount = '/api/v1/equipment/telescope';
+    Map<String, Object?> mountIn(String state, {bool waiting = false}) => {
+      ...rigAnswers()[mount]! as Map<String, Object?>,
+      'state': state,
+      'waiting_for_device': waiting,
+    };
+    for (final (why, changes, fault, level) in [
+      ('all is well', <String, Object?>{}, null, StatusLevel.connected),
+      ('the rig waits for the mount', {mount: mountIn('error', waiting: true)}, null, StatusLevel.waiting),
+      ('the mount failed', {mount: mountIn('error')}, null, StatusLevel.error),
+      ('a device that answers has a warning', <String, Object?>{}, 'degraded', StatusLevel.busy),
+      ('the warning is worse than the wait', {mount: mountIn('error', waiting: true)}, 'degraded', StatusLevel.busy),
+    ]) {
+      final link = RigLink();
+      final shell = await _phone(tester, rig: FakeRig(changes), link: link);
+      if (fault != null) {
+        link.send('equipment.fault', {'device_type': 'filterwheel', 'device_name': 'EFW', 'kind': fault});
+        await settle(tester);
+      }
+      final gear = _key('simple-gear-button');
+      expect(tester.widget<Semantics>(gear).properties.label, 'Gear (${level.name})', reason: why);
+      final dot = tester.widget<StatusDot>(find.descendant(of: gear, matching: find.byType(StatusDot)));
+      expect((dot.color, dot.ring), (level.color, level == StatusLevel.waiting), reason: why);
+      await closeLook(tester, shell);
+    }
   });
 
   testWidgets('on a phone a message stands over the bar of a page, and at the top over its sheet', (tester) async {
