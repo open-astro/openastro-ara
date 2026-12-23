@@ -91,18 +91,26 @@ RotatorLimitsProblem? rotatorLimitsProblem(double? min, double? max) {
   return span > 358 ? RotatorLimitsProblem.fullTurn : null;
 }
 
-final _hostName = RegExp(r'^[\p{L}\p{N}_-]+(\.[\p{L}\p{N}_-]+)*$', unicode: true);
+final _hostName = RegExp(
+  r'^(?!-)[\p{L}\p{N}_-]{1,63}(\.(?!-)[\p{L}\p{N}_-]{1,63})*\.?$',
+  unicode: true,
+);
+final _portAtTheEnd = RegExp(r':\d+$');
 
 /// Whether [text] is an address the rig can use (its `AlpacaBridgeAddress`):
 /// `host` or `host:port`, an IPv6 address with a port in brackets. Blank is no
-/// address, which is fine.
+/// address, which is fine. `OpenAstroAra.Test/bridge-addresses.json` holds the
+/// cases both sides are tested with.
 bool bridgeAddressAllowed(String? text) {
   final raw = text?.trim() ?? '';
   if (raw.isEmpty) return true;
   final (:host, :port) = parseHostPort(raw);
   if (host == null) return false;
   final hostOnly = raw == host;
-  if (!hostOnly && (port == null || port < 1 || port > 65535)) return false;
+  if (!hostOnly &&
+      (port == null || port < 1 || port > 65535 || !_portAtTheEnd.hasMatch(raw))) {
+    return false;
+  }
   final bare = host.startsWith('[') && host.endsWith(']')
       ? host.substring(1, host.length - 1)
       : host;

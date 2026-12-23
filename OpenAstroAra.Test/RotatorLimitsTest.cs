@@ -397,6 +397,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectAsync(rotator, Profile(-60, 60), faults);
             var ex = await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveRelative(60, CancellationToken.None));
             Assert.That(ex!.Message, Does.StartWith("The rotator cannot turn to 70°"));
+            Assert.That(faults.Faults, Is.Empty, "the plan pauses with the reason; nothing is wrong with the rotator");
             Assert.That(rotator.Calls, Has.Length.EqualTo(1));
             Assert.That(rotator.Passed.Select(a => 360 - a), Has.All.Matches<double>(new RotatorRange(-60, 60).Allows));
         }
@@ -408,7 +409,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectAsync(rotator, Profile(-60, 60), faults);
             await RestMove(svc, 70, sky: true); // from 10
             await Until(() => faults.Faults.Count == 1);
-            Assert.That(faults.Faults.Single().Details, Does.StartWith("The rotator cannot turn to 70°"));
+            Assert.That(faults.Faults.Single().Details, Does.Contain("The rotator cannot turn to 70°"));
         }
 
         [TestCase(nameof(ReverseMirrors.Nothing))]

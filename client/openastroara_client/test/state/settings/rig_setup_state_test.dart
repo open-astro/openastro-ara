@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +43,22 @@ void main() {
       'two words', 'bridge/setup', '[nope]:6800', 'bridge:',
     ]) {
       expect(bridgeAddressAllowed(bad), isFalse, reason: bad);
+    }
+  });
+
+  test('the app and the rig allow the same bridge addresses', () {
+    final cases =
+        jsonDecode(
+              File(
+                '../../OpenAstroAra.Test/bridge-addresses.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    for (final ok in cases['allowed'] as List) {
+      expect(bridgeAddressAllowed(ok as String), isTrue, reason: '"$ok"');
+    }
+    for (final bad in cases['refused'] as List) {
+      expect(bridgeAddressAllowed(bad as String), isFalse, reason: '"$bad"');
     }
   });
 

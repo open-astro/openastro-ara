@@ -50,7 +50,8 @@ public sealed partial class RotatorService : IRotatorFraming {
     // either way the older move sends nothing more.
     private int _moveStamp;
     private int _haltStamp;
-    // One limited move is sent at a time, together with the read and the checks it was planned from.
+    // One limited move is sent at a time, together with the read and the checks it was planned from. It is held during
+    // device calls, so only a move may take it: a Halt or a read must never wait for it.
     private readonly Lock _sendGate = new();
     private Leg? _leg; // the one that was sent last, and is watched
 
@@ -58,11 +59,6 @@ public sealed partial class RotatorService : IRotatorFraming {
     // mechanical angle as it is and mirrors the sky angle only), 0 not known yet. No property tells; a turn does. It is the
     // driver's way, so a Sync or a Reverse does not change it, only another device does.
     private int _reversedSkyDirection;
-
-    private DeviceCommand? _manualCommand;
-    // A manual move that fails is a log line, as it is without limits.
-    private DeviceCommand ManualCommand =>
-        _manualCommand ??= new DeviceCommand(CommandPolicy with { PublishFaults = false }, _faults, _logger);
 
     // Internal: the wiring test reads it.
     internal RotatorRange? Limits => _profiles is null ? null : RotatorRange.From(_profiles.GetRigSetup());
@@ -81,12 +77,10 @@ public sealed partial class RotatorService : IRotatorFraming {
         public bool IsTarget => isTarget;
         /// <summary>Both angles before it, when this turn can teach which way the sky angle runs.</summary>
         public (double Mechanical, double Sky)? Start => start;
-        /// <summary>The move call has returned.</summary>
-        public volatile bool Sent;
         /// <summary>Why Ara stopped it.</summary>
         public volatile string? Stopped;
-        public bool Covers(double angleDeg) => range.IsOnTheWay(fromDeg, toDeg, angleDeg);
-        public string LeftItsWay(double angleDeg) => string.Create(CultureInfo.InvariantCulture,
+        /// <summary>Why the rotator may not be at this angle, or null when it is on its way.</summary>
+        public string? LeftItsWay(double angleDeg) => range.IsOnTheWay(fromDeg, toDeg, angleDeg) ? null : string.Create(CultureInfo.InvariantCulture,
             $"The rotator did not turn the way Ara asked ({fromDeg:0.#}° to {toDeg:0.#}°), so Ara stopped it at {angleDeg:0.#}° to keep the cables free. It may have an end stop of its own between the profile's limits.");
     }
 
@@ -235,12 +229,10 @@ public sealed partial class RotatorService : IRotatorFraming {
         Justification = "Background move boundary: driver/HTTP exceptions and a concurrent disconnect are contained and logged, never fault the fire-and-forget task. CA1031's log-and-recover boundary applies.")]
     private async Task MoveWithinLimitsInBackgroundAsync(IRotatorDevice client, LimitedMove move) {
         try {
-            await TurnAsync(client, move, ManualCommand, waitAtTarget: false, CancellationToken.None).ConfigureAwait(false);
+            // A manual move that fails is a log line, as it is without limits. But a refusal found out after the 202 (only
+            // its first step told where the sky angle is) is a fault: nobody else says so.
+            await TurnAsync(client, move, faultWhen: ex => ex is RefusalException, waitAtTarget: false, CancellationToken.None).ConfigureAwait(false);
             _lifecycle.Refresh();
-        } catch (RotatorRangeException ex) when (ex.InnerException is RefusalException) {
-            LogMoveFailed(ex, move.TargetDeg ?? (float)move.SkyDeg);
-            // Found out after the 202 (only its first step told where the sky angle is): nobody else says so.
-            PublishOpFault(client, EquipmentFaultKind.OpError, ex.Message);
         } catch (Exception ex) {
             LogMoveFailed(ex, move.TargetDeg ?? (float)move.SkyDeg);
         }
@@ -255,18 +247,21 @@ public sealed partial class RotatorService : IRotatorFraming {
         } catch (RefusalException refusal) {
             throw ForSequence(refusal);
         }
-        await TurnAsync(client, move, Command, waitAtTarget: true, ct).ConfigureAwait(false);
+        // An angle the limits leave out is no fault of the rotator: the plan pauses with the reason.
+        await TurnAsync(client, move, faultWhen: ex => ex is not RefusalException { Cause: var cause } || cause != RefusalCatalog.RotatorOutOfRange,
+            waitAtTarget: true, ct).ConfigureAwait(false);
         _lifecycle.Refresh();
         var mechanical = kind == AskedAngle.Mechanical;
         return ReadAngle(client, mechanical) ?? CachedAngle(mechanical);
     }
 
-    private async Task TurnAsync(IRotatorDevice client, LimitedMove move, DeviceCommand command, bool waitAtTarget, CancellationToken ct) {
+    private async Task TurnAsync(IRotatorDevice client, LimitedMove move, Func<Exception, bool> faultWhen, bool waitAtTarget,
+            CancellationToken ct) {
         Leg? leg = null;
         try {
             for (var step = 0; step < MaxSteps; step++) {
                 leg = null;
-                await command.RunAsync(new DeviceCommandRequest(move.What,
+                await Command.RunAsync(new DeviceCommandRequest(move.What,
                     Call: () => leg = SendNext(client, move, targetOnly: false),
                     // A newer move or a stop ends the wait of a step, so the rest is never sent. The last move is waited
                     // for as one without limits is.
@@ -274,21 +269,22 @@ public sealed partial class RotatorService : IRotatorFraming {
                     CurrentDevice: () => leg?.Stopped is not null || IsOver(move) ? null : _lifecycle.DeviceIfCurrent(client),
                     Terminal: () => (leg?.IsTarget == true && !waitAtTarget) ? true : ReadIsMoving(client) is bool moving ? !moving : null,
                     Dispatched: () => { if (leg?.IsTarget == true) { RecordMoveIfLive(client, move.TargetDeg!.Value, mechanical: true); } },
-                    Polled: _lifecycle.Refresh), ct).ConfigureAwait(false);
+                    Polled: _lifecycle.Refresh,
+                    Settled: () => {
+                        if (leg!.Stopped is not null || (leg.IsTarget && !waitAtTarget)) {
+                            return;
+                        }
+                        LearnSkyDirection(client, leg);
+                        if (move.TargetDeg is null) {
+                            move = WithTarget(client, move);
+                        }
+                    },
+                    FaultWhen: faultWhen), ct).ConfigureAwait(false);
                 if (leg!.Stopped is { } reason) {
                     throw new RotatorRangeException(reason);
                 }
-                if (leg.IsTarget && !waitAtTarget) {
-                    return; // still turning; its watch goes on without this
-                }
-                await Task.Run(() => {
-                    LearnSkyDirection(client, leg);
-                    if (move.TargetDeg is null) {
-                        move = WithTarget(client, move);
-                    }
-                }, CancellationToken.None).ConfigureAwait(false);
                 if (leg.IsTarget) {
-                    return;
+                    return; // a manual move may still be turning; its watch goes on without this
                 }
             }
             throw new SequenceEntityFailedException($"{move.What} stopped short: the rotator does not turn");
@@ -333,12 +329,7 @@ public sealed partial class RotatorService : IRotatorFraming {
             }
             var leg = new Leg(move.Range, now, angle, isTarget, BothAngles(client, now));
             Volatile.Write(ref _leg, leg);
-            _ = Task.Run(() => WatchAsync(client, leg, move.HaltStamp), CancellationToken.None);
-            try {
-                client.MoveMechanical((float)angle);
-            } finally {
-                leg.Sent = true; // or its answer was lost: it may be turning
-            }
+            Command.CallWatched(() => client.MoveMechanical((float)angle), WatchOf(client, leg, move.HaltStamp));
             if (Volatile.Read(ref _haltStamp) != move.HaltStamp) {
                 client.Halt(); // a stop that crossed this move on its way to the rotator: the stop wins
             }
@@ -346,66 +337,27 @@ public sealed partial class RotatorService : IRotatorFraming {
         }
     }
 
-    // Follows one move until it is over, whoever waits for it, and stops a rotator that takes another way round.
-    private async Task WatchAsync(IRotatorDevice client, Leg leg, int haltStamp) {
-        var started = Environment.TickCount64;
-        var seen = started;
-        var still = started;
-        var last = double.NaN;
-        var atRest = 0;
-        while (Environment.TickCount64 - started < WatchLimit.TotalMilliseconds) {
-            await Task.Delay(CommandPolicy.PollInterval).ConfigureAwait(false);
-            if (!ReferenceEquals(Volatile.Read(ref _leg), leg) || Volatile.Read(ref _haltStamp) != haltStamp || !_lifecycle.IsLive(client)) {
-                return; // a newer move or a Reverse, a stop, or gone
-            }
-            var now = Environment.TickCount64;
-            // Any of these may have come in during the read, and then it says nothing about this move.
-            var angle = ReadFiniteAngle(client, useMechanical: true);
-            if (!ReferenceEquals(Volatile.Read(ref _leg), leg) || Volatile.Read(ref _haltStamp) != haltStamp) {
-                return;
-            }
-            if (angle is double at) {
-                seen = now;
-                if (double.IsNaN(last) || RotatorDriftWatch.AngularDistanceDeg(at, last) > RotatorRange.ToleranceDeg) {
-                    (last, still) = (at, now);
-                }
-                if (!leg.Covers(at)) {
-                    StopLeg(client, leg, leg.LeftItsWay(at));
-                    return;
-                }
-            } else if (now - seen > BlindTurnLimit.TotalMilliseconds) {
-                StopLeg(client, leg, "The rotator stopped reporting its angle while it turned, so Ara stopped it to keep the cables free.");
-                return;
-            }
-            var moving = ReadIsMoving(client);
-            atRest = leg.Sent && moving == false ? atRest + 1 : 0;
-            // A driver without IsMoving: at rest when the angle no longer changes.
-            if (atRest >= 3 || (leg.Sent && moving is null && now - still > BlindTurnLimit.TotalMilliseconds)) {
-                return;
-            }
-        }
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Safety stop: a Halt that fails is logged and sent again. CA1031's log-and-recover boundary applies.")]
-    private void StopLeg(IRotatorDevice client, Leg leg, string reason) {
-        leg.Stopped = reason; // first: whoever waits for this move sees why it stopped
-        Interlocked.Increment(ref _haltStamp);
-        for (var left = AngleReads; ; Thread.Sleep(PauseBetweenReads)) {
-            try {
-                client.Halt();
-                break;
-            } catch (Exception ex) {
-                LogHaltFailed(ex);
-                if (--left == 0) {
-                    break;
-                }
-            }
-        }
-        ResetDriftIfLive(client);
-        PublishOpFault(client, EquipmentFaultKind.OpError, reason);
-        _lifecycle.Refresh();
-    }
+    // What a move has to keep to until the rotator rests, whoever waits for it: the angles between its two ends.
+    private DeviceCommandWatch WatchOf(IRotatorDevice client, Leg leg, int haltStamp) => new(
+        // A newer move or a Reverse, a stop, or gone.
+        IsOver: () => !ReferenceEquals(Volatile.Read(ref _leg), leg) || Volatile.Read(ref _haltStamp) != haltStamp || !_lifecycle.IsLive(client),
+        Position: () => ReadFiniteAngle(client, useMechanical: true),
+        Objection: leg.LeftItsWay,
+        IsMoving: () => ReadIsMoving(client),
+        HasMoved: (before, now) => RotatorDriftWatch.AngularDistanceDeg(now, before) > RotatorRange.ToleranceDeg,
+        CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
+        UnreadableReason: "The rotator stopped reporting its angle while it turned, so Ara stopped it to keep the cables free.",
+        UnreadableLimit: BlindTurnLimit,
+        Limit: WatchLimit,
+        Stopping: reason => {
+            leg.Stopped = reason;
+            Interlocked.Increment(ref _haltStamp);
+        },
+        Stop: client.Halt,
+        Stopped: () => {
+            ResetDriftIfLive(client);
+            _lifecycle.Refresh();
+        });
 
     // §42.2's one repeat of a move that slipped, on a profile with limits: only when the angle is still allowed and one
     // move gets there inside them. Otherwise the drift fault reports it.
@@ -421,7 +373,4 @@ public sealed partial class RotatorService : IRotatorFraming {
         LimitedRotator() is { } limited
             ? MoveWithinLimitsAsync(limited.Client, limited.Range, deltaDeg, AskedAngle.Framing, ct)
             : MoveRelative(deltaDeg, ct);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The rotator could not be stopped on its way out of the profile's limits")]
-    private partial void LogHaltFailed(Exception ex);
 }

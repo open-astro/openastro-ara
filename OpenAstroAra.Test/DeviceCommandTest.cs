@@ -208,5 +208,105 @@ namespace OpenAstroAra.Test {
             await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(policy, () => throw new InvalidOperationException("x")));
             Assert.That(_faults.Faults, Is.Empty);
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task What_runs_after_the_settle_can_fail_the_command_and_says_whether_it_is_a_fault(bool fault) {
+            var settled = false;
+            var command = new DeviceCommand(Policy(), _faults, _log);
+            var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => command.RunAsync(new DeviceCommandRequest(
+                "rotator move to 90°", () => { }, () => true, () => Device, Terminal: () => settled = true,
+                Settled: () => throw new InvalidOperationException(settled ? "after" : "before"), FaultWhen: _ => fault), CancellationToken.None));
+            Assert.That(ex!.Message, Does.Contain("after"));
+            Assert.That(_faults.Faults, Has.Count.EqualTo(fault ? 1 : 0));
+        }
+
+        [Test]
+        public async Task A_stall_that_is_not_the_devices_fault_publishes_nothing() {
+            Exception? asked = null;
+            var command = new DeviceCommand(Policy(maxPolls: 3), _faults, _log);
+            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => command.RunAsync(new DeviceCommandRequest(
+                "rotator move to 90°", () => { }, () => true, () => Device, Terminal: () => false,
+                FaultWhen: ex => { asked = ex; return false; }), CancellationToken.None));
+            Assert.That(asked, Is.TypeOf<TimeoutException>());
+            Assert.That(_faults.Faults, Is.Empty);
+        }
+
+        /// <summary>A device that is watched: where it is, whether it moves, and what the module did to it.</summary>
+        private sealed class Watched {
+            public Func<double?> Position = () => 0;
+            public Func<bool?> Moving = () => true;
+            public volatile bool Over;
+            public int StopFailures;
+            public int Reads;
+            private readonly List<string> _done = new();
+            public string Done { get { lock (_done) { return string.Join(", ", _done); } } }
+            private void Note(string what) { lock (_done) { _done.Add(what); } }
+            public DeviceCommandWatch Watch(int unreadableMs = 10_000, int limitMs = 10_000) => new(
+                IsOver: () => Over, Position: () => { Interlocked.Increment(ref Reads); return Position(); },
+                Objection: at => at > 10 ? $"{at} is too far" : null, IsMoving: () => Moving(),
+                HasMoved: (before, now) => before != now, CurrentDevice: () => Device, UnreadableReason: "no position",
+                UnreadableLimit: TimeSpan.FromMilliseconds(unreadableMs), Limit: TimeSpan.FromMilliseconds(limitMs),
+                Stopping: reason => Note(reason),
+                Stop: () => { Note("stop"); if (Interlocked.Decrement(ref StopFailures) >= 0) { throw new InvalidOperationException("no answer"); } },
+                Stopped: () => Note("stopped"));
+        }
+
+        // The watch has ended when it no longer reads.
+        private static async Task<bool> EndedAsync(Watched device) {
+            await Task.Delay(50);
+            var reads = Volatile.Read(ref device.Reads);
+            await Task.Delay(100);
+            return Volatile.Read(ref device.Reads) == reads;
+        }
+
+        [TestCase(0, "20 is too far, stop, stopped")]
+        [TestCase(1, "20 is too far, stop, stop, stopped")] // a lost stop is sent again
+        public async Task A_device_that_leaves_its_way_is_stopped_although_nobody_waits(int stopFailures, string done) {
+            var device = new Watched { Position = () => 20, StopFailures = stopFailures };
+            new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch());
+            await WaitForAsync(() => _faults.Faults.Count == 1, "the fault");
+            Assert.That(device.Done, Is.EqualTo(done));
+            Assert.That((_faults.Faults[0].Kind, _faults.Faults[0].Details), Is.EqualTo((EquipmentFaultKind.OpError, "20 is too far")));
+        }
+
+        [Test]
+        public async Task A_device_that_moves_and_does_not_say_where_it_is_is_stopped() {
+            var device = new Watched { Position = () => null };
+            new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch(unreadableMs: 20));
+            await WaitForAsync(() => _faults.Faults.Count == 1, "the fault");
+            Assert.That(device.Done, Is.EqualTo("no position, stop, stopped"));
+        }
+
+        [Test]
+        public async Task A_watch_that_is_over_leaves_the_device_alone() {
+            var device = new Watched();
+            // It ends while the position is read: that read says nothing about this command.
+            device.Position = () => { device.Over = true; return 20; };
+            new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch());
+            Assert.That(await EndedAsync(device), Is.True);
+            Assert.That((device.Done, _faults.Faults.Count), Is.EqualTo(("", 0)));
+        }
+
+        [Test]
+        public async Task A_watch_goes_on_until_the_call_is_back_and_the_device_rests() {
+            using var release = new ManualResetEventSlim(false);
+            var device = new Watched { Moving = () => false };
+            var call = Task.Run(() => new DeviceCommand(Policy(), _faults, _log).CallWatched(() => release.Wait(TimeSpan.FromSeconds(10)), device.Watch()));
+            Assert.That(await EndedAsync(device), Is.False, "the call is not back yet");
+            release.Set();
+            await call;
+            Assert.That(await EndedAsync(device), Is.True);
+            Assert.That(device.Done, Is.Empty);
+        }
+
+        [TestCase(true, true)]
+        [TestCase(false, false)] // rule 6: an unreadable flag is not "at rest"
+        public async Task A_device_without_a_motion_flag_rests_when_its_position_stays(bool optional, bool ends) {
+            var device = new Watched { Moving = () => null };
+            new DeviceCommand(Policy(optional: optional, unreadable: 5), _faults, _log).CallWatched(() => { }, device.Watch(unreadableMs: 20));
+            Assert.That(await EndedAsync(device), Is.EqualTo(ends));
+            device.Over = true;
+        }
     }
 }

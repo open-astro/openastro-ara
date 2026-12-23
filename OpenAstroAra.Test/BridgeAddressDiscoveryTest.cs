@@ -18,8 +18,10 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -56,6 +58,22 @@ namespace OpenAstroAra.Test {
         public void Anything_else_is_not_an_address(string typed) {
             Assert.That(AlpacaBridgeAddress.TryParse(typed, out _, out _), Is.False);
             Assert.That(AlpacaBridgeAddress.Error(typed), Is.Not.Null);
+        }
+
+        // The app checks an address while it is typed and must not allow one the rig then refuses: its rig_setup_state_test
+        // reads the same file.
+        [Test]
+        public void The_app_and_the_rig_allow_the_same_addresses() {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "OpenAstroAra.sln"))) {
+                dir = dir.Parent;
+            }
+            using var cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir!.FullName, "OpenAstroAra.Test", "bridge-addresses.json")));
+            foreach (var (name, allowed) in new[] { ("allowed", true), ("refused", false) }) {
+                foreach (var address in cases.RootElement.GetProperty(name).EnumerateArray().Select(a => a.GetString()!)) {
+                    Assert.That(AlpacaBridgeAddress.TryParse(address, out _, out _), Is.EqualTo(allowed), $"\"{address}\"");
+                }
+            }
         }
 
         private sealed class Search(params DiscoveredDeviceDto[] found) : IEquipmentDiscoveryService {
