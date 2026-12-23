@@ -462,8 +462,9 @@ String? simpleDeviceDoing(BuildContext context, EquipmentDeviceStatus? s) =>
 /// (large text, a longer language) or there is nothing to say: the panel then
 /// has it on a line of its own.
 String? simpleCameraReading(BuildContext context, CameraStatus? s) {
-  if (s == null || !s.isConnected || !PhoneLook.sidewaysOf(context))
+  if (s == null || !s.isConnected || !PhoneLook.sidewaysOf(context)) {
     return null;
+  }
   final l10n = context.l10n;
   final line = [
     if (s.ccdTemperature != null) simpleCelsius(s.ccdTemperature!),
@@ -7688,8 +7689,9 @@ class _SimpleSafetyMonitorWindowState
         ),
       );
       // Sideways there is room to say beforehand what an unsafe sky does.
-      if (safe && sideways && p != null)
+      if (safe && sideways && p != null) {
         children.add(Text(policy(p), style: kSimpleUnit));
+      }
       if (!safe || breaches.isNotEmpty) {
         Widget heading(String text) => Padding(
           padding: const EdgeInsets.only(top: AraSpace.s8),

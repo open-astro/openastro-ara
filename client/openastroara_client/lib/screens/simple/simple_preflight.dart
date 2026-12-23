@@ -18,7 +18,6 @@ export '../../state/simple_preflight_state.dart'
         simplePreflightProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import '../../state/simple_mode_state.dart' show companionModeProvider;
 import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel;
 
