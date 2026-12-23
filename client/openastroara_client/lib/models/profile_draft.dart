@@ -19,6 +19,11 @@ class ProfileDraft {
   // Stage 2 — Equipment discovery
   String? alpacaBridgeAddress;
 
+  // Whether step 2's last probe saw a device on AlpacaBridge, so the review
+  // page only says so when it did. For this wizard session: a draft kept for
+  // later is applied to a bridge nobody has looked for yet, so it is not saved.
+  bool alpacaBridgeFound = false;
+
   // Per-device slots (Stage 2 + 3). Null = "— None" per §37.2.
   final EquipmentSlots equipment = EquipmentSlots();
 
@@ -83,6 +88,10 @@ class ProfileDraft {
   // successful create during Save. A retry after a mid-save failure re-uses it
   // (re-applying the sections) instead of orphaning a new profile each attempt.
   String? savedProfileId;
+
+  // The name that profile has on the server: a later Save under another name
+  // renames it.
+  String? savedProfileName;
 }
 
 /// Canonical [ProfileDraft.clearedFields] keys — the string fields where a
@@ -196,7 +205,8 @@ class RotatorSettings {
   double? minAngleDeg;
   double? maxAngleDeg;
   double? stepDeg;
-  bool reverse = false;
+  // Null: the rotator has not said.
+  bool? reverse;
 }
 
 class GuiderSettings {

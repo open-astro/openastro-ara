@@ -29,6 +29,7 @@ Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
       'timezone': d.timezone,
       'alpaca_bridge_address': d.alpacaBridgeAddress,
       'saved_profile_id': d.savedProfileId,
+      'saved_profile_name': d.savedProfileName,
     }),
     'site_prefs_seeded': d.sitePrefsSeeded,
     'equipment_auto_assigned': d.equipmentAutoAssigned,
@@ -191,6 +192,7 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   d.timezone = str(json, 'timezone');
   d.alpacaBridgeAddress = str(json, 'alpaca_bridge_address');
   d.savedProfileId = str(json, 'saved_profile_id');
+  d.savedProfileName = str(json, 'saved_profile_name');
   d.sitePrefsSeeded = boolean(json, 'site_prefs_seeded') ?? false;
   d.equipmentAutoAssigned = boolean(json, 'equipment_auto_assigned') ?? false;
   if (json['skipped_screens'] is List) {
@@ -308,7 +310,7 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   d.rotator.minAngleDeg = dbl(rot, 'min_angle_deg');
   d.rotator.maxAngleDeg = dbl(rot, 'max_angle_deg');
   d.rotator.stepDeg = dbl(rot, 'step_deg');
-  d.rotator.reverse = boolean(rot, 'reverse') ?? false;
+  d.rotator.reverse = boolean(rot, 'reverse');
 
   final g = section('guider');
   d.guider.hostPort = str(g, 'host_port') ?? d.guider.hostPort;

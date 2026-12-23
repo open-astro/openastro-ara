@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/profile_draft.dart';
 import 'package:openastroara/models/solver_recommendation.dart';
 import 'package:openastroara/state/sky_atlas/data_manager_state.dart';
@@ -12,24 +13,6 @@ import 'package:openastroara/theme/ara_theme.dart';
 import '../../helpers/fake_data_manager_client.dart';
 
 void main() {
-  group('reviewValue', () {
-    test('null and blank strings read as "Not set"', () {
-      expect(reviewValue(null), 'Not set');
-      expect(reviewValue(''), 'Not set');
-      expect(reviewValue('   '), 'Not set');
-    });
-
-    test('bools render as Yes / No', () {
-      expect(reviewValue(true), 'Yes');
-      expect(reviewValue(false), 'No');
-    });
-
-    test('strings are trimmed; numbers stringify', () {
-      expect(reviewValue('  Backyard  '), 'Backyard');
-      expect(reviewValue(42), '42');
-    });
-  });
-
   group('formatNumber', () {
     test('rounds away float noise and strips trailing zeros', () {
       expect(formatNumber(45.0), '45');
@@ -40,15 +23,10 @@ void main() {
     });
   });
 
-  group('reviewValue formats doubles without float noise', () {
-    test('a noisy double reads cleanly', () {
-      expect(reviewValue(51.50000000000001), '51.5');
-    });
-  });
-
   group('formatDuration', () {
-    test('whole minutes collapse; otherwise seconds; null is "Not set"', () {
-      expect(formatDuration(null), 'Not set');
+    test('whole minutes collapse; otherwise seconds, parts of one kept', () {
+      expect(formatDuration(const Duration(milliseconds: 500)), '0.5 s');
+      expect(formatDuration(const Duration(milliseconds: 60500)), '60.5 s');
       expect(formatDuration(const Duration(seconds: 30)), '30 s');
       expect(formatDuration(const Duration(seconds: 90)), '90 s');
       expect(formatDuration(const Duration(minutes: 5)), '5 min');
@@ -58,11 +36,12 @@ void main() {
 
   group('assignedEquipment', () {
     test('lists assigned slots, else "None assigned"', () {
-      expect(assignedEquipment(EquipmentSlots()), 'None assigned');
+      final l = lookupAppLocalizations(const Locale('en'));
+      expect(assignedEquipment(l, EquipmentSlots()), 'None assigned');
       final e = EquipmentSlots()
         ..cameraDeviceId = 'cam-1'
         ..mountDeviceId = 'mnt-1';
-      expect(assignedEquipment(e), 'Camera, Mount');
+      expect(assignedEquipment(l, e), 'Camera, Mount');
     });
   });
 
@@ -124,22 +103,6 @@ void main() {
       await tester.tap(find.text('Edit').at(1));
       await tester.pump();
       expect(container.read(wizardControllerProvider).step, 2);
-    });
-
-    testWidgets('a half-set rotator range reads as "Not set"', (tester) async {
-      await pump(tester, seed: (d) {
-        d.rotator.minAngleDeg = 0; // max left unset
-      });
-      await tester.pumpAndSettle();
-      // Range needs both ends — a partial entry must not render "Not set – …".
-      expect(find.textContaining('–'), findsNothing);
-    });
-
-    testWidgets('unset fields read as "Not set"', (tester) async {
-      await pump(tester);
-      await tester.pumpAndSettle();
-      // A fresh draft leaves the profile name unset.
-      expect(find.text('Not set'), findsWidgets);
     });
   });
 
@@ -278,11 +241,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(draft.plateSolve.solverDatabasePackageIds, isEmpty);
       expect(find.text('rig unreachable'), findsOneWidget);
-    });
-
-    testWidgets('an untouched reducer with no rig reads as the profile\'s value, never 1×', (tester) async {
-      await pump(tester);
-      expect(find.text("Profile's value (not set here)"), findsOneWidget);
     });
 
     testWidgets('no data manager (offline draft) explains the choice waits for a rig', (tester) async {

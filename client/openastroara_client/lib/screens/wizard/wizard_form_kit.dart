@@ -49,14 +49,14 @@ class WizardScreenScaffold extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  context.l10n.wizardKitStage(info.stage, info.stageLabel),
+                  context.l10n.wizardKitStage(info.stage, info.stageLabel(context.l10n)),
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         color: AraColors.textSecondary,
                         letterSpacing: 0.6,
                       ),
                 ),
                 const SizedBox(height: 4),
-                Text(info.title,
+                Text(info.title(context.l10n),
                     style: Theme.of(context).textTheme.headlineSmall),
                 if (intro != null) ...[
                   const SizedBox(height: 8),
