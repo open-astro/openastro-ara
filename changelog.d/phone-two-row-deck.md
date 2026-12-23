@@ -9,3 +9,4 @@
 ### Fixed (phone)
 
 - **The line that says the sky shows another hour is readable on a phone.** It was squeezed into a column one word wide.
+- **Add to queue works the first time you tap it.** On a freshly opened app, Tonight's Best and the Sky Map's mosaic said the settings were "not loaded" until you had opened Plan once. Ara now reads them from your rig itself.

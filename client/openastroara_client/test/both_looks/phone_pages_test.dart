@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,11 +37,12 @@ TonightSkyObject _target(
 );
 
 /// A phone held upright on a rig, Tonight's Best with three targets.
-Future<ProviderContainer> _phone(WidgetTester tester, {Size? size}) => showLook(
+Future<ProviderContainer> _phone(WidgetTester tester, {Size? size, FakeRig? rig, RigLink? link}) => showLook(
   tester,
   Look.phone,
-  FakeRig(),
+  rig ?? FakeRig(),
   size: size,
+  socket: (link ?? RigLink()).call,
   overrides: [
     tonightsBestProvider.overrideWith(
       (ref) async => [
@@ -118,6 +121,62 @@ void main() {
       expect(shell.read(planetariumSelectionProvider)?.name, contains('Target'));
       await closeLook(tester, shell);
     }
+  });
+
+  testWidgets("on a phone a target's sheet puts it in the Queue once, and starts nothing", (tester) async {
+    final rig = FakeRig()..replies['/api/v1/sequences'] = {'id': 'new'};
+    final shell = await _phone(tester, rig: rig);
+    await tapInPhoneMenu(tester, 'companion-section-best');
+    await _tap(tester, 'best-row-NGC224');
+    await _tap(tester, 'best-queue-NGC224');
+    expect(_key('phone-sheet'), findsNothing, reason: 'the sheet closes');
+    expect(_key('best-screen'), findsOneWidget, reason: 'the page stays, for the next target');
+    expect([for (final t in shell.read(simpleRunProvider).targets) t.name], ['Target NGC224']);
+    final told = [for (final p in rig.told) if (p.startsWith('/api/v1/sequences')) p];
+    expect(told, ['/api/v1/sequences'], reason: 'made, and not started');
+
+    await _tap(tester, 'best-row-NGC224');
+    final again = _key('best-queue-NGC224');
+    expect(tester.widget<FilledButton>(again).onPressed, isNull);
+    expect(find.descendant(of: again, matching: find.text('In Queue')), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('a mosaic is planned before Plan was ever opened', (tester) async {
+    final rig = FakeRig()..replies['/api/v1/sequences'] = {'id': 'new'};
+    final shell = await _phone(tester, rig: rig);
+    expect(rig.asked, isNot(contains('/api/v1/profile/imaging-defaults')), reason: 'precondition: nothing read them yet');
+    final mosaic = SimpleMosaic.fromEvent(const {
+      'name': 'M 31',
+      'raDeg': 10.7,
+      'decDeg': 41.3,
+      'rotationDeg': 0,
+      'cols': 2,
+      'rows': 1,
+      'overlapPercent': 20,
+      'panels': [
+        {'raDeg': 10.0, 'decDeg': 41.3},
+        {'raDeg': 11.4, 'decDeg': 41.3},
+      ],
+    })!;
+    unawaited(shell.read(simpleRunProvider.notifier).addMosaic(mosaic));
+    await settle(tester);
+    expect(rig.told, contains('/api/v1/sequences'));
+    expect([for (final t in shell.read(simpleRunProvider).targets) t.name], ['M 31 1/2', 'M 31 2/2']);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets("on a phone a target's sheet cannot queue it while the rig is out of reach", (tester) async {
+    final link = RigLink();
+    final shell = await _phone(tester, link: link);
+    await tapInPhoneMenu(tester, 'companion-section-best');
+    await _tap(tester, 'best-row-NGC224');
+    FilledButton queue() => tester.widget(_key('best-queue-NGC224'));
+    expect(queue().onPressed, isNotNull);
+    link.drop();
+    await settle(tester);
+    expect(queue().onPressed, isNull);
+    await closeLook(tester, shell);
   });
 
   testWidgets('on a phone a message stands over the bar of a page, and at the top over its sheet', (tester) async {
