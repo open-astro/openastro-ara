@@ -139,9 +139,9 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright (c) 2017 Luan Nico and the Blue Fire team",
     },
     "material_ui": {
-        # 1.12.0 verified 2026-11-30: LICENSE is the Flutter SDK's BSD-3-Clause
-        # text, byte-identical to cupertino_ui 1.1.7's.
-        "version": "1.12.0",
+        # 1.14.0 verified 2026-12-23: LICENSE byte-identical to 1.12.0 (the
+        # Flutter SDK's BSD-3-Clause text).
+        "version": "1.14.0",
         "license": "BSD-3-Clause",
         "copyright": "Copyright 2013 The Flutter Authors",
     },
@@ -247,7 +247,8 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright 2017 The Chromium Authors",
     },
     "path_provider": {
-        "version": "2.1.6",
+        # 2.1.7 verified 2026-12-23: LICENSE byte-identical to 2.1.6 (BSD-3-Clause).
+        "version": "2.1.7",
         "license": "BSD-3-Clause",
         "copyright": "Copyright 2013 The Flutter Authors",
     },
