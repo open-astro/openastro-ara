@@ -104,7 +104,8 @@ final skyPageCardProvider = NotifierProvider<SkyPageCardNotifier, String?>(
   SkyPageCardNotifier.new,
 );
 
-/// Counts the presses of the Framing card's Image this (an upright phone's).
+/// Counts the presses of the Framing card's Image this (an upright phone's): a
+/// count, so a second press on the same target is a change the shell hears.
 class SkyImageThisNotifier extends Notifier<int> {
   @override
   int build() => 0;
