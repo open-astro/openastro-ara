@@ -20,7 +20,11 @@ class CoolingFanPicker extends ConsumerWidget {
     required this.value,
     required this.onChanged,
     this.style,
+    this.named = true,
   });
+
+  /// False: the line it opened from says "Cooling fan".
+  final bool named;
 
   final CoolingFan value;
   final ValueChanged<CoolingFan> onChanged;
@@ -48,12 +52,13 @@ class CoolingFanPicker extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s4,
       children: [
-        Text(
-          l10n.coolingFan,
-          style: (style ?? const TextStyle()).copyWith(
-            fontWeight: FontWeight.w600,
+        if (named)
+          Text(
+            l10n.coolingFan,
+            style: (style ?? const TextStyle()).copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
         MergeSemantics(
           child: Semantics(
             label: l10n.coolingFan,
@@ -94,9 +99,11 @@ class ProfileCoolingFanPicker extends ConsumerWidget {
   const ProfileCoolingFanPicker({
     super.key,
     this.style,
+    this.named = true,
   });
 
   final TextStyle? style;
+  final bool named;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -118,6 +125,7 @@ class ProfileCoolingFanPicker extends ConsumerWidget {
     final picker = CoolingFanPicker(
       value: fan,
       style: style,
+      named: named,
       onChanged: (v) => _choose(context, ref, v),
     );
     if (!section.conflict) return picker;

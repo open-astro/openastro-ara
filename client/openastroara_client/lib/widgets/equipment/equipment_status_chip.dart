@@ -14,6 +14,7 @@ import '../../state/equipment/safety_monitor_state.dart';
 import '../../state/equipment/switch_state.dart';
 import '../../state/equipment/weather_state.dart';
 import '../../state/faults/faults_state.dart';
+import '../../state/guider/guider_state.dart' show guiderStatusProvider;
 import '../../state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType;
 import '../../state/settings/settings_nav.dart';
@@ -69,11 +70,79 @@ class TopEquipmentChips extends StatelessWidget {
   /// How many chips [build] lays out, for the room a named row needs.
   static const int count = 11;
 
+  /// The Settings panel each chip opens, in the chips' order.
+  static const List<String> panels = [
+    'eq.camera',
+    'eq.mount',
+    'eq.guider',
+    'eq.focuser',
+    'eq.filterwheel',
+    'eq.rotator',
+    'eq.flat',
+    'eq.switch',
+    'eq.weather',
+    'eq.safety',
+    'eq.dome',
+  ];
+
+  /// Each device's state in the chips' order, its faults included. The last one
+  /// known while the link to the rig is down.
+  static List<StatusLevel> levels(WidgetRef ref) {
+    final faults = ref.watch(activeFaultsProvider);
+    StatusLevel of(StatusLevel level, Set<String> types) =>
+        blendFaultLevel(level, faults.worstFor(types));
+    return [
+      of(equipmentChipLevel(ref.watch(cameraStatusProvider)), const {'camera'}),
+      of(equipmentChipLevel(ref.watch(mountProvider)), const {'telescope'}),
+      guiderChipLevel(ref.watch(guiderStatusProvider)),
+      of(equipmentChipLevel(ref.watch(focuserProvider)), const {'focuser'}),
+      of(
+        equipmentChipLevel(ref.watch(filterWheelProvider)),
+        const {'filterwheel'},
+      ),
+      of(equipmentChipLevel(ref.watch(rotatorProvider)), const {'rotator'}),
+      of(
+        equipmentChipLevel(ref.watch(flatPanelProvider)),
+        const {'covercalibrator', 'flatdevice'},
+      ),
+      of(
+        switchChipLevel(
+          ref.watch(switchListProvider),
+          acting: ref.watch(switchActingProvider),
+        ),
+        const {'switch'},
+      ),
+      of(
+        equipmentChipLevel(ref.watch(weatherProvider)),
+        const {'observingconditions'},
+      ),
+      of(
+        equipmentChipLevel(ref.watch(safetyMonitorProvider)),
+        const {'safetymonitor'},
+      ),
+      of(equipmentChipLevel(ref.watch(domeProvider)), const {'dome'}),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    final chips = this.chips(context);
+    // Tiles carry their own margins, and gear that is not there takes no room.
+    if (EquipmentChipTiles.maybeOf(context) != null) {
+      return Wrap(children: chips);
+    }
+    return Flex(
+      direction: direction,
+      mainAxisSize: MainAxisSize.min,
+      children: chips,
+    );
+  }
+
+  /// The chips by themselves, for a row that shows only some of them.
+  List<Widget> chips(BuildContext context) {
     // Simple Mode's strip has its own icons and names; the full UI keeps its own.
     final simple = EquipmentChipHideDisconnected.of(context);
-    final chips = <Widget>[
+    return <Widget>[
         EquipmentStatusChip(
             icon: Icons.camera_alt,
             label: simple ? context.l10n.deviceCamera : 'Camera',
@@ -158,15 +227,6 @@ class TopEquipmentChips extends StatelessWidget {
             faultTypes: const {'dome'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(domeProvider))),
     ];
-    // Tiles carry their own margins, and gear that is not there takes no room.
-    if (EquipmentChipTiles.maybeOf(context) != null) {
-      return Wrap(children: chips);
-    }
-    return Flex(
-      direction: direction,
-      mainAxisSize: MainAxisSize.min,
-      children: chips,
-    );
   }
 }
 

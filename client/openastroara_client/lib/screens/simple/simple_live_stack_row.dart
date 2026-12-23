@@ -8,6 +8,7 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
+import 'phone_pick.dart';
 import 'phone_sheet.dart';
 import 'simple_shell.dart';
 
@@ -139,12 +140,24 @@ class SimpleLiveStackRow extends ConsumerWidget {
             selected: s.on,
             onPick: turn,
           );
+    final reset = TextButton(
+      key: const Key('simple-live-stack-reset'),
+      onPressed: s.on
+          ? () => _sayIfFailed(
+              context,
+              stack.reset(),
+              l10n.simpleLiveStackCouldntReset,
+            )
+          : null,
+      child: Text(l10n.simpleLiveStackReset),
+    );
+    final sideways = PhoneLook.sidewaysOf(context);
     // 8 px between neighbouring targets (DESIGN.md), so a gloved tap meant
     // for one never lands on Off or Reset, which both empty the stack.
     return Column(
       key: const Key('simple-live-stack-row'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
+      spacing: sideways ? AraSpace.s4 : AraSpace.s8,
       children: [
         if (!s.supported)
           title
@@ -175,7 +188,39 @@ class SimpleLiveStackRow extends ConsumerWidget {
             key: const Key('simple-live-stack-outcome'),
             style: dim,
           ),
-        if (s.supported) ...[
+        if (s.supported && sideways) ...[
+          // On one line, and only while it runs: off, there is nothing to
+          // choose or to empty.
+          if (s.on)
+            Wrap(
+              key: const Key('simple-live-stack-view'),
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AraSpace.s8,
+              runSpacing: AraSpace.s8,
+              children: [
+                PhonePick(
+                  keyPrefix: 'simple-live-stack-view',
+                  group: l10n.simpleLiveStackTitle,
+                  options: [
+                    (
+                      SimpleLiveStackView.stack,
+                      l10n.simpleLiveStackViewStack,
+                      'stack',
+                    ),
+                    (
+                      SimpleLiveStackView.lastLight,
+                      l10n.simpleLiveStackViewLastLight,
+                      'last',
+                    ),
+                  ],
+                  selected: s.view,
+                  onPick: stack.setView,
+                ),
+                reset,
+              ],
+            ),
+        ] else if (s.supported) ...[
           if (s.on)
             Row(
               key: const Key('simple-live-stack-view'),
@@ -193,20 +238,7 @@ class SimpleLiveStackRow extends ConsumerWidget {
                 ),
               ],
             ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const Key('simple-live-stack-reset'),
-              onPressed: s.on
-                  ? () => _sayIfFailed(
-                      context,
-                      stack.reset(),
-                      l10n.simpleLiveStackCouldntReset,
-                    )
-                  : null,
-              child: Text(l10n.simpleLiveStackReset),
-            ),
-          ),
+          Align(alignment: Alignment.centerLeft, child: reset),
         ],
       ],
     );

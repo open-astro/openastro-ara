@@ -16,6 +16,7 @@ import '../../util/coord_format.dart';
 import '../../util/dedupe_catalog.dart' show separationArcmin;
 import '../../util/friendly_error.dart';
 import '../../widgets/adaptive_controls.dart';
+import 'phone_pick.dart';
 import 'phone_sheet.dart';
 import 'simple_mount_controls.dart' show simpleSeparation;
 import 'simple_preview_panel.dart' show SimpleFactTiles;
@@ -114,19 +115,39 @@ class _SimpleSolvePanelState extends ConsumerState<SimpleSolvePanel> {
             target: _planTarget(ref),
           );
     if (widget.onClose case final close?) {
+      final sideways = phoneIsSideways(context);
       return PhoneSheet(
         key: const Key('simple-solve-panel'),
         title: phoneWords(l10n.solveFrameLastFrame),
+        // Sideways the figures need the height.
+        about: sideways && shows == _SolveShows.solved
+            ? _solvedLine(l10n, solver.took)
+            : null,
         onClose: close,
         child: PhoneSheetBody(
           foot: FilledButton.icon(
             key: const Key('simple-solve-frame'),
-            style: PhoneFoot.main,
+            style: sideways ? phoneFootButton() : PhoneFoot.main,
             onPressed: solving ? null : _solve,
-            icon: _icon(solving),
+            icon: sideways && !solving ? null : _icon(solving),
             label: Text(label),
           ),
           children: [
+            // Sideways above the numbers: under them it would be out of sight.
+            if (outcome != null && sideways)
+              PhoneGroup(
+                rows: [
+                  shows == _SolveShows.solved
+                      ? outcome
+                      : PhoneCell(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: outcome,
+                        ),
+                ],
+              ),
             PhoneGroup(
               rows: [
                 PhoneFacts(
@@ -134,7 +155,7 @@ class _SimpleSolvePanelState extends ConsumerState<SimpleSolvePanel> {
                 ),
               ],
             ),
-            if (outcome != null)
+            if (outcome != null && !sideways)
               PhoneGroup(
                 rows: [
                   PhoneCell(
@@ -222,6 +243,19 @@ class _SimpleSolvePanelState extends ConsumerState<SimpleSolvePanel> {
     );
   }
 
+  Widget _solvedLine(AppLocalizations l10n, Duration? took) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: AraSpace.s4,
+    children: [
+      const Icon(
+        Icons.check_circle,
+        size: 16,
+        color: AraColors.accentConnected,
+      ),
+      Flexible(child: Text(_solvedWords(l10n, took))),
+    ],
+  );
+
   Widget _icon(bool solving) => solving
       ? const SizedBox(
           width: 16,
@@ -230,6 +264,10 @@ class _SimpleSolvePanelState extends ConsumerState<SimpleSolvePanel> {
         )
       : const Icon(Icons.my_location, size: 18);
 }
+
+String _solvedWords(AppLocalizations l10n, Duration? took) => took == null
+    ? l10n.solveFrameSolved
+    : l10n.solveFrameSolvedIn((took.inMilliseconds / 1000).toStringAsFixed(1));
 
 /// The solve's outcome in words: the figures with how long it took and how
 /// far from the plan's target, or why there are none.
@@ -275,9 +313,6 @@ class _Outcome extends StatelessWidget {
         break;
     }
     final r = result.value!;
-    final seconds = took == null
-        ? null
-        : (took!.inMilliseconds / 1000).toStringAsFixed(1);
     String? from;
     if (target case final t? when r.ra != null && r.dec != null) {
       final off = separationArcmin(
@@ -300,6 +335,17 @@ class _Outcome extends StatelessWidget {
         r.pixelScale == null ? '—' : '${r.pixelScale!.toStringAsFixed(2)}″/px',
       ),
     ];
+    if (PhoneLook.sidewaysOf(context)) {
+      return PhoneLines(
+        key: const Key('simple-solve-result'),
+        line: true,
+        children: [
+          PhoneFacts(columns: 2, facts: [for (final c in cells) (c.$2, c.$1)]),
+          if (from != null)
+            PhoneNote(from, key: const Key('simple-solve-from-target')),
+        ],
+      );
+    }
     return Column(
       key: const Key('simple-solve-result'),
       mainAxisSize: MainAxisSize.min,
@@ -316,9 +362,7 @@ class _Outcome extends StatelessWidget {
             ),
             Expanded(
               child: Text(
-                seconds == null
-                    ? l10n.solveFrameSolved
-                    : l10n.solveFrameSolvedIn(seconds),
+                _solvedWords(l10n, took),
                 style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
               ),
             ),

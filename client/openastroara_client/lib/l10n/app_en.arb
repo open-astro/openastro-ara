@@ -1779,6 +1779,10 @@
   "@shellDiscard": {
     "description": "Discard-changes question: drop the edit and carry on with the tap"
   },
+  "shellTapForControls": "Tap the picture for the controls",
+  "@shellTapForControls": {
+    "description": "Over the full picture on a sideways phone, whose controls are hidden"
+  },
   "shellShowControls": "Show controls",
   "@shellShowControls": {
     "description": "Simple Mode screen reader label of the image when the controls are hidden"
@@ -1881,6 +1885,14 @@
   "@shellSettingsOptics": {"description": "Phone app, Settings: the row to the telescope's and the cameras' figures"},
   "shellSettingsDevicesHint": "Connect, add or remove",
   "@shellSettingsDevicesHint": {"description": "Phone app, Settings: the line under All devices"},
+  "shellGearMore": "More devices",
+  "@shellGearMore": {
+    "description": "Title of the panel with the devices that do not fit on the sideways phone's banner"
+  },
+  "shellGearSettings": "Device settings",
+  "@shellGearSettings": {
+    "description": "Row under those devices: opens the settings of every device"
+  },
   "shellGearAll": "All devices",
   "@shellGearAll": {
     "description": "Phone app, Gear panel: the last tile, which opens Settings at the list of devices to add or connect one"
@@ -11654,5 +11666,408 @@
   "refusalRotatorAngleUnreadable": "The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.",
   "@refusalRotatorAngleUnreadable": {
     "description": "Refusal (rotator-angle-unreadable): the profile limits the rotator, and it reports no angle"
-  }
+  },
+  "deviceTargetShort": "Target",
+  "@deviceTargetShort": {
+    "description": "Camera panel on a sideways phone: the cooler's target temperature, beside its slider"
+  },
+  "deviceRefocusInPlans": "Refocus in plans",
+  "@deviceRefocusInPlans": {
+    "description": "Focuser panel on a sideways phone: switches autofocus during plans on or off"
+  },
+  "deviceKeepSharp": "Keep sharp",
+  "@deviceKeepSharp": {
+    "description": "Focuser panel on a sideways phone: how sharp to keep focus (Relaxed, Normal, Tight)"
+  },
+  "deviceTurnToLabel": "Turn to",
+  "@deviceTurnToLabel": {
+    "description": "Dome and rotator panels on a sideways phone: names the slider that sets the angle to turn to"
+  },
+  "deviceReverse": "Reverse",
+  "@deviceReverse": {
+    "description": "Rotator panel on a sideways phone: switches the rotator's direction round"
+  },
+  "deviceCouldntReverse": "Couldn't change the rotator's direction",
+  "@deviceCouldntReverse": {
+    "description": "Message title: the rotator refused the Reverse switch"
+  },
+  "padStopGuidingShort": "Stop guiding to move",
+  "@padStopGuidingShort": {
+    "description": "Mount pad on a sideways phone, in place of the speeds: why the pad is off"
+  },
+  "limitsAndUp": "{deg}° and up",
+  "@limitsAndUp": {
+    "description": "Mount panel on a sideways phone, the Limits line: the lowest altitude the mount points at",
+    "placeholders": { "deg": { "type": "int" } }
+  },
+  "limitsBetween": "{low}° to {high}°",
+  "@limitsBetween": {
+    "description": "Mount panel on a sideways phone, the Limits line: the lowest and highest altitude the mount points at",
+    "placeholders": { "low": { "type": "int" }, "high": { "type": "int" } }
+  },
+  "deviceFollowMount": "Follow mount",
+  "@deviceFollowMount": {
+    "description": "Dome panel on a sideways phone: switches following the mount on or off; short, a switch stands beside it"
+  },
+  "deviceAutofocusFilter": "Autofocus filter",
+  "@deviceAutofocusFilter": {
+    "description": "Focuser panel on a sideways phone: the filter that autofocus runs with"
+  },
+  "previewShots": "Shots",
+  "@previewShots": {
+    "description": "Preview settings on a phone held sideways: names the choice between Single and Loop"
+  },
+  "calibrationFlatsCount": "{count, plural, =1{1 flat} other{{count} flats}}",
+  "@calibrationFlatsCount": {
+    "description": "Calibration panel on a phone held sideways, Flats: how many flats this filter has, over its name",
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "guiderDitherEvery": "Dither every",
+  "@guiderDitherEvery": {
+    "description": "Row in the Guider panel on a phone held sideways, before a stepper with a number of frames"
+  },
+  "focusToolsRow": "Focus tools",
+  "@focusToolsRow": {
+    "description": "On a phone held sideways, the row in Focus that opens Focus by hand and Filter offsets"
+  },
+  "focusToolsRowHint": "By hand, offsets",
+  "@focusToolsRowHint": {
+    "description": "Beside Focus tools: what the row holds, in two or three words"
+  },
+  "polarGoHome": "Go to Home",
+  "@polarGoHome": {
+    "description": "Main button of Polar align on a phone held sideways while the mount is not at Home: sends it there"
+  },
+  "polarStartOver": "Start over",
+  "@polarStartOver": {
+    "description": "Button of Polar align on a phone held sideways, while the bolts are turned: ends the run and goes back to its first step"
+  },
+  "polarDoneCheck": "Done, check it",
+  "@polarDoneCheck": {
+    "description": "Button of Polar align on a phone held sideways, once the bolts are turned: the mount goes Home and measures again"
+  },
+  "guideGraphLines": "RA solid · Dec dashed",
+  "@guideGraphLines": {
+    "description": "Under the guiding graph on a phone held sideways: which line is which"
+  },
+  "gsOnceANight": "Once a night",
+  "@gsOnceANight": {
+    "description": "In the title of the Guider panel on a phone held sideways, while guiding is not ready tonight"
+  },
+  "planQueue": "Queue",
+  "@planQueue": {
+    "description": "Plan on a phone held sideways: the row that opens the queue, and the queue's title"
+  },
+  "planQueueTargets": "{count, plural, =1{1 target} other{{count} targets}}",
+  "@planQueueTargets": {
+    "description": "Plan on a phone held sideways: how many targets the queue has",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "planQueueEmpty": "Empty",
+  "@planQueueEmpty": {
+    "description": "Plan on a phone held sideways: the Queue row's value while nothing is in it"
+  },
+  "planQueueNothing": "Nothing in the queue yet. Pick a target, then Add to queue.",
+  "@planQueueNothing": {
+    "description": "Plan on a phone held sideways: the queue without a target"
+  },
+  "planQueueEdit": "Edit",
+  "@planQueueEdit": {
+    "description": "Plan on a phone held sideways, the queue: shows the handles to move targets and the crosses to remove them"
+  },
+  "planQueueFirst": "first",
+  "@planQueueFirst": {
+    "description": "Plan on a phone held sideways, the queue: under the time of the target the plan starts with"
+  },
+  "planQueueNow": "now",
+  "@planQueueNow": {
+    "description": "Plan on a phone held sideways, the queue: under the time left of the target being imaged"
+  },
+  "planQueueThen": "then",
+  "@planQueueThen": {
+    "description": "Plan on a phone held sideways, the queue: under the time of a later target"
+  },
+  "planGuidingFlats": "Guiding, flats",
+  "@planGuidingFlats": {
+    "description": "Plan on a phone held sideways: the row that opens the plan's options"
+  },
+  "planOptions": "Plan options",
+  "@planOptions": {
+    "description": "Plan on a phone held sideways: the title of the start time, guiding, flats and framing"
+  },
+  "planSeconds": "Seconds",
+  "@planSeconds": {
+    "description": "Plan on a phone held sideways: the sub length, its values beside it are numbers of seconds"
+  },
+  "planOtherLengths": "Other lengths",
+  "@planOtherLengths": {
+    "description": "Plan on a phone held sideways: the row that opens every exposure length, on a rig without a choice of filters"
+  },
+  "planFramesEach": "Frames each",
+  "@planFramesEach": {
+    "description": "Plan on a phone held sideways: the frames of every filter, the same for all"
+  },
+  "planFilters": "Filters",
+  "@planFilters": {
+    "description": "Plan on a phone held sideways: the row that opens each filter's exposure and frames, and its title"
+  },
+  "planStartWhen": "Start",
+  "@planStartWhen": {
+    "description": "Plan on a phone held sideways: when the plan starts; its values are Now, Dark and a time"
+  },
+  "planStartNowShort": "Now",
+  "@planStartNowShort": {
+    "description": "Plan on a phone held sideways: start the plan now"
+  },
+  "planStartDarkShort": "Dark",
+  "@planStartDarkShort": {
+    "description": "Plan on a phone held sideways: start the plan when it gets dark"
+  },
+  "planStartTimeShort": "Time",
+  "@planStartTimeShort": {
+    "description": "Plan on a phone held sideways: start the plan at a time to pick"
+  },
+  "planFlatsTargetShort": "Target",
+  "@planFlatsTargetShort": {
+    "description": "Plan on a phone held sideways: flats right after this target's last frame"
+  },
+  "planFlatsEndShort": "End",
+  "@planFlatsEndShort": {
+    "description": "Plan on a phone held sideways: flats at the end of the night"
+  },
+  "planFramingRow": "Framing",
+  "@planFramingRow": {
+    "description": "Plan on a phone held sideways: the row that opens the Sky Map to frame the target"
+  },
+  "planFramingCentered": "Centered",
+  "@planFramingCentered": {
+    "description": "Plan on a phone held sideways: the target is in the middle of the frame, at any camera angle"
+  },
+  "planFootNow": "{duration} · starts now",
+  "@planFootNow": {
+    "description": "Plan on a phone held sideways: how long the plan takes, and that it starts at once",
+    "placeholders": { "duration": { "type": "String" } }
+  },
+  "planFootDark": "{duration} · starts at dark",
+  "@planFootDark": {
+    "description": "Plan on a phone held sideways: how long the plan takes, and that it waits for dark",
+    "placeholders": { "duration": { "type": "String" } }
+  },
+  "planFootAt": "{duration} · starts {time}",
+  "@planFootAt": {
+    "description": "Plan on a phone held sideways: how long the plan takes, and the time it starts",
+    "placeholders": { "duration": { "type": "String" }, "time": { "type": "String" } }
+  },
+  "planCountOf": "{done} of {total}",
+  "@planCountOf": {
+    "description": "Plan on a phone held sideways: frames done of a target's frames, or Preflight's step of its steps, on the settings button",
+    "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } }
+  },
+  "planFramesDone": "{done} of {total} done",
+  "@planFramesDone": {
+    "description": "Plan on a phone held sideways, while imaging: frames done of the target's frames",
+    "placeholders": { "done": { "type": "int" }, "total": { "type": "int" } }
+  },
+  "planToGo": "{duration} to go",
+  "@planToGo": {
+    "description": "Plan on a phone held sideways, while imaging: how long the plan still takes",
+    "placeholders": { "duration": { "type": "String" } }
+  },
+  "planEndsAt": "ends {time}",
+  "@planEndsAt": {
+    "description": "Plan on a phone held sideways, while imaging: when the plan ends",
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "planNextTarget": "Next: {name}",
+  "@planNextTarget": {
+    "description": "Plan on a phone held sideways, while imaging: the row of the target that comes after this one",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "planOpenMonitor": "Open Monitor",
+  "@planOpenMonitor": {
+    "description": "Plan on a phone held sideways, while imaging: opens the Monitor page"
+  },
+  "planRunningGuiding": "{state} · guiding {rms}",
+  "@planRunningGuiding": {
+    "description": "Plan on a phone held sideways, while imaging: the plan's state and the guiding error; rms has its unit",
+    "placeholders": { "state": { "type": "String" }, "rms": { "type": "String" } }
+  },
+  "bestAboveShort": "Above",
+  "@bestAboveShort": {
+    "description": "Tonight's Best on a phone held sideways, Filter: the row that picks the least peak altitude (Any, 30, 45, 60 degrees)"
+  },
+  "monitorFrameCount": "Frame {frame} of {frames}",
+  "@monitorFrameCount": {
+    "description": "Monitor on a phone held sideways: the frame in hand of the target's plan",
+    "placeholders": {
+      "frame": { "type": "int" },
+      "frames": { "type": "int" }
+    }
+  },
+  "monitorThisTarget": "This target",
+  "@monitorThisTarget": {
+    "description": "Monitor on a phone held sideways: the label of the target's progress bar"
+  },
+  "monitorDoneToGo": "{done} done, {left} to go",
+  "@monitorDoneToGo": {
+    "description": "Monitor on a phone held sideways: frames of this target taken and the time that is left, e.g. 42 done, 1 h 34 min to go",
+    "placeholders": {
+      "done": { "type": "String" },
+      "left": { "type": "String" }
+    }
+  },
+  "monitorFactGuiding": "guiding",
+  "@monitorFactGuiding": {
+    "description": "Monitor on a phone held sideways, under a number: the guiding error"
+  },
+  "monitorFactStarSize": "star size",
+  "@monitorFactStarSize": {
+    "description": "Monitor on a phone held sideways, under a number: the star size (HFR) of the last frame"
+  },
+  "monitorFactStars": "stars",
+  "@monitorFactStars": {
+    "description": "Monitor on a phone held sideways, under a number: the stars counted in the last frame"
+  },
+  "monitorFactAltitude": "altitude",
+  "@monitorFactAltitude": {
+    "description": "Monitor on a phone held sideways, under a number: how high the target stands now"
+  },
+  "monitorFactCamera": "camera",
+  "@monitorFactCamera": {
+    "description": "Monitor on a phone held sideways, under a number: the camera's temperature"
+  },
+  "monitorFactFlip": "to the flip",
+  "@monitorFactFlip": {
+    "description": "Monitor on a phone held sideways, under a time: how long until the meridian flip"
+  },
+  "monitorTraceKey": "RA solid · Dec dashed",
+  "@monitorTraceKey": {
+    "description": "Monitor on a phone held sideways: which line of the guiding graph is which"
+  },
+  "monitorMarkNow": "now",
+  "@monitorMarkNow": {
+    "description": "Monitor on a phone held sideways, tonight's line: under the current time"
+  },
+  "monitorMarkFlip": "flip",
+  "@monitorMarkFlip": {
+    "description": "Monitor on a phone held sideways, tonight's line: under the time of the meridian flip"
+  },
+  "monitorMarkPark": "park",
+  "@monitorMarkPark": {
+    "description": "Monitor on a phone held sideways, tonight's line: under the time the mount parks"
+  },
+  "monitorMarkDark": "dark from",
+  "@monitorMarkDark": {
+    "description": "Monitor on a phone held sideways, tonight's line: under the time the sky gets dark"
+  },
+  "monitorMarkDawn": "dark until",
+  "@monitorMarkDawn": {
+    "description": "Monitor on a phone held sideways, tonight's line: under the time the sky gets light"
+  },
+  "libraryAll": "All {count}",
+  "@libraryAll": {
+    "description": "Library on a phone held sideways: the button at a session's title that shows every frame of it, not only the first row",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "libraryFewer": "Fewer",
+  "@libraryFewer": {
+    "description": "Library on a phone held sideways: the button at a session's title that shows its first row of frames only"
+  },
+  "statsHeatHead": "Last {weeks} weeks, brighter is more hours",
+  "@statsHeatHead": {
+    "description": "Stats on a phone held sideways: over one square a day, brighter with more imaging time",
+    "placeholders": {
+      "weeks": { "type": "int" }
+    }
+  },
+  "statsLightFrames": "Light frames",
+  "@statsLightFrames": {
+    "description": "Stats on a phone held sideways, under a number"
+  },
+  "statsSessions": "Sessions",
+  "@statsSessions": {
+    "description": "Stats on a phone held sideways, under a number"
+  },
+  "statsAllFrames": "Frames in all",
+  "@statsAllFrames": {
+    "description": "Stats on a phone held sideways, under a number: every frame, calibration frames too"
+  },
+  "statsLastImaged": "Last imaged",
+  "@statsLastImaged": {
+    "description": "Stats on a phone held sideways, under a date"
+  },
+  "statsBestFrames": "Best frames",
+  "@statsBestFrames": {
+    "description": "Stats on a phone held sideways: the heading of the best scored frames"
+  },
+  "statsScore": "score",
+  "@statsScore": {
+    "description": "Stats on a phone held sideways, under a best frame's number"
+  },
+  "statsUnnamedTarget": "No name",
+  "@statsUnnamedTarget": {
+    "description": "Stats on a phone held sideways: a best frame without a target name"
+  },
+  "statsAchievements": "Achievements",
+  "@statsAchievements": {
+    "description": "Stats on a phone held sideways: the row that opens the records and badges"
+  },
+  "statsEarnedCount": "{count} earned",
+  "@statsEarnedCount": {
+    "description": "Stats on a phone held sideways: how many badges are earned",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "statsGuidingError": "error",
+  "@statsGuidingError": {
+    "description": "Stats on a phone held sideways, under a number: the night's usual (median) guiding error"
+  },
+  "statsGuidedFrames": "frames",
+  "@statsGuidedFrames": {
+    "description": "Stats on a phone held sideways, under a number"
+  },
+  "statsStoodOut": "stood out",
+  "@statsStoodOut": {
+    "description": "Stats on a phone held sideways, under a number: frames whose guiding was worse than the night's"
+  },
+  "statsHeatMost": "most {hours}",
+  "@statsHeatMost": {
+    "description": "Stats on a phone held sideways: the imaging time of the longest night in the squares, e.g. most 5h 20m",
+    "placeholders": {
+      "hours": { "type": "String" }
+    }
+  },
+  "settingsSiteTime": "Site and time",
+  "@settingsSiteTime": {"description": "Settings > Rig on a phone held sideways: the row that opens the latitude, the longitude, the elevation and the permanent pier."},
+  "settingsStorageHealth": "Storage and health",
+  "@settingsStorageHealth": {"description": "Settings > Rig on a phone held sideways: the row that opens the disk and the state of the rig's computer."},
+  "settingsOpticsShort": "Optics",
+  "@settingsOpticsShort": {"description": "Settings on a phone held sideways: the section with the telescope's and the cameras' numbers. One short word."},
+  "shellGearConnected": "{count} connected",
+  "@shellGearConnected": {"description": "Beside the name More devices: how many of the devices in it are connected.", "placeholders": {"count": {"type": "int"}}},
+  "shutdownMountLeaveShort": "Leave it",
+  "@shutdownMountLeaveShort": {"description": "Shutdown window on a phone held sideways, after the word Mount: the mount stays where it is. Short."},
+  "skyGoToTurnsShort": "It turns about {degrees}° and tracks it. Nothing is taken.",
+  "@skyGoToTurnsShort": {"description": "Simple Mode on a phone held sideways, Go to's question under the object's name: how far the mount turns", "placeholders": {"degrees": {"type": "int"}}},
+  "skyGoToTracksShort": "It goes there and tracks it. Nothing is taken.",
+  "@skyGoToTracksShort": {"description": "Simple Mode on a phone held sideways, Go to's question under the object's name when the mount's place is not known"},
+  "skyGoToLeftFact": "to go",
+  "@skyGoToLeftFact": {"description": "Go to's progress card sideways, under the degrees that the mount still has to turn (\"38°\")"},
+  "skyGoToDoneFact": "done",
+  "@skyGoToDoneFact": {"description": "Go to's progress card sideways, under the degrees that the mount has turned so far (\"24°\")"},
+  "skyThereTitle": "On {name}",
+  "@skyThereTitle": {"description": "Phone held sideways, the title of the sky's card once Go to has brought the mount to the object", "placeholders": {"name": {"type": "String"}}},
+  "skyThereTracking": "There, and tracking",
+  "@skyThereTracking": {"description": "Phone held sideways: the mount is at the picked object and follows it"},
+  "skyThereNotTracking": "There, not tracking",
+  "@skyThereNotTracking": {"description": "Phone held sideways: the mount is at the picked object but does not follow it"},
+  "skyThereOff": "Mount says {distance}′ off",
+  "@skyThereOff": {"description": "Phone held sideways: how far from the object the mount says it is, in arcminutes; no photo has checked it", "placeholders": {"distance": {"type": "String"}}},
+  "skyHeightNow": "now",
+  "@skyHeightNow": {"description": "Phone held sideways, in small letters under how high the picked object stands (\"37° up\")"}
 }

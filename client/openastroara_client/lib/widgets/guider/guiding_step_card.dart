@@ -50,7 +50,12 @@ class GuidingStepCard extends ConsumerWidget {
     super.key,
     this.show = GuidingStepShow.all,
     this.standard = false,
+    this.wide = false,
   });
+
+  /// In a wide low panel (a phone held sideways): while it runs, the pictures
+  /// stand beside the steps and Stop.
+  final bool wide;
 
   /// The 44 px touch target both looks keep on a phone.
   static const minTap = Size(64, 44);
@@ -74,7 +79,7 @@ class GuidingStepCard extends ConsumerWidget {
     final caption = AraText.caption.copyWith(color: AraColors.textSecondary);
     final body = <Widget>[];
     if (tune.isRunning) {
-      body.add(_Running(tune: tune, standard: standard));
+      body.add(_Running(tune: tune, standard: standard, wide: wide));
     } else if (ready) {
       body.add(
         _Ready(
@@ -354,7 +359,10 @@ class _Running extends ConsumerWidget {
 
   /// Standard also gets Live's guide camera button (a window; Simple has none).
   final bool standard;
-  const _Running({required this.tune, this.standard = false});
+  const _Running({required this.tune, this.standard = false, this.wide = false});
+
+  /// [GuidingStepCard.wide].
+  final bool wide;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -503,6 +511,25 @@ class _Running extends ConsumerWidget {
                   ],
                 ),
               ),
+            ],
+          );
+        }
+        if (wide && box.maxWidth >= 440) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AraSpace.s16,
+            children: [
+              for (final part in [
+                steps,
+                [const _GuidePicture(maxHeight: 160), ...plots],
+              ])
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: AraSpace.s8,
+                    children: part,
+                  ),
+                ),
             ],
           );
         }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,6 +27,7 @@ import '../../widgets/status_indicator.dart'
     show StatusBlink, StatusDot;
 import '../../util/friendly_error.dart';
 import 'phone_sheet.dart';
+import 'sideways_routine.dart';
 import 'simple_preflight.dart'
     show SimplePreflightStep, simplePreflightProvider, simplePreflightNext;
 import 'simple_device_windows.dart'
@@ -42,7 +44,9 @@ import 'simple_shell.dart' show SimpleSegments, kSimpleGoStyle;
 import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
 import '../../widgets/guider/guide_darks_view.dart' show GuideDarksLine;
 import '../../widgets/guider/guide_suggestion_text.dart';
+import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import '../../widgets/guider/guiding_step_card.dart';
+import '../../widgets/imaging/guiding_strip.dart' show GuideGraphPainter, watchGuideGraphModel;
 
 /// Guide mode: the guider's routine (loop, pick a star, calibrate when
 /// needed, settle, guide) runs from the shutter; its red square stops it.
@@ -86,6 +90,47 @@ String simpleGuideSummary(WidgetRef ref) {
       ? _arcsec(rms)
       : ref.context.l10n.deviceOff;
 }
+
+/// What the Guider's panel shows on a phone held sideways.
+enum SimpleGuiderView {
+  /// No guider is connected.
+  none,
+
+  /// Guiding is not ready tonight: the few lines that get it ready.
+  ready,
+
+  /// The Guiding step runs.
+  tuning,
+
+  /// The numbers, the graph and the controls.
+  guiding,
+
+  /// The Tools tab.
+  tools;
+
+  /// It takes the whole row; the others leave the picture beside them.
+  bool get wide => this != none && this != ready;
+}
+
+final simpleGuiderViewProvider = Provider.autoDispose<SimpleGuiderView>((ref) {
+  final (connected, busy) = ref.watch(
+    guiderStatusProvider.select(
+      (g) => (g.value?.isConnected ?? false, g.value?.isBusy ?? false),
+    ),
+  );
+  if (ref.watch(simpleGuiderTabProvider) != 0) return SimpleGuiderView.tools;
+  if (!connected) return SimpleGuiderView.none;
+  final (running, ready) = ref.watch(
+    guidingTuneProvider.select(
+      (s) => (s.tune.isRunning, !s.loaded || s.tune.readyTonight),
+    ),
+  );
+  return running
+      ? SimpleGuiderView.tuning
+      : busy || ready
+      ? SimpleGuiderView.guiding
+      : SimpleGuiderView.ready;
+});
 
 class SimpleGuideShutter extends ConsumerWidget {
   const SimpleGuideShutter({super.key});
@@ -230,6 +275,30 @@ class SimpleGuidePanel extends ConsumerWidget {
         !ref.watch(guidingTuneProvider.select((s) => s.tune.isRunning)) &&
         simplePreflightNext(ref, after: SimplePreflightStep.guide) == null;
     final phone = PhoneLook.of(context);
+    if (PhoneLook.sidewaysOf(context)) {
+      return _Sideways(
+        key: const Key('simple-guide-panel'),
+        onExpertSettings: onExpertSettings,
+        onResume: () => _resume(ref),
+        every: every,
+        onDither: (by) => _stepDither(context, ref, by),
+        // Before it runs, once connected: what comes next, or what is wrong.
+        line: connected && !active && pending == null
+            ? g.outOfStepReason ??
+                  (inPreflight && planGuides && !imaging
+                      ? l10n.preflightGuidingWithImaging
+                      : l10n.guideTapShutter)
+            : null,
+        preflightDone: preflightDone
+            ? FilledButton(
+                key: const Key('simple-guide-preflight-done'),
+                style: RoutineBody.mainStyle,
+                onPressed: ref.read(simplePreflightProvider.notifier).next,
+                child: Text(l10n.preflightDoneStartImaging),
+              )
+            : null,
+      );
+    }
     return PanelFrame(
       key: const Key('simple-guide-panel'),
       padding: const EdgeInsets.symmetric(
@@ -393,10 +462,402 @@ class SimpleGuidePanel extends ConsumerWidget {
   ) => simpleSaveGuider(context, ref, change);
 }
 
+/// The Guider on a phone held sideways ([SimpleGuiderView]): everything the
+/// upright panel has, with what is watched on the left and what is set on the
+/// right.
+class _Sideways extends ConsumerWidget {
+  const _Sideways({
+    super.key,
+    required this.onExpertSettings,
+    required this.onResume,
+    required this.every,
+    required this.onDither,
+    required this.line,
+    required this.preflightDone,
+  });
+
+  final VoidCallback? onExpertSettings;
+  final Future<void> Function() onResume;
+
+  /// Dither every this many frames; 0 off, null not known yet.
+  final int? every;
+  final ValueChanged<int> onDither;
+  final String? line;
+  final Widget? preflightDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final view = ref.watch(simpleGuiderViewProvider);
+    final paused = PausedRunNotice(
+      busy: ref.watch(simpleRunProvider.select((r) => r.busy)),
+      onResume: onResume,
+    );
+    void open(int tab) => ref.read(simpleGuiderTabProvider.notifier).set(tab);
+    final dither = PhoneRow(
+      label: (every ?? 0) > 0 ? l10n.guiderDitherEvery : l10n.deviceDither,
+      // Narrow, for its words: only a number stands in it.
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 100 + MediaQuery.textScalerOf(context).scale(36),
+        ),
+        child: simpleWindowStepper(
+          id: 'simple-guider-dither',
+          text: switch (every) {
+            null => '—',
+            0 => l10n.deviceOff,
+            final n => '$n',
+          },
+          name: l10n.deviceDither,
+          onLess: () => onDither(-1),
+          onMore: () => onDither(1),
+        ),
+      ),
+    );
+    final tools = PhoneRow(
+      key: const Key('simple-guider-tab-tools'),
+      label: l10n.guideTabTools,
+      onTap: () => open(1),
+    );
+    final expert = onExpertSettings == null
+        ? null
+        : PhoneRow(
+            key: const Key('simple-guide-expert-settings'),
+            label: l10n.simpleGuideExpertSettings,
+            onTap: onExpertSettings,
+          );
+    switch (view) {
+      case SimpleGuiderView.tools:
+        return RoutineBody(
+          key: ValueKey(view),
+          main: preflightDone,
+          children: (_) => [
+            PhoneLines(
+              gap: AraSpace.s8,
+              children: [
+                paused,
+                Row(
+                  spacing: AraSpace.s8,
+                  children: [
+                    IconButton(
+                      key: const Key('simple-guider-tab-guide'),
+                      tooltip: l10n.simplePreflightBack,
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => open(0),
+                    ),
+                    Expanded(
+                      child: Text(
+                        l10n.guideTabTools,
+                        style: kSimpleText.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const GuidingStepCard(
+                  show: GuidingStepShow.untilReady,
+                  wide: true,
+                ),
+                const _SimpleGuiderTools(),
+              ],
+            ),
+          ],
+        );
+      case SimpleGuiderView.none:
+        return RoutineBody(
+          key: ValueKey(view),
+          main: preflightDone,
+          children: (_) => [
+            paused,
+            PhoneGroup(rows: [PhoneNote(l10n.guideConnectFirst)]),
+            PhoneGroup(rows: [dither, tools, expert]),
+          ],
+        );
+      case SimpleGuiderView.tuning:
+        return RoutineBody(
+          key: ValueKey(view),
+          main: preflightDone,
+          children: (_) => [
+            PhoneLines(
+              gap: AraSpace.s8,
+              children: [
+                paused,
+                const GuidingStepCard(
+                  show: GuidingStepShow.untilReady,
+                  wide: true,
+                ),
+                PhoneGroup(rows: [dither, tools, expert]),
+              ],
+            ),
+          ],
+        );
+      case SimpleGuiderView.ready:
+        return _ready(context, ref, paused, [dither, tools, expert]);
+      case SimpleGuiderView.guiding:
+        final tune = ref.watch(guidingTuneProvider);
+        final ready = !tune.loaded || tune.tune.readyTonight;
+        final last = tune.tune.assistantLastRun;
+        final locale = Localizations.localeOf(context).toLanguageTag();
+        final top = 26 + MediaQuery.textScalerOf(context).scale(40);
+        return RoutineBody(
+          key: ValueKey(view),
+          main: preflightDone,
+          children: (room) => [
+            PhoneLines(
+              gap: AraSpace.s8,
+              children: [
+                paused,
+                PhoneSplit(
+                  leftFlex: 3,
+                  rightFlex: 2,
+                  left: [_watch(context, ref, math.max(room - top, 120))],
+                  right: [
+                    PhoneGroup(
+                      rows: [
+                        dither,
+                        if (ready) ...[
+                          PhoneRow(
+                            key: const Key('simple-guider-calibration'),
+                            label: l10n.guideToolCalibration,
+                            value: switch (tune.tune.calibratedTonight) {
+                              final cal? => DateFormat.Hm(
+                                locale,
+                              ).format(cal.at),
+                              null => '—',
+                            },
+                            onTap: () => open(1),
+                          ),
+                          PhoneRow(
+                            key: const Key('simple-guider-assistant-row'),
+                            label: l10n.guideToolAssistant,
+                            value: last == null
+                                ? '—'
+                                : DateFormat.MMMd(locale).format(last.at),
+                            onTap: () => open(1),
+                          ),
+                        ] else
+                          PhoneRow(
+                            key: const Key('simple-guider-get-ready'),
+                            label: l10n.gsCardTitle,
+                            onTap: () => open(1),
+                          ),
+                        tools,
+                        expert,
+                      ],
+                    ),
+                    if (line != null) PhoneGroup(rows: [PhoneNote(line!)]),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+    }
+  }
+
+  /// The numbers and the live graph; while it calibrates, its steps.
+  Widget _watch(BuildContext context, WidgetRef ref, double height) {
+    final l10n = context.l10n;
+    final g = ref.watch(guiderStatusProvider).value;
+    if (g?.runtimeState == GuiderRuntimeState.calibrating) {
+      return PhoneGroup(
+        rows: [
+          PhoneCell(
+            padding: const EdgeInsets.all(AraSpace.s12),
+            child: _SimpleCalibrationPlot(
+              key: const Key('simple-guider-calibration-plot'),
+              // Without its key and its margins.
+              height: math.max(height + 16, 120),
+            ),
+          ),
+        ],
+      );
+    }
+    final guiding = g?.isCorrecting ?? false;
+    String shown(double? v) => guiding && v != null ? _arcsec(v) : '—';
+    final model = watchGuideGraphModel(ref);
+    return PhoneGroup(
+      rows: [
+        RoutineNumbers([
+          (shown(g?.rmsTotalArcsec), l10n.deviceRms, null),
+          (shown(g?.rmsRaArcsec), l10n.guideAxisRa, AraColors.accentInfo),
+          (shown(g?.rmsDecArcsec), l10n.guideAxisDec, AraColors.errorText),
+        ]),
+        RoutineGraph(
+          key: const Key('simple-guide-live-graph'),
+          height: height,
+          left: l10n.guideGraphLines,
+          right: '±${_plain(model.yHalfRange)}${model.unitSuffix}',
+          empty: model.visible.isNotEmpty
+              ? null
+              : guiding
+              ? l10n.focusChartFirstProbe
+              : guiderRuntimeText(l10n, g?.runtimeState ?? GuiderRuntimeState.unknown),
+          // Its lines alone: the bigger graph has the corrections.
+          painter: GuideGraphPainter(
+            model,
+            compact: true,
+            corrections: false,
+            labelStyle: AraText.caption,
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _plain(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
+  /// The Guiding step's card in a line for each part, and its Start, which
+  /// asks before the mount moves.
+  Widget _ready(
+    BuildContext context,
+    WidgetRef ref,
+    Widget paused,
+    List<Widget?> more,
+  ) {
+    final l10n = context.l10n;
+    final s = ref.watch(guidingTuneProvider);
+    final tune = s.tune;
+    // There the foot's button starts the imaging: this one says what it does.
+    final inPreflight = ref.watch(simplePreflightProvider) != null;
+    final assistant = tune.assistantNeeded || tune.assistantLastRun == null;
+    final parts = [
+      (
+        l10n.gsPart1,
+        tune.spot == null
+            ? null
+            : l10n.planAltitudeUp(tune.spot!.altitudeDeg.round()),
+      ),
+      (l10n.gsPart2, l10n.deviceMinutesShort(2)),
+      if (assistant) ...[
+        (l10n.gsPart3, l10n.deviceMinutesShort(12)),
+        (l10n.gsPart4, l10n.deviceMinutesShort(3)),
+      ],
+    ];
+    final list = PhoneGroup(
+      rows: [
+        for (final (i, (part, takes)) in parts.indexed)
+          PhoneRow(
+            key: Key('guiding-step-part-${i + 1}'),
+            label: '${i + 1}  $part',
+            value: takes,
+          ),
+      ],
+    );
+    final notes = [
+      if (tune.state == 'failed')
+        l10n.gsFailed(tune.error ?? '')
+      else if (tune.state == 'stopped')
+        l10n.gsStopped,
+      if (s.error != null) failureReason(l10n, s.error!),
+      if (tune.spot == null) ?tune.spotRefusal,
+      for (final c in tune.checks) ?guidingStepCheckText(l10n, c),
+      if (tune.darksMissing) l10n.darksMissingLine,
+    ];
+    final warnings = notes.isEmpty
+        ? null
+        : PhoneGroup(
+            rows: [
+              for (final n in notes)
+                PhoneNote(n, color: AraColors.accentWarning),
+              if (tune.darksMissing)
+                PhoneRow(
+                  key: const Key('guiding-step-darks'),
+                  label: l10n.darksBuild,
+                  onTap: () => showGuideDarksDialog(context),
+                ),
+            ],
+          );
+    final start = FilledButton(
+      key: const Key('guiding-step-start'),
+      style: RoutineBody.mainStyle,
+      onPressed: tune.spot != null && !s.busy
+          ? () => GuidingStepCard.askThenStart(context, ref, assistant: 'auto')
+          : null,
+      child: Text(inPreflight ? l10n.gsCardTitle : l10n.gsStart),
+    );
+    final [dither, tools, expert] = more;
+    // In Preflight's wide panel Start stands beside the list, and the foot is
+    // Preflight's own.
+    if (inPreflight) {
+      return RoutineBody(
+        main: preflightDone,
+        children: (_) => [
+          PhoneLines(
+            gap: AraSpace.s8,
+            children: [
+              paused,
+              PhoneSplit(
+                leftFlex: 11,
+                rightFlex: 10,
+                left: [list, ?warnings],
+                right: [
+                  PhoneGroup(
+                    rows: [
+                      if (line != null) PhoneNote(line!),
+                      Padding(
+                        padding: const EdgeInsets.all(AraSpace.s8),
+                        child: start,
+                      ),
+                    ],
+                  ),
+                  PhoneGroup(rows: [dither, tools, expert]),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+    return RoutineBody(
+      quiet: [
+        FilledButton(
+          key: const Key('simple-guider-tab-tools'),
+          style: RoutineBody.quietStyle,
+          onPressed: () => ref.read(simpleGuiderTabProvider.notifier).set(1),
+          child: Text(l10n.guideTabTools),
+        ),
+      ],
+      main: start,
+      children: (_) => [
+        paused,
+        ?warnings,
+        list,
+        PhoneGroup(
+          rows: [if (line != null) PhoneNote(line!), dither, expert],
+        ),
+      ],
+    );
+  }
+}
+
+/// Beside the Guider's name on a phone held sideways: what it does, or that
+/// getting it ready is once a night.
+class SimpleGuiderState extends ConsumerWidget {
+  const SimpleGuiderState({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final g = ref.watch(guiderStatusProvider).value;
+    return Text(
+      ref.watch(simpleGuiderViewProvider) == SimpleGuiderView.ready
+          ? l10n.gsOnceANight
+          : g == null || !g.isConnected
+          ? l10n.guiderStateNotConnected
+          : guiderRuntimeText(l10n, g.runtimeState),
+    );
+  }
+}
+
 /// The guider's calibration steps as it reports them: Advanced Mode's plot,
 /// its colour key, and a wait line before the first step (#1884 audit).
 class _SimpleCalibrationPlot extends ConsumerWidget {
-  const _SimpleCalibrationPlot({super.key});
+  const _SimpleCalibrationPlot({super.key, this.height = 160});
+
+  final double height;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -416,7 +877,7 @@ class _SimpleCalibrationPlot extends ConsumerWidget {
       spacing: 4,
       children: [
         SizedBox(
-          height: 160,
+          height: height,
           child: Semantics(
             key: const Key('simple-guider-calibration-steps'),
             label: l10n.guideCalibrationPlot(steps.length),

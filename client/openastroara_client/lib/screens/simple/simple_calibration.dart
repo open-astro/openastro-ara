@@ -17,6 +17,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../widgets/inline_choices.dart' show InlineConfirm;
+import 'phone_pick.dart';
 import 'phone_sheet.dart';
 import 'simple_preview_panel.dart' show SimpleShutterButton, formatExposure;
 import 'simple_device_windows.dart' show SimpleWindowButton;
@@ -452,16 +453,128 @@ class SimpleCalibrationShutterCaption extends ConsumerWidget {
 
 /// The Calibration mode's panel beside the rail (#1757, round 2): Flats for
 /// the night, the camera's Darks & bias library, and the Guide Camera's own.
-class SimpleCalibrationPanel extends ConsumerWidget {
+class SimpleCalibrationPanel extends ConsumerStatefulWidget {
   const SimpleCalibrationPanel({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = context.l10n;
-    final tab = ref.watch(simpleCalibrationTabProvider);
-    final progress = simpleCalibrationProgress(ref);
-    final phone = PhoneLook.of(context);
-    return PanelFrame(
+  ConsumerState<SimpleCalibrationPanel> createState() =>
+      _SimpleCalibrationPanelState();
+}
+
+class _SimpleCalibrationPanelState
+    extends ConsumerState<SimpleCalibrationPanel> {
+  /// The one frame that the tabs hand to each other, so a screen reader stays
+  /// on the tab it pressed and the panel stays where it was scrolled to.
+  final _frame = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) =>
+      switch (ref.watch(simpleCalibrationTabProvider)) {
+        SimpleCalibrationTab.flats => _FlatsTab(_frame),
+        SimpleCalibrationTab.darks => _DarksTab(_frame),
+        SimpleCalibrationTab.guide => _GuideCameraTab(_frame),
+      };
+}
+
+/// The panel around the current tab: [body] under the tabs. On a phone held
+/// sideways, [side] instead, with the tab's buttons in its foot; the tab itself
+/// is around both, so what is picked in it stays when the phone turns. [frame]
+/// is the same for every tab.
+Widget _tabPanel(
+  BuildContext context,
+  WidgetRef ref, {
+  required GlobalKey frame,
+  required Widget body,
+  required _SideTab Function() side,
+}) {
+  final l = context.l10n;
+  final tab = ref.watch(simpleCalibrationTabProvider);
+  final progress = simpleCalibrationProgress(ref);
+  final phone = PhoneLook.of(context);
+  final options = [
+    (SimpleCalibrationTab.flats, l.calibrationTabFlats, 'flats'),
+    (SimpleCalibrationTab.darks, l.calibrationTabDarks, 'darks'),
+    (SimpleCalibrationTab.guide, l.calibrationTabGuide, 'guide'),
+  ];
+  final onTab = ref.read(simpleCalibrationTabProvider.notifier).set;
+  if (PhoneLook.sidewaysOf(context)) {
+    final (:rows, :groups, :foot) = side();
+    // Whatever tab shows: a run is stopped here as on the shutter.
+    final buttons = progress == null || tab == SimpleCalibrationTab.guide
+        ? foot
+        : [
+            FilledButton(
+              key: const Key('simple-calibration-panel-stop'),
+              style: phoneFootButton(main: false),
+              onPressed: ref.read(simpleCalibrationProvider.notifier).stop,
+              child: Text(l.calibrationShutterStop),
+            ),
+          ];
+    return KeyedSubtree(key: frame, child: PanelFrame(
+      key: const Key('simple-calibration-panel'),
+      padding: EdgeInsets.zero,
+      lines: [
+        PhoneGroup(
+          rows: [
+            PhonePick(
+              keyPrefix: 'simple-calibration-tab',
+              group: l.calibrationTabsGroup,
+              fill: true,
+              options: options,
+              selected: tab,
+              onPick: onTab,
+            ),
+            ...rows,
+          ],
+        ),
+        if (progress != null)
+          PhoneGroup(
+            rows: [
+              PhoneCell(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: AraSpace.s8,
+                  children: [
+                    Text(
+                      l.calibrationTaking(progress.done, progress.total),
+                      style: kPhoneText,
+                    ),
+                    LinearProgressIndicator(
+                      semanticsLabel: l.calibrationTaking(
+                        progress.done,
+                        progress.total,
+                      ),
+                      value: progress.total == 0
+                          ? null
+                          : progress.done / progress.total,
+                      // The same bar as the plan's rows: the theme's empty
+                      // part is so bright it reads as full.
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(AraRadius.field),
+                      color: AraColors.selectionBg,
+                      backgroundColor: AraColors.border.withValues(alpha: 0.8),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        if (_planRunning(ref))
+          PhoneGroup(
+            rows: [
+              PhoneNote(
+                l.calibrationPlanRunningNote,
+                color: AraColors.accentInfo,
+              ),
+            ],
+          ),
+        ...groups,
+        if (buttons.isNotEmpty) PanelFoot(child: PhoneFoot(children: buttons)),
+      ],
+    ));
+  }
+  return KeyedSubtree(key: frame, child: PanelFrame(
       key: const Key('simple-calibration-panel'),
       padding: const EdgeInsets.symmetric(
         horizontal: AraSpace.s16,
@@ -496,22 +609,133 @@ class SimpleCalibrationPanel extends ConsumerWidget {
               keyPrefix: 'simple-calibration-tab',
               shrinkToFit: true,
               group: l.calibrationTabsGroup,
-              options: [
-                (SimpleCalibrationTab.flats, l.calibrationTabFlats, 'flats'),
-                (SimpleCalibrationTab.darks, l.calibrationTabDarks, 'darks'),
-                (SimpleCalibrationTab.guide, l.calibrationTabGuide, 'guide'),
-              ],
+              options: options,
               selected: tab,
-              onPick: ref.read(simpleCalibrationTabProvider.notifier).set,
+              onPick: onTab,
             ),
-            PhoneLoose(
-              child: switch (tab) {
-                SimpleCalibrationTab.flats => const _FlatsTab(),
-                SimpleCalibrationTab.darks => const _DarksTab(),
-                SimpleCalibrationTab.guide => const _GuideCameraTab(),
-              },
-            ),
+            PhoneLoose(child: body),
           ],
+  ));
+}
+
+/// A tab on a phone held sideways: [rows] on the tabs' own card, [groups]
+/// under it, and the buttons of its foot, the main one last.
+typedef _SideTab = ({
+  List<Widget> rows,
+  List<Widget> groups,
+  List<Widget> foot,
+});
+
+/// A quiet sentence under a sideways tab's groups: worth a scroll, not the
+/// first look.
+Widget _sideNote(String text) => PhoneLoose(
+  child: Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    child: Text(text, style: kSimpleUnit),
+  ),
+);
+
+/// Two or more actions side by side as the last row of a sideways group.
+class _SideActions extends StatelessWidget {
+  const _SideActions(this.actions);
+
+  /// (key, label, what it does).
+  final List<(String, String, VoidCallback?)> actions;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, (id, label, onTap)) in actions.indexed) ...[
+          if (i > 0) const VerticalDivider(width: 1, color: AraColors.border),
+          Expanded(
+            child: TextButton(
+              key: Key(id),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                shape: const RoundedRectangleBorder(),
+              ),
+              onPressed: onTap,
+              child: Text(label, textAlign: TextAlign.center),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// Tonight's filters side by side: how many flats each has, or that it has
+/// none, over its name and their day.
+class _FlatCells extends StatelessWidget {
+  const _FlatCells(this.filters);
+
+  final List<CalibrationFilterSummary> filters;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final dates = MaterialLocalizations.of(context);
+    final across = MediaQuery.textScalerOf(context).scale(1) > 1.3 ? 2 : 3;
+    Widget cell(CalibrationFilterSummary f) {
+      final has = f.matchingFlatFrames > 0;
+      return Semantics(
+        key: Key('simple-calibration-flat-${f.filterName}'),
+        container: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  has
+                      ? l.calibrationFlatsCount(f.matchingFlatFrames)
+                      : l.calibrationMissing,
+                  maxLines: 1,
+                  style: PhoneSheetHeader.titleStyle.copyWith(
+                    color: has ? AraColors.accentConnected : null,
+                  ),
+                ),
+              ),
+              Text(
+                [
+                  f.filterName.isEmpty ? '—' : f.filterName,
+                  if (f.matchingFlatsNewestUtc case final at? when has)
+                    dates.formatShortMonthDay(at.toLocal()),
+                ].join(' · '),
+                style: kSimpleCaption,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return PhoneLines(
+      line: true,
+      children: [
+        for (var i = 0; i < filters.length; i += across)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var j = i; j < i + across; j++) ...[
+                  if (j > i)
+                    const VerticalDivider(width: 1, color: AraColors.border),
+                  Expanded(
+                    child: j < filters.length
+                        ? cell(filters[j])
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -663,30 +887,113 @@ Widget? _cameraOff(BuildContext context, WidgetRef ref) =>
       );
 
 class _FlatsTab extends ConsumerWidget {
-  const _FlatsTab();
+  const _FlatsTab(this.frame);
+
+  final GlobalKey frame;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final session = simpleLatestCalibrationSession(ref);
-    if (session == null) return Text(l.calibrationNoLightsYet, style: _dim);
+    if (session == null) {
+      return _tabPanel(
+        context,
+        ref,
+        frame: frame,
+        body: Text(l.calibrationNoLightsYet, style: _dim),
+        side: () => (
+          rows: [PhoneNote(l.calibrationNoLightsYet)],
+          groups: const [],
+          foot: const [],
+        ),
+      );
+    }
     final panel = ref.watch(flatPanelProvider).value?.isConnected ?? false;
     final light = ref.watch(simpleFlatLightProvider);
     final missing = _noFlats(session).length;
     final job = simpleCalibrationJob(context, ref);
-    return PanelLines(
+    final head = ref.watch(simpleCalibrationPickProvider) == null
+        ? l.calibrationFlatsForSession(session.targetName)
+        : l.calibrationFlatsForNight(
+            MaterialLocalizations.of(
+              context,
+            ).formatShortMonthDay(session.sessionStartUtc.toLocal()),
+            session.targetName,
+          );
+    final lights = [
+      (SimpleFlatLight.front, l.calibrationLightFront, 'front'),
+      (SimpleFlatLight.sky, l.calibrationLightSky, 'sky'),
+    ];
+    final onLight = ref.read(simpleFlatLightProvider.notifier).set;
+    final lightNote = light == SimpleFlatLight.sky
+        ? l.calibrationLightSkyNote
+        : panel
+        ? l.calibrationLightPanelNote
+        : l.calibrationLightScreenNote;
+    final toShoot = missing > 0 && !session.matchingFlatsAvailable;
+    final reshoot = _canShoot(ref)
+        ? () => ref.read(simpleCalibrationProvider.notifier).shoot(session, (
+            flats: true,
+            darks: false,
+            bias: false,
+          ), reshoot: true)
+        : null;
+    final cameraOff = _cameraOff(context, ref);
+    return _tabPanel(context, ref, frame: frame, side: () => (
+      rows: [
+        // What blocks the buttons comes before them.
+        if (cameraOff != null)
+          PhoneNote(
+            l.calibrationConnectCamera,
+            key: const Key('simple-calibration-camera-off'),
+          ),
+        PhonePickRow<SimpleFlatLight>(
+          label: l.calibrationLightGroup,
+          pick: PhonePick(
+            keyPrefix: 'simple-calibration-light',
+            group: l.calibrationLightGroup,
+            options: lights,
+            selected: light,
+            onPick: onLight,
+          ),
+        ),
+      ],
+      groups: [
+        if (session.filtersUsed.isNotEmpty)
+          PhoneGroup(
+            head: head,
+            rows: [
+              _FlatCells(session.filtersUsed),
+              for (final f in session.filtersUsed)
+                if (f.flatsNote case final note?)
+                  PhoneNote('${f.filterName} · $note'),
+            ],
+          ),
+        // Clear of the foot, so no half line stands over it at rest.
+        const PhoneLoose(child: SizedBox(height: 1)),
+        _sideNote(lightNote),
+        _sideNote(l.calibrationReshootAllNote),
+      ],
+      foot: [
+        FilledButton(
+          key: const Key('simple-calibration-reshoot-flats'),
+          style: phoneFootButton(main: false),
+          onPressed: reshoot,
+          child: Text(l.calibrationReshootAll),
+        ),
+        if (toShoot)
+          FilledButton(
+            key: const Key('simple-calibration-shoot-flats'),
+            style: phoneFootButton(),
+            onPressed: job.run == null ? null : () => _runJob(context, ref, job),
+            // How many: the cells above and the chip say it.
+            child: Text(l.calibrationCapShootFlats),
+          ),
+      ],
+    ), body: PanelLines(
       spacing: AraSpace.s8,
       lines: [
-        _section(
-          ref.watch(simpleCalibrationPickProvider) == null
-              ? l.calibrationFlatsForSession(session.targetName)
-              : l.calibrationFlatsForNight(
-                  MaterialLocalizations.of(
-                    context,
-                  ).formatShortMonthDay(session.sessionStartUtc.toLocal()),
-                  session.targetName,
-                ),
-        ),
+        _section(head),
         _Rows([
           for (final f in session.filtersUsed)
             _setRow(
@@ -709,22 +1016,12 @@ class _FlatsTab extends ConsumerWidget {
         SimpleSegments<SimpleFlatLight>(
           keyPrefix: 'simple-calibration-light',
           group: l.calibrationLightGroup,
-          options: [
-            (SimpleFlatLight.front, l.calibrationLightFront, 'front'),
-            (SimpleFlatLight.sky, l.calibrationLightSky, 'sky'),
-          ],
+          options: lights,
           selected: light,
-          onPick: ref.read(simpleFlatLightProvider.notifier).set,
+          onPick: onLight,
         ),
-        Text(
-          light == SimpleFlatLight.sky
-              ? l.calibrationLightSkyNote
-              : panel
-              ? l.calibrationLightPanelNote
-              : l.calibrationLightScreenNote,
-          style: _dim,
-        ),
-        if (missing > 0 && !session.matchingFlatsAvailable)
+        Text(lightNote, style: _dim),
+        if (toShoot)
           SimpleWindowButton(
             key: const Key('simple-calibration-shoot-flats'),
             label: l.calibrationShootMissingFlats(missing),
@@ -734,21 +1031,13 @@ class _FlatsTab extends ConsumerWidget {
           SimpleWindowButton(
             key: const Key('simple-calibration-shoot-flats'),
             label: l.calibrationReshootAll,
-            onTap: _canShoot(ref)
-                ? () => ref
-                      .read(simpleCalibrationProvider.notifier)
-                      .shoot(session, (
-                        flats: true,
-                        darks: false,
-                        bias: false,
-                      ), reshoot: true)
-                : null,
+            onTap: reshoot,
           ),
           Text(l.calibrationReshootAllNote, style: _dim),
         ],
-        ?_cameraOff(context, ref),
+        ?cameraOff,
       ],
-    );
+    ));
   }
 }
 
@@ -756,7 +1045,9 @@ class _FlatsTab extends ConsumerWidget {
 /// they cover the queued plan, and Build or Refresh. Darks and bias last
 /// months and belong to the camera, not the night (user, 2026-11-11).
 class _DarksTab extends ConsumerStatefulWidget {
-  const _DarksTab();
+  const _DarksTab(this.frame);
+
+  final GlobalKey frame;
 
   @override
   ConsumerState<_DarksTab> createState() => _DarksTabState();
@@ -774,6 +1065,10 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
   /// The gain and temperature groups opened or closed by hand; the rest
   /// follow the plan (its pair open).
   final _folds = <String, bool>{};
+
+  /// Sideways, what is on file and what to build each open from a row.
+  bool _fileOpen = false;
+  bool _buildOpen = false;
 
   String _age(AppLocalizations l, DateTime at) {
     final d = DateTime.now().toUtc().difference(at);
@@ -896,11 +1191,237 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
       selectedColor: AraColors.selectionBg,
       onSelected: onSelected,
     );
-    return PanelLines(
+    final owner = l.calibrationLibraryCamera(
+      lib?.camera ?? camera?.name ?? l.calibrationTabDarks,
+    );
+    final headColour = switch (ok) {
+      null => AraColors.textSecondary,
+      true => AraColors.accentConnected,
+      false => AraColors.accentBusy,
+    };
+    final buildLabel = !byHand ? job.caption : l.calibrationBuildPicked;
+    final onBuild = need == null || !_canShoot(ref) || !canBuild
+        ? null
+        : !byHand
+        ? (job.run == null ? null : () => _runJob(context, ref, job))
+        : () => ref
+              .read(simpleCalibrationProvider.notifier)
+              .buildLibrary(
+                need,
+                work.exposures,
+                bias: biasOn,
+                refresh: work.refresh,
+                lensCapPrompt: l.calibrationLensCapPrompt,
+              );
+    final onQueue = need == null || !canBuild
+        ? null
+        : () => ref
+              .read(simpleCalibrationProvider.notifier)
+              .queueLibrary(
+                need,
+                work.exposures,
+                bias: biasOn,
+                refresh: work.refresh,
+                lensCapPrompt: l.calibrationLensCapPrompt,
+              );
+    // One row per gain and temperature (a plan uses one pair), its
+    // darks under it once opened; a pair with one dark stays a row.
+    final darkRows = [
+      for (final MapEntry(key: id, value: sets) in groups.entries)
+        if (sets.length == 1)
+          darkRow(id, sets.single, withSettings: true)
+        else ...[
+          InkWell(
+            key: Key('simple-calibration-darks-group-$id'),
+            onTap: () => setState(() => _folds[id] = !isOpen(id)),
+            child: Semantics(
+              expanded: isOpen(id),
+              child: Row(
+                spacing: AraSpace.s8,
+                children: [
+                  AnimatedRotation(
+                    turns: isOpen(id) ? 0.25 : 0,
+                    duration: reduceMotionOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 150),
+                    child: const Icon(
+                      Icons.chevron_right,
+                      color: AraColors.textSecondary,
+                    ),
+                  ),
+                  Expanded(
+                    child: _setRow(
+                      settings(sets.first.gain, sets.first.temperatureC),
+                      [
+                        l.calibrationDarkGroupCount(sets.length),
+                        '${_secs(sets.last.exposureSeconds)}–${_secs(sets.first.exposureSeconds)}',
+                        _age(l, sets.map((d) => d.capturedUtc).reduce((a, b) => a.isAfter(b) ? a : b)),
+                      ].join(' · '),
+                      covered: !sets.any(old.contains),
+                      tag: sets.any(old.contains)
+                          ? l.calibrationOld
+                          : l.calibrationOnFileTag,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isOpen(id))
+            for (final d in sets)
+              Padding(
+                padding: const EdgeInsets.only(left: 32),
+                child: darkRow(id, d, withSettings: false),
+              ),
+        ],
+    ];
+    final biasRows = [
+      for (final b in bias)
+        _setRow(
+          [
+            if (b.gain != null) l.calibrationGain(b.gain!),
+            if (b.offset != null) l.calibrationOffset(b.offset!),
+            '${b.bin}×${b.bin}',
+          ].join(' · '),
+          [
+            l.calibrationLibraryAge(_age(l, b.capturedUtc), b.frameCount),
+            if (b.camera == null) l.calibrationLibraryNoCamera,
+          ].join(' · '),
+          covered: true,
+          tag: l.calibrationOnFileTag,
+        ),
+    ];
+    final chips = Wrap(
+      spacing: AraSpace.s8,
+      runSpacing: AraSpace.s8,
+      children: [
+        for (final s in {..._choices, ...planExposures}.toList()..sort())
+          chip(
+            Key('simple-calibration-exposure-${s.round()}'),
+            _secs(s),
+            picked.contains(s),
+            (on) => setState(
+              () => _picked = on ? {...picked, s} : ({...picked}..remove(s)),
+            ),
+          ),
+        // Bias is shot again on request, even with some on file.
+        chip(
+          const Key('simple-calibration-bias'),
+          l.calibrationBias,
+          biasOn,
+          (on) => setState(() => _biasPicked = on),
+        ),
+      ],
+    );
+    // With nothing picked by hand the Build button's label already says
+    // "Connect the camera first."; saying it again would be read twice.
+    final cameraOff = byHand || job.caption != l.calibrationConnectCamera
+        ? _cameraOff(context, ref)
+        : null;
+    return _tabPanel(context, ref, frame: widget.frame, side: () => (
+      rows: const [],
+      groups: [
+        PhoneGroup(
+          rows: [
+            if (need != null && cameraOff != null)
+              PhoneNote(
+                l.calibrationConnectCamera,
+                key: const Key('simple-calibration-camera-off'),
+              ),
+            PhoneCell(
+              key: const Key('simple-calibration-library-cover'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    head,
+                    style: kPhoneText.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: headColour,
+                    ),
+                  ),
+                  if (detail != null) Text(detail, style: kSimpleUnit),
+                ],
+              ),
+            ),
+            if (darks.isNotEmpty || bias.isNotEmpty)
+              _SideFold(
+                id: 'simple-calibration-on-file',
+                label: l.calibrationOnFileTag,
+                value:
+                    '${l.calibrationDarks} ${darks.length} · '
+                    '${l.calibrationBias} ${bias.length}',
+                open: _fileOpen,
+                onTap: () => setState(() => _fileOpen = !_fileOpen),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      owner,
+                      key: const Key('simple-calibration-library-camera'),
+                      style: kSimpleUnit,
+                    ),
+                    _Rows([
+                      ...darkRows,
+                      for (final row in biasRows)
+                        Row(
+                          spacing: AraSpace.s12,
+                          children: [
+                            Text(l.calibrationBias, style: kSimpleText),
+                            Expanded(child: row),
+                          ],
+                        ),
+                    ]),
+                  ],
+                ),
+              ),
+            if (need != null)
+              _SideFold(
+                id: 'simple-calibration-build',
+                label: l.calibrationLibraryBuildSection,
+                value: [
+                  ...(picked.toList()..sort()).map(_secs),
+                  if (biasOn) l.calibrationBias,
+                ].join(' · '),
+                open: _buildOpen,
+                onTap: () => setState(() => _buildOpen = !_buildOpen),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: AraSpace.s8,
+                  children: [
+                    chips,
+                    Text(
+                      l.calibrationLibraryNote(settings(need.gain, temp)),
+                      style: kSimpleUnit,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+      foot: [
+        if (need != null) ...[
+          FilledButton(
+            key: const Key('simple-calibration-queue-library'),
+            style: phoneFootButton(main: false),
+            onPressed: onQueue,
+            child: Text(l.calibrationAddToQueue),
+          ),
+          FilledButton(
+            key: const Key('simple-calibration-build-library'),
+            style: phoneFootButton(),
+            onPressed: onBuild,
+            child: Text(buildLabel, textAlign: TextAlign.center),
+          ),
+        ],
+      ],
+    ), body: PanelLines(
       spacing: AraSpace.s8,
       lines: [
         _section(
-          l.calibrationLibraryCamera(lib?.camera ?? camera?.name ?? l.calibrationTabDarks),
+          owner,
           key: const Key('simple-calibration-library-camera'),
         ),
         Container(
@@ -917,11 +1438,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
                 head,
                 style: kSimpleText.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: switch (ok) {
-                    null => AraColors.textSecondary,
-                    true => AraColors.accentConnected,
-                    false => AraColors.accentBusy,
-                  },
+                  color: headColour,
                 ),
               ),
               if (detail != null) Text(detail, style: _dim),
@@ -932,103 +1449,15 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
         if (darks.isEmpty)
           Text(l.calibrationLibraryNone, style: _dim)
         else
-          // One row per gain and temperature (a plan uses one pair), its
-          // darks under it once opened; a pair with one dark stays a row.
-          _Rows([
-            for (final MapEntry(key: id, value: sets) in groups.entries)
-              if (sets.length == 1)
-                darkRow(id, sets.single, withSettings: true)
-              else ...[
-                InkWell(
-                  key: Key('simple-calibration-darks-group-$id'),
-                  onTap: () => setState(() => _folds[id] = !isOpen(id)),
-                  child: Semantics(
-                    expanded: isOpen(id),
-                    child: Row(
-                      spacing: AraSpace.s8,
-                      children: [
-                        AnimatedRotation(
-                          turns: isOpen(id) ? 0.25 : 0,
-                          duration: reduceMotionOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 150),
-                          child: const Icon(
-                            Icons.chevron_right,
-                            color: AraColors.textSecondary,
-                          ),
-                        ),
-                        Expanded(
-                          child: _setRow(
-                            settings(sets.first.gain, sets.first.temperatureC),
-                            [
-                              l.calibrationDarkGroupCount(sets.length),
-                              '${_secs(sets.last.exposureSeconds)}–${_secs(sets.first.exposureSeconds)}',
-                              _age(l, sets.map((d) => d.capturedUtc).reduce((a, b) => a.isAfter(b) ? a : b)),
-                            ].join(' · '),
-                            covered: !sets.any(old.contains),
-                            tag: sets.any(old.contains)
-                                ? l.calibrationOld
-                                : l.calibrationOnFileTag,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (isOpen(id))
-                  for (final d in sets)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 32),
-                      child: darkRow(id, d, withSettings: false),
-                    ),
-              ],
-          ]),
+          _Rows(darkRows),
         _section(l.calibrationBias),
         if (bias.isEmpty)
           Text(l.calibrationLibraryNone, style: _dim)
         else
-          _Rows([
-            for (final b in bias)
-              _setRow(
-                [
-                  if (b.gain != null) l.calibrationGain(b.gain!),
-                  if (b.offset != null) l.calibrationOffset(b.offset!),
-                  '${b.bin}×${b.bin}',
-                ].join(' · '),
-                [
-                  l.calibrationLibraryAge(_age(l, b.capturedUtc), b.frameCount),
-                  if (b.camera == null) l.calibrationLibraryNoCamera,
-                ].join(' · '),
-                covered: true,
-                tag: l.calibrationOnFileTag,
-              ),
-          ]),
+          _Rows(biasRows),
         if (need != null) ...[
           _section(l.calibrationLibraryBuildSection),
-          Wrap(
-            spacing: AraSpace.s8,
-            runSpacing: AraSpace.s8,
-            children: [
-              for (final s in {..._choices, ...planExposures}.toList()..sort())
-                chip(
-                  Key('simple-calibration-exposure-${s.round()}'),
-                  _secs(s),
-                  picked.contains(s),
-                  (on) => setState(
-                    () => _picked = on
-                        ? {...picked, s}
-                        : ({...picked}..remove(s)),
-                  ),
-                ),
-              // Bias is shot again on request, even with some on file.
-              chip(
-                const Key('simple-calibration-bias'),
-                l.calibrationBias,
-                biasOn,
-                (on) => setState(() => _biasPicked = on),
-              ),
-            ],
-          ),
+          chips,
           Text(
             l.calibrationLibraryNote(settings(need.gain, temp)),
             style: _dim,
@@ -1039,20 +1468,8 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
               Expanded(
                 child: SimpleWindowButton(
                   key: const Key('simple-calibration-build-library'),
-                  label: !byHand ? job.caption : l.calibrationBuildPicked,
-                  onTap: !_canShoot(ref) || !canBuild
-                      ? null
-                      : !byHand
-                      ? (job.run == null ? null : () => _runJob(context, ref, job))
-                      : () => ref
-                            .read(simpleCalibrationProvider.notifier)
-                            .buildLibrary(
-                              need,
-                              work.exposures,
-                              bias: biasOn,
-                              refresh: work.refresh,
-                              lensCapPrompt: l.calibrationLensCapPrompt,
-                            ),
+                  label: buildLabel,
+                  onTap: onBuild,
                 ),
               ),
               Expanded(
@@ -1060,35 +1477,77 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
                   key: const Key('simple-calibration-queue-library'),
                   outlined: true,
                   label: l.calibrationAddToQueue,
-                  onTap: !canBuild
-                      ? null
-                      : () => ref
-                            .read(simpleCalibrationProvider.notifier)
-                            .queueLibrary(
-                              need,
-                              work.exposures,
-                              bias: biasOn,
-                              refresh: work.refresh,
-                              lensCapPrompt: l.calibrationLensCapPrompt,
-                            ),
+                  onTap: onQueue,
                 ),
               ),
             ],
           ),
-          // With nothing picked by hand the Build button's label already says
-          // "Connect the camera first."; saying it again would be read twice.
-          if (byHand || job.caption != l.calibrationConnectCamera)
-            ?_cameraOff(context, ref),
+          ?cameraOff,
         ],
       ],
-    );
+    ));
   }
+}
+
+/// A row of a sideways tab that opens [child] under it.
+class _SideFold extends StatelessWidget {
+  const _SideFold({
+    required this.id,
+    required this.label,
+    required this.value,
+    required this.open,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String id;
+  final String label;
+  final String value;
+  final bool open;
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(
+        button: true,
+        expanded: open,
+        child: InkWell(
+          key: Key(id),
+          onTap: onTap,
+          child: Row(
+            children: [
+              Expanded(
+                child: PhoneRow(label: label, value: value),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: phoneFoldIcon(open),
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (open)
+        PhoneReveal(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+            child: child,
+          ),
+        ),
+    ],
+  );
 }
 
 /// The Guider's own calibration: its dark library and bad-pixel map, laid
 /// out as the mock's Guide Camera tab.
 class _GuideCameraTab extends ConsumerStatefulWidget {
-  const _GuideCameraTab();
+  const _GuideCameraTab(this.frame);
+
+  final GlobalKey frame;
 
   @override
   ConsumerState<_GuideCameraTab> createState() => _GuideCameraTabState();
@@ -1122,7 +1581,17 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
     );
     final guider = ref.watch(guiderStatusProvider).value;
     if (guider == null || !guider.isConnected) {
-      return Text(l.calibrationGuideNoGuider, style: _dim);
+      return _tabPanel(
+        context,
+        ref,
+        frame: widget.frame,
+        body: Text(l.calibrationGuideNoGuider, style: _dim),
+        side: () => (
+          rows: [PhoneNote(l.calibrationGuideNoGuider)],
+          groups: const [],
+          foot: const [],
+        ),
+      );
     }
     final cal = ref.watch(guiderCalibrationProvider);
     final status = cal.value?.status;
@@ -1137,15 +1606,30 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
     final min = status?.darkMinExposureSecondsLoaded,
         max = status?.darkMaxExposureSecondsLoaded;
     // The guider reports 9999 / -9999 with nothing loaded.
-    final covers = min != null && max != null && min <= max
+    final ranged = min != null && max != null && min <= max;
+    final covers = ranged
         ? l.calibrationGuideCovers(_secs(min), _secs(max))
         : l.calibrationGuideReady;
+    final range = ranged ? '${_secs(min)}–${_secs(max)}' : null;
     // Building covers the guide scope and shoots with it: never under guiding.
     VoidCallback? build(Future<void> Function() action) => busy || guiding || unknown
         ? null
         : () => _askGuideCover(context, ref, action);
     // A rebuild takes minutes of frames with the scope covered: Delete asks
     // first, in the block (no popups in Simple Mode).
+    Widget deleteAsk(String id, bool darksFile) => InlineConfirm(
+      id: 'simple-calibration-guide-delete-$id-ask',
+      title: darksFile ? l.calibrationGuideDeleteDarksTitle : l.calibrationGuideDeleteDefectsTitle,
+      body: Text(l.calibrationGuideDeleteBody),
+      confirmLabel: l.calibrationGuideDelete,
+      cancelLabel: l.planCancel,
+      style: kSimpleText,
+      onConfirm: () {
+        setState(() => _deleteAsk = null);
+        notifier.deleteCalibrationFiles(darks: darksFile, defectmap: !darksFile);
+      },
+      onCancel: () => setState(() => _deleteAsk = null),
+    );
     Widget pair(String id, String rebuild, VoidCallback? onBuild, {required bool exists, required bool darksFile}) =>
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1172,23 +1656,146 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
                   ),
               ],
             ),
-            if (exists && _deleteAsk == id)
-              InlineConfirm(
-                id: 'simple-calibration-guide-delete-$id-ask',
-                title: darksFile ? l.calibrationGuideDeleteDarksTitle : l.calibrationGuideDeleteDefectsTitle,
-                body: Text(l.calibrationGuideDeleteBody),
-                confirmLabel: l.calibrationGuideDelete,
-                cancelLabel: l.planCancel,
-                style: kSimpleText,
-                onConfirm: () {
-                  setState(() => _deleteAsk = null);
-                  notifier.deleteCalibrationFiles(darks: darksFile, defectmap: !darksFile);
-                },
-                onCancel: () => setState(() => _deleteAsk = null),
-              ),
+            if (exists && _deleteAsk == id) deleteAsk(id, darksFile),
           ],
         );
-    return PanelLines(
+    // Sideways: each set on one card, its switch beside its name.
+    Widget sideSet({
+      required String id,
+      required String name,
+      required String state,
+      required bool exists,
+      required bool loaded,
+      required ValueChanged<bool> onUse,
+      required String buildLabel,
+      required Future<void> Function() onBuild,
+      required bool darksFile,
+    }) => PhoneGroup(
+      rows: [
+        PhoneCell(
+          key: Key('simple-calibration-guide-$id'),
+          padding: EdgeInsets.fromLTRB(14, exists ? 0 : 6, 6, exists ? 0 : 6),
+          child: Row(
+            spacing: AraSpace.s12,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: kPhoneText),
+                    Text(
+                      exists ? '${l.calibrationGuideUse}$state' : state,
+                      style: kSimpleUnit,
+                    ),
+                  ],
+                ),
+              ),
+              if (exists)
+                PhoneSwitch(
+                  id: 'simple-calibration-guide-$id-use',
+                  on: loaded,
+                  words: (l.deviceOn, l.deviceOff),
+                  group: '$name, ${l.calibrationGuideUse}',
+                  onChanged: busy ? null : onUse,
+                ),
+            ],
+          ),
+        ),
+        _SideActions([
+          (
+            'simple-calibration-guide-build-$id',
+            exists ? l.calibrationGuideRebuild : buildLabel,
+            build(onBuild),
+          ),
+          if (exists)
+            (
+              'simple-calibration-guide-delete-$id',
+              l.calibrationGuideDelete,
+              busy ? null : () => setState(() => _deleteAsk = id),
+            ),
+        ]),
+        if (exists && _deleteAsk == id)
+          PhoneReveal(
+            child: PhoneCell(
+              padding: const EdgeInsets.all(AraSpace.s8),
+              child: deleteAsk(id, darksFile),
+            ),
+          ),
+      ],
+    );
+    final note = guiding ? l.calibrationGuideStopFirst : l.calibrationGuideCoverNote;
+    final failure = cal.hasError
+        ? friendlyError(l, cal.error!, action: l.calibrationActionGuide)
+        : null;
+    return _tabPanel(context, ref, frame: widget.frame, side: () => (
+      rows: [
+        if (unknown && busy) PhoneNote(l.calibrationGuideChecking),
+        if (failure != null) PhoneNote(failure, color: AraColors.errorText),
+        if (guiding) PhoneNote(note, color: AraColors.accentBusy),
+      ],
+      groups: [
+        if (unknown && !busy)
+          PhoneGroup(
+            rows: [
+              PhoneCell(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      l.calibrationGuideUnread,
+                      style: kPhoneText.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: AraColors.accentBusy,
+                      ),
+                    ),
+                    Text(l.calibrationGuideUnreadNote, style: kSimpleUnit),
+                  ],
+                ),
+              ),
+              _SideActions([
+                (
+                  'simple-calibration-guide-retry',
+                  l.calibrationGuideRetry,
+                  notifier.refresh,
+                ),
+              ]),
+            ],
+          ),
+        sideSet(
+          id: 'darks',
+          name: l.calibrationGuideDarks,
+          state: darks
+              ? (range == null ? '' : ' · $range')
+              : unknown
+              ? '—'
+              : l.calibrationGuideNotBuilt,
+          exists: darks,
+          loaded: status?.darkLibraryLoaded ?? false,
+          onUse: notifier.setDarkLibraryEnabled,
+          buildLabel: l.calibrationGuideBuildDarks,
+          onBuild: notifier.buildDarkLibrary,
+          darksFile: true,
+        ),
+        sideSet(
+          id: 'defects',
+          name: l.calibrationGuideDefect,
+          state: defects
+              ? ''
+              : unknown
+              ? '—'
+              : l.calibrationGuideNotBuilt,
+          exists: defects,
+          loaded: status?.defectMapLoaded ?? false,
+          onUse: notifier.setDefectMapEnabled,
+          buildLabel: l.calibrationGuideBuildDefects,
+          onBuild: notifier.buildDefectMap,
+          darksFile: false,
+        ),
+        if (!guiding) _sideNote(note),
+      ],
+      foot: const [],
+    ), body: PanelLines(
       spacing: AraSpace.s8,
       lines: [
         if (unknown && busy)
@@ -1276,17 +1883,17 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
           darksFile: false,
         ),
         Text(
-          guiding ? l.calibrationGuideStopFirst : l.calibrationGuideCoverNote,
+          note,
           style: guiding
               ? kSimpleText.copyWith(color: AraColors.accentBusy)
               : _dim,
         ),
-        if (cal.hasError)
+        if (failure != null)
           Text(
-            friendlyError(l, cal.error!, action: l.calibrationActionGuide),
+            failure,
             style: kSimpleText.copyWith(color: AraColors.errorText),
           ),
       ],
-    );
+    ));
   }
 }

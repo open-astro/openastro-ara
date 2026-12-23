@@ -270,6 +270,18 @@
   #f-slide { flex: 1; min-width: 0; height: 44px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: none; }
   #f-slide::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.25); }
   #f-slide::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -11px; border-radius: 50%; background: #1976d2; border: 2px solid #fff; }
+  /* A phone's icons, both ways up. */
+  #l-bare { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4l9 5-9 5-9-5zM3 14l9 5 9-5'/%3E%3C/svg%3E"); }
+  #f-bare { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4'/%3E%3C/svg%3E"); }
+  #t-bare { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="dsos"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14M2 12h3M19 12h3M12 2v3M12 19v3'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="constellationLines"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 18L9 8l6 4 4-7M5 18h.1M9 8h.1M15 12h.1M19 5h.1'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="constellationArt"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.5 6 6.5 .5-5 4 1.5 6.5-5.5-3.5L6.5 20 8 13.5l-5-4L9.5 9z'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="equatorialGrid"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="azimuthalGrid"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 19h18M5 19a7 7 0 0 1 14 0M12 5v14M8 19a4 7 0 0 1 8 0'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="dss"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4M15.500 9h.1'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="atmosphere"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8'/%3E%3C/svg%3E"); }
+  #l-sky [data-disp="landscape"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 19l6-10 4 6 3-4 7 8z'/%3E%3C/svg%3E"); }
   @media (max-width: 599px) and (orientation: portrait) {
     .bare #bare-tools { right: 16px; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px;
       background: var(--mat); border: 0.5px solid var(--hair); box-shadow: var(--shadow); }
@@ -278,9 +290,7 @@
     .bare #bare-tools button::before { content: ''; display: block; height: 22px; margin-bottom: 3px; background: currentColor;
       -webkit-mask: var(--i) center / 22px no-repeat; mask: var(--i) center / 22px no-repeat; }
     .bare #bare-tools button.on { background: #1976d2; color: #fff; }
-    #l-bare { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4l9 5-9 5-9-5zM3 14l9 5 9-5'/%3E%3C/svg%3E"); }
-    #f-bare { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4'/%3E%3C/svg%3E"); }
-    .bare #bare-tools #t-bare { display: block; --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2'/%3E%3C/svg%3E"); }
+    .bare #bare-tools #t-bare { display: block; }
     .bare #frame, .bare #l-card, .bare #timebar { box-sizing: border-box; top: auto !important; left: 16px; right: 16px; bottom: var(--foot, 152px);
       width: auto; max-height: max(calc(100% - 208px - var(--cover, 0px) - var(--foot, 152px)), 120px); overflow-y: auto; padding: 0 12px 12px;
       border-radius: 14px; }
@@ -324,14 +334,6 @@
       -webkit-mask: var(--i) center / 24px no-repeat; mask: var(--i) center / 24px no-repeat; }
     .bare #l-sky .l-row::after { content: attr(data-short); font-size: 13px; }
     .bare #l-sky .l-row.on { background: #1976d2; color: #fff; }
-    #l-sky [data-disp="dsos"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14M2 12h3M19 12h3M12 2v3M12 19v3'/%3E%3C/svg%3E"); }
-    #l-sky [data-disp="constellationLines"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 18L9 8l6 4 4-7M5 18h.1M9 8h.1M15 12h.1M19 5h.1'/%3E%3C/svg%3E"); }
-    #l-sky [data-disp="constellationArt"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.5 6 6.5 .5-5 4 1.5 6.5-5.5-3.5L6.5 20 8 13.5l-5-4L9.5 9z'/%3E%3C/svg%3E"); }
-    #l-sky [data-disp="equatorialGrid"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18'/%3E%3C/svg%3E"); }
-    #l-sky [data-disp="azimuthalGrid"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 19h18M5 19a7 7 0 0 1 14 0M12 5v14M8 19a4 7 0 0 1 8 0'/%3E%3C/svg%3E"); }
-    #l-sky [data-disp="dss"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4M15.500 9h.1'/%3E%3C/svg%3E"); }
-    #l-sky [data-disp="atmosphere"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8'/%3E%3C/svg%3E"); }
-    #l-sky [data-disp="landscape"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 19l6-10 4 6 3-4 7 8z'/%3E%3C/svg%3E"); }
     /* Time: an hour back, the hour, an hour on; then Tonight and Now. */
     .bare #timebar { display: none !important; }
     .bare.timed #timebar { display: flex !important; flex-wrap: wrap; gap: 8px; transform: none; }
@@ -347,6 +349,118 @@
     .bare #timebar #t-now.on { background: rgba(255,255,255,0.05); color: var(--dim); box-shadow: none; }
     .bare.pinned #t-note { top: calc(88px + var(--cover, 0px)); left: 16px; right: 98px; max-width: none; width: fit-content; }
     .bare.behind #frame, .bare.behind #l-card { visibility: hidden; }
+  }
+  /* A phone held sideways: the app says so with the room that its own controls
+     take (the `side` class and --left, --top, --right, set by setSide). The page
+     runs to the edges of the screen, under them. Layers, Framing and Time stand
+     in a column at the left under the app's banner, SIDE_TOOLS wide with the gap
+     beside it; a card stands in the bottom right corner beside the app's bar, one
+     at a time, in the place of the app's own card of the picked object. */
+  #side-tip, #f-about { display: none; }
+  @media (orientation: landscape) {
+    :root.bare.side { --mat: rgba(26,26,26,0.94); }
+    :root.bare.side.no-glass { --mat: rgb(26,26,26); }
+    :root.bare.side #bare-tools { left: var(--left); right: auto; top: var(--top); flex-direction: column; gap: 2px; padding: 3px;
+      box-sizing: border-box; width: 60px; border-radius: 16px; background: var(--mat); border: 1px solid #404040; }
+    :root.bare.side #bare-tools button { display: block !important; width: 100%; min-width: 0; height: 54px; min-height: 0; padding: 4px 0 2px; font-size: 11.5px;
+      font-weight: 600; line-height: 16px; white-space: nowrap; border: none; border-radius: 12px; background: transparent; box-shadow: none;
+      backdrop-filter: none; -webkit-backdrop-filter: none; }
+    :root.bare.side #bare-tools button::before { content: ''; display: block; height: 22px; margin-bottom: 4px; background: currentColor;
+      -webkit-mask: var(--i) center / 22px no-repeat; mask: var(--i) center / 22px no-repeat; }
+    :root.bare.side #bare-tools button.on { background: #1976d2; color: #fff; }
+    :root.bare.side #bare-tools button:disabled, :root.bare.side.held #bare-tools button { opacity: .4; cursor: default; }
+    :root.bare.side.held #bare-tools { pointer-events: none; }
+
+    :root.bare.side #frame, :root.bare.side #l-card, :root.bare.side #timebar { box-sizing: border-box; top: auto !important; left: auto;
+      right: var(--right); bottom: var(--foot); width: 300px; max-height: calc(100% - var(--top) - var(--foot)); overflow-y: auto; padding: 0 9px 9px;
+      border-radius: 16px; background: rgb(26,26,26); border: 1px solid #404040; }
+    :root.bare.side #frame .card-title, :root.bare.side #l-card .card-title, :root.bare.side #timebar .card-title { position: sticky; top: 0; z-index: 2;
+      box-sizing: border-box; display: flex; height: 44px; margin: 0 -9px; padding: 0 0 0 14px; font-size: 17px; font-weight: 700; background: rgb(26,26,26); }
+    :root.bare.side #frame .close, :root.bare.side #l-card .close, :root.bare.side #timebar .close { flex: 0 0 auto; width: 44px; min-width: 0; height: 44px; min-height: 0; margin: 0 0 0 auto;
+      padding: 0; font-size: 14px; color: var(--txt); background: radial-gradient(circle, #333 14.5px, transparent 15px); }
+
+    /* Framing: each row 44 px; a mosaic's third stepper scrolls, its button stays. */
+    :root.bare.side #f-about { display: block; flex: 1; min-width: 0; padding: 0 6px 0 12px; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap;
+      font-size: 13px; font-weight: 400; letter-spacing: 0; color: #b4b4b4; }
+    :root.bare.side #frame[style*="block"] { display: flex !important; flex-direction: column; }
+    :root.bare.side #frame > * { flex: 0 0 auto; }
+    :root.bare.side #frame .rot-set, :root.bare.side #frame .mos-size, :root.bare.side #frame .mos-over { background: #262626; }
+    :root.bare.side #frame .rot-set { display: grid; grid-template-columns: 1fr auto; align-items: center; border-radius: 12px 12px 0 0; }
+    :root.bare.side #frame .frow { box-sizing: border-box; height: 44px; padding: 0 0 0 12px; }
+    :root.bare.side #frame .frow .k { font-size: 15px; color: var(--txt); }
+    :root.bare.side #frame .rot-set .frow { justify-content: flex-start; gap: 10px; }
+    :root.bare.side #frame .rot-set .val { font-size: 15px; color: #b4b4b4; }
+    :root.bare.side #frame .rot-set .k { font-size: 0; }
+    :root.bare.side #frame .rot-set .k::after { content: 'Angle'; font-size: 15px; }
+    :root.bare.side #frame .frot, :root.bare.side #frame .mos-head, :root.bare.side #frame #f-mosaic { display: none; }
+    :root.bare.side #frame #f-snap { grid-column: 2; grid-row: 1; width: auto; height: 44px; margin: 0; padding: 0 12px 0 8px; border: none; border-radius: 0; background: transparent;
+      color: #90caf9; font-size: 0; }
+    :root.bare.side #frame #f-snap::after { content: attr(data-side); font-size: 15px; font-weight: 400; }
+    :root.bare.side #frame #f-snap[data-side=""] { display: none; }
+    :root.bare.side #frame #f-slide-row { grid-column: 1 / -1; display: flex; align-items: center; height: 44px; border-top: 1px solid #3a3a3a; }
+    :root.bare.side #frame #f-slide-row button { width: 44px; height: 44px; padding: 0; font-size: 20px; border-radius: 0; background: transparent; touch-action: none; }
+    :root.bare.side #f-slide::-webkit-slider-thumb { background: #fff; }
+    :root.bare.side #frame .mos-size .frow, :root.bare.side #frame .mos-over { border-top: 1px solid #3a3a3a; }
+    :root.bare.side #frame .mos-size .k .bare-only { font-size: 0; }
+    :root.bare.side #frame .mos-size .k .bare-only::after { content: 'Panels across'; font-size: 15px; }
+    :root.bare.side #frame .mos-size .mos + .mos .k .bare-only::after { content: 'Panels down'; }
+    :root.bare.side #frame .stp { padding: 0; border-radius: 0; background: transparent; }
+    :root.bare.side #frame .stp button { width: 44px; height: 43px; border-radius: 10px; font-size: 20px; background: #333; }
+    :root.bare.side #frame .stp .val { min-width: 34px; font-size: 15px; font-weight: 600; }
+    :root.bare.side #frame .mos-over { border-radius: 0 0 12px 12px; }
+    :root.bare.side #frame.one .mos-over { display: none; }
+    :root.bare.side #frame.one .mos-size { border-radius: 0 0 12px 12px; }
+    :root.bare.side #frame #f-msg, :root.bare.side #frame #f-dss { margin: 8px 4px 0; font-size: 13px; }
+    :root.bare.side #frame #f-panels { order: 1; position: sticky; bottom: 0; display: block !important; height: 44px; min-height: 0; margin: 8px 0 0; padding: 0; font-size: 15px;
+      border-radius: 12px; background: #1976d2; color: #fff; box-shadow: 0 0 0 9px rgb(26,26,26); }
+    :root.bare.side #frame #f-panels:disabled { opacity: 1; background: #333; color: #8c8c8c; }
+
+    /* Layers: its two tabs in the header, a tile for each layer. */
+    :root.bare.side #l-card { overflow: hidden; }
+    :root.bare.side #l-card .l-tabs { position: absolute; z-index: 3; top: 0; right: 48px; height: 44px; margin: 0; padding: 0; border-radius: 0; background: none; }
+    :root.bare.side #l-card .l-tabs::before { content: ''; position: absolute; inset: 5px 0; border-radius: 10px; background: #262626; }
+    :root.bare.side #l-card .l-tabs button { position: relative; flex: 0 0 auto; height: 44px; min-height: 0; padding: 0 13px; border: solid transparent; border-width: 5px 0;
+      border-radius: 10px / 15px; background-clip: padding-box; font-weight: 600; color: #b4b4b4; }
+    :root.bare.side #l-card .l-tabs button.on { background-color: #1976d2; color: #fff; }
+    :root.bare.side #l-sky, :root.bare.side #l-cat { max-height: calc(100vh - var(--top) - var(--foot) - 55px); overflow-y: auto; }
+    :root.bare.side #l-sky:not([hidden]) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+    :root.bare.side #l-sky .cat-group, :root.bare.side #l-sky .sw, :root.bare.side #l-sky .l-row > span:first-child { display: none; }
+    :root.bare.side #l-sky .l-row { flex-direction: column; justify-content: center; gap: 4px; height: 66px; min-height: 0; padding: 0; border-radius: 12px; background: #333; }
+    :root.bare.side #l-sky .l-row::before { content: ''; width: 24px; height: 24px; background: currentColor;
+      -webkit-mask: var(--i) center / 24px no-repeat; mask: var(--i) center / 24px no-repeat; }
+    :root.bare.side #l-sky .l-row::after { content: attr(data-short); font-size: 12px; font-weight: 600; }
+    :root.bare.side #l-sky .l-row.on { background: #1976d2; color: #fff; }
+    :root.bare.side #l-cat .l-note { margin: 0 4px 6px; }
+    :root.bare.side #l-cat-list { border-radius: 12px; background: #262626; }
+    :root.bare.side #l-cat .cat-group { margin: 0; padding: 10px 12px 2px; }
+    :root.bare.side #l-cat .l-row { padding: 0 12px; font-size: 15px; }
+
+    /* Time: an hour back, the hour, an hour on; then Tonight and Now. */
+    :root.bare.side #timebar { display: none !important; }
+    :root.bare.side.timed #timebar { display: flex !important; flex-flow: row wrap; gap: 0 8px; transform: none; }
+    :root.bare.side #timebar::before { content: ''; position: absolute; z-index: -1; left: 9px; right: 9px; top: 44px; height: 76px; border-radius: 12px; background: #262626; }
+    :root.bare.side #timebar .card-title { flex: 1 0 calc(100% + 18px); order: 0; }
+    :root.bare.side #timebar button:not(.close) { box-sizing: border-box; width: auto; height: 44px; min-height: 0; padding: 0 16px; border-radius: 12px; font-size: 15px; font-weight: 600; background: #333; }
+    :root.bare.side #timebar #t-1h, :root.bare.side #timebar #t\+1h { flex: 0 0 72px; height: 52px; margin: 12px 0; padding: 0; }
+    :root.bare.side #timebar #t-1h { order: 1; margin-left: 10px; }
+    :root.bare.side #timebar #t\+1h { order: 3; margin-right: 10px; }
+    :root.bare.side #timebar #t-big { display: block; order: 2; flex: 1; align-self: center; text-align: center; font-size: 27px; line-height: 32px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    :root.bare.side #timebar #t-big.long { margin: 0 -6px; font-size: 23px; }
+    :root.bare.side #timebar #t-big small { display: block; font-size: 13px; line-height: 18px; font-weight: 400; color: #b4b4b4; }
+    :root.bare.side #timebar #t-tonight { order: 4; margin-top: 8px; }
+    :root.bare.side #timebar #t-now, :root.bare.side #timebar #t-now.on { order: 5; flex: 1; margin-top: 8px; background: #1976d2; color: #fff; box-shadow: none; }
+
+    /* One line at the foot of the free sky: what to do here, or that the sky is
+       of another hour. */
+    :root.bare.side #side-tip, :root.bare.side.pinned #t-note { position: absolute; z-index: 10; box-sizing: border-box; top: auto; bottom: calc(var(--foot) + 4px);
+      left: calc(var(--left) + 68px); right: var(--right); width: fit-content; max-width: none; min-height: 32px; margin: 0 auto; padding: 6px 15px; border-radius: 16px;
+      font-size: 13.5px; line-height: 18px; background: var(--mat); border: 1px solid #404040; }
+    :root.bare.side #side-tip { display: block; left: var(--left); color: #d0d0d0; pointer-events: none; }
+    :root.bare.side.pinned #t-note { display: flex !important; }
+    :root.bare.side.pinned.carded #t-note, :root.bare.side.pinned.timed #t-note, :root.bare.side.pinned.picked #t-note, :root.bare.side.pinned.filled #t-note { right: calc(var(--right) + 8px + var(--corner, 300px)); }
+    :root.bare.side.carded #side-tip, :root.bare.side.timed #side-tip, :root.bare.side.picked #side-tip, :root.bare.side.filled #side-tip, :root.bare.side.pinned #side-tip, :root.bare.side.behind #side-tip { display: none; }
+    :root.bare.side.behind #frame, :root.bare.side.behind #l-card, :root.bare.side.behind #timebar,
+    :root.bare.side.held #frame, :root.bare.side.held #l-card, :root.bare.side.held #timebar { visibility: hidden; }
   }
   /* A short view (a laptop window): tighter rows and a smaller dial so the
      card fits without scrolling. */
@@ -411,7 +525,7 @@
      picked Target (#1899). -->
 <div id="bare-tools" class="ui">
   <button id="l-bare" title="Sky layers and catalogue rings" aria-pressed="false">Layers</button>
-  <button id="f-bare" title="Camera box on the picked Target" aria-pressed="false">Framing</button>
+  <button id="f-bare" disabled title="Camera box on the picked Target" aria-pressed="false">Framing</button>
   <button id="t-bare" class="up-only" title="The hour the sky shows" aria-pressed="false">Time</button>
 </div>
 
@@ -433,6 +547,8 @@
 
 <!-- Simple Mode only: the sky shows another hour than now. -->
 <div id="t-note" class="ui" role="status"></div>
+<!-- A phone held sideways, while nothing is open. -->
+<div id="side-tip">Tap an object, or search</div>
 
 <div id="timebar" class="ui" style="display:none; top: 10px;">
   <div class="card-title up-only">Time<button class="close" id="t-close" title="Hide">✕</button></div>
@@ -482,7 +598,7 @@
      and an N×M mosaic, then adds it to the sequence. Simple Mode (?bare=1)
      hides the .full-only parts; its own Add to queue takes the framing. -->
 <div id="frame" class="ui">
-  <div class="card-title">Framing<button class="close" id="f-close" title="Hide">✕</button></div>
+  <div class="card-title">Framing<span id="f-about"></span><button class="close" id="f-close" title="Hide">✕</button></div>
   <div class="frow full-only"><span class="k">RA</span><span class="val" id="f-ra">—</span></div>
   <div class="frow full-only"><span class="k">Dec</span><span class="val" id="f-dec">—</span></div>
   <div class="rot-set">
@@ -753,7 +869,7 @@ function renderClock() {
 function renderTimeNote() {
   // Where Simple Mode has no time bar (the CSS above), the sky is of now.
   var noBar = '(min-width: 600px) and (max-width: 759px), (max-width: 599px) and (orientation: landscape)';
-  if (CHART && pinnedMs !== null && typeof matchMedia === 'function' && matchMedia(noBar).matches) {
+  if (CHART && !side && pinnedMs !== null && typeof matchMedia === 'function' && matchMedia(noBar).matches) {
     goNow();
     return;
   }
@@ -762,6 +878,7 @@ function renderTimeNote() {
   document.getElementById('t-note').textContent = pinned ? timeNote(pinnedMs, Date.now()) : '';
   var ms = pinned ? pinnedMs : Date.now();
   document.getElementById('t-at').textContent = new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('t-big').classList.toggle('long', document.getElementById('t-at').textContent.length > 5);   // "09:17 AM"
   document.getElementById('t-from').textContent = hoursFrom(ms, Date.now());
 }
 // How far the hour shown is from now, for the Time sheet: "2 h from now".
@@ -851,12 +968,13 @@ function bestName(names) {
 function postSelection(obj, again) {
   if (!document.documentElement.classList.contains('bare')) return;
   if (obj && pinnedMs !== null) obj.altDeg = altitudeAt(obj.raHours, obj.decDeg, Date.now());
-  // Upright the app's card of it takes the sheet's place.
-  if (obj && !again && uprightPhone()) {
+  // On a phone the app's card of it takes the sheet's place.
+  if (obj && !again && (uprightPhone() || side)) {
     if (layersOpen()) hideDisplay();
     if (timeOpen()) toggleTimeCard(false);
   }
   say({ type: 'selection', object: obj, again: again });
+  if (!again) clearOfPick();
 }
 // What is picked, seen from another place or at another hour: its card, and the
 // app's, whose shutter starts only what is up, get the numbers of now.
@@ -1530,6 +1648,7 @@ function pointRaDec(raDeg, decDeg, name) {
   // arg parser drops a JSON null for a pointer (release builds no-op), so
   // `= null` never actually clears it.
   stel.core.lock = 0;
+  _aimedUntil = Date.now() + 1500;
   stel.lookAt(obs, 0.6);
   stel.zoomTo(FRAME_FOV, 0.6);
   setFrameTarget(raDeg, decDeg, name || '');
@@ -1548,6 +1667,7 @@ function selectForGoto(c) {
 
 function selectObject(o) {
   stel.core.selection = o;
+  _aimedUntil = Date.now() + 1500;
   // While framing we centre WITHOUT locking, so the sky stays pannable and the
   // frame can be nudged off the target to compose.
   if (frameOn) {
@@ -2273,6 +2393,77 @@ function updateScopeBox() {
   _scopeGeo.data = show ? scopeBoxData() : { type: 'FeatureCollection', features: [] };
 }
 
+// A phone held sideways: what the app told of its own controls over this page, in
+// px ({ left, top, right, foot }, and its card of the picked object, `pick` wide
+// and `pickHigh` high in the bottom right corner; `filled`: another of its cards
+// has that corner); null on every other screen.
+var side = null;
+var SIDE_TOOLS = 68;        // the column of buttons and the gap beside it (the CSS)
+function setSide(c) {
+  var root = document.documentElement, was = side;
+  side = !c || c.top == null ? null : {
+    left: +c.left || 0, top: +c.top || 0, right: +c.right || 0, foot: Math.max(0, +c.foot || 0),
+    pick: +c.pick || 0, pickHigh: +c.pickHigh || 0, behind: !!c.behind,
+  };
+  root.classList.toggle('side', !!side);
+  root.classList.toggle('picked', !!side && side.pick > 0);
+  root.classList.toggle('filled', !!side && c.filled > 0);
+  // Its card of a Go to stands where this page's cards do, until the mount is there.
+  var held = !!side && !!c.held;
+  root.classList.toggle('held', held);
+  document.getElementById('bare-tools').inert = held;
+  if (!side) { _pickAside = false; _pickSeen = null; return; }
+  ['left', 'top', 'right'].forEach(function (k) { root.style.setProperty('--' + k, side[k] + 'px'); });
+  root.style.setProperty('--corner', Math.max(300, side.pick, +c.filled || 0) + 'px');
+  if (!side.pick && !side.behind && !cardOpen()) { _pickAside = false; _pickSeen = null; }
+  if (stel && (side.pickHigh || (was && was.pick))) clearOfPick();
+}
+function cardOpen() { return frameOn || layersOpen() || timeOpen(); }
+
+// Sideways the object's card would lie on the middle of the sky, where a search
+// puts the object. The middle then moves to that of the room beside the card, and
+// an object that was tapped where the card opens comes there too. One that stays
+// in sight leaves the sky as it is.
+var _pickAside = false, _pickSeen = null, _aimedUntil = 0;
+function pickRoom() {
+  if (!side || !side.pick || !_pickAside || frameOn) return null;
+  var x = side.left + SIDE_TOOLS;
+  return { x: x, y: 0, w: window.innerWidth - side.right - side.pick - 8 - x, h: window.innerHeight };
+}
+// Where the pick is on the screen, { x, y } in px: the engine's projection is
+// stereographic, and the field of view spans the canvas's short side.
+function pickPlaceOnScreen() {
+  var sel = stel.core.selection, o = stel.core.observer;
+  var v = sel ? sel.getInfo('radec') : placePick ? stel.s2c(placePick.raDeg * D2R, placePick.decDeg * D2R) : null;
+  if (!v) return null;
+  var at = stel.c2s(stel.convertFrame(o, 'ICRF', 'OBSERVED', v)), turn = at[0] - o.yaw;
+  var ahead = Math.sin(at[1]) * Math.sin(o.pitch) + Math.cos(at[1]) * Math.cos(o.pitch) * Math.cos(turn);
+  var right = Math.cos(at[1]) * Math.sin(turn);
+  var up = Math.sin(at[1]) * Math.cos(o.pitch) - Math.cos(at[1]) * Math.sin(o.pitch) * Math.cos(turn);
+  var c = document.getElementById('stel-canvas').getBoundingClientRect();
+  var k = Math.min(c.width, c.height) / 2 / Math.tan(stel.core.fov / 4) / (1 + Math.max(ahead, -0.999));
+  return { x: c.left + c.width / 2 + k * right, y: c.top + c.height / 2 - k * up, v: v };
+}
+// Once for each pick, when its card shows.
+function clearOfPick() {
+  if (!side || !side.pick || !side.pickHigh || side.behind || !stel) return;
+  var sel = stel.core.selection, key = sel ? selKey(sel) : placePick ? placePick.name : null;
+  if (key === null || key === _pickSeen) return;
+  _pickSeen = key;
+  var W = window.innerWidth, H = window.innerHeight, near = 24;
+  if (Date.now() < _aimedUntil) { _pickAside = true; placeFrame(); return; }   // on its way to the middle
+  var at = null;
+  try { at = pickPlaceOnScreen(); } catch (e) { /* no place: nothing to clear */ }
+  if (!at) return;
+  var under = at.x > W - side.right - side.pick - near && at.y > H - side.foot - side.pickHigh - near;
+  var off = at.x < side.left || at.x > W - side.right || at.y < side.top || at.y > H - side.foot;
+  if (!under && !off) return;
+  _pickAside = true;
+  placeFrame();
+  stel.core.lock = 0;
+  stel.lookAt(stel.convertFrame(stel.core.observer, 'ICRF', 'OBSERVED', at.v), 0.3);
+}
+
 // On a phone (always Simple Mode) the Framing card covers the middle of the sky,
 // where the box is. The largest place it leaves free, { x, y, w, h } in px; null
 // on a wider view.
@@ -2281,6 +2472,12 @@ function frameRoom() {
   if (!CHART || !frameOn || Math.min(W, H) >= 600) return null;
   var card = document.getElementById('frame').getBoundingClientRect();
   var note = document.getElementById('t-note').getBoundingClientRect();
+  // Sideways everything between the buttons and the card, over the line.
+  if (side) {
+    var x = side.left + SIDE_TOOLS, low = note.height > 0 ? note.top - 8 : H - side.foot;
+    var free = { x: x, y: side.top, w: card.left - 8 - x, h: low - side.top };
+    return Math.min(free.w, free.h) >= 32 ? free : null;
+  }
   var told = document.documentElement.style;
   var foot = parseFloat(told.getPropertyValue('--foot')) || 0, cover = parseFloat(told.getPropertyValue('--cover')) || 0;
   // Clear of the app's strip and what it says is under that, of its rails (none
@@ -2305,7 +2502,7 @@ function frameRoom() {
 var _frameFitted = '';
 var _frameZoom = null;      // { from, to }: the zoom before the page's own, and that one
 function placeFrame() {
-  var room = frameRoom(), W = window.innerWidth, H = window.innerHeight;
+  var room = frameRoom() || pickRoom(), W = window.innerWidth, H = window.innerHeight;
   var dx = room ? Math.round(room.x + room.w / 2 - W / 2) : 0;
   var dy = room ? Math.round(room.y + room.h / 2 - H / 2) : 0;
   var sky = document.getElementById('stel-canvas').style, cross = document.getElementById('f-crosshair').style;
@@ -2318,7 +2515,7 @@ function placeFrame() {
   put(sky, 'top', 'height', dy);
   araIdleThrottle.wake();                   // the engine fits its canvas on the next frame
   if (!frameOn) _frameZoom = null;
-  if (!room) { _frameFitted = ''; return; }
+  if (!room || !frameOn) { _frameFitted = ''; return; }
   if (!optics || !optics.ok) return;
   var step = 1 - frameOverlap / 100;
   // Corner to corner: the box can stand at any angle on the screen.
@@ -2335,6 +2532,12 @@ function placeFrame() {
   if (to !== now) stel.zoomTo(to, 0);
 }
 
+// Sideways the card's header says what is framed: the object, or a mosaic's size.
+function aboutFrame() {
+  document.getElementById('f-about').textContent = frameCols * frameRows > 1
+    ? (document.getElementById('f-mosaic').textContent.split(' · ')[1] || '') : cleanName(frameTargetName);
+}
+
 function updateFrame() {
   // A geojson added straight to core never renders — it has to live inside a
   // `layer` (whose render explicitly draws its children). Setting `.data` runs
@@ -2347,6 +2550,7 @@ function updateFrame() {
   var show = frameOn && optics && optics.ok && frameRaDeg != null;
   _frameGeo.data = show ? mosaicData() : { type: 'FeatureCollection', features: [] };
   renderFramePanel();
+  aboutFrame();
   placeFrame();
   postFraming();
 }
@@ -2451,8 +2655,10 @@ function renderFramePanel() {
   // An upright phone's words for it; none without an angle, and no button.
   snapBtn.setAttribute('aria-label', snapBtn.textContent);
   snapBtn.setAttribute('data-short', frameCatPaDeg == null ? '' : 'Line up · ' + snapDialDeg() + '°');
+  snapBtn.setAttribute('data-side', frameCatPaDeg == null ? '' : 'Line up with it ' + snapDialDeg() + '°');
   var bareBtn = document.getElementById('f-bare');
   bareBtn.style.display = CHART && frameRaDeg != null ? 'block' : 'none';
+  bareBtn.disabled = frameRaDeg == null;    // sideways it keeps its place, greyed out
   bareBtn.classList.toggle('on', frameOn);
   bareBtn.setAttribute('aria-pressed', frameOn ? 'true' : 'false');
   document.getElementById('f-add').disabled = !(frameRaDeg != null && optics && optics.ok);
@@ -2830,6 +3036,7 @@ function runCmd(c) {
     var root = document.documentElement;
     root.style.setProperty('--cover', Math.max(0, +c.px || 0) + 'px');
     root.style.setProperty('--foot', Math.max(0, +c.foot || 0) + 'px');
+    setSide(c);                             // more of it, for a phone held sideways only
     if (stel) placeFrame();                 // the card moved with them
     root.classList.toggle('behind', !!c.behind);
     return;

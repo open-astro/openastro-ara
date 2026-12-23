@@ -161,7 +161,12 @@ class PolarReadyControl extends ConsumerWidget {
     ),
     this.startBlocked,
     this.askStartMode,
+    this.layout,
   });
+
+  /// Places its parts where the panel wants them (a phone held sideways: the
+  /// button at the foot, its line above the settings); null stacks them.
+  final Widget Function(List<Widget> parts)? layout;
 
   /// Asks where the run starts ([PolarAlignStartModes]); null = cancelled.
   final Future<String?> Function(BuildContext context)? askStartMode;
@@ -177,6 +182,7 @@ class PolarReadyControl extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final stack = layout ?? _stack;
     final busy = ref.watch(polarAlignActionProvider).busy;
     // The profile's own turn: unsaid until it is in from the rig (ADR 0015).
     final settings = ref.watch(polarAlignSettingsProvider).value;
@@ -224,7 +230,7 @@ class PolarReadyControl extends ConsumerWidget {
       style: lineStyle,
     );
 
-    Widget start({required bool enabled, String? why}) => _stack([
+    Widget start({required bool enabled, String? why}) => stack([
       primary(
         const Key('polar-align-start'),
         l10n.polarStart,
@@ -255,7 +261,7 @@ class PolarReadyControl extends ConsumerWidget {
           why: l10n.polarMountMoving,
         ),
         PolarReadyGate.start => start(enabled: true),
-        PolarReadyGate.parked => _stack([
+        PolarReadyGate.parked => stack([
           primary(
             const Key('polar-align-unpark'),
             l10n.polarUnpark,
@@ -268,7 +274,7 @@ class PolarReadyControl extends ConsumerWidget {
           ),
           line(l10n.refusalPolarAlignMountParked),
         ]),
-        PolarReadyGate.home => _stack([
+        PolarReadyGate.home => stack([
           primary(
             const Key('polar-align-home'),
             l10n.polarHome,
@@ -283,7 +289,7 @@ class PolarReadyControl extends ConsumerWidget {
           ),
           line(l10n.polarHomeHint),
         ]),
-        PolarReadyGate.goingHome => _stack([
+        PolarReadyGate.goingHome => stack([
           PolarWorkingLine(l10n.polarPhaseHoming, style: lineStyle),
           OutlinedButton(
             key: const Key('polar-align-home-stop'),
@@ -299,12 +305,14 @@ class PolarReadyControl extends ConsumerWidget {
         enabled: true,
         why: friendlyError(l10n, error, action: l10n.polarActionReadMount),
       ),
-      _ => const Center(
-        child: SizedBox.square(
-          dimension: 24,
-          child: AdaptiveProgressIndicator(strokeWidth: 2.5),
+      _ => (layout ?? (parts) => parts.single)(const [
+        Center(
+          child: SizedBox.square(
+            dimension: 24,
+            child: AdaptiveProgressIndicator(strokeWidth: 2.5),
+          ),
         ),
-      ),
+      ]),
     };
   }
 

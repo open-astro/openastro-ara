@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../screens/simple/companion_portrait_shell.dart'
+    show companionSideways, kSideBarWidth;
+import '../../screens/simple/simple_shell.dart' show simpleRailScale;
 import '../../state/equipment/mount_state.dart';
 import '../../state/rig_prompts_state.dart';
 import '../../theme/ara_colors.dart';
@@ -57,6 +60,7 @@ class _MountHomeConnectBannerState
             .firstOrNull,
       ),
     );
+    final side = companionSideways(context, ref);
     // Always a Stack, so the page under it keeps its state when it comes.
     return Stack(
       fit: StackFit.passthrough,
@@ -66,14 +70,19 @@ class _MountHomeConnectBannerState
           Positioned(
             top: 64,
             left: 12,
-            right: 12,
+            // A phone held sideways has its bar with STOP down the right.
+            right: side
+                ? 12 + kSideBarWidth * simpleRailScale(context) + 8
+                : 12,
+            // Low as it is, it ends over the keyboard and scrolls.
+            bottom: side ? 8 + MediaQuery.viewInsetsOf(context).bottom : null,
             child: SafeArea(
-              bottom: false,
+              bottom: side,
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 760),
-                  child: _banner(context, prompt),
+                  child: _banner(context, prompt, side: side),
                 ),
               ),
             ),
@@ -82,11 +91,18 @@ class _MountHomeConnectBannerState
     );
   }
 
-  Widget _banner(BuildContext context, RigPrompt prompt) {
+  Widget _banner(
+    BuildContext context,
+    RigPrompt prompt, {
+    required bool side,
+  }) {
     final l = context.l10n;
     final m = ref.watch(mountProvider).value;
     final (dec, alt) = m == null ? ('—', null) : mountPointsShort(m);
-    final phone = MediaQuery.sizeOf(context).width < 600;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    // Beside the sideways bar large words need the buttons' room too.
+    final phone =
+        MediaQuery.sizeOf(context).width < 600 || (side && scale > 1.3);
     final words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -130,6 +146,36 @@ class _MountHomeConnectBannerState
       ),
     ];
     const icon = Icon(Icons.home_outlined, color: AraColors.accentBusy);
+    final asks = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        icon,
+        Expanded(child: words),
+      ],
+    );
+    final answers = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 8,
+      runSpacing: 8,
+      children: buttons,
+    );
+    Widget stacked(Widget top) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 10,
+      children: [top, answers],
+    );
+    final card = phone
+        ? stacked(asks)
+        : Row(
+            spacing: 12,
+            children: [
+              icon,
+              Expanded(child: words),
+              ...buttons,
+            ],
+          );
     return Material(
       key: const Key('home-connect-banner'),
       color: AraColors.bgPanel,
@@ -137,35 +183,16 @@ class _MountHomeConnectBannerState
       borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: phone
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 10,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 12,
-                    children: [
-                      icon,
-                      Expanded(child: words),
-                    ],
-                  ),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: buttons,
-                  ),
-                ],
-              )
-            : Row(
-                spacing: 12,
-                children: [
-                  icon,
-                  Expanded(child: words),
-                  ...buttons,
-                ],
+        child: !side
+            ? card
+            : LayoutBuilder(
+                // The words scroll and the buttons stay in view; over the
+                // keyboard there is only room to scroll all of it.
+                builder: (context, room) => phone && room.maxHeight > 110 * scale
+                    ? stacked(
+                        Flexible(child: SingleChildScrollView(child: asks)),
+                      )
+                    : SingleChildScrollView(child: card),
               ),
       ),
     );

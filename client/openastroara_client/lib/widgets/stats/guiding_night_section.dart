@@ -4,7 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n.dart';
 import '../../models/guiding/frame_guiding.dart';
 import '../../state/stats/guiding_night_state.dart';
+import '../../screens/simple/phone_banner.dart' show PhoneStat, PhoneStats;
+import '../../screens/simple/phone_page.dart' show phonePageSideways;
+import '../../screens/simple/phone_sheet.dart';
 import '../../theme/ara_colors.dart';
+import '../../theme/ara_metrics.dart';
 import '../adaptive_controls.dart';
 import '../guider/frame_guiding_lines.dart';
 import 'stats_pull_refresh.dart';
@@ -35,6 +39,9 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
     final async = ref.watch(guidingNightProvider);
     final small = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AraColors.textSecondary);
+    if (phonePageSideways(context)) {
+      if (async.value case final night?) return _sideways(l10n, night);
+    }
     return Column(
       key: const Key('stats-guiding-night'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -54,6 +61,76 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
             child: AdaptiveProgressIndicator(strokeWidth: 2),
           ),
         },
+      ],
+    );
+  }
+
+  /// The lines under the numbers, on a phone held sideways.
+  bool _open = false;
+
+  /// The night in numbers; a tap opens the lines [_body] has under them.
+  Widget _sideways(AppLocalizations l10n, GuidingNight night) {
+    final usual = night.flagged
+        .map((f) => f.guiding.nightMedianRms)
+        .nonNulls
+        .firstOrNull;
+    final numbers = night.measuredFrames > 0;
+    return PhoneGroup(
+      key: const Key('stats-guiding-night'),
+      head: l10n.frameNightTitle,
+      rows: [
+        if (numbers)
+          // One button to a screen reader, its numbers in its name.
+          MergeSemantics(
+            child: Semantics(
+              button: true,
+              label: l10n.frameNightTitle,
+              expanded: _open,
+              child: InkWell(
+                key: const Key('stats-guiding-open'),
+                onTap: () => setState(() => _open = !_open),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: PhoneStats(
+                        columns: usual == null ? 2 : 3,
+                        stats: [
+                          if (usual != null)
+                            PhoneStat(
+                              '${usual.toStringAsFixed(2)}″', // l10n-ok
+                              l10n.statsGuidingError,
+                            ),
+                          PhoneStat(
+                            '${night.measuredFrames}',
+                            l10n.statsGuidedFrames,
+                          ),
+                          PhoneStat(
+                            '${night.flagged.length}',
+                            l10n.statsStoodOut,
+                            color: night.flagged.isEmpty
+                                ? null
+                                : AraColors.accentBusy,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Icon(
+                        _open ? Icons.expand_less : Icons.expand_more,
+                        color: AraColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (_open || !numbers)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: _body(l10n, night, kSimpleUnit),
+          ),
       ],
     );
   }

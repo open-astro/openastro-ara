@@ -43,6 +43,7 @@ import '../../state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType, equipmentConnectionProvider;
 import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import '../../widgets/equipment/alpaca_chooser_dialog.dart';
+import '../../services/storage_space_api.dart' show storageSpaceProvider;
 import '../../services/equipment_driver_api.dart';
 import '../../services/dso_catalog_service.dart' 
     show PlanningDso, designationKey, suggestionDesignation;
@@ -123,7 +124,7 @@ import '../../widgets/equipment/equipment_status_chip.dart';
 import '../../widgets/equipment/guider_chip.dart'
     show guiderChipLevel, guiderStatusLevel;
 import '../../widgets/equipment_chip.dart'
-    show EquipmentChipTiles, EquipmentChipCompact, EquipmentChipHideDisconnected;
+    show BannerButton, BannerMark, EquipmentChipBanner, EquipmentChipTiles, EquipmentChipCompact, EquipmentChipHideDisconnected;
 import '../../widgets/imaging/frame_viewer.dart';
 import '../../widgets/imaging/guiding_strip.dart';
 import '../../widgets/imaging/histogram_curve.dart';
@@ -154,7 +155,7 @@ import '../../state/focus/guide_focus_state.dart' show guideFocusProvider;
 import '../../state/settings/phd2_settings_state.dart'
     show Phd2Settings, phd2SettingsProvider;
 import 'simple_message_pills.dart'
-    show SimpleMessageFold, kSimpleMessageHeight, simpleMessagesFold;
+    show simpleMessagesWholeWidth, SimpleMessageFold, kSimpleMessageHeight, simpleMessagesFold;
 import 'simple_status_card.dart';
 import '../album/sky_album_screen.dart';
 import '../../state/sky_atlas/dso_catalog_state.dart'
@@ -225,6 +226,9 @@ enum _Popover {
   /// Opens in the device window's top-left corner, so the two never stay up
   /// together, at any width (#1674).
   bool get topLeft => this == search || this == ara;
+
+  /// A mode's own panel; the others come from the banner or the menu button.
+  bool get ofMode => this == settings || this == queue;
 }
 
 /// Simple Mode (ALP-4810): the latest frame fills the window and only the
@@ -271,7 +275,40 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// The Sky Map made way for this polar align run's picture: opened again,
   /// it stays, whatever screen is looked at meanwhile.
   late bool _polarMadeWay;
-  _Popover _popover = _Popover.none;
+  _Popover get _popover => _open;
+  _Popover _open = _Popover.none;
+
+  // One from the banner alone keeps the panel under it: a mode's panel takes
+  // that place, and closing it must not show an older one.
+  set _popover(_Popover p) {
+    _open = p;
+    if (p == _Popover.none || p.ofMode) _under = _Popover.none;
+  }
+
+  /// On a phone held sideways, the mode's panel that one from the banner was
+  /// opened over: it waits underneath and is there again when that closes.
+  _Popover _under = _Popover.none;
+
+  /// Turned upright with a device window over the mode's panel: that waits
+  /// under it still, or two sheets would stand on each other.
+  bool _waits = false;
+
+  bool get _side =>
+      ref.read(companionModeProvider) && phoneIsSideways(context);
+
+  /// The mode's panel is hidden by a window or by one from the banner.
+  bool get _modeCovered =>
+      (_device != null && (_side || _waits)) ||
+      (_side && _popover != _Popover.none && !_popover.ofMode);
+
+  /// The phone's STOP: one widget that moves between the deck, the sideways
+  /// bar and the full picture, so a hold goes on through all of them.
+  final _stopKey = GlobalKey(debugLabel: 'phone STOP');
+
+  /// Closes a panel from the banner or the menu button.
+  void _closePopover() {
+    _popover = _popover.ofMode ? _Popover.none : _under;
+  }
 
   /// Queue's sheet (its state is the Queue Screen's): open to add or edit.
   bool get _adding => ref.read(simpleQueueSheetProvider).adding;
@@ -350,6 +387,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
   });
 
+  /// The room for a message in the header of the open sideways panel.
+  double _headerRoom = 0;
+
+  void _setHeaderRoom(double room) {
+    if (room == _headerRoom) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && room != _headerRoom) setState(() => _headerRoom = room);
+    });
+  }
+
   void _setStatusHeight(double height) {
     if (mounted && height != _statusHeight) {
       setState(() => _statusHeight = height);
@@ -357,7 +404,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   }
 
   void _startSimplePreflight() {
-    setState(() => _popover = _Popover.settings);
+    setState(() {
+      if (_side || _waits) _device = null;
+      _popover = _Popover.settings;
+    });
     ref.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.preflight);
   }
 
@@ -588,19 +638,44 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     'eq.guider': SimpleGuiderWindow(),
   };
 
-  /// [mode]'s settings on an upright phone, in the sheet that names it.
-  Widget _phoneMode(SimpleModeScreen mode, SimpleScreenHost host) {
+  /// [mode]'s settings on a phone, in the sheet that names it.
+  Widget _phoneMode(
+    SimpleModeScreen mode,
+    SimpleScreenHost host, {
+    required bool side,
+    required bool preflight,
+  }) {
     final screen = SimpleScreen.of(mode);
-    return Align(
-      alignment: Alignment.bottomCenter,
+    // Sideways Preflight's steps are in the header of the step's panel.
+    final steps = side && preflight;
+    final columns = steps ? 2 : screen.phoneColumns(ref);
+    return _PhonePlace(
+      side: side,
+      width: columns > 1 ? double.infinity : kSidewaysPanelWidth,
       child: PhoneSheet(
-        title: screen.id.labelOf(context.l10n),
+        title: (steps ? SimpleModeScreen.preflight : screen.id).labelOf(
+          context.l10n,
+        ),
         about: screen.phoneAbout(context, ref),
+        steps: steps
+            ? const SimplePreflightStrip(bare: true)
+            : side
+            ? screen.phoneSteps(context, ref)
+            : null,
+        columns: columns,
         onClose: () => setState(() => _popover = _Popover.none),
         child: screen.phonePanel(host),
       ),
     );
   }
+
+  /// The devices whose window has a drawn control beside its rows sideways.
+  static const _wideWindows = {
+    'eq.mount',
+    'eq.focuser',
+    'eq.rotator',
+    'eq.dome',
+  };
 
   static String _deviceTitle(BuildContext context, String id) {
     final l10n = context.l10n;
@@ -616,6 +691,98 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       'eq.safety' => l10n.shellSafetyMonitor,
       'eq.dome' => l10n.shellDome,
       _ => l10n.deviceGuider,
+    };
+  }
+
+  /// A panel is open over the picture (Info and the guiding graph are not).
+  bool get _anyPanel =>
+      _device != null || _popover != _Popover.none || _adding;
+
+  /// The row under the sideways banner that the open panel leaves free, from
+  /// the banner's left end; null when too little is left to read in. [sky]: over
+  /// the Sky Map, how wide the card in its corner is (0 without one).
+  ({double left, double width})? _sideSpace(
+    double room,
+    double scale, {
+    required bool runSheet,
+    required int modeColumns,
+    required bool graph,
+    required bool right,
+    required bool rigCard,
+    double? sky,
+  }) {
+    final narrow = math.min(room, kSidewaysPanelWidth * scale);
+    ({double left, double width})? beside(double panel, {bool left = false}) {
+      final width = room - panel - AraSpace.s8;
+      if (width < 150 * scale) return null;
+      return (left: left ? panel + AraSpace.s8 : 0.0, width: width);
+    }
+
+    if (_device case final id?) {
+      return beside(
+        _wideWindows.contains(id)
+            ? math.min(room, _kSideWindow * scale)
+            : narrow,
+        left: true,
+      );
+    }
+    if (runSheet) return null;
+    return switch (_popover) {
+      _Popover.ara || _Popover.gear => beside(narrow, left: true),
+      _Popover.notices || _Popover.queue => beside(narrow),
+      _Popover.settings when modeColumns == 1 => beside(narrow),
+      _Popover.settings ||
+      _Popover.menu ||
+      _Popover.search ||
+      _Popover.modes => null,
+      _Popover.none when graph && sky != null => null,
+      // Beside the sky page's own buttons.
+      _Popover.none when sky != null => _besideSky(
+        room,
+        sky > 0
+            ? sky
+            : right || rigCard
+            ? narrow
+            : 0,
+        150 * scale,
+      ),
+      // These start under the row, or take it while no message needs it.
+      _Popover.none when graph || rigCard => (left: 0.0, width: room),
+      _Popover.none when right => beside(narrow),
+      _Popover.none => (left: 0.0, width: room),
+    };
+  }
+
+  static ({double left, double width})? _besideSky(
+    double room,
+    double card,
+    double least,
+  ) {
+    final width =
+        room - _kSkyColumn - (card > 0 ? card + AraSpace.s8 : 0);
+    return width < least ? null : (left: _kSkyColumn, width: width);
+  }
+
+  /// How far left the picture moves for a panel at the right.
+  double _pictureShift(
+    double room,
+    ({double left, double width})? space,
+    bool graph,
+  ) => space == null || space.left > 0 || graph || space.width >= room
+      ? 0
+      : (room - space.width) / 2;
+
+  /// The name in the header of the sideways panel that takes the whole row;
+  /// null for one without a header.
+  String? _sideTitle(SimpleModeScreen shown, bool preflight) {
+    final l10n = context.l10n;
+    if (_device case final id?) return _deviceTitle(context, id);
+    return switch (_popover) {
+      _Popover.modes || _Popover.search => null,
+      _Popover.menu => l10n.shellSettings,
+      _ when preflight => SimpleModeScreen.preflight.labelOf(l10n),
+      _Popover.none when !_adding => null,
+      _ => shown.labelOf(l10n),
     };
   }
 
@@ -694,6 +861,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     setState(() {
       _foldMessages();
       _clean = false;
+      // A window would hide what was asked for.
+      if (_side || _waits) _device = null;
       _popover = _Popover.settings;
     });
   }
@@ -710,7 +879,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     _foldMessages();
     _clean = false;
     _device = window;
-    if (_popover.topLeft || !_sideBySide(context)) {
+    if (_side) {
+      if (!_popover.ofMode) _closePopover();
+    } else if (_popover.topLeft || !_sideBySide(context)) {
       _popover = _Popover.none;
     }
   });
@@ -746,8 +917,17 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
   }
 
-  /// The deck's settings chip: the right rail's, in Preflight's two-line form.
+  /// The deck's settings chip: the right rail's, in Preflight's two-line form;
+  /// sideways, where Preflight's panel names the steps, how far it is.
   String _deckChipLabel(SimpleModeScreen mode, bool preflight) {
+    if (preflight && companionSideways(context, ref)) {
+      if (ref.watch(simplePreflightProvider) case final step?) {
+        return context.l10n.planCountOf(
+          step.index + 1,
+          SimplePreflightStep.values.length,
+        );
+      }
+    }
     final label = SimpleScreen.of(mode).caption(context, ref);
     return preflight
         ? '${mode.railLabelOf(context.l10n)}\n${label.split('\n').first}'
@@ -834,6 +1014,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     setState(() {
       _foldMessages();
       _popover = _Popover.none;
+      if (_side || _waits) _device = null;
     });
     // Picking a mode leaves Preflight.
     ref.read(simpleShowingProvider.notifier).pick(m);
@@ -864,6 +1045,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
 
   /// The Settings sheet's section to open on (a search hit names one).
   String _menuSection = 'Rig';
+
+  /// On a phone held sideways, the row of Rig that it opens on.
+  String? _menuRow;
 
   /// Settings opened by itself, on no section in particular.
   bool _menuList = true;
@@ -922,8 +1106,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
 
   /// [section] to open on; null opens on Rig, and on an upright phone on the
   /// list of sections.
-  void _openMenu({String? section}) {
+  void _openMenu({String? section, String? row}) {
     _menuSection = section ?? 'Rig';
+    _menuRow = row;
     _menuList = section == null;
     _toggle(_Popover.menu);
   }
@@ -956,13 +1141,22 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _menuList = false;
       });
     } else {
-      _openMenu(section: 'Rig');
+      _openMenu(section: 'Rig', row: 'site');
     }
   }
 
   /// #2041 — Settings › Rig scrolled to the telescope rows, a frame late so
   /// the page is up.
   void _showRigOptics() {
+    // Sideways they are a page of their own.
+    if (_side) {
+      if (_popover != _Popover.menu) return _openMenu(section: 'Optics');
+      setState(() {
+        _menuSection = 'Optics';
+        _menuList = false;
+      });
+      return;
+    }
     _showRigPage();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _ThisRig._reveal(_ThisRig.opticsKey, 0),
@@ -970,8 +1164,22 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   }
 
   /// A search hit, opened where it lives in Simple Mode.
-  void _openHit(SimpleSearchHit hit) {
-    setState(() => _popover = _Popover.none);
+  void _openHit(SimpleSearchHit hit, {bool discarded = false}) {
+    // A page, or Settings, covers a panel that waits; the rest takes its place.
+    final covers =
+        (hit is SimpleSettingHit && hit.section != 'Guide') ||
+        hit is SimpleAllSettingsHit ||
+        hit is SimpleImageHit;
+    if (_side && _adding && !covers) {
+      if (!discarded && _askDiscard(() => _openHit(hit, discarded: true))) {
+        return;
+      }
+      _closeSheet();
+    }
+    setState(() {
+      if (covers) return _closePopover();
+      _popover = _Popover.none;
+    });
     switch (hit) {
       case SimpleSkyHit(:final suggestion):
         // As Plan's search: the sky, pointed at it, its card offering Image this.
@@ -990,8 +1198,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _typeTarget(text);
       case SimpleSettingHit(section: 'Guide'):
         _pickMode(SimpleModeScreen.guide);
-      case SimpleSettingHit(:final section):
-        _openMenu(section: section);
+      case SimpleSettingHit(:final section, :final title):
+        final (page, row) = _side && section == 'Rig'
+            ? _rigRow(title)
+            : (section, null);
+        _openMenu(section: page, row: row);
       case SimpleModeHit(:final mode, :final focusOffsets):
         if (focusOffsets) simpleOpenFocusOffsets(ref);
         _pickMode(mode);
@@ -1003,6 +1214,39 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         ref.read(libraryFilterProvider.notifier).setQuery(target);
         _openLibrary();
     }
+  }
+
+  /// Where the setting [title] of the Rig page is on a phone held sideways,
+  /// whose rows open in place: its page, and the row.
+  (String, String?) _rigRow(String title) {
+    final l = context.l10n;
+    if ({
+      l.searchSettingAperture,
+      l.searchSettingFocalLength,
+      l.shellGuideFocalLength,
+      l.shellGuidePixelSize,
+    }.contains(title)) {
+      return ('Optics', null);
+    }
+    if ({
+      l.searchSettingLatitude,
+      l.searchSettingLongitude,
+      l.searchSettingElevation,
+      l.searchSettingLocationTime,
+      l.searchSettingPermanentPier,
+    }.contains(title)) {
+      return ('Rig', 'site');
+    }
+    return (
+      'Rig',
+      title == l.searchSettingStorage
+          ? 'storage'
+          : title == l.searchSettingLogs
+          ? 'logs'
+          : title == l.searchSettingVersions
+          ? 'versions'
+          : null,
+    );
   }
 
   /// Coordinates typed in the search: Plan's sheet on its form.
@@ -1166,12 +1410,38 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   }
 
   void _toggle(_Popover p, {bool discarded = false}) {
-    if (!discarded && _askDiscard(() => _toggle(p, discarded: true))) return;
+    // The chip brings the mode's panel, or an edit, back from under what
+    // covers it. It closes one only from in front.
+    if (p == _Popover.settings && _modeCovered) {
+      return setState(() {
+        _foldMessages();
+        _device = null;
+        _popover = _adding ? _Popover.none : p;
+      });
+    }
+    // Sideways one from the banner covers the sheet and closes nothing.
+    if (!discarded &&
+        !(_side && !p.ofMode) &&
+        _askDiscard(() => _toggle(p, discarded: true))) {
+      return;
+    }
     setState(() => _toggleNow(p));
   }
 
   void _toggleNow(_Popover p) {
     _foldMessages();
+    if (_side && (!_adding || !p.ofMode)) {
+      _device = null;
+      if (p.ofMode) {
+        _popover = _popover == p ? _Popover.none : p;
+      } else if (_popover == p) {
+        _closePopover();
+      } else {
+        if (_popover.ofMode) _under = _popover;
+        _popover = p;
+      }
+      return;
+    }
     // Settings covers everything; a rail menu that would cover the camera
     // window closes it.
     if (p == _Popover.menu || p.topLeft || !_sideBySide(context)) {
@@ -1199,7 +1469,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _foldMessages();
         _device = _device == panel ? null : panel;
         // It would cover the open rail menu, or sit under Settings.
-        if (_device != null &&
+        if (_side) {
+          if (!_popover.ofMode) _closePopover();
+        } else if (_device != null &&
             (_popover == _Popover.menu ||
                 _popover.topLeft ||
                 !_sideBySide(context))) {
@@ -1346,8 +1618,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // Preflight opens each step on its panel, and ends on the plan.
     ref.listen(simplePreflightProvider, (previous, next) {
       if (previous == null && next == null) return;
+      final panel = next == null ? _Popover.none : _Popover.settings;
       setState(() {
-        _popover = next == null ? _Popover.none : _Popover.settings;
+        // Sideways one from the banner stays open over the step.
+        if (_side && _popover != _Popover.none && !_popover.ofMode) {
+          _under = panel;
+        } else {
+          _popover = panel;
+        }
       });
     });
     for (final screen in SimpleScreen.all) {
@@ -1462,6 +1740,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _closeSheet();
       }),
       onSeeAll: _openBest,
+      onMonitor: _openMonitor,
       onGuiderPage: _openGuiderPage,
     );
     final sheet = screen.overlay(screenHost);
@@ -1482,13 +1761,30 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // swipe); with none, the note takes a row of its own so it shows whole at
     // any text size.
     final deck = companionPortrait(context, ref);
-    // Turned sideways the strip has the icons themselves.
-    if (!deck && _popover == _Popover.gear) _popover = _Popover.none;
+    // A phone held sideways: the banner, and one bar down the right.
+    final side = companionSideways(context, ref);
+    final phone = deck || side;
+    if (!phone && _popover == _Popover.gear) _popover = _Popover.none;
+    // Turned upright nothing waits under a panel from the strip.
+    if (!side) _under = _Popover.none;
+    // The mode's panel, open or waiting under one from the banner.
+    final modePopover = _popover.ofMode ? _popover : _under;
+    _waits =
+        phone &&
+        _device != null &&
+        (modePopover.ofMode || _adding) &&
+        (side || _waits);
+    final modeCovered = _modeCovered;
+    final edge = side ? 0.0 : kSimpleInset;
     final railTabs = simpleRailTabs(context, ref);
-    final barHeight =
-        kSimpleBarHeight + _stripSecondRow(context, ref, phone: deck);
-    final railTop = kSimpleInset * 2 + barHeight;
-    final railWidth = kSimpleRailWidth * simpleRailScale(context);
+    final barHeight = side
+        ? _kBannerHeight
+        : kSimpleBarHeight + _stripSecondRow(context, ref, phone: deck);
+    final railTop = side
+        ? barHeight + _kBannerGap
+        : kSimpleInset * 2 + barHeight;
+    final railWidth =
+        (side ? kSideBarWidth : kSimpleRailWidth) * simpleRailScale(context);
     // Stop grows with the rails, so its label fits at the user's text size.
     final stopSize = kSimpleStopSize * simpleRailScale(context);
     // #1911 — desktop and iPad: Stop is the foot of the right rail, so no
@@ -1496,7 +1792,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final railFoot = railTabs;
     final footHeight = kSimpleRailFootHeight * simpleRailScale(context);
     // Where the bottom row and the rig bar end on the right.
-    final rowRight = deck || railFoot
+    final rowRight = phone || railFoot
         ? kSimpleInset
         : kSimpleInset * 2 + (railWidth + stopSize) / 2;
     // The bottom row (guiding, histogram) grows with the text like the
@@ -1512,12 +1808,17 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // Until the deck is measured, a guess keeps the first frame close: its
     // height at 1x.
     final deckTop = kSimpleInset + (_deckHeight == 0 ? 76.0 : _deckHeight);
-    final rowBottom = deck ? deckTop + AraSpace.s8 : kSimpleInset;
+    final rowBottom = deck
+        ? deckTop + AraSpace.s8
+        : side
+        ? 0.0
+        : kSimpleInset;
     // On a phone the bar that offers the rig has the row's place, over what is
     // open too: that stops above it. It leaves while a panel is typed in.
     final cardSide = kSimpleInset * 2 + railWidth;
     final cardNarrow =
         panels &&
+        !side &&
         MediaQuery.sizeOf(context).width - cardSide * 2 <
             kSimpleRigCardMinWidth;
     final cardOpen =
@@ -1526,46 +1827,71 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         _popover == _Popover.none &&
         !_adding;
     final rigBarInRow = small && noRig && cardNarrow && !cardOpen;
-    final aboveRow = statsShown || rigBarInRow
+    // Sideways the graph and the histogram are at the top, under the banner.
+    final aboveRow = !side && (statsShown || rigBarInRow)
         ? (deck ? rowBottom + bottomRow + AraSpace.s8 : kSimpleInset * 2 + bottomRow)
         : rowBottom;
     // What the right rail leaves clear under it: Stop's block, or the
     // bottom row when Stop is the rail's own foot.
     final railBottom = railFoot ? aboveRow : kSimpleInset * 2 + stopSize;
     // Beside the rail, the right edge the panels keep: the deck has no rail.
-    final railGap = deck ? kSimpleInset : kSimpleInset * 2 + railWidth;
+    final railGap = deck
+        ? kSimpleInset
+        : side
+        ? railWidth + AraSpace.s8
+        : kSimpleInset * 2 + railWidth;
     // What reaches the right edge stays clear of Stop, which sits over
     // everything (iPad, 2026-11-04: Settings ran under it).
-    final aboveStop = deck || railFoot
+    final aboveStop = phone || railFoot
         ? aboveRow
         : math.max(aboveRow, kSimpleInset * 2 + stopSize);
     final width = MediaQuery.sizeOf(context).width;
+    // On the Sky Map sideways every card stands in one corner beside the bar:
+    // the page's own, else the picked object's, else Info or the rig's.
+    final onSky = side && skyAsked;
+    final skyCorner = !onSky
+        ? 0.0
+        : ref.watch(planetariumSelectionProvider) != null
+        ? _skyCardWidth(context, double.infinity)
+        : ref.watch(skyPageCardProvider) != null
+        ? _kSkyCard
+        : 0.0;
     // Preflight's step strip, under the status strip; its offer sits at the
     // bottom (user, 2026-11-03).
-    final simplePreflightRow = pilot != null;
+    // Sideways it is in the header of the step's panel, and a row by itself
+    // only over the picture.
+    final simplePreflightRow =
+        pilot != null &&
+        !(side &&
+            (modePopover == _Popover.settings || _anyPanel || skyCorner > 0));
     // The status card (the status lines, then the messages) sits top left,
     // under the status strip; under the Preflight strip only when the two
     // would overlap (the strip is centred, so a wide window has room beside
     // it). On a window narrower than its widest plus the insets (a phone) it
     // takes the whole row.
     final narrow = width < kSimpleMessagesMaxWidth + kSimpleInset * 2;
-    final messagesWidth = width - kSimpleInset * 2;
-    final height =
-        MediaQuery.sizeOf(context).height -
-        MediaQuery.paddingOf(context).vertical;
+    final safe = side
+        ? _atLeast(MediaQuery.paddingOf(context), kSidewaysEdge)
+        : MediaQuery.paddingOf(context);
+    // Sideways: the banner's width, and that of the widest panel under it.
+    final sideRoom = width - safe.horizontal - railGap;
+    final messagesWidth = side ? sideRoom : width - kSimpleInset * 2;
+    final height = MediaQuery.sizeOf(context).height - safe.vertical;
     // #2038 — the shutter's caption slot, on every mode or none: only where
     // the tab rail at 1.0x holds it with its tabs unscrolled.
     final railRoomy =
         height >= kSimpleRailRoomyHeight &&
         MediaQuery.textScalerOf(context).scale(1) <= 1.3;
-    final leftRailTop = deck
+    final leftRailTop = side
+        ? height
+        : deck
         ? height - deckTop - kSimpleInset
         : _leftRailHeight == 0
         ? height
         : railTop + (height - railTop * 2 - _leftRailHeight) / 2;
     final runSheet =
         sheet != null &&
-        ((_popover == _Popover.settings && !runActive) || _adding);
+        ((modePopover == _Popover.settings && !runActive) || _adding);
     // While its fields are typed in, Plan's sheet has all the room the
     // on-screen keyboard leaves, over the strip and the bottom row: a phone
     // held sideways had none. Stop, beside or under it, stays in reach.
@@ -1576,13 +1902,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // the line too, and they wait under it. Opened, they go over either.
     final messages = ref.watch(simpleMessagesProvider);
     // A narrow window that stands upright on a computer is not sideways.
-    final sideways = small && !deck && width > MediaQuery.sizeOf(context).height;
+    final sideways =
+        small && !phone && width > MediaQuery.sizeOf(context).height;
     // So have search, a mode's settings and the rig card on a phone.
     final typingSmall = small && typing;
-    final typingTop = typingSmall ? kSimpleInset : null;
+    final typingTop = typingSmall ? edge : null;
     final typingBottom = !typingSmall
         ? null
-        : deck
+        : phone
         ? rowBottom
         : kSimpleInset;
     final graphShown =
@@ -1605,13 +1932,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         (graphShown && panels);
     // The card that offers the rig: by itself where it fits, else from its bar.
     final rigCardShown =
-        (deck || sideways) &&
+        (phone || sideways) &&
         noRig &&
         panels &&
         !opened &&
+        skyCorner == 0 &&
         (!cardNarrow || _rigCardOpen);
     // Turned upright with an address typed in it, it stays, from its bar.
-    if (sideways && panels && !cardNarrow) {
+    if ((side || sideways) && panels && !cardNarrow) {
       _rigCardOpen =
           (typing || _rigAddress.text.isNotEmpty) &&
           rigCardShown &&
@@ -1622,13 +1950,48 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // stick out behind them.
     final infoShown =
         ref.watch(simpleInfoShownProvider) &&
-        !(small && (opened || rigCardShown));
+        !(small && (opened || rigCardShown)) &&
+        skyCorner == 0;
     // Sideways, its card reaches up to where the messages are.
     final infoOverSky = sideways && panels && infoShown;
     // Status lines alone stay whole above it: a line shows no count of them.
     final infoOverMessages = infoOverSky && messages.isNotEmpty;
-    final folds =
-        small &&
+    // Sideways, the part of the row under the banner that no panel takes; null
+    // under one that takes it all, or nearly.
+    final sideSpace = !side
+        ? null
+        : _sideSpace(
+            sideRoom,
+            simpleRailScale(context),
+            runSheet: runSheet && !modeCovered,
+            modeColumns: pilot != null
+                ? 2
+                : SimpleScreen.of(shown).phoneColumns(ref),
+            graph: graphShown && panels && !_anyPanel,
+            right: infoShown,
+            rigCard: rigCardShown,
+            sky: onSky ? math.min(skyCorner, sideRoom - _kSkyColumn) : null,
+          );
+    final sideFull = side && sideSpace == null;
+    // Under the banner the graph, the card that offers the rig and the Rig
+    // setup sheet have the row, less one line while there is a message.
+    final sideLine =
+        side &&
+        !_anyPanel &&
+        ((graphShown && panels) ||
+            rigCardShown ||
+            (panels && rigSetupShowing(ref, _rigSetupOpened)));
+    // A panel that takes the whole row has the messages in its header, after
+    // its name; one with no name hides them.
+    final sideTitle = sideFull ? _sideTitle(shown, pilot != null) : null;
+    // There whole, nothing has to open over the panel.
+    final sideWhole =
+        (sideTitle != null || sideLine) &&
+        simpleMessagesWholeWidth(context, messages) <=
+            (sideLine ? sideRoom : _headerRoom);
+    final folds = side
+        ? sideFull || sideLine
+        : small &&
         (opened ||
             infoOverMessages ||
             rigCardShown ||
@@ -1638,7 +2001,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       folds: folds,
       foldedTo: ref.read(simpleMessagesProvider.notifier).foldedTo,
       quiet: !opened && !infoOverSky,
-      lineHidden: takesLine,
+      side: side,
+      whole: side && sideWhole,
+      lineHidden: side ? sideFull && sideTitle == null : takesLine,
     );
     final messagesFolded = folds && !messagesOpen;
     // A card too tall for the room above the left rail moves beside it, when
@@ -1665,7 +2030,24 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                 _messagesCardWidth +
                 AraSpace.s12 <=
             (width - _simplePreflightRowWidth) / 2;
-    final messagesTop = simplePreflightRow && !besideSteps
+    final sideRow = 44 * simpleRailScale(context);
+    // Not in a panel's way, nor the graph's.
+    final sideHistogram =
+        side &&
+        panels &&
+        !noRig &&
+        !_anyPanel &&
+        !sideLine &&
+        !infoShown &&
+        !skyAsked &&
+        sideRoom >= 480 * simpleRailScale(context) &&
+        _histogramShown(ref);
+    final messagesTop = side
+        ? railTop +
+              (simplePreflightRow
+                  ? _simplePreflightRowHeight + _kBannerGap
+                  : 0)
+        : simplePreflightRow && !besideSteps
         ? railTop + _simplePreflightRowHeight + AraSpace.s12
         : railTop;
     _measure();
@@ -1681,9 +2063,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final messagesRoom = panels
         ? leftRailTop - messagesTop - kSimpleInset
         : double.infinity;
-    final pillsBesideRail = besideRailAt(messagesTop);
+    final pillsBesideRail = !side && besideRailAt(messagesTop);
     final pillsOverRail =
-        !deck &&
+        !phone &&
         panels &&
         _messagesHeight > messagesRoom &&
         !pillsBesideRail &&
@@ -1698,8 +2080,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // move up only when they don't fit (user, 2026-11-04).
     // Pills grow with large text; none showing still keeps a pill's room.
     // A phone in Preflight has its line under the steps.
-    final popoverTop =
-        (folds &&
+    final popoverTop = side
+        ? railTop +
+              (sideLine && messages.isNotEmpty ? sideRow + _kBannerGap : 0)
+        : (folds &&
                 simplePreflightRow &&
                 (messages.isNotEmpty || _statusHeight > 0)
             ? messagesTop
@@ -1717,9 +2101,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
             // would be left.
             math.max(railTop, height - aboveRow - _kInfoRoom),
           );
-    final preflightPanel = pilot != null && _popover == _Popover.settings;
+    final preflightPanel = pilot != null && modePopover == _Popover.settings;
     final guiderPanel = !preflightPanel &&
-        _popover == _Popover.settings &&
+        modePopover == _Popover.settings &&
         shown == SimpleModeScreen.guide;
     // A closed Guider panel opens centred again.
     if (!guiderPanel) _guiderTop.clear();
@@ -1727,7 +2111,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // space between the status pill and the bottom row's top (the screen's
     // inset without it), at least 8 pt from each (user, 2026-11-04). A phone
     // held sideways has no room to spare: they go over the bottom row.
-    final betweenBottom = deck
+    final betweenBottom = side
+        ? 0.0
+        : deck
         ? (rigBarInRow && !typing ? aboveRow : rowBottom)
         : (rigBarInRow || (statsShown && !sideways) ? kSimpleInset + bottomRow : kSimpleInset) +
               AraSpace.s8;
@@ -1743,17 +2129,19 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final goesTo = goingTo != null && goingTo == sel?.name;
     // Upright one sheet stands over the deck at a time: the page's own card,
     // but for a Go to that is still open, which goes under Framing.
-    final pageCard = deck ? ref.watch(skyPageCardProvider) : null;
+    final pageCard = phone ? ref.watch(skyPageCardProvider) : null;
     final pickShown =
         _sky &&
         sel != null &&
         !runSheet &&
-        !(deck && (opened || (pageCard != null && !goesTo)));
-    final slimPick = !deck && framing && !goesTo;
-    final pickMeasured = slimPick || (deck && pageCard != null && pickShown);
+        !(phone && (opened || (pageCard != null && !goesTo)));
+    final slimPick = !phone && framing && !goesTo;
+    final pickMeasured =
+        slimPick || ((side || (deck && pageCard != null)) && pickShown);
     // Sideways a phone has no room for the squares beside Info or a panel.
     final squaresShown =
         planSquares &&
+        !side &&
         !framing &&
         !infoOverSky &&
         !(sideways &&
@@ -1789,7 +2177,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         : kSimpleInset;
     final pickBottom = squaresShown && !preflightPanel
         ? popoverBottom
-        : deck || slimPick
+        : phone || slimPick
         ? aboveRow
         : kSimpleInset * 2 + 40;
     // On a phone the sky page's own buttons (Layers, Framing, the hours) move
@@ -1811,7 +2199,27 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       // phone, which has no hours.
       final lowest =
           height - aboveRow - (deck ? 176 : safeWidth >= 760 ? 109 : 44);
-      final told = {
+      final told = side
+          // Sideways the page runs under the app's controls to the screen's
+          // edges, so it hears where they are, in px from each edge.
+          ? {
+              'type': 'cover',
+              'px': 0.0,
+              'foot': safe.bottom,
+              'behind': opened,
+              'left': safe.left,
+              'top': safe.top + railTop,
+              'right': safe.right + railGap,
+              // The picked object's card in the corner. While it asks for or
+              // follows a Go to it stays there, and the page's cards wait.
+              'pick': pickShown ? _skyCardWidth(context, sideRoom) : 0.0,
+              'pickHigh': pickShown ? _slimPickHeight.roundToDouble() : 0.0,
+              'held': pickShown && goesTo,
+              'filled': infoShown || rigCardShown
+                  ? _sideNarrow(context, sideRoom)
+                  : 0.0,
+            }
+          : {
         'type': 'cover',
         'px': !small
             ? 0.0
@@ -1837,6 +2245,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final motion = reduceMotionOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 220);
+    // Sideways the picture stands in the middle of what a panel leaves it.
+    final pictureShift = side && panels && !skyAsked
+        ? _pictureShift(sideRoom, sideSpace, graphShown)
+        : 0.0;
     // Both slots stay filled, and with one type, or the pills moving between
     // them would shift their siblings and rebuild them from scratch.
     // #1559 — the rig card keeps clear of the strip, the rails and Stop. On a
@@ -1845,8 +2257,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // rails stay usable; the bar's Connect opens it over them, never over an
     // open window or popover.
     final rigCard = Positioned(
-      left: panels && !cardNarrow ? cardSide : kSimpleInset,
-      right: panels && !cardNarrow ? cardSide : kSimpleInset,
+      left: side
+          // On the Sky Map in its corner, clear of the page's buttons.
+          ? (onSky ? sideRoom - _sideNarrow(context, sideRoom) : 0)
+          : panels && !cardNarrow
+          ? cardSide
+          : kSimpleInset,
+      right: side ? railGap : panels && !cardNarrow ? cardSide : kSimpleInset,
       top:
           typingTop ??
           (rigCardShown
@@ -1885,18 +2302,70 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       child: SimpleRigBar(focusNode: _rigBarConnect, onOpen: _openRigCard),
     );
     final pillsOnTop = pillsOverRail || messagesOpen;
-    final pillsLeft = kSimpleInset + (pillsBesideRail ? railShift : 0);
+    // The full picture has no status line on a phone held sideways.
+    final statusHidden = side && (sideFull || sideLine || !panels);
+    final inHeader =
+        sideTitle != null && !messagesOpen && messages.isNotEmpty;
+    final hidePills =
+        (statusHidden && messages.isEmpty) ||
+        (sideFull && !messagesOpen && !inHeader);
+    final pillsLeft = side
+        ? sideSpace?.left ?? 0.0
+        : kSimpleInset + (pillsBesideRail ? railShift : 0);
     // Opened while the on-screen keyboard is up, they take the top of what it
     // leaves, and scroll there.
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final overKeyboard = messagesOpen && keyboard > 0;
-    final pillsTop = panels && !overKeyboard ? messagesTop : kSimpleInset;
+    // Opened over a sideways panel they start under its header, or under the
+    // search field: its name, its steps and its x stay free.
+    final pillsTop = side
+        ? !panels
+              ? edge
+              : _popover == _Popover.search && _device == null
+              ? 60 * simpleRailScale(context)
+              : sideTitle != null
+              ? (typingTop ?? railTop) + sideRow
+              : messagesTop
+        : panels && !overKeyboard
+        ? messagesTop
+        : edge;
     // At the pills' own place: the slot they move into animates from here.
     final emptyPillSlot = AnimatedPositioned(
       duration: Duration.zero,
       left: pillsLeft,
       top: pillsTop,
       child: const SizedBox.shrink(),
+    );
+    final sideFree =
+        (sideSpace?.width ?? 0) -
+        (sideHistogram ? _kSideHistogram * simpleRailScale(context) : 0);
+    final statusCard = SimpleStatusCard(
+      key: _messagesKey,
+      onOpen: _openFromPill,
+      onFirstHeight: _setStatusHeight,
+      maxHeight: messagesOpen ? double.infinity : messagesRoom,
+      folded: messagesFolded && !side,
+      header: messagesFolded && side && messages.isNotEmpty,
+      statusHidden: statusHidden,
+      side: !side
+          ? null
+          : SimpleSideStatus(
+              onGraph: _guidingShown(ref)
+                  ? ref.read(simpleGuideGraphShownProvider.notifier).toggle
+                  : null,
+              trace:
+                  sideFree >= 240 * simpleRailScale(context) &&
+                      ref.watch(guideStepsProvider.select((s) => s.isNotEmpty))
+                  ? const _GuideTrace()
+                  : null,
+              join: sideFree >= 360 * simpleRailScale(context),
+            ),
+      wordsFirst: !opened && !infoOverSky,
+      onFold: folds
+          ? () => setState(
+              messagesFolded ? _messageFold.open : _foldMessages,
+            )
+          : null,
     );
     final messagePills = AnimatedPositioned(
       left: pillsLeft,
@@ -1915,7 +2384,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         // Large text can outgrow the screen: above Stop the pills scroll.
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: pillsBesideRail
+            maxWidth: side
+                ? math.max(
+                    0,
+                    (sideSpace?.width ?? sideRoom) -
+                        (sideHistogram ? _kSideHistogram * simpleRailScale(context) : 0),
+                  )
+                : pillsBesideRail
                 ? besideRoom
                 : messagesWidth - (pillsOverRail ? railShift : 0),
             maxHeight: math.max(
@@ -1923,28 +2398,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
               height -
                   keyboard -
                   pillsTop -
-                  (overKeyboard && !deck ? kSimpleInset : aboveStop),
+                  (overKeyboard && !phone ? kSimpleInset : aboveStop),
             ),
           ),
           child: Offstage(
-            offstage: messagesFolded && takesLine,
+            offstage: side ? hidePills : messagesFolded && takesLine,
             child: SingleChildScrollView(
               child: SizeChangedLayoutNotifier(
-                child: SimpleStatusCard(
-                  key: _messagesKey,
-                  onOpen: _openFromPill,
-                  onFirstHeight: _setStatusHeight,
-                  maxHeight: messagesOpen ? double.infinity : messagesRoom,
-                  folded: messagesFolded,
-                  wordsFirst: !opened && !infoOverSky,
-                  onFold: folds
-                      ? () => setState(
-                          messagesFolded
-                              ? _messageFold.open
-                              : _foldMessages,
-                        )
-                      : null,
-                ),
+                child: inHeader ? null : statusCard,
               ),
             ),
           ),
@@ -1999,14 +2460,23 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                   onKeyEvent: _railKey,
                   child: Focus(
                   focusNode: _focus,
-                  child: SafeArea(
-                    // One shared blur for every frosted panel over the image
-                    // (iPad 6, 2026-11-05: one filter each cost ~30 ms a frame
-                    // against 4 ms with none; see simpleFrost).
-                    child: BackdropGroup(
+                  // One shared blur for every frosted panel over the image
+                  // (iPad 6, 2026-11-05: one filter each cost ~30 ms a frame
+                  // against 4 ms with none; see simpleFrost).
+                  child: BackdropGroup(
                     child: Stack(
                       children: [
+                        // Keyed: the layer between them comes and goes, and
+                        // must not have the controls built from scratch.
                         Positioned.fill(
+                          key: const ValueKey('picture-layer'),
+                          // Sideways the picture runs to the screen's edges;
+                          // only the controls keep clear of them.
+                          child: SafeArea(
+                          left: !side,
+                          top: !side,
+                          right: !side,
+                          bottom: !side,
                           // Screen readers get the immersive toggle by name.
                           child: Semantics(
                             button: !showSky,
@@ -2037,9 +2507,22 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     ),
                                   ),
                                   if (!showSky) ...[
-                                    SimpleStarTaps(
-                                      on: !_clean && _device == null,
-                                      child: screenFrame ?? const FrameViewer(),
+                                    // Beside the sideways bar, and moved left
+                                    // by half of a panel in its way.
+                                    AnimatedPositioned(
+                                      duration: motion,
+                                      curve: Curves.easeOut,
+                                      left: -pictureShift,
+                                      top: 0,
+                                      right: side && panels
+                                          ? safe.right + railGap + pictureShift
+                                          : 0,
+                                      bottom: 0,
+                                      child: SimpleStarTaps(
+                                        on: !_clean && _device == null,
+                                        child:
+                                            screenFrame ?? const FrameViewer(),
+                                      ),
                                     ),
                                     // A caption over the frame (the Live
                                     // Stack readout), only with a screen frame.
@@ -2096,6 +2579,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               ),
                             ),
                           ),
+                          ),
                         ),
                         // The planetarium takes taps itself, so while a
                         // window is open a layer over the background closes
@@ -2105,6 +2589,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         // first either way).
                         if (_anyOpen && !pickingStar)
                           Positioned.fill(
+                            key: const ValueKey('close-layer'),
                             child: GestureDetector(
                               key: const Key('simple-background-close'),
                               behavior: HitTestBehavior.opaque,
@@ -2112,6 +2597,12 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               child: const ColoredBox(color: AraColors.unseenPaint),
                             ),
                           ),
+                        Positioned.fill(
+                          key: const ValueKey('controls-layer'),
+                          child: SafeArea(
+                          minimum: side ? kSidewaysEdge : EdgeInsets.zero,
+                          child: Stack(
+                      children: [
                         // #1559 — no rig link: the card offers one, over the wallpaper.
                         if (!linkUp) ...[
                           if (noRig &&
@@ -2119,14 +2610,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               !typingSmall &&
                               (rigCardShown ||
                                   !panels ||
-                                  !(deck || sideways)))
+                                  !(phone || sideways)))
                             rigCard,
                         ] else if (!hasFrame &&
                             // Not across the stars of an opened Sky Map.
                             !_sky &&
                             // #1775 — on a phone a panel opens across the middle:
                             // the hint waits for it rather than show half under it.
-                            !((deck || sideways) &&
+                            !((phone || sideways) &&
                                 (_popover != _Popover.none ||
                                     _device != null ||
                                     _adding)))
@@ -2134,9 +2625,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                             // #1775 — upright, centred in the panels' room
                             // between the strip and the deck, not under it.
                             left: deck ? kSimpleInset : 0,
-                            top: deck ? kSimpleInset + barHeight : 0,
-                            right: deck ? railGap : 0,
-                            bottom: deck ? betweenBottom : 0,
+                            top: phone ? edge + barHeight : 0,
+                            right: phone ? railGap : 0,
+                            bottom: phone ? betweenBottom : 0,
                             child: IgnorePointer(
                               child: Center(
                                 child: Text(
@@ -2165,17 +2656,27 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         // Preflight strip when it shows), down to the left rail;
                         // they stay in the immersive view.
                         pillsOnTop ? emptyPillSlot : messagePills,
-                        _Fade(
+                        PhoneHeaderSlot(
+                          on: side,
+                          message: inHeader ? statusCard : null,
+                          typing: side && typing,
+                          onRoom: _setHeaderRoom,
+                          child: _Fade(
                           visible: panels,
                           child: Stack(
                             children: [
+                              // Typing sideways takes the banner's room too.
+                              if (!(side && typing))
                               Positioned(
-                                left: kSimpleInset,
-                                right: kSimpleInset,
-                                top: kSimpleInset,
+                                left: edge,
+                                right: side ? railGap : kSimpleInset,
+                                top: edge,
                                 height: barHeight,
                                 child: _StatusStrip(
                                   stacked: deck,
+                                  side: side,
+                                  open: _popover,
+                                  device: _device,
                                   onAra: () => _toggle(_Popover.ara),
                                   onNotices: () => _toggle(_Popover.notices),
                                   onSearch: () => _toggle(_Popover.search),
@@ -2196,8 +2697,15 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   // On a phone the card takes the row, between
                                   // the rails sideways, and stops under the
                                   // status strip and a folded message.
-                                  left: sideways ? railGap : kSimpleInset,
-                                  right: sideways
+                                  left: side
+                                      ? null
+                                      : sideways
+                                      ? railGap
+                                      : kSimpleInset,
+                                  width: side
+                                      ? _sideNarrow(context, sideRoom)
+                                      : null,
+                                  right: sideways || side
                                       ? railGap
                                       : deck || small
                                       ? kSimpleInset
@@ -2210,7 +2718,18 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           constraints: BoxConstraints(
                                             maxHeight: math.max(
                                               0,
-                                              height - aboveRow - infoTop,
+                                              height -
+                                                  aboveRow -
+                                                  // Sideways under the
+                                                  // histogram, not behind it.
+                                                  (side
+                                                      ? math.max(
+                                                          infoTop,
+                                                          railTop +
+                                                              sideRow +
+                                                              _kBannerGap,
+                                                        )
+                                                      : infoTop),
                                             ),
                                           ),
                                           child: const Align(
@@ -2223,7 +2742,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                 ),
                               // Guiding and the histogram along the bottom, each
                               // once it has data: 16 px from the edge and from Stop.
-                              if (!(small && noRig))
+                              if (side) ...[
+                                if (sideHistogram)
+                                  Positioned(
+                                    key: const ValueKey('histogram'),
+                                    right: railGap,
+                                    top: railTop,
+                                    height: sideRow,
+                                    child: const _FrameHistogram(),
+                                  ),
+                              ] else if (!(small && noRig))
                                 Positioned(
                                   // Keyed: a dropped link takes only this away.
                                   key: const ValueKey('stats'),
@@ -2237,9 +2765,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               // strip: above the bottom row, clear of the rails
                               // (a card across the row on a phone; sideways it
                               // goes over the row, for the height).
-                              if (graphShown)
+                              // Sideways a panel hides it for a while.
+                              if (graphShown && !(side && _anyPanel))
                                 Positioned(
-                                  left: deck ? kSimpleInset : railGap,
+                                  left: side
+                                      ? 0
+                                      : deck
+                                      ? kSimpleInset
+                                      : railGap,
                                   right: deck ? kSimpleInset : railGap,
                                   top: small ? popoverTop : railTop,
                                   bottom: sideways ? kSimpleInset : aboveRow,
@@ -2247,7 +2780,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     alignment: Alignment.bottomCenter,
                                     child: ConstrainedBox(
                                       constraints: const BoxConstraints(maxWidth: 900),
-                                      child: SimpleGuideGraphPanel(phone: deck),
+                                      child: SimpleGuideGraphPanel(phone: phone),
                                     ),
                                   ),
                                 ),
@@ -2263,7 +2796,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       mode: shown,
                                       preflight: pilot != null,
                                       chipLabel: _deckChipLabel(shown, pilot != null),
-                                      settingsOpen: _popover == _Popover.settings,
+                                      settingsOpen: _popover == _Popover.settings && !modeCovered,
+                                      stop: CompanionStop(key: _stopKey),
                                       sky: _sky,
                                       menuOpen: _popover == _Popover.modes,
                                       onMenu: () => _toggle(_Popover.modes),
@@ -2276,6 +2810,42 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       }),
                                       onSettings: () => _toggle(_Popover.settings),
                                     ),
+                                  ),
+                                )
+                              else if (side)
+                                Positioned(
+                                  // Keyed: what comes and goes before it must
+                                  // not rebuild it under a finger.
+                                  key: const ValueKey('side-bar'),
+                                  right: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: railWidth,
+                                  child: CompanionSideBar(
+                                    mode: shown,
+                                    preflight: pilot != null,
+                                    chipLabel: _deckChipLabel(
+                                      shown,
+                                      pilot != null,
+                                    ),
+                                    settingsOpen:
+                                        (modePopover == _Popover.settings ||
+                                            _adding) &&
+                                        !modeCovered,
+                                    // The full picture has it meanwhile.
+                                    stop: panels
+                                        ? CompanionStop(key: _stopKey)
+                                        : SizedBox.square(dimension: stopSize),
+                                    sky: _sky,
+                                    menuOpen: _popover == _Popover.modes,
+                                    onMenu: () => _toggle(_Popover.modes),
+                                    onSky: () => setState(() {
+                                      _sky = !_sky;
+                                      if (_popover == _Popover.modes) {
+                                        _closePopover();
+                                      }
+                                    }),
+                                    onSettings: () => _toggle(_Popover.settings),
                                   ),
                                 )
                               else ...[
@@ -2347,7 +2917,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                 // Keyed: what comes and goes before it must
                                 // not rebuild it from scratch.
                                 key: const ValueKey('rig-setup'),
-                                left: kSimpleInset,
+                                left: edge,
                                 right: railGap,
                                 top: popoverTop,
                                 bottom: betweenBottom,
@@ -2369,23 +2939,36 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   // Beside the rail like every mode's panel,
                                   // with the sheet's height (user, 2026-11-04;
                                   // it was centred over the image).
-                                  left: kSimpleInset,
+                                  left: edge,
                                   right: railGap,
                                   // Centred between the status pill and the
                                   // bottom row (user, 2026-11-04).
-                                  top: typingInSheet
-                                      ? kSimpleInset
-                                      : popoverTop,
-                                  bottom: typingInSheet && !deck
+                                  top: typingInSheet ? edge : popoverTop,
+                                  bottom: typingInSheet && !phone
                                       ? kSimpleInset
                                       : betweenBottom,
-                                  child: Align(
-                                    alignment: deck
+                                  child: Visibility(
+                                    visible: !modeCovered,
+                                    maintainState: true,
+                                    child: Align(
+                                    alignment: phone
                                         ? Alignment.bottomCenter
                                         : Alignment.centerRight,
-                                    child: deck
+                                    child: phone
                                         ? PhoneSheet(
-                                            title: context.l10n.shellModePlan,
+                                            title: side && pilot != null
+                                                ? SimpleModeScreen.preflight
+                                                      .labelOf(context.l10n)
+                                                : context.l10n.shellModePlan,
+                                            steps: side && pilot != null
+                                                ? const SimplePreflightStrip(
+                                                    bare: true,
+                                                  )
+                                                : null,
+                                            about: side
+                                                ? const SimplePlanAbout()
+                                                : null,
+                                            columns: 3,
                                             onClose: () => setState(() {
                                               _popover = _Popover.none;
                                               _closeSheet();
@@ -2394,24 +2977,31 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           )
                                         : sheet,
                                   ),
+                                  ),
                                 )
                               // Upright, a mode's settings and the queue are a
                               // sheet over the deck.
-                              else if (deck &&
-                                  const {
-                                    _Popover.settings,
-                                    _Popover.queue,
-                                  }.contains(_popover))
+                              else if (phone && modePopover.ofMode)
                                 Positioned(
-                                  left: kSimpleInset,
-                                  right: kSimpleInset,
+                                  // Keyed: turning the phone changes what
+                                  // stands before it, and must not close what
+                                  // is open in it.
+                                  key: const ValueKey('phone-mode'),
+                                  left: edge,
+                                  right: railGap,
                                   top: typingTop ?? popoverTop,
                                   bottom: typingBottom ?? betweenBottom,
-                                  child: _phoneMode(
-                                    _popover == _Popover.queue
-                                        ? SimpleModeScreen.plan
-                                        : shown,
-                                    screenHost,
+                                  child: Visibility(
+                                    visible: !modeCovered,
+                                    maintainState: true,
+                                    child: _phoneMode(
+                                      modePopover == _Popover.queue
+                                          ? SimpleModeScreen.plan
+                                          : shown,
+                                      screenHost,
+                                      side: side,
+                                      preflight: pilot != null,
+                                    ),
                                   ),
                                 )
                               // The rail's own popovers; Settings and Search
@@ -2421,7 +3011,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     _Popover.settings,
                                     _Popover.queue,
                                   }.contains(_popover) &&
-                                  !(deck && _popover == _Popover.modes))
+                                  !(phone && _popover == _Popover.modes))
                                 Positioned(
                                   left: deck ? kSimpleInset : 0,
                                   right: railGap,
@@ -2467,8 +3057,19 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               // under the strip.
                               if (simplePreflightRow)
                                 Positioned(
-                                  left: stepsSide,
-                                  right: stepsSide,
+                                  left: onSky
+                                      ? _kSkyColumn
+                                      : side
+                                      ? 0
+                                      : stepsSide,
+                                  right: side
+                                      ? sideRoom -
+                                            math.min(
+                                              sideRoom,
+                                              onSky ? 440 + _kSkyColumn : 440,
+                                            ) +
+                                            railGap
+                                      : stepsSide,
                                   top: railTop,
                                   child: Center(
                                     child: KeyedSubtree(
@@ -2487,6 +3088,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               // the room the keyboard leaves.
                               if (!runSheet &&
                                   !preflightPanel &&
+                                  !side &&
                                   (squaresShown || !planSquares) &&
                                   !(typingSmall && _popover != _Popover.none) &&
                                   (deck || _rightRailHeight > 0))
@@ -2511,24 +3113,42 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               // the deck and within its insets, never over it.
                               if (pickShown)
                                 Positioned(
-                                  // Sideways on a phone, between the rails.
-                                  left: deck
+                                  // Sideways on a phone, beside the bar.
+                                  left: side
+                                      ? null
+                                      : deck
                                       ? kSimpleInset
                                       : sideways
                                       ? railGap
                                       : 0,
+                                  width: side
+                                      ? _skyCardWidth(context, sideRoom)
+                                      : null,
+                                  // Large text scrolls in it.
+                                  top: side ? railTop : null,
                                   right: deck
                                       ? kSimpleInset
-                                      : sideways
+                                      : sideways || side
                                       ? railGap
                                       : 0,
                                   bottom: pickBottom,
-                                  child: Center(
+                                  child: Align(
+                                    alignment: side
+                                        ? Alignment.bottomCenter
+                                        : Alignment.center,
                                     child: _SkyPick(
                                       key: pickMeasured ? _slimPickKey : null,
                                       slim: slimPick,
                                       selection: sel,
                                       onImage: _imagePick,
+                                      onFrame: pilot != null
+                                          ? null
+                                          : () {
+                                              setState(() => _sky = false);
+                                              _pickMode(
+                                                SimpleModeScreen.preview,
+                                              );
+                                            },
                                     ),
                                   ),
                                 ),
@@ -2537,16 +3157,23 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               // the veil, within reach.
                               // A device's window: upright a sheet over the
                               // deck, else under the strip's dots.
-                              if (_device != null && deck)
+                              if (_device != null && phone)
                                 Positioned(
                                   key: const ValueKey('device-sheet'),
-                                  left: kSimpleInset,
-                                  right: kSimpleInset,
+                                  left: edge,
+                                  right: railGap,
                                   top: typingTop ?? railTop,
                                   bottom: typingBottom ?? betweenBottom,
-                                  child: Align(
-                                    alignment: Alignment.bottomCenter,
+                                  child: _PhonePlace(
+                                    side: side,
+                                    alignment: Alignment.topLeft,
+                                    width: _wideWindows.contains(_device)
+                                        ? _kSideWindow
+                                        : kSidewaysPanelWidth,
                                     child: PhoneSheet(
+                                      columns: _wideWindows.contains(_device)
+                                          ? 2
+                                          : 1,
                                       title: _deviceTitle(context, _device!),
                                       about: _DeviceAbout(_device!),
                                       onClose: () =>
@@ -2599,18 +3226,24 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                 Positioned(
                                   // Keyed: turning a phone keeps the words.
                                   key: const ValueKey('search'),
-                                  top: typingTop ?? railTop,
+                                  // Sideways over the banner too, for the height.
+                                  top: typingTop ?? (side ? 0 : railTop),
                                   left: 0,
-                                  right: 0,
+                                  right: side ? railGap : 0,
                                   bottom: typingBottom ?? aboveRow,
                                   child: Align(
                                     alignment: Alignment.topCenter,
                                     child: SizedBox(
-                                      width: math.min(
-                                        480.0,
-                                        width - kSimpleInset * 2,
+                                      width: side
+                                          ? sideRoom
+                                          : math.min(
+                                              480.0,
+                                              width - kSimpleInset * 2,
+                                            ),
+                                      child: SimpleSearchPanel(
+                                        onHit: _openHit,
+                                        onClose: () => setState(_closePopover),
                                       ),
-                                      child: SimpleSearchPanel(onHit: _openHit),
                                     ),
                                   ),
                                 ),
@@ -2619,9 +3252,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               if (_popover == _Popover.notices)
                                 Positioned(
                                   top: railTop,
-                                  left: kSimpleInset,
+                                  left: edge,
                                   right: railGap,
-                                  bottom: deck ? betweenBottom : aboveRow,
+                                  bottom: phone ? betweenBottom : aboveRow,
                                   child: Align(
                                     alignment: deck
                                         ? Alignment.bottomCenter
@@ -2629,6 +3262,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     child: SizedBox(
                                       width: deck
                                           ? null
+                                          : side
+                                          ? _sideNarrow(context, sideRoom)
                                           : math.min(
                                               kSimpleNoticesWidth *
                                                   simpleRailScale(context),
@@ -2636,11 +3271,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                             ),
                                       child: SimplePanel(
                                         child: NotificationList(
-                                          phone: deck,
+                                          phone: phone,
                                           key: const Key('simple-notices'),
-                                          onClose: () => setState(
-                                            () => _popover = _Popover.none,
-                                          ),
+                                          onClose: () =>
+                                              setState(_closePopover),
                                           // What is wrong right now, folded.
                                           footer: const [
                                             DiagnosticPanel(),
@@ -2651,18 +3285,18 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     ),
                                   ),
                                 ),
-                              if (_popover == _Popover.ara && deck)
+                              if (_popover == _Popover.ara && phone)
                                 Positioned(
                                   top: railTop,
-                                  left: kSimpleInset,
-                                  right: kSimpleInset,
+                                  left: edge,
+                                  right: railGap,
                                   bottom: betweenBottom,
-                                  child: Align(
-                                    alignment: Alignment.bottomCenter,
+                                  child: _PhonePlace(
+                                    side: side,
+                                    alignment: Alignment.topLeft,
+                                    width: kSidewaysPanelWidth,
                                     child: _AraPhoneSheet(
-                                      onClose: () => setState(
-                                        () => _popover = _Popover.none,
-                                      ),
+                                      onClose: () => setState(_closePopover),
                                     ),
                                   ),
                                 )
@@ -2677,7 +3311,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   ),
                                 ),
                               // The Gear panel hangs from its button.
-                              if (deck && _popover == _Popover.gear) ...[
+                              if (phone && _popover == _Popover.gear) ...[
+                                if (deck)
                                 Positioned(
                                   left: 0,
                                   top: kSimpleInset + barHeight,
@@ -2692,16 +3327,21 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   ),
                                 ),
                                 Positioned(
-                                  left: kSimpleInset,
+                                  left: edge,
                                   top: railTop,
-                                  right: kSimpleInset,
+                                  right: railGap,
                                   bottom: rowBottom,
-                                  child: Align(
-                                    alignment: Alignment.topCenter,
+                                  child: _PhonePlace(
+                                    side: side,
+                                    alignment: side
+                                        ? Alignment.topLeft
+                                        : Alignment.topCenter,
+                                    width: kSidewaysPanelWidth,
                                     child: _GearPanel(
-                                      onClose: () => setState(
-                                        () => _popover = _Popover.none,
-                                      ),
+                                      from: side
+                                          ? _bannerFits(context, ref, sideRoom)
+                                          : null,
+                                      onClose: () => setState(_closePopover),
                                       onAll: () => _openMenu(section: 'Devices'),
                                     ),
                                   ),
@@ -2710,7 +3350,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               // The deck's menu: over everything but the deck,
                               // so the shutter and STOP stay in reach. A tap
                               // beside it closes it, over the sky page too.
-                              if (deck && _popover == _Popover.modes) ...[
+                              if (phone && _popover == _Popover.modes) ...[
+                                if (deck)
                                 Positioned(
                                   left: 0,
                                   top: 0,
@@ -2725,22 +3366,23 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   ),
                                 ),
                                 Positioned(
-                                  left: kSimpleInset,
+                                  left: edge,
                                   top: railTop,
-                                  right: kSimpleInset,
+                                  right: railGap,
                                   bottom: rowBottom,
                                   child: Align(
-                                    alignment: Alignment.bottomCenter,
+                                    alignment: side
+                                        ? Alignment.topCenter
+                                        : Alignment.bottomCenter,
                                     child: CompanionMenu(
                                       current: pilot != null
                                           ? SimpleModeScreen.preflight
                                           : shown,
                                       info: ref.watch(simpleInfoShownProvider),
-                                      onSection: _pickFromGrid,
+                                      // Sideways a sheet may wait under it.
+                                      onSection: side ? _pickTab : _pickFromGrid,
                                       onPage: (page) {
-                                        setState(
-                                          () => _popover = _Popover.none,
-                                        );
+                                        setState(_closePopover);
                                         _openPage(page);
                                       },
                                       onInfo: () {
@@ -2756,6 +3398,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               if (_popover == _Popover.menu) ...[
                                 // Under the strip, which stays live (its
                                 // gear closes Settings, the rest still work).
+                                if (!side)
                                 Positioned(
                                   left: 0,
                                   right: 0,
@@ -2778,10 +3421,12 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   ),
                                 ),
                                 Positioned(
-                                  left: kSimpleInset,
-                                  right: kSimpleInset,
-                                  top: railTop,
-                                  bottom: deck ? betweenBottom : aboveFoot,
+                                  left: edge,
+                                  right: side ? railGap : kSimpleInset,
+                                  top: typingTop != null && side
+                                      ? typingTop
+                                      : railTop,
+                                  bottom: phone ? betweenBottom : aboveFoot,
                                   // Under the gear, as wide as its content
                                   // needs (user, 2026-11-04: window-wide was
                                   // mostly empty space).
@@ -2790,7 +3435,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     child: ConstrainedBox(
                                       constraints: BoxConstraints(
                                         // Grows with the text, like the rails.
-                                        maxWidth: deck
+                                        maxWidth: phone
                                             ? double.infinity
                                             :
                                             kSimpleSettingsMaxWidth *
@@ -2802,8 +3447,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           _revealStorage,
                                         )),
                                         section: _menuSection,
-                                        phone: deck,
+                                        phone: phone,
                                         list: _menuList,
+                                        row: _menuRow,
                                         revealStorage: _revealStoragePending,
                                         onOpenGuider: () => _openFromPill(
                                           SimpleStatusOrigin.guide,
@@ -2812,9 +3458,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           _openSettings(SettingsPlace.list),
                                         ),
                                         onGuiderPage: _openGuiderPage,
-                                        onClose: () => setState(
-                                          () => _popover = _Popover.none,
-                                        ),
+                                        onClose: () => setState(_closePopover),
                                       ),
                                     ),
                                   ),
@@ -2832,7 +3476,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     child: EmergencyStopButton(railFoot: true),
                                   ),
                                 )
-                              else if (!deck && !railFoot)
+                              else if (!phone && !railFoot)
                               Positioned(
                                 right:
                                     kSimpleInset + (railWidth - stopSize) / 2,
@@ -2845,6 +3489,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               ),
                             ],
                           ),
+                          ),
                         ),
                         // #1559 — a narrow window's bar, or the card it opens over the rails.
                         if (noRig && cardNarrow && !(typingSmall && opened))
@@ -2854,8 +3499,39 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         // Above the rail only when it would cover them, and
                         // above a phone's open window or popover once opened.
                         pillsOnTop ? messagePills : emptyPillSlot,
+                        // The full picture keeps STOP where the bar has it.
+                        if (side && !panels) ...[
+                          Positioned(
+                            right: (railWidth - stopSize) / 2,
+                            bottom: AraSpace.s8,
+                            child: OverSky(child: CompanionStop(key: _stopKey)),
+                          ),
+                          Positioned(
+                            left: 0,
+                            right: railGap,
+                            bottom: AraSpace.s8,
+                            child: IgnorePointer(
+                              child: Center(
+                                child: SimplePanel(
+                                  key: const Key('simple-show-controls'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AraSpace.s16,
+                                    vertical: AraSpace.s8,
+                                  ),
+                                  child: Text(
+                                    context.l10n.shellTapForControls,
+                                    style: kSimpleText,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
+                    ),
+                    ),
+                      ],
                     ),
                   ),
                 ),
@@ -2919,12 +3595,16 @@ class _SkyPick extends ConsumerWidget {
     super.key,
     required this.selection,
     required this.onImage,
+    this.onFrame,
     this.slim = false,
   });
 
   final bool slim;
   final PlanetariumSelection selection;
   final VoidCallback onImage;
+
+  /// Opens Preview, once the mount is there; null in Preflight, which has it.
+  final VoidCallback? onFrame;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2948,8 +3628,12 @@ class _SkyPick extends ConsumerWidget {
         ),
       );
     }
-    if (companionPortrait(context, ref)) {
-      return PhoneSkyPick(selection: selection, onImage: onImage);
+    if (companionPortrait(context, ref) || companionSideways(context, ref)) {
+      return PhoneSkyPick(
+        selection: selection,
+        onImage: onImage,
+        onFrame: onFrame,
+      );
     }
     // The card renders at once; the Art joins when the manifest and catalog
     // have loaded.
@@ -3091,11 +3775,202 @@ class _Fade extends StatelessWidget {
   }
 }
 
+/// The sideways banner's height, and the gap under it.
+const double _kBannerHeight = 50;
+const double _kBannerGap = 6;
+
+/// A sideways device window with a drawn control beside its rows.
+const double _kSideWindow = 560;
+
+double _sideNarrow(BuildContext context, double room) =>
+    math.min(room, kSidewaysPanelWidth * simpleRailScale(context));
+
+EdgeInsets _atLeast(EdgeInsets a, EdgeInsets b) => EdgeInsets.fromLTRB(
+  math.max(a.left, b.left),
+  math.max(a.top, b.top),
+  math.max(a.right, b.right),
+  math.max(a.bottom, b.bottom),
+);
+
+/// Where a sideways phone's panels stand, from the screen's edges: under the
+/// banner, left of the bar.
+EdgeInsets simpleSidePanelInsets(BuildContext context) {
+  final safe = _atLeast(MediaQuery.paddingOf(context), kSidewaysEdge);
+  return safe +
+      EdgeInsets.only(
+        top: _kBannerHeight + _kBannerGap,
+        right: kSideBarWidth * simpleRailScale(context) + AraSpace.s8,
+      );
+}
+
+/// Where a phone's sheet stands: at the foot over the deck, as wide as the
+/// screen; sideways at [alignment] beside the bar, [width] wide at 1x text.
+class _PhonePlace extends StatelessWidget {
+  const _PhonePlace({
+    required this.side,
+    this.alignment,
+    required this.width,
+    required this.child,
+  });
+
+  final bool side;
+
+  /// Null: at the foot, sideways in the right corner.
+  final Alignment? alignment;
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: side
+        ? alignment ?? Alignment.bottomRight
+        : alignment == Alignment.topCenter
+        ? Alignment.topCenter
+        : Alignment.bottomCenter,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: side ? width * simpleRailScale(context) : double.infinity,
+      ),
+      child: child,
+    ),
+  );
+}
+
+/// How many device icons the sideways banner shows, its last square being the
+/// "+N" for the others; null when all of them fit.
+int? _bannerFits(BuildContext context, WidgetRef ref, double room) {
+  final slots = ((room - _kBannerRest) / 44).floor();
+  final shown = _bannerDevices(ref).length;
+  return shown <= slots ? null : math.max(0, slots - 1);
+}
+
+/// What the banner's mark, line, buttons and margins take.
+const double _kBannerRest = 8 + 44 + 13 + 44.0 * 5 + 4 + 2;
+
+/// The devices on the banner, by their place in [TopEquipmentChips]: connected
+/// or at fault; with the link down, those last known.
+List<int> _bannerDevices(WidgetRef ref) => [
+  for (final (i, level) in TopEquipmentChips.levels(ref).indexed)
+    if (level != StatusLevel.disconnected) i,
+];
+
+/// The sideways banner's devices: as many icons as fit, then one square for the
+/// rest with the state behind it that most needs a look.
+class _BannerDevices extends ConsumerWidget {
+  const _BannerDevices({
+    required this.device,
+    required this.moreOpen,
+    required this.onMore,
+  });
+
+  /// The device whose window is open.
+  final String? device;
+  final bool moreOpen;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final devices = _bannerDevices(ref);
+    final levels = TopEquipmentChips.levels(ref);
+    final offline = !ref.watch(serverLinkUpProvider);
+    return EquipmentChipHideDisconnected(
+      child: Builder(
+        builder: (context) {
+          final chips = const TopEquipmentChips().chips(context);
+          return LayoutBuilder(
+            builder: (context, box) {
+              final slots = (box.maxWidth / 44).floor();
+              final fit = devices.length <= slots
+                  ? devices.length
+                  : math.max(0, slots - 1);
+              final rest = devices.skip(fit);
+              return Row(
+                children: [
+                  for (final i in devices.take(fit))
+                    EquipmentChipBanner(
+                      selected: device == TopEquipmentChips.panels[i],
+                      offline: offline,
+                      child: chips[i],
+                    ),
+                  if (rest.isNotEmpty)
+                    Semantics(
+                      key: const Key('simple-gear-button'),
+                      button: true,
+                      expanded: moreOpen,
+                      label: context.l10n.shellGearMore,
+                      excludeSemantics: true,
+                      onTap: onMore,
+                      child: BannerButton(
+                        selected:
+                            moreOpen ||
+                            rest.any(
+                              (i) => device == TopEquipmentChips.panels[i],
+                            ),
+                        filled: true,
+                        onTap: onMore,
+                        mark: BannerMark(
+                          offline: offline,
+                          level: rest
+                              .map((i) => levels[i])
+                              .reduce(
+                                (a, b) =>
+                                    statusLevelRank(b) > statusLevelRank(a)
+                                    ? b
+                                    : a,
+                              ),
+                        ),
+                        child: Text(
+                          '+${rest.length}',
+                          textScaler: TextScaler.noScaling,
+                          style: kSimpleText.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The last frame's histogram by itself, once it has data.
+class _FrameHistogram extends ConsumerWidget {
+  const _FrameHistogram();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = _histogramFrame(ref);
+    final histogram = id == null
+        ? null
+        : ref.watch(frameHistogramProvider(id)).asData?.value;
+    return histogram == null
+        ? const SizedBox.shrink()
+        : _HistogramBar(histogram, compact: true);
+  }
+}
+
+/// The sideways histogram at its widest at 1x text (pt-BR), with a gap.
+const double _kSideHistogram = 190;
+
 /// Where the sky page puts its own buttons with nothing over them, and how far
 /// from its right edge they and their cards reach on a phone held sideways
 /// (assets/stellarium/index.html).
 const double _kSkyTop = 88;
 const double _kSkyButtons = 386;
+
+/// On a phone held sideways: that page's column of buttons with the gap beside
+/// it, and how wide its cards are; the picked object's grows with the text.
+const double _kSkyColumn = 68;
+const double _kSkyCard = 300;
+
+double _skyCardWidth(BuildContext context, double room) =>
+    math.min(room - _kSkyColumn, _kSkyCard * simpleRailScale(context));
 
 /// The Settings veil on a phone held upright, less the deck's Stop in the
 /// bottom right corner: Stop is drawn under the veil there, and stays within
@@ -3338,6 +4213,9 @@ double _noteWidth(BuildContext context, WidgetRef ref) =>
 class _StatusStrip extends ConsumerWidget {
   const _StatusStrip({
     required this.stacked,
+    required this.side,
+    required this.open,
+    required this.device,
     required this.onAra,
     required this.onNotices,
     required this.onSearch,
@@ -3351,6 +4229,11 @@ class _StatusStrip extends ConsumerWidget {
   /// #1777 — an upright phone: the device icons are 44 px targets, and the
   /// "no devices" note takes a second row of its own ([_stripSecondRow]).
   final bool stacked;
+
+  /// A phone held sideways: one row, with what is open lit.
+  final bool side;
+  final _Popover open;
+  final String? device;
 
   /// Opens Settings › Devices (the no-devices note).
   final VoidCallback onDevices;
@@ -3382,10 +4265,18 @@ class _StatusStrip extends ConsumerWidget {
     final linkUp = ref.watch(serverLinkUpProvider) || leaving;
     final anyDevice = _anyDeviceShown(ref);
     final twoRows =
-        !_iconsFitStrip(context, ref) || (stacked && !anyDevice);
+        !side &&
+        (!_iconsFitStrip(context, ref) || (stacked && !anyDevice));
     // Only gear that's connected; a fault still shows. With none of it
     // showing, a note says so and opens Devices.
-    final devices = anyDevice && stacked
+    // Sideways a dropped link keeps the icons, hollow: the card says the rest.
+    final devices = side && _bannerDevices(ref).isNotEmpty && !leaving
+        ? _BannerDevices(
+            device: device,
+            moreOpen: gearOpen,
+            onMore: onGear,
+          )
+        : anyDevice && stacked
         ? _GearButton(open: gearOpen, onTap: onGear)
         : anyDevice
         ? EquipmentChipCompact(
@@ -3421,7 +4312,7 @@ class _StatusStrip extends ConsumerWidget {
     // Where the strip is narrow, 44 px each (the touch minimum) and no
     // hairline, so the device icons keep room.
     final narrow = stacked || MediaQuery.sizeOf(context).width < 440;
-    final tight = narrow
+    final tight = narrow || side
         ? IconButton.styleFrom(
             padding: EdgeInsets.zero,
             minimumSize: const Size.square(44),
@@ -3429,12 +4320,21 @@ class _StatusStrip extends ConsumerWidget {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           )
         : null;
+    // Sideways blue says "this is open", and a second tap closes it.
+    final blue = IconButton.styleFrom(
+      backgroundColor: AraColors.selectionBg,
+      foregroundColor: AraColors.selectionFg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AraRadius.simplePanel)),
+      ),
+    ).merge(tight);
+    ButtonStyle? lit(_Popover p) => side && open == p ? blue : tight;
     final mark = [
       // The brand is a control: it opens the OpenAstro Ara sheet (#1602).
       IconButton(
         key: const Key('simple-ara-mark'),
         icon: const AraMark(size: 30),
-        style: tight,
+        style: lit(_Popover.ara),
         tooltip: kAppName,
         onPressed: onAra,
       ),
@@ -3444,7 +4344,9 @@ class _StatusStrip extends ConsumerWidget {
         key: const Key('simple-ara-divider'),
         width: 1,
         height: 28,
-        margin: const EdgeInsets.only(left: AraSpace.s4, right: AraSpace.s12),
+        margin: side
+            ? const EdgeInsets.symmetric(horizontal: 6)
+            : const EdgeInsets.only(left: AraSpace.s4, right: AraSpace.s12),
         color: AraColors.border,
       ),
     ];
@@ -3452,7 +4354,9 @@ class _StatusStrip extends ConsumerWidget {
       NotificationBell(
         key: const Key('simple-bell'),
         iconSize: 22,
-        style: tight,
+        // Sideways the open list is under it: nothing to count.
+        counts: !side || open != _Popover.notices,
+        style: lit(_Popover.notices),
         onPressed: onNotices,
       ),
       // Simple Mode's own search: the sky, its settings, its modes and
@@ -3460,7 +4364,7 @@ class _StatusStrip extends ConsumerWidget {
       IconButton(
         key: const Key('simple-search-button'),
         icon: const Icon(Icons.search, size: 22),
-        style: tight,
+        style: lit(_Popover.search),
         tooltip: context.l10n.shellSearch,
         onPressed: onSearch,
       ),
@@ -3479,11 +4383,15 @@ class _StatusStrip extends ConsumerWidget {
       SwitchLookButton(style: tight, onPressed: onFullUi),
       IconButton(
         icon: const Icon(Icons.settings_outlined, size: 22),
-        style: tight,
+        style: lit(_Popover.menu),
         tooltip: context.l10n.shellSettings,
         onPressed: onSettings,
       ),
-      ShutdownButton(style: tight),
+      ShutdownButton(
+        style: side && ref.watch(shutdownProvider.select((s) => s.open))
+            ? blue
+            : tight,
+      ),
     ];
     return SimplePanel(
       padding: const EdgeInsets.only(left: 8, right: 4),
@@ -3604,7 +4512,11 @@ class _GearButton extends ConsumerWidget {
 /// What [_GearButton] opens: a tile a device, connected or at fault, and one
 /// to all of them in Settings.
 class _GearPanel extends ConsumerWidget {
-  const _GearPanel({required this.onClose, required this.onAll});
+  const _GearPanel({this.from, required this.onClose, required this.onAll});
+
+  /// Sideways: how many devices the banner shows itself; the rest are here.
+  /// Null: all of them.
+  final int? from;
 
   final VoidCallback onClose;
   final VoidCallback onAll;
@@ -3619,7 +4531,27 @@ class _GearPanel extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PhoneSheetHeader(title: l10n.shellGear, onClose: onClose),
+          PhoneSheetHeader(
+            title: from == null ? l10n.shellGear : l10n.shellGearMore,
+            about: from == null
+                ? null
+                : Text(
+                    l10n.shellGearConnected(
+                      ref.watch(serverLinkUpProvider)
+                          ? _bannerDevices(ref)
+                                .skip(from!)
+                                .map((i) => TopEquipmentChips.levels(ref)[i])
+                                .where(
+                                  (l) =>
+                                      l == StatusLevel.active ||
+                                      l == StatusLevel.connected,
+                                )
+                                .length
+                          : 0,
+                    ),
+                  ),
+            onClose: onClose,
+          ),
           Flexible(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
@@ -3634,14 +4566,47 @@ class _GearPanel extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const TopEquipmentChips(),
+                          if (from case final from?)
+                            Builder(
+                              builder: (context) {
+                                final chips = const TopEquipmentChips().chips(
+                                  context,
+                                );
+                                final shown = _bannerDevices(
+                                  ref,
+                                ).skip(from).toList();
+                                // Row by row, for tiles of one height.
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (var at = 0; at < shown.length; at += across)
+                                      IntrinsicHeight(
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            for (final i
+                                                in shown.skip(at).take(across))
+                                              chips[i],
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
+                            )
+                          else
+                            const TopEquipmentChips(),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
                             child: PhoneGroup(
                               rows: [
                                 PhoneRow(
                                   key: const Key('simple-gear-all'),
-                                  label: l10n.shellGearAll,
+                                  label: from == null
+                                      ? l10n.shellGearAll
+                                      : l10n.shellGearSettings,
                                   onTap: onAll,
                                 ),
                               ],
@@ -4527,6 +5492,18 @@ class _GuidingBar extends ConsumerWidget {
   }
 }
 
+/// The small graph in the guiding line of a phone held sideways.
+class _GuideTrace extends ConsumerWidget {
+  const _GuideTrace();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => CustomPaint(
+    key: const Key('simple-guide-trace'),
+    painter: _TracePainter(ref.watch(guideStepsProvider)),
+    size: Size.infinite,
+  );
+}
+
 /// The last minute or so of RA (blue, solid) and Dec (light red, dashed)
 /// guide error, centred on zero and scaled to the largest excursion shown.
 class _TracePainter extends CustomPainter {
@@ -4600,8 +5577,9 @@ String? _histogramFrame(WidgetRef ref) =>
     : ref.watch(lastCapturedFrameIdProvider);
 
 /// Whether the bottom row has anything to show.
-bool _statsShown(WidgetRef ref) {
-  if (_guidingShown(ref)) return true;
+bool _statsShown(WidgetRef ref) => _guidingShown(ref) || _histogramShown(ref);
+
+bool _histogramShown(WidgetRef ref) {
   final id = _histogramFrame(ref);
   return id != null &&
       ref.watch(
@@ -4633,46 +5611,56 @@ class _StatsRow extends ConsumerWidget {
 }
 
 class _HistogramBar extends StatelessWidget {
-  const _HistogramBar(this.h);
+  const _HistogramBar(this.h, {this.compact = false});
 
   final FrameHistogram h;
 
+  /// On a phone held sideways: no wider than its words and a small curve.
+  final bool compact;
+
   @override
-  Widget build(BuildContext context) => SimplePanel(
-    padding: const EdgeInsets.symmetric(horizontal: AraSpace.s16),
-    child: Row(
+  Widget build(BuildContext context) {
+    final words = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Flexible(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.l10n.shellHistogram,
-                style: kSimpleText,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              Text(
-                context.l10n.shellHistogramMedian(h.median.round()),
-                style: AraText.caption,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
+        Text(
+          context.l10n.shellHistogram,
+          style: compact
+              ? kSimpleText.copyWith(fontWeight: FontWeight.w600, height: 1.15)
+              : kSimpleText,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: HistogramCurve(
-            h.bins,
-            key: const Key('simple-histogram'),
-            height: 36,
-          ),
+        Text(
+          context.l10n.shellHistogramMedian(h.median.round()),
+          style: AraText.caption,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ],
-    ),
-  );
+    );
+    final curve = HistogramCurve(
+      h.bins,
+      key: const Key('simple-histogram'),
+      height: compact ? 30 : 36,
+    );
+    return SimplePanel(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? AraSpace.s12 : AraSpace.s16,
+      ),
+      child: Row(
+        mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          compact ? words : Flexible(child: words),
+          SizedBox(width: compact ? 10 : 14),
+          compact
+              ? SizedBox(width: 60, child: curve)
+              : Expanded(child: curve),
+        ],
+      ),
+    );
+  }
 }
 
 /// One segment of a Simple Mode switch (the mode switcher, Loop / Single):
@@ -4757,8 +5745,11 @@ class SimpleSegments<T> extends StatelessWidget {
     this.expand = true,
     this.group,
     this.shrinkToFit = false,
+    this.padding = const EdgeInsets.symmetric(horizontal: 14),
   });
 
+  /// Around each label.
+  final EdgeInsetsGeometry padding;
   final List<(T, String, String)> options;
   final T? selected;
   final ValueChanged<T>? onPick;
@@ -4785,6 +5776,7 @@ class SimpleSegments<T> extends StatelessWidget {
               label: label,
               group: group,
               shrinkToFit: shrinkToFit,
+              padding: padding,
               selected: value == selected,
               radius: AraRadius.container,
               onTap: onPick == null || value == selected
@@ -4882,7 +5874,11 @@ class _SettingsSheet extends ConsumerStatefulWidget {
     required this.onGuiderPage,
     this.revealStorage = false,
     this.onOpenGuider,
+    this.row,
   });
+
+  /// Sideways, the row of Rig that is open.
+  final String? row;
 
   /// The section it opens on.
   final String section;
@@ -4916,6 +5912,30 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
   /// On a phone: the list of sections, not one of them.
   late bool _list = widget.phone && widget.list;
 
+  /// Sideways, the row of Rig that is open in place.
+  late String? _row = widget.revealStorage ? 'storage' : widget.row;
+
+  /// Sideways the list shows the section it opened on, however far down.
+  final _openedOn = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_openedOn.currentContext case final row?) {
+        unawaited(
+          Scrollable.ensureVisible(
+            row,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ),
+        );
+      }
+    });
+  }
+
+  /// The picked section keeps its state when the phone turns.
+  final _bodies = <String, GlobalKey>{};
+
   void _open(String section) => setState(() {
     _section = section;
     _list = false;
@@ -4948,16 +5968,25 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
     );
     Icon glyph(IconData icon) =>
         Icon(icon, size: 20, color: AraColors.textSecondary);
+    final sideways = phoneIsSideways(context);
+    // Large text leaves two columns no room for their words.
+    final panes =
+        sideways && MediaQuery.textScalerOf(context).scale(1) <= 1.3;
+    final kept = KeyedSubtree(
+      key: _bodies.putIfAbsent(_section, GlobalKey.new),
+      child: body,
+    );
     final title = switch (_section) {
-      _ when _list => l10n.shellSettings,
+      _ when _list || panes => l10n.shellSettings,
       'Rig' => l10n.shellSectionRig,
+      'Optics' => l10n.shellSettingsOptics,
       'Devices' => l10n.shellSectionDevices,
       _ =>
         devices.where((d) => d.$1 == _section).firstOrNull?.$2 ??
             l10n.shellSectionDevices,
     };
     return PopScope(
-      canPop: _list,
+      canPop: _list || panes,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) setState(() => _list = true);
       },
@@ -4966,9 +5995,11 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
         child: PhoneSheet(
           key: const Key('simple-menu'),
           title: title,
-          onBack: _list ? null : () => setState(() => _list = true),
+          onBack: _list || panes ? null : () => setState(() => _list = true),
           onClose: widget.onClose,
-          child: _list
+          child: panes
+              ? _panes(devices, glyph, kept)
+              : _list
               ? PhoneSheetBody(
                   children: [
                     PhoneGroup(
@@ -4993,7 +6024,7 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                             final mm? when mm > 0 => '${mm.round()} mm',
                             _ => null,
                           },
-                          onTap: () {
+                          onTap: sideways ? null : () {
                             _open('Rig');
                             WidgetsBinding.instance.addPostFrameCallback(
                               (_) => _ThisRig._reveal(_ThisRig.opticsKey, 0),
@@ -5042,10 +6073,83 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                 )
               : PhoneSheetBody(
                   key: ValueKey(_section),
-                  children: [body],
+                  children: [kept],
                 ),
         ),
       ),
+    );
+  }
+
+  /// Sideways: the sections on the left, the picked one on the right.
+  Widget _panes(
+    List<(String, String, Widget Function(Color), bool)> devices,
+    Widget Function(IconData) glyph,
+    Widget body,
+  ) {
+    final l10n = context.l10n;
+    Widget row(String name, String title, Widget icon, {VoidCallback? onTap}) {
+      final picked = onTap == null && _section == name;
+      return Semantics(
+        key: name == widget.section ? _openedOn : null,
+        selected: picked,
+        child: Material(
+          color: picked ? AraColors.selectionTint : Colors.transparent,
+          child: PhoneRow(
+            key: Key(
+              onTap == null ? 'simple-menu-nav-$name' : 'simple-all-settings',
+            ),
+            leading: SizedBox(width: 24, child: Center(child: icon)),
+            label: title,
+            chevron: onTap != null,
+            onTap: onTap ?? () => _open(name),
+          ),
+        ),
+      );
+    }
+
+    const pad = AraSpace.s8;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 208 * simpleRailScale(context),
+          child: SingleChildScrollView(
+            key: const Key('simple-menu-list'),
+            padding: const EdgeInsets.fromLTRB(pad, 0, 0, pad),
+            child: PhoneGroup(
+              rows: [
+                row('Rig', l10n.shellSectionRig, glyph(Icons.memory)),
+                row(
+                  'Optics',
+                  l10n.settingsOpticsShort,
+                  glyph(Icons.center_focus_weak),
+                ),
+                for (final (name, label, icon, _) in devices)
+                  row(name, label, icon(AraColors.textSecondary)),
+                row(
+                  'Devices',
+                  l10n.shellGearAll,
+                  glyph(Icons.settings_input_component_outlined),
+                ),
+                row(
+                  'All',
+                  l10n.settingsAll,
+                  glyph(Icons.tune),
+                  onTap: widget.onAll,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            // Another section starts at its top.
+            key: ValueKey(_section),
+            padding: const EdgeInsets.fromLTRB(pad, 0, pad, pad),
+            child: PhoneLines(gap: pad, children: [body]),
+          ),
+        ),
+      ],
     );
   }
 
@@ -5146,10 +6250,16 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
       ...devices,
     ];
     final body = switch (_section) {
-                'Rig' => _ThisRig(
+                'Rig' || 'Optics' => _ThisRig(
+                  part: _section,
                   onClose: widget.onClose,
                   onOpenGuider: widget.onOpenGuider,
                   revealStorage: widget.revealStorage,
+                  openRow: _row,
+                  onRow: (row, {open = false}) => setState(
+                    () => _row = _row == row && !open ? null : row,
+                  ),
+                  onOptics: () => _open('Optics'),
                 ),
                 'Camera' => const SimpleCameraWindow(inSettings: true),
                 'Mount' => const SimpleMountWindow(inSettings: true),
@@ -6313,7 +7423,22 @@ class _ThisRig extends ConsumerWidget {
     required this.onClose,
     this.onOpenGuider,
     this.revealStorage = false,
+    this.part = 'Rig',
+    this.openRow,
+    this.onRow,
+    this.onOptics,
   });
+
+  /// 'Optics': the telescope and the cameras alone, a page of its own on a
+  /// phone held sideways.
+  final String part;
+
+  /// Sideways, the row that is open in place, and a tap on one.
+  final String? openRow;
+  final void Function(String row, {bool open})? onRow;
+
+  /// Sideways, for the Rig setup header's fixes.
+  final VoidCallback? onOptics;
 
   final VoidCallback onClose;
   final VoidCallback? onOpenGuider;
@@ -6533,54 +7658,7 @@ class _ThisRig extends ConsumerWidget {
         ],
       ),
     );
-    return PanelLines(
-      spacing: AraSpace.s8,
-      lines: [
-        // #1562 — while the rig still lacks a fact the first night needs.
-        PhoneLoose(child: SimpleRigSetupHeader(
-          onFix: (gap) {
-            switch (gap) {
-              case RigSetupGap.site:
-                // The bottom, so the latitude and longitude above show too.
-                _reveal(_siteKey, 1);
-              case RigSetupGap.guideScope:
-                _reveal(_guideKey, 0);
-              case RigSetupGap.mainOptics:
-                _reveal(opticsKey, 0);
-              case RigSetupGap.guiderCalibration:
-                onOpenGuider?.call();
-              case RigSetupGap.guideDarks:
-                showGuideDarksDialog(context);
-            }
-          },
-        )),
-        const PhoneLoose(child: SimpleSystemPanel(expand: true)),
-        Column(
-          children: [
-            _ChangeRow(
-              buttonKey: const Key('simple-rig-change-rig'),
-              label: l10n.shellName,
-              value: server == null ? '—' : server.mdnsName ?? server.hostname,
-              change: l10n.shellChangeRig,
-              onTap: () => _changeRigOrProfile(ref, onClose, rig: true),
-            ),
-            _ChangeRow(
-              buttonKey: const Key('simple-rig-change-profile'),
-              label: l10n.shellProfile,
-              value: profile ?? '—',
-              change: l10n.shellChangeProfile,
-              onTap: () => _changeRigOrProfile(ref, onClose, rig: false),
-            ),
-          ],
-        ),
-        if (running)
-          Text(
-            l10n.shellPlanRunning,
-            style: AraText.caption.copyWith(color: AraColors.accentBusy),
-          ),
-        // The telescope and the site: set once, kept in the profile (plate
-        // solving, framing and the night's times use them).
-        _RigBreak(key: opticsKey),
+    final optics = <Widget>[
         // Null until the profile's copy is in from the rig (ADR 0015): the
         // rows say so, with Retry, and nothing can be sent.
         if (ref.watch(opticsSettingsProvider) case final optics
@@ -6687,6 +7765,8 @@ class _ThisRig extends ConsumerWidget {
             final phd2 => _micrometres(l10n, phd2.guidePixelSize),
           },
         ),
+    ];
+    final siteLines = <Widget>[
         // Null until the profile's copy is in from the rig (ADR 0015): the
         // rows say so, with Retry, and nothing can be sent.
         if (ref.watch(siteSettingsProvider) case final site
@@ -6753,7 +7833,8 @@ class _ThisRig extends ConsumerWidget {
             label: Text(l10n.shellUseLocation(thisDeviceLabel(clientPlatform))),
           ),
         ),
-        const Divider(height: AraSpace.s16),
+    ];
+    final pier =
         toggle(
           'pier',
           l10n.shellPermanentPier,
@@ -6772,7 +7853,8 @@ class _ThisRig extends ConsumerWidget {
               );
             }
           },
-        ),
+        );
+    final languages =
         // Each language in its own words; System follows the device.
         Wrap(
           spacing: AraSpace.s12,
@@ -6802,11 +7884,8 @@ class _ThisRig extends ConsumerWidget {
               ),
             ),
           ],
-        ),
-        const Divider(height: AraSpace.s16),
-        SimpleStorageBlock(reveal: revealStorage),
-        const Divider(height: AraSpace.s16),
-        const SimpleLogsBlock(),
+        );
+    final links = <Widget>[
         // Rare: the full UI's own, as pages.
         _LinkRow(
           key: const Key('simple-help'),
@@ -6818,7 +7897,8 @@ class _ThisRig extends ConsumerWidget {
           l10n.preSleepTitle,
           onTap: () => unawaited(openPreSleepPage(context)),
         ),
-        const Divider(height: AraSpace.s16),
+    ];
+    final versions =
         // Every version on the rig, for a bug report or a support question;
         // a part the rig can't read is left out. Last, as in each device's
         // window in Settings. Under it, #2093's warning when the server is
@@ -6861,10 +7941,274 @@ class _ThisRig extends ConsumerWidget {
             ),
             VersionMismatchWarning(serverVersion: rig?.daemonVersion),
           ],
+        );
+    final setup =
+        // #1562 — while the rig still lacks a fact the first night needs.
+        PhoneLoose(child: SimpleRigSetupHeader(
+          onFix: (gap) {
+            switch (gap) {
+              case RigSetupGap.site when PhoneLook.sidewaysOf(context):
+                onRow?.call('site', open: true);
+              case RigSetupGap.guideScope || RigSetupGap.mainOptics
+                  when PhoneLook.sidewaysOf(context):
+                onOptics?.call();
+              case RigSetupGap.site:
+                // The bottom, so the latitude and longitude above show too.
+                _reveal(_siteKey, 1);
+              case RigSetupGap.guideScope:
+                _reveal(_guideKey, 0);
+              case RigSetupGap.mainOptics:
+                _reveal(opticsKey, 0);
+              case RigSetupGap.guiderCalibration:
+                onOpenGuider?.call();
+              case RigSetupGap.guideDarks:
+                showGuideDarksDialog(context);
+            }
+          },
+        ));
+    if (part == 'Optics') {
+      return PanelLines(spacing: AraSpace.s8, lines: optics);
+    }
+    if (PhoneLook.sidewaysOf(context)) {
+      return _sideways(
+        context,
+        ref,
+        setup: setup,
+        name: server == null ? '—' : server.mdnsName ?? server.hostname,
+        profile: profile ?? '—',
+        running: running,
+        site: [...siteLines, pier],
+        languages: languages,
+        links: links,
+        versions: versions,
+        version: version,
+      );
+    }
+    return PanelLines(
+      spacing: AraSpace.s8,
+      lines: [
+        setup,
+        const PhoneLoose(child: SimpleSystemPanel(expand: true)),
+        Column(
+          children: [
+            _ChangeRow(
+              buttonKey: const Key('simple-rig-change-rig'),
+              label: l10n.shellName,
+              value: server == null ? '—' : server.mdnsName ?? server.hostname,
+              change: l10n.shellChangeRig,
+              onTap: () => _changeRigOrProfile(ref, onClose, rig: true),
+            ),
+            _ChangeRow(
+              buttonKey: const Key('simple-rig-change-profile'),
+              label: l10n.shellProfile,
+              value: profile ?? '—',
+              change: l10n.shellChangeProfile,
+              onTap: () => _changeRigOrProfile(ref, onClose, rig: false),
+            ),
+          ],
         ),
+        if (running)
+          Text(
+            l10n.shellPlanRunning,
+            style: AraText.caption.copyWith(color: AraColors.accentBusy),
+          ),
+        // The telescope and the site: set once, kept in the profile (plate
+        // solving, framing and the night's times use them).
+        _RigBreak(key: opticsKey),
+        ...optics,
+        ...siteLines,
+        const Divider(height: AraSpace.s16),
+        pier,
+        languages,
+        const Divider(height: AraSpace.s16),
+        SimpleStorageBlock(reveal: revealStorage),
+        const Divider(height: AraSpace.s16),
+        const SimpleLogsBlock(),
+        ...links,
+        const Divider(height: AraSpace.s16),
+        versions,
       ],
     );
   }
+
+  /// Sideways a row each, what it holds opening in place under it.
+  Widget _sideways(
+    BuildContext context,
+    WidgetRef ref, {
+    required Widget setup,
+    required String name,
+    required String profile,
+    required bool running,
+    required List<Widget> site,
+    required Widget languages,
+    required List<Widget> links,
+    required Widget versions,
+    required String? version,
+  }) {
+    final l10n = context.l10n;
+    final at = ref.watch(siteSettingsProvider).value;
+    final space = ref.watch(storageSpaceProvider).value?.freeBytes;
+    final language = appLanguages
+        .where((l) => l.$2 == ref.watch(appLocaleProvider))
+        .firstOrNull;
+    String degrees(double v) => '${v.toStringAsFixed(1).replaceFirst('-', '−')}°';
+    Widget row(String id, String label, String? value, List<Widget> inside) =>
+        _InPlaceRow(
+          id: id,
+          label: label,
+          value: value,
+          open: openRow == id,
+          onTap: () => onRow?.call(id),
+          children: inside,
+        );
+    return PhoneLines(
+      gap: AraSpace.s8,
+      children: [
+        setup,
+        PhoneGroup(
+          rows: [
+            PhoneRow(
+              key: const Key('simple-rig-change-rig'),
+              label: l10n.shellName,
+              value: name,
+              onTap: () => _changeRigOrProfile(ref, onClose, rig: true),
+            ),
+            row(
+              'site',
+              l10n.settingsSiteTime,
+              at == null
+                  ? '—'
+                  : at.latitudeDeg == 0 && at.longitudeDeg == 0
+                  ? l10n.shellNotSet
+                  : '${degrees(at.latitudeDeg)}, ${degrees(at.longitudeDeg)}',
+              site,
+            ),
+            PhoneRow(
+              key: const Key('simple-rig-change-profile'),
+              label: l10n.shellProfile,
+              value: profile,
+              onTap: () => _changeRigOrProfile(ref, onClose, rig: false),
+            ),
+            if (running)
+              PhoneNote(l10n.shellPlanRunning, color: AraColors.accentBusy),
+            row(
+              'storage',
+              l10n.settingsStorageHealth,
+              space == null ? '—' : simpleFree(l10n, space),
+              [
+                const SimpleSystemPanel(expand: true),
+                SimpleStorageBlock(reveal: revealStorage),
+              ],
+            ),
+            row(
+              'language',
+              l10n.shellLanguage,
+              language?.$3 ?? l10n.shellLanguageSystem,
+              [languages],
+            ),
+          ],
+        ),
+        PhoneGroup(
+          rows: [
+            row('logs', l10n.shellLogs, null, const [SimpleLogsBlock()]),
+            for (final link in links) PhoneCell(child: link),
+            row('versions', l10n.searchSettingVersions, version, [versions]),
+          ],
+        ),
+        // The warning shows with the row closed too.
+        if (openRow != 'versions')
+          VersionMismatchWarning(
+            serverVersion: ref.watch(daemonVersionsProvider).value?.daemonVersion,
+          ),
+      ],
+    );
+  }
+}
+
+/// A row of a sideways panel whose settings open under it, in its card.
+class _InPlaceRow extends StatefulWidget {
+  const _InPlaceRow({
+    required this.id,
+    required this.label,
+    this.value,
+    required this.open,
+    required this.onTap,
+    required this.children,
+  });
+
+  final String id;
+  final String label;
+  final String? value;
+  final bool open;
+  final VoidCallback onTap;
+  final List<Widget> children;
+
+  @override
+  State<_InPlaceRow> createState() => _InPlaceRowState();
+}
+
+class _InPlaceRowState extends State<_InPlaceRow> {
+  @override
+  void didUpdateWidget(_InPlaceRow old) {
+    super.didUpdateWidget(old);
+    if (!widget.open || old.open) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          context,
+          duration: reduceMotionOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => PhoneLines(
+    children: [
+      Semantics(
+        expanded: widget.open,
+        child: PhoneRow(
+          key: Key('simple-rig-row-${widget.id}'),
+          label: widget.label,
+          chevron: false,
+          onTap: widget.onTap,
+          trailing: Padding(
+            padding: const EdgeInsets.only(right: AraSpace.s8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: AraSpace.s12,
+              children: [
+                if (widget.value case final value?)
+                  Flexible(
+                    child: Text(
+                      value,
+                      textAlign: TextAlign.right,
+                      style: kPhoneText.copyWith(
+                        color: AraColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                Icon(
+                  widget.open ? Icons.expand_less : Icons.expand_more,
+                  size: 20,
+                  color: AraColors.textTertiary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (widget.open)
+        for (final child in widget.children)
+          PhoneCell(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: child,
+          ),
+    ],
+  );
 }
 
 /// The rule over the Rig page's telescope, which the page scrolls to; on an
@@ -7598,6 +8942,11 @@ class _DeviceAbout extends ConsumerWidget {
       ),
       _ => (simpleDeviceDot(status), status?.name ?? ''),
     };
+    // Sideways the banner has the dot, and the header has the room for what
+    // the device does now.
+    if (PhoneLook.sidewaysOf(context) && (status?.isConnected ?? true)) {
+      return Text(simpleDeviceDoing(context, status) ?? name);
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: AraSpace.s8,

@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../widgets/adaptive_dialog.dart';
 import '../../widgets/adaptive_controls.dart';
 import '../../widgets/guider/frame_guiding_lines.dart';
+import '../simple/phone_page.dart';
 
 /// §40.5 frame viewer over the live wire model. 12f.2 shipped the pinch-zoom
 /// thumbnail + metadata; this slice adds the §65 stretched preview — a palette
@@ -304,6 +305,7 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
         ? f.exposureSeconds.toStringAsFixed(0)
         : f.exposureSeconds.toString();
     final d = _detail;
+    final sideways = phonePageSideways(context);
     final rows = <(String, String)>[
       ('Type', f.frameType),
       ('Filter', f.filterName ?? '—'),
@@ -324,36 +326,50 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
       ],
       ('HFR', f.hfr?.toStringAsFixed(2) ?? '—'),
       ('Stars', f.starCount?.toString() ?? '—'),
-      ('Captured', f.capturedUtc.toIso8601String()),
+      (
+        'Captured',
+        // In the narrow column the day and the time may take a line each.
+        sideways
+            ? f.capturedUtc.toIso8601String().replaceFirst('T', ' ')
+            : f.capturedUtc.toIso8601String(),
+      ),
     ];
 
+    final title = '${f.filterName ?? f.frameType} · ${exposure}s';
+    // §65 stretch picker — server-side render per palette.
+    final palette = DropdownButton<String>(
+      value: _stretch,
+      underline: const SizedBox.shrink(),
+      items: [
+        for (final p in _palettes) DropdownMenuItem(value: p, child: Text(p)),
+      ],
+      onChanged: _loading
+          ? null
+          : (v) {
+              if (v == null || v == _stretch) return;
+              setState(() => _stretch = v);
+              _load();
+            },
+    );
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          '${f.filterName ?? f.frameType} · ${exposure}s',
-          style: const TextStyle(fontSize: 14),
-        ),
-        actions: [
-          // §65 stretch picker — server-side render per palette.
-          DropdownButton<String>(
-            value: _stretch,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final p in _palettes)
-                DropdownMenuItem(value: p, child: Text(p)),
-            ],
-            onChanged: _loading
-                ? null
-                : (v) {
-                    if (v == null || v == _stretch) return;
-                    setState(() => _stretch = v);
-                    _load();
-                  },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Column(
+      appBar: sideways
+          ? pageBar(context, title: title, about: palette, AppBar())
+          : AppBar(
+              title: Text(title, style: const TextStyle(fontSize: 14)),
+              actions: [palette, const SizedBox(width: 8)],
+            ),
+      // Sideways the facts stand beside the picture, clear of a camera cutout:
+      // under it they took half the height.
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        left: sideways,
+        right: sideways,
+        child: Flex(
+        direction: sideways ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: sideways
+            ? CrossAxisAlignment.stretch
+            : CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Stack(
@@ -426,14 +442,18 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
             ),
           ),
           Container(
-            width: double.infinity,
+            width: sideways ? 252 : double.infinity,
             color: AraColors.bgPanel,
-            padding: const EdgeInsets.all(12),
+            padding: sideways
+                ? const EdgeInsets.fromLTRB(12, 4, 12, 0)
+                : const EdgeInsets.all(12),
             // The info scrolls on a short screen (a phone) so the picture keeps
             // most of it, now that a guided light adds its Guiding lines.
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.45,
-            ),
+            constraints: sideways
+                ? null
+                : BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+                  ),
             child: SingleChildScrollView(
               child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -448,7 +468,13 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
                             ? null
                             : () => _setRating(star == _rating ? 0 : star),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          // A finger's size sideways.
+                          padding: sideways
+                              ? const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                  vertical: 13,
+                                )
+                              : const EdgeInsets.symmetric(horizontal: 2),
                           child: Icon(
                             star <= _rating ? Icons.star : Icons.star_border,
                             size: 18,
@@ -518,6 +544,7 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
             ),
           ),
         ],
+      ),
       ),
     );
   }

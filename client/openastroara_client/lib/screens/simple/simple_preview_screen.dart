@@ -10,6 +10,7 @@ import '../../state/guider/guider_live_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../widgets/imaging/guide_camera_panel.dart' show GuideCameraView, GuideMarksPainter;
+import 'companion_portrait_shell.dart' show companionSideways;
 import 'simple_focus_frame.dart';
 import 'simple_preview_panel.dart';
 import 'simple_screen.dart';
@@ -29,6 +30,14 @@ class SimplePreviewScreen extends SimpleScreen {
     width: 280,
     child: SimpleSettingsPopover(onGuiderPage: host.onGuiderPage),
   );
+
+  /// Sideways, which camera: a row of its own would take the height.
+  @override
+  Widget? phoneAbout(BuildContext context, WidgetRef ref) =>
+      companionSideways(context, ref) &&
+          SimplePreviewCameraPick.inHeader(context)
+      ? const SimplePreviewCameraPick()
+      : null;
 
   @override
   Widget get shutter => const SimpleShutter();

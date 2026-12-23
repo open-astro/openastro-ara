@@ -824,31 +824,22 @@ void main() {
   );
 
   testWidgets(
-    'a phone on its side (844x390) keeps the narrow layout: the rails, no deck',
+    'a phone on its side (844x390) has one bar down the right with STOP at its foot, no deck',
     (tester) async {
       await _pump(tester, _landscape);
-      // Today's right rail is 2 px too tall for 390 px; the layout is not ours to change here.
-      tester.takeException();
+      expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('companion-deck')), findsNothing);
-      expect(
-        tester.getCenter(find.byKey(const Key('simple-sky'))).dx,
-        lessThan(100),
-        reason: 'left rail',
-      );
-      expect(
-        tester.getCenter(find.byKey(const Key('simple-mode'))).dx,
-        greaterThan(744),
-        reason: 'right rail',
-      );
+      for (final key in ['companion-menu-button', 'simple-sky', 'simple-shutter', 'simple-settings']) {
+        final at = tester.getRect(find.byKey(Key(key)));
+        expect(at.left, greaterThan(744), reason: key);
+        expect(at.bottom, lessThanOrEqualTo(tester.getRect(stop).top), reason: key);
+      }
       expect(
         tester.getCenter(stop).dx,
         greaterThan(744),
-        reason: 'STOP below the right rail',
+        reason: 'STOP at its foot',
       );
       expect(tester.getCenter(stop).dy, greaterThan(300));
-      expect(find.byKey(const Key('simple-mode')), findsOneWidget);
-      expect(find.byKey(const Key('simple-stats')), findsOneWidget);
-      expect(find.byKey(const Key('simple-settings')), findsOneWidget);
       expect(stop, findsOneWidget);
     },
   );

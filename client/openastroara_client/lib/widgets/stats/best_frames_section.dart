@@ -3,9 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/stats/best_frame.dart';
 import '../../state/stats/best_frames_state.dart';
+import '../../screens/simple/phone_page.dart' show phonePageSideways;
+import '../../screens/simple/phone_sheet.dart';
+import '../../state/library/live_library_state.dart' show libraryApiProvider;
 import '../../theme/ara_colors.dart';
+import '../../theme/ara_metrics.dart';
 import 'stats_format.dart';
 import '../adaptive_controls.dart';
 import 'stats_pull_refresh.dart';
@@ -55,6 +60,10 @@ class _BestFramesSectionState extends ConsumerState<BestFramesSection>
     final frames = async.asData?.value;
     final spinning = _refreshing || (async.isLoading && frames == null);
 
+    if (phonePageSideways(context) && (frames?.isNotEmpty ?? false)) {
+      return _sideways(frames!);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -75,6 +84,81 @@ class _BestFramesSectionState extends ConsumerState<BestFramesSection>
         const SizedBox(height: 8),
         if (_staleError && frames != null) const _StaleBanner(),
         _body(async, frames),
+      ],
+    );
+  }
+
+  /// Every frame, or the best two.
+  bool _all = false;
+
+  /// The best of them with their pictures, the others behind a button.
+  Widget _sideways(List<BestFrame> frames) {
+    final l10n = context.l10n;
+    final api = ref.watch(libraryApiProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_staleError) const _StaleBanner(),
+        PhoneGroup(
+          head: l10n.statsBestFrames,
+          rows: [
+            for (final f in _all ? frames : frames.take(2))
+              PhoneRow(
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(AraRadius.field),
+                  child: SizedBox.square(
+                    dimension: 44,
+                    child: ColoredBox(
+                      color: AraColors.bgInput,
+                      child: api == null
+                          ? null
+                          : Image.network(
+                              api.thumbnailUrl(f.frameId),
+                              fit: BoxFit.cover,
+                              excludeFromSemantics: true,
+                              errorBuilder: (_, _, _) => const Icon(
+                                Icons.image_outlined,
+                                size: 20,
+                                color: AraColors.textDisabled,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+                label: f.targetName.isEmpty
+                    ? l10n.statsUnnamedTarget
+                    : f.targetName,
+                sub: [
+                  ?f.filterName,
+                  if (f.capturedUtc != null) formatStatsDate(f.capturedUtc),
+                ].join(' · '),
+                trailing: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      f.compositeScore.toStringAsFixed(2),
+                      style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    Text(l10n.statsScore, style: kSimpleUnit),
+                  ],
+                ),
+              ),
+            if (frames.length > 2)
+              PhoneRow(
+                key: const Key('stats-best-all'),
+                label: _all
+                    ? l10n.libraryFewer
+                    : l10n.libraryAll(frames.length),
+                chevron: false,
+                trailing: Icon(
+                  _all ? Icons.expand_less : Icons.expand_more,
+                  color: AraColors.textSecondary,
+                ),
+                onTap: () => setState(() => _all = !_all),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -124,11 +208,13 @@ class _StaleBanner extends StatelessWidget {
         children: [
           const Icon(Icons.sync_problem, size: 14, color: AraColors.accentBusy),
           const SizedBox(width: 6),
-          Text(
-            'Couldn’t refresh — showing the last loaded frames.',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: AraColors.accentBusy,
-                ),
+          Flexible(
+            child: Text(
+              'Couldn’t refresh — showing the last loaded frames.',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AraColors.accentBusy,
+                  ),
+            ),
           ),
         ],
       ),

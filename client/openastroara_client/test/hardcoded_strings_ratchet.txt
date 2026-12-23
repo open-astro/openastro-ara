@@ -7,7 +7,7 @@ lib/models/sequence/instruction_catalog.dart 30
 lib/models/sequence/trigger_catalog.dart 10
 lib/screens/calibration/calibration_screen.dart 59
 lib/screens/library/image_library_screen.dart 25
-lib/screens/library/live_frame_viewer_screen.dart 5
+lib/screens/library/live_frame_viewer_screen.dart 4
 lib/screens/settings/panels/about_panel.dart 15
 lib/screens/settings/panels/camera_electronics_panel.dart 16
 lib/screens/settings/panels/diagnostics_mode_panel.dart 12
@@ -129,7 +129,7 @@ lib/widgets/sky_atlas/target_preview.dart 8
 lib/widgets/sky_atlas/tonight_sky_panel.dart 36
 lib/widgets/stats/achievements_section.dart 6
 lib/widgets/stats/best_frames_section.dart 4
-lib/widgets/stats/charts/calendar_heatmap.dart 8
+lib/widgets/stats/charts/calendar_heatmap.dart 7
 lib/widgets/stats/charts/chart_stale_chip.dart 1
 lib/widgets/stats/overview_section.dart 3
 lib/widgets/status_indicator.dart 1

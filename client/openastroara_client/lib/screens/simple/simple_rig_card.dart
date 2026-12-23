@@ -13,7 +13,9 @@ import '../../state/server_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import 'simple_shell.dart' show SimplePanel;
+import 'companion_portrait_shell.dart' show companionSideways;
+import 'phone_sheet.dart';
+import 'simple_shell.dart' show SimplePanel, simpleRailScale;
 
 /// #1559 — a typed rig address: "astro-pi.local" or "192.0.2.24:5555"; the
 /// port defaults to 5555. Null when there is nothing to try.
@@ -163,6 +165,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
     ];
     String name(AraServer s) => s.mdnsName ?? s.hostname;
 
+    final side = companionSideways(context, ref);
     Widget row(AraServer s, {required bool isSession}) {
       final isFound = found.contains(s);
       final busy = _connecting != null;
@@ -170,7 +173,8 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
         key: Key('simple-rig-card-row-${s.hostname}:${s.port}'),
         constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.fromLTRB(AraSpace.s12, AraSpace.s4, AraSpace.s4, AraSpace.s4),
-        decoration: BoxDecoration(
+        // Sideways the rows are on one card.
+        decoration: side ? null : BoxDecoration(
           color: AraColors.tileFill,
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
         ),
@@ -229,16 +233,22 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
     Widget heading(String text) => Semantics(header: true, child: Text(text.toUpperCase(), style: AraText.section));
 
     final failed = _failed;
+    final rows = [
+      if (session != null) row(session, isSession: true),
+      for (final s in others) row(s, isSession: false),
+    ];
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 440),
+      constraints: BoxConstraints(
+        maxWidth: side ? 440 * simpleRailScale(context) : 440,
+      ),
       child: SimplePanel(
         key: const Key('simple-rig-card'),
-        padding: const EdgeInsets.all(AraSpace.s16),
+        padding: EdgeInsets.all(side ? AraSpace.s12 : AraSpace.s16),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AraSpace.s12,
+            spacing: side ? AraSpace.s8 : AraSpace.s12,
             children: [
               Row(
                 children: [
@@ -247,7 +257,9 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                       header: true,
                       child: Text(
                         offline ? l10n.simpleRigGoOnline : l10n.simpleRigConnectTitle,
-                        style: kSimpleReading,
+                        style: side
+                            ? PhoneSheetHeader.titleStyle
+                            : kSimpleReading,
                       ),
                     ),
                   ),
@@ -263,8 +275,25 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
               ),
               Text(
                 offline || session == null ? l10n.simpleRigOfflineHint : l10n.simpleRigDropped(name(session)),
-                style: kSimpleText.copyWith(color: AraColors.textSecondary),
+                style: side
+                    ? kSimpleUnit
+                    : kSimpleText.copyWith(color: AraColors.textSecondary),
               ),
+              if (side)
+                PhoneGroup(
+                  rows: [
+                    ...rows,
+                    if (others.isEmpty)
+                      PhoneCell(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AraSpace.s12,
+                          vertical: AraSpace.s12,
+                        ),
+                        child: Text(l10n.simpleRigLooking, style: kSimpleUnit),
+                      ),
+                  ],
+                )
+              else ...[
               if (session != null) ...[
                 heading(l10n.simpleRigThisSession),
                 row(session, isSession: true),
@@ -274,6 +303,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                 Text(l10n.simpleRigLooking, style: kSimpleText.copyWith(color: AraColors.textSecondary))
               else
                 for (final s in others) row(s, isSession: false),
+              ],
               if (failed != null)
                 // Announced as it appears, as the message pills are.
                 Semantics(

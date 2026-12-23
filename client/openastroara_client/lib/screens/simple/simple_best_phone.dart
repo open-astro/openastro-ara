@@ -14,8 +14,10 @@ import '../../theme/ara_metrics.dart';
 import '../../widgets/sky_atlas/best_controls.dart';
 import '../../widgets/sky_atlas/optimal_sub_calculator_dialog.dart';
 import '../../widgets/sky_atlas/target_why.dart';
+import 'phone_banner.dart';
 import 'phone_page.dart';
 import 'phone_sheet.dart';
+import 'sideways_rows.dart' show SideRow, WholeWords;
 import 'simple_plan_panel.dart' show SimpleTargetPicture, simpleSelectionOf;
 import 'simple_shell.dart' show SimpleSegments;
 
@@ -24,9 +26,10 @@ String _hhmm(DateTime t) {
   return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
 }
 
-/// Tonight's Best on a phone held upright: the targets as a list, Sort and
-/// Filter as sheets from the bottom bar, and a card of its own for the target
-/// tapped (DESIGN.md "Pages on a phone").
+/// Tonight's Best on a phone: the targets as a list, Sort and Filter as sheets
+/// from the bar, and a card of its own for the target tapped (DESIGN.md "Pages
+/// on a phone"). Held sideways that card stands beside the list, on the first
+/// target until another is tapped.
 class PhoneBestPage extends ConsumerStatefulWidget {
   const PhoneBestPage({
     super.key,
@@ -64,6 +67,12 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
   /// The target whose card is up, by its id.
   String? _target;
 
+  /// Sideways: the target beside the list; null: the first.
+  String? _picked;
+
+  /// Sideways: why the target is on the list, under its facts.
+  bool _why = false;
+
   void _toggle(_Open what) => setState(() {
     _target = null;
     _open = _open == what ? null : what;
@@ -88,6 +97,7 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
         ? null
         : rows.where((r) => r.object.id == _target).firstOrNull;
     if (!widget.controls) _open = null;
+    final sideways = phoneIsSideways(context);
     return PhonePageBody(
       tools: [
         if (widget.controls) ...[
@@ -119,43 +129,21 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
       sheet: switch (_open) {
         _Open.sort => _sort(context, choices, n),
         _Open.filter => _filter(context, choices, n, rows.length),
-        null when target != null => _card(context, target),
+        null when target != null && !sideways => _card(context, target),
         null => null,
       },
       child: SafeArea(
         bottom: false,
-        child: Column(
+        child: sideways
+            ? _sideways(context, choices, n, rows, updated)
+            : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             PhonePageHeader(
               title: l10n.bestTitle,
               backKey: const Key('best-back'),
               onBack: widget.onBack,
-              about: Semantics(
-                button: true,
-                label: '${l10n.bestSubtitle(updated)}. ${l10n.bestRefresh}',
-                excludeSemantics: true,
-                child: InkWell(
-                  key: const Key('best-refresh'),
-                  borderRadius: BorderRadius.circular(AraRadius.container),
-                  onTap: () => ref.invalidate(tonightsBestProvider),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: AraSpace.s4,
-                      children: [
-                        Text(updated, key: const Key('best-updated')),
-                        const Icon(
-                          Icons.refresh,
-                          size: 18,
-                          color: AraColors.textSecondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+              about: _updated(context, updated),
             ),
             Expanded(
               child: RefreshIndicator(
@@ -213,6 +201,322 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
     );
   }
 
+  /// When it was ranked; a tap ranks it again.
+  Widget _updated(BuildContext context, String updated) => Semantics(
+    button: true,
+    label:
+        '${context.l10n.bestSubtitle(updated)}. ${context.l10n.bestRefresh}',
+    excludeSemantics: true,
+    child: InkWell(
+      key: const Key('best-refresh'),
+      borderRadius: BorderRadius.circular(AraRadius.container),
+      onTap: () => ref.invalidate(tonightsBestProvider),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.end,
+          spacing: AraSpace.s4,
+          children: [
+            Text(updated, key: const Key('best-updated')),
+            const Icon(
+              Icons.refresh,
+              size: 18,
+              color: AraColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// The list on the left, the picked target on the right. Without a target
+  /// (loading, no site, nothing that matches) what says so takes the page.
+  Widget _sideways(
+    BuildContext context,
+    BestChoices choices,
+    TonightsBestChoicesNotifier n,
+    List<BestRow> rows,
+    String updated,
+  ) {
+    final l10n = context.l10n;
+    // Up now / All night moves into the list where the title needs the width.
+    final large =
+        MediaQuery.textScalerOf(context).scale(1) > 1.3 ||
+        MediaQuery.sizeOf(context).width <
+            MediaQuery.textScalerOf(context).scale(640);
+    final wanted = _target ?? _picked;
+    final picked =
+        rows.where((r) => r.object.id == wanted).firstOrNull ??
+        rows.firstOrNull;
+    final show = !widget.controls
+        ? null
+        : _HeadChoice(
+            selected: choices.show,
+            onPick: n.setShow,
+            options: [
+              (BestShow.upNow, l10n.bestShowUp, 'up'),
+              (BestShow.allNight, l10n.bestShowAll, 'all'),
+            ],
+          );
+    final filters = _words(context, choices, sort: false);
+    final list = RefreshIndicator(
+      onRefresh: () async => ref.invalidate(tonightsBestProvider),
+      child: ListView(
+        key: const Key('best-list'),
+        shrinkWrap: true,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        children: [
+          PhoneLines(
+            gap: AraSpace.s8,
+            children: [
+              ?widget.note,
+              if (large) ?show,
+              ?widget.empty,
+              if (widget.empty == null)
+                PhoneGroup(
+                  key: const Key('best-rows'),
+                  head: filters.isEmpty ? null : filters,
+                  rows: [
+                    for (final r in rows)
+                      _Row(
+                        key: ValueKey(r.object.id),
+                        row: r,
+                        picked: r == picked,
+                        onTap: () => setState(() {
+                          _target = null;
+                          _picked = r.object.id;
+                          _why = false;
+                        }),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return PhoneLook(
+      sideways: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PhonePageHeader(
+            title: l10n.bestTitle,
+            backKey: const Key('best-back'),
+            onBack: widget.onBack,
+            // The bar's Sort says it too.
+            note: large || !widget.controls
+                ? null
+                : l10n.bestSortedBy(_sortWords(context, choices.sort).$1),
+            about: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: AraSpace.s12,
+              children: [
+                _updated(context, updated),
+                if (!large) ?show,
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: phonePageFoot(context)),
+              child: widget.empty != null || picked == null
+                  ? list
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
+                      children: [
+                        Expanded(
+                          flex: 11,
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            // The rows scroll under the card's round corners.
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                AraRadius.pill,
+                              ),
+                              child: list,
+                            ),
+                          ),
+                        ),
+                        Expanded(flex: 10, child: _pane(context, picked)),
+                      ],
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The picked target beside the list: what its card says, its buttons at the
+  /// foot, always in view.
+  Widget _pane(BuildContext context, BestRow row) {
+    final l10n = context.l10n;
+    final o = row.object;
+    final fit = _fitWord(context, o.framing);
+    final start = o.windowStartUtc;
+    final end = o.windowEndUtc;
+    final transit = o.transitUtc;
+    final sky = PhoneRow(
+      key: Key('best-sky-${o.id}'),
+      label: l10n.bestShowSky,
+      onTap: () => widget.onShowSky(o),
+    );
+    return Column(
+      key: Key('best-card-${o.id}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, room) => SingleChildScrollView(
+              key: ValueKey('best-pane-${o.id}'),
+              child: PhoneFill(
+                height: room.maxHeight,
+                least: 90,
+                children: [
+                  PhoneBanner(
+                    id: 'best-banner',
+                    sel: simpleSelectionOf(o),
+                    title: objectTitle(o.id, o.aliases, o.name),
+                    line: TextSpan(
+                      children: [
+                        if (fit.$1 != null)
+                          TextSpan(
+                            text: fit.$1,
+                            style: fit.$2
+                                ? const TextStyle(
+                                    color: AraColors.accentWarning,
+                                  )
+                                : null,
+                          ),
+                        if (start != null && end != null)
+                          TextSpan(
+                            text:
+                                '${fit.$1 == null ? '' : ' · '}'
+                                '${l10n.bestWindow('${_hhmm(start)}–${_hhmm(end)}')}',
+                          ),
+                      ],
+                    ),
+                  ),
+                  PhoneGroup(
+                    rows: [
+                      PhoneStats(
+                        stats: [
+                          PhoneStat(
+                            l10n.bestHoursShort(_h(o.hoursLeft)),
+                            l10n.bestFactLeft,
+                          ),
+                          if (transit != null)
+                            PhoneStat(_hhmm(transit), l10n.bestFactHighest),
+                          PhoneStat(
+                            '${o.maxAltitudeDeg.round()}°',
+                            l10n.bestFactPeak,
+                          ),
+                        ],
+                      ),
+                      if (row.moonSeparationDeg case final sep?)
+                        PhoneNote(
+                          l10n.bestMoon(sep.round()),
+                          color: AraColors.accentWarning,
+                        ),
+                      if (TargetWhy.has(o))
+                        Row(
+                          children: [
+                            Expanded(child: sky),
+                            const SizedBox(
+                              height: 28,
+                              child: VerticalDivider(
+                                width: 1,
+                                color: AraColors.border,
+                              ),
+                            ),
+                            TextButton(
+                              key: Key('best-why-${o.id}'),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(52, 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AraSpace.s8,
+                                ),
+                                foregroundColor: AraColors.linkText,
+                              ),
+                              onPressed: () => setState(() => _why = !_why),
+                              child: Text(
+                                _why ? l10n.bestWhyHide : l10n.bestWhy,
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        sky,
+                      if (_why && TargetWhy.has(o))
+                        PhoneCell(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: TargetWhy(object: o, style: kSimpleUnit),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        _foot(context, row),
+      ],
+    );
+  }
+
+  /// Add to Queue and Image this. While a plan runs a target can only join its
+  /// queue.
+  Widget _foot(BuildContext context, BestRow row) {
+    final l10n = context.l10n;
+    final o = row.object;
+    final running =
+        ref.watch(sequenceRunStateProvider).value?.state?.isActive ?? false;
+    // A sideways page has less height to give.
+    ButtonStyle low(ButtonStyle style) => phoneIsSideways(context)
+        ? style.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(44, 46)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: AraSpace.s12),
+            ),
+          )
+        : style;
+    // A queued Target stays in the Queue once (ADR 0010 rule 2).
+    final queue = FilledButton(
+      key: Key('best-queue-${o.id}'),
+      style: low(running ? PhoneFoot.main : PhoneFoot.quiet),
+      onPressed: row.inQueue || !ref.watch(serverLinkUpProvider)
+          ? null
+          : () {
+              _close();
+              widget.onQueue(o);
+            },
+      child: Text(row.inQueue ? l10n.bestInQueue : l10n.bestAddToQueue),
+    );
+    return running
+        ? queue
+        : PhoneFoot(
+            children: [
+              queue,
+              FilledButton(
+                key: Key('best-image-${o.id}'),
+                style: low(PhoneFoot.main),
+                onPressed: () => widget.onImage(o),
+                child: phoneIsSideways(context)
+                    ? WholeWords(child: Text(l10n.bestImage))
+                    : Text(l10n.bestImage),
+              ),
+            ],
+          );
+  }
+
   /// How many filters are on; Up now is not one of the sheet's.
   static int _filtersOn(BestChoices c) => [
     c.types.isNotEmpty,
@@ -252,10 +556,10 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
         );
 
   /// Over the list: how it is sorted, then what filters it.
-  String _words(BuildContext context, BestChoices c) {
+  String _words(BuildContext context, BestChoices c, {bool sort = true}) {
     final l10n = context.l10n;
     return [
-      l10n.bestSortedBy(_sortWords(context, c.sort).$1),
+      if (sort) l10n.bestSortedBy(_sortWords(context, c.sort).$1),
       for (final t in BestType.values)
         if (c.types.contains(t)) _typeWord(context, t),
       if (c.fitsField) l10n.bestFitsOn,
@@ -307,8 +611,82 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
     final knowsField = fieldKnown(
       ref.watch(tonightsBestProvider).value ?? const [],
     );
+    final sideways = phoneIsSideways(context);
+    final types = PhoneGroup(
+      // Sideways the chips say it, and the height is short.
+      head: sideways ? null : l10n.bestType,
+      rows: [
+        PhoneCell(
+          padding: const EdgeInsets.all(AraSpace.s8),
+          child: _Chips(
+            children: [
+              for (final t in <BestType?>[null, ...BestType.values])
+                BestChip(
+                  key: Key('best-type-${t?.name ?? 'all'}'),
+                  label: _typeWord(context, t),
+                  selected: t == null
+                      ? choices.types.isEmpty
+                      : choices.types.contains(t),
+                  onTap: t == null ? n.clearTypes : () => n.toggleType(t),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final field = <Widget>[
+      PhoneCell.choice(
+        child: SimpleSegments<bool>(
+          keyPrefix: 'best-fits',
+          group: l10n.bestField,
+          shrinkToFit: sideways,
+          selected: choices.fitsField && knowsField,
+          // Locked when no row knows its framing.
+          onPick: knowsField ? n.setFitsField : null,
+          options: [
+            (false, l10n.bestFitsOff, 'off'),
+            (true, l10n.bestFitsOn, 'on'),
+          ],
+        ),
+      ),
+      if (!knowsField)
+        PhoneNote(l10n.bestFieldUnknown, key: const Key('best-field-unknown')),
+    ];
+    SimpleSegments<int> peak({required bool expand}) => SimpleSegments<int>(
+      keyPrefix: 'best-peak',
+      group: l10n.bestPeak,
+      selected: choices.minPeakAltDeg,
+      onPick: n.setMinPeakAlt,
+      expand: expand,
+      shrinkToFit: sideways,
+      options: [
+        for (final d in kBestPeakAlts)
+          (
+            d,
+            d == 0 ? l10n.bestPeakAny : l10n.bestPeakDeg(d),
+            d == 0 ? 'any' : '$d',
+          ),
+      ],
+    );
+    final hours = <Widget>[
+      PhoneRow(
+        key: const Key('best-window-pick'),
+        label: l10n.bestHours,
+        value: _hours(context, choices),
+        onTap: () => pickBestWindow(context, choices, n),
+      ),
+      if (choices.windowFromMin != null)
+        PhoneRow(
+          key: const Key('best-window-any'),
+          label: l10n.bestHoursAny,
+          chevron: false,
+          onTap: n.clearWindow,
+        ),
+    ];
     return PhonePageSheet(
       title: l10n.phoneFilter,
+      columns: 2,
+      width: 560,
       onClose: _close,
       child: PhoneSheetBody(
         foot: PhoneFoot(
@@ -334,91 +712,40 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
             ),
           ],
         ),
-        children: [
-          PhoneGroup(
-            head: l10n.bestType,
-            rows: [
-              PhoneCell(
-                padding: const EdgeInsets.all(AraSpace.s8),
-                child: _Chips(
-                  children: [
-                    for (final t in <BestType?>[null, ...BestType.values])
-                      BestChip(
-                        key: Key('best-type-${t?.name ?? 'all'}'),
-                        label: _typeWord(context, t),
-                        selected: t == null
-                            ? choices.types.isEmpty
-                            : choices.types.contains(t),
-                        onTap: t == null ? n.clearTypes : () => n.toggleType(t),
-                      ),
+        children: sideways
+            ? [
+                PhoneSplit(
+                  leftFlex: 10,
+                  rightFlex: 11,
+                  left: [types],
+                  right: [
+                    PhoneGroup(
+                      rows: [
+                        ...field,
+                        PhoneCell(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 3, 0),
+                          child: SideRow(
+                            label: l10n.bestAboveShort,
+                            control: peak(expand: false),
+                          ),
+                        ),
+                        ...hours,
+                      ],
+                    ),
+                    PhoneNote(l10n.bestKept),
                   ],
                 ),
-              ),
-            ],
-          ),
-          PhoneGroup(
-            head: l10n.bestField,
-            rows: [
-              PhoneCell.choice(
-                child: SimpleSegments<bool>(
-                  keyPrefix: 'best-fits',
-                  group: l10n.bestField,
-                  selected: choices.fitsField && knowsField,
-                  // Locked when no row knows its framing.
-                  onPick: knowsField ? n.setFitsField : null,
-                  options: [
-                    (false, l10n.bestFitsOff, 'off'),
-                    (true, l10n.bestFitsOn, 'on'),
-                  ],
+              ]
+            : [
+                types,
+                PhoneGroup(head: l10n.bestField, rows: field),
+                PhoneGroup(
+                  head: l10n.bestPeak,
+                  rows: [PhoneCell.choice(child: peak(expand: true))],
                 ),
-              ),
-              if (!knowsField)
-                PhoneNote(
-                  l10n.bestFieldUnknown,
-                  key: const Key('best-field-unknown'),
-                ),
-            ],
-          ),
-          PhoneGroup(
-            head: l10n.bestPeak,
-            rows: [
-              PhoneCell.choice(
-                child: SimpleSegments<int>(
-                  keyPrefix: 'best-peak',
-                  group: l10n.bestPeak,
-                  selected: choices.minPeakAltDeg,
-                  onPick: n.setMinPeakAlt,
-                  options: [
-                    for (final d in kBestPeakAlts)
-                      (
-                        d,
-                        d == 0 ? l10n.bestPeakAny : l10n.bestPeakDeg(d),
-                        d == 0 ? 'any' : '$d',
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          PhoneGroup(
-            rows: [
-              PhoneRow(
-                key: const Key('best-window-pick'),
-                label: l10n.bestHours,
-                value: _hours(context, choices),
-                onTap: () => pickBestWindow(context, choices, n),
-              ),
-              if (choices.windowFromMin != null)
-                PhoneRow(
-                  key: const Key('best-window-any'),
-                  label: l10n.bestHoursAny,
-                  chevron: false,
-                  onTap: n.clearWindow,
-                ),
-            ],
-          ),
-          PhoneNote(l10n.bestKept),
-        ],
+                PhoneGroup(rows: hours),
+                PhoneNote(l10n.bestKept),
+              ],
       ),
     );
   }
@@ -426,43 +753,16 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
   Widget _card(BuildContext context, BestRow row) {
     final l10n = context.l10n;
     final o = row.object;
-    final running =
-        ref.watch(sequenceRunStateProvider).value?.state?.isActive ?? false;
     final fit = _fitWord(context, o.framing);
     final start = o.windowStartUtc;
     final end = o.windowEndUtc;
     final transit = o.transitUtc;
-    // A queued Target stays in the Queue once (ADR 0010 rule 2).
-    final queue = FilledButton(
-      key: Key('best-queue-${o.id}'),
-      style: running ? PhoneFoot.main : PhoneFoot.quiet,
-      onPressed: row.inQueue || !ref.watch(serverLinkUpProvider)
-          ? null
-          : () {
-              _close();
-              widget.onQueue(o);
-            },
-      child: Text(row.inQueue ? l10n.bestInQueue : l10n.bestAddToQueue),
-    );
     return PhonePageSheet(
       title: objectTitle(o.id, o.aliases, o.name),
       onClose: _close,
       child: PhoneSheetBody(
         key: Key('best-card-${o.id}'),
-        // While a plan runs a target can only join its queue.
-        foot: running
-            ? queue
-            : PhoneFoot(
-                children: [
-                  queue,
-                  FilledButton(
-                    key: Key('best-image-${o.id}'),
-                    style: PhoneFoot.main,
-                    onPressed: () => widget.onImage(o),
-                    child: Text(l10n.bestImage),
-                  ),
-                ],
-              ),
+        foot: _foot(context, row),
         children: [
           PhoneGroup(
             rows: [
@@ -539,12 +839,20 @@ String _h(double hours) {
 
 /// A target: its picture, its name, what it is and how it fits, and how high
 /// it stands and how long it stays. In the target's own [card] without the
-/// name, which is the card's title.
+/// name, which is the card's title. Sideways it is low, and [picked] when it is
+/// the one beside the list.
 class _Row extends StatelessWidget {
-  const _Row({super.key, required this.row, this.card = false, this.onTap});
+  const _Row({
+    super.key,
+    required this.row,
+    this.card = false,
+    this.picked = false,
+    this.onTap,
+  });
 
   final BestRow row;
   final bool card;
+  final bool picked;
   final VoidCallback? onTap;
 
   @override
@@ -594,14 +902,17 @@ class _Row extends StatelessWidget {
         if (large) right,
       ],
     );
+    final sideways = phoneIsSideways(context);
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+      padding: sideways
+          ? const EdgeInsets.fromLTRB(7, 7, 12, 7)
+          : const EdgeInsets.fromLTRB(10, 8, 14, 8),
       child: Row(
         spacing: AraSpace.s12,
         children: [
           SimpleTargetPicture(
             sel: simpleSelectionOf(o),
-            size: 60,
+            size: sideways ? 46 : 60,
             id: card ? 'best-card' : 'best',
           ),
           Expanded(child: words),
@@ -613,13 +924,95 @@ class _Row extends StatelessWidget {
         ? content
         : Semantics(
             button: true,
+            selected: sideways ? picked : null,
             child: InkWell(
               key: Key('best-row-${o.id}'),
               onTap: onTap,
-              child: content,
+              child: picked
+                  ? ColoredBox(color: AraColors.selectionTint, child: content)
+                  : content,
             ),
           );
   }
+}
+
+/// Up now or All night in the sideways header: drawn lower than the 44 px that
+/// a finger gets.
+class _HeadChoice extends StatelessWidget {
+  const _HeadChoice({
+    required this.options,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final List<(BestShow, String, String)> options;
+  final BestShow? selected;
+  final ValueChanged<BestShow> onPick;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final (i, (value, label, id)) in options.indexed)
+        Flexible(
+          child: Semantics(
+            button: true,
+            label: context.l10n.bestShow,
+            selected: value == selected,
+            child: GestureDetector(
+              key: Key('best-show-$id'),
+              behavior: HitTestBehavior.opaque,
+              onTap: value == selected ? null : () => onPick(value),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AraColors.bgPanel,
+                    borderRadius: BorderRadius.horizontal(
+                      left: i == 0
+                          ? const Radius.circular(AraRadius.container)
+                          : Radius.zero,
+                      right: i == options.length - 1
+                          ? const Radius.circular(AraRadius.container)
+                          : Radius.zero,
+                    ),
+                  ),
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minHeight: 34,
+                      minWidth: 44,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: value == selected
+                        ? BoxDecoration(
+                            color: AraColors.selectionBg,
+                            borderRadius: BorderRadius.circular(
+                              AraRadius.container,
+                            ),
+                          )
+                        : null,
+                    child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: kSimpleText.copyWith(
+                          color: value == selected
+                              ? AraColors.selectionFg
+                              : AraColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
 /// Chips of one width, three across, or two where the words need the room.

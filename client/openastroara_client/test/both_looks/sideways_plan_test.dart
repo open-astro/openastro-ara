@@ -1,0 +1,437 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/models/sequence/imaging_run_body.dart';
+import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart';
+import 'package:openastroara/screens/simple/simple_plan_panel.dart';
+import 'package:openastroara/screens/simple/simple_plan_sideways.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/simple_preflight_state.dart';
+import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/widgets/emergency_stop_button.dart';
+
+import 'fake_rig.dart';
+import 'looks.dart';
+import 'way_in.dart';
+
+/// Plan and Preflight on a phone held sideways: the picture and two columns
+/// whose words stay whole, and small sheets for the queue and the options.
+
+const _phones = [Size(844, 390), Size(667, 375), Size(800, 360), Size(956, 440)];
+
+String _at(Size s) => '${s.width.toInt()}x${s.height.toInt()}';
+
+const _orion = PlanetariumSelection(
+  name: 'Orion Nebula',
+  kind: 'Nebula',
+  raHours: 5.6,
+  decDeg: -5.4,
+  raJ2000Hours: 5.588,
+  decJ2000Deg: -5.39,
+  altDeg: 37,
+  maxAltDeg: 44,
+  designations: ['M 42'],
+);
+
+const _filters = {
+  '/api/v1/profile/filter-set': {
+    'filters': [
+      {'name': 'L', 'kind': 'l', 'bandwidth_nm': 300},
+      {'name': 'R', 'kind': 'r', 'bandwidth_nm': 100},
+      {'name': 'G', 'kind': 'g', 'bandwidth_nm': 100},
+    ],
+  },
+};
+
+SimpleRun _queue({bool started = false}) => SimpleRun(
+  sequenceId: 'night',
+  started: started,
+  targets: const [
+    SimpleTarget(
+      name: 'Orion Nebula',
+      tag: 'M42',
+      raDeg: 83.8,
+      decDeg: -5.39,
+      steps: [
+        FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 90),
+      ],
+    ),
+    SimpleTarget(
+      name: 'Pleiades',
+      tag: 'M45',
+      raDeg: 56.8,
+      decDeg: 24.1,
+      steps: [
+        FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 60),
+      ],
+    ),
+  ],
+);
+
+/// The queue as given: the rig here has none to read.
+class _Run extends SimpleRunNotifier {
+  _Run(this.queue);
+  final SimpleRun queue;
+  var stops = 0;
+
+  @override
+  SimpleRun build() {
+    super.build();
+    return queue;
+  }
+
+  @override
+  Future<void> readFromRig() async {}
+
+  @override
+  Future<void> stop() async => stops++;
+}
+
+class _RunState extends SequenceRunStateNotifier {
+  _RunState(this.run);
+  final SequenceRunStateInfo run;
+
+  @override
+  Future<SequenceRunStateInfo?> build() async => run;
+}
+
+SequenceRunStateInfo _imaging(SequenceRunState state) => SequenceRunStateInfo(
+  sequenceId: 'night',
+  runId: 'r',
+  state: state,
+  framesCaptured: 43,
+  estimatedRemainingSeconds: 5640 + 7200,
+  currentTargetName: 'Orion Nebula',
+  currentBlockName: state.isActive ? 'Orion Nebula' : null,
+  startedUtc: DateTime.now().toUtc().subtract(const Duration(hours: 3)),
+  completedUtc: state.isActive ? null : DateTime.now().toUtc(),
+);
+
+Finder _key(String key) => find.byKey(Key(key));
+
+Future<void> _tap(WidgetTester tester, String key) async {
+  await tester.ensureVisible(_key(key));
+  await tester.pump();
+  await tester.tap(_key(key));
+  await settle(tester);
+}
+
+Future<ProviderContainer> _open(
+  WidgetTester tester, {
+  Size size = const Size(844, 390),
+  SimpleRun? queue,
+  SequenceRunState? run,
+  bool pick = true,
+  String section = 'plan',
+}) async {
+  final shell = await showLook(
+    tester,
+    Look.phone,
+    FakeRig(_filters),
+    size: size,
+    overrides: [
+      simpleRunProvider.overrideWith(() => _Run(queue ?? const SimpleRun())),
+      if (run != null)
+        sequenceRunStateProvider.overrideWith(() => _RunState(_imaging(run))),
+    ],
+  );
+  if (pick) shell.read(planetariumSelectionProvider.notifier).set(_orion);
+  await tapInPhoneMenu(tester, 'companion-section-$section');
+  await settle(tester);
+  if (find.byType(PhoneSheet).evaluate().isEmpty) {
+    await _tap(tester, 'simple-settings');
+  }
+  return shell;
+}
+
+/// No word of the panel is broken over two lines.
+void _expectWholeWords(WidgetTester tester) {
+  final texts = find.descendant(
+    of: find.byType(PhoneSheet),
+    matching: find.byType(RichText),
+  );
+  for (final text in texts.evaluate()) {
+    final render = text.renderObject! as RenderParagraph;
+    final words = render.text.toPlainText();
+    for (final word in RegExp(r'\S+').allMatches(words)) {
+      final boxes = render.getBoxesForSelection(
+        TextSelection(baseOffset: word.start, extentOffset: word.end),
+      );
+      expect(
+        {for (final b in boxes) b.top.round()}.length,
+        lessThanOrEqualTo(1),
+        reason: '"${word[0]}" of "$words" is broken',
+      );
+    }
+    expect(render.didExceedMaxLines, isFalse, reason: '"$words" is cut');
+  }
+}
+
+void main() {
+  setUpAll(prepareLooks);
+
+  for (final size in _phones) {
+    testWidgets('on a phone sideways (${_at(size)}) Plan is a picture and two columns, its words whole', (tester) async {
+      final shell = await _open(tester, size: size, queue: _queue());
+      final picture = tester.getRect(_key('simple-run-target-card'));
+      final queue = tester.getRect(_key('simple-run-queue-open'));
+      final gain = tester.getRect(_key('simple-run-gain'));
+      final start = tester.getRect(_key('simple-run-start').hitTestable());
+      expect(picture.right, lessThan(queue.left));
+      expect(queue.right, lessThan(gain.left));
+      expect(start.top, greaterThanOrEqualTo(picture.bottom));
+      expect(start.height, greaterThanOrEqualTo(44));
+      expect(
+        start.overlaps(tester.getRect(find.byType(EmergencyStopButton).first)),
+        isFalse,
+      );
+      for (final row in ['queue-open', 'find', 'options', 'coordinates']) {
+        expect(
+          tester.getSize(_key('simple-run-$row')).height,
+          greaterThanOrEqualTo(44),
+          reason: row,
+        );
+      }
+      _expectWholeWords(tester);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final size in const [Size(844, 390), Size(667, 375)]) {
+    testWidgets('on a phone sideways (${_at(size)}) Plan needs no scroll', (tester) async {
+      final shell = await _open(tester, size: size, queue: _queue());
+      final scroll = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(SideLayout),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(scroll.position.maxScrollExtent, 0);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final scale in [1.3, 2.0]) {
+    testWidgets('on a phone sideways at ${scale}x text Plan, its queue and its options keep their words whole', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final shell = await _open(tester, queue: _queue());
+      // The guiding card over the picture is another panel's.
+      tester.takeException();
+      _expectWholeWords(tester);
+      for (final way in ['simple-run-queue-open', 'simple-run-options']) {
+        await _tap(tester, way);
+        _expectWholeWords(tester);
+        await tester.tap(_key('side-over-close'));
+        await settle(tester);
+      }
+      expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('on a phone sideways one tap sets the seconds and the frames of every filter', (tester) async {
+    final shell = await _open(tester);
+    List<FilterPlanStep> rows() => shell.read(simpleRunPlanProvider);
+    expect(rows().length, greaterThan(1));
+    shell.read(simpleRunPlanProvider.notifier).setExposure(0, 120);
+    await settle(tester);
+    // Not alike: the values, and the way to each filter's own.
+    expect(find.byType(SideChoice<double>), findsNothing);
+    await _tap(tester, 'simple-run-filters');
+    expect(_key('simple-run-exposure-1'), findsOneWidget);
+    for (var i = 0; i < rows().length; i++) {
+      shell.read(simpleRunPlanProvider.notifier).setExposure(i, 120);
+    }
+    await _tap(tester, 'side-over-done');
+    await _tap(tester, 'simple-run-exposure-0-180');
+    expect({for (final r in rows()) r.exposureSeconds}, {180.0});
+    final frames = rows().first.frameCount;
+    await _tap(tester, 'simple-run-frames-0-up');
+    expect({for (final r in rows()) r.frameCount}, hasLength(1));
+    expect(rows().first.frameCount, greaterThan(frames));
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways the queue opens over Plan; Edit shows how to move and remove', (tester) async {
+    final shell = await _open(tester, queue: _queue());
+    await _tap(tester, 'simple-run-queue-open');
+    expect(find.text('Pleiades'), findsOneWidget);
+    expect(_key('simple-run-remove-1'), findsNothing);
+    await _tap(tester, 'simple-run-queue-edit');
+    expect(_key('simple-run-remove-1').hitTestable(), findsOneWidget);
+    expect(find.byIcon(Icons.drag_indicator), findsNWidgets(2));
+    // Its name opens its rows, with Save.
+    await _tap(tester, 'simple-run-edit-1');
+    expect(_key('simple-run-save').hitTestable(), findsOneWidget);
+    expect(shell.read(simpleRunPlanProvider).single.frameCount, 60);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways the options hold the start, guiding and flats', (tester) async {
+    final shell = await _open(tester, queue: _queue());
+    await _tap(tester, 'simple-run-options');
+    await _tap(tester, 'simple-run-start-now');
+    await _tap(tester, 'simple-run-flats-end');
+    await _tap(tester, 'simple-run-guiding-off');
+    expect(shell.read(simpleRunFlatsProvider), SimpleTargetFlats.endOfNight);
+    expect(shell.read(simpleRunGuideProvider), isFalse);
+    await _tap(tester, 'side-over-done');
+    expect(find.textContaining('starts now'), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways the running plan opens from the settings chip, with its progress and its queue', (tester) async {
+    final shell = await _open(
+      tester,
+      queue: _queue(started: true),
+      run: SequenceRunState.running,
+      pick: false,
+    );
+    // The plan squares are not there to say it.
+    expect(find.byType(SimpleRunTracker), findsNothing);
+    expect(
+      find.descendant(
+        of: _key('simple-settings'),
+        matching: find.text('43 of 90'),
+      ),
+      findsOneWidget,
+    );
+    final progress = tester.getRect(_key('simple-run-progress'));
+    expect(
+      progress.right,
+      lessThan(tester.getRect(_key('simple-run-stop')).left),
+    );
+    _expectWholeWords(tester);
+    await _tap(tester, 'simple-run-queue-open');
+    expect(find.text('0 of 60 · L'), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways Add target over a run shows the search, not nothing', (tester) async {
+    final shell = await _open(
+      tester,
+      queue: _queue(started: true),
+      run: SequenceRunState.running,
+      pick: false,
+    );
+    await _tap(tester, 'simple-run-add');
+    expect(_key('simple-run-search').hitTestable(), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways Stop plan asks before it stops', (tester) async {
+    final shell = await _open(
+      tester,
+      queue: _queue(started: true),
+      run: SequenceRunState.running,
+      pick: false,
+    );
+    final run = shell.read(simpleRunProvider.notifier) as _Run;
+    await _tap(tester, 'simple-run-stop');
+    expect(run.stops, 0);
+    final (keep, stop) = (
+      tester.getRect(_key('simple-run-stop-keep')),
+      tester.getRect(_key('simple-run-stop-confirm')),
+    );
+    expect(keep.top, stop.top, reason: 'side by side');
+    await _tap(tester, 'simple-run-stop-keep');
+    expect(run.stops, 0);
+    await _tap(tester, 'simple-run-stop');
+    await _tap(tester, 'simple-run-stop-confirm');
+    expect(run.stops, 1);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways Night done keeps New plan in view', (tester) async {
+    final shell = await _open(
+      tester,
+      queue: _queue(started: true),
+      run: SequenceRunState.completed,
+      pick: false,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(SideFoot),
+        matching: _key('simple-run-new-plan').hitTestable(),
+      ),
+      findsOneWidget,
+    );
+    _expectWholeWords(tester);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways Preflight says its step on the chip, and Skip is beside Next', (tester) async {
+    final shell = await _open(tester, queue: _queue(), section: 'preflight');
+    Finder chip(String text) => find.descendant(
+      of: _key('simple-settings'),
+      matching: find.text(text),
+    );
+    expect(chip('1 of 4'), findsOneWidget);
+    final skip = tester.getRect(_key('preflight-skip'));
+    expect(
+      skip.center.dy,
+      closeTo(tester.getRect(_key('simple-run-start')).center.dy, 1),
+    );
+    await _tap(tester, 'preflight-skip');
+    expect(shell.read(simplePreflightProvider), SimplePreflightStep.focus);
+    expect(chip('2 of 4'), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways a keyboard over the search and the coordinates keeps what is typed', (tester) async {
+    final shell = await _open(tester);
+    for (final (way, field) in [
+      ('simple-run-find', _key('simple-run-search')),
+      (
+        'simple-run-coordinates',
+        find.descendant(
+          of: find.byType(SideOver),
+          matching: find.byType(TextField),
+        ).first,
+      ),
+    ]) {
+      await _tap(tester, way);
+      await tester.tap(field);
+      await tester.pump();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await settle(tester);
+      expect(tester.takeException(), isNull, reason: way);
+      expect(tester.testTextInput.isVisible, isTrue, reason: way);
+      tester.testTextInput.enterText('M3');
+      await settle(tester);
+      expect(
+        tester.widget<TextField>(field.hitTestable()).controller!.text,
+        'M3',
+        reason: way,
+      );
+      tester.view.resetViewInsets();
+      await settle(tester);
+      expect(find.text('M3'), findsOneWidget, reason: way);
+      await _tap(tester, 'side-over-close');
+    }
+    await closeLook(tester, shell);
+  });
+
+  test('the four seconds to choose from always hold the one in use', () {
+    expect(sideSeconds(120), [60, 120, 180, 300]);
+    expect(sideSeconds(5), [2, 3, 5, 10]);
+    expect(sideSeconds(47), hasLength(4));
+    expect(sideSeconds(47), contains(47));
+  });
+
+  test('many filters are said short, and a whole number of hours too', () {
+    List<FilterPlanStep> of(List<String> names) => [
+      for (final n in names)
+        FilterPlanStep(filterName: n, exposureSeconds: 60, frameCount: 1),
+    ];
+    expect(sideFilters(of(['L', 'R', 'G', 'B'])), 'L R G B');
+    expect(sideFilters(of(['Luminance', 'Red', 'Green'])), 'Luminance +2');
+    expect(simpleRunShort(3 * 3600), '3 h');
+    expect(simpleRunShort(3 * 3600 + 300), '3 h 5 min');
+  });
+}

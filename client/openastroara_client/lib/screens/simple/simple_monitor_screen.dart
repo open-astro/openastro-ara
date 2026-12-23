@@ -11,13 +11,19 @@ import '../../state/night_mode_state.dart';
 import '../../state/simple_mode_state.dart' show companionModeProvider;
 import '../../state/simple_messages_state.dart';
 import '../../state/simple_monitor_state.dart';
+import '../../state/simple_run_state.dart';
+import '../../state/sequencer/sequence_list_state.dart'
+    show sequenceRunStateProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/emergency_stop_button.dart';
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart';
+import 'companion_portrait_shell.dart' show kSideBarWidth;
 import 'phone_page.dart';
+import 'phone_sheet.dart' show kPhoneText;
 import 'simple_device_windows.dart' show simpleClockTime, simpleWeatherBreachText;
+import 'simple_monitor_sideways.dart';
 import 'simple_plan_panel.dart' show simpleRunDuration;
 import 'simple_preview_panel.dart' show simpleCountdown;
 import 'simple_shell.dart' show kSimpleStopSize, simpleRailScale;
@@ -123,13 +129,23 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
         : phone
         ? kSimpleStopSize * simpleRailScale(context)
         : 108.0;
-    return Scaffold(
+    final sideways = phonePageSideways(context);
+    return PhonePageTools(
+      tools: sideways ? _tools(context) : const [],
+      child: Scaffold(
       key: const Key('simple-monitor'),
       backgroundColor: AraColors.bgPrimary,
       // The tiles work out their widths from the screen's: less a camera cutout.
       body: _LessCutouts(
         child: Padding(
-          padding: EdgeInsets.symmetric(
+          padding: sideways
+              // Level with the bar at the bottom.
+              ? EdgeInsets.only(
+                  bottom:
+                      phonePageFoot(context) -
+                      MediaQuery.paddingOf(context).bottom,
+                )
+              : EdgeInsets.symmetric(
             horizontal: AraSpace.s12,
             vertical: widget.ownStop ? AraSpace.s12 : AraSpace.s8,
           ),
@@ -139,7 +155,7 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _TopLine(s: s, clock: clock),
-                  const SizedBox(height: _kGap),
+                  if (!sideways) const SizedBox(height: _kGap),
                   // Frozen, the tiles say Last known with grey dots; no dimming,
                   // which took the last known values under 3:1.
                   Expanded(
@@ -165,7 +181,39 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
           ),
         ),
       ),
+      ),
     );
+  }
+
+  /// Sideways the bar has room: Pause while a plan images, by the shutter's
+  /// own rules, and Plan. A paused plan goes on from Plan, not from here:
+  /// going on moves the mount.
+  List<PhoneTool> _tools(BuildContext context) {
+    final l10n = context.l10n;
+    final run = ref.watch(simpleRunProvider);
+    final phase = simpleRunPhase(
+      run,
+      ref.watch(sequenceRunStateProvider).value,
+    );
+    final pausingNow =
+        phase == SimpleRunPhase.pausing && !run.pausingAfterFrame;
+    return [
+      if (phase == SimpleRunPhase.imaging || phase == SimpleRunPhase.pausing)
+        PhoneTool(
+          key: const Key('simple-monitor-pause'),
+          icon: Icons.pause,
+          label: pausingNow ? l10n.planPausingLabel : l10n.planPauseNow,
+          onTap: pausingNow || run.busy
+              ? null
+              : ref.read(simpleRunProvider.notifier).pause,
+        ),
+      PhoneTool(
+        key: const Key('simple-monitor-plan'),
+        icon: Icons.playlist_play,
+        label: l10n.previewPlan,
+        onTap: () => widget.onOpen(MonitorDestination.queue),
+      ),
+    ];
   }
 }
 
@@ -330,6 +378,7 @@ class _TopLine extends ConsumerWidget {
         onPressed: () => ref.read(nightModeProvider.notifier).set(!night),
       ),
     ];
+    if (phonePageSideways(context)) return _sideways(context, ref, head, reason, colour);
     if (phonePageOf(context)) {
       return ConstrainedBox(
         constraints: BoxConstraints(
@@ -394,6 +443,149 @@ class _TopLine extends ConsumerWidget {
                 ...readings,
               ],
             ),
+    );
+  }
+
+  /// A phone held sideways: the verdict in the header while all is well;
+  /// anything else on a row under it, with why, and its answers.
+  Widget _sideways(
+    BuildContext context,
+    WidgetRef ref,
+    String head,
+    String? reason,
+    Color colour,
+  ) {
+    final l10n = context.l10n;
+    final v = s.verdict;
+    final well =
+        v.kind == MonitorVerdictKind.allGood ||
+        v.kind == MonitorVerdictKind.noPlan;
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final verdict = Text(
+      head,
+      key: const Key('simple-monitor-verdict'),
+      style: kPhoneText.copyWith(
+        fontWeight: FontWeight.w600,
+        color: colour,
+      ),
+    );
+    final actions = [
+      if (v.kind == MonitorVerdictKind.message && v.message != null)
+        TextButton(
+          key: const Key('simple-monitor-dismiss'),
+          onPressed: () =>
+              ref.read(simpleMessagesProvider.notifier).dismiss(v.message!.id),
+          child: Text(l10n.pillsDismiss),
+        ),
+      // The same actions as its pill, which Monitor doesn't draw.
+      if (v.kind == MonitorVerdictKind.question && v.question != null)
+        for (final (i, a) in v.question!.actions.indexed)
+          (i == v.question!.actions.length - 1
+              ? FilledButton.new
+              : TextButton.new)(
+            onPressed: () {
+              ref
+                  .read(simpleMessagesProvider.notifier)
+                  .dismiss(v.question!.id);
+              a.onPressed();
+            },
+            child: Text(a.label),
+          ),
+    ];
+    final answers = Wrap(
+      spacing: AraSpace.s8,
+      runSpacing: AraSpace.s8,
+      children: actions,
+    );
+    // One short answer stands beside the words; more go under them.
+    final beside = !large && actions.length == 1;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Announced once per state, without the countdown that the visible
+        // words may carry.
+        Semantics(
+          liveRegion: true,
+          label: monitorVerdictAnnouncement(l10n, s, head),
+          child: const SizedBox.shrink(),
+        ),
+        PhonePageHeader(
+          backKey: const Key('simple-monitor-back'),
+          title: l10n.monitorTitle,
+          titleKey: const Key('simple-monitor-title'),
+          about: well
+              ? Text(
+                  '$head · ${simpleClockTime(clock)}',
+                  key: const Key('simple-monitor-verdict'),
+                )
+              : Text(simpleClockTime(clock)),
+        ),
+        if (!well)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: 44,
+                maxHeight: MediaQuery.sizeOf(context).height / 2 - 44,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AraColors.bgPanel,
+                  borderRadius: BorderRadius.circular(AraRadius.pill),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      if (_dot(v.status) case final dot?) ...[
+                        dot,
+                        const SizedBox(width: AraSpace.s12),
+                      ],
+                      Expanded(
+                        // The words scroll past the cap; the answers stay.
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Flexible(
+                              child: SingleChildScrollView(
+                                child: Wrap(
+                                  spacing: AraSpace.s12,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    verdict,
+                                    if (reason != null)
+                                      Text(reason, style: kSimpleUnit),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (actions.isNotEmpty && !beside)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AraSpace.s8,
+                                ),
+                                child: answers,
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (beside) ...[
+                        const SizedBox(width: AraSpace.s8),
+                        answers,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -539,7 +731,9 @@ class _Grid extends StatelessWidget {
         ctl: ctl('night', MonitorDestination.queue, l10n.previewPlan),
       ),
     };
-    final narrow = MediaQuery.sizeOf(context).width < kMonitorMinWidth;
+    final sideways = phonePageSideways(context);
+    final narrow =
+        sideways || MediaQuery.sizeOf(context).width < kMonitorMinWidth;
     final enlarged = tiles[big];
     if (enlarged != null) {
       // Over the grid, Stop's corner kept clear.
@@ -550,6 +744,17 @@ class _Grid extends StatelessWidget {
           bottom: narrow ? _corner : 0,
         ),
         child: enlarged,
+      );
+    }
+
+    // Held sideways it is one page beside the bar.
+    if (sideways) {
+      return MonitorSideways(
+        s: s,
+        onBig: onBig,
+        onOpen: onOpen,
+        conditionsTo: conditionsTo,
+        altitude: tiles['alt']!,
       );
     }
 
@@ -1071,8 +1276,13 @@ class _NowTile extends StatelessWidget {
     // The tile's width as the grid lays it out: no LayoutBuilder here, as the
     // tile's IntrinsicHeight cannot ask one for its height.
     final screenWidth = MediaQuery.sizeOf(context).width;
+    final sideways = phonePageSideways(context);
+    // A phone's column; held sideways the enlarged tile has the page's width.
+    final narrow = !sideways && screenWidth < kMonitorMinWidth;
     final tileWidth =
-        (s.conditions != null
+        (sideways
+            ? screenWidth - (kSideBarWidth + 8) * simpleRailScale(context)
+            : s.conditions != null
             ? screenWidth - 24 - _kGap - (2 * _kSide + _kGap)
             : (screenWidth - 24 - _kGap) / 2) -
         24 -
@@ -1106,7 +1316,7 @@ class _NowTile extends StatelessWidget {
         // A phone's busy tile has no height to spare: with named filters the
         // counts under it say what is saved, so the line is only the frame.
         if (sub != null)
-          MediaQuery.sizeOf(context).width < kMonitorMinWidth && named
+          narrow && named
               ? Text(sub, style: _dim)
               : Row(children: [
                   Expanded(child: Text(sub, style: _dim)),
@@ -1117,7 +1327,7 @@ class _NowTile extends StatelessWidget {
         // A phone (#1915): Up next goes under the state block, so the countdown
         // and the state word keep the tile's whole width.
         Expanded(
-          child: MediaQuery.sizeOf(context).width < kMonitorMinWidth
+          child: narrow
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1157,7 +1367,7 @@ class _NowTile extends StatelessWidget {
         ],
         if (named) ...[
           const SizedBox(height: AraSpace.s8),
-          MediaQuery.sizeOf(context).width < kMonitorMinWidth
+          narrow
               // A phone (#1942): a count is never scaled below the 14 px floor
               // and a name keeps at least a glyph. Up to four filters wrap, each
               // as wide as its name and count; more take a grid of four columns

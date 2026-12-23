@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/mount_status.dart' show MountStatus;
+import '../../services/dso_catalog_service.dart' show isCatalogDesignation;
 import '../../state/equipment/mount_state.dart';
 import '../../state/sky_atlas/planetarium_selection_state.dart';
 import '../../state/sky_atlas/sky_goto_state.dart';
@@ -167,26 +169,91 @@ class SimpleSkyGoToPart extends ConsumerWidget {
   );
 }
 
-/// The sky's pick on a phone held upright, a sheet over the deck: the object
-/// with Go to and Image this, then the Go to's question, then how far the mount
-/// has to go, each in the same place.
-class PhoneSkyPick extends ConsumerWidget {
+/// The sky's pick on a phone, a sheet over the upright deck and a card beside
+/// the sideways bar: the object with Go to and Image this, then the Go to's
+/// question, then how far the mount has to go, each in the same place.
+/// Sideways it also says when the mount is there.
+class PhoneSkyPick extends ConsumerStatefulWidget {
   const PhoneSkyPick({
     super.key,
     required this.selection,
     required this.onImage,
+    this.onFrame,
   });
 
   final PlanetariumSelection selection;
   final VoidCallback onImage;
 
+  /// Opens Preview from "there"; null: no such button.
+  final VoidCallback? onFrame;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PhoneSkyPick> createState() => _PhoneSkyPickState();
+}
+
+class _PhoneSkyPickState extends ConsumerState<PhoneSkyPick> {
+  PlanetariumSelection get selection => widget.selection;
+  VoidCallback get onImage => widget.onImage;
+
+  /// The Go to under way, and the farthest that the mount was from its end.
+  SkyGoTo? _going;
+  double _most = 0;
+
+  /// The object that a Go to from this card has brought the mount to, until
+  /// the mount is known to be elsewhere.
+  String? _there;
+
+  /// The mount is there within this many degrees.
+  static const _near = 0.25;
+
+  void _follow(SkyGoTo? was, SkyGoTo? now) {
+    if (now?.phase == SkyGoToPhase.going) {
+      if (now!.name != _going?.name) _most = 0;
+      _going = now;
+      _there = null;
+      return;
+    }
+    // It ends the same way when it was stopped: only the mount's own place
+    // tells the two apart.
+    final done = _going;
+    _going = null;
+    if (now != null || done == null) return;
+    final left = skyGoToDegrees(ref.read(mountProvider).value, done);
+    if (left != null && left < _near) setState(() => _there = done.name);
+  }
+
+  @override
+  void didUpdateWidget(PhoneSkyPick old) {
+    super.didUpdateWidget(old);
+    if (old.selection.name != selection.name) _there = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
+    ref.listen<SkyGoTo?>(skyGoToProvider, _follow);
+    final sideways = phoneIsSideways(context);
+    // Sideways the buttons are as high as its rows.
+    ButtonStyle low(ButtonStyle style) => sideways
+        ? style.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+          )
+        : style;
     final asked = ref.watch(skyGoToProvider);
     final goTo = asked?.name == selection.name ? asked : null;
     final notifier = ref.read(skyGoToProvider.notifier);
     final mount = ref.watch(mountProvider).value;
+    final off = skyGoToDegrees(
+      mount,
+      SkyGoTo(
+        name: selection.name,
+        raHours: selection.raHours,
+        decDeg: selection.decDeg,
+        phase: SkyGoToPhase.going,
+      ),
+    );
+    // Something else moved it: the object is one to go to again.
+    if (off != null && off >= _near) _there = null;
     void close() {
       if (goTo?.phase == SkyGoToPhase.asking) return notifier.cancel();
       ref.read(planetariumSelectionProvider.notifier).set(null);
@@ -195,6 +262,11 @@ class PhoneSkyPick extends ConsumerWidget {
     switch (goTo?.phase) {
       case SkyGoToPhase.asking:
         final turn = skyGoToDegrees(mount, goTo!);
+        final planPauses = PhoneNote(
+          l10n.skyGoToPlanPauses,
+          key: const Key('simple-sky-goto-plan'),
+          color: AraColors.accentWarning,
+        );
         return PhoneSheet(
           title: l10n.phoneMoveMount,
           onClose: close,
@@ -204,13 +276,13 @@ class PhoneSkyPick extends ConsumerWidget {
               children: [
                 FilledButton(
                   key: const Key('simple-sky-goto-cancel'),
-                  style: PhoneFoot.quiet,
+                  style: low(PhoneFoot.quiet),
                   onPressed: notifier.cancel,
                   child: Text(l10n.planCancel),
                 ),
                 FilledButton(
                   key: const Key('simple-sky-goto-move'),
-                  style: PhoneFoot.main,
+                  style: low(PhoneFoot.main),
                   onPressed: () => notifier.go(
                     askHome: mountHomeAsk(context, MountHomeAction.goTo),
                   ),
@@ -221,18 +293,25 @@ class PhoneSkyPick extends ConsumerWidget {
             children: [
               PhoneGroup(
                 rows: [
+                  // Sideways, first: large text scrolls the rest out of sight.
+                  if (goTo.planRuns && sideways) planPauses,
+                  if (sideways)
+                    _object(
+                      turn == null
+                          ? l10n.skyGoToTracksShort
+                          : l10n.skyGoToTurnsShort(turn.round()),
+                      AraColors.textSecondary,
+                      label: selection.name,
+                      size: 64,
+                    )
+                  else
                   _object(
                     turn == null
                         ? l10n.skyGoToTracks(selection.name)
                         : l10n.skyGoToTurns(turn.round(), selection.name),
                     AraColors.textSecondary,
                   ),
-                  if (goTo.planRuns)
-                    PhoneNote(
-                      l10n.skyGoToPlanPauses,
-                      key: const Key('simple-sky-goto-plan'),
-                      color: AraColors.accentWarning,
-                    ),
+                  if (goTo.planRuns && !sideways) planPauses,
                 ],
               ),
             ],
@@ -240,13 +319,15 @@ class PhoneSkyPick extends ConsumerWidget {
         );
       case SkyGoToPhase.going:
         final left = skyGoToDegrees(mount, goTo!);
+        _going = goTo;
+        if (left != null && left > _most) _most = left;
         return PhoneSheet(
           title: l10n.skyGoToGoing(selection.name),
           child: PhoneSheetBody(
             key: const Key('simple-sky-goto-going'),
             foot: FilledButton(
               key: const Key('simple-sky-goto-stop'),
-              style: PhoneFoot.quiet.copyWith(
+              style: low(PhoneFoot.quiet).copyWith(
                 foregroundColor: const WidgetStatePropertyAll(
                   AraColors.errorText,
                 ),
@@ -258,6 +339,25 @@ class PhoneSkyPick extends ConsumerWidget {
               child: Text(l10n.skyGoToStop),
             ),
             children: [
+              if (sideways)
+                PhoneGroup(
+                  rows: [
+                    if (left != null)
+                      PhoneFacts(
+                        columns: 2,
+                        big: true,
+                        facts: [
+                          ('${left.round()}°', l10n.skyGoToLeftFact),
+                          (
+                            '${_most.round() - left.round()}°',
+                            l10n.skyGoToDoneFact,
+                          ),
+                        ],
+                      ),
+                    PhoneNote(l10n.skyGoToTracksThere(selection.name)),
+                  ],
+                )
+              else
               PhoneGroup(
                 rows: [
                   _object(
@@ -276,16 +376,26 @@ class PhoneSkyPick extends ConsumerWidget {
         final why = goTo == null
             ? ref.watch(skyGoToRefusalProvider)
             : goTo.why ?? '';
+        final up = sideways && !selection.belowHorizon
+            ? l10n.planAltitudeUp((selection.altDeg ?? 0).round())
+            : null;
+        if (sideways && goTo == null && _there == selection.name) {
+          return _arrived(l10n, mount, off, up, close, low);
+        }
+        final known = selection.designations
+            .where((d) => isCatalogDesignation(d) && d != selection.name)
+            .firstOrNull;
         return PhoneSheet(
           title: selection.name,
+          about: sideways && known != null ? Text(known) : null,
           onClose: close,
           child: PhoneSheetBody(
             foot: PhoneFoot(
               children: [
-                SimpleSkyGoToButton(style: PhoneFoot.quiet),
+                SimpleSkyGoToButton(style: low(PhoneFoot.quiet)),
                 FilledButton(
                   key: const Key('simple-sky-image-this'),
-                  style: PhoneFoot.main,
+                  style: low(PhoneFoot.main),
                   onPressed: onImage,
                   child: Text(l10n.shellImageThis),
                 ),
@@ -295,11 +405,16 @@ class PhoneSkyPick extends ConsumerWidget {
               PhoneGroup(
                 rows: [
                   _object(
-                    simpleTargetStatus(selection, l10n),
+                    up == null
+                        ? simpleTargetStatus(selection, l10n)
+                        : l10n.bestHighest(selection.maxAltDeg.round()),
                     selection.belowHorizon
                         ? AraColors.accentBusy
                         : AraColors.textSecondary,
                     label: selection.kind.isEmpty ? null : selection.kind,
+                    value: up,
+                    under: up == null ? null : l10n.skyHeightNow,
+                    size: sideways ? 64 : 60,
                   ),
                   // Below the horizon the row's own line says so already.
                   if (why != null && (goTo != null || !selection.belowHorizon))
@@ -316,14 +431,78 @@ class PhoneSkyPick extends ConsumerWidget {
     }
   }
 
-  /// The object's picture and [words] about it, under [label].
-  Widget _object(String words, Color color, {String? label, String? value}) =>
-      Padding(
-        padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
-        child: Row(
-          spacing: AraSpace.s12,
+  /// Sideways, after the Go to: what the mount says of itself, and what to do
+  /// there.
+  Widget _arrived(
+    AppLocalizations l10n,
+    MountStatus? mount,
+    double? off,
+    String? up,
+    VoidCallback close,
+    ButtonStyle Function(ButtonStyle) low,
+  ) {
+    final image = FilledButton(
+      key: const Key('simple-sky-image-this'),
+      style: low(widget.onFrame == null ? PhoneFoot.main : PhoneFoot.quiet),
+      onPressed: onImage,
+      child: Text(l10n.shellImageThis),
+    );
+    return PhoneSheet(
+      title: l10n.skyThereTitle(selection.name),
+      onClose: close,
+      child: PhoneSheetBody(
+        key: const Key('simple-sky-goto-there'),
+        foot: PhoneFoot(
           children: [
-            SimpleTargetPicture(sel: selection, size: 60, id: 'simple-sky'),
+            image,
+            if (widget.onFrame != null)
+              FilledButton(
+                key: const Key('simple-sky-take-frame'),
+                style: low(PhoneFoot.main),
+                onPressed: widget.onFrame,
+                child: Text(l10n.previewTakeFrame),
+              ),
+          ],
+        ),
+        children: [
+          PhoneGroup(
+            rows: [
+              _object(
+                off == null
+                    ? l10n.skyGoToArrived(selection.name)
+                    : l10n.skyThereOff((off * 60).toStringAsFixed(1)),
+                AraColors.textSecondary,
+                label: mount?.tracking ?? false
+                    ? l10n.skyThereTracking
+                    : l10n.skyThereNotTracking,
+                value: up,
+                under: up == null ? null : l10n.skyHeightNow,
+                size: 64,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The object's picture and [words] about it, under [label].
+  Widget _object(
+    String words,
+    Color color, {
+    String? label,
+    String? value,
+    String? under,
+    double size = 60,
+  }) =>
+      Padding(
+        padding: size > 60
+            ? const EdgeInsets.fromLTRB(7, 7, 10, 7)
+            : const EdgeInsets.fromLTRB(10, 10, 14, 10),
+        child: Row(
+          spacing: size > 60 ? 10 : AraSpace.s12,
+          children: [
+            SimpleTargetPicture(sel: selection, size: size, id: 'simple-sky'),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -337,7 +516,18 @@ class PhoneSkyPick extends ConsumerWidget {
                 ],
               ),
             ),
-            if (value != null)
+            if (value != null && under != null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    value,
+                    style: kPhoneText.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Text(under, style: kSimpleUnit),
+                ],
+              )
+            else if (value != null)
               Text(
                 value,
                 style: kPhoneText.copyWith(fontWeight: FontWeight.w600),

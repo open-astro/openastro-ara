@@ -8,7 +8,17 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/l10n.dart';
 import '../models/end_night.dart';
 import '../models/equipment_device_status.dart';
-import '../screens/simple/simple_shell.dart' show SimplePanel, simpleTheme;
+import '../screens/simple/companion_portrait_shell.dart'
+    show CompanionStop, companionSideways, kSideBarWidth;
+import '../screens/simple/phone_sheet.dart';
+import '../screens/simple/simple_shell.dart'
+    show
+        SimplePanel,
+        SimpleSegment,
+        kSimpleStopSize,
+        simpleRailScale,
+        simpleSidePanelInsets,
+        simpleTheme;
 import '../state/alarm/safety_alarm_state.dart';
 import '../state/equipment/camera_state.dart';
 import '../state/equipment/mount_state.dart';
@@ -112,6 +122,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
     final now = ref.watch(shutdownProvider);
     if (!now.open) return const SizedBox.shrink();
     final simple = ref.watch(simpleModeActiveProvider);
+    final side = simple && companionSideways(context, ref);
     final theme = Theme.of(context);
     return Positioned.fill(
       child: Theme(
@@ -132,10 +143,14 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
                         behavior: HitTestBehavior.opaque,
                         excludeFromSemantics: true,
                         onTap: _meant(_shutdown.hide),
-                        child: const ColoredBox(color: AraColors.dialogScrim),
+                        // Sideways it is one more panel under the banner,
+                        // whose button is lit.
+                        child: side
+                            ? const SizedBox.expand()
+                            : const ColoredBox(color: AraColors.dialogScrim),
                       ),
                     ),
-                    SafeArea(
+                    if (side) ..._sideways(context, now) else SafeArea(
                       minimum: const EdgeInsets.all(AraSpace.s16),
                       child: Center(
                         child: ConstrainedBox(
@@ -159,6 +174,139 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
         ),
       ),
     );
+  }
+
+  /// On a phone held sideways: a panel at the right under the banner, and Stop
+  /// over the one it covers, in the same place.
+  List<Widget> _sideways(BuildContext context, ShutdownState now) {
+    final scale = simpleRailScale(context);
+    final (title, body, actions) = _say(context.l10n, now, side: true);
+    final foot = [
+      for (final a in actions)
+        // The header has it.
+        if (a.key != const Key('shutdown-close')) a,
+    ];
+    final at = simpleSidePanelInsets(context);
+    return [
+      Positioned.fill(
+        child: Padding(
+          padding: at,
+          child: Align(
+            alignment: Alignment.topRight,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 360 * scale),
+              child: GestureDetector(
+                key: const Key('shutdown-window'),
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: () {},
+                child: BackdropGroup(
+                  child: SimplePanel(
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: PhoneLook(
+                        sideways: true,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Semantics(
+                              key: const Key('shutdown-title'),
+                              liveRegion: true,
+                              child: PhoneSheetHeader(
+                                title: title,
+                                onClose: _meant(_shutdown.hide),
+                              ),
+                            ),
+                            Flexible(
+                              // The panel is clear of the camera already; the
+                              // scroll bar would step in from it once more.
+                              child: MediaQuery.removePadding(
+                                context: context,
+                                removeLeft: true,
+                                removeRight: true,
+                                removeBottom: true,
+                                child: ScrollConfiguration(
+                                  behavior: ScrollConfiguration.of(context)
+                                      .copyWith(scrollbars: false),
+                                  child: Scrollbar(
+                                    controller: _scroll,
+                                    // As upright: it shows that more is below.
+                                    thumbVisibility: true,
+                                    child: SingleChildScrollView(
+                                      controller: _scroll,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        8,
+                                        0,
+                                        8,
+                                        8,
+                                      ),
+                                      child: PhoneLines(
+                                        gap: AraSpace.s8,
+                                        children: [
+                                          PhoneGroup(
+                                            rows: [
+                                              for (final line in body)
+                                                PhoneCell(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 14,
+                                                        vertical: 8,
+                                                      ),
+                                                  child: line,
+                                                ),
+                                              if (now.error case final why?)
+                                                PhoneCell(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 14,
+                                                        vertical: 8,
+                                                      ),
+                                                  child: _Note(
+                                                    context.l10n.shutdownFailed(
+                                                      failureReason(
+                                                        context.l10n,
+                                                        why,
+                                                      ),
+                                                    ),
+                                                    icon: Icons.error_outline,
+                                                    color: AraColors.errorText,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (foot.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                                child: PhoneFoot(children: foot),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        right:
+            at.right -
+            AraSpace.s8 -
+            (kSideBarWidth + kSimpleStopSize) / 2 * scale,
+        bottom: at.bottom + AraSpace.s8,
+        child: const CompanionStop(),
+      ),
+    ];
   }
 
   Widget _surface(bool simple, Widget child) {
@@ -260,8 +408,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
 
   (String, List<Widget>, List<Widget>) _say(
     AppLocalizations l,
-    ShutdownState now,
-  ) {
+    ShutdownState now, {
+    bool side = false,
+  }) {
     final close = TextButton(
       key: const Key('shutdown-close'),
       onPressed: _meant(_shutdown.hide),
@@ -277,7 +426,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
         now.status?.stateOf(EndNightSteps.warmCooler) ==
         EndNightStepState.failed;
     return switch (now.stage) {
-      ShutdownStage.ask => _ask(l, now, close),
+      ShutdownStage.ask => _ask(l, now, close, side: side),
       ShutdownStage.steps => (
         going,
         [
@@ -298,6 +447,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
               // The theme's blue is too dark for words on Standard's panel.
               style: OutlinedButton.styleFrom(
                 foregroundColor: AraColors.linkText,
+                minimumSize: side ? const Size(44, 50) : null,
               ),
               onPressed: now.sending ? null : _meant(_shutdown.cancel),
               child: Text(
@@ -403,8 +553,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
   (String, List<Widget>, List<Widget>) _ask(
     AppLocalizations l,
     ShutdownState now,
-    Widget close,
-  ) {
+    Widget close, {
+    bool side = false,
+  }) {
     final can = now.status?.hostActions;
     final restart =
         can != null && can.contains('restart') && (_restart || can.length == 1);
@@ -441,12 +592,26 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       ShutdownMount.home => mount?.capabilities?.canFindHome ?? false,
       ShutdownMount.park => mount?.capabilities?.canPark ?? false,
     };
-    return (
-      title,
-      [
-        ?_planWarning(l),
-        Text(l.shutdownWhatHappens, style: kSimpleText),
-        _Happens([
+    final mountChoices = InlineChoices<ShutdownMount>(
+      id: 'shutdown-mount',
+      value: move,
+      style: kSimpleText,
+      options: [
+        (ShutdownMount.leave, l.shutdownMountLeave),
+        (ShutdownMount.home, l.shutdownMountHome),
+        (ShutdownMount.park, l.shutdownMountPark),
+      ],
+      enabled: able,
+      detail: (m) => !able(m)
+          ? l.shutdownMountCannot
+          : m == move && m != ShutdownMount.leave
+          ? l.shutdownMountMoves
+          : null,
+      onChanged: now.sending
+          ? null
+          : (m) => _meant(() => _chosen(() => _mount = m))(),
+    );
+    final happens = [
           l.shutdownWillStop,
           !connected
               ? l.shutdownNoMount
@@ -462,7 +627,63 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
           ] else if (camera != null && !camera.isDisconnected)
             l.shutdownCameraLost,
           restart ? l.shutdownWillRestart : l.shutdownWillGoOff,
-        ]),
+    ];
+    if (side) {
+      return (
+        title,
+        [
+          ?_planWarning(l),
+          if (choices)
+            // Large text: a line each.
+            MediaQuery.textScalerOf(context).scale(1) > 1.3
+                ? mountChoices
+                : _mountRow(l, now, move, able),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s4,
+            children: [
+              Text(l.shutdownWhatHappens, style: kSimpleUnit),
+              _Happens(happens, style: kSimpleUnit),
+              if (choices && move != ShutdownMount.leave)
+                Text(
+                  l.shutdownMountMoves,
+                  style: kSimpleUnit.copyWith(
+                    color: AraColors.accentWarning,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+        ],
+        [
+          if (can.length > 1)
+            FilledButton(
+              key: const Key('shutdown-other'),
+              style: PhoneFoot.quiet,
+              onPressed: now.sending
+                  ? null
+                  : _meant(() => _chosen(() => _restart = !_restart)),
+              child: Text(
+                restart ? l.shutdownInstead : l.shutdownRestartInstead,
+              ),
+            ),
+          FilledButton(
+            key: const Key('shutdown-go'),
+            style: PhoneFoot.main,
+            onPressed: now.sending
+                ? null
+                : _meant(() => _shutdown.start(mount: move, restart: restart)),
+            child: Text(restart ? l.shutdownGoRestart : l.shutdownGo),
+          ),
+        ],
+      );
+    }
+    return (
+      title,
+      [
+        ?_planWarning(l),
+        Text(l.shutdownWhatHappens, style: kSimpleText),
+        _Happens(happens),
         if (choices) ...[
           Semantics(
             header: true,
@@ -471,25 +692,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
               style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-          InlineChoices<ShutdownMount>(
-            id: 'shutdown-mount',
-            value: move,
-            style: kSimpleText,
-            options: [
-              (ShutdownMount.leave, l.shutdownMountLeave),
-              (ShutdownMount.home, l.shutdownMountHome),
-              (ShutdownMount.park, l.shutdownMountPark),
-            ],
-            enabled: able,
-            detail: (m) => !able(m)
-                ? l.shutdownMountCannot
-                : m == move && m != ShutdownMount.leave
-                ? l.shutdownMountMoves
-                : null,
-            onChanged: now.sending
-                ? null
-                : (m) => _meant(() => _chosen(() => _mount = m))(),
-          ),
+          mountChoices,
         ],
         if (can.length > 1)
           Align(
@@ -522,6 +725,63 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
           ),
           label: Text(restart ? l.shutdownGoRestart : l.shutdownGo),
         ),
+      ],
+    );
+  }
+
+  /// Sideways the mount's three choices are one row.
+  Widget _mountRow(
+    AppLocalizations l,
+    ShutdownState now,
+    ShutdownMount move,
+    bool Function(ShutdownMount) able,
+  ) {
+    final choices = [
+      (ShutdownMount.leave, l.shutdownMountLeaveShort),
+      (ShutdownMount.home, l.deviceHome),
+      (ShutdownMount.park, l.devicePark),
+    ];
+    final barred = choices.any((c) => !able(c.$1));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The choices go under the word where both have no room.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AraSpace.s8,
+          children: [
+            Text(l.shutdownMount, style: kPhoneText),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, (value, label)) in choices.indexed)
+                  Opacity(
+                    opacity: able(value) ? 1 : 0.4,
+                    child: SimpleSegment(
+                      key: Key('shutdown-mount-$i'),
+                      label: label,
+                      group: l.shutdownMount,
+                      selected: value == move,
+                      radius: AraRadius.container,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      onTap: now.sending || !able(value) || value == move
+                          ? null
+                          : _meant(() => _chosen(() => _mount = value)),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        if (barred)
+          Text(
+            [
+              for (final (value, label) in choices)
+                if (!able(value)) '$label: ${l.shutdownMountCannot}',
+            ].join('\n'),
+            style: kSimpleUnit,
+          ),
       ],
     );
   }
@@ -654,9 +914,10 @@ class _Note extends StatelessWidget {
 
 /// What will happen, numbered: the order matters.
 class _Happens extends StatelessWidget {
-  const _Happens(this.lines);
+  const _Happens(this.lines, {this.style = kSimpleText});
 
   final List<String> lines;
+  final TextStyle style;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -668,8 +929,8 @@ class _Happens extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: AraSpace.s8,
           children: [
-            Text('${i + 1}.', style: kSimpleText),
-            Expanded(child: Text(line, style: kSimpleText)),
+            Text('${i + 1}.', style: style),
+            Expanded(child: Text(line, style: style)),
           ],
         ),
     ],

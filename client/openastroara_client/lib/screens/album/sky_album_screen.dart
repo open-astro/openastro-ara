@@ -4,6 +4,8 @@
 /// [SkyAlbumScreen.onImageTarget].
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -215,24 +217,40 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
           news: _revealFrom[d.id] == null ? l.albumCardNew : l.albumCardTierUp,
         );
     // A titled row of cards above the grid: the new cards, then tonight's missing ones.
+    final sideways = phonePageSideways(context);
+    // Sideways six across; wider at large text, for a card's name.
+    final double cardWidth = sideways
+        ? 104.0 * math.max(1.0, MediaQuery.textScalerOf(context).scale(1) / 1.4)
+        : 130.0;
     List<Widget> shelfRow(Key key, String title, List<PlanningDso> cards, Widget Function(PlanningDso) build) => [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-            sliver: SliverToBoxAdapter(child: Text(title, style: kSimpleText.copyWith(fontWeight: FontWeight.w600))),
+            padding: sideways
+                ? const EdgeInsets.fromLTRB(6, 4, 6, 6)
+                : const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                title,
+                style: sideways
+                    ? kSimpleUnit.copyWith(fontWeight: FontWeight.w600)
+                    : kSimpleText.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
           ),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 130 / albumCardAspect,
+              height: cardWidth / albumCardAspect,
               // A plain wheel scrolls the page, so a mouse drags the shelf sideways.
               child: ScrollConfiguration(
                 behavior: ScrollConfiguration.of(context).copyWith(dragDevices: PointerDeviceKind.values.toSet()),
                 child: ListView.separated(
                   key: key,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: sideways ? 0 : 16,
+                  ),
                   scrollDirection: Axis.horizontal,
                   itemCount: cards.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (_, i) => SizedBox(width: 130, child: build(cards[i])),
+                  itemBuilder: (_, i) => SizedBox(width: cardWidth, child: build(cards[i])),
                 ),
               ),
             ),
@@ -255,6 +273,12 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
     void showBook(AlbumBook b, bool on) =>
         setState(() => _catalogs = on ? {..._catalogs, b} : ({..._catalogs}..remove(b)));
     final phone = phonePageOf(context);
+    // The page's margin; sideways the page itself starts clear of the cutout.
+    final side = sideways ? 0.0 : 16.0;
+    final collected = l.albumCollected(
+      stats.values.where((s) => s.tier != null).length,
+      objects.length,
+    );
     final catalogChips = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -283,7 +307,14 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
       appBar: pageBar(
         context,
         title: l.albumTitle,
-        about: Text(l.albumCollected(stats.values.where((s) => s.tier != null).length, objects.length)),
+        about: Text(
+          sideways
+              ? [
+                  for (final t in AlbumTier.values.reversed)
+                    l.albumTierCount(albumTierName(context, t), tiers[t]!),
+                ].join(' · ')
+              : collected,
+        ),
         AppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
@@ -321,24 +352,31 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
           null => null,
           _AlbumOpen.catalogs => PhonePageSheet(
             title: l.phoneCatalogs,
+            columns: 2,
             onClose: () => setState(() => _open = null),
-            child: PhoneSheetBody(
-              children: [
-                PhonePick(
-                  options: [
-                    (null, l.bestTypeAll, null, _catalogs.isEmpty, () => setState(() => _catalogs = const {})),
-                    for (final b in AlbumBook.values)
-                      (
-                        Key('album-catalog-${b.name}'),
-                        bookChip(b),
-                        null,
-                        _catalogs.contains(b),
-                        () => showBook(b, !_catalogs.contains(b)),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+            child: Builder(builder: (context) {
+              final options = <(Key?, String, String?, bool, VoidCallback)>[
+                (null, l.bestTypeAll, null, _catalogs.isEmpty, () => setState(() => _catalogs = const {})),
+                for (final b in AlbumBook.values)
+                  (
+                    Key('album-catalog-${b.name}'),
+                    bookChip(b),
+                    null,
+                    _catalogs.contains(b),
+                    () => showBook(b, !_catalogs.contains(b)),
+                  ),
+              ];
+              return PhoneSheetBody(
+                children: [
+                  // Sideways in two columns, so every catalog shows at once.
+                  if (sideways) ...[
+                    PhonePick(options: options.sublist(0, 4)),
+                    PhonePick(options: options.sublist(4)),
+                  ] else
+                    PhonePick(options: options),
+                ],
+              );
+            }),
           ),
           _AlbumOpen.show => PhonePageSheet(
             title: l.bestShow,
@@ -371,6 +409,8 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
         child: AdaptiveRefresh(
         onRefresh: _refresh,
         slivers: [
+          // Sideways the header has the tiers and the grid's title the count.
+          if (!sideways)
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             sliver: SliverToBoxAdapter(
@@ -388,7 +428,7 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
                   : LayoutBuilder(
                 builder: (context, box) {
                   final count = Text(
-                    l.albumCollected(stats.values.where((s) => s.tier != null).length, objects.length),
+                    collected,
                     style: headerText.copyWith(fontWeight: FontWeight.w600),
                   );
                   final tierCounts = Wrap(
@@ -478,15 +518,37 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
                 ),
               ),
             ),
+          if (sideways)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                6,
+                shelf.isEmpty && fresh.isEmpty ? 2 : 12,
+                6,
+                6,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: Text(
+                  [
+                    if (_catalogs.isEmpty)
+                      l.bestTypeAll
+                    else
+                      [for (final b in books) bookName(b)].join(', '),
+                    if (_filter == AlbumFilter.missing) l.albumFilterMissing,
+                    collected,
+                  ].join(' · '),
+                  style: kSimpleUnit.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
           SliverPadding(
             // The last row clears the home indicator.
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+            padding: EdgeInsets.fromLTRB(side, sideways ? 0 : 16, side, 16 + MediaQuery.paddingOf(context).bottom),
             sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 130,
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: sideways ? cardWidth + 10 : 130,
                 childAspectRatio: albumCardAspect,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
+                mainAxisSpacing: sideways ? 8 : 10,
+                crossAxisSpacing: sideways ? 8 : 10,
               ),
               delegate: SliverChildBuilderDelegate((_, i) => card(shown[i]), childCount: shown.length),
             ),

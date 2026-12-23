@@ -16,7 +16,11 @@ import '../../util/friendly_error.dart';
 import '../../widgets/settings/section_load_state.dart';
 import 'phone_sheet.dart';
 import 'simple_device_windows.dart'
-    show SimpleChipsRow, simpleWindowRow, simpleWindowStepper;
+    show
+        SimpleChipsRow,
+        kSimpleWindowControlWidth,
+        simpleWindowRow,
+        simpleWindowStepper;
 
 /// Lowest altitude's range in Simple Mode (Advanced takes 0 to 90).
 const int kSimpleLowestMax = 60;
@@ -143,6 +147,9 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
     final safety = ref.watch(safetyPoliciesProvider).value;
     final low = site?.defaultHorizonAltitudeDeg.round() ?? 0;
     final measured = site?.useCustomHorizon ?? false;
+    final sideways = PhoneLook.sidewaysOf(context);
+    // Half a panel sideways: the numbers are short, the names need the room.
+    final stepper = sideways ? 150.0 : kSimpleWindowControlWidth;
     final children = <Widget>[
       const Divider(height: AraSpace.s12, color: AraColors.border),
       PanelHead(
@@ -185,6 +192,7 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
           simpleWindowStepper(
             id: 'simple-mount-lowest',
             text: l10n.limitsDegrees(low),
+            width: stepper,
             lessLabel: l10n.limitsLowestLower,
             moreLabel: l10n.limitsLowestRaise,
             onLess: low > 0
@@ -230,6 +238,7 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
             l10n.limitsAtMeridian,
             simpleWindowStepper(
               id: 'simple-mount-meridian',
+              width: stepper,
               text: after == 0
                   ? l10n.limitsOnMeridian
                   : l10n.limitsMinAfter(after),
@@ -275,6 +284,7 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
             l10n.limitsStopBefore,
             simpleWindowStepper(
               id: 'simple-mount-stop-before',
+              width: stepper,
               text: m > 0 ? l10n.limitsMinutes(m) : l10n.deviceOff,
               lessLabel: l10n.limitsStopBeforeLower,
               moreLabel: l10n.limitsStopBeforeRaise,
@@ -311,11 +321,65 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
         ),
       );
     }
+    if (sideways) {
+      // In place under the line it opened from, which names it.
+      return PhoneLines(
+        key: const Key('simple-mount-limits'),
+        line: true,
+        children: _sideLimits(children.skip(2).toList()),
+      );
+    }
     return PanelLines(
       key: const Key('simple-mount-limits'),
       lines: children,
     );
   }
+}
+
+/// [lines] with a sentence under the line it is about.
+List<Widget> _sideLimits(List<Widget> lines) {
+  final out = <Widget>[];
+  for (final line in lines) {
+    if (line is Text && out.isNotEmpty) {
+      out.last = PhoneLines(
+        children: [
+          out.last,
+          PhoneCell(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: line,
+          ),
+        ],
+      );
+    } else {
+      out.add(
+        PhoneCell(
+          padding: EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: line is SimpleChipsRow<int> ? 8 : 0,
+          ),
+          child: line,
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+/// The Limits line's value on a sideways phone: where the mount may point,
+/// from the lowest altitude up to the clearance limit when that is on.
+String simpleLimitsWord(
+  WidgetRef ref,
+  AppLocalizations l10n,
+  SafetyPolicies safety,
+) {
+  final site = ref.watch(siteSettingsProvider).value;
+  if (site == null) return '—';
+  if (site.useCustomHorizon) return l10n.limitsMeasuredHorizon;
+  final low = site.defaultHorizonAltitudeDeg.round();
+  return safety.clearanceLimitEnabled
+      // Rounded down: never above where the rig stops (#1589).
+      ? l10n.limitsBetween(low, safety.clearanceMaxAltitudeDeg.floor())
+      : l10n.limitsAndUp(low);
 }
 
 /// The sky from the horizon (left) to the zenith (top) as a quarter circle:

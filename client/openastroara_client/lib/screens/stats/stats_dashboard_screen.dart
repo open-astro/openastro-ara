@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n.dart';
 import '../../state/stats/stats_targets_state.dart';
 import '../../widgets/adaptive_refresh.dart';
-import '../simple/phone_page.dart' show pageBar;
+import '../simple/phone_page.dart' show pageBar, phonePageSideways;
+import '../simple/phone_sheet.dart';
 import '../../widgets/stats/achievements_section.dart';
 import '../../widgets/stats/best_frames_section.dart';
 import '../../widgets/stats/charts/calendar_heatmap.dart';
@@ -57,8 +58,28 @@ class StatsDashboardScreen extends ConsumerWidget {
             .refresh()
             .catchError((Object _) {}),
       ]),
-      slivers: const [
-        SliverPadding(
+      slivers: [
+        // Sideways in two columns: the totals beside what stood out.
+        if (phonePageSideways(context))
+          const SliverPadding(
+            padding: EdgeInsets.only(bottom: 16),
+            sliver: SliverToBoxAdapter(
+              child: PhoneLook(
+                sideways: true,
+                columns: 2,
+                child: PhoneSplit(
+                  left: [OverviewSection(), CalendarHeatmap(), OverviewRest()],
+                  right: [
+                    GuidingNightSection(),
+                    BestFramesSection(),
+                    AchievementsSection(),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+        const SliverPadding(
           padding: EdgeInsets.all(16),
           sliver: SliverToBoxAdapter(
             child: Column(

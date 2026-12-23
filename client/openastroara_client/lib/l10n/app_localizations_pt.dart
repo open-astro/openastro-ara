@@ -1343,6 +1343,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get shellDiscard => 'Discard';
 
   @override
+  String get shellTapForControls => 'Tap the picture for the controls';
+
+  @override
   String get shellShowControls => 'Show controls';
 
   @override
@@ -1421,6 +1424,12 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shellSettingsDevicesHint => 'Connect, add or remove';
+
+  @override
+  String get shellGearMore => 'More devices';
+
+  @override
+  String get shellGearSettings => 'Device settings';
 
   @override
   String get shellGearAll => 'All devices';
@@ -10706,6 +10715,364 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get refusalRotatorAngleUnreadable =>
       'The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.';
+
+  @override
+  String get deviceTargetShort => 'Target';
+
+  @override
+  String get deviceRefocusInPlans => 'Refocus in plans';
+
+  @override
+  String get deviceKeepSharp => 'Keep sharp';
+
+  @override
+  String get deviceTurnToLabel => 'Turn to';
+
+  @override
+  String get deviceReverse => 'Reverse';
+
+  @override
+  String get deviceCouldntReverse =>
+      'Couldn\'t change the rotator\'s direction';
+
+  @override
+  String get padStopGuidingShort => 'Stop guiding to move';
+
+  @override
+  String limitsAndUp(int deg) {
+    return '$deg° and up';
+  }
+
+  @override
+  String limitsBetween(int low, int high) {
+    return '$low° to $high°';
+  }
+
+  @override
+  String get deviceFollowMount => 'Follow mount';
+
+  @override
+  String get deviceAutofocusFilter => 'Autofocus filter';
+
+  @override
+  String get previewShots => 'Shots';
+
+  @override
+  String calibrationFlatsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count flats',
+      one: '1 flat',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get guiderDitherEvery => 'Dither every';
+
+  @override
+  String get focusToolsRow => 'Focus tools';
+
+  @override
+  String get focusToolsRowHint => 'By hand, offsets';
+
+  @override
+  String get polarGoHome => 'Go to Home';
+
+  @override
+  String get polarStartOver => 'Start over';
+
+  @override
+  String get polarDoneCheck => 'Done, check it';
+
+  @override
+  String get guideGraphLines => 'RA solid · Dec dashed';
+
+  @override
+  String get gsOnceANight => 'Once a night';
+
+  @override
+  String get planQueue => 'Queue';
+
+  @override
+  String planQueueTargets(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count targets',
+      one: '1 target',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get planQueueEmpty => 'Empty';
+
+  @override
+  String get planQueueNothing =>
+      'Nothing in the queue yet. Pick a target, then Add to queue.';
+
+  @override
+  String get planQueueEdit => 'Edit';
+
+  @override
+  String get planQueueFirst => 'first';
+
+  @override
+  String get planQueueNow => 'now';
+
+  @override
+  String get planQueueThen => 'then';
+
+  @override
+  String get planGuidingFlats => 'Guiding, flats';
+
+  @override
+  String get planOptions => 'Plan options';
+
+  @override
+  String get planSeconds => 'Seconds';
+
+  @override
+  String get planOtherLengths => 'Other lengths';
+
+  @override
+  String get planFramesEach => 'Frames each';
+
+  @override
+  String get planFilters => 'Filters';
+
+  @override
+  String get planStartWhen => 'Start';
+
+  @override
+  String get planStartNowShort => 'Now';
+
+  @override
+  String get planStartDarkShort => 'Dark';
+
+  @override
+  String get planStartTimeShort => 'Time';
+
+  @override
+  String get planFlatsTargetShort => 'Target';
+
+  @override
+  String get planFlatsEndShort => 'End';
+
+  @override
+  String get planFramingRow => 'Framing';
+
+  @override
+  String get planFramingCentered => 'Centered';
+
+  @override
+  String planFootNow(String duration) {
+    return '$duration · starts now';
+  }
+
+  @override
+  String planFootDark(String duration) {
+    return '$duration · starts at dark';
+  }
+
+  @override
+  String planFootAt(String duration, String time) {
+    return '$duration · starts $time';
+  }
+
+  @override
+  String planCountOf(int done, int total) {
+    return '$done of $total';
+  }
+
+  @override
+  String planFramesDone(int done, int total) {
+    return '$done of $total done';
+  }
+
+  @override
+  String planToGo(String duration) {
+    return '$duration to go';
+  }
+
+  @override
+  String planEndsAt(String time) {
+    return 'ends $time';
+  }
+
+  @override
+  String planNextTarget(String name) {
+    return 'Next: $name';
+  }
+
+  @override
+  String get planOpenMonitor => 'Open Monitor';
+
+  @override
+  String planRunningGuiding(String state, String rms) {
+    return '$state · guiding $rms';
+  }
+
+  @override
+  String get bestAboveShort => 'Above';
+
+  @override
+  String monitorFrameCount(int frame, int frames) {
+    return 'Frame $frame of $frames';
+  }
+
+  @override
+  String get monitorThisTarget => 'This target';
+
+  @override
+  String monitorDoneToGo(String done, String left) {
+    return '$done done, $left to go';
+  }
+
+  @override
+  String get monitorFactGuiding => 'guiding';
+
+  @override
+  String get monitorFactStarSize => 'star size';
+
+  @override
+  String get monitorFactStars => 'stars';
+
+  @override
+  String get monitorFactAltitude => 'altitude';
+
+  @override
+  String get monitorFactCamera => 'camera';
+
+  @override
+  String get monitorFactFlip => 'to the flip';
+
+  @override
+  String get monitorTraceKey => 'RA solid · Dec dashed';
+
+  @override
+  String get monitorMarkNow => 'now';
+
+  @override
+  String get monitorMarkFlip => 'flip';
+
+  @override
+  String get monitorMarkPark => 'park';
+
+  @override
+  String get monitorMarkDark => 'dark from';
+
+  @override
+  String get monitorMarkDawn => 'dark until';
+
+  @override
+  String libraryAll(int count) {
+    return 'All $count';
+  }
+
+  @override
+  String get libraryFewer => 'Fewer';
+
+  @override
+  String statsHeatHead(int weeks) {
+    return 'Last $weeks weeks, brighter is more hours';
+  }
+
+  @override
+  String get statsLightFrames => 'Light frames';
+
+  @override
+  String get statsSessions => 'Sessions';
+
+  @override
+  String get statsAllFrames => 'Frames in all';
+
+  @override
+  String get statsLastImaged => 'Last imaged';
+
+  @override
+  String get statsBestFrames => 'Best frames';
+
+  @override
+  String get statsScore => 'score';
+
+  @override
+  String get statsUnnamedTarget => 'No name';
+
+  @override
+  String get statsAchievements => 'Achievements';
+
+  @override
+  String statsEarnedCount(int count) {
+    return '$count earned';
+  }
+
+  @override
+  String get statsGuidingError => 'error';
+
+  @override
+  String get statsGuidedFrames => 'frames';
+
+  @override
+  String get statsStoodOut => 'stood out';
+
+  @override
+  String statsHeatMost(String hours) {
+    return 'most $hours';
+  }
+
+  @override
+  String get settingsSiteTime => 'Site and time';
+
+  @override
+  String get settingsStorageHealth => 'Storage and health';
+
+  @override
+  String get settingsOpticsShort => 'Optics';
+
+  @override
+  String shellGearConnected(int count) {
+    return '$count connected';
+  }
+
+  @override
+  String get shutdownMountLeaveShort => 'Leave it';
+
+  @override
+  String skyGoToTurnsShort(int degrees) {
+    return 'It turns about $degrees° and tracks it. Nothing is taken.';
+  }
+
+  @override
+  String get skyGoToTracksShort =>
+      'It goes there and tracks it. Nothing is taken.';
+
+  @override
+  String get skyGoToLeftFact => 'to go';
+
+  @override
+  String get skyGoToDoneFact => 'done';
+
+  @override
+  String skyThereTitle(String name) {
+    return 'On $name';
+  }
+
+  @override
+  String get skyThereTracking => 'There, and tracking';
+
+  @override
+  String get skyThereNotTracking => 'There, not tracking';
+
+  @override
+  String skyThereOff(String distance) {
+    return 'Mount says $distance′ off';
+  }
+
+  @override
+  String get skyHeightNow => 'now';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -12069,6 +12436,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get shellDiscard => 'Descartar';
 
   @override
+  String get shellTapForControls => 'Toque na imagem para ver os controles';
+
+  @override
   String get shellShowControls => 'Mostrar controles';
 
   @override
@@ -12148,6 +12518,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shellSettingsDevicesHint => 'Conectar, adicionar ou remover';
+
+  @override
+  String get shellGearMore => 'Mais dispositivos';
+
+  @override
+  String get shellGearSettings => 'Configurações dos dispositivos';
 
   @override
   String get shellGearAll => 'Todos';
@@ -21503,4 +21879,368 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalRotatorAngleUnreadable =>
       'O rotador não informa para onde aponta, então o Ara não consegue mantê-lo dentro dos seus limites. Conecte-o de novo e tente outra vez.';
+
+  @override
+  String get deviceTargetShort => 'Alvo';
+
+  @override
+  String get deviceRefocusInPlans => 'Refocar nos planos';
+
+  @override
+  String get deviceKeepSharp => 'Manter nítido';
+
+  @override
+  String get deviceTurnToLabel => 'Girar até';
+
+  @override
+  String get deviceReverse => 'Inverter';
+
+  @override
+  String get deviceCouldntReverse =>
+      'Não foi possível mudar o sentido do rotador';
+
+  @override
+  String get padStopGuidingShort => 'Pare o guiamento para mover';
+
+  @override
+  String limitsAndUp(int deg) {
+    return '$deg° para cima';
+  }
+
+  @override
+  String limitsBetween(int low, int high) {
+    return '$low° a $high°';
+  }
+
+  @override
+  String get deviceFollowMount => 'Seguir montagem';
+
+  @override
+  String get deviceAutofocusFilter => 'Filtro do autofoco';
+
+  @override
+  String get previewShots => 'Fotos';
+
+  @override
+  String calibrationFlatsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count flats',
+      one: '1 flat',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get guiderDitherEvery => 'Dither a cada';
+
+  @override
+  String get focusToolsRow => 'Ferramentas de foco';
+
+  @override
+  String get focusToolsRowHint => 'Manual, offsets';
+
+  @override
+  String get polarGoHome => 'Ir para Home';
+
+  @override
+  String get polarStartOver => 'Recomeçar';
+
+  @override
+  String get polarDoneCheck => 'Pronto, verificar';
+
+  @override
+  String get guideGraphLines => 'RA contínua · Dec tracejada';
+
+  @override
+  String get gsOnceANight => 'Uma vez por noite';
+
+  @override
+  String get planQueue => 'Fila';
+
+  @override
+  String planQueueTargets(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count alvos',
+      one: '1 alvo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get planQueueEmpty => 'Vazia';
+
+  @override
+  String get planQueueNothing =>
+      'Ainda não há nada na fila. Escolha um alvo e toque em Adicionar à fila.';
+
+  @override
+  String get planQueueEdit => 'Editar';
+
+  @override
+  String get planQueueFirst => 'primeiro';
+
+  @override
+  String get planQueueNow => 'agora';
+
+  @override
+  String get planQueueThen => 'depois';
+
+  @override
+  String get planGuidingFlats => 'Guiagem, flats';
+
+  @override
+  String get planOptions => 'Opções do plano';
+
+  @override
+  String get planSeconds => 'Segundos';
+
+  @override
+  String get planOtherLengths => 'Outras durações';
+
+  @override
+  String get planFramesEach => 'Quadros cada';
+
+  @override
+  String get planFilters => 'Filtros';
+
+  @override
+  String get planStartWhen => 'Início';
+
+  @override
+  String get planStartNowShort => 'Agora';
+
+  @override
+  String get planStartDarkShort => 'Escuro';
+
+  @override
+  String get planStartTimeShort => 'Hora';
+
+  @override
+  String get planFlatsTargetShort => 'Alvo';
+
+  @override
+  String get planFlatsEndShort => 'Fim';
+
+  @override
+  String get planFramingRow => 'Enquadramento';
+
+  @override
+  String get planFramingCentered => 'Centralizado';
+
+  @override
+  String planFootNow(String duration) {
+    return '$duration · começa agora';
+  }
+
+  @override
+  String planFootDark(String duration) {
+    return '$duration · começa ao escurecer';
+  }
+
+  @override
+  String planFootAt(String duration, String time) {
+    return '$duration · começa às $time';
+  }
+
+  @override
+  String planCountOf(int done, int total) {
+    return '$done de $total';
+  }
+
+  @override
+  String planFramesDone(int done, int total) {
+    return '$done de $total prontos';
+  }
+
+  @override
+  String planToGo(String duration) {
+    return 'faltam $duration';
+  }
+
+  @override
+  String planEndsAt(String time) {
+    return 'termina $time';
+  }
+
+  @override
+  String planNextTarget(String name) {
+    return 'Próximo: $name';
+  }
+
+  @override
+  String get planOpenMonitor => 'Abrir o Monitor';
+
+  @override
+  String planRunningGuiding(String state, String rms) {
+    return '$state · guiagem $rms';
+  }
+
+  @override
+  String get bestAboveShort => 'Acima de';
+
+  @override
+  String monitorFrameCount(int frame, int frames) {
+    return 'Quadro $frame de $frames';
+  }
+
+  @override
+  String get monitorThisTarget => 'Este alvo';
+
+  @override
+  String monitorDoneToGo(String done, String left) {
+    return '$done feitos, faltam $left';
+  }
+
+  @override
+  String get monitorFactGuiding => 'guiagem';
+
+  @override
+  String get monitorFactStarSize => 'tamanho das estrelas';
+
+  @override
+  String get monitorFactStars => 'estrelas';
+
+  @override
+  String get monitorFactAltitude => 'altitude';
+
+  @override
+  String get monitorFactCamera => 'câmera';
+
+  @override
+  String get monitorFactFlip => 'até a virada';
+
+  @override
+  String get monitorTraceKey => 'RA contínua · Dec tracejada';
+
+  @override
+  String get monitorMarkNow => 'agora';
+
+  @override
+  String get monitorMarkFlip => 'virada';
+
+  @override
+  String get monitorMarkPark => 'estacionar';
+
+  @override
+  String get monitorMarkDark => 'escuro de';
+
+  @override
+  String get monitorMarkDawn => 'escuro até';
+
+  @override
+  String libraryAll(int count) {
+    return 'Todos os $count';
+  }
+
+  @override
+  String get libraryFewer => 'Menos';
+
+  @override
+  String statsHeatHead(int weeks) {
+    return 'Últimas $weeks semanas, mais claro é mais horas';
+  }
+
+  @override
+  String get statsLightFrames => 'Quadros de luz';
+
+  @override
+  String get statsSessions => 'Sessões';
+
+  @override
+  String get statsAllFrames => 'Quadros no total';
+
+  @override
+  String get statsLastImaged => 'Última captura';
+
+  @override
+  String get statsBestFrames => 'Melhores quadros';
+
+  @override
+  String get statsScore => 'nota';
+
+  @override
+  String get statsUnnamedTarget => 'Sem nome';
+
+  @override
+  String get statsAchievements => 'Conquistas';
+
+  @override
+  String statsEarnedCount(int count) {
+    return '$count ganhas';
+  }
+
+  @override
+  String get statsGuidingError => 'erro';
+
+  @override
+  String get statsGuidedFrames => 'quadros';
+
+  @override
+  String get statsStoodOut => 'destoaram';
+
+  @override
+  String statsHeatMost(String hours) {
+    return 'máximo $hours';
+  }
+
+  @override
+  String get settingsSiteTime => 'Local e hora';
+
+  @override
+  String get settingsStorageHealth => 'Armazenamento e estado';
+
+  @override
+  String get settingsOpticsShort => 'Óptica';
+
+  @override
+  String shellGearConnected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count conectados',
+      one: '1 conectado',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get shutdownMountLeaveShort => 'Deixar';
+
+  @override
+  String skyGoToTurnsShort(int degrees) {
+    return 'Ela gira cerca de $degrees° e acompanha o objeto. Nada é fotografado.';
+  }
+
+  @override
+  String get skyGoToTracksShort =>
+      'Ela vai até lá e acompanha o objeto. Nada é fotografado.';
+
+  @override
+  String get skyGoToLeftFact => 'faltam';
+
+  @override
+  String get skyGoToDoneFact => 'feitos';
+
+  @override
+  String skyThereTitle(String name) {
+    return 'Em $name';
+  }
+
+  @override
+  String get skyThereTracking => 'Chegou e acompanha';
+
+  @override
+  String get skyThereNotTracking => 'Chegou, não acompanha';
+
+  @override
+  String skyThereOff(String distance) {
+    return 'Montagem: $distance′ de erro';
+  }
+
+  @override
+  String get skyHeightNow => 'agora';
 }

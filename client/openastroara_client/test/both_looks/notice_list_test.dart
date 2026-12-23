@@ -95,16 +95,33 @@ void main() {
       await tester.tap(find.byTooltip('12 unread notifications'));
       await settle(tester);
       expect(find.text('Warning 0').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('Faults: none standing'));
+      // Sideways the all-clear lines follow the notices.
+      final faults = find.text('Faults: none standing');
+      if (size.width > size.height) {
+        await tester.dragUntilVisible(faults, find.byKey(const Key('simple-notices')), const Offset(0, -120));
+        await settle(tester);
+      }
+      await tester.tap(faults);
       await settle(tester);
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('Camera 0').hitTestable(), findsOneWidget);
+      final fault = find.textContaining('Camera 0');
+      if (size.width > size.height) {
+        await tester.ensureVisible(fault);
+        await settle(tester);
+      }
+      expect(fault.hitTestable(), findsOneWidget);
       await tester.drag(
         find.byTooltip('Refresh fault history'),
-        const Offset(0, -200),
+        Offset(0, size.width > size.height ? 200 : -200),
       );
+      // A list pulled past its end springs back, and a tap would only stop it.
+      await tester.pump(const Duration(seconds: 1));
       await settle(tester);
-      final notice = find.textContaining(RegExp(r'^Warning \d+$')).hitTestable();
+      final notice = find.descendant(
+        // Not the message about them, which is beside the list sideways.
+        of: find.byType(NotificationList),
+        matching: find.textContaining(RegExp(r'^Warning \d+$')),
+      ).hitTestable();
       expect(notice, findsWidgets);
       await tester.tap(notice.first);
       await settle(tester);

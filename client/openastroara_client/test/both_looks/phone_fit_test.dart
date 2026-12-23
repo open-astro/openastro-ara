@@ -20,6 +20,7 @@ import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_goto_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
+import 'package:openastroara/theme/ara_metrics.dart';
 import 'package:openastroara/widgets/adaptive_refresh.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/stats/stat_kpi.dart';
@@ -170,10 +171,11 @@ void main() {
     await settle(tester);
     shell.read(simpleInfoShownProvider.notifier).toggle();
     await settle(tester);
-    final line = find.byKey(const Key('simple-messages-folded')).hitTestable();
+    // Beside Info, whole.
+    final line = find.text('The disk is almost full').hitTestable();
     expect(line, findsOneWidget);
     final info = tester.getRect(find.byKey(const Key('simple-solve-panel')));
-    expect(info.top, greaterThanOrEqualTo(tester.getRect(line).bottom));
+    expect(info.overlaps(tester.getRect(line)), isFalse);
     var pressed = false;
     messages.show(
       SimpleMessageKind.warning,
@@ -186,19 +188,18 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets("on a phone sideways Info keeps the status lines whole, and the plan squares off it", (tester) async {
+  testWidgets("on a phone sideways Info stands beside the status lines, and no plan squares are on it", (tester) async {
     final shell = await _phone(tester, const Size(844, 390));
     shell.read(simpleRunProvider.notifier).state = _oneTarget;
     shell.read(captureProgressProvider.notifier).beginExposing(const Duration(seconds: 60));
     await settle(tester);
     final card = find.byType(SimpleStatusCard);
-    final before = tester.getSize(card);
-    expect(find.byType(SimpleRunTracker), findsOneWidget, reason: 'precondition');
     shell.read(simpleInfoShownProvider.notifier).toggle();
     await settle(tester);
-    expect(tester.getSize(card), before);
+    expect(find.descendant(of: card, matching: find.textContaining('Taking a frame')).hitTestable(), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.textContaining('Guiding')).hitTestable(), findsOneWidget);
     final info = tester.getRect(find.byKey(const Key('simple-solve-panel')));
-    expect(info.top, greaterThanOrEqualTo(tester.getRect(card).bottom));
+    expect(info.overlaps(tester.getRect(card)), isFalse);
     expect(find.byType(SimpleRunTracker), findsNothing);
     shell.read(captureProgressProvider.notifier).reset();
     await closeLook(tester, shell);
@@ -212,9 +213,8 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     shell.read(simpleInfoShownProvider.notifier).toggle();
     await settle(tester);
-    final lines = tester.getRect(find.byType(SimpleStatusCard));
     final info = tester.getRect(find.byKey(const Key('simple-solve-panel')));
-    expect(info.height, greaterThanOrEqualTo(96), reason: 'info $info, lines $lines');
+    expect(info.height, greaterThanOrEqualTo(96), reason: '$info');
     shot.reset();
     await closeLook(tester, shell);
   });
@@ -497,8 +497,8 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets("on a phone upright Plan's tiles stand one under the other, sideways two in a row", (tester) async {
-    for (final (size, whole) in const [(Size(411, 914), true), (Size(914, 411), false)]) {
+  testWidgets("on a phone Plan's tiles stand one under the other, sideways behind Find a target", (tester) async {
+    for (final (size, upright) in const [(Size(411, 914), true), (Size(914, 411), false)]) {
       final shell = await _phone(tester, size);
       shell.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.plan);
       await settle(tester);
@@ -507,14 +507,18 @@ void main() {
       final tile = find.byWidgetPredicate(
         (w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('simple-run-suggestion-'),
       );
+      if (!upright) {
+        expect(tile, findsNothing);
+        await _press(tester, [find.byKey(const Key('simple-run-find'))]);
+      }
       // The catalog the tiles come from loads in real time.
       for (var i = 0; i < 100 && tile.evaluate().isEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump();
       }
       final (a, b) = (tester.getRect(tile.at(0)), tester.getRect(tile.at(1)));
-      expect(b.top >= a.bottom, whole, reason: '$size');
-      if (whole) expect(a.width, greaterThan(size.width * 0.75), reason: '$size');
+      expect(b.top, greaterThanOrEqualTo(a.bottom), reason: '$size');
+      if (upright) expect(a.width, greaterThan(size.width * 0.75), reason: '$size');
       await closeLook(tester, shell);
     }
   });
@@ -540,7 +544,7 @@ void main() {
     shell.read(simplePreflightProvider.notifier).start();
     await settle(tester);
     final sheet = tester.getRect(find.byType(SimpleRunSheet));
-    expect(sheet.bottom, size.height - kSimpleInset - 8);
+    expect(sheet.bottom, size.height - AraSpace.s8);
     expect(sheet.overlaps(tester.getRect(find.byType(EmergencyStopButton))), isFalse);
     await closeLook(tester, shell);
   });
@@ -553,7 +557,7 @@ void main() {
     final graph = tester.getRect(
       find.ancestor(of: find.byKey(const Key('simple-guide-graph-panel')), matching: find.byType(SimplePanel)).first,
     );
-    expect(graph.bottom, size.height - kSimpleInset);
+    expect(graph.bottom, size.height - AraSpace.s8);
     expect(graph.overlaps(tester.getRect(find.byType(EmergencyStopButton))), isFalse);
     // It covers the guiding bar, not the other way round.
     expect(find.byKey(const Key('simple-guide-bar')).hitTestable(), findsNothing);
@@ -687,25 +691,19 @@ void main() {
       // The page says which card of its own it has open.
       shell.read(skyPageCardProvider.notifier).set('frame');
       await settle(tester);
-      if (size.width < size.height) {
-        // Upright its card, with Image this on it, takes the place of this one.
-        expect(button, findsNothing);
-        expect(foot(), rows, reason: 'it stands where this one stood');
-        shell.read(skyImageThisProvider.notifier).press();
-        await settle(tester);
-        expect(find.byType(SimpleRunSheet), findsOneWidget);
-        await closeLook(tester, shell);
-        return;
-      }
-      expect(card().height, lessThan(64), reason: 'was $whole');
-      expect(find.text('Andromeda Galaxy'), findsOneWidget);
-      expect(button.hitTestable(), findsOneWidget);
-      expect(card().overlaps(tester.getRect(find.byType(EmergencyStopButton))), isFalse);
-      expect(foot(), closeTo(size.height - card().top + 8, 1), reason: 'the sky page keeps the box above it');
-
+      // Its card, with Image this on it, takes the place of this one.
+      expect(button, findsNothing);
+      expect(foot(), rows, reason: 'it stands where this one stood');
       shell.read(planFramingProvider.notifier).set(PlanFraming.none);
+      shell.read(skyPageCardProvider.notifier).set(null);
       await settle(tester);
       expect((card().height, foot()), (whole, rows));
+      shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
+      shell.read(skyPageCardProvider.notifier).set('frame');
+      await settle(tester);
+      shell.read(skyImageThisProvider.notifier).press();
+      await settle(tester);
+      expect(find.byType(SimpleRunSheet), findsOneWidget);
       await closeLook(tester, shell);
     });
   }
@@ -716,7 +714,9 @@ void main() {
       shell.read(simpleRunProvider.notifier).state = _oneTarget;
       await _press(tester, [find.byKey(const Key('simple-sky'))]);
       final squares = find.byType(SimpleRunTracker);
-      expect(squares, findsWidgets, reason: 'precondition');
+      // Sideways there is no room for them: none, before and after.
+      final shown = size.height > size.width ? findsWidgets : findsNothing;
+      expect(squares, shown, reason: 'precondition');
       final foot = shell.read(skyPageProvider.notifier).told('cover')!['foot'];
       shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));
       await settle(tester);
@@ -724,7 +724,7 @@ void main() {
       expect(shell.read(skyPageProvider.notifier).told('cover')!['foot'], foot);
       shell.read(planFramingProvider.notifier).set(PlanFraming.none);
       await settle(tester);
-      expect(squares, findsWidgets);
+      expect(squares, shown);
       await closeLook(tester, shell);
     });
   }

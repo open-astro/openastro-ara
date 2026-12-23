@@ -30,6 +30,8 @@ import '../../util/friendly_error.dart';
 import '../../util/slew_rates.dart';
 import '../../widgets/equipment/mount_home_question.dart';
 import '../../widgets/status_indicator.dart' show StatusBlink;
+import 'phone_sheet.dart';
+import 'sideways_rows.dart';
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_preview_panel.dart' show SimpleStopSquare, kSimpleStopSquare;
 import 'simple_shell.dart' show SimpleSegments, simpleRailScale;
@@ -252,16 +254,40 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
 
   @override
   Widget build(BuildContext context) {
+    if (PhoneLook.sidewaysOf(context)) {
+      // Cells as wide as the card and as high as the panel leave room for.
+      return LayoutBuilder(
+        builder: (context, box) {
+          const gaps = AraSpace.s8 * 4;
+          final wide = (box.maxWidth - gaps) / 3;
+          final high = (simpleSideRoom(context) - 45 - gaps) / 3;
+          final most = 72 * simpleRailScale(context);
+          return _pad(
+            context,
+            Size(wide.clamp(44, most), high.clamp(48, 64)),
+            sideways: true,
+          );
+        },
+      );
+    }
+    return _pad(
+      context,
+      Size.square(kSimplePadCell * simpleRailScale(context)),
+    );
+  }
+
+  Widget _pad(BuildContext context, Size cellSize, {bool sideways = false}) {
     final l10n = context.l10n;
     final off = widget.blocker != null;
-    final size = kSimplePadCell * simpleRailScale(context);
+    final size = cellSize.shortestSide;
     Widget cell(String dir, String label, String semantics) => _PadCell(
       key: Key('simple-mount-pad-$dir'),
-      size: size,
+      size: cellSize,
       label: label,
       semantics: semantics,
       held: _hold.held == dir,
       small: dir.length == 2,
+      plain: sideways,
       onDown: off ? null : () => _press(dir),
       onUp: () {
         if (_hold.held == dir) _hold.release();
@@ -282,7 +308,8 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
         if (widget.canHome && !widget.moving)
           _PadCell(
             key: const Key('simple-mount-pad-home'),
-            size: size,
+            size: cellSize,
+            plain: sideways,
             label: l10n.deviceHome,
             semantics: l10n.deviceHome,
             tooltip: l10n.deviceHome,
@@ -290,7 +317,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
             // mount home (Stop stays on touch).
             onRelease: true,
             glyph: Icon(
-              Icons.home_rounded,
+              sideways ? Icons.home_outlined : Icons.home_rounded,
               size: size * 0.45,
               color: AraColors.textPrimary,
             ),
@@ -300,7 +327,8 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
         else
           _PadCell(
             key: const Key('simple-mount-pad-stop'),
-            size: size,
+            size: cellSize,
+            plain: sideways,
             label: l10n.deviceStop,
             semantics: l10n.padStopMount,
             // The red square grows with the cell, as the house does.
@@ -319,7 +347,35 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
         cell('se', '$s$e', l10n.padMoveSouthEast),
       ],
     ];
-    final width = size * 3 + AraSpace.s8 * 2;
+    final width = cellSize.width * 3 + AraSpace.s8 * 2;
+    // Over the pad: its speeds, or why it is off.
+    final Widget top = off
+        ? _why(sideways)
+        : widget.speeds.length > 1
+        ? SimpleSegments<String>(
+            keyPrefix: 'simple-mount-speed',
+            group: l10n.padSpeed,
+            shrinkToFit: true,
+            options: [
+              for (final (id, _) in widget.speeds)
+                (
+                  id,
+                  switch (id) {
+                    'slow' => l10n.padSlow,
+                    'medium' => l10n.padMedium,
+                    _ => l10n.padFast,
+                  },
+                  id,
+                ),
+            ],
+            selected: _speed,
+            onPick: (id) => setState(() => _speed = id),
+          )
+        : const SizedBox(height: 44);
+    final cells = [
+      for (final row in rows)
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: row),
+    ];
     return Focus(
       focusNode: _focus,
       onFocusChange: (has) {
@@ -336,7 +392,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
         },
         child: Container(
           key: _keyRing ? const Key('simple-mount-pad-focus') : null,
-          width: width,
+          width: sideways ? null : width,
           // The dials' ring (2 pt Info Blue), drawn over the pad so nothing moves.
           foregroundDecoration: _keyRing
               ? BoxDecoration(
@@ -344,57 +400,63 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
                   borderRadius: BorderRadius.circular(AraRadius.simplePanel),
                 )
               : null,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: AraSpace.s8,
-            children: [
-              if (off)
-                SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: Text(
-                      widget.blocker!,
-                      key: const Key('simple-mount-pad-why'),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: kSimpleCaption,
-                    ),
-                  ),
-                )
-              else if (widget.speeds.length > 1)
-                SimpleSegments<String>(
-                  keyPrefix: 'simple-mount-speed',
-                  group: l10n.padSpeed,
-                  shrinkToFit: true,
-                  options: [
-                    for (final (id, _) in widget.speeds)
-                      (
-                        id,
-                        switch (id) {
-                          'slow' => l10n.padSlow,
-                          'medium' => l10n.padMedium,
-                          _ => l10n.padFast,
-                        },
-                        id,
+          child: sideways
+              ? PhoneLines(
+                  line: true,
+                  children: [
+                    top,
+                    Padding(
+                      padding: const EdgeInsets.all(AraSpace.s8),
+                      child: Center(
+                        heightFactor: 1,
+                        child: SizedBox(
+                          width: width,
+                          child: Column(spacing: AraSpace.s8, children: cells),
+                        ),
                       ),
+                    ),
                   ],
-                  selected: _speed,
-                  onPick: (id) => setState(() => _speed = id),
                 )
-              else
-                const SizedBox(height: 44),
-              for (final row in rows)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: row,
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: AraSpace.s8,
+                  children: [top, ...cells],
                 ),
-            ],
-          ),
         ),
       ),
     );
   }
+
+  Widget _why(bool sideways) => sideways
+      // A line of the card, as long as it needs.
+      ? ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            heightFactor: 1,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: Text(
+                widget.blocker!,
+                key: const Key('simple-mount-pad-why'),
+                style: kPhoneText.copyWith(height: 1.15),
+              ),
+            ),
+          ),
+        )
+      : SizedBox(
+          height: 44,
+          child: Center(
+            child: Text(
+              widget.blocker!,
+              key: const Key('simple-mount-pad-why'),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: kSimpleCaption,
+            ),
+          ),
+        );
 }
 
 class _PadCell extends StatelessWidget {
@@ -407,6 +469,7 @@ class _PadCell extends StatelessWidget {
     required this.size,
     this.held = false,
     this.small = false,
+    this.plain = false,
     this.glyph,
     this.tooltip,
     this.onRelease = false,
@@ -419,7 +482,10 @@ class _PadCell extends StatelessWidget {
   /// cancelled (Home: a move must not start on a brush).
   final bool onRelease;
 
-  final double size;
+  final Size size;
+
+  /// On a sideways phone's card: one letter size, and a grey that shows on it.
+  final bool plain;
   final String label;
 
   /// Drawn instead of [label] (Home's house, Stop's red square); the label
@@ -468,11 +534,15 @@ class _PadCell extends StatelessWidget {
   );
 
   Widget _face() => Container(
-    width: size,
-    height: size,
+    width: size.width,
+    height: size.height,
     alignment: Alignment.center,
     decoration: BoxDecoration(
-      color: held ? AraColors.selectionBg : AraColors.tileFill,
+      color: held
+          ? AraColors.selectionBg
+          : plain
+          ? AraColors.bgInput
+          : AraColors.tileFill,
       borderRadius: BorderRadius.circular(AraRadius.simplePanel),
     ),
     child:
@@ -480,13 +550,15 @@ class _PadCell extends StatelessWidget {
         Text(
           label,
           style: kSimpleText.copyWith(
-            fontSize: small
+            fontSize: plain
+                ? kPhoneText.fontSize
+                : small
                 ? AraFontSize.simpleUnit
                 : AraFontSize.simplePadLetter,
             fontWeight: FontWeight.w600,
             color: held
                 ? AraColors.selectionFg
-                : small
+                : small && !plain
                 ? AraColors.textSecondary
                 : AraColors.textPrimary,
           ),
@@ -799,6 +871,18 @@ class SimpleMountPointingRow extends ConsumerWidget {
     final exposure = ref.watch(
       exposureControllerProvider.select((e) => e.exposure),
     );
+    final check = SimpleWindowButton(
+      key: const Key('simple-mount-check'),
+      label: l10n.pointingCheck,
+      onTap: busy != null || p.working
+          ? null
+          : () => ref
+                .read(simplePointingProvider.notifier)
+                .check(exposureSeconds: exposure.inMilliseconds / 1000),
+    );
+    if (PhoneLook.sidewaysOf(context)) {
+      return _side(l10n, check, solved: solved, ra: ra, dec: dec);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s4,
@@ -831,20 +915,7 @@ class SimpleMountPointingRow extends ConsumerWidget {
                   ),
                 ),
               ),
-              Tooltip(
-                message: l10n.pointingCheckHint,
-                child: SimpleWindowButton(
-                  key: const Key('simple-mount-check'),
-                  label: l10n.pointingCheck,
-                  onTap: busy != null || p.working
-                      ? null
-                      : () => ref
-                            .read(simplePointingProvider.notifier)
-                            .check(
-                              exposureSeconds: exposure.inMilliseconds / 1000,
-                            ),
-                ),
-              ),
+              Tooltip(message: l10n.pointingCheckHint, child: check),
             ],
           ),
         ),
@@ -857,7 +928,71 @@ class SimpleMountPointingRow extends ConsumerWidget {
       ],
     );
   }
+
+  /// One line on a sideways phone, to the minute; the solved position, with a
+  /// longer name, in full under it.
+  Widget _side(
+    AppLocalizations l10n,
+    Widget check, {
+    required bool solved,
+    required double? ra,
+    required double? dec,
+  }) {
+    final full = '${formatRaHours(ra)} · ${formatDecDegrees(dec)}';
+    final short = ra == null || dec == null
+        ? full
+        : '${_toTheMinute(formatRaHours(ra))} · '
+              '${_toTheMinute(formatDecDegrees(dec)).replaceFirst('-', '−')}';
+    final button = Tooltip(message: l10n.pointingCheckHint, child: check);
+    return PhoneLines(
+      children: [
+        Row(
+          children: [
+            const SizedBox(width: 14),
+            Expanded(
+              child: MergeSemantics(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AraSpace.s8,
+                  children: [
+                    Text(
+                      solved ? l10n.pointingSolved : l10n.pointingLabel,
+                      style: solved ? kSimpleUnit : kPhoneText,
+                    ),
+                    Text(
+                      (solved ? full : short).replaceAll(' ', '\u00A0'),
+                      key: const Key('simple-mount-pointing-radec'),
+                      style: kPhoneText.copyWith(
+                        fontSize: 14,
+                        color: AraColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: AraSpace.s8),
+            button,
+          ],
+        ),
+        if (busy case final why?)
+          PhoneCell(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+            child: Text(
+              why,
+              key: const Key('simple-mount-check-why'),
+              style: kSimpleCaption,
+            ),
+          ),
+      ],
+    );
+  }
 }
+
+/// "05h 35m" and "−5° 23′": where the mount points, to the minute, for a line
+/// with a name before it and a button behind it.
+String _toTheMinute(String full) => full.substring(0, full.lastIndexOf(' '));
 
 /// Under the Pointing row: a check or centring under way, a failure with the
 /// setting that fixes it, or the answer: how far from the Target, with Sync
@@ -882,6 +1017,14 @@ class SimpleMountPointingResult extends ConsumerWidget {
     final p = ref.watch(simplePointingProvider);
     final notifier = ref.read(simplePointingProvider.notifier);
     final working = kSimpleText.copyWith(color: AraColors.accentConnected);
+    if (PhoneLook.sidewaysOf(context)) {
+      // It is the last of a low panel's lines: scrolled to as it changes.
+      ref.listen(simplePointingProvider.select((p) => p.phase), (_, _) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) sideReveal(context);
+        });
+      });
+    }
     final children = <Widget>[
       if (p.phase == SimplePointingPhase.solving)
         StatusBlink(
