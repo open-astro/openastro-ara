@@ -352,6 +352,17 @@ public sealed class InMemoryProfileStore : IProfileStore {
         RaiseChanged();
     }
 
+    private RigSetupDto _rigSetup = ProfileSections.RigSetup.Default!;
+
+    public RigSetupDto GetRigSetup() {
+        lock (_lock) { return _rigSetup; }
+    }
+
+    public void PutRigSetup(RigSetupDto value) {
+        lock (_lock) { _rigSetup = value; }
+        RaiseChanged();
+    }
+
     private CustomHorizonDto _customHorizon = ProfileSections.CustomHorizon.Default!;
 
     public CustomHorizonDto GetCustomHorizon() {

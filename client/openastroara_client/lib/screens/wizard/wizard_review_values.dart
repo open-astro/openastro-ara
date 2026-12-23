@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/profile_draft.dart' show ProfileDraft;
+import '../../models/profile_draft.dart' show MeridianFlipBehavior, ProfileDraft;
 import '../../state/imaging/exposure_state.dart' show FrameKind;
 import '../../state/profile_management_state.dart';
 import '../../state/settings/autofocus_settings_state.dart';
@@ -10,6 +10,7 @@ import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/optics_settings_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/settings/plate_solve_settings_state.dart';
+import '../../state/settings/rig_setup_state.dart';
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../state/settings/storage_settings_state.dart';
@@ -28,6 +29,9 @@ typedef WizardBase = ({
   StorageSettings storage,
   SafetyPolicies safety,
   Phd2Settings guider,
+
+  /// Null: the rig's software is too old to have it.
+  RigSetup? rigSetup,
 
   /// The measured horizon has points; without them the rig uses the flat one.
   bool horizonMeasured,
@@ -48,7 +52,7 @@ final wizardBaseProvider = FutureProvider.autoDispose<WizardBase?>((ref) async {
     plateSolve,
     autofocus,
     storage,
-    (safety, guider, horizon),
+    (safety, guider, horizon, rigSetup),
   ) = await (
     api.getSiteSection(),
     api.getOpticsSection(),
@@ -63,6 +67,7 @@ final wizardBaseProvider = FutureProvider.autoDispose<WizardBase?>((ref) async {
       api.getSafetySection(),
       api.getPhd2Section(),
       api.getCustomHorizonSection(),
+      readRigSetup(api),
     ).wait,
   ).wait;
   return (
@@ -76,6 +81,7 @@ final wizardBaseProvider = FutureProvider.autoDispose<WizardBase?>((ref) async {
     storage: storage.value,
     safety: safety.value,
     guider: guider.value,
+    rigSetup: rigSetup?.value,
     horizonMeasured: horizon.value.isNotEmpty,
   );
 }, retry: (_, _) => null);
@@ -85,75 +91,72 @@ final wizardBaseProvider = FutureProvider.autoDispose<WizardBase?>((ref) async {
 /// there is without them: the user's choices, and null for the rest.
 class ReviewValues {
   ReviewValues.saved(WizardBase base, ProfileDraft d)
-    : this._saved(
-        applyDraftToSite(base.site, d),
-        applyDraftToOptics(base.optics, d),
-        applyDraftToImaging(base.imaging, d),
-        applyDraftToCameraElectronics(base.electronics, d),
-        applyDraftToFilterSet(base.filters, d),
-        applyDraftToPlateSolve(base.plateSolve, d),
-        applyDraftToAutofocus(base.autofocus, d),
-        applyDraftToStorage(base.storage, d),
-        applyDraftToSafety(base.safety, d),
-        applyDraftToPhd2(base.guider, d, baseOptics: base.optics),
-        base.horizonMeasured,
-      );
+    : this.of((
+        site: applyDraftToSite(base.site, d),
+        optics: applyDraftToOptics(base.optics, d),
+        imaging: applyDraftToImaging(base.imaging, d),
+        electronics: applyDraftToCameraElectronics(base.electronics, d),
+        filters: applyDraftToFilterSet(base.filters, d),
+        plateSolve: applyDraftToPlateSolve(base.plateSolve, d),
+        autofocus: applyDraftToAutofocus(base.autofocus, d),
+        storage: applyDraftToStorage(base.storage, d),
+        safety: applyDraftToSafety(base.safety, d),
+        guider: applyDraftToPhd2(base.guider, d, baseOptics: base.optics),
+        rigSetup: switch (base.rigSetup) {
+          final saved? => applyDraftToRigSetup(saved, d),
+          null => null,
+        },
+        horizonMeasured: base.horizonMeasured,
+      ));
 
-  ReviewValues._saved(
-    SiteSettings site,
-    OpticsSettings optics,
-    ImagingDefaults imaging,
-    CameraElectronics electronics,
-    FilterSetSettings filters,
-    PlateSolveSettings solve,
-    AutofocusSettings focus,
-    StorageSettings storage,
-    SafetyPolicies safety,
-    Phd2Settings guider,
-    bool horizonMeasured,
-  ) : siteName = site.siteName,
-      latitudeDeg = site.latitudeDeg,
-      longitudeDeg = site.longitudeDeg,
-      elevationM = site.elevationM,
-      timeZone = site.timeZone,
-      ownHorizon = site.useCustomHorizon && horizonMeasured,
-      horizonDeg = site.defaultHorizonAltitudeDeg,
-      twilight = site.twilightDefinition,
-      telescopeName = optics.telescopeName,
-      focalLengthMm = optics.focalLengthMm,
-      apertureMm = optics.apertureMm,
-      reducerFactor = optics.reducerFactor,
-      pixelSizeUm = optics.pixelSizeUm,
-      coolerTargetC = imaging.coolerTargetC,
-      warmup = imaging.warmupAtSessionEnd,
-      gain = imaging.defaultGain,
-      offset = imaging.defaultOffset,
-      bin = imaging.defaultBin,
-      exposure = imaging.defaultExposure,
-      frameKind = imaging.defaultFrameKind,
-      readNoiseE = electronics.readNoiseE,
-      peakQe = electronics.quantumEfficiencyPeak,
-      filterNames = [for (final f in filters.filters) f.name],
-      solverEngine = solve.engine,
-      solverPath = solve.pathOrEndpoint,
-      starDatabasePath = solve.indexDownloadPath,
-      searchRadiusDeg = solve.searchRadiusDeg,
-      downsample = solve.downsampleFactor,
-      focusExposureSec = focus.exposureSeconds,
-      focusSteps = focus.steps,
-      focusStepSize = focus.stepSize,
-      focusStepSizeAuto = focus.stepSizeAuto,
-      focusAfterFilterChange = focus.runAfterFilterChange,
-      backlashIn = focus.backlashInSteps,
-      backlashOut = focus.backlashOutSteps,
-      saveDirectory = storage.saveDirectory,
-      fileFormat = storage.fileFormat,
-      compression = storage.compression,
-      filenameTemplate = storage.filenameTemplate,
-      onUnsafe = safety.onUnsafe,
-      autoResume = safety.autoResumeWhenSafe,
-      resumeDelayMin = safety.resumeDelayMin,
-      guiderAddress = _address(guider.host, guider.port);
+  /// These very values: an edit has its changes in them already.
+  ReviewValues.of(WizardBase v)
+    : siteName = v.site.siteName,
+      latitudeDeg = v.site.latitudeDeg,
+      longitudeDeg = v.site.longitudeDeg,
+      elevationM = v.site.elevationM,
+      timeZone = v.site.timeZone,
+      ownHorizon = v.site.useCustomHorizon && v.horizonMeasured,
+      horizonDeg = v.site.defaultHorizonAltitudeDeg,
+      twilight = v.site.twilightDefinition,
+      telescopeName = v.optics.telescopeName,
+      focalLengthMm = v.optics.focalLengthMm,
+      apertureMm = v.optics.apertureMm,
+      reducerFactor = v.optics.reducerFactor,
+      pixelSizeUm = v.optics.pixelSizeUm,
+      coolerTargetC = v.imaging.coolerTargetC,
+      warmup = v.imaging.warmupAtSessionEnd,
+      gain = v.imaging.defaultGain,
+      offset = v.imaging.defaultOffset,
+      bin = v.imaging.defaultBin,
+      exposure = v.imaging.defaultExposure,
+      frameKind = v.imaging.defaultFrameKind,
+      readNoiseE = v.electronics.readNoiseE,
+      peakQe = v.electronics.quantumEfficiencyPeak,
+      filterNames = [for (final f in v.filters.filters) f.name],
+      solverEngine = v.plateSolve.engine,
+      solverPath = v.plateSolve.pathOrEndpoint,
+      starDatabasePath = v.plateSolve.indexDownloadPath,
+      searchRadiusDeg = v.plateSolve.searchRadiusDeg,
+      downsample = v.plateSolve.downsampleFactor,
+      focusExposureSec = v.autofocus.exposureSeconds,
+      focusSteps = v.autofocus.steps,
+      focusStepSize = v.autofocus.stepSize,
+      focusStepSizeAuto = v.autofocus.stepSizeAuto,
+      focusAfterFilterChange = v.autofocus.runAfterFilterChange,
+      backlashIn = v.autofocus.backlashInSteps,
+      backlashOut = v.autofocus.backlashOutSteps,
+      saveDirectory = v.storage.saveDirectory,
+      fileFormat = v.storage.fileFormat,
+      compression = v.storage.compression,
+      filenameTemplate = v.storage.filenameTemplate,
+      onUnsafe = v.safety.onUnsafe,
+      autoResume = v.safety.autoResumeWhenSafe,
+      resumeDelayMin = v.safety.resumeDelayMin,
+      flip = meridianFlipOf(v.safety),
+      stopBeforeMeridianMin = v.safety.stopBeforeMeridianMin,
+      rigSetup = v.rigSetup,
+      guiderAddress = address(v.guider.host, v.guider.port);
 
   ReviewValues.chosen(ProfileDraft d)
     : siteName = d.chosenSiteName,
@@ -199,13 +202,16 @@ class ReviewValues {
       onUnsafe = d.chosenUnsafeAction,
       autoResume = d.safety.autoResumeWhenSafe,
       resumeDelayMin = d.safety.resumeDelayMin,
+      flip = d.mount.meridianFlip,
+      stopBeforeMeridianMin = null,
+      rigSetup = applyDraftToRigSetup(const RigSetup(), d),
       guiderAddress = switch (parseHostPort(d.guider.hostPort)) {
         (host: null, port: null) => null,
-        (:final host, :final port) => _address(host ?? '', port),
+        (:final host, :final port) => address(host ?? '', port),
       };
 
   /// `host:port`, with an IPv6 address in the brackets its port needs.
-  static String _address(String host, int? port) {
+  static String address(String host, int? port) {
     if (port == null) return host;
     final bare = host.contains(':') && !host.startsWith('[');
     return bare ? '[$host]:$port' : '$host:$port';
@@ -262,5 +268,11 @@ class ReviewValues {
   final UnsafeAction? onUnsafe;
   final bool? autoResume;
   final int? resumeDelayMin;
+  final MeridianFlipBehavior? flip;
+  final int? stopBeforeMeridianMin;
+
+  /// Null: the rig is too old to have it. Without the rig's values a null in
+  /// it is one the user did not choose.
+  final RigSetup? rigSetup;
   final String? guiderAddress;
 }

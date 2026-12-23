@@ -17,12 +17,14 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
+using OpenAstroAra.Sequencer.SequenceItem.Rotator;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.Utility;
 using System;
@@ -150,6 +152,68 @@ namespace OpenAstroAra.Test {
 
             Assert.That(tries, Is.EqualTo(3));
             Assert.That(plan.Frame.Ran, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_target_the_rotator_limits_do_not_allow_pauses_at_once_with_the_reason() {
+            var tries = 0;
+            var centering = new Mock<ICenteringExecutor>();
+            centering.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => ++tries == 1 ? throw new RotatorRangeException("The rotator cannot turn to 80°.") : CenteringResult.Ok);
+            var plan = TwoTargets(new CenterAndRotate(centering.Object) { Coordinates = Carina() });
+            var said = new Said();
+
+            var run = plan.Root.Run(said, CancellationToken.None);
+            await UntilPaused(plan.Gate);
+            Assert.That(tries, Is.EqualTo(1), "a second slew and solve would end the same way");
+            Assert.That(plan.Frame.Ran, Is.Zero);
+            Assert.That(said.Last, Is.EqualTo("The camera was not turned for this target. The rotator cannot turn to 80°. Press Resume to try again"));
+            plan.Gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(plan.Frame.Ran, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Flats_wait_for_the_user_when_the_rotator_limits_do_not_allow_the_lights_angle() {
+            var tries = 0;
+            var rotator = new Mock<IRotatorMediator>();
+            rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
+            rotator.Setup(r => r.MoveMechanical(80f, It.IsAny<CancellationToken>()))
+                .Returns(() => ++tries == 1 ? throw new RotatorRangeException("The rotator cannot turn to 80°.") : Task.FromResult(80f));
+            var plan = TwoTargets(new MoveRotatorMechanical(rotator.Object) { MechanicalPosition = 80f }, isTarget: false);
+            var said = new Said();
+
+            var run = plan.Root.Run(said, CancellationToken.None);
+            await UntilPaused(plan.Gate);
+            Assert.That(plan.Frame.Ran, Is.Zero, "a flat at another angle than the lights");
+            Assert.That(said.Last, Is.EqualTo("The rotator did not turn. The rotator cannot turn to 80°. Press Resume to try again"));
+            plan.Gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(tries, Is.EqualTo(2));
+            Assert.That(plan.Frame.Ran, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_rotator_step_that_says_skip_the_set_on_an_error_still_skips_it() {
+            var rotator = new Mock<IRotatorMediator>();
+            rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
+            rotator.Setup(r => r.MoveMechanical(80f, It.IsAny<CancellationToken>())).Throws(new RotatorRangeException());
+            var plan = TwoTargets(new MoveRotatorMechanical(rotator.Object) {
+                MechanicalPosition = 80f, ErrorBehavior = InstructionErrorBehavior.SkipInstructionSetOnError,
+            }, isTarget: false);
+
+            await plan.Run();
+
+            Assert.That(plan.Frame.Ran, Is.Zero);
+            Assert.That(plan.NextTargetsFrame.Ran, Is.EqualTo(1));
+        }
+
+        private sealed class Said : IProgress<ApplicationStatus> {
+            private volatile string? _last;
+            public string? Last => _last;
+            public void Report(ApplicationStatus value) { if (!string.IsNullOrEmpty(value.Status)) { _last = value.Status; } }
         }
 
         [Test]

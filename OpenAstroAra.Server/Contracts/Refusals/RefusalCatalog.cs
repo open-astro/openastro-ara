@@ -98,6 +98,11 @@ public static class RefusalCatalog {
     // #2173 — the plate-solve check with no mount connected.
     public static readonly RefusalCause MountNotConnected = new("mount-not-connected", 409, "No mount is connected");
 
+    // A rotator move past the profile's rotator limits (rotator_min_angle_deg, rotator_max_angle_deg). All angles are mechanical.
+    public static readonly RefusalCause RotatorOutOfRange = new("rotator-out-of-range", 409, "The rotator cannot turn to that angle", "target_deg", "min_deg", "max_deg");
+    // The profile limits the rotator, and the rotator does not report where it is: Ara cannot keep it inside them.
+    public static readonly RefusalCause RotatorAngleUnreadable = new("rotator-angle-unreadable", 409, "The rotator's angle cannot be read");
+
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
         EndNightInProgress, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
@@ -105,5 +110,6 @@ public static class RefusalCatalog {
         FirstFlipNotCompleted, MountClockNotVerified,
         AboveClearanceLimit,
         PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,
+        RotatorOutOfRange, RotatorAngleUnreadable,
     ];
 }

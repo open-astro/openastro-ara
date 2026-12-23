@@ -8,6 +8,7 @@ import '../../../models/profile_draft.dart';
 import '../../../state/guider/guider_equipment_state.dart';
 import '../../../state/guider/guider_state.dart';
 import '../../../state/profile_management_state.dart';
+import '../../../state/wizard/profile_edit.dart';
 import '../../../state/wizard_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../util/guide_optics.dart';
@@ -86,6 +87,10 @@ class ScreenGuider extends ConsumerStatefulWidget {
 class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   late final GuiderSettings _g = _draftOf(ref).guider;
 
+  /// The saved profile being edited: its values are known, and nothing here is
+  /// filled in unless the user picks another guide camera.
+  late final ProfileEditSession? _edit = ref.read(wizardControllerProvider).edit;
+
   // §63.19 — base-profile values the guide-setup UI must agree with the save
   // mapper about: new wizard profiles clone the active profile, so an
   // untouched dropdown means "keep the base setup type", and the OAG
@@ -112,6 +117,9 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   // hides).
   bool _pixelSizeFromDriver = false;
 
+  // Bumped when the saved pixel size comes back, so its field shows it.
+  int _pixelFill = 0;
+
   @override
   void initState() {
     super.initState();
@@ -124,11 +132,23 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _setRange();
     });
-    unawaited(_loadBaseGuideSetup());
+    if (_edit?.saved case final saved?) {
+      // [_baseLoaded] stays false: a saved profile without a guide camera may
+      // stay without one.
+      _baseSetupType = saved.guider.guiderSetupType;
+      _baseReducerFactor = saved.optics.reducerFactor;
+      _baseGuiderCamera = saved.guider.guiderCamera.isEmpty
+          ? null
+          : saved.guider.guiderCamera;
+    } else {
+      unawaited(_loadBaseGuideSetup());
+    }
     // A guide camera may already be chosen (draft re-entry / base profile) —
     // try the pixel-size read for it on entry.
     final cam = _g.guiderCamera;
-    if (cam != null && cam.isNotEmpty) unawaited(_autofillPixelSize(cam));
+    if (_edit == null && cam != null && cam.isNotEmpty) {
+      unawaited(_autofillPixelSize(cam));
+    }
     // Populate the real Alpaca device names on entry so the pickers open with
     // actual cameras/mounts instead of the guider's generic driver labels.
     unawaited(_sweepAlpaca());
@@ -193,6 +213,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   /// Main Camera the user assigned: the daemon refuses that at Save.
   bool get _guideIsMainCamera {
     final d = _draftOf(ref);
+    // Saved that way: an edit that left both cameras alone is not held up.
+    if (_edit?.camerasUntouched ?? false) return false;
     final id = d.equipment.cameraDeviceId;
     if (id == null) return false;
     final pick = (_g.guiderCamera?.isNotEmpty ?? false)
@@ -230,9 +252,13 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
         picked.trim() != 'Alpaca Mount') {
       return picked;
     }
+    if (_edit?.guideCameraUntouched ?? false) return picked;
     final only = onlyAlpacaChoiceOn(
         'telescope', 'Mount', _alpacaNames, _cameraEndpoint);
-    if (only != null) _g.guiderMount = only;
+    if (only != null) {
+      _g.guiderMount = only;
+      _edit?.guideMountFilled = only;
+    }
     return only ?? picked;
   }
 
@@ -291,6 +317,9 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   /// §76.1 — the guide camera's pixel size is a DEVICE fact: read it off the
   /// camera's Alpaca driver (daemon-relayed, §63.20 endpoint) instead of
   /// asking. Best-effort; a failure leaves the Advanced manual field in play.
+  ///
+  /// In an edit it goes on after this step is left, and fills only an empty
+  /// size: the old one is the old camera's, and a typed one is the user's.
   Future<void> _autofillPixelSize(String cameraChoice) async {
     final endpoint = parseAlpacaChoiceEndpoint(cameraChoice);
     if (endpoint == null) return;
@@ -302,11 +331,12 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
         port: endpoint.port,
         device: endpoint.device,
       );
-      if (!mounted || size == null || size <= 0) return;
-      setState(() {
-        _g.guidePixelSizeUm = size;
-        _pixelSizeFromDriver = true;
-      });
+      if (size == null || size <= 0) return;
+      if (_edit == null ? !mounted : _g.guidePixelSizeUm != null) return;
+      // Another camera was picked while this one was asked.
+      if (_g.guiderCamera != cameraChoice) return;
+      _g.guidePixelSizeUm = size;
+      if (mounted) setState(() => _pixelSizeFromDriver = true);
     } catch (_) {
       // Manual entry remains — the field never blocks on the driver.
     }
@@ -373,6 +403,12 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
     _publishValid();
   }
 
+  /// The steps to choose from; a saved value between them (set in Settings) is
+  /// offered too, so an edit shows what the profile holds.
+  List<int> _exposures(int now) => _edit == null || kGuideExposuresMs.contains(now)
+      ? kGuideExposuresMs
+      : ([...kGuideExposuresMs, now]..sort());
+
   @override
   Widget build(BuildContext context) {
     // Choices arriving (or vanishing) can flip the camera gate.
@@ -380,7 +416,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
     final rangeInvalid = _g.darkMinExposureMs > _g.darkMaxExposureMs;
     return WizardScreenScaffold(
       step: 4,
-      intro: 'Three decisions: how you guide, your exposure range, and '
+      intro: _edit != null ? context.l10n.wizardEditGuidingIntro : 'Three decisions: how you guide, your exposure range, and '
           'whether to shoot the dark library now (the scope is covered '
           'anyway — perfect darks weather). Everything else is defaulted '
           'under Advanced.',
@@ -389,8 +425,16 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           label: 'OpenAstro Guider host:port',
           initialValue: _g.hostPort,
           hint: 'localhost:4400',
-          onChanged: (v) =>
-              _g.hostPort = v.trim().isEmpty ? 'localhost:4400' : v.trim(),
+          onChanged: (v) {
+            final t = v.trim();
+            if (t.isNotEmpty) {
+              _g.hostPort = t;
+            } else if (_edit case final edit?) {
+              edit.restore(const {'host'});
+            } else {
+              _g.hostPort = 'localhost:4400';
+            }
+          },
         ),
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -449,7 +493,20 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 onPick: (v) {
                   // Camera has no ''-vs-null distinction: blank = untouched.
                   final sel = v.isEmpty ? null : v;
+                  // Back to the saved camera, or to "keep" it: the saved pick.
+                  final saved = _edit;
+                  if (saved != null && (sel == null || sel == _baseGuiderCamera)) {
+                    setState(() {
+                      saved.restoreGuideCamera();
+                      _pixelSizeFromDriver = false;
+                      _pixelFill++;
+                    });
+                    _publishValid();
+                    return;
+                  }
                   setState(() {
+                    saved?.leaveGuideCamera();
+                    _pixelFill++;
                     // #1308 / #1861 — one pick: camera, UniqueID and server.
                     _g.guiderPick = sel == null
                         ? null
@@ -459,7 +516,11 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                     _pixelSizeFromDriver = false;
                   });
                   _publishValid();
-                  if (sel != null) unawaited(_autofillPixelSize(sel));
+                  if (sel != null) {
+                    final read = _autofillPixelSize(sel);
+                    saved?.guideCameraRead = read;
+                    unawaited(read);
+                  }
                 },
               ),
               _choicePicker(
@@ -470,7 +531,10 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                     _alpacaNames,
                     onlyEndpoint: _cameraEndpoint),
                 alpacaType: 'telescope',
-                onPick: (v) => setState(() => _g.guiderMount = v),
+                onPick: (v) => setState(() {
+                  _g.guiderMount = v;
+                  _edit?.guideMountFilled = null;
+                }),
               ),
               _choicePicker(
                 label: 'Aux mount (optional)',
@@ -572,11 +636,11 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
             Expanded(
               child: WizardDropdown<int>(
                 label: 'Shortest',
-                value: kGuideExposuresMs.contains(_g.darkMinExposureMs)
+                value: _exposures(_g.darkMinExposureMs).contains(_g.darkMinExposureMs)
                     ? _g.darkMinExposureMs
                     : 1000,
                 entries: [
-                  for (final ms in kGuideExposuresMs)
+                  for (final ms in _exposures(_g.darkMinExposureMs))
                     DropdownMenuEntry(value: ms, label: guideExposureLabel(ms)),
                 ],
                 onChanged: (v) => _setRange(minMs: v),
@@ -586,11 +650,11 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
             Expanded(
               child: WizardDropdown<int>(
                 label: 'Longest',
-                value: kGuideExposuresMs.contains(_g.darkMaxExposureMs)
+                value: _exposures(_g.darkMaxExposureMs).contains(_g.darkMaxExposureMs)
                     ? _g.darkMaxExposureMs
                     : 6000,
                 entries: [
-                  for (final ms in kGuideExposuresMs)
+                  for (final ms in _exposures(_g.darkMaxExposureMs))
                     DropdownMenuEntry(value: ms, label: guideExposureLabel(ms)),
                 ],
                 onChanged: (v) => _setRange(maxMs: v),
@@ -615,7 +679,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
             ),
           ),
         ),
-        Padding(
+        // Saving an edit never takes darks: the scope may be under the stars.
+        if (_edit == null) Padding(
           padding: const EdgeInsets.only(bottom: 4),
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -639,6 +704,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           children: [
             if (!_pixelSizeFromDriver)
               WizardTextField(
+                key: ValueKey('guide-pixel-size-$_pixelFill'),
                 label: 'Guide pixel size (µm)',
                 initialValue: _g.guidePixelSizeUm?.toString(),
                 helperText: 'Normally read from the camera driver — only '
@@ -657,6 +723,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               inputFormatters: WizardInput.unsignedDecimal,
               onChanged: (v) => _assignDouble(v, (d) {
                 if (d != null) _g.ditherMainPx = d;
+                if (d == null) _edit?.restore(const {'dither_main_px'});
               }),
             ),
             WizardTextField(
@@ -667,6 +734,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               inputFormatters: WizardInput.unsignedDecimal,
               onChanged: (v) => _assignDouble(v, (d) {
                 if (d != null) _g.settleArcsec = d;
+                if (d == null) _edit?.restore(const {'settle_arcsec'});
               }),
             ),
             WizardTextField(
@@ -677,6 +745,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               onChanged: (v) {
                 final s = _toInt(v);
                 if (s != null) _g.settleDuration = Duration(seconds: s);
+                if (s == null) _edit?.restore(const {'settle_time_sec'});
               },
             ),
           ],

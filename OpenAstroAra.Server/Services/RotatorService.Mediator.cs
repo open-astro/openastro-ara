@@ -85,15 +85,21 @@ public sealed partial class RotatorService : IRotatorMediator {
 
     // Sky-angle move: drive to the offset-corrected sky angle and return the settled sky angle.
     public Task<float> Move(float position, CancellationToken ct) =>
-        MoveBlockingAsync(NormalizeAngle(position), useMechanical: false, ct);
+        LimitedRotator() is { } limited
+            ? MoveWithinLimitsAsync(limited.Client, limited.Range, position, AskedAngle.Sky, ct)
+            : MoveBlockingAsync(NormalizeAngle(position), useMechanical: false, ct);
 
     // Mechanical-angle move: drive to the raw mechanical angle and return the settled mechanical angle.
     public Task<float> MoveMechanical(float position, CancellationToken ct) =>
-        MoveBlockingAsync(NormalizeAngle(position), useMechanical: true, ct);
+        LimitedRotator() is { } limited
+            ? MoveWithinLimitsAsync(limited.Client, limited.Range, position, AskedAngle.Mechanical, ct)
+            : MoveBlockingAsync(NormalizeAngle(position), useMechanical: true, ct);
 
     // Relative move: current sky angle + signed offset, normalized.
     public Task<float> MoveRelative(float position, CancellationToken ct) =>
-        MoveBlockingAsync(NormalizeAngle(CurrentSkyAngle() + position), useMechanical: false, ct);
+        LimitedRotator() is { } limited
+            ? MoveWithinLimitsAsync(limited.Client, limited.Range, position, AskedAngle.Relative, ct)
+            : MoveBlockingAsync(NormalizeAngle(CurrentSkyAngle() + position), useMechanical: false, ct);
 
     // Pure target helpers: ARA applies no extra offset model headless, so they just normalize the
     // requested angle into [0, 360).

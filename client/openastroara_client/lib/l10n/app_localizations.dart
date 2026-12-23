@@ -10554,6 +10554,12 @@ abstract class AppLocalizations {
   /// **'Latitude (°)'**
   String get wizardBasicsLatitude;
 
+  /// Wizard step 1: the latitude, longitude or altitude is no number in its range
+  ///
+  /// In en, this message translates to:
+  /// **'Enter {min} to {max}.'**
+  String wizardBasicsRange(int min, int max);
+
   /// Wizard step 1: latitude helper
   ///
   /// In en, this message translates to:
@@ -10992,6 +10998,12 @@ abstract class AppLocalizations {
   /// **'Gain'**
   String get wizardReviewRowGain;
 
+  /// Wizard step 5 (review): the gain or offset the camera has itself; Ara does not set one
+  ///
+  /// In en, this message translates to:
+  /// **'The camera\'s own'**
+  String get wizardReviewCameraOwn;
+
   /// Wizard step 5 (review): row label
   ///
   /// In en, this message translates to:
@@ -11088,10 +11100,10 @@ abstract class AppLocalizations {
   /// **'Auto'**
   String get wizardReviewFlipAuto;
 
-  /// Wizard step 5 (review): Meridian flip row: ask first
+  /// Wizard step 5 (review): Meridian flip row, and the choice in step 3: stop and alert me
   ///
   /// In en, this message translates to:
-  /// **'Prompt'**
+  /// **'Prompt me'**
   String get wizardReviewFlipPrompt;
 
   /// Wizard step 5 (review): Meridian flip row
@@ -16907,6 +16919,408 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The run is paused. Press Resume to carry on.'**
   String get guidePausedRun;
+
+  /// Wizard, editing a saved profile: app bar title; also the tooltip of the button that opens it
+  ///
+  /// In en, this message translates to:
+  /// **'Edit {name}'**
+  String wizardEditTitle(String name);
+
+  /// Wizard, editing a saved profile: introduction of the review page it opens on
+  ///
+  /// In en, this message translates to:
+  /// **'These are the saved settings. Tap Edit to change a section, then choose Save changes. Everything else stays as it is.'**
+  String get wizardEditReviewIntro;
+
+  /// Editing a saved profile: the line at the top of the review page once something was changed
+  ///
+  /// In en, this message translates to:
+  /// **'You have changes that are not saved yet. Choose Save changes to keep them.'**
+  String get wizardEditChangedIntro;
+
+  /// Editing a saved profile: the line at the top of step 1
+  ///
+  /// In en, this message translates to:
+  /// **'The name of this profile and your observing site.'**
+  String get wizardEditBasicsIntro;
+
+  /// Editing a saved profile: beside a review section that has no wizard step
+  ///
+  /// In en, this message translates to:
+  /// **'Change in Settings'**
+  String get wizardEditInSettings;
+
+  /// Wizard, editing a saved profile: button on every step but the review page
+  ///
+  /// In en, this message translates to:
+  /// **'Back to review'**
+  String get wizardEditBackToReview;
+
+  /// Wizard, editing a saved profile: button on the review page
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes'**
+  String get wizardEditSave;
+
+  /// Wizard, editing a saved profile: message after Save
+  ///
+  /// In en, this message translates to:
+  /// **'Saved: {name}'**
+  String wizardEditSaved(String name);
+
+  /// Editing a saved profile: said after Save changes when nothing was changed
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was changed.'**
+  String get wizardEditNothing;
+
+  /// Wizard, editing a saved profile: under the question Discard your changes?
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes to {name} are not saved.'**
+  String wizardEditUnsaved(String name);
+
+  /// Wizard, editing a saved profile: Save failed, the rig is out of reach
+  ///
+  /// In en, this message translates to:
+  /// **'Your rig did not answer. Your changes are still here: try again when it is back.'**
+  String get wizardEditNoAnswer;
+
+  /// Wizard, editing a saved profile: another device switched the profile meanwhile
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is no longer the active profile on your rig, so Ara did not save it. Make it active, then open Edit again.'**
+  String wizardEditNotActive(String name);
+
+  /// Wizard, editing a saved profile: Save waits, the running work uses these settings
+  ///
+  /// In en, this message translates to:
+  /// **'A plan or guiding is running. Stop it, then save. Your changes are still here.'**
+  String get wizardEditBusy;
+
+  /// Wizard, editing a saved profile: the rig holds a newer copy
+  ///
+  /// In en, this message translates to:
+  /// **'These settings were changed on your rig or on another device. Ara did not write over them. Close this page and open Edit again to see them.'**
+  String get wizardEditChangedElsewhere;
+
+  /// Wizard, editing a saved profile: after the reason why Save stopped halfway
+  ///
+  /// In en, this message translates to:
+  /// **'Some of your changes were saved before that.'**
+  String get wizardEditSavedSome;
+
+  /// Editing a profile that is not the active one: question title
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to {name}?'**
+  String wizardEditAskTitle(String name);
+
+  /// Editing a profile that is not the active one: what happens. The title names the profile
+  ///
+  /// In en, this message translates to:
+  /// **'Ara can only edit the active profile, so it makes this one active first and connects its devices.'**
+  String get wizardEditAskBody;
+
+  /// Editing a profile that is not the active one: the yes button
+  ///
+  /// In en, this message translates to:
+  /// **'Switch and edit'**
+  String get wizardEditAskYes;
+
+  /// Editing a profile that is not the active one: refused while the rig works
+  ///
+  /// In en, this message translates to:
+  /// **'A plan or guiding is running. Stop it before you switch to another profile.'**
+  String get wizardEditSwitchBusy;
+
+  /// Profile list page: its title
+  ///
+  /// In en, this message translates to:
+  /// **'Profiles'**
+  String get profilesTitle;
+
+  /// Profile list page: button that reads a shared profile from a file
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get profilesImport;
+
+  /// Profile list page: button that starts the setup of a new profile
+  ///
+  /// In en, this message translates to:
+  /// **'Add profile'**
+  String get profilesAdd;
+
+  /// Profile list page: shown while the rig has no profile
+  ///
+  /// In en, this message translates to:
+  /// **'No profiles yet. Choose Add profile to create one.'**
+  String get profilesNone;
+
+  /// Profile list page: under the profile the rig uses now
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get profilesActive;
+
+  /// Profile list page, menu of a profile: the rig uses it from now on
+  ///
+  /// In en, this message translates to:
+  /// **'Make active'**
+  String get profilesMakeActive;
+
+  /// Profile list page, menu of a profile, and the button of its dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get profilesRename;
+
+  /// Profile list page: title of the dialog that renames a profile
+  ///
+  /// In en, this message translates to:
+  /// **'Rename profile'**
+  String get profilesRenameTitle;
+
+  /// Profile list page, menu of a profile: write it to a file to share
+  ///
+  /// In en, this message translates to:
+  /// **'Export…'**
+  String get profilesExport;
+
+  /// Profile list page, menu of a profile
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get profilesDelete;
+
+  /// Wizard, editing a saved profile: introduction of the equipment step
+  ///
+  /// In en, this message translates to:
+  /// **'The gear this profile uses. A device that is switched off stays in the profile. A new choice is connected when you save.'**
+  String get wizardEditEquipmentIntro;
+
+  /// Wizard, editing a saved profile: the rig could not list the remembered devices
+  ///
+  /// In en, this message translates to:
+  /// **'Ara could not read which devices this profile uses, so they stay as they are. You can change everything else.'**
+  String get wizardEditGearUnknown;
+
+  /// Wizard, editing a saved profile, review page: the devices row when they could not be read
+  ///
+  /// In en, this message translates to:
+  /// **'They stay as they are'**
+  String get wizardEditGearKept;
+
+  /// Wizard, editing a saved profile, review page: devices were replaced or added; their names
+  ///
+  /// In en, this message translates to:
+  /// **'New gear: {names}. Ara connects it when you save. What Ara learned for the old one, such as its focus or guiding, starts over.'**
+  String wizardEditNewGear(String names);
+
+  /// Wizard, editing a saved profile: introduction of the guiding step
+  ///
+  /// In en, this message translates to:
+  /// **'How you guide and your exposure range. Saving takes no new darks.'**
+  String get wizardEditGuidingIntro;
+
+  /// Wizard, editing a saved profile: input label
+  ///
+  /// In en, this message translates to:
+  /// **'Focal length (mm)'**
+  String get wizardEditFocalLength;
+
+  /// Wizard, editing a saved profile: input label
+  ///
+  /// In en, this message translates to:
+  /// **'Aperture (mm)'**
+  String get wizardEditAperture;
+
+  /// Wizard, editing a saved profile: input label
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel size (µm)'**
+  String get wizardEditPixelSize;
+
+  /// Wizard, editing a saved profile: under the pixel size input
+  ///
+  /// In en, this message translates to:
+  /// **'The camera sets this again each time it connects, if it reports it.'**
+  String get wizardEditPixelSizeNote;
+
+  /// Wizard, editing a saved profile: input label
+  ///
+  /// In en, this message translates to:
+  /// **'Filter names'**
+  String get wizardEditFilterNames;
+
+  /// Wizard, editing a saved profile: under the filter names input
+  ///
+  /// In en, this message translates to:
+  /// **'In slot order, with a comma between them.'**
+  String get wizardEditFilterNamesNote;
+
+  /// Wizard, editing a saved profile: note after Save
+  ///
+  /// In en, this message translates to:
+  /// **'The guider did not get its new settings. Send them from Settings → OpenAstro Guider.'**
+  String get wizardEditGuiderNotTold;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'read this profile'**
+  String get actionReadProfile;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'save your changes'**
+  String get actionSaveProfileChanges;
+
+  /// Wizard step 5 (review): Meridian flip row: the user is asked, so the mount stops and nothing flips
+  ///
+  /// In en, this message translates to:
+  /// **'Ara stops the mount {minutes} min before the meridian and alerts you'**
+  String wizardReviewFlipStops(int minutes);
+
+  /// Wizard step 5 (review): Meridian flip row: no flip and no stop
+  ///
+  /// In en, this message translates to:
+  /// **'Never. The mount tracks past the meridian'**
+  String get wizardReviewFlipPast;
+
+  /// Wizard step 3: under the Meridian flip choice while the rig's own setting is not known
+  ///
+  /// In en, this message translates to:
+  /// **'Until you choose, your rig keeps the setting it has.'**
+  String get wizardFlipUnknownNote;
+
+  /// Wizard step 3: under the Meridian flip choice Auto
+  ///
+  /// In en, this message translates to:
+  /// **'Ara flips the mount by itself and carries on with the plan.'**
+  String get wizardFlipAutoNote;
+
+  /// Wizard step 3: under the Meridian flip choice Prompt me
+  ///
+  /// In en, this message translates to:
+  /// **'Ara stops the mount before the meridian, pauses the plan and alerts you. It does not flip.'**
+  String get wizardFlipPromptNote;
+
+  /// Wizard step 3: warning under the Meridian flip choice Never
+  ///
+  /// In en, this message translates to:
+  /// **'Careful: Ara neither flips nor stops the mount at the meridian, so the telescope can hit the tripod.'**
+  String get wizardFlipNeverNote;
+
+  /// Wizard step 3 and Settings > Rig limits & bridge: input label
+  ///
+  /// In en, this message translates to:
+  /// **'Settle time after a slew (s)'**
+  String get rigSettleLabel;
+
+  /// Under the settle time input
+  ///
+  /// In en, this message translates to:
+  /// **'How long Ara waits before it goes on. Empty: 5 s. A flip has its own time.'**
+  String get rigSettleNote;
+
+  /// Error under the settle time input
+  ///
+  /// In en, this message translates to:
+  /// **'Enter 0 to {max}, or leave it empty.'**
+  String rigSettleRange(int max);
+
+  /// Wizard step 5 (review): the settle time
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds, plural, =0{No wait} other{{seconds} s}}'**
+  String rigSettleSeconds(int seconds);
+
+  /// Wizard step 5 (review): the profile has no settle time of its own
+  ///
+  /// In en, this message translates to:
+  /// **'Chosen by Ara (5 s)'**
+  String get rigSettleDefault;
+
+  /// Wizard step 3 and Settings > Rig limits & bridge: input label, the rotator's lower limit
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum angle (°)'**
+  String get rigRotatorMin;
+
+  /// Wizard step 3 and Settings > Rig limits & bridge: input label, the rotator's upper limit
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum angle (°)'**
+  String get rigRotatorMax;
+
+  /// Above the two rotator limit inputs
+  ///
+  /// In en, this message translates to:
+  /// **'How far your cables let the rotator turn, in its own (mechanical) angles. The range runs up from the minimum to the maximum, so 350 to 10 is 20° wide. Leave both empty for no limits. Set them again if you change Reverse.'**
+  String get rigRotatorNote;
+
+  /// Error under the rotator limits
+  ///
+  /// In en, this message translates to:
+  /// **'Fill in both angles, or leave both empty.'**
+  String get rigRotatorOneMissing;
+
+  /// Error under the rotator limits
+  ///
+  /// In en, this message translates to:
+  /// **'Use angles from -360 to 360.'**
+  String get rigRotatorOutOfBounds;
+
+  /// Error under the rotator limits
+  ///
+  /// In en, this message translates to:
+  /// **'The two angles are the same, so the rotator could not turn.'**
+  String get rigRotatorSameAngle;
+
+  /// Error under the rotator limits
+  ///
+  /// In en, this message translates to:
+  /// **'That is a full turn. Leave out at least 2°, or leave both empty for no limits.'**
+  String get rigRotatorFullTurn;
+
+  /// Wizard step 5 (review): the rotator may turn all the way round
+  ///
+  /// In en, this message translates to:
+  /// **'No limits'**
+  String get rigRotatorNoLimits;
+
+  /// Error under the AlpacaBridge address
+  ///
+  /// In en, this message translates to:
+  /// **'Use host or host:port, for example 192.168.1.50:6800.'**
+  String get rigBridgeBad;
+
+  /// Under the AlpacaBridge address in Settings > Rig limits & bridge
+  ///
+  /// In en, this message translates to:
+  /// **'Empty: Ara looks for it by itself. With an address, Ara asks that one too.'**
+  String get rigBridgeNote;
+
+  /// Shown in place of these inputs (wizard, Settings) when the rig's software is too old for them
+  ///
+  /// In en, this message translates to:
+  /// **'Your rig needs newer software to keep a settle time, rotator limits or an AlpacaBridge address.'**
+  String get rigSetupTooOld;
+
+  /// Refusal (rotator-out-of-range): a move or a plan needs an angle outside the profile's rotator limits; the angles are mechanical
+  ///
+  /// In en, this message translates to:
+  /// **'The rotator may not turn to {target}°. Your limits allow {min}° to {max}°. Change them in Settings → Rig limits & bridge, or use another rotation.'**
+  String refusalRotatorOutOfRange(String target, String min, String max);
+
+  /// Refusal (rotator-angle-unreadable): the profile limits the rotator, and it reports no angle
+  ///
+  /// In en, this message translates to:
+  /// **'The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.'**
+  String get refusalRotatorAngleUnreadable;
 }
 
 class _AppLocalizationsDelegate

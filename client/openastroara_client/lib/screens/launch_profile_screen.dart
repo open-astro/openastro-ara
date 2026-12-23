@@ -13,6 +13,7 @@ import '../widgets/plan_offline_button.dart';
 import '../widgets/profile/delete_profile_dialog.dart';
 import '../widgets/profile/profile_import_flow.dart';
 import '../l10n/l10n.dart';
+import 'wizard/profile_editor.dart';
 import 'wizard/wizard_shell.dart';
 import '../widgets/adaptive_controls.dart';
 
@@ -67,13 +68,13 @@ class _LaunchProfileScreenState extends ConsumerState<LaunchProfileScreen> {
                     // The profile list below is what proves the rig answers;
                     // this line only names which rig was chosen (#1129: it
                     // said "Connected to" while the rig was unreachable).
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Expanded(
-                          child: Text(context.l10n.launchRig(serverLabel),
-                              style: const TextStyle(
-                                  color: AraColors.textSecondary)),
-                        ),
+                        Text(context.l10n.launchRig(serverLabel),
+                            style: const TextStyle(
+                                color: AraColors.textSecondary)),
                         // A rig that went away mid-launch left this screen a
                         // dead end: Retry, offline, or a new profile on the
                         // same unreachable rig (#1129). Back to the network
@@ -180,8 +181,8 @@ class _LaunchProfileScreenState extends ConsumerState<LaunchProfileScreen> {
     // state when the last one goes (this box then shows the setup actions).
     final selectedIsActive = selected == list.activeId;
     final onlyOne = list.profiles.length == 1;
-    final selectedName =
-        list.profiles.firstWhere((p) => p.id == selected).name;
+    final profile = list.profiles.firstWhere((p) => p.id == selected);
+    final selectedName = profile.name;
     return [
       Text(context.l10n.launchActiveProfile,
           style: Theme.of(context).textTheme.titleSmall),
@@ -208,6 +209,13 @@ class _LaunchProfileScreenState extends ConsumerState<LaunchProfileScreen> {
           ),
         ),
         const SizedBox(width: 4),
+        IconButton(
+          icon: const Icon(Icons.edit_outlined, size: 20),
+          tooltip: context.l10n.wizardEditTitle(selectedName),
+          onPressed: _entering
+              ? null
+              : () => unawaited(openProfileEditor(context, profile)),
+        ),
         IconButton(
           icon: const Icon(Icons.delete_outline, size: 20),
           tooltip: context.l10n.launchDeleteProfile(selectedName),

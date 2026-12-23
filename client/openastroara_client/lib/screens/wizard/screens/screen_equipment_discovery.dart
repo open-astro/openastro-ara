@@ -16,7 +16,9 @@ import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/wizard_state.dart';
 import '../../../theme/ara_colors.dart';
+import '../../../state/settings/rig_setup_state.dart';
 import '../wizard_form_kit.dart';
+import '../wizard_rig_fields.dart';
 import '../../../widgets/adaptive_controls.dart';
 
 // The discovery factory moved to the state layer (the Switch card's fallback
@@ -101,11 +103,26 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
   // not the install-command panel (installing a bridge wouldn't help).
   bool _noServer = false;
 
+  /// A saved profile is being edited: this step only looks, and holds nobody.
+  late final bool _editing;
+
+  /// The probe or the skip lets the user go on; a bad address still holds.
+  bool _open = false;
+
+  /// What stands in the address field cannot be used; the draft keeps the last
+  /// good one.
+  bool _badAddress = false;
+
+  /// The address on the rig when the user first typed over it, so the field is
+  /// not built anew under their hands.
+  ({String? address})? _typedOver;
 
   @override
   void initState() {
     super.initState();
-    _draft = ref.read(wizardControllerProvider).draft;
+    final wizard = ref.read(wizardControllerProvider);
+    _draft = wizard.draft;
+    _editing = wizard.edit != null;
     // Gate Next until the handshake (or the skip) succeeds, and auto-run the
     // probe so the happy path unblocks with zero clicks. Both touch providers,
     // so they run post-frame — a provider can't be modified mid-build. Accepted
@@ -114,13 +131,51 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
     // within that frame, and the probe re-gates immediately after it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.read(wizardStepValidProvider.notifier).setValid(false);
+      _setValid(false);
       _test();
     });
   }
 
-  void _setValid(bool valid) =>
-      ref.read(wizardStepValidProvider.notifier).setValid(valid);
+  void _setValid(bool valid) {
+    _open = valid;
+    ref
+        .read(wizardStepValidProvider.notifier)
+        .setValid((valid || _editing) && !_badAddress);
+  }
+
+  static const _addressField = ClearableField.alpacaBridgeAddress;
+
+  /// The profile's address as this step leaves it: the typed one, or the one
+  /// on the rig when nobody touched it.
+  String? get _address =>
+      _draft.alpacaBridgeAddress ??
+      (_draft.clearedFields.contains(_addressField) ? null : _savedAddress);
+
+  String? get _savedAddress => switch (_typedOver) {
+    (:final address) => address,
+    _ when _editing => null, // in the draft from the start
+    null => ref.read(wizardRigValuesProvider).value?.setup?.bridgeAddress,
+  };
+
+  void _addressTyped(String text) => setState(() {
+    _typedOver ??= (address: _savedAddress);
+    _badAddress = !bridgeAddressAllowed(text);
+    if (!_badAddress) {
+      final typed = text.trim();
+      _draft.alpacaBridgeAddress = typed.isEmpty ? null : typed;
+      typed.isEmpty
+          ? _draft.clearedFields.add(_addressField)
+          : _draft.clearedFields.remove(_addressField);
+    }
+    // A granted skip is contingent on the address it skipped TO: without one
+    // it is revoked and Next is gated again (unless the handshake itself has
+    // succeeded, which stands on its own).
+    if (_skipped && !_hasAddressOverride) {
+      _skipped = false;
+      _open = _ok;
+    }
+    _setValid(_open);
+  });
 
   Future<void> _test() async {
     _draft.alpacaBridgeFound = false;
@@ -206,38 +261,40 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
     _setValid(true);
   }
 
-  bool get _hasAddressOverride =>
-      (_draft.alpacaBridgeAddress ?? '').trim().isNotEmpty;
+  bool get _hasAddressOverride => !_badAddress && _address != null;
 
   @override
   Widget build(BuildContext context) {
     final failed = _result != null && !_ok && !_testing && !_noServer;
     final noServer = _result != null && !_testing && _noServer;
     final busy = ref.watch(foundDevicesBusyProvider);
+    final rig = _editing ? null : ref.watch(wizardRigValuesProvider).value;
+    final setup = _editing
+        ? ref.watch(wizardControllerProvider).edit?.saved.rigSetup
+        : rig?.setup;
+    final tooOld = setup == null && (_editing || rig != null);
     return WizardScreenScaffold(
       step: 2,
       intro: context.l10n.wizardDiscoveryIntro,
       children: [
-        WizardTextField(
-          label: context.l10n.wizardDiscoveryAddressLabel,
-          initialValue: _draft.alpacaBridgeAddress,
-          hint: context.l10n.wizardDiscoveryAddressHint,
-          // setState so the skip button's enablement tracks the override text.
-          onChanged: (v) => setState(() {
-            _draft.alpacaBridgeAddress = v.trim().isEmpty ? null : v.trim();
-            // A granted skip is contingent on the override it skipped TO —
-            // clearing the address revokes it and re-gates Next (unless the
-            // handshake itself has succeeded, which stands on its own).
-            if (_skipped && !_hasAddressOverride) {
-              _skipped = false;
-              _setValid(_ok);
-            }
-          }),
-        ),
+        // A rig too old to keep an address: an edit has none to change. A new
+        // profile can still be set up past a bridge Ara did not find.
+        if (!_editing || !tooOld)
+          WizardTextField(
+            key: ValueKey(('bridge-address', _savedAddress)),
+            label: context.l10n.wizardDiscoveryAddressLabel,
+            initialValue: _address,
+            hint: context.l10n.wizardDiscoveryAddressHint,
+            helperText: tooOld ? context.l10n.rigSetupTooOld : null,
+            errorText: _badAddress ? context.l10n.rigBridgeBad : null,
+            onChanged: _addressTyped,
+          )
+        else
+          WizardNote(context.l10n.rigSetupTooOld),
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton.tonalIcon(
-            onPressed: _testing || busy
+            onPressed: _testing || busy || _badAddress
                 ? null
                 : () {
                     // The Found list reads the bridge again with the probe.
@@ -325,11 +382,13 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
                     const Icon(Icons.error_outline,
                         size: 18, color: AraColors.accentError),
                     const SizedBox(width: 8),
-                    Text(context.l10n.wizardDiscoveryNotDetected,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600)),
+                    Expanded(
+                      child: Text(context.l10n.wizardDiscoveryNotDetected,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w600)),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -361,7 +420,7 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
                 const SizedBox(height: 8),
                 // Non-standard install escape hatch: needs the address override
                 // filled in — there's nothing to skip TO otherwise.
-                Align(
+                if (!_editing) Align(
                   alignment: Alignment.centerLeft,
                   child: Tooltip(
                     message: _hasAddressOverride

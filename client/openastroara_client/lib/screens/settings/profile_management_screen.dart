@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/profile_list.dart';
 import '../../models/profile_meta.dart';
 import '../../models/profile_share_export.dart';
@@ -17,11 +18,12 @@ import '../../widgets/ask_before_losing_work.dart';
 import '../../widgets/page_with_stop.dart';
 import '../../widgets/profile/delete_profile_dialog.dart';
 import '../../widgets/profile/profile_import_flow.dart';
+import '../wizard/profile_editor.dart';
 import '../wizard/wizard_shell.dart';
 import '../../widgets/adaptive_controls.dart';
 
 /// §37/§30 multi-profile management. Lists the daemon's known profiles with the
-/// active one badged, and offers Select / Rename / Delete per profile plus an
+/// active one badged, and offers Edit / Select / Rename / Delete per profile plus an
 /// "Add profile" action that runs the §37 wizard. Any profile is deletable —
 /// the confirm dialog spells out the daemon's fallback for active/last deletes.
 class ProfileManagementScreen extends ConsumerWidget {
@@ -30,20 +32,28 @@ class ProfileManagementScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(profileManagementProvider);
+    final l = context.l10n;
+    // A phone has room for the title or for these words, not for both.
+    final narrow =
+        MediaQuery.sizeOf(context).width <
+        MediaQuery.textScalerOf(context).scale(450);
+    Widget action(IconData icon, String label, VoidCallback onPressed) => narrow
+        ? IconButton(icon: Icon(icon), tooltip: label, onPressed: onPressed)
+        : TextButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 18),
+            label: Text(label),
+          );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Profiles'),
+        title: Text(l.profilesTitle),
         actions: [
-          TextButton.icon(
-            onPressed: () => unawaited(runProfileImportFlow(context, ref)),
-            icon: const Icon(Icons.file_download_outlined, size: 18),
-            label: const Text('Import'),
+          action(
+            Icons.file_download_outlined,
+            l.profilesImport,
+            () => unawaited(runProfileImportFlow(context, ref)),
           ),
-          TextButton.icon(
-            onPressed: () => _addProfile(context),
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Add profile'),
-          ),
+          action(Icons.add, l.profilesAdd, () => _addProfile(context)),
           const SizedBox(width: 8),
         ],
       ),
@@ -75,10 +85,12 @@ class _ProfileListView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
     if (list.profiles.isEmpty) {
-      return const Center(
-        child: Text('No profiles yet — use "Add profile" to create one.',
-            style: TextStyle(color: AraColors.textSecondary)),
+      return Center(
+        child: Text(l.profilesNone,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AraColors.textSecondary)),
       );
     }
     return ListView.separated(
@@ -95,26 +107,37 @@ class _ProfileListView extends ConsumerWidget {
           ),
           title: Text(p.name),
           subtitle: isActive
-              ? const Text('Active', style: TextStyle(color: AraColors.accentConnected))
+              ? Text(l.profilesActive, style: const TextStyle(color: AraColors.accentConnected))
               : null,
-          trailing: PopupMenuButton<String>(
-            onSelected: (action) =>
-                unawaited(_onAction(context, ref, action, p, isActive)),
-            itemBuilder: (_) => [
-              if (!isActive)
-                const PopupMenuItem(value: 'select', child: Text('Make active')),
-              const PopupMenuItem(value: 'rename', child: Text('Rename')),
-              // Export writes via FilePicker.saveFile(bytes:), which is only
-              // reliable on the desktop targets — hide it elsewhere rather than
-              // offer an action that would silently no-op.
-              if (Platform.isMacOS || Platform.isLinux || Platform.isWindows)
-                const PopupMenuItem(value: 'export', child: Text('Export…')),
-              // Any profile is deletable: the daemon activates the newest
-              // remaining profile when the active one goes, and returns to the
-              // zero-profile (fresh-install) state when the last one goes.
-              const PopupMenuItem(value: 'delete', child: Text('Delete')),
-            ],
-          ),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              tooltip: l.wizardEditTitle(p.name),
+              onPressed: () => unawaited(openProfileEditor(context, p)),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (action) =>
+                  unawaited(_onAction(context, ref, action, p, isActive)),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Text(l.wizardReviewEdit),
+                ),
+                if (!isActive)
+                  PopupMenuItem(value: 'select', child: Text(l.profilesMakeActive)),
+                PopupMenuItem(value: 'rename', child: Text(l.profilesRename)),
+                // Export writes via FilePicker.saveFile(bytes:), which is only
+                // reliable on the desktop targets — hide it elsewhere rather than
+                // offer an action that would silently no-op.
+                if (Platform.isMacOS || Platform.isLinux || Platform.isWindows)
+                  PopupMenuItem(value: 'export', child: Text(l.profilesExport)),
+                // Any profile is deletable: the daemon activates the newest
+                // remaining profile when the active one goes, and returns to the
+                // zero-profile (fresh-install) state when the last one goes.
+                PopupMenuItem(value: 'delete', child: Text(l.profilesDelete)),
+              ],
+            ),
+          ]),
         );
       },
     );
@@ -125,6 +148,9 @@ class _ProfileListView extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final notifier = ref.read(profileManagementProvider.notifier);
     switch (action) {
+      case 'edit':
+        await openProfileEditor(context, p);
+        break;
       case 'select':
         // The other profile has its own settings.
         if (!await mayLoseUnsavedWork(context, sequence: false)) break;
@@ -229,11 +255,11 @@ Future<String?> _promptName(BuildContext context, {required String initial}) {
   return showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Rename profile'),
+      title: Text(ctx.l10n.profilesRenameTitle),
       content: TextField(
         controller: controller,
         autofocus: true,
-        decoration: const InputDecoration(labelText: 'Profile name'),
+        decoration: InputDecoration(labelText: ctx.l10n.wizardBasicsProfileName),
         // Match the Rename button: an empty value returns null (no rename), so a
         // cleared field + Enter can't push an empty name to the daemon.
         onSubmitted: (v) {
@@ -242,13 +268,13 @@ Future<String?> _promptName(BuildContext context, {required String initial}) {
         },
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel)),
         FilledButton(
           onPressed: () {
             final v = controller.text.trim();
             Navigator.of(ctx).pop(v.isEmpty ? null : v);
           },
-          child: const Text('Rename'),
+          child: Text(ctx.l10n.profilesRename),
         ),
       ],
     ),

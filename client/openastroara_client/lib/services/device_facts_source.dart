@@ -56,8 +56,9 @@ class AraDeviceFactsSource implements DeviceFactsSource {
 
   AraDeviceFactsSource(this._server,
       {this.pollInterval = const Duration(milliseconds: 750),
-      this.pollAttempts = 20})
-      : _discovery = EquipmentDiscoveryApi(_server);
+      this.pollAttempts = 20,
+      String? bridge})
+      : _discovery = EquipmentDiscoveryApi(_server, bridge: bridge);
 
   @override
   Future<DiscoveredDevice?> resolve(

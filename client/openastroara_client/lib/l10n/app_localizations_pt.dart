@@ -6331,6 +6331,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wizardBasicsLatitude => 'Latitude (°)';
 
   @override
+  String wizardBasicsRange(int min, int max) {
+    return 'Enter $min to $max.';
+  }
+
+  @override
   String get wizardBasicsNorthPositive => 'North positive.';
 
   @override
@@ -6567,6 +6572,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wizardReviewRowGain => 'Gain';
 
   @override
+  String get wizardReviewCameraOwn => 'The camera\'s own';
+
+  @override
   String get wizardReviewRowOffset => 'Offset';
 
   @override
@@ -6623,7 +6631,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wizardReviewFlipAuto => 'Auto';
 
   @override
-  String get wizardReviewFlipPrompt => 'Prompt';
+  String get wizardReviewFlipPrompt => 'Prompt me';
 
   @override
   String get wizardReviewFlipNever => 'Never';
@@ -10316,6 +10324,263 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get guidePausedRun => 'The run is paused. Press Resume to carry on.';
+
+  @override
+  String wizardEditTitle(String name) {
+    return 'Edit $name';
+  }
+
+  @override
+  String get wizardEditReviewIntro =>
+      'These are the saved settings. Tap Edit to change a section, then choose Save changes. Everything else stays as it is.';
+
+  @override
+  String get wizardEditChangedIntro =>
+      'You have changes that are not saved yet. Choose Save changes to keep them.';
+
+  @override
+  String get wizardEditBasicsIntro =>
+      'The name of this profile and your observing site.';
+
+  @override
+  String get wizardEditInSettings => 'Change in Settings';
+
+  @override
+  String get wizardEditBackToReview => 'Back to review';
+
+  @override
+  String get wizardEditSave => 'Save changes';
+
+  @override
+  String wizardEditSaved(String name) {
+    return 'Saved: $name';
+  }
+
+  @override
+  String get wizardEditNothing => 'Nothing was changed.';
+
+  @override
+  String wizardEditUnsaved(String name) {
+    return 'Your changes to $name are not saved.';
+  }
+
+  @override
+  String get wizardEditNoAnswer =>
+      'Your rig did not answer. Your changes are still here: try again when it is back.';
+
+  @override
+  String wizardEditNotActive(String name) {
+    return '$name is no longer the active profile on your rig, so Ara did not save it. Make it active, then open Edit again.';
+  }
+
+  @override
+  String get wizardEditBusy =>
+      'A plan or guiding is running. Stop it, then save. Your changes are still here.';
+
+  @override
+  String get wizardEditChangedElsewhere =>
+      'These settings were changed on your rig or on another device. Ara did not write over them. Close this page and open Edit again to see them.';
+
+  @override
+  String get wizardEditSavedSome =>
+      'Some of your changes were saved before that.';
+
+  @override
+  String wizardEditAskTitle(String name) {
+    return 'Switch to $name?';
+  }
+
+  @override
+  String get wizardEditAskBody =>
+      'Ara can only edit the active profile, so it makes this one active first and connects its devices.';
+
+  @override
+  String get wizardEditAskYes => 'Switch and edit';
+
+  @override
+  String get wizardEditSwitchBusy =>
+      'A plan or guiding is running. Stop it before you switch to another profile.';
+
+  @override
+  String get profilesTitle => 'Profiles';
+
+  @override
+  String get profilesImport => 'Import';
+
+  @override
+  String get profilesAdd => 'Add profile';
+
+  @override
+  String get profilesNone =>
+      'No profiles yet. Choose Add profile to create one.';
+
+  @override
+  String get profilesActive => 'Active';
+
+  @override
+  String get profilesMakeActive => 'Make active';
+
+  @override
+  String get profilesRename => 'Rename';
+
+  @override
+  String get profilesRenameTitle => 'Rename profile';
+
+  @override
+  String get profilesExport => 'Export…';
+
+  @override
+  String get profilesDelete => 'Delete';
+
+  @override
+  String get wizardEditEquipmentIntro =>
+      'The gear this profile uses. A device that is switched off stays in the profile. A new choice is connected when you save.';
+
+  @override
+  String get wizardEditGearUnknown =>
+      'Ara could not read which devices this profile uses, so they stay as they are. You can change everything else.';
+
+  @override
+  String get wizardEditGearKept => 'They stay as they are';
+
+  @override
+  String wizardEditNewGear(String names) {
+    return 'New gear: $names. Ara connects it when you save. What Ara learned for the old one, such as its focus or guiding, starts over.';
+  }
+
+  @override
+  String get wizardEditGuidingIntro =>
+      'How you guide and your exposure range. Saving takes no new darks.';
+
+  @override
+  String get wizardEditFocalLength => 'Focal length (mm)';
+
+  @override
+  String get wizardEditAperture => 'Aperture (mm)';
+
+  @override
+  String get wizardEditPixelSize => 'Pixel size (µm)';
+
+  @override
+  String get wizardEditPixelSizeNote =>
+      'The camera sets this again each time it connects, if it reports it.';
+
+  @override
+  String get wizardEditFilterNames => 'Filter names';
+
+  @override
+  String get wizardEditFilterNamesNote =>
+      'In slot order, with a comma between them.';
+
+  @override
+  String get wizardEditGuiderNotTold =>
+      'The guider did not get its new settings. Send them from Settings → OpenAstro Guider.';
+
+  @override
+  String get actionReadProfile => 'read this profile';
+
+  @override
+  String get actionSaveProfileChanges => 'save your changes';
+
+  @override
+  String wizardReviewFlipStops(int minutes) {
+    return 'Ara stops the mount $minutes min before the meridian and alerts you';
+  }
+
+  @override
+  String get wizardReviewFlipPast =>
+      'Never. The mount tracks past the meridian';
+
+  @override
+  String get wizardFlipUnknownNote =>
+      'Until you choose, your rig keeps the setting it has.';
+
+  @override
+  String get wizardFlipAutoNote =>
+      'Ara flips the mount by itself and carries on with the plan.';
+
+  @override
+  String get wizardFlipPromptNote =>
+      'Ara stops the mount before the meridian, pauses the plan and alerts you. It does not flip.';
+
+  @override
+  String get wizardFlipNeverNote =>
+      'Careful: Ara neither flips nor stops the mount at the meridian, so the telescope can hit the tripod.';
+
+  @override
+  String get rigSettleLabel => 'Settle time after a slew (s)';
+
+  @override
+  String get rigSettleNote =>
+      'How long Ara waits before it goes on. Empty: 5 s. A flip has its own time.';
+
+  @override
+  String rigSettleRange(int max) {
+    return 'Enter 0 to $max, or leave it empty.';
+  }
+
+  @override
+  String rigSettleSeconds(int seconds) {
+    String _temp0 = intl.Intl.pluralLogic(
+      seconds,
+      locale: localeName,
+      other: '$seconds s',
+      zero: 'No wait',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get rigSettleDefault => 'Chosen by Ara (5 s)';
+
+  @override
+  String get rigRotatorMin => 'Minimum angle (°)';
+
+  @override
+  String get rigRotatorMax => 'Maximum angle (°)';
+
+  @override
+  String get rigRotatorNote =>
+      'How far your cables let the rotator turn, in its own (mechanical) angles. The range runs up from the minimum to the maximum, so 350 to 10 is 20° wide. Leave both empty for no limits. Set them again if you change Reverse.';
+
+  @override
+  String get rigRotatorOneMissing =>
+      'Fill in both angles, or leave both empty.';
+
+  @override
+  String get rigRotatorOutOfBounds => 'Use angles from -360 to 360.';
+
+  @override
+  String get rigRotatorSameAngle =>
+      'The two angles are the same, so the rotator could not turn.';
+
+  @override
+  String get rigRotatorFullTurn =>
+      'That is a full turn. Leave out at least 2°, or leave both empty for no limits.';
+
+  @override
+  String get rigRotatorNoLimits => 'No limits';
+
+  @override
+  String get rigBridgeBad =>
+      'Use host or host:port, for example 192.168.1.50:6800.';
+
+  @override
+  String get rigBridgeNote =>
+      'Empty: Ara looks for it by itself. With an address, Ara asks that one too.';
+
+  @override
+  String get rigSetupTooOld =>
+      'Your rig needs newer software to keep a settle time, rotator limits or an AlpacaBridge address.';
+
+  @override
+  String refusalRotatorOutOfRange(String target, String min, String max) {
+    return 'The rotator may not turn to $target°. Your limits allow $min° to $max°. Change them in Settings → Rig limits & bridge, or use another rotation.';
+  }
+
+  @override
+  String get refusalRotatorAngleUnreadable =>
+      'The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -16694,6 +16959,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wizardBasicsLatitude => 'Latitude (°)';
 
   @override
+  String wizardBasicsRange(int min, int max) {
+    return 'Digite de $min a $max.';
+  }
+
+  @override
   String get wizardBasicsNorthPositive => 'Norte positivo.';
 
   @override
@@ -16931,6 +17201,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wizardReviewRowGain => 'Ganho';
 
   @override
+  String get wizardReviewCameraOwn => 'O da própria câmera';
+
+  @override
   String get wizardReviewRowOffset => 'Offset';
 
   @override
@@ -16988,7 +17261,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wizardReviewFlipAuto => 'Auto';
 
   @override
-  String get wizardReviewFlipPrompt => 'Perguntar';
+  String get wizardReviewFlipPrompt => 'Avisar-me';
 
   @override
   String get wizardReviewFlipNever => 'Nunca';
@@ -20722,4 +20995,261 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get guidePausedRun =>
       'A sessão está pausada. Pressione Retomar para continuar.';
+
+  @override
+  String wizardEditTitle(String name) {
+    return 'Editar $name';
+  }
+
+  @override
+  String get wizardEditReviewIntro =>
+      'Estas são as configurações salvas. Toque em Editar para mudar uma seção; depois escolha Salvar alterações. Todo o resto fica como está.';
+
+  @override
+  String get wizardEditChangedIntro =>
+      'Você tem alterações que ainda não foram salvas. Escolha Salvar alterações para mantê-las.';
+
+  @override
+  String get wizardEditBasicsIntro =>
+      'O nome deste perfil e seu local de observação.';
+
+  @override
+  String get wizardEditInSettings => 'Altere em Configurações';
+
+  @override
+  String get wizardEditBackToReview => 'Voltar à revisão';
+
+  @override
+  String get wizardEditSave => 'Salvar alterações';
+
+  @override
+  String wizardEditSaved(String name) {
+    return 'Salvo: $name';
+  }
+
+  @override
+  String get wizardEditNothing => 'Nada foi alterado.';
+
+  @override
+  String wizardEditUnsaved(String name) {
+    return 'Suas alterações em $name não foram salvas.';
+  }
+
+  @override
+  String get wizardEditNoAnswer =>
+      'Seu setup não respondeu. Suas alterações continuam aqui: tente de novo quando ele voltar.';
+
+  @override
+  String wizardEditNotActive(String name) {
+    return '$name não é mais o perfil ativo do seu setup, então o Ara não o salvou. Ative-o e abra Editar de novo.';
+  }
+
+  @override
+  String get wizardEditBusy =>
+      'Um plano ou a guiagem está em andamento. Pare antes de salvar. Suas alterações continuam aqui.';
+
+  @override
+  String get wizardEditChangedElsewhere =>
+      'Estas configurações foram alteradas no seu setup ou em outro dispositivo. O Ara não as substituiu. Feche esta página e abra Editar de novo para vê-las.';
+
+  @override
+  String get wizardEditSavedSome =>
+      'Parte das suas alterações foi salva antes disso.';
+
+  @override
+  String wizardEditAskTitle(String name) {
+    return 'Mudar para $name?';
+  }
+
+  @override
+  String get wizardEditAskBody =>
+      'O Ara só edita o perfil ativo. Por isso, ele ativa este primeiro e conecta os dispositivos dele.';
+
+  @override
+  String get wizardEditAskYes => 'Mudar e editar';
+
+  @override
+  String get wizardEditSwitchBusy =>
+      'Um plano ou a guiagem está em andamento. Pare antes de mudar para outro perfil.';
+
+  @override
+  String get profilesTitle => 'Perfis';
+
+  @override
+  String get profilesImport => 'Importar';
+
+  @override
+  String get profilesAdd => 'Adicionar perfil';
+
+  @override
+  String get profilesNone =>
+      'Ainda não há perfis. Escolha Adicionar perfil para criar um.';
+
+  @override
+  String get profilesActive => 'Ativo';
+
+  @override
+  String get profilesMakeActive => 'Tornar ativo';
+
+  @override
+  String get profilesRename => 'Renomear';
+
+  @override
+  String get profilesRenameTitle => 'Renomear perfil';
+
+  @override
+  String get profilesExport => 'Exportar…';
+
+  @override
+  String get profilesDelete => 'Excluir';
+
+  @override
+  String get wizardEditEquipmentIntro =>
+      'O equipamento que este perfil usa. Um dispositivo desligado continua no perfil. Uma nova escolha é conectada quando você salva.';
+
+  @override
+  String get wizardEditGearUnknown =>
+      'O Ara não conseguiu ler quais dispositivos este perfil usa, então eles ficam como estão. Você pode mudar todo o resto.';
+
+  @override
+  String get wizardEditGearKept => 'Ficam como estão';
+
+  @override
+  String wizardEditNewGear(String names) {
+    return 'Equipamento novo: $names. O Ara o conecta quando você salva. O que o Ara aprendeu do antigo, como foco ou guiagem, começa de novo.';
+  }
+
+  @override
+  String get wizardEditGuidingIntro =>
+      'Como você guia e sua faixa de exposição. Salvar não tira novos darks.';
+
+  @override
+  String get wizardEditFocalLength => 'Distância focal (mm)';
+
+  @override
+  String get wizardEditAperture => 'Abertura (mm)';
+
+  @override
+  String get wizardEditPixelSize => 'Tamanho do pixel (µm)';
+
+  @override
+  String get wizardEditPixelSizeNote =>
+      'A câmera define este valor de novo a cada conexão, se ela o informar.';
+
+  @override
+  String get wizardEditFilterNames => 'Nomes dos filtros';
+
+  @override
+  String get wizardEditFilterNamesNote =>
+      'Na ordem das posições, separados por vírgula.';
+
+  @override
+  String get wizardEditGuiderNotTold =>
+      'O guia não recebeu suas novas configurações. Envie-as em Configurações → OpenAstro Guider.';
+
+  @override
+  String get actionReadProfile => 'ler este perfil';
+
+  @override
+  String get actionSaveProfileChanges => 'salvar suas alterações';
+
+  @override
+  String wizardReviewFlipStops(int minutes) {
+    return 'O Ara para a montagem $minutes min antes do meridiano e avisa você';
+  }
+
+  @override
+  String get wizardReviewFlipPast =>
+      'Nunca. A montagem continua rastreando depois do meridiano';
+
+  @override
+  String get wizardFlipUnknownNote =>
+      'Até você escolher, o setup mantém a configuração que tem.';
+
+  @override
+  String get wizardFlipAutoNote =>
+      'O Ara inverte a montagem sozinho e continua o plano.';
+
+  @override
+  String get wizardFlipPromptNote =>
+      'O Ara para a montagem antes do meridiano, pausa o plano e avisa você. Ele não faz a virada.';
+
+  @override
+  String get wizardFlipNeverNote =>
+      'Cuidado: o Ara não inverte nem para a montagem no meridiano, e o telescópio pode bater no tripé.';
+
+  @override
+  String get rigSettleLabel => 'Estabilização após um movimento (s)';
+
+  @override
+  String get rigSettleNote =>
+      'Quanto o Ara espera antes de continuar. Vazio: 5 s. A virada tem seu próprio tempo.';
+
+  @override
+  String rigSettleRange(int max) {
+    return 'Digite de 0 a $max ou deixe vazio.';
+  }
+
+  @override
+  String rigSettleSeconds(int seconds) {
+    String _temp0 = intl.Intl.pluralLogic(
+      seconds,
+      locale: localeName,
+      other: '$seconds s',
+      zero: 'Sem espera',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get rigSettleDefault => 'Escolhido pelo Ara (5 s)';
+
+  @override
+  String get rigRotatorMin => 'Ângulo mínimo (°)';
+
+  @override
+  String get rigRotatorMax => 'Ângulo máximo (°)';
+
+  @override
+  String get rigRotatorNote =>
+      'Até onde os cabos deixam o rotador girar, nos ângulos dele (mecânicos). A faixa sobe do mínimo ao máximo: 350 a 10 são 20°. Deixe os dois vazios para não ter limites. Defina-os de novo se mudar a inversão de sentido.';
+
+  @override
+  String get rigRotatorOneMissing =>
+      'Preencha os dois ângulos ou deixe os dois vazios.';
+
+  @override
+  String get rigRotatorOutOfBounds => 'Use ângulos de -360 a 360.';
+
+  @override
+  String get rigRotatorSameAngle =>
+      'Os dois ângulos são iguais: o rotador não poderia girar.';
+
+  @override
+  String get rigRotatorFullTurn =>
+      'Isso é uma volta completa. Deixe pelo menos 2° de fora ou deixe os dois vazios para não ter limites.';
+
+  @override
+  String get rigRotatorNoLimits => 'Sem limites';
+
+  @override
+  String get rigBridgeBad =>
+      'Use host ou host:porta, por exemplo 192.168.1.50:6800.';
+
+  @override
+  String get rigBridgeNote =>
+      'Vazio: o Ara o procura sozinho. Com um endereço, o Ara consulta esse também.';
+
+  @override
+  String get rigSetupTooOld =>
+      'Seu setup precisa de um software mais novo para guardar o tempo de estabilização, os limites do rotador ou um endereço do AlpacaBridge.';
+
+  @override
+  String refusalRotatorOutOfRange(String target, String min, String max) {
+    return 'O rotador não pode girar até $target°. Seus limites permitem de $min° a $max°. Mude-os em Configurações → Rig limits & bridge ou use outra rotação.';
+  }
+
+  @override
+  String get refusalRotatorAngleUnreadable =>
+      'O rotador não informa para onde aponta, então o Ara não consegue mantê-lo dentro dos seus limites. Conecte-o de novo e tente outra vez.';
 }

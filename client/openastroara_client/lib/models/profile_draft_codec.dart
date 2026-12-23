@@ -11,7 +11,8 @@ import 'profile_draft.dart';
 import 'switch_device.dart' show CoolingFan;
 
 /// Wire version of the local file; bump when a field changes meaning.
-const int profileDraftCodecVersion = 1;
+/// 2: `meridian_flip` is there only when the user chose one.
+const int profileDraftCodecVersion = 2;
 
 Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
   Map<String, dynamic> strip(Map<String, dynamic> m) => {
@@ -90,8 +91,7 @@ Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
     'mount': strip({
       'name': d.mount.name,
       'slew_rate_deg_per_sec': d.mount.slewRateDegPerSec,
-      'park_mode': d.mount.parkMode.name,
-      'meridian_flip': d.mount.meridianFlip.name,
+      'meridian_flip': d.mount.meridianFlip?.name,
       'settle_seconds': d.mount.settleTimeAfterSlew?.inSeconds,
     }),
     'rotator': strip({
@@ -295,12 +295,16 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   final mnt = section('mount');
   d.mount.name = str(mnt, 'name');
   d.mount.slewRateDegPerSec = dbl(mnt, 'slew_rate_deg_per_sec');
-  d.mount.parkMode =
-      enumByName(ParkPositionMode.values, str(mnt, 'park_mode')) ??
-      ParkPositionMode.syncCurrent;
-  d.mount.meridianFlip =
-      enumByName(MeridianFlipBehavior.values, str(mnt, 'meridian_flip')) ??
-      MeridianFlipBehavior.auto;
+  final flip = enumByName(
+    MeridianFlipBehavior.values,
+    str(mnt, 'meridian_flip'),
+  );
+  // Version 1 wrote `auto` for a question nobody answered, so there it says
+  // nothing: the rig keeps its own choice.
+  final version = integer(json, 'v') ?? 1;
+  d.mount.meridianFlip = version < 2 && flip == MeridianFlipBehavior.auto
+      ? null
+      : flip;
   final settle = integer(mnt, 'settle_seconds');
   d.mount.settleTimeAfterSlew = settle == null
       ? null

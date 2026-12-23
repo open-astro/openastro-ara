@@ -80,6 +80,8 @@ namespace OpenAstroAra.Test {
             public Task RememberAsync(DiscoveredDeviceDto device, CancellationToken ct) => Task.CompletedTask;
             public Task<IReadOnlyList<DiscoveredDeviceDto>> GetAllAsync(CancellationToken ct) =>
                 Task.FromResult<IReadOnlyList<DiscoveredDeviceDto>>(_devices);
+            public Task<RememberedEquipmentDto> ReadRememberedAsync(CancellationToken ct) =>
+                Task.FromResult(new RememberedEquipmentDto(null, _devices));
             public Task<int> ForgetAsync(DeviceType type, CancellationToken ct) => Task.FromResult(0);
             public Task<int> ForgetSwitchAsync(string uniqueId, CancellationToken ct) => Task.FromResult(0);
             public Task RelocateAsync(DiscoveredDeviceDto from, DiscoveredDeviceDto moved, CancellationToken ct) => Task.CompletedTask;

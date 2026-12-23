@@ -47,7 +47,6 @@ void main() {
       ..temperatureCompensationSlope = -2.5;
     d.mount
       ..name = 'EQM-35'
-      ..parkMode = ParkPositionMode.defineManually
       ..meridianFlip = MeridianFlipBehavior.prompt
       ..settleTimeAfterSlew = const Duration(seconds: 8);
     d.rotator
@@ -148,7 +147,7 @@ void main() {
     expect(bad.profileName, isNull);
     expect(bad.camera.warmupMode, CoolerWarmupMode.off);
     expect(bad.camera.defaultGain, isNull);
-    expect(bad.mount.parkMode, ParkPositionMode.syncCurrent);
+    expect(bad.mount.meridianFlip, isNull);
     expect(bad.filterWheel.filters.single.name, 'L');
     expect(bad.filterWheel.filters.single.type, isNull);
     expect(bad.skippedScreens, {3});
@@ -165,5 +164,38 @@ void main() {
       profileDraftFromJson(profileDraftToJson(ProfileDraft())).coolingFan,
       isNull,
     );
+  });
+
+  test('a chosen meridian flip, settle time, rotator limits and bridge address '
+      'survive the draft codec, emptied ones too', () {
+    ProfileDraft again(ProfileDraft d) =>
+        profileDraftFromJson(profileDraftToJson(d));
+    for (final flip in [null, ...MeridianFlipBehavior.values]) {
+      final d = ProfileDraft()..mount.meridianFlip = flip;
+      expect(again(d).mount.meridianFlip, flip);
+    }
+    final d = ProfileDraft()
+      ..alpacaBridgeAddress = 'bridge:6801'
+      ..mount.settleTimeAfterSlew = Duration.zero
+      ..clearedFields.add(ClearableField.rotatorLimits);
+    d.rotator
+      ..minAngleDeg = -170.5
+      ..maxAngleDeg = 170;
+    final back = again(d);
+    expect(back.alpacaBridgeAddress, 'bridge:6801');
+    expect(back.mount.settleTimeAfterSlew, Duration.zero);
+    expect(back.rotator.minAngleDeg, -170.5);
+    expect(back.rotator.maxAngleDeg, 170);
+    expect(back.clearedFields, {ClearableField.rotatorLimits});
+  });
+
+  test('a draft kept by an older app loads, and its Auto flip that nobody chose '
+      'is no choice', () {
+    MeridianFlipBehavior? flip(String said) => profileDraftFromJson({
+      'v': 1,
+      'mount': {'name': 'EQ6', 'park_mode': 'defineManually', 'meridian_flip': said},
+    }).mount.meridianFlip;
+    expect(flip('auto'), isNull);
+    expect(flip('never'), MeridianFlipBehavior.never);
   });
 }

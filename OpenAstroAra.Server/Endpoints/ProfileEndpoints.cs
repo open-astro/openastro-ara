@@ -765,6 +765,22 @@ public static partial class ProfileEndpoints {
             .WithName("PutDomeSettings")
             .WithSummary("Replace the active profile's dome geometry and tolerances (follow_mount is kept; POST /equipment/dome/follow changes it); a scope outside the dome radius is refused with a reason.");
 
+        // The slew settle, the rotator limits and the AlpacaBridge address (every field optional).
+        profile.MapGet("/rig-setup", (IProfileStore store) =>
+                Results.Ok(store.GetRigSetup()))
+            .Produces<RigSetupDto>(StatusCodes.Status200OK)
+            .WithSection(ProfileSections.RigSetup)
+            .WithName("GetRigSetup")
+            .WithSummary("Get the active profile's slew settle time, rotator limits and AlpacaBridge address (null = not set).");
+
+        profile.MapPut("/rig-setup", PutRigSetup)
+            .Accepts<RigSetupDto>("application/json")
+            .Produces<RigSetupDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .WithSection(ProfileSections.RigSetup)
+            .WithName("PutRigSetup")
+            .WithSummary("Replace the active profile's slew settle time, rotator limits and AlpacaBridge address; a field left out or null is cleared.");
+
         profile.MapGet("/equipment-connection", (IProfileStore store) =>
                 Results.Ok(store.GetEquipmentConnection()))
             .Produces<EquipmentConnectionDto>(StatusCodes.Status200OK)
@@ -881,6 +897,17 @@ public static partial class ProfileEndpoints {
                 detail: error);
         }
         store.PutDomeSettings(body);
+        return Results.Ok(body);
+    }
+
+    /// <summary><c>PUT /profile/rig-setup</c>: a value the rig could not obey is a 400 and never reaches the store. The
+    /// answer is what was stored (the address trimmed, a blank one cleared).</summary>
+    internal static IResult PutRigSetup(RigSetupDto body, IProfileStore store) {
+        body = RigSetupValidator.Tidy(body);
+        if (RigSetupValidator.Error(body) is { } error) {
+            return Results.Problem(detail: error, statusCode: StatusCodes.Status400BadRequest);
+        }
+        store.PutRigSetup(body);
         return Results.Ok(body);
     }
 

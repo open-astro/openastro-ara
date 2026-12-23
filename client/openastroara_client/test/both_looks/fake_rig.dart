@@ -26,6 +26,9 @@ class FakeRig extends HttpOverrides {
   /// What it does on a write whose answer is then lost on the way, by its path.
   final lost = <String, void Function()>{};
 
+  /// Writes it says no to: the status and the reason, by their path.
+  final refuse = <String, (int, String)>{};
+
   /// Its computer is off: nobody answers.
   var off = false;
 
@@ -320,6 +323,22 @@ Map<String, Object?> rigAnswers() {
       'has_more': false,
     },
     '/api/v1/server/time-sync': {'synced': true, 'source': 'ntp'},
+    // What the profile remembers, for editing it.
+    '/api/v1/equipment/remembered': {
+      'profile_id': 'p1',
+      'devices': [
+        {
+          'unique_id': 'cam',
+          'name': 'ASI2600MC',
+          'type': 'camera',
+          'host_name': 'bridge',
+          'ip_address': '10.0.0.5',
+          'ip_port': 11111,
+          'alpaca_device_number': 0,
+          'use_https': false,
+        },
+      ],
+    },
     '/api/v1/equipment/driver/camera': {'driver_version': '1.2'},
     '/api/v1/equipment/guider/darklibrary/status': {
       'connected': true,
@@ -402,6 +421,9 @@ class _Request implements HttpClientRequest {
       if (_rig.lost[path] case final taken?) {
         taken();
         throw const SocketException('lost');
+      }
+      if (_rig.refuse[path] case (final status, final detail)?) {
+        return _Response(status, utf8.encode(jsonEncode({'detail': detail})));
       }
       return _Response(
         200,

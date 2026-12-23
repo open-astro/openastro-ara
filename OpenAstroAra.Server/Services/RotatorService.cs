@@ -36,6 +36,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
 
     private readonly ILogger<RotatorService> _logger;
     private readonly IEquipmentFaultSink? _faults;
+    private readonly IProfileStore? _profiles;
     // ADR 0011 — connect, disconnect, forget, refresh, probe, read health and the desired state.
     private readonly DeviceLifecycle<IRotatorDevice> _lifecycle;
     private readonly RotatorDriftWatch _drift = new();
@@ -45,9 +46,10 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     private RotatorCapabilitiesDto? _capabilities;
 
     public RotatorService(ILogger<RotatorService>? logger = null, EquipmentEventPublisher? events = null,
-            IEquipmentFaultSink? faults = null) {
+            IEquipmentFaultSink? faults = null, IProfileStore? profiles = null) {
         _logger = logger ?? NullLogger<RotatorService>.Instance;
         _faults = faults;
+        _profiles = profiles; // the rotator limits (RotatorService.Limits.cs); null = none
         _lifecycle = new DeviceLifecycle<IRotatorDevice>(this, DeviceType.Rotator, "rotator",
             d => _createDevice(d), ReadRuntime, ResetSessionLocked,
             DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession);
@@ -107,6 +109,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         _runtime = IdleRuntime; // don't serve a prior device's runtime
         _capabilities = null;
         _drift.Reset();         // a prior session's commanded angle means nothing here
+        _reversedSkyDirection = 0;
     }
 
     // Capabilities are read once on connect, before the rotator reads Connected, so a client that
@@ -132,6 +135,9 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         // ASCOM rotator Move APIs take a float; the cast from the DTO's double loses ~1e-5° at most,
         // negligible for a rotator angle.
         var target = (float)request.TargetAngleDeg;
+        if (Limits is { } range) {
+            return MoveWithinLimitsAsync(client, range, target, useSkyAngle ? AskedAngle.Sky : AskedAngle.Mechanical, idempotencyKey);
+        }
         _ = Task.Run(() => MoveInBackground(client, target, useSkyAngle), CancellationToken.None);
         return Task.FromResult(Accepted("rotator.move", idempotencyKey));
     }
@@ -143,6 +149,8 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
             throw new InvalidOperationException("rotator is not connected");
         }
         var reverse = request.Reverse;
+        Interlocked.Increment(ref _moveStamp); // reverse remaps the angles: a limited move under way sends nothing more
+        Volatile.Write(ref _leg, null);        // and its angles are no longer the ones it was sent with
         _ = Task.Run(() => SetReverseInBackground(client, reverse), CancellationToken.None);
         return Task.FromResult(Accepted("rotator.reverse", idempotencyKey));
     }
@@ -172,6 +180,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         if (client is null) {
             throw new InvalidOperationException("rotator is not connected");
         }
+        Interlocked.Increment(ref _haltStamp); // first: a limited move under way sends nothing more
         await Task.Run(() => client.Halt(), CancellationToken.None).ConfigureAwait(false);
         // Stopped short of the move's target: the drift watch must not re-issue that move.
         ResetDriftIfLive(client);
@@ -184,6 +193,8 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     private void SetReverseInBackground(IRotatorDevice client, bool reverse) {
         try {
             client.Reverse = reverse;
+            Interlocked.Increment(ref _moveStamp); // and one planned while the driver was still switching over
+            Volatile.Write(ref _leg, null);
             ResetDriftIfLive(client); // reverse remaps the angle domains — the old expectation is stale
             _lifecycle.Refresh();
         } catch (Exception ex) {
@@ -229,6 +240,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         var runtime = ReadRuntime(client, out var readError);
         var verdict = ReadbackVerdict.Idle;
         (float TargetDeg, bool Mechanical)? commanded = null;
+        var (moveStamp, haltStamp) = (0, 0);
         string? deviceName = null;
         return new DeviceRead(readError,
             CommitLocked: () => {
@@ -239,6 +251,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
                     RotatorDriftWatch.DefaultToleranceDeg, DateTimeOffset.UtcNow);
                 if (verdict is ReadbackVerdict.Recommand or ReadbackVerdict.Mismatch) {
                     commanded = _drift.Commanded;
+                    (moveStamp, haltStamp) = (Volatile.Read(ref _moveStamp), Volatile.Read(ref _haltStamp));
                     deviceName = _lifecycle.Device?.Name;
                 }
             },
@@ -248,7 +261,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
                 }
                 var domain = move.Mechanical ? "mechanical" : "sky";
                 if (verdict == ReadbackVerdict.Recommand) {
-                    RecommandMoveQuietly(client, move.TargetDeg, move.Mechanical);
+                    _ = RecommandMoveQuietly(client, move.TargetDeg, move.Mechanical, moveStamp, haltStamp);
                 } else {
                     var reported = move.Mechanical ? runtime.MechanicalAngleDeg : runtime.SkyAngleDeg;
                     LogAngleDrift(deviceName ?? "?", domain, reported ?? double.NaN, move.TargetDeg);
@@ -314,11 +327,13 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     // already re-armed its settle window.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort recovery step in a fire-and-forget task: the re-issued ASCOM move can throw arbitrary driver/HTTP exceptions; a failure is logged and the drift episode simply proceeds to its fault. CA1031's log-and-recover boundary applies.")]
-    private void RecommandMoveQuietly(IRotatorDevice client, float targetDeg, bool mechanical) {
+    internal Task RecommandMoveQuietly(IRotatorDevice client, float targetDeg, bool mechanical, int moveStamp, int haltStamp) {
         LogRecommandMove(targetDeg, mechanical ? "mechanical" : "sky");
-        _ = Task.Run(() => {
+        return Task.Run(() => {
             try {
-                if (mechanical) {
+                if (Limits is { } range) {
+                    RepeatWithinLimits(client, range, targetDeg, mechanical, moveStamp, haltStamp);
+                } else if (mechanical) {
                     client.MoveMechanical(targetDeg);
                 } else {
                     client.MoveAbsolute(targetDeg);

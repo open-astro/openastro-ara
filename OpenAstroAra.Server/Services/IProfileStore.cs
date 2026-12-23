@@ -144,6 +144,9 @@ public interface IProfileStore {
     // #1689 — the dome's geometry and follow-the-mount setting.
     DomeSettingsDto GetDomeSettings();
     void PutDomeSettings(DomeSettingsDto value);
+    // The slew settle, the rotator limits and the AlpacaBridge address.
+    RigSetupDto GetRigSetup();
+    void PutRigSetup(RigSetupDto value);
 
     /// <summary>§36 custom terrain horizon (sorted az/alt skyline; empty = none entered).</summary>
     CustomHorizonDto GetCustomHorizon();

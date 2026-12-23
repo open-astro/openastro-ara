@@ -37,6 +37,10 @@ class WizardScreenScaffold extends ConsumerWidget {
     // the user toggles Skip, without rebuilding on unrelated draft edits.
     final wasSkipped = ref.watch(wizardControllerProvider
         .select((s) => s.draft.skippedScreens.contains(step)));
+    // The stages are the way through a new profile; an edit has none.
+    final editing = ref.watch(
+      wizardControllerProvider.select((s) => s.edit != null),
+    );
 
     return Align(
       alignment: Alignment.topCenter,
@@ -48,7 +52,7 @@ class WizardScreenScaffold extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                if (!editing) Text(
                   context.l10n.wizardKitStage(info.stage, info.stageLabel(context.l10n)),
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         color: AraColors.textSecondary,
@@ -211,6 +215,9 @@ class WizardDropdown<T> extends StatelessWidget {
   final ValueChanged<T?> onChanged;
   final String? helperText;
 
+  /// [helperText] is a warning.
+  final bool warning;
+
   const WizardDropdown({
     super.key,
     required this.label,
@@ -218,6 +225,7 @@ class WizardDropdown<T> extends StatelessWidget {
     required this.entries,
     required this.onChanged,
     this.helperText,
+    this.warning = false,
   });
 
   @override
@@ -238,10 +246,11 @@ class WizardDropdown<T> extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               helperText!,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: AraColors.textSecondary),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: warning
+                        ? AraColors.accentWarning
+                        : AraColors.textSecondary,
+                  ),
             ),
           ],
         ],

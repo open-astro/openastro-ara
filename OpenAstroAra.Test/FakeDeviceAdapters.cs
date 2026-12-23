@@ -15,6 +15,7 @@
 using ASCOM.Common.DeviceInterfaces;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Threading;
 
@@ -98,6 +99,95 @@ namespace OpenAstroAra.Test {
         public void MoveMechanical(float position) => OnMove?.Invoke(position);
         public void Sync(float position) { }
         public void Halt() { }
+    }
+
+    /// <summary>What Reverse does to the angles a driver reports: nothing (the simplest fake), the sky angle only (ZWO CAA,
+    /// iOptron iFR) or both (PrimaLuceLab, OnStepX).</summary>
+    internal enum ReverseMirrors { Nothing, Sky, Both }
+
+    /// <summary>A rotator that really is somewhere: a move turns it, the short way round as most drivers do, and
+    /// <see cref="Passed"/> keeps each whole degree it went through. At once, or <see cref="DegreesPerTick"/> each
+    /// millisecond. <see cref="Moving"/> holds IsMoving up.</summary>
+    internal sealed class SimRotatorDevice(double mechanicalDeg, double skyOffsetDeg = 0) : FakeDeviceAdapter, IRotatorDevice {
+        private readonly object _gate = new();
+        private readonly List<string> _calls = new();
+        private readonly List<double> _passed = new();
+        private double _mechanical = mechanicalDeg;
+        private double _offset = skyOffsetDeg;
+        private double _left; // still to turn, signed
+        private bool _turning;
+        public volatile bool Moving;
+        public volatile bool MechanicalFails;
+        /// <summary>This many reads of the mechanical angle fail, then they work again.</summary>
+        public int LostReads;
+        public ReverseMirrors Mirrors { get; init; }
+        /// <summary>An end stop at 180: the rotator turns within -180..180 and never through it (PrimaLuceLab ARCO).</summary>
+        public bool StopsAt180 { get; init; }
+        public double DegreesPerTick { get; init; }
+        /// <summary>Runs inside a move call, before the rotator turns.</summary>
+        public Action<float>? OnMove;
+        /// <summary>True: a move is accepted and nothing turns.</summary>
+        public volatile bool Stuck;
+        /// <summary>Every command in order: "mech 90", "sky 90", "halt".</summary>
+        public string[] Calls { get { lock (_gate) { return _calls.ToArray(); } } }
+        public double[] Passed { get { lock (_gate) { return _passed.ToArray(); } } }
+        /// <summary>Where it really is, whatever Reverse makes of it.</summary>
+        public double Mechanical { get { lock (_gate) { return _mechanical; } } set { lock (_gate) { _mechanical = value; } } }
+
+        public bool IsMoving { get { lock (_gate) { return Moving || _turning; } } }
+        public float MechanicalPosition {
+            get {
+                if (MechanicalFails || Interlocked.Decrement(ref LostReads) >= 0) { throw new InvalidOperationException("no angle"); }
+                lock (_gate) { return (float)MechanicalOf(_mechanical); }
+            }
+        }
+        public float Position { get { ThrowIfReadFails(); lock (_gate) { return (float)Wrap(SkyOf(_mechanical) + _offset); } } }
+        public bool Reverse { get; set; }
+        public bool CanReverse => true;
+        public float StepSize => 0.1f;
+        public void MoveAbsolute(float position) { Note($"sky {position:0.##}"); OnMove?.Invoke(position); double offset; lock (_gate) { offset = _offset; } Turn(SkyOf(position - offset)); }
+        public void MoveMechanical(float position) { Note($"mech {position:0.##}"); OnMove?.Invoke(position); Turn(MechanicalOf(position)); }
+        public void Sync(float position) { lock (_gate) { _offset = position - SkyOf(_mechanical); } }
+        public void Halt() { Note("halt"); lock (_gate) { _left = 0; } }
+
+        // A mirror is its own inverse, so these go both ways.
+        private double SkyOf(double a) => Reverse && Mirrors != ReverseMirrors.Nothing ? Wrap(-a) : Wrap(a);
+        private double MechanicalOf(double a) => Reverse && Mirrors == ReverseMirrors.Both ? Wrap(-a) : Wrap(a);
+
+        private void Note(string call) { lock (_gate) { _calls.Add(call); } }
+        private void Turn(double to) {
+            if (Stuck) { return; }
+            lock (_gate) {
+                _left = StopsAt180 ? Signed(to) - Signed(_mechanical) : Signed(to - _mechanical);
+                if (DegreesPerTick <= 0) {
+                    while (_left != 0) { Step(1); }
+                    return;
+                }
+                if (!_turning) {
+                    _turning = true;
+                    _ = Task.Run(TurnSlowly);
+                }
+            }
+        }
+        private async Task TurnSlowly() {
+            while (true) {
+                await Task.Delay(1);
+                lock (_gate) {
+                    if (_left == 0) { _turning = false; return; }
+                    Step(DegreesPerTick);
+                }
+            }
+        }
+        private void Step(double by) {
+            var step = Math.Abs(_left) <= by ? _left : Math.Sign(_left) * by;
+            _passed.Add(_mechanical);
+            _mechanical = Wrap(_mechanical + step);
+            _left = Math.Abs(_left) <= by ? 0 : _left - step;
+            _passed.Add(_mechanical);
+        }
+        private static double Wrap(double a) => ((a % 360) + 360) % 360;
+        // Into (-180, 180].
+        private static double Signed(double a) { var w = Wrap(a); return w > 180 ? w - 360 : w; }
     }
 
     internal sealed class FakeDomeDevice : FakeDeviceAdapter, IDomeDevice {

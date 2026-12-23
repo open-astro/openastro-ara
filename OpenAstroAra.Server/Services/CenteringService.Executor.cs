@@ -159,7 +159,10 @@ public sealed partial class CenteringService : ICenteringExecutor {
                 break; // the last solve only verifies — no un-verified trailing move
             }
             Logger.Info($"Center-and-rotate: solved position angle {solve.PositionAngle:0.##}°, target {positionAngleDeg:0.##}° — rotating by {delta:0.##}° (§38)");
-            await rotator.MoveRelative((float)delta, token);
+            // With rotator limits in the profile, the frame may only be reachable turned by 180 degrees (the same framing).
+            await (rotator is IRotatorFraming framing
+                ? framing.TurnToFramingAsync((float)delta, token)
+                : rotator.MoveRelative((float)delta, token));
         }
         Logger.Warning($"Center-and-rotate: rotation did not converge within {MaxRotationMoves} move(s) to ±{settings.RotationTolerance:0.##}°");
         return false;

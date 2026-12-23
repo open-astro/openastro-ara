@@ -94,15 +94,18 @@ class ProfileDraft {
   String? savedProfileName;
 }
 
-/// Canonical [ProfileDraft.clearedFields] keys — the string fields where a
-/// stale cloned value is actively harmful (wrong solver paths on a new rig,
-/// frames landing in the old rig's directory). One key per clearable field so
+/// Canonical [ProfileDraft.clearedFields] keys — the fields where a stale
+/// cloned value is actively harmful (wrong solver paths on a new rig, frames
+/// landing in the old rig's directory, the old rotator's limits). One key per clearable field so
 /// the screens and the wizard_save mappers can't drift on spelling.
 abstract final class ClearableField {
   static const String astapBinaryPath = 'plateSolve.astapBinaryPath';
   static const String starDatabasePath = 'plateSolve.starDatabasePath';
   static const String saveDirectory = 'fileSaving.saveDirectory';
   static const String filenameTemplate = 'fileSaving.filenameTemplate';
+  static const String alpacaBridgeAddress = 'alpacaBridgeAddress';
+  static const String settleTimeAfterSlew = 'mount.settleTimeAfterSlew';
+  static const String rotatorLimits = 'rotator.limits';
 }
 
 class EquipmentSlots {
@@ -192,16 +195,17 @@ class FocuserSettings {
 class MountSettings {
   String? name;
   double? slewRateDegPerSec;
-  ParkPositionMode parkMode = ParkPositionMode.syncCurrent;
-  MeridianFlipBehavior meridianFlip = MeridianFlipBehavior.auto;
+  // Null = not touched: Save keeps what the rig has.
+  MeridianFlipBehavior? meridianFlip;
   Duration? settleTimeAfterSlew;
 }
 
-enum ParkPositionMode { syncCurrent, defineManually }
-
+/// What the mount does at the meridian. [prompt] stops it before, pauses the
+/// plan and alerts; [never] neither flips nor stops.
 enum MeridianFlipBehavior { auto, prompt, never }
 
 class RotatorSettings {
+  // The limits, both or neither.
   double? minAngleDeg;
   double? maxAngleDeg;
   double? stepDeg;

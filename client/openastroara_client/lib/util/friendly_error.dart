@@ -137,6 +137,12 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.mountNotConnected => l.refusalMountNotConnected,
     RefusalCause.hostActionUnavailable => l.refusalHostActionUnavailable,
     RefusalCause.hostBusy => l.refusalHostBusy,
+    RefusalCause.rotatorOutOfRange => l.refusalRotatorOutOfRange(
+      _degrees(r.parameters['target_deg']),
+      _degrees(r.parameters['min_deg']),
+      _degrees(r.parameters['max_deg']),
+    ),
+    RefusalCause.rotatorAngleUnreadable => l.refusalRotatorAngleUnreadable,
     null => _firstLine(r.detail),
   };
 }

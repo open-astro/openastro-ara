@@ -101,4 +101,6 @@ public sealed record ProfileSnapshotDto(
     // #1675 — the per-slot focus offsets the offset calibration saved. Null (every pre-#1675 file) = none saved.
     FilterFocusOffsetsDto? FilterFocusOffsets = null,
     // #1689 — the dome's geometry and follow-the-mount setting. Null (every pre-#1689 file) = the defaults, not following.
-    DomeSettingsDto? Dome = null);
+    DomeSettingsDto? Dome = null,
+    // The slew settle, the rotator limits and the AlpacaBridge address. Null (every older file) = none set.
+    RigSetupDto? RigSetup = null);

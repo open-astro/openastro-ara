@@ -3047,3 +3047,27 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/PolarAlignLiveSmoother.cs`, `Services/PolarAlignService.LiveSmoothing.cs`, `Services/PolarAlignService.Readout.cs`, `Services/PolarAlignService.cs` (`MidExposure`, `CaptureWait`); `Services/PolarAlignGeometry.cs` (`KnobTurns`); tests `PolarAlignLiveSmootherTest`, `PolarAlignLiveReadoutAccuracyTest`, `PolarAlignServiceTest.LiveReadout`.
 
 **Related:** #2072.
+
+---
+
+## 2026-12-22 — The profile's rig setup (settle after a slew, rotator limits, AlpacaBridge address) and the remembered devices, for editing a profile
+
+**Endpoint(s) or area:** new `GET`/`PUT /api/v1/profile/rig-setup` (`RigSetupDto`; `rig_setup` in the profile file), new `GET /api/v1/equipment/remembered`, `GET /api/v1/equipment/discover/{type}` (new query `bridge`), `POST /api/v1/equipment/rotator/move` (two new refusals).
+
+**Decision:**
+- One new section with four optional fields, every one null = not set = what Ara did before: `slew_settle_seconds` (0 to 120; null = 5), `rotator_min_angle_deg` with `rotator_max_angle_deg` (mechanical, -360 to 360, both or neither), `alpaca_bridge_address` (`host` or `host:port`, port 6800). Section rules as ADR 0015. A value outside these is a 400 with a sentence; the 200 is the stored value (the address trimmed, blank = null). In a loaded file such a value reads as null.
+- The allowed rotator arc runs upward from min to max (350 to 10 is 20°) and must leave out at least 2°. -180 to 180 and 0 to 360 are a 400: they limit nothing.
+- With limits every rotator move (this route, a plan, Center and Rotate, flats, the one repeat after a slip) is checked and sent as a mechanical angle. A turn whose short way crosses the left-out angles goes the other way in steps, each sent when the one before it has stopped; a halt, a newer move, a reverse or changed limits end it. Setting limits moves nothing.
+- `rotator/move` answers 409 `rotator-out-of-range` (`target_deg`, `min_deg`, `max_deg`, all mechanical) or 409 `rotator-angle-unreadable`, before anything is sent. Without limits neither can happen.
+- In a plan: Center and Rotate takes the same framing turned by 180° when that is the allowed or the shorter turn. When neither is allowed the run pauses for the user with the reason, without a second try; flats at the lights' angle do the same. A step set to stop or skip on an error keeps that.
+- `equipment/remembered` answers `{ profile_id, devices }`, the devices as `discover` gives them and `connect` takes them, also those that are off. A list that exists and cannot be read is a 500, never an empty list.
+- `bridge` on a discovery also asks the AlpacaBridge at that address; without it the profile's address is asked, if it has one. The search's own answer wins for a device both found. A bridge that does not answer adds nothing. An address that is none is a 400.
+- Sharing a profile keeps the settle time and drops the rotator limits and the address.
+
+**Reasoning:** a section of its own, because an app that does not know a field of an existing section would clear it with its next PUT. A broadcast does not cross a router, so a typed address has to be asked directly.
+
+**Compatibility:** additive. An older profile file reads all null and an older app never writes the section. A client that does not know the two reasons shows the problem's `detail`.
+
+**Spec ref:** `Services/RigSetupValidator.cs`, `Services/RotatorRange.cs`, `Services/RotatorService.Limits.cs`, `Services/BridgeAddressDiscoveryService.cs`, `Services/EquipmentSelectionStore.cs` (`ReadRememberedAsync`); tests `RotatorRangeTest`, `RotatorLimitsTest`, `RigSetupSectionTest`, `BridgeAddressDiscoveryTest`, `EquipmentSelectionStoreTest`.
+
+**Related:** ADR 0012, ADR 0015, ADR 0022, #1445

@@ -21,11 +21,14 @@ import '../../support/review_page.dart';
 
 /// A rig at the HTTP level that can hold its answers back.
 class _Rig extends FakeSectionRig {
-  _Rig([Map<String, Map<String, Object?>> changes = const {}])
-    : super({
-        for (final s in {...rigDefaults, 'storage': rigStorage}.entries)
-          s.key: {...s.value, ...?changes[s.key]},
-      });
+  _Rig([
+    Map<String, Map<String, Object?>> changes = const {},
+    bool withoutRigSetup = false,
+  ]) : super({
+         for (final s in {...rigDefaults, 'storage': rigStorage}.entries)
+           if (!withoutRigSetup || s.key != 'rig-setup')
+             s.key: {...s.value, ...?changes[s.key]},
+       });
 
   Completer<void>? hold;
 
@@ -140,6 +143,13 @@ void _chooseEverything(ProfileDraft d) {
   d.site
     ..hardMinAltitudeDeg = 33
     ..twilight = TwilightOption.nautical;
+  d
+    ..alpacaBridgeAddress = 'bridge:6801'
+    ..mount.meridianFlip = MeridianFlipBehavior.never
+    ..mount.settleTimeAfterSlew = Duration.zero;
+  d.rotator
+    ..minAngleDeg = 350
+    ..maxAngleDeg = 10;
 }
 
 const _chosen = {
@@ -186,6 +196,12 @@ const _chosen = {
     'File names': 'For example: 2026-12-22 / L_0042.xisf',
   },
   'Imaging defaults': {'Exposure': '3 min', 'Frame type': 'Dark'},
+  'Connection': {'AlpacaBridge': 'bridge:6801'},
+  'Mount': {
+    'Meridian flip': 'Never. The mount tracks past the meridian',
+    'Settle time': 'No wait',
+  },
+  'Rotator': {'Range': '350° – 10°'},
   'Safety': {
     'When it turns unsafe': 'Pause the plan and park',
     'When it is safe again': 'Carry on after 25 min',
@@ -194,6 +210,13 @@ const _chosen = {
     'Lowest target altitude': '33°',
     'Dark enough at': 'Nautical twilight (sun 12° below the horizon)',
   },
+};
+
+const _held = {
+  'slew_settle_seconds': 9,
+  'rotator_min_angle_deg': -170.5,
+  'rotator_max_angle_deg': 170.0,
+  'alpaca_bridge_address': 'bridge.lan:6801',
 };
 
 void main() {
@@ -395,6 +418,11 @@ void main() {
           'quantum_efficiency_peak': 0.8,
         },
         'imaging-defaults': {'warmup_at_session_end': true},
+        'safety': {
+          'meridian_flip_auto': false,
+          'stop_before_meridian_min': 12,
+        },
+        'rig-setup': _held,
       });
       void seed(ProfileDraft d) {
         choose(d);
@@ -461,6 +489,7 @@ void main() {
       'Imaging defaults',
       'Safety',
       'Site preferences',
+      'Mount',
     ]) {
       expect(untouched[title]!.values.toSet(), {"Ara's default"}, reason: title);
     }
@@ -591,7 +620,10 @@ void main() {
     var page = readReview(tester);
     expect(page.keys, isNot(contains('Rotator')));
     expect(page.keys, isNot(contains('Filter wheel')));
-    expect(page['Mount'], {'Meridian flip': 'Auto'});
+    expect(page['Mount'], {
+      'Meridian flip': 'Auto',
+      'Settle time': 'Chosen by Ara (5 s)',
+    });
     expect(page['Focuser']!.keys, ['Backlash inward', 'Backlash outward']);
 
     await tester.pumpWidget(const SizedBox());
@@ -610,7 +642,7 @@ void main() {
       },
     );
     page = readReview(tester);
-    expect(page['Rotator'], {'Reversed': 'No'});
+    expect(page['Rotator'], {'Range': 'No limits', 'Reversed': 'No'});
     expect(page['Filter wheel'], {'Filters': 'None named yet'});
     expect(page['Mount'], {'Meridian flip': 'Auto', 'Settle time': '4 s'});
     expect(page['Focuser']!['Step size'], 'Not reported by the focuser');
@@ -619,7 +651,78 @@ void main() {
     await _pump(tester, _Rig(), seed: (d) => d.equipment.rotatorDeviceId = 'r');
     page = readReview(tester);
     expect(page['Equipment'], {'Assigned': 'Rotator'});
-    expect(page.keys, isNot(contains('Rotator')), reason: 'it told nothing');
+    expect(page['Rotator'], {'Range': 'No limits'});
+  });
+
+  testWidgets("the rig's own flip, settle time, rotator limits and bridge show "
+      'until the user chooses', (tester) async {
+    for (final (safety, said) in [
+      ({'meridian_flip_auto': true}, 'Auto'),
+      (
+        {'meridian_flip_auto': false, 'stop_before_meridian_min': 12},
+        'Ara stops the mount 12 min before the meridian and alerts you',
+      ),
+      (
+        {'meridian_flip_auto': false, 'stop_before_meridian_min': null},
+        'Never. The mount tracks past the meridian',
+      ),
+    ]) {
+      await _pump(
+        tester,
+        _Rig({'safety': safety, 'rig-setup': _held}),
+        seed: (d) => d.equipment.rotatorDeviceId = 'rot',
+      );
+      final page = readReview(tester);
+      expect(page['Mount'], {'Meridian flip': said, 'Settle time': '9 s'});
+      expect(page['Rotator'], {'Range': '-170.5° – 170°'});
+      expect(page['Connection'], {'AlpacaBridge': 'bridge.lan:6801'});
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    await _pump(
+      tester,
+      _Rig({'rig-setup': _held}),
+      seed: (d) {
+        d.equipment.rotatorDeviceId = 'rot';
+        d.mount.meridianFlip = MeridianFlipBehavior.prompt;
+        d.clearedFields.addAll([
+          ClearableField.settleTimeAfterSlew,
+          ClearableField.rotatorLimits,
+          ClearableField.alpacaBridgeAddress,
+        ]);
+      },
+    );
+    final page = readReview(tester);
+    expect(page['Mount'], {
+      'Meridian flip':
+          'Ara stops the mount 5 min before the meridian and alerts you',
+      'Settle time': 'Chosen by Ara (5 s)',
+    });
+    expect(page['Rotator'], {'Range': 'No limits'});
+    expect(page['Connection'], {
+      'AlpacaBridge': 'Ara will look for it when it connects',
+    });
+  });
+
+  testWidgets('a rig too old for the settle time, the rotator limits and the '
+      'bridge address is not said to keep them', (tester) async {
+    await _pump(
+      tester,
+      _Rig(const {}, true),
+      seed: (d) {
+        d.equipment.rotatorDeviceId = 'rot';
+        d
+          ..alpacaBridgeAddress = 'bridge'
+          ..mount.settleTimeAfterSlew = const Duration(seconds: 4);
+      },
+    );
+    final page = readReview(tester);
+    expect(find.textContaining("couldn't read your rig"), findsNothing);
+    expect(page['Mount'], {'Meridian flip': 'Auto'});
+    expect(page.keys, isNot(contains('Rotator')));
+    expect(page['Connection'], {
+      'AlpacaBridge': 'Ara will look for it when it connects',
+    });
   });
 
   testWidgets('each answer to unsafe conditions reads as what the rig does', (

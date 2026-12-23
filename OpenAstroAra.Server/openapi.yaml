@@ -57,9 +57,32 @@ paths:
           in: query
           schema:
             type: boolean
+        - name: bridge
+          in: query
+          schema:
+            type: string
       responses:
         '200':
           description: OK
+  /api/v1/equipment/remembered:
+    get:
+      tags:
+        - Equipment
+      summary: 'The devices the active profile remembers, also the ones that are switched off. A list that cannot be read is a 500, never an empty list.'
+      operationId: GetRememberedEquipment
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RememberedEquipmentDto'
+        '500':
+          description: Internal Server Error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/driver/guidecamera:
     get:
       tags:
@@ -8132,6 +8155,62 @@ paths:
                 $ref: '#/components/schemas/DomeSettingsDto'
         '422':
           description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Precondition Failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: Precondition Required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/profile/rig-setup:
+    get:
+      tags:
+        - Profile
+      summary: 'Get the active profile''s slew settle time, rotator limits and AlpacaBridge address (null = not set).'
+      operationId: GetRigSetup
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RigSetupDto'
+    put:
+      tags:
+        - Profile
+      summary: 'Replace the active profile''s slew settle time, rotator limits and AlpacaBridge address; a field left out or null is cleared.'
+      operationId: PutRigSetup
+      parameters:
+        - name: If-Match
+          in: header
+          description: 'The ETag of the section copy this write was made from, or * to write over any copy. Missing or empty: 428; another copy''s tag: 412. Nothing is written either way.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RigSetupDto'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RigSetupDto'
+        '400':
+          description: Bad Request
           content:
             application/problem+json:
               schema:
@@ -16378,6 +16457,10 @@ components:
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/DomeSettingsDto'
+        rig_setup:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/RigSetupDto'
     QualityScoreBreakdownDto:
       required:
         - composite
@@ -16472,6 +16555,8 @@ components:
         - mount-not-connected
         - host-action-unavailable
         - host-busy
+        - rotator-out-of-range
+        - rotator-angle-unreadable
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:
@@ -16499,6 +16584,21 @@ components:
             - 'null'
             - string
           format: uri
+    RememberedEquipmentDto:
+      required:
+        - profile_id
+        - devices
+      type: object
+      properties:
+        profile_id:
+          type:
+            - 'null'
+            - string
+          format: uuid
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiscoveredDeviceDto'
     RenameProfileRequestDto:
       required:
         - name
@@ -16584,6 +16684,34 @@ components:
           type: string
         origin:
           type: string
+    RigSetupDto:
+      type: object
+      properties:
+        slew_settle_seconds:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        rotator_min_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        rotator_max_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - 'null'
+            - number
+            - string
+          format: double
+        alpaca_bridge_address:
+          type:
+            - 'null'
+            - string
     RotationAssistSampleDto:
       required:
         - seq

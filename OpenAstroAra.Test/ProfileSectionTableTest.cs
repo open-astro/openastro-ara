@@ -52,6 +52,8 @@ internal static class ProfileSectionSamples {
         ["SavedTargets"] = new SavedTargetsDto([new SavedTargetDto("M31", ["Andromeda"], 10.5, 41.25, "typed", Now)]),
         ["FilterFocusOffsets"] = new FilterFocusOffsetsDto([new FilterFocusOffsetDto(2, 14)]),
         ["CoolingFan"] = new CoolingFanDto("sample-switch", 2),
+        // The limits must leave out a part of the circle and the address must be one, or the write clears them.
+        ["RigSetup"] = new RigSetupDto(8, -170.5, 170.5, "sample-bridge:6800"),
     };
 
     public static object Sample(PropertyInfo section, object defaultValue) {

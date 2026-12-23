@@ -26,6 +26,7 @@ import 'package:openastroara/state/settings/equipment_connection_state.dart';
 import 'package:openastroara/models/switch_device.dart' show CoolingFan, SwitchConnectionState, SwitchDevice;
 import 'package:openastroara/state/wizard/equipment_readiness_state.dart';
 import 'package:openastroara/state/wizard_state.dart';
+import '../../support/fake_section_rig.dart';
 import '../../support/settings_values.dart';
 
 const _server = AraServer(hostname: 'h', port: 5555);
@@ -112,9 +113,12 @@ Future<ProviderContainer> _pump(
   MountProps? mount,
   OpticsSettings? baseOptics,
   bool fanLoaded = true,
+  ProfileApi? profile,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (profile != null)
+        profileApiProvider.overrideWithValue(profile),
       if (baseOptics != null)
         profileApiProvider.overrideWithValue(_OpticsOnlyProfileApi(baseOptics)),
       savedServerServiceProvider.overrideWithValue(_FakeSavedServerService()),
@@ -147,6 +151,20 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
+  test('a typed filter list keeps a known name with a comma whole', () {
+    const known = ['L-eXtreme, 7nm', 'L', 'L-eXtreme, 7nm (old)'];
+    for (final (text, names) in [
+      ('L, R,G ,, B,', ['L', 'R', 'G', 'B']),
+      ('L-eXtreme, 7nm, L', ['L-eXtreme, 7nm', 'L']),
+      ('L, l-extreme, 7NM', ['L', 'l-extreme, 7NM']),
+      ('L-eXtreme, 7nm (old),Ha', ['L-eXtreme, 7nm (old)', 'Ha']),
+      ('L-eXtreme, 7nm new', ['L-eXtreme', '7nm new']),
+      (' ', <String>[]),
+    ]) {
+      expect(filterNamesIn(text, known: known), names, reason: text);
+    }
+  });
+
   testWidgets('#1700: with no switch connected the wizard hides the Cooling fan row', (tester) async {
     await _pump(tester, byType: const {});
     expect(find.byKey(const Key('cooling-fan-picker')), findsNothing);
@@ -395,6 +413,124 @@ void main() {
 
     expect(draft.equipment.focuserDeviceId, isNull,
         reason: 'auto-assign runs once per wizard session');
+  });
+
+  final gear = {
+    EquipmentDeviceType.mount: [
+      _device(EquipmentDeviceType.mount, 'mnt-1', 'iOptron CEM70'),
+    ],
+    EquipmentDeviceType.rotator: [
+      _device(EquipmentDeviceType.rotator, 'rot-1', 'Falcon'),
+    ],
+  };
+  Finder key(String k) => find.byKey(ValueKey(k));
+  String text(WidgetTester tester, String k) => tester
+      .widget<TextField>(
+        find.descendant(of: key(k), matching: find.byType(TextField)),
+      )
+      .controller!
+      .text;
+  Future<void> openDetails(WidgetTester tester) async {
+    for (final e in find.text('Details').evaluate().toList()) {
+      await tester.ensureVisible(find.byWidget(e.widget));
+      await tester.tap(find.byWidget(e.widget));
+      await tester.pumpAndSettle();
+    }
+  }
+
+  testWidgets("a new profile shows the rig's own flip, settle time and rotator "
+      'limits, and looking changes nothing', (tester) async {
+    final container = await _pump(
+      tester,
+      byType: gear,
+      mount: const MountProps(),
+      profile: FakeSectionRig({
+        ...rigDefaults,
+        'safety': {
+          ...rigDefaults['safety']!,
+          'meridian_flip_auto': false,
+          'stop_before_meridian_min': null,
+        },
+        'rig-setup': {
+          ...rigDefaults['rig-setup']!,
+          'slew_settle_seconds': 9,
+          'rotator_min_angle_deg': 350,
+          'rotator_max_angle_deg': 10,
+        },
+      }).api(),
+    );
+    await openDetails(tester);
+    expect(find.textContaining('the telescope can hit the tripod'), findsOneWidget);
+    expect(text(tester, 'details-mount-settle'), '9');
+    expect(text(tester, 'details-rotator-min'), '350');
+    expect(text(tester, 'details-rotator-max'), '10');
+    expect(find.textContaining('Park'), findsNothing);
+    final draft = container.read(wizardControllerProvider).draft;
+    expect(draft.mount.meridianFlip, isNull);
+    expect(draft.mount.settleTimeAfterSlew, isNull);
+    expect(draft.rotator.minAngleDeg, isNull);
+    expect(draft.clearedFields, isEmpty);
+  });
+
+  testWidgets('a settle time or rotator range the rig would refuse is said and '
+      'holds Next', (tester) async {
+    final container = await _pump(
+      tester,
+      byType: gear,
+      mount: const MountProps(),
+      profile: FakeSectionRig({...rigDefaults}).api(),
+    );
+    container.listen(wizardStepValidProvider, (_, _) {});
+    await openDetails(tester);
+    final draft = container.read(wizardControllerProvider).draft;
+    Future<void> type(String k, String v) async {
+      await tester.enterText(
+        find.descendant(of: key(k), matching: find.byType(TextField)),
+        v,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    bool valid() => container.read(wizardStepValidProvider);
+    expect(valid(), isTrue);
+    await type('details-mount-settle', '121');
+    expect(find.text('Enter 0 to 120, or leave it empty.'), findsOneWidget);
+    expect(valid(), isFalse);
+    await type('details-mount-settle', '120');
+    expect(valid(), isTrue);
+    expect(draft.mount.settleTimeAfterSlew, const Duration(seconds: 120));
+
+    await type('details-rotator-min', '-90');
+    expect(find.textContaining('Fill in both angles'), findsOneWidget);
+    expect(valid(), isFalse);
+    expect(draft.rotator.minAngleDeg, isNull, reason: 'no half a range');
+    await type('details-rotator-max', '90');
+    expect(valid(), isTrue);
+    expect((draft.rotator.minAngleDeg, draft.rotator.maxAngleDeg), (-90, 90));
+    await type('details-rotator-max', '');
+    expect(valid(), isFalse);
+    // Closing the card takes the bad text with it.
+    await tester.ensureVisible(find.text('Details').last);
+    await tester.tap(find.text('Details').last);
+    await tester.pumpAndSettle();
+    expect(valid(), isTrue);
+    expect(draft.rotator.maxAngleDeg, 90);
+  });
+
+  testWidgets('an older rig says it cannot keep a settle time or rotator limits', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      byType: gear,
+      mount: const MountProps(),
+      profile: FakeSectionRig({...rigDefaults}..remove('rig-setup')).api(),
+    );
+    await openDetails(tester);
+    expect(find.textContaining('Your rig needs newer software'), findsNWidgets(2));
+    expect(key('details-mount-settle'), findsNothing);
+    expect(key('details-rotator-min'), findsNothing);
+    expect(find.text('Meridian flip'), findsOneWidget);
   });
 }
 

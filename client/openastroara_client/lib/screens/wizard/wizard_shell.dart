@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,18 +11,23 @@ import '../../services/pending_profile_draft_service.dart';
 import '../../services/profile_api.dart';
 import '../../state/guider/guide_darks_state.dart';
 import '../../state/guider/guider_equipment_state.dart';
+import '../../state/guider/guider_state.dart';
 import '../../state/pending_profile_drafts_state.dart';
 import '../../state/profile_management_state.dart';
 import '../../state/saved_server_state.dart';
 import '../../state/sky_atlas/data_manager_state.dart';
+import '../../state/wizard/profile_edit.dart';
 import '../../state/wizard_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/friendly_error.dart';
+import 'profile_editor.dart';
 import 'wizard_equipment_apply.dart';
 import '../../state/settings/migrated_sections.dart';
 import 'wizard_save.dart';
 import 'wizard_screens.dart';
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/profile/profile_import_flow.dart'
+    show runWithBlockingSpinner;
 import '../../widgets/guider/guide_darks_view.dart' show GuideDarksFlow;
 
 /// §37 wizard host. Renders progress bar + current screen + nav bar.
@@ -53,6 +60,11 @@ class _WizardShellState extends ConsumerState<WizardShell> {
   bool _showDone = false;
   List<String> _finishNotes = const [];
 
+  /// Why the last Save of an edit stopped. Said on the review page itself: a
+  /// message over the page covers its button on a phone, and outlives a second
+  /// Save that works.
+  String? _editProblem;
+
   @override
   Widget build(BuildContext context) {
     if (_showDone) {
@@ -73,6 +85,9 @@ class _WizardShellState extends ConsumerState<WizardShell> {
     final info = ProfileWizard.steps[state.step]!;
     final body = wizardScreenBuilders[state.step]?.call(context) ??
         Center(child: Text(context.l10n.wizardMissingScreen(state.step)));
+    if (state.edit case final edit?) {
+      return _editor(edit, state.step, body, stepValid: stepValid);
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -108,6 +123,247 @@ class _WizardShellState extends ConsumerState<WizardShell> {
         ],
       ),
     );
+  }
+
+  /// The same steps around a saved profile: the review page is home, every
+  /// other step leads back to it, and nothing is written before Save changes.
+  Widget _editor(
+    ProfileEditSession edit,
+    int step,
+    Widget body, {
+    required bool stepValid,
+  }) {
+    final l = context.l10n;
+    final review = step == ProfileWizard.totalSteps;
+    void toReview() => ref
+        .read(wizardControllerProvider.notifier)
+        .jumpTo(ProfileWizard.totalSteps);
+    // Read once: on a step the user is changing something about it.
+    if (!review) _editProblem = null;
+    final button = review
+        ? FilledButton.icon(
+            onPressed: () => unawaited(_saveEdit(edit)),
+            icon: const Icon(Icons.check),
+            label: Text(l.wizardEditSave),
+          )
+        : FilledButton.icon(
+            onPressed: stepValid ? toReview : null,
+            icon: const Icon(Icons.chevron_left),
+            label: Text(l.wizardEditBackToReview),
+          );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (review) {
+          unawaited(_leaveEdit(edit));
+        } else if (stepValid) {
+          toReview();
+        } else {
+          _showError(ScaffoldMessenger.of(context), l.wizardNextBlocked);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: review ? const CloseButton() : const BackButton(),
+          title: Text(l.wizardEditTitle(edit.profileName)),
+        ),
+        body: body,
+        bottomNavigationBar: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: AraColors.bgPanel,
+            border: Border(top: BorderSide(color: AraColors.border)),
+          ),
+          child: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_editProblem case final problem?)
+                  _EditProblem(problem),
+                Align(
+                  alignment:
+                      review ? Alignment.centerRight : Alignment.centerLeft,
+                  heightFactor: 1,
+                  child: stepValid || review
+                      ? button
+                      : Tooltip(message: l.wizardNextBlocked, child: button),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Out of the editor; with changes in it only after a question.
+  Future<void> _leaveEdit(ProfileEditSession edit) async {
+    if (_isSaving) return;
+    final nav = Navigator.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    if (edit.unfinished || !edit.plan().isEmpty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        useRootNavigator: false,
+        builder: (ctx) {
+          final l = ctx.l10n;
+          return AlertDialog(
+            scrollable: true, // large letters on a small phone
+            title: Text(l.unsavedAsk),
+            content: Text(l.wizardEditUnsaved(edit.profileName)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(l.shellDiscard),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(l.shellKeepEditing),
+              ),
+            ],
+          );
+        },
+      );
+      if (discard != true) return;
+      // Its part of the edit is on the rig already.
+      if (edit.guiderToTell) unawaited(_tellGuiderLater(container, edit));
+    }
+    if (nav.mounted) nav.pop();
+  }
+
+  /// Writes the changes into the same profile. Whatever goes wrong before that
+  /// is done, the editor stays open with everything in it. Never kept on this
+  /// device for later: by then the profile may be another.
+  Future<void> _saveEdit(ProfileEditSession edit) async {
+    if (_isSaving) return;
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
+    final solver = edit.draft.plateSolve;
+    if (edit.plan().isEmpty &&
+        !edit.unfinished &&
+        !(solver.downloadSolverDatabase &&
+            solver.solverDatabasePackageIds.isNotEmpty)) {
+      nav.pop();
+      messenger.showSnackBar(SnackBar(content: Text(l.wizardEditNothing)));
+      return;
+    }
+    final server = ref.read(activeServerProvider);
+    final api = server == null
+        ? null
+        : (widget.createApi?.call(server) ?? ref.read(profileApiProvider));
+    if (server == null || api == null) {
+      setState(() => _editProblem = l.wizardEditNoAnswer);
+      return;
+    }
+    final container = ProviderScope.containerOf(context, listen: false);
+    _isSaving = true;
+    setState(() => _editProblem = null);
+    final List<String> notes;
+    try {
+      notes = await runWithBlockingSpinner(context, () async {
+        await edit.guideCameraRead;
+        await saveProfileEdit(
+          api,
+          edit,
+          rigBusy: () => rigWorksOnPlanOrGuiding(container),
+        );
+        return _finishEdit(container, server, edit, l);
+      });
+    } on ProfileEditFailure catch (e) {
+      debugPrint('[edit] $e');
+      if (e.savedSome) _readSettingsAnew(container);
+      if (mounted) {
+        setState(
+          () => _editProblem = profileEditProblem(l, e, edit.profileName),
+        );
+      }
+      return;
+    } finally {
+      _isSaving = false;
+    }
+    _readSettingsAnew(container);
+    if (nav.mounted) nav.pop();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text([l.wizardEditSaved(edit.profileName), ...notes].join('\n')),
+        duration: Duration(seconds: notes.isEmpty ? 4 : 10),
+      ),
+    );
+  }
+
+  /// Settings and the profile list hold copies from before the write.
+  void _readSettingsAnew(ProviderContainer container) {
+    resetMigratedSections(container.read);
+    container.invalidate(profileManagementProvider);
+  }
+
+  /// What follows a saved edit, each only where the user changed it: the
+  /// devices, the guider's own settings, the star database. Guide darks are
+  /// never taken here. Returns what did not work.
+  Future<List<String>> _finishEdit(
+    ProviderContainer container,
+    AraServer server,
+    ProfileEditSession edit,
+    AppLocalizations l,
+  ) async {
+    final notes = <String>[];
+    final plan = edit.plan();
+    if (plan.changesGear) {
+      final gear = container.read(profileGearApiFactoryProvider)(server);
+      try {
+        for (final f in await applyGearChanges(gear, edit, plan.gear)) {
+          notes.add('${f.device}: ${failureReason(l, f.error)}');
+        }
+      } finally {
+        gear.close();
+      }
+    }
+    if (edit.guiderToTell) {
+      try {
+        await _tellGuider(container, edit);
+      } catch (e) {
+        debugPrint('[edit] guider profile push failed: $e');
+        notes.add(
+          e is DioException && e.response != null
+              ? 'Guider: ${friendlyError(l, e, action: l.actionPushGuiderProfile)}'
+              : l.wizardEditGuiderNotTold,
+        );
+      }
+    }
+    await _queueSolverDatabases(edit.draft);
+    return notes;
+  }
+
+  /// Hands the saved guider settings to the guider.
+  static Future<void> _tellGuider(
+    ProviderContainer container,
+    ProfileEditSession edit,
+  ) async {
+    // A guider that is off gets the profile's settings when it connects.
+    final guider = await container.read(guiderApiProvider)?.getStatus();
+    if (guider?.isConnected ?? false) {
+      await container.read(guiderEquipmentProvider.notifier).pushProfile();
+    }
+    edit.guiderToTell = false;
+  }
+
+  /// The same for an edit that is given up after its guider settings landed.
+  static Future<void> _tellGuiderLater(
+    ProviderContainer container,
+    ProfileEditSession edit,
+  ) async {
+    try {
+      if (!await rigWorksOnPlanOrGuiding(container)) {
+        await _tellGuider(container, edit);
+      }
+    } catch (e) {
+      // The rig is away. The guider gets them when it connects.
+      debugPrint('[edit] guider profile push failed: $e');
+    }
   }
 
   // Persist the draft as a new profile (§37 Save / Save & Exit — both paths save
@@ -424,6 +680,40 @@ class _WizardShellState extends ConsumerState<WizardShell> {
       SnackBar(content: Text(message), backgroundColor: AraColors.accentError),
     );
   }
+}
+
+/// Why a Save stopped, above the button that tries again.
+class _EditProblem extends StatelessWidget {
+  const _EditProblem(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    // Large letters on a small phone: the text scrolls, the button stays.
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.35,
+    ),
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline, size: 18, color: AraColors.accentError),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                text,
+                style: const TextStyle(color: AraColors.accentError),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Opaque snapshot of a ProfileDraft. The caller can read the draft fields

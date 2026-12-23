@@ -233,6 +233,11 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
         label: 'Run wizard again',
         groupId: 'profile',
       ),
+      SettingsPanelInfo(
+        id: 'profile.rig',
+        label: 'Rig limits & bridge',
+        groupId: 'profile',
+      ),
     ],
   ),
   SettingsGroup(

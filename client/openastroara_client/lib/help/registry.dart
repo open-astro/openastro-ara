@@ -2351,6 +2351,40 @@ const Map<String, Help> helpRegistry = {
         'beats a bright one, and no software filter can undo a backlight at full blast.',
   ),
 
+  // ── Rig limits & bridge (profile.rig) ───────────────────────────────────
+  'profile.rig.settle': Help(
+    key: 'profile.rig.settle',
+    title: 'Settle time after a slew',
+    body:
+        'After a slew the mount still shakes a little. Ara waits this long before it goes on. '
+        'Leave it empty for the default of 5 seconds; 0 does not wait at all.\n\n'
+        'After a meridian flip Ara uses the time set for the flip.',
+    keywords: ['settle', 'shake', 'vibration', 'slew'],
+  ),
+  'profile.rig.rotator_limits': Help(
+    key: 'profile.rig.rotator_limits',
+    title: 'Rotator limits',
+    body:
+        'The camera\'s cables turn with the rotator. With both angles set, Ara turns it inside them, says so when a '
+        'target needs an angle outside, and stops a rotator that turns the other way round.\n\n'
+        'They are the rotator\'s own (mechanical) angles, not the sky angle. The range runs up from the minimum to '
+        'the maximum: -170 to 170 is almost a full turn, 350 to 10 is 20 degrees across zero.\n\n'
+        'Ara cannot see a cable that is already wound, so start with the cables free. Changing Reverse changes what '
+        'the angles mean: set the limits again after it.',
+    relatedHelpKeys: ['eq.rotator.reverse', 'eq.rotator.sky_angle'],
+    keywords: ['cable wrap', 'rotator limit', 'mechanical angle'],
+  ),
+  'profile.rig.bridge': Help(
+    key: 'profile.rig.bridge',
+    title: 'AlpacaBridge address',
+    body:
+        'Ara finds AlpacaBridge by itself on the rig and on its network. Give an address only when it does not, for '
+        'example when AlpacaBridge runs on another network. Write a host or host:port; without a port Ara uses '
+        '6800.\n\n'
+        'Ara asks this address next to the ones it finds, so nothing it found before goes away.',
+    keywords: ['alpacabridge', 'not found', 'address', 'port'],
+  ),
+
   // ── Unguided (img.unguided, #1264) ─────────────────────────────────────
   'img.unguided.ceiling': Help(
     key: 'img.unguided.ceiling',

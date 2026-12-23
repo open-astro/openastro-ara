@@ -27,6 +27,11 @@ namespace OpenAstroAra.Server.Services;
 
 public interface IEquipmentDiscoveryService {
     Task<IReadOnlyList<DiscoveredDeviceDto>> DiscoverAsync(DeviceType type, bool forceRefresh, CancellationToken ct);
+
+    /// <summary>The same search, which also asks the AlpacaBridge at <paramref name="bridge"/> (<c>host</c> or
+    /// <c>host:port</c>); null = the address in the active profile, if it has one.</summary>
+    Task<IReadOnlyList<DiscoveredDeviceDto>> DiscoverAsync(DeviceType type, bool forceRefresh, string? bridge, CancellationToken ct) =>
+        DiscoverAsync(type, forceRefresh, ct);
 }
 
 /// <summary>#1127 — a single-instance equipment service that retains its selected device

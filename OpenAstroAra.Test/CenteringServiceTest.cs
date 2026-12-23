@@ -255,9 +255,9 @@ namespace OpenAstroAra.Test {
                     .Returns(CenteringSolver.Object);
             }
 
-            public CenteringService CreateSUT(IProfileStore? profileStore = null) =>
+            public CenteringService CreateSUT(IProfileStore? profileStore = null, IRotatorMediator? rotator = null) =>
                 new(ProfileService.Object, Factory.Object, Mock.Of<IImagingMediator>(), Telescope.Object,
-                    Mock.Of<IFilterWheelMediator>(), Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>(), Rotator.Object,
+                    Mock.Of<IFilterWheelMediator>(), Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>(), rotator ?? Rotator.Object,
                     profileStore: profileStore);
         }
 
@@ -393,6 +393,47 @@ namespace OpenAstroAra.Test {
             h.CaptureSolver.Verify(s => s.Solve(It.IsAny<CaptureSequence>(), It.IsAny<CaptureSolverParameter>(),
                 It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
                 Times.Exactly(2), "the move is verified by a fresh solve before centering");
+        }
+
+        // A connected rotator at mechanical 0 whose profile allows these angles, asked to turn the camera by +80.
+        private static async Task<(RotatorService Service, SimRotatorDevice Device)> LimitedRotatorAsync(double min, double max) {
+            var device = new SimRotatorDevice(0);
+            var store = new InMemoryProfileStore();
+            store.PutRigSetup(new RigSetupDto(RotatorMinAngleDeg: min, RotatorMaxAngleDeg: max));
+            return (await RotatorLimitsTest.ConnectAsync(device, store), device);
+        }
+
+        [Test]
+        public async Task CenterAndRotate_turns_to_the_same_framing_that_the_rotator_limits_allow() {
+            // +80 is past the limits; the frame turned by 180 (that is -100) is the same framing and is inside them.
+            var (rotator, device) = await LimitedRotatorAsync(-120, 60);
+            using (device)
+            using (rotator) {
+                var h = new RotateHarness(rotationTolerance: 0.5, 0.0, 260.0);
+                using var sut = h.CreateSUT(rotator: rotator);
+
+                var ok = await sut.CenterAndRotateAsync(Target, 80.0, NoProgress, CancellationToken.None);
+
+                Assert.That(ok.Success, Is.True);
+                Assert.That(device.Mechanical, Is.EqualTo(260).Within(0.01));
+            }
+        }
+
+        [Test]
+        public async Task CenterAndRotate_that_the_rotator_limits_do_not_allow_says_so_and_does_not_centre() {
+            var (rotator, device) = await LimitedRotatorAsync(-50, 50);
+            using (device)
+            using (rotator) {
+                var h = new RotateHarness(rotationTolerance: 0.5, solvedAngles: 0.0);
+                using var sut = h.CreateSUT(rotator: rotator);
+
+                var ex = await Assert.ThrowsAsync<OpenAstroAra.Equipment.Equipment.MyRotator.RotatorRangeException>(
+                    () => sut.CenterAndRotateAsync(Target, 80.0, NoProgress, CancellationToken.None));
+
+                Assert.That(ex!.Message, Does.Contain("80°").And.Contain("-50° to 50°"));
+                Assert.That(device.Calls, Is.Empty);
+                Assert.That(h.Calls, Does.Not.Contain("centre"));
+            }
         }
 
         [Test]

@@ -11,7 +11,12 @@ import '../state/settings/equipment_connection_state.dart';
 class EquipmentDiscoveryApi {
   final Dio _dio;
 
-  EquipmentDiscoveryApi(AraServer server)
+  /// Ask this AlpacaBridge too (`host[:port]`), before the profile holds its
+  /// address. Null: the rig asks the one in the profile. An older rig ignores
+  /// it.
+  final String? _bridge;
+
+  EquipmentDiscoveryApi(AraServer server, {this._bridge})
       : _dio = Dio(BaseOptions(
           baseUrl: server.baseUrl,
           // Discovery can take 3-5s on a local subnet (Alpaca UDP timeout +
@@ -29,7 +34,10 @@ class EquipmentDiscoveryApi {
     final segment = DiscoveredDevice.pathSegmentFor(type);
     final res = await _dio.get<List<dynamic>>(
       '/api/v1/equipment/discover/$segment',
-      queryParameters: forceRefresh ? {'forceRefresh': 'true'} : null,
+      queryParameters: {
+        if (forceRefresh) 'forceRefresh': 'true',
+        'bridge': ?_bridge,
+      },
     );
     final raw = res.data ?? const <dynamic>[];
     return raw
