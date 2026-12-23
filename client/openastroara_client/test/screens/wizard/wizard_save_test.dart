@@ -793,6 +793,18 @@ void main() {
       );
     });
 
+    test('the solver path and database folder the review page knows are the '
+        "daemon's own", () {
+      final src = File(
+        '../../OpenAstroAra.Server/Services/SolverPathMigration.cs',
+      ).readAsStringSync();
+      expect(src, contains('string AstapCliPath = "$bundledSolverPath";'));
+      expect(
+        src,
+        contains('string DefaultDatabasePath = "$bundledStarDatabasePath";'),
+      );
+    });
+
     test('applyDraftToSafety maps the unsafe-conditions subset', () {
       final d = ProfileDraft();
       d.safety

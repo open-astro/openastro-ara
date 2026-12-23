@@ -123,6 +123,7 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
       ref.read(wizardStepValidProvider.notifier).setValid(valid);
 
   Future<void> _test() async {
+    _draft.alpacaBridgeFound = false;
     final server = ref.read(activeServerProvider);
     if (server == null) {
       setState(() {
@@ -161,6 +162,11 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
           }),
       ];
       final found = [await camera, ...await Future.wait(others)];
+      // An empty answer is also what the rig sends when no bridge answered it,
+      // and its own manual wheel needs none: only a real device proves one.
+      _draft.alpacaBridgeFound = found.any(
+        (devices) => devices.any((d) => !d.isManualFilterWheel),
+      );
       if (!mounted) return;
       setState(() {
         _ok = true;

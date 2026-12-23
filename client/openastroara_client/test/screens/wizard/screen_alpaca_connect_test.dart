@@ -299,6 +299,54 @@ void main() {
     expect(find.text('AlpacaBridge not detected.'), findsOneWidget);
   });
 
+  testWidgets('the draft knows whether the last probe found the bridge', (
+    tester,
+  ) async {
+    DiscoveredDevice device(String id, EquipmentDeviceType type) =>
+        DiscoveredDevice(
+          uniqueId: id,
+          name: id,
+          deviceType: type,
+          hostName: 'h',
+          ipAddress: '10.0.0.5',
+          ipPort: 11111,
+          alpacaDeviceNumber: 0,
+          useHttps: false,
+        );
+    final camera = {
+      EquipmentDeviceType.camera: [device('cam', EquipmentDeviceType.camera)],
+    };
+    final manualWheel = {
+      EquipmentDeviceType.filterWheel: [
+        device(
+          DiscoveredDevice.manualFilterWheelId,
+          EquipmentDeviceType.filterWheel,
+        ),
+      ],
+    };
+    final api = _FakeDiscoveryApi(failing: true);
+    final container = await _pump(tester, api);
+    bool found() =>
+        container.read(wizardControllerProvider).draft.alpacaBridgeFound;
+    expect(found(), isFalse);
+
+    for (final (why, failing, devices, said) in [
+      ('a device answered', false, camera, true),
+      ('nothing answered the rig', false, null, false),
+      ('a device answered again', false, camera, true),
+      ('the rig did not answer', true, camera, false),
+      ("only the rig's own wheel", false, manualWheel, false),
+    ]) {
+      api
+        ..failing = failing
+        ..devices = devices ?? const {};
+      await tester.tap(find.text('Retry detection'));
+      await tester.pump();
+      await tester.pump();
+      expect(found(), said, reason: why);
+    }
+  });
+
   testWidgets('no active server: gated with the failure panel, no crash',
       (tester) async {
     final api = _FakeDiscoveryApi();

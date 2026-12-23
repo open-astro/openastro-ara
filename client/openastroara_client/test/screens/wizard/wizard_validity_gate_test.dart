@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -156,6 +157,22 @@ void main() {
       skip: !hasFonts && !Platform.environment.containsKey('CI'),
     );
   }
+
+  testWidgets('on a 320 px phone Next takes its own line and Skip is whole', (
+    tester,
+  ) async {
+    await _pumpShell(tester, size: const Size(320, 568));
+    expect(tester.takeException(), isNull);
+    final next = tester.getRect(find.byType(FilledButton));
+    expect(next.right, 304);
+    final skip = find.text('Skip — use defaults');
+    expect(next.top, greaterThanOrEqualTo(tester.getRect(skip).bottom));
+    expect(
+      tester.renderObject<RenderParagraph>(skip).didExceedMaxLines,
+      isFalse,
+    );
+    // A dev box without the SDK fonts skips; CI must run it.
+  }, skip: !hasFonts && !Platform.environment.containsKey('CI'));
 
   testWidgets('the wizard footer keeps Next on the right edge on desktop', (
     tester,
