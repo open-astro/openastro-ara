@@ -145,7 +145,16 @@ void main() {
 
   testWidgets('a mosaic is planned before Plan was ever opened', (tester) async {
     final rig = FakeRig()..replies['/api/v1/sequences'] = {'id': 'new'};
+    // The filters did not come in at launch either.
+    const filters = '/api/v1/profile/filter-set';
+    rig.answers.remove(filters);
     final shell = await _phone(tester, rig: rig);
+    rig.answers[filters] = {
+      'filters': [
+        for (final name in ['L', 'R', 'G', 'B'])
+          {'name': name, 'kind': name.toLowerCase(), 'bandwidth_nm': 0},
+      ],
+    };
     expect(rig.asked, isNot(contains('/api/v1/profile/imaging-defaults')), reason: 'precondition: nothing read them yet');
     final mosaic = SimpleMosaic.fromEvent(const {
       'name': 'M 31',
@@ -164,6 +173,8 @@ void main() {
     await settle(tester);
     expect(rig.told, contains('/api/v1/sequences'));
     expect([for (final t in shell.read(simpleRunProvider).targets) t.name], ['M 31 1/2', 'M 31 2/2']);
+    final steps = shell.read(simpleRunProvider).targets.first.steps;
+    expect([for (final s in steps) s.filterName], ['L', 'R', 'G', 'B'], reason: 'a row for each filter');
     await closeLook(tester, shell);
   });
 
