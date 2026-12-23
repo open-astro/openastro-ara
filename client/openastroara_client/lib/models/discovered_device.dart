@@ -134,6 +134,11 @@ class DiscoveredDevice {
     }
   }
 
+  /// The daemon's `/api/v1/equipment/{segment}` group of a type. Differs from
+  /// the discovery segment ([pathSegmentFor]) for the flat panel only.
+  static String restSegmentFor(EquipmentDeviceType t) =>
+      t == EquipmentDeviceType.flatPanel ? 'flatdevice' : pathSegmentFor(t);
+
   /// "host:port/N" for each host spelling the daemon reported (name and IP).
   List<String> get alpacaEndpoints => [
         for (final h in {hostName, ipAddress})

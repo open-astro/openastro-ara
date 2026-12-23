@@ -576,6 +576,19 @@ internal static class ProfileSections {
         stripped: ["FollowMount", "DomeRadiusMm", "ScopePositionNorthSouthMm", "ScopePositionEastWestMm", "ScopePositionUpDownMm", "MountType", "GemAxisMm", "LateralAxisMm", "DecOffsetHorizontalMm", "AzimuthToleranceDegrees", "SynchronizeDuringMountSlew", "DomeSyncTimeoutSeconds"],
         strip: _ => null);
 
+    /// <summary>Nothing set until the wizard writes it. The rotator limits are the donor's cables and the address is the donor's network; the settle time is tuning judgement.</summary>
+    public static readonly ProfileSection<RigSetupDto> RigSetup = new(
+        "RigSetup",
+        s => s.RigSetup,
+        (s, v) => s with { RigSetup = v! },
+        st => st.GetRigSetup(),
+        (st, v) => st.PutRigSetup(v!),
+        RigSetupDto.Default,
+        kept: ["SlewSettleSeconds"],
+        stripped: ["RotatorMinAngleDeg", "RotatorMaxAngleDeg", "AlpacaBridgeAddress"],
+        strip: v => v with { RotatorMinAngleDeg = null, RotatorMaxAngleDeg = null, AlpacaBridgeAddress = null },
+        heal: (v, _) => RigSetupValidator.Heal(v));
+
     /// <summary>
     /// Every section, in the order Apply writes them. The order matters in one place: Safety policies come
     /// before Optics, because a store resets the first-flip confirmation when Optics changes (§58.8).
@@ -611,6 +624,7 @@ internal static class ProfileSections {
         CoolingFan,
         FilterFocusOffsets,
         Dome,
+        RigSetup,
     ];
 
     /// <summary>

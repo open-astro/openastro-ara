@@ -41,6 +41,11 @@ public interface IEquipmentSelectionStore {
     /// Empty when nothing has been connected yet.</summary>
     Task<IReadOnlyList<DiscoveredDeviceDto>> GetAllAsync(CancellationToken ct);
 
+    /// <summary>What <see cref="GetAllAsync"/> returns, with the profile it belongs to, for a reader that must tell "no
+    /// devices" from "could not be read".</summary>
+    /// <exception cref="RememberedEquipmentUnreadableException">The list exists and cannot be read.</exception>
+    Task<RememberedEquipmentDto> ReadRememberedAsync(CancellationToken ct);
+
     /// <summary>Drop every remembered entry for <paramref name="type"/> (all switches for
     /// <see cref="DeviceType.Switch"/>; FlatDevice and CoverCalibrator count as one group).
     /// Lets a client clear a stale selection — e.g. hardware the user no longer has — so
@@ -58,6 +63,13 @@ public interface IEquipmentSelectionStore {
     /// address's entry, never another server's device that shares its UniqueId. Best-effort like
     /// <see cref="RememberAsync"/>.</summary>
     Task RelocateAsync(DiscoveredDeviceDto from, DiscoveredDeviceDto moved, CancellationToken ct);
+}
+
+/// <summary>The active profile's list of remembered devices exists and cannot be read (damaged, or no access).</summary>
+public sealed class RememberedEquipmentUnreadableException : Exception {
+    public RememberedEquipmentUnreadableException() : this("The list of remembered devices could not be read.") { }
+    public RememberedEquipmentUnreadableException(string message) : base(message) { }
+    public RememberedEquipmentUnreadableException(string message, Exception inner) : base(message, inner) { }
 }
 
 /// <summary>
@@ -285,6 +297,37 @@ public sealed partial class EquipmentSelectionStore : IEquipmentSelectionStore, 
         } finally {
             _gate.Release();
         }
+        return OneEntryPerDevice(raw);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Whatever stopped the read (no access, damaged JSON, a null entry), the answer is the same: could not be read, never an empty list. Cancellation is rethrown.")]
+    public async Task<RememberedEquipmentDto> ReadRememberedAsync(CancellationToken ct) {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try {
+            var profile = _activeProfile?.Invoke();
+            var path = PathLocked(profile);
+            Dictionary<string, DiscoveredDeviceDto> raw;
+            try {
+                raw = await ParseLocked(path, ct).ConfigureAwait(false) ?? throw new RememberedEquipmentUnreadableException();
+            } catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) {
+                // No file = nothing was ever remembered, but not when the server-wide list is still there: PathLocked could
+                // not hand it to the profile, so the profile's devices are in it.
+                if (profile is not null && File.Exists(_legacyPath)) {
+                    throw;
+                }
+                raw = new Dictionary<string, DiscoveredDeviceDto>();
+            }
+            return new RememberedEquipmentDto(profile, OneEntryPerDevice(raw));
+        } catch (Exception ex) when (ex is not OperationCanceledException and not RememberedEquipmentUnreadableException) {
+            LogReadUnreadable(ex);
+            throw new RememberedEquipmentUnreadableException("The list of remembered devices could not be read.", ex);
+        } finally {
+            _gate.Release();
+        }
+    }
+
+    private static List<DiscoveredDeviceDto> OneEntryPerDevice(Dictionary<string, DiscoveredDeviceDto> raw) {
         // Re-key every value by its canonical KeyFor so a first-boot-after-upgrade read collapses a
         // legacy bare "Switch" entry (written before multi-switch) with the new "Switch:{number}"
         // entry for the same switch — otherwise auto-connect would attempt the same switch twice.
@@ -326,8 +369,10 @@ public sealed partial class EquipmentSelectionStore : IEquipmentSelectionStore, 
             : device.Type.ToString();
 
     // Caller holds _gate. The active profile's file; the server-wide file only while no profile exists.
-    private string PathLocked() {
-        if (_activeProfile?.Invoke() is not Guid id) {
+    private string PathLocked() => PathLocked(_activeProfile?.Invoke());
+
+    private string PathLocked(Guid? profile) {
+        if (profile is not Guid id) {
             return _legacyPath;
         }
         var path = ProfileFile(_profilesDir, id);
@@ -358,23 +403,7 @@ public sealed partial class EquipmentSelectionStore : IEquipmentSelectionStore, 
     // Caller holds _gate.
     private async Task<Dictionary<string, DiscoveredDeviceDto>> ReadLocked(string path, CancellationToken ct) {
         try {
-            var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
-            var map = JsonSerializer.Deserialize<Dictionary<string, DiscoveredDeviceDto>>(text, JsonOptions)
-                ?? new Dictionary<string, DiscoveredDeviceDto>();
-            // A file written before the localhost rule (or on another network) migrates on read: every
-            // entry naming one of this machine's addresses is dialled as localhost from now on.
-            // A switch is keyed by its endpoint, so a localized entry moves to its localhost key; one already
-            // there wins, and the old-address key is dropped so no writer can carry the same switch twice.
-            var isThisMachine = _isThisMachine ?? HostLocality.ThisMachineSnapshot();
-            foreach (var key in map.Keys.ToList()) {
-                var local = HostLocality.LocalizeDevice(map[key], isThisMachine);
-                if (ReferenceEquals(local, map[key])) {
-                    continue;
-                }
-                map.Remove(key);
-                map.TryAdd(KeyFor(local), local);
-            }
-            return map;
+            return await ParseLocked(path, ct).ConfigureAwait(false) ?? new Dictionary<string, DiscoveredDeviceDto>();
         } catch (FileNotFoundException) {
             return new Dictionary<string, DiscoveredDeviceDto>();
         } catch (DirectoryNotFoundException) {
@@ -386,7 +415,33 @@ public sealed partial class EquipmentSelectionStore : IEquipmentSelectionStore, 
         }
     }
 
+    // Caller holds _gate. Null for a file that holds no list ("null"); throws for one that is missing or damaged.
+    private async Task<Dictionary<string, DiscoveredDeviceDto>?> ParseLocked(string path, CancellationToken ct) {
+        var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+        var map = JsonSerializer.Deserialize<Dictionary<string, DiscoveredDeviceDto>>(text, JsonOptions);
+        if (map is null) {
+            return null;
+        }
+        // A file written before the localhost rule (or on another network) migrates on read: every
+        // entry naming one of this machine's addresses is dialled as localhost from now on.
+        // A switch is keyed by its endpoint, so a localized entry moves to its localhost key; one already
+        // there wins, and the old-address key is dropped so no writer can carry the same switch twice.
+        var isThisMachine = _isThisMachine ?? HostLocality.ThisMachineSnapshot();
+        foreach (var key in map.Keys.ToList()) {
+            var local = HostLocality.LocalizeDevice(map[key], isThisMachine);
+            if (ReferenceEquals(local, map[key])) {
+                continue;
+            }
+            map.Remove(key);
+            map.TryAdd(KeyFor(local), local);
+        }
+        return map;
+    }
+
     public void Dispose() => _gate.Dispose();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The list of remembered devices could not be read.")]
+    private partial void LogReadUnreadable(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Failed to persist the connected {DeviceType} device for auto-connect-on-boot.")]

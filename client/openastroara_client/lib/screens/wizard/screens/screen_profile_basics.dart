@@ -24,6 +24,9 @@ class ScreenProfileBasics extends ConsumerStatefulWidget {
 class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
   late final ProfileDraft _draft;
 
+  /// A saved profile, not a new one.
+  late final bool _editing;
+
   /// Bumped when a GPS fix fills the location fields: the text fields seed
   /// their controllers from initialValue on mount, so re-keying them is how a
   /// programmatic fill becomes visible.
@@ -34,7 +37,10 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
   @override
   void initState() {
     super.initState();
-    _draft = ref.read(wizardControllerProvider).draft;
+    final wizard = ref.read(wizardControllerProvider);
+    _draft = wizard.draft;
+    _editing = wizard.edit != null;
+    if (_editing) _tzUserEdited = _zoneIsAChoice();
     _sqmMode = _sky()?.isSqm ?? false;
   }
 
@@ -80,6 +86,8 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
           _draft.timezone = tz_map.latLngToTimezoneString(result.lat, result.lng);
           _tzUserEdited = false; // a fresh fix re-arms coordinate derivation
           _gpsFill++; // remount the fields so the fill is visible
+          _badPlace.clear();
+          ref.read(wizardStepValidProvider.notifier).setValid(true);
           _gpsStatus = l.wizardBasicsGpsFilled(result.sourceLabel);
         });
       } else {
@@ -211,6 +219,16 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
   /// deliberately shown in home time). A GPS fill re-arms the derivation.
   bool _tzUserEdited = false;
 
+  /// A saved zone that is not the site's own was chosen (a remote rig shown in
+  /// home time), so new coordinates leave it alone. No place yet: no choice.
+  bool _zoneIsAChoice() {
+    final lat = _draft.latitudeDeg ?? 0;
+    final lng = _draft.longitudeDeg ?? 0;
+    if (_draft.timezone == null || (lat == 0 && lng == 0)) return false;
+    return lat.abs() <= 90 &&
+        tz_map.latLngToTimezoneString(lat, lng) != _draft.timezone;
+  }
+
   /// #2 of the timezone plan: the zone is knowable from typed coordinates —
   /// same offline lat/lng → IANA lookup the GPS fill uses.
   void _deriveTimezoneFromCoords() {
@@ -226,28 +244,54 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
     });
   }
 
-  // Parse a possibly-empty/partial numeric field to a nullable double without
-  // clobbering the stored value on transient input like "-" or "".
-  void _setDouble(String raw, void Function(double?) assign) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) {
-      assign(null);
-      return;
-    }
-    final v = double.tryParse(trimmed);
-    if (v != null) assign(v);
-  }
+  /// The place fields whose text is no number in range; the step waits for
+  /// them.
+  final _badPlace = <String>{};
+
+  /// One number of the place, in the range Settings takes. Anything else is an
+  /// error and leaves the draft without the number.
+  Widget _placeField(
+    String field, {
+    required String label,
+    required double? value,
+    required int min,
+    required int max,
+    required void Function(double?) onChanged,
+    String? helperText,
+  }) => WizardTextField(
+    key: ValueKey('wiz-$field-$_gpsFill'),
+    label: label,
+    initialValue: value?.toString(),
+    keyboardType: const TextInputType.numberWithOptions(
+      signed: true,
+      decimal: true,
+    ),
+    inputFormatters: WizardInput.signedDecimal,
+    helperText: helperText,
+    errorText: _badPlace.contains(field)
+        ? context.l10n.wizardBasicsRange(min, max)
+        : null,
+    onChanged: (v) => setState(() {
+      final n = double.tryParse(v.trim());
+      final good = n != null && n >= min && n <= max;
+      good || v.trim().isEmpty ? _badPlace.remove(field) : _badPlace.add(field);
+      ref.read(wizardStepValidProvider.notifier).setValid(_badPlace.isEmpty);
+      onChanged(good ? n : null);
+    }),
+  );
 
   @override
   Widget build(BuildContext context) {
     return WizardScreenScaffold(
       step: 1,
-      intro: context.l10n.wizardBasicsIntro,
+      intro: _editing
+          ? context.l10n.wizardEditBasicsIntro
+          : context.l10n.wizardBasicsIntro,
       children: [
         // Equipment discovery (steps 2–3) probes the rig over Alpaca — gear
         // that's off or on another network simply won't show up, which reads
         // as "the wizard is broken" without this heads-up.
-        Container(
+        if (!_editing) Container(
           padding: const EdgeInsets.all(12),
           margin: const EdgeInsets.only(bottom: 16),
           decoration: BoxDecoration(
@@ -308,40 +352,37 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
             ],
           ),
         ),
-        WizardTextField(
-          key: ValueKey('wiz-lat-$_gpsFill'),
+        _placeField(
+          'lat',
           label: context.l10n.wizardBasicsLatitude,
-          initialValue: _draft.latitudeDeg?.toString(),
-          keyboardType: const TextInputType.numberWithOptions(
-              signed: true, decimal: true),
-          inputFormatters: WizardInput.signedDecimal,
+          value: _draft.latitudeDeg,
+          min: -90,
+          max: 90,
           helperText: context.l10n.wizardBasicsNorthPositive,
-          onChanged: (v) => _setDouble(v, (d) {
+          onChanged: (d) {
             _draft.latitudeDeg = d;
             _deriveTimezoneFromCoords();
-          }),
+          },
         ),
-        WizardTextField(
-          key: ValueKey('wiz-lng-$_gpsFill'),
+        _placeField(
+          'lng',
           label: context.l10n.wizardBasicsLongitude,
-          initialValue: _draft.longitudeDeg?.toString(),
-          keyboardType: const TextInputType.numberWithOptions(
-              signed: true, decimal: true),
-          inputFormatters: WizardInput.signedDecimal,
+          value: _draft.longitudeDeg,
+          min: -180,
+          max: 180,
           helperText: context.l10n.wizardBasicsEastPositive,
-          onChanged: (v) => _setDouble(v, (d) {
+          onChanged: (d) {
             _draft.longitudeDeg = d;
             _deriveTimezoneFromCoords();
-          }),
+          },
         ),
-        WizardTextField(
-          key: ValueKey('wiz-alt-$_gpsFill'),
+        _placeField(
+          'alt',
           label: context.l10n.wizardBasicsAltitude,
-          initialValue: _draft.altitudeMeters?.toString(),
-          keyboardType:
-              const TextInputType.numberWithOptions(signed: true, decimal: true),
-          inputFormatters: WizardInput.signedDecimal,
-          onChanged: (v) => _setDouble(v, (d) => _draft.altitudeMeters = d),
+          value: _draft.altitudeMeters,
+          min: -500,
+          max: 9000,
+          onChanged: (d) => _draft.altitudeMeters = d,
         ),
         _skyInput(),
         WizardTextField(

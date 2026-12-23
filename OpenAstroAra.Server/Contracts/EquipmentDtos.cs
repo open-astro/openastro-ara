@@ -58,6 +58,11 @@ public static class DeviceTypeExtensions {
 /// False from the moment the device connected, or somebody connects, disconnects or picks another device.</summary>
 public enum EquipmentConnectionState { Disconnected, Connecting, Connected, Error }
 
+/// <summary>GET /equipment/remembered: the devices a profile remembers (one per type, any number of switches), as
+/// <c>GET /equipment/discover/{type}</c> gives them and <c>POST /equipment/{type}/connect</c> takes them, also the ones that
+/// are switched off. <paramref name="ProfileId"/> is the active profile they belong to; null while no profile exists.</summary>
+public sealed record RememberedEquipmentDto(Guid? ProfileId, IReadOnlyList<DiscoveredDeviceDto> Devices);
+
 /// <summary>Per §6.2 — descriptor returned by <c>GET /api/v1/equipment/{type}</c>.</summary>
 public sealed record DiscoveredDeviceDto(
     string UniqueId,

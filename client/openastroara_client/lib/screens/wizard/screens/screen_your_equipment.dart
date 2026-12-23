@@ -13,12 +13,15 @@ import '../../../services/equipment_discovery_api.dart';
 import '../../../state/saved_server_state.dart';
 import '../../../state/settings/cooling_fan_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
+import '../../../state/wizard/equipment_slots.dart';
+import '../../../state/wizard/profile_edit.dart';
 import '../../../state/wizard_state.dart';
 import '../../../state/wizard/equipment_readiness_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../widgets/equipment/cooling_fan_picker.dart';
 import '../wizard_facts_apply.dart';
 import '../wizard_form_kit.dart';
+import '../wizard_rig_fields.dart';
 import '../wizard_save.dart' show seedReducerFromBaseProfile;
 import 'screen_equipment_discovery.dart'
     show DeviceChoice, DiscoverySheet, equipmentDiscoveryApiFactoryProvider;
@@ -41,6 +44,24 @@ void _assignDouble(String raw, void Function(double?) set) {
   }
   final v = double.tryParse(t);
   if (v != null) set(v);
+}
+
+/// The filter names in a typed list with commas between them. A [known] name
+/// with a comma of its own stays whole ("L-eXtreme, 7nm").
+@visibleForTesting
+List<String> filterNamesIn(String text, {Iterable<String> known = const []}) {
+  final whole = [
+    for (final n in known)
+      if (n.trim().contains(',')) RegExp.escape(n.trim()),
+  ]..sort((a, b) => b.length.compareTo(a.length));
+  final name = RegExp(
+    '\\s*(${[...whole, '[^,]+'].join('|')})\\s*(?:,|\$)',
+    caseSensitive: false,
+  );
+  return [
+    for (final m in name.allMatches(text))
+      if (m[1]!.trim() case final n when n.isNotEmpty) n,
+  ];
 }
 
 /// The five fact-bearing device types that get a full readiness card
@@ -74,44 +95,6 @@ String _typeLabel(EquipmentDeviceType t) => switch (t) {
       EquipmentDeviceType.guider => 'Guider',
     };
 
-String? _slotGet(EquipmentSlots e, EquipmentDeviceType t) => switch (t) {
-      EquipmentDeviceType.camera => e.cameraDeviceId,
-      EquipmentDeviceType.mount => e.mountDeviceId,
-      EquipmentDeviceType.filterWheel => e.filterWheelDeviceId,
-      EquipmentDeviceType.focuser => e.focuserDeviceId,
-      EquipmentDeviceType.rotator => e.rotatorDeviceId,
-      EquipmentDeviceType.dome => e.domeDeviceId,
-      EquipmentDeviceType.weather => e.observingConditionsDeviceId,
-      EquipmentDeviceType.safetyMonitor => e.safetyMonitorDeviceId,
-      EquipmentDeviceType.flatPanel => e.flatPanelDeviceId,
-      _ => null,
-    };
-
-void _slotSet(EquipmentSlots e, EquipmentDeviceType t, String? v) {
-  switch (t) {
-    case EquipmentDeviceType.camera:
-      e.cameraDeviceId = v;
-    case EquipmentDeviceType.mount:
-      e.mountDeviceId = v;
-    case EquipmentDeviceType.filterWheel:
-      e.filterWheelDeviceId = v;
-    case EquipmentDeviceType.focuser:
-      e.focuserDeviceId = v;
-    case EquipmentDeviceType.rotator:
-      e.rotatorDeviceId = v;
-    case EquipmentDeviceType.dome:
-      e.domeDeviceId = v;
-    case EquipmentDeviceType.weather:
-      e.observingConditionsDeviceId = v;
-    case EquipmentDeviceType.safetyMonitor:
-      e.safetyMonitorDeviceId = v;
-    case EquipmentDeviceType.flatPanel:
-      e.flatPanelDeviceId = v;
-    default:
-      break;
-  }
-}
-
 /// §76.2 Screen 3 — "Your equipment": discover, auto-assign, then VERIFY.
 /// Facts are read from Alpaca and shown on a card per device; a gap deep-links
 /// to the device's Alpaca setup page (AlpacaBridge owns device facts — §76.1)
@@ -128,14 +111,32 @@ class ScreenYourEquipment extends ConsumerStatefulWidget {
 class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
   late final ProfileDraft _draft;
 
+  /// The saved profile being edited. Its slots hold the devices it remembers,
+  /// and this step neither assigns nor connects one: a pick is connected on
+  /// Save.
+  late final ProfileEditSession? _edit;
 
   bool _preparing = false;
   String? _prepareError;
 
+  /// The fields whose text cannot be saved; the step waits for them.
+  final _badFields = <String>{};
+
+  // A field that goes away reports from its dispose, where no provider may
+  // change.
+  void _fieldError(String field, bool bad) => scheduleMicrotask(() {
+    if (!mounted) return;
+    bad ? _badFields.add(field) : _badFields.remove(field);
+    ref.read(wizardStepValidProvider.notifier).setValid(_badFields.isEmpty);
+  });
+
   @override
   void initState() {
     super.initState();
-    _draft = ref.read(wizardControllerProvider).draft;
+    final wizard = ref.read(wizardControllerProvider);
+    _draft = wizard.draft;
+    _edit = wizard.edit;
+    if (_edit != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_prepare());
       // §36.10 — seeded here, not only when Details opens, so a user who never
@@ -167,7 +168,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
         try {
           await Future.wait([
             for (final t in [..._factTypes, ..._otherTypes])
-              if (_slotGet(_draft.equipment, t) == null) _autoAssign(api, t),
+              if (_draft.equipment.of(t) == null) _autoAssign(api, t),
             // Switches are multi-instance so "assign them all" is unambiguous
             // (unlike two cameras) — a rig's power/dew hubs are all wanted.
             if (_draft.equipment.switchDeviceIds.isEmpty)
@@ -216,7 +217,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
           .where((d) => !d.isManualFilterWheel)
           .toList();
       if (devices.length == 1) {
-        _slotSet(_draft.equipment, type, devices.single.uniqueId);
+        _draft.equipment.assign(type, devices.single.uniqueId);
         _draft.deviceNames[devices.single.uniqueId] = devices.single.name;
         _draft.deviceEndpoints[devices.single.uniqueId] =
             devices.single.alpacaEndpoints;
@@ -260,8 +261,12 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
     );
     api?.close();
     if (picked == null || !mounted) return;
+    if (_edit case final edit?) {
+      setState(() => edit.pick(type, picked.device));
+      return;
+    }
     setState(() {
-      _slotSet(_draft.equipment, type, picked.device?.uniqueId);
+      _draft.equipment.assign(type, picked.device?.uniqueId);
       // Save writes the draft's filters, so they go with their wheel.
       if (type == EquipmentDeviceType.filterWheel && picked.device == null) {
         _draft.filterWheel.filters.clear();
@@ -302,6 +307,10 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
     api?.close();
     if (picked?.device == null || !mounted) return;
     final device = picked!.device!;
+    if (_edit case final edit?) {
+      setState(() => edit.pick(EquipmentDeviceType.switchDevice, device));
+      return;
+    }
     setState(() {
       if (!_draft.equipment.switchDeviceIds.contains(device.uniqueId)) {
         _draft.equipment.switchDeviceIds.add(device.uniqueId);
@@ -312,7 +321,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
 
   void _recheck(EquipmentDeviceType type) {
     final server = ref.read(activeServerProvider);
-    final id = _slotGet(_draft.equipment, type);
+    final id = _draft.equipment.of(type);
     if (server == null || id == null) return;
     unawaited(ref
         .read(wizardEquipmentReadinessProvider.notifier)
@@ -321,12 +330,17 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
 
   @override
   Widget build(BuildContext context) {
-    final fan = _draft.coolingFan ?? ref.watch(coolingFanProvider).value ?? CoolingFan.none;
+    final edit = _edit;
+    final fan = edit?.coolingFan ??
+        _draft.coolingFan ??
+        ref.watch(coolingFanProvider).value ??
+        CoolingFan.none;
     final switches = ref.watch(switchListProvider).value ?? const <SwitchDevice>[];
     // Every landed read writes its facts into the draft — the save mappers
     // consume the draft, and inline fallback fields must not fight fresh
     // device truth.
     ref.listen(wizardEquipmentReadinessProvider, (prev, next) {
+      if (edit != null) return; // a device's facts never replace saved values
       for (final entry in next.entries) {
         if (prev?[entry.key] != entry.value &&
             entry.value.state != ReadinessState.reading) {
@@ -336,10 +350,17 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
       setState(() {}); // facts feed card bodies + fallback field visibility
     });
     final readiness = ref.watch(wizardEquipmentReadinessProvider);
+    // An edit has read the profile already.
+    final rig = edit == null
+        ? ref.watch(wizardRigValuesProvider)
+        : AsyncData<WizardRigValues?>((
+            safety: edit.saved.safety,
+            setup: edit.saved.rigSetup,
+          ));
 
     return WizardScreenScaffold(
       step: 3,
-      intro: 'ARA read your gear straight from AlpacaBridge — confirm it, '
+      intro: edit != null ? context.l10n.wizardEditEquipmentIntro : 'ARA read your gear straight from AlpacaBridge — confirm it, '
           'don\'t re-type it. Anything marked ⚠ is fixed at the source: open '
           'the device in AlpacaBridge, correct it, then Recheck.',
       children: [
@@ -349,8 +370,34 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Center(child: AdaptiveProgressIndicator()),
           ),
+        if (edit != null && edit.gear == null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Text(
+              context.l10n.wizardEditGearUnknown,
+              style: const TextStyle(color: AraColors.accentWarning),
+            ),
+          ),
         for (final type in _factTypes)
-          _slotGet(_draft.equipment, type) == null
+          if (edit != null)
+            _DeviceCard(
+              readiness: DeviceReadiness(
+                type: type,
+                label: _savedLabel(edit, type),
+                state: ReadinessState.ready,
+              ),
+              draft: _draft,
+              rig: rig,
+              onError: _fieldError,
+              editing: true,
+              savedFilters: [
+                for (final f in edit.saved.filters.filters) f.name,
+              ],
+              onRecheck: () {},
+              onChange:
+                  edit.gear == null ? null : () => unawaited(_choose(type)),
+            )
+          else _draft.equipment.of(type) == null
               ? _UnassignedRow(
                   label: _typeLabel(type),
                   onChoose: () => unawaited(_choose(type)),
@@ -362,21 +409,23 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
                           label: _typeLabel(type),
                           state: ReadinessState.reading),
                   draft: _draft,
+                  rig: rig,
+                  onError: _fieldError,
                   onRecheck: () => _recheck(type),
                   onChange: () => unawaited(_choose(type)),
                 ),
         const SizedBox(height: 8),
         const WizardSectionHeader('Other equipment'),
-        for (final type in _otherTypes)
+        if (edit == null || edit.gear != null) for (final type in _otherTypes)
           _OtherRow(
             label: _typeLabel(type),
-            assigned: _slotGet(_draft.equipment, type) == null
+            assigned: _draft.equipment.of(type) == null
                 ? null
-                : (_draft.deviceNames[_slotGet(_draft.equipment, type)!] ??
-                    _slotGet(_draft.equipment, type)!),
+                : (_draft.deviceNames[_draft.equipment.of(type)!] ??
+                    _draft.equipment.of(type)!),
             onChoose: () => unawaited(_choose(type)),
           ),
-        _switchSection(context),
+        if (edit == null || edit.gear != null) _switchSection(context),
         // A switch's ports are only known once it connects; a first run has none to offer yet.
         if (fan != CoolingFan.none || switches.isNotEmpty)
           CoolingFanPicker(
@@ -385,6 +434,15 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
           ),
       ],
     );
+  }
+
+  /// The slot's device by name, switched on or not.
+  String _savedLabel(ProfileEditSession edit, EquipmentDeviceType type) {
+    if (edit.gear == null) return _typeLabel(type);
+    final id = _draft.equipment.of(type);
+    return id == null
+        ? '${_typeLabel(type)} — none'
+        : _draft.deviceNames[id] ?? id;
   }
 
   Widget _switchSection(BuildContext context) {
@@ -550,19 +608,36 @@ class _DeviceCard extends ConsumerWidget {
   const _DeviceCard({
     required this.readiness,
     required this.draft,
+    required this.rig,
+    required this.onError,
     required this.onRecheck,
     required this.onChange,
+    this.editing = false,
+    this.savedFilters = const [],
   });
 
   final DeviceReadiness readiness;
   final ProfileDraft draft;
+  final AsyncValue<WizardRigValues?> rig;
+
+  /// A field holds something that cannot be saved, or no longer does.
+  final void Function(String field, bool bad) onError;
   final VoidCallback onRecheck;
-  final VoidCallback onChange;
+
+  /// Null: the profile's devices are not known, so none can be changed.
+  final VoidCallback? onChange;
+
+  /// A saved profile: no device was read, so the card says nothing about its
+  /// state, and every saved value has its field.
+  final bool editing;
+  final List<String> savedFilters;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final r = readiness;
-    final (icon, color) = switch (r.state) {
+    final (icon, color) = editing
+        ? (Icons.settings_input_component, AraColors.textSecondary)
+        : switch (r.state) {
       ReadinessState.reading => (Icons.sync, AraColors.textSecondary),
       ReadinessState.ready => (Icons.check_circle, AraColors.accentConnected),
       ReadinessState.gaps => (Icons.warning_amber_rounded, AraColors.accentBusy),
@@ -606,7 +681,8 @@ class _DeviceCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              TextButton(onPressed: onChange, child: const Text('Change')),
+              if (onChange != null)
+                TextButton(onPressed: onChange, child: const Text('Change')),
             ]),
             if (r.facts.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -649,7 +725,7 @@ class _DeviceCard extends ConsumerWidget {
                   ],
                 ),
               ),
-            if (r.state != ReadinessState.reading) ...[
+            if (!editing && r.state != ReadinessState.reading) ...[
               const SizedBox(height: 6),
               Wrap(spacing: 8, children: [
                 if (r.hasBlockingGap && r.setupUri != null)
@@ -668,7 +744,14 @@ class _DeviceCard extends ConsumerWidget {
                   ),
               ]),
             ],
-            _DetailsDisclosure(readiness: r, draft: draft),
+            _DetailsDisclosure(
+              readiness: r,
+              draft: draft,
+              rig: rig,
+              onError: onError,
+              editing: editing,
+              savedFilters: savedFilters,
+            ),
           ],
         ),
       ),
@@ -690,9 +773,24 @@ class _DeviceCard extends ConsumerWidget {
 /// plus inline fallback fields for required facts the device didn't report
 /// (the §76.1 escape hatch for non-reporting gear — visually secondary).
 class _DetailsDisclosure extends StatelessWidget {
-  const _DetailsDisclosure({required this.readiness, required this.draft});
+  const _DetailsDisclosure({
+    required this.readiness,
+    required this.draft,
+    required this.rig,
+    required this.onError,
+    required this.editing,
+    required this.savedFilters,
+  });
   final DeviceReadiness readiness;
   final ProfileDraft draft;
+  final AsyncValue<WizardRigValues?> rig;
+  final void Function(String field, bool bad) onError;
+
+  /// Every saved value has its field, not only what the device left out.
+  final bool editing;
+
+  /// The filter names the profile has, which may hold a comma.
+  final List<String> savedFilters;
 
   bool _gapFor(String label) =>
       readiness.gaps.any((g) => g.label.contains(label));
@@ -706,11 +804,11 @@ class _DetailsDisclosure extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final children = switch (readiness.type) {
-      EquipmentDeviceType.camera => _camera(),
-      EquipmentDeviceType.mount => _mount(),
-      EquipmentDeviceType.filterWheel => _filterWheel(),
+      EquipmentDeviceType.camera => _camera(context.l10n),
+      EquipmentDeviceType.mount => _mount(context.l10n),
+      EquipmentDeviceType.filterWheel => _filterWheel(context.l10n),
       EquipmentDeviceType.focuser => _focuser(),
-      EquipmentDeviceType.rotator => _rotator(),
+      EquipmentDeviceType.rotator => _rotator(context.l10n),
       _ => const <Widget>[],
     };
     if (children.isEmpty) return const SizedBox.shrink();
@@ -737,15 +835,17 @@ class _DetailsDisclosure extends StatelessWidget {
         children: children);
   }
 
-  List<Widget> _camera() {
+  List<Widget> _camera(AppLocalizations l) {
     final c = draft.camera;
     return [
-      if (_gapFor('Pixel size'))
+      if (editing || _gapFor('Pixel size'))
         WizardTextField(
           key: const ValueKey('details-camera-pixel-size'),
-          label: 'Pixel size (µm) — manual fallback',
+          label: editing ? l.wizardEditPixelSize : 'Pixel size (µm) — manual fallback',
           initialValue: c.pixelSizeMicrons?.toString(),
-          helperText: 'Only needed because the camera didn\'t report it.',
+          helperText: editing
+              ? l.wizardEditPixelSizeNote
+              : 'Only needed because the camera didn\'t report it.',
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
           onChanged: (v) => _assignDouble(v, (d) => c.pixelSizeMicrons = d),
@@ -797,24 +897,25 @@ class _DetailsDisclosure extends StatelessWidget {
     ];
   }
 
-  List<Widget> _mount() {
+  List<Widget> _mount(AppLocalizations l) {
     final t = draft.telescope;
-    final m = draft.mount;
     return [
-      if (_gapFor('Focal length'))
+      if (editing || _gapFor('Focal length'))
         WizardTextField(
           key: const ValueKey('details-mount-fl'),
-          label: 'Focal length (mm) — manual fallback',
+          label: editing ? l.wizardEditFocalLength : 'Focal length (mm) — manual fallback',
           initialValue: t.focalLengthMm?.toString(),
-          helperText: 'Only needed because the driver didn\'t report it.',
+          helperText: editing
+              ? null
+              : 'Only needed because the driver didn\'t report it.',
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
           onChanged: (v) => _assignDouble(v, (d) => t.focalLengthMm = d),
         ),
-      if (_gapFor('Aperture'))
+      if (editing || _gapFor('Aperture'))
         WizardTextField(
           key: const ValueKey('details-mount-aperture'),
-          label: 'Aperture (mm) — manual fallback',
+          label: editing ? l.wizardEditAperture : 'Aperture (mm) — manual fallback',
           initialValue: t.apertureMm?.toString(),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
@@ -825,65 +926,42 @@ class _DetailsDisclosure extends StatelessWidget {
       // the effective focal length, the field of view and so the star
       // database the rig needs. Shown always: the driver never reports it.
       _ReducerField(draft: draft),
-      _StatefulDropdown<MeridianFlipBehavior>(
-        label: 'Meridian flip',
-        value: m.meridianFlip,
-        entries: const [
-          DropdownMenuEntry(value: MeridianFlipBehavior.auto, label: 'Auto'),
-          DropdownMenuEntry(
-              value: MeridianFlipBehavior.prompt, label: 'Prompt me'),
-          DropdownMenuEntry(value: MeridianFlipBehavior.never, label: 'Never'),
-        ],
-        onChanged: (v) => m.meridianFlip = v ?? MeridianFlipBehavior.auto,
-      ),
-      _StatefulDropdown<ParkPositionMode>(
-        label: 'Park position',
-        value: m.parkMode,
-        entries: const [
-          DropdownMenuEntry(
-              value: ParkPositionMode.syncCurrent, label: 'Sync current'),
-          DropdownMenuEntry(
-              value: ParkPositionMode.defineManually, label: 'Define manually'),
-        ],
-        onChanged: (v) => m.parkMode = v ?? ParkPositionMode.syncCurrent,
-      ),
-      WizardTextField(
-        key: const ValueKey('details-mount-settle'),
-        label: 'Settle time after slew (s)',
-        initialValue: m.settleTimeAfterSlew?.inSeconds.toString(),
-        keyboardType: TextInputType.number,
-        inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) {
-          final s = _toInt(v);
-          m.settleTimeAfterSlew = s == null ? null : Duration(seconds: s);
-        },
-      ),
+      // Not while the rig is read: the fields start from its values.
+      if (rig case AsyncValue(isLoading: false, :final value)) ...[
+        MeridianFlipField(draft: draft, saved: value?.safety),
+        if (value != null && value.setup == null)
+          WizardNote(l.rigSetupTooOld)
+        else
+          SettleTimeField(
+            draft: draft,
+            saved: value?.setup,
+            onError: (bad) => onError('settle', bad),
+          ),
+      ],
     ];
   }
 
-  List<Widget> _filterWheel() {
+  List<Widget> _filterWheel(AppLocalizations l) {
     // The manual escape hatch for a wheel whose driver reports no slot names
     // (review r1) — same secondary posture as the other fallback fields. A
     // comma-separated list keeps it one field; types are inferred like the
     // Alpaca-read path so both entry routes agree.
-    if (!_gapFor('Filter names')) return const [];
+    if (!editing && !_gapFor('Filter names')) return const [];
     return [
       WizardTextField(
         key: const ValueKey('details-fw-names'),
-        label: 'Filter names — manual fallback',
+        label: editing ? l.wizardEditFilterNames : 'Filter names — manual fallback',
         initialValue: draft.filterWheel.filters
             .map((f) => f.name)
             .whereType<String>()
             .join(', '),
         hint: 'L, R, G, B, Hα, OIII, SII',
-        helperText: 'Only needed because the wheel didn\'t report its slots. '
-            'Comma-separated, in slot order.',
+        helperText: editing
+            ? l.wizardEditFilterNamesNote
+            : 'Only needed because the wheel didn\'t report its slots. '
+                'Comma-separated, in slot order.',
         onChanged: (v) {
-          final names = v
-              .split(',')
-              .map((n) => n.trim())
-              .where((n) => n.isNotEmpty)
-              .toList();
+          final names = filterNamesIn(v, known: savedFilters);
           draft.filterWheel.filters
             ..clear()
             ..addAll(names.map((n) => FilterDef()
@@ -926,66 +1004,17 @@ class _DetailsDisclosure extends StatelessWidget {
     ];
   }
 
-  List<Widget> _rotator() {
-    final r = draft.rotator;
-    return [
-      WizardTextField(
-        key: const ValueKey('details-rotator-min'),
-        label: 'Minimum angle (°)',
-        initialValue: r.minAngleDeg?.toString(),
-        helperText: 'Your mechanical cable-wrap limits — not an Alpaca '
-            'concept, so ARA has to ask.',
-        keyboardType:
-            const TextInputType.numberWithOptions(decimal: true, signed: true),
-        inputFormatters: WizardInput.signedDecimal,
-        onChanged: (v) => _assignDouble(v, (d) => r.minAngleDeg = d),
-      ),
-      WizardTextField(
-        key: const ValueKey('details-rotator-max'),
-        label: 'Maximum angle (°)',
-        initialValue: r.maxAngleDeg?.toString(),
-        keyboardType:
-            const TextInputType.numberWithOptions(decimal: true, signed: true),
-        inputFormatters: WizardInput.signedDecimal,
-        onChanged: (v) => _assignDouble(v, (d) => r.maxAngleDeg = d),
-      ),
-    ];
-  }
-}
-
-/// A dropdown that owns its selection state (the disclosure widgets are
-/// stateless; the draft holds truth but DropdownMenu wants a rebuild source).
-class _StatefulDropdown<T> extends StatefulWidget {
-  const _StatefulDropdown({
-    required this.label,
-    required this.value,
-    required this.entries,
-    required this.onChanged,
-  });
-  final String label;
-  final T value;
-  final List<DropdownMenuEntry<T>> entries;
-  final ValueChanged<T?> onChanged;
-
-  @override
-  State<_StatefulDropdown<T>> createState() => _StatefulDropdownState<T>();
-}
-
-class _StatefulDropdownState<T> extends State<_StatefulDropdown<T>> {
-  late T _value = widget.value;
-
-  @override
-  Widget build(BuildContext context) {
-    return WizardDropdown<T>(
-      label: widget.label,
-      value: _value,
-      entries: widget.entries,
-      onChanged: (v) {
-        setState(() => _value = v ?? _value);
-        widget.onChanged(v);
-      },
-    );
-  }
+  List<Widget> _rotator(AppLocalizations l) => [
+    if (rig case AsyncValue(isLoading: false, :final value))
+      if (value != null && value.setup == null)
+        WizardNote(l.rigSetupTooOld)
+      else
+        RotatorLimitFields(
+          draft: draft,
+          saved: value?.setup,
+          onError: (bad) => onError('rotator', bad),
+        ),
+  ];
 }
 
 /// §36.10 — the reducer / Barlow factor with quick picks, showing the effective

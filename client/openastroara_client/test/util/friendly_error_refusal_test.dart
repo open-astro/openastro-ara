@@ -74,6 +74,19 @@ void main() {
     expect(pt, hasLength(RefusalCause.values.length));
   });
 
+  test('a turn past the rotator limits says the angles', () {
+    const refused = Refusal(
+      cause: RefusalCause.rotatorOutOfRange,
+      reason: 'rotator-out-of-range',
+      detail: _detail,
+      parameters: {'target_deg': 200.25, 'min_deg': -90, 'max_deg': 90.0},
+    );
+    expect(
+      failureReason(_en, refused),
+      allOf(contains('200.3°'), contains('-90.0° to 90.0°'), contains('Rig limits & bridge')),
+    );
+  });
+
   test('a start refused as not safe from here says what its turn would break and where to point', () {
     String words(Object? risks) => failureReason(
       _en,

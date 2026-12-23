@@ -163,6 +163,7 @@ internal static class ProfileStoreMapper {
         ApplyPlateSolve(store.GetPlateSolveSettings(), profile);
         ApplyMeridian(store.GetSafetyPolicies(), profile);
         ApplyDome(store.GetDomeSettings(), profile);
+        ApplyRigSetup(store.GetRigSetup(), profile);
     }
 
     internal static void ApplySite(SiteSettingsDto site, IProfile profile) {
@@ -291,6 +292,11 @@ internal static class ProfileStoreMapper {
         settings.SynchronizeDuringMountSlew = dome.SynchronizeDuringMountSlew;
         settings.DomeSyncTimeoutSeconds = dome.DomeSyncTimeoutSeconds;
     }
+
+    // #1445 — the settle after a slew. The live Profile object outlives a profile switch, so "not set" writes the default:
+    // skipping it would keep the previous profile's wait. The rotator limits and the bridge address are read from the store.
+    internal static void ApplyRigSetup(RigSetupDto rig, IProfile profile) =>
+        profile.TelescopeSettings.SettleTime = rig.SlewSettleSeconds ?? RigSetupValidator.DefaultSlewSettleSeconds;
 
     // FileFormat tokens per the §29 contract: fits / xisf (#1148). The retired fits_rice/fits_gzip
     // tokens of older profiles are plain FITS, like any other value.

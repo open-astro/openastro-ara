@@ -131,6 +131,48 @@ namespace OpenAstroAra.Test {
             Assert.That(OpenAstroAra.Server.Contracts.Refusals.RefusalCatalog.All.Select(c => c.Token), Does.Contain(reason));
         }
 
+        /// <summary>The rig setup over HTTP: snake_case fields, the section's ETag rule, and a 400 with a sentence.</summary>
+        [Test]
+        public async Task The_rig_setup_is_saved_over_HTTP_with_the_tag_of_the_copy_it_was_made_from() {
+            var uri = new Uri("/api/v1/profile/rig-setup", UriKind.Relative);
+            using var get = await http.GetAsync(uri);
+            async Task<(int Status, string Body)> Put(string body, string? tag) {
+                using var put = new HttpRequestMessage(HttpMethod.Put, uri) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+                if (tag is not null) {
+                    put.Headers.TryAddWithoutValidation("If-Match", tag);
+                }
+                using var answer = await http.SendAsync(put);
+                return ((int)answer.StatusCode, await answer.Content.ReadAsStringAsync());
+            }
+            const string saved = "{\"slew_settle_seconds\":7,\"rotator_min_angle_deg\":-170,\"rotator_max_angle_deg\":170,\"alpaca_bridge_address\":\"bridge:6801\"}";
+            var tag = get.Headers.ETag!.ToString();
+            Assert.That((await Put(saved, null)).Status, Is.EqualTo(428));
+            var refused = await Put("{\"rotator_min_angle_deg\":0}", tag);
+            Assert.That(refused.Status, Is.EqualTo(400));
+            Assert.That(refused.Body, Does.Contain("or neither"));
+            Assert.That(await Put(saved, tag), Is.EqualTo((200, saved)));
+            Assert.That((await Put("{}", tag)).Status, Is.EqualTo(412));
+            Assert.That(await http.GetStringAsync(uri), Is.EqualTo(saved));
+            Assert.That((await Put("{}", "*")).Status, Is.EqualTo(200), "a field left out is cleared");
+            Assert.That(app.Services.GetRequiredService<IProfileStore>().GetRigSetup(), Is.EqualTo(new OpenAstroAra.Server.Contracts.RigSetupDto()));
+        }
+
+        [Test]
+        public async Task The_remembered_devices_are_listed_over_HTTP() {
+            using var json = System.Text.Json.JsonDocument.Parse(
+                await http.GetStringAsync(new Uri("/api/v1/equipment/remembered", UriKind.Relative)));
+            Assert.That(json.RootElement.TryGetProperty("profile_id", out _), Is.True);
+            Assert.That(json.RootElement.GetProperty("devices").GetArrayLength(), Is.Zero);
+        }
+
+        /// <summary>Only the refusal: a good address would start a search on the real network.</summary>
+        [Test]
+        public async Task A_discovery_with_a_bad_bridge_address_is_a_400() {
+            using var answer = await http.GetAsync(new Uri("/api/v1/equipment/discover/camera?bridge=bridge:99999", UriKind.Relative));
+            Assert.That((int)answer.StatusCode, Is.EqualTo(400));
+            Assert.That(await answer.Content.ReadAsStringAsync(), Does.Contain("is not an AlpacaBridge address"));
+        }
+
         /// <summary>Subscribes on the calling thread before the request starts, sends the request, and
         /// returns the payload of the first event of <paramref name="type"/> (empty when none arrives
         /// within 10 s). ReadAllAsync registers the subscriber at call time, so an event published

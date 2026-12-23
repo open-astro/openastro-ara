@@ -20,6 +20,7 @@ import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/optics_settings_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/settings/plate_solve_settings_state.dart';
+import '../../state/settings/rig_setup_state.dart';
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../state/settings/storage_settings_state.dart';
@@ -120,7 +121,37 @@ extension WizardChoices on ProfileDraft {
     UnsafeConditionAction.ignore => UnsafeAction.ignore,
     null => null,
   };
+
+  /// Null: nothing typed, or nothing a rig could use.
+  String? get chosenBridgeAddress {
+    final typed = _typed(alpacaBridgeAddress);
+    return bridgeAddressAllowed(typed) ? typed : null;
+  }
+
+  int? get chosenSettleSeconds {
+    final s = mount.settleTimeAfterSlew?.inSeconds;
+    return s != null && settleSecondsAllowed(s) ? s : null;
+  }
+
+  /// Both limits, or null for none or a pair the rig refuses.
+  ({double min, double max})? get chosenRotatorLimits =>
+      switch ((rotator.minAngleDeg, rotator.maxAngleDeg)) {
+        (final min?, final max?) when rotatorLimitsProblem(min, max) == null =>
+          (min: min, max: max),
+        _ => null,
+      };
 }
+
+/// The wizard's word for what the safety section holds.
+MeridianFlipBehavior meridianFlipOf(SafetyPolicies s) => s.meridianFlipAuto
+    ? MeridianFlipBehavior.auto
+    : s.stopBeforeMeridianMin > 0
+    ? MeridianFlipBehavior.prompt
+    : MeridianFlipBehavior.never;
+
+/// How long before the meridian the mount stops when the profile has no time
+/// of its own: as long as before an automatic flip.
+const _stopBeforeMeridianMin = 5;
 
 /// 0 and below mean "not known" in the sections; null keeps the base.
 double? _positive(double? v) => v != null && v > 0 ? v : null;
@@ -460,7 +491,16 @@ StorageSettings applyDraftToStorage(StorageSettings base, ProfileDraft d) {
 /// stay deferred (PORT_DECISIONS 2026-07-07) and alarm knobs are device-local.
 SafetyPolicies applyDraftToSafety(SafetyPolicies base, ProfileDraft d) {
   final s = d.safety;
+  final flip = d.mount.meridianFlip;
   return base.copyWith(
+    meridianFlipAuto: flip == null ? null : flip == MeridianFlipBehavior.auto,
+    // With the flip on, the rig leaves this time alone.
+    stopBeforeMeridianMin: switch (flip) {
+      MeridianFlipBehavior.prompt when base.stopBeforeMeridianMin <= 0 =>
+        _stopBeforeMeridianMin,
+      MeridianFlipBehavior.never => 0,
+      _ => null,
+    },
     onUnsafe: d.chosenUnsafeAction,
     autoResumeWhenSafe: s.autoResumeWhenSafe,
     resumeDelayMin: s.resumeDelayMin,
@@ -471,6 +511,52 @@ SafetyPolicies applyDraftToSafety(SafetyPolicies base, ProfileDraft d) {
     unattendedShutdownEnabled: s.unattendedShutdownEnabled,
     unattendedShutdownWaitMinutes: s.unattendedShutdownWaitMin,
   );
+}
+
+/// The settle time, the rotator limits and the AlpacaBridge address. Here null
+/// is a value (none), so an emptied field is told apart from an untouched one
+/// by [ProfileDraft.clearedFields]. What the rig would refuse is left out: the
+/// steps do not let it through, but a draft kept on this device may hold it.
+RigSetup applyDraftToRigSetup(RigSetup base, ProfileDraft d) {
+  bool cleared(String field) => d.clearedFields.contains(field);
+  var next = base;
+  if (d.chosenSettleSeconds case final seconds?) {
+    next = next.withSettle(seconds);
+  } else if (cleared(ClearableField.settleTimeAfterSlew)) {
+    next = next.withSettle(null);
+  }
+  if (d.chosenRotatorLimits case (:final min, :final max)) {
+    next = next.withRotator(min, max);
+  } else if (cleared(ClearableField.rotatorLimits)) {
+    next = next.withRotator(null, null);
+  }
+  if (d.chosenBridgeAddress case final address?) {
+    next = next.withBridge(address);
+  } else if (cleared(ClearableField.alpacaBridgeAddress)) {
+    next = next.withBridge(null);
+  }
+  return next;
+}
+
+/// Writes the rig setup when the user changed it. A rig too old to have the
+/// section keeps working as it did.
+Future<void> _saveRigSetup(ProfileApi api, ProfileDraft d) async {
+  const probe = RigSetup();
+  final touched =
+      applyDraftToRigSetup(probe, d) != probe ||
+      d.clearedFields.any(
+        const {
+          ClearableField.settleTimeAfterSlew,
+          ClearableField.rotatorLimits,
+          ClearableField.alpacaBridgeAddress,
+        }.contains,
+      );
+  if (!touched) return;
+  final loaded = await readRigSetup(api);
+  if (loaded == null) return;
+  final next = applyDraftToRigSetup(loaded.value, d);
+  if (next == loaded.value) return;
+  await api.putRigSetupSection(next, ifMatch: loaded.etag);
 }
 
 /// Create a new active profile from the wizard draft and layer the configured
@@ -566,6 +652,7 @@ Future<void> saveWizardProfile(ProfileApi api, ProfileDraft d) async {
             (base) => applyDraftToSafety(base, d)),
       ),
     ),
+    _trySave(() => _saveRigSetup(api, d)),
     // The fan replaces the section whole; the GET is for its tag.
     if (d.coolingFan case final fan?)
       _trySave(

@@ -32,7 +32,9 @@ enum RefusalCause {
   poseSyncNotOffered('pose-sync-not-offered'),
   mountNotConnected('mount-not-connected'),
   hostActionUnavailable('host-action-unavailable'),
-  hostBusy('host-busy');
+  hostBusy('host-busy'),
+  rotatorOutOfRange('rotator-out-of-range'),
+  rotatorAngleUnreadable('rotator-angle-unreadable');
 
   const RefusalCause(this.token);
 
@@ -66,7 +68,8 @@ class Refusal implements Exception {
   final String? detail;
 
   /// The problem's extensions other than `reason` (`missing`, `job_id`, `altitude_deg`, `limit_deg`,
-  /// `position_unverified_reason`, `home_is_sensor_search`, `hour_angle_hours`, `counterweight_angle_deg`, `direction`, `offset_deg`).
+  /// `position_unverified_reason`, `home_is_sensor_search`, `hour_angle_hours`, `counterweight_angle_deg`, `direction`, `offset_deg`,
+  /// `target_deg`, `min_deg`, `max_deg`).
   final Map<String, Object?> parameters;
   final int? status;
 

@@ -216,6 +216,8 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(FilterFocusOffsetsDto))]
 [JsonSerializable(typeof(FilterFocusOffsetDto))]
 [JsonSerializable(typeof(DomeSettingsDto))]
+[JsonSerializable(typeof(RigSetupDto))]
+[JsonSerializable(typeof(RememberedEquipmentDto))]
 [JsonSerializable(typeof(DomeFollowRequestDto))]
 [JsonSerializable(typeof(FilterKind))]
 // NEXTGEN §1 Tonight's Sky filter advice.

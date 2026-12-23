@@ -545,6 +545,22 @@ const features = <Feature>[
     ], shows: 'Rename'),
   ),
   Feature(
+    'Edit a saved profile',
+    simple: Way([
+      'tip:Settings',
+      '#simple-all-settings',
+      'Active profile',
+      'Manage profiles…',
+      'tip:Edit ',
+    ], shows: 'Save changes'),
+    full: Way([
+      'tip:Settings',
+      'Active profile',
+      'Manage profiles…',
+      'tip:Edit ',
+    ], shows: 'Save changes'),
+  ),
+  Feature(
     'Guided set-up of a rig',
     simple: ByItself(
       'you add a profile on the start screen',
@@ -625,6 +641,19 @@ const features = <Feature>[
       'Camera electronics',
     ], shows: 'Read noise (e⁻ RMS)'),
     covers: ['img.electronics', 'CameraElectronicsPanel'],
+  ),
+  Feature(
+    'Settle time after a slew, rotator limits and the AlpacaBridge address',
+    simple: Way([
+      'tip:Settings',
+      '#simple-all-settings',
+      'Rig limits & bridge',
+    ], shows: 'Settle time after a slew (s)'),
+    full: Way([
+      'tip:Settings',
+      'Rig limits & bridge',
+    ], shows: 'Settle time after a slew (s)'),
+    covers: ['profile.rig', 'ProfileRigPanel'],
   ),
   Feature(
     'Plate-solving settings',

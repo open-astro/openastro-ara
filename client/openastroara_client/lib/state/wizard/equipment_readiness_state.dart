@@ -6,6 +6,7 @@ import '../../models/equipment_readiness.dart';
 import '../../models/profile_draft.dart' show EquipmentSlots;
 import '../../models/server.dart';
 import '../../services/device_facts_source.dart';
+import '../equipment/equipment_discovery_provider.dart';
 import '../settings/equipment_connection_state.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
@@ -15,7 +16,8 @@ import '../app_locale_state.dart';
 /// through this factory, so fakes drop in without touching the notifier.
 final deviceFactsSourceFactoryProvider =
     Provider<DeviceFactsSource Function(AraServer)>(
-        (_) => AraDeviceFactsSource.new);
+        (ref) => (server) =>
+            AraDeviceFactsSource(server, bridge: typedBridgeAddress(ref)));
 
 /// §76.3 — the Wizard 2.0 "Your equipment" readiness map: per assigned
 /// fact-bearing device, connect + read + classify, all device types in

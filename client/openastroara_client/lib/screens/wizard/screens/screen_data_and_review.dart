@@ -4,11 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 // The draft's own bags share names with the profile sections shown here.
 import '../../../models/profile_draft.dart'
-    show EquipmentSlots, MeridianFlipBehavior;
+    show ClearableField, EquipmentSlots, MeridianFlipBehavior;
 import '../../../util/frame_naming.dart';
 import '../../../util/friendly_error.dart';
 import '../../../state/imaging/exposure_state.dart' show FrameKind;
 import '../../../state/settings/plate_solve_settings_state.dart';
+import '../../../state/settings/rig_setup_state.dart';
 import '../../../state/settings/safety_policies_state.dart';
 import '../../../state/settings/site_settings_state.dart';
 import '../../../state/settings/storage_settings_state.dart';
@@ -95,16 +96,25 @@ class ScreenReview extends ConsumerWidget {
     void edit(int step) =>
         ref.read(wizardControllerProvider.notifier).jumpTo(step);
 
-    final read = ref.watch(wizardBaseProvider);
+    // An edit has read the profile already; its own copy is the one Save
+    // compares with.
+    final session = ref.watch(wizardControllerProvider).edit;
+    final read = session == null
+        ? ref.watch(wizardBaseProvider)
+        : AsyncData<WizardBase?>(session.saved);
     // The first read and a second try alike: until it answers, only what the
     // user chose is known.
     final loading = read.isLoading;
     final failed = !loading && read.hasError;
     final base = loading || failed ? null : read.value;
     final noRig = !loading && !failed && base == null;
-    final v = base == null
+    final v = session != null
+        ? ReviewValues.of(session.result)
+        : base == null
         ? ReviewValues.chosen(draft)
         : ReviewValues.saved(base, draft);
+    final plan = session?.plan();
+    final gearUnknown = session != null && session.gear == null;
 
     // A null value is one the user did not choose and the rig has not told.
     final unknown = loading ? _reading : l.wizardReviewAraDefault;
@@ -115,6 +125,8 @@ class ScreenReview extends ConsumerWidget {
     // 0 in the profile means nobody and no device gave the number yet.
     String fact(double? value, String Function(double) text) =>
         say(value, (n) => n > 0 ? text(n) : l.wizardReviewNotKnown);
+    // -1 leaves the camera's own setting alone.
+    String cameras(int n) => n < 0 ? l.wizardReviewCameraOwn : '$n';
     String backlash(int? value) => say(
       value,
       (n) => n == 0 ? l.wizardReviewBacklashNone : l.wizardReviewSteps(n),
@@ -142,18 +154,40 @@ class ScreenReview extends ConsumerWidget {
     final focal = v.focalLengthMm ?? 0;
     final aperture = v.apertureMm ?? 0;
     final focuserStep = draft.focuser.stepSizeMicrons;
+    // Null: a rig too old to keep these, so the page does not promise them.
+    final rig = v.rigSetup;
+    // A null in the rig's own copy says something; without it nobody knows.
+    final rigKnown = session != null || base != null;
+    String rigSays(String? value, String field, String none) =>
+        value ??
+        (rigKnown || draft.clearedFields.contains(field) ? none : unknown);
+    final hasRotator = slots.rotatorDeviceId != null || gearUnknown ||
+        (session != null && (rig?.hasRotatorLimits ?? false));
     final rotator = [
-      // A range needs both ends.
-      if ((r.minAngleDeg, r.maxAngleDeg) case (final min?, final max?))
-        _Row(l.wizardReviewRowRange, '${_deg(min)} – ${_deg(max)}'),
+      if (rig case RigSetup(:final rotatorMinDeg, :final rotatorMaxDeg))
+        _Row(l.wizardReviewRowRange, rigSays(
+          rotatorMinDeg != null && rotatorMaxDeg != null
+              ? '${_deg(rotatorMinDeg)} – ${_deg(rotatorMaxDeg)}'
+              : null,
+          ClearableField.rotatorLimits,
+          l.rigRotatorNoLimits,
+        )),
       if (r.stepDeg case final n?) _Row(l.wizardReviewRowStepSize, _deg(n)),
       if (r.reverse case final reverse?) _Row(l.wizardReviewRowReversed, yesNo(reverse)),
     ];
 
     return WizardScreenScaffold(
       step: 5,
-      intro: l.wizardReviewIntro,
+      intro: session == null
+          ? l.wizardReviewIntro
+          : session.unfinished || !plan!.isEmpty
+          ? l.wizardEditChangedIntro
+          : l.wizardEditReviewIntro,
       children: [
+        if (plan != null && plan.gear.connect.isNotEmpty)
+          _Note(l.wizardEditNewGear(
+            [for (final d in plan.gear.connect) d.name].join(', '),
+          )),
         if (noRig) _Note(l.wizardReviewNoRig),
         if (failed)
           _Note(
@@ -174,15 +208,14 @@ class ScreenReview extends ConsumerWidget {
         // step 3 — keep them as separate Edit targets so each jumps to its own
         // screen.
         _ReviewSection(title: l.wizardReviewSecConnection, step: 2, onEdit: edit, rows: [
-          _Row('AlpacaBridge', switch (draft.alpacaBridgeAddress?.trim() ?? '') {
-            '' => draft.alpacaBridgeFound
-                ? l.wizardReviewBridgeFound
-                : l.wizardReviewBridgeLater,
-            final address => address,
-          }),
+          _Row('AlpacaBridge', rig?.bridgeAddress ??
+              (draft.alpacaBridgeFound
+                  ? l.wizardReviewBridgeFound
+                  : l.wizardReviewBridgeLater)),
         ]),
         _ReviewSection(title: l.wizardReviewSecEquipment, step: 3, onEdit: edit, rows: [
-          _Row(l.wizardReviewRowAssigned, assignedEquipment(l, slots)),
+          _Row(l.wizardReviewRowAssigned,
+              gearUnknown ? l.wizardEditGearKept : assignedEquipment(l, slots)),
         ]),
         _ReviewSection(title: l.wizardReviewSecTelescope, step: 3, onEdit: edit, rows: [
           if (v.telescopeName?.trim() case final name? when name.isNotEmpty)
@@ -202,8 +235,8 @@ class ScreenReview extends ConsumerWidget {
         _ReviewSection(title: l.wizardReviewSecCamera, step: 3, onEdit: edit, rows: [
           _Row(l.wizardReviewRowCooling, say(v.coolerTargetC, (n) => '${formatNumber(n)} °C')),
           _Row(l.wizardReviewRowWarmup, yesNo(v.warmup)),
-          _Row(l.wizardReviewRowGain, say(v.gain, (n) => '$n')),
-          _Row(l.wizardReviewRowOffset, say(v.offset, (n) => '$n')),
+          _Row(l.wizardReviewRowGain, say(v.gain, cameras)),
+          _Row(l.wizardReviewRowOffset, say(v.offset, cameras)),
           _Row(l.wizardReviewRowBinning, say(v.bin, (n) => '$n×$n')),
           _Row(l.wizardReviewRowPixelSize, fact(v.pixelSizeUm, (n) => '${formatNumber(n)} µm')),
           if (v.readNoiseE case final n? when n > 0)
@@ -211,7 +244,7 @@ class ScreenReview extends ConsumerWidget {
           if (v.peakQe case final n? when n > 0)
             _Row(l.wizardReviewRowPeakQe, '${formatNumber(n * 100)} %'),
         ]),
-        if (slots.filterWheelDeviceId != null)
+        if (slots.filterWheelDeviceId != null || gearUnknown)
           _ReviewSection(title: l.wizardReviewSecFilterWheel, step: 3, onEdit: edit, rows: [
             _Row(l.wizardReviewRowFilters, say(v.filterNames,
                 (names) => names.isEmpty ? l.wizardReviewFiltersNone : names.join(', '))),
@@ -219,7 +252,7 @@ class ScreenReview extends ConsumerWidget {
         _ReviewSection(title: l.wizardReviewSecFocuser, step: 3, onEdit: edit, rows: [
           if (focuserStep != null && focuserStep > 0)
             _Row(l.wizardReviewRowStepSize, '${formatNumber(focuserStep)} µm')
-          else if (slots.focuserDeviceId != null)
+          else if (session == null && slots.focuserDeviceId != null)
             _Row(l.wizardReviewRowStepSize, l.wizardReviewStepSizeNotReported),
           _Row(l.wizardReviewRowBacklashIn, backlash(v.backlashIn)),
           _Row(l.wizardReviewRowBacklashOut, backlash(v.backlashOut)),
@@ -229,15 +262,24 @@ class ScreenReview extends ConsumerWidget {
             _Row(l.wizardReviewRowName, name),
           if (m.slewRateDegPerSec case final n?)
             _Row(l.wizardReviewRowSlewRate, '${formatNumber(n)} °/s'),
-          _Row(l.wizardReviewRowFlip, switch (m.meridianFlip) {
-            MeridianFlipBehavior.auto => l.wizardReviewFlipAuto,
-            MeridianFlipBehavior.prompt => l.wizardReviewFlipPrompt,
-            MeridianFlipBehavior.never => l.wizardReviewFlipNever,
+          _Row(l.wizardReviewRowFlip, switch ((v.flip, v.stopBeforeMeridianMin)) {
+            (MeridianFlipBehavior.auto, _) => l.wizardReviewFlipAuto,
+            (MeridianFlipBehavior.prompt, final n?) => l.wizardReviewFlipStops(n),
+            (MeridianFlipBehavior.prompt, null) => l.wizardReviewFlipPrompt,
+            (MeridianFlipBehavior.never, _) => l.wizardReviewFlipPast,
+            (null, _) => unknown,
           }),
-          if (m.settleTimeAfterSlew case final d?)
-            _Row(l.wizardReviewRowSettle, formatDuration(d)),
+          if (rig != null)
+            _Row(l.wizardReviewRowSettle, rigSays(
+              switch (rig.slewSettleSeconds) {
+                final n? => l.rigSettleSeconds(n),
+                null => null,
+              },
+              ClearableField.settleTimeAfterSlew,
+              l.rigSettleDefault,
+            )),
         ]),
-        if (slots.rotatorDeviceId != null && rotator.isNotEmpty)
+        if (hasRotator && rotator.isNotEmpty)
           _ReviewSection(title: l.wizardReviewSecRotator, step: 3, onEdit: edit, rows: rotator),
         _ReviewSection(title: l.wizardReviewSecGuider, step: 4, onEdit: edit, rows: [
           _Row(l.wizardReviewRowGuiderAddress, say(v.guiderAddress, (t) => t)),
@@ -475,6 +517,9 @@ class _ReviewSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final wasSkipped = ref.watch(wizardControllerProvider
         .select((s) => s.draft.skippedScreens.contains(step)));
+    final editing = ref.watch(
+      wizardControllerProvider.select((s) => s.edit != null),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
@@ -488,7 +533,9 @@ class _ReviewSection extends ConsumerWidget {
                     icon: const Icon(Icons.edit, size: 16),
                     label: Text(context.l10n.wizardReviewEdit),
                   )
-                : Text(context.l10n.wizardReviewDefaultsLater,
+                : Text(editing
+                        ? context.l10n.wizardEditInSettings
+                        : context.l10n.wizardReviewDefaultsLater,
                     style: Theme.of(context)
                         .textTheme
                         .bodySmall
@@ -534,7 +581,18 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
 
   Future<void> _load() async {
     final api = ref.read(dataManagerApiProvider);
-    final draft = ref.read(wizardControllerProvider).draft;
+    final wizard = ref.read(wizardControllerProvider);
+    final draft = wizard.draft;
+    // An edit asks for a download only when the optics or a camera changed.
+    // What an earlier look found may be for other optics: Save queues none of it.
+    if (wizard.edit case final edit?) {
+      draft.plateSolve.solverDatabasePackageIds = const [];
+      await edit.guideCameraRead;
+      if (!mounted) return;
+      if (!edit.databaseChosen) {
+        draft.plateSolve.downloadSolverDatabase = edit.plan().changesView;
+      }
+    }
     if (api == null) {
       // Same rule as the error branch: nothing from an earlier visit may be queued.
       draft.plateSolve.solverDatabasePackageIds = const [];
@@ -630,7 +688,10 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 value: draft.plateSolve.downloadSolverDatabase,
-                onChanged: (v) => setState(() => draft.plateSolve.downloadSolverDatabase = v ?? true),
+                onChanged: (v) => setState(() {
+                  draft.plateSolve.downloadSolverDatabase = v ?? true;
+                  ref.read(wizardControllerProvider).edit?.databaseChosen = true;
+                }),
                 title: Text(
                   context.l10n.wizardReviewSolverDownload(
                     formatBytes(rec.packages.where((p) => p.packageId != null && !p.isInstalled).fold<int>(0, (s, p) => s + p.sizeBytes)),

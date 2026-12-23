@@ -443,6 +443,32 @@ namespace OpenAstroAra.Test {
             Assert.That(app.Services.GetRequiredService<IEquipmentDiscoveryService>(), Is.TypeOf<ManualDeviceDiscoveryService>());
         }
         [Test] public void Rotator_mediator_is_the_live_service() => AssertLive<IRotatorMediator, RotatorService>();
+
+        [Test]
+        public void The_rotator_reads_its_limits_from_the_profile() {
+            var store = app.Services.GetRequiredService<IProfileStore>();
+            var rotator = app.Services.GetRequiredService<RotatorService>();
+            Assert.That(rotator.Limits, Is.Null, "a profile without limits");
+            store.PutRigSetup(new RigSetupDto(RotatorMinAngleDeg: -170, RotatorMaxAngleDeg: 170));
+            try {
+                Assert.That(rotator.Limits, Is.EqualTo(new RotatorRange(-170, 170)));
+            } finally {
+                store.PutRigSetup(RigSetupDto.Default);
+            }
+        }
+
+        [Test]
+        public void Discovery_asks_the_bridge_address_of_the_profile() {
+            var store = app.Services.GetRequiredService<IProfileStore>();
+            var discovery = (ManualDeviceDiscoveryService)app.Services.GetRequiredService<IEquipmentDiscoveryService>();
+            store.PutRigSetup(new RigSetupDto(AlpacaBridgeAddress: "bridge:6801"));
+            try {
+                Assert.That((discovery.Inner as BridgeAddressDiscoveryService)?.ProfileAddress, Is.EqualTo("bridge:6801"));
+            } finally {
+                store.PutRigSetup(RigSetupDto.Default);
+            }
+        }
+
         [Test] public void Switch_mediator_is_the_live_service() => AssertLive<ISwitchMediator, SwitchService>();
         [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
 

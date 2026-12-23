@@ -266,6 +266,15 @@ const Map<String, List<String>> _panelKeywords = {
     'nina profile',
   ],
   'profile.wizard': ['wizard', 'rerun', 'setup', 'walkthrough'],
+  'profile.rig': [
+    'settle',
+    'slew',
+    'rotator',
+    'limit',
+    'cable wrap',
+    'alpacabridge',
+    'bridge address',
+  ],
   'app.language': ['language', 'idioma', 'english', 'portuguese', 'português', 'translation'],
   'app.changelog': [
     'changelog',

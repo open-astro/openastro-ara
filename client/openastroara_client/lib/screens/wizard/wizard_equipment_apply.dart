@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/discovered_device.dart';
 import '../../models/profile_draft.dart';
 import '../../models/server.dart';
 import '../../services/equipment_discovery_api.dart';
@@ -63,7 +64,7 @@ Future<List<String>> applyWizardEquipment(
   final discovery = EquipmentDiscoveryApi(server);
   try {
     for (final (type, assignedId, label) in singles) {
-      final segment = _restSegment(type);
+      final segment = DiscoveredDevice.restSegmentFor(type);
       if (assignedId == null) {
         // Deliberate "None" — clear the remembered selection AND drop any live
         // (possibly errored) connection so the toolbar dot goes grey now, not
@@ -136,20 +137,3 @@ Future<void> _quietly(Future<void> Function() call) async {
     // cleanup only — nothing user-actionable
   }
 }
-
-/// The daemon's REST group segment per device type. Differs from the DISCOVERY
-/// segment for the flat panel ('flatdevice' group vs 'covercalibrator'
-/// discovery type) — see DiscoveredDevice.pathSegmentFor.
-String _restSegment(EquipmentDeviceType t) => switch (t) {
-      EquipmentDeviceType.camera => 'camera',
-      EquipmentDeviceType.mount => 'telescope',
-      EquipmentDeviceType.focuser => 'focuser',
-      EquipmentDeviceType.filterWheel => 'filterwheel',
-      EquipmentDeviceType.rotator => 'rotator',
-      EquipmentDeviceType.guider => 'guider',
-      EquipmentDeviceType.flatPanel => 'flatdevice',
-      EquipmentDeviceType.dome => 'dome',
-      EquipmentDeviceType.weather => 'observingconditions',
-      EquipmentDeviceType.safetyMonitor => 'safetymonitor',
-      EquipmentDeviceType.switchDevice => 'switch',
-    };

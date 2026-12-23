@@ -250,7 +250,9 @@ public static partial class EquipmentEndpoints {
 
         // Discovery (shared across device types) — already functional via
         // AlpacaEquipmentDiscoveryService since Phase 6.
-        equipment.MapGet("/discover/{type}", async (string type, bool? forceRefresh, IEquipmentDiscoveryService svc, CancellationToken ct) => {
+        // ?bridge=host[:port] also asks the AlpacaBridge at that address (the wizard's typed one, before a profile
+        // holds it); without it the active profile's address is asked, if it has one.
+        equipment.MapGet("/discover/{type}", async (string type, bool? forceRefresh, string? bridge, IEquipmentDiscoveryService svc, CancellationToken ct) => {
             if (!Enum.TryParse<DeviceType>(type, ignoreCase: true, out var deviceType)) {
                 return Results.Problem(
                     type: "https://openastro.net/errors/unknown-device-type",
@@ -272,9 +274,19 @@ public static partial class EquipmentEndpoints {
                             "portal is not needed. Its Alpaca devices can be found via " +
                             "POST /equipment/guider/discover.");
             }
-            var devices = await svc.DiscoverAsync(deviceType, forceRefresh ?? false, ct);
+            bridge = string.IsNullOrWhiteSpace(bridge) ? null : bridge.Trim();
+            if (AlpacaBridgeAddress.Error(bridge) is { } badBridge) {
+                return Results.Problem(detail: badBridge, statusCode: StatusCodes.Status400BadRequest);
+            }
+            var devices = await svc.DiscoverAsync(deviceType, forceRefresh ?? false, bridge, ct);
             return Results.Ok(devices);
         });
+
+        equipment.MapGet("/remembered", GetRememberedAsync)
+            .Produces<RememberedEquipmentDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .WithName("GetRememberedEquipment")
+            .WithSummary("The devices the active profile remembers, also the ones that are switched off. A list that cannot be read is a 500, never an empty list.");
 
         // A device's driver and SDK versions (Simple Mode's device windows).
         // The guider's camera: its Alpaca pick lives in the guider settings, not the equipment selections.
@@ -983,6 +995,20 @@ public static partial class EquipmentEndpoints {
         flat.MapDelete("", (IFlatDeviceService svc, IEquipmentSelectionStore s, Microsoft.Extensions.Logging.ILogger<Program> logger, CancellationToken ct) => RemoveDeviceAsync(() => svc.ForgetAsync(ct), s, DeviceType.CoverCalibrator, logger, ct));
 
         return app;
+    }
+
+    /// <summary>GET /equipment/remembered. "Could not be read" must not look like "no devices": a client that edits a
+    /// profile would take the second for an empty rig.</summary>
+    internal static async Task<IResult> GetRememberedAsync(IEquipmentSelectionStore store, CancellationToken ct) {
+        try {
+            return Results.Ok(await store.ReadRememberedAsync(ct));
+        } catch (RememberedEquipmentUnreadableException ex) {
+            return Results.Problem(
+                type: "https://openastro.net/errors/remembered-equipment-unreadable",
+                title: "The remembered devices could not be read",
+                detail: ex.Message,
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
     }
 
     internal const string OffsetCalibrationRefusedTitle = "offset_calibration_refused";

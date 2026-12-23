@@ -38,6 +38,7 @@ import 'panels/app_language_panel.dart';
 import '../../state/simple_mode_state.dart';
 import 'panels/optics_panel.dart';
 import 'panels/profile_active_panel.dart';
+import 'panels/profile_rig_panel.dart';
 import 'panels/profile_wizard_panel.dart';
 import 'panels/safety_policies_panel.dart';
 import 'panels/safety_site_panel.dart';
@@ -499,6 +500,7 @@ class _PanelBody extends StatelessWidget {
       'sky.data' => const SkyDataPanel(),
       'profile.active' => const ProfileActivePanel(),
       'profile.wizard' => const ProfileWizardPanel(),
+      'profile.rig' => const ProfileRigPanel(),
       'app.language' => const AppLanguagePanel(),
       'app.changelog' => const AboutPanel(),
       'support.logs' => const SupportTab(),

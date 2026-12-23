@@ -359,6 +359,12 @@ const rigDefaults = <String, Map<String, Object?>>{
   },
   // The daemon sends null for a profile's unset guider mode and a blank
   // unattended window; the keys are there.
+  'rig-setup': {
+    'slew_settle_seconds': null,
+    'rotator_min_angle_deg': null,
+    'rotator_max_angle_deg': null,
+    'alpaca_bridge_address': null,
+  },
   'safety': {
     'on_unsafe': 'pause_and_park',
     'auto_resume_when_safe': true,

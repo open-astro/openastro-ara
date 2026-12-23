@@ -841,6 +841,25 @@ public sealed record DomeSettingsDto(
     public static DomeSettingsDto Default { get; } = new();
 }
 
+/// <summary>What the setup wizard asks about the rig that no other section holds. Every field is optional: null = not
+/// set, and Ara does what it did before the field existed. A section of its own, so an app that does not know it never
+/// writes it.</summary>
+/// <param name="SlewSettleSeconds">The wait after a slew before the next frame, 0 to 120 whole seconds. Null = Ara's own
+/// default (5). A meridian flip has its own wait.</param>
+/// <param name="RotatorMinAngleDeg">The lowest mechanical angle the rotator may turn to, -360 to 360. The allowed arc runs
+/// upward from here to <paramref name="RotatorMaxAngleDeg"/> (-170 to 170, 350 to 10) and leaves out at least 2 degrees.
+/// Both set or both null; null = no limits.</param>
+/// <param name="RotatorMaxAngleDeg">The highest mechanical angle the rotator may turn to.</param>
+/// <param name="AlpacaBridgeAddress">Where AlpacaBridge is when a search does not find it: <c>host</c> or
+/// <c>host:port</c> (port 6800 when left out). Null = search only.</param>
+public sealed record RigSetupDto(
+    int? SlewSettleSeconds = null,
+    double? RotatorMinAngleDeg = null,
+    double? RotatorMaxAngleDeg = null,
+    string? AlpacaBridgeAddress = null) {
+    public static RigSetupDto Default { get; } = new();
+}
+
 public sealed record CameraElectronicsDto(
     string SensorName = "",
     double ReadNoiseE = 0,

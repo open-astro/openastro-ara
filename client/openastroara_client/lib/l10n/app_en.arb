@@ -7816,6 +7816,18 @@
   "@wizardBasicsLatitude": {
     "description": "Wizard step 1: field label"
   },
+  "wizardBasicsRange": "Enter {min} to {max}.",
+  "@wizardBasicsRange": {
+    "description": "Wizard step 1: the latitude, longitude or altitude is no number in its range",
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
   "wizardBasicsNorthPositive": "North positive.",
   "@wizardBasicsNorthPositive": {
     "description": "Wizard step 1: latitude helper"
@@ -8123,6 +8135,10 @@
   "@wizardReviewRowGain": {
     "description": "Wizard step 5 (review): row label"
   },
+  "wizardReviewCameraOwn": "The camera's own",
+  "@wizardReviewCameraOwn": {
+    "description": "Wizard step 5 (review): the gain or offset the camera has itself; Ara does not set one"
+  },
   "wizardReviewRowOffset": "Offset",
   "@wizardReviewRowOffset": {
     "description": "Wizard step 5 (review): row label"
@@ -8192,9 +8208,9 @@
   "@wizardReviewFlipAuto": {
     "description": "Wizard step 5 (review): Meridian flip row"
   },
-  "wizardReviewFlipPrompt": "Prompt",
+  "wizardReviewFlipPrompt": "Prompt me",
   "@wizardReviewFlipPrompt": {
-    "description": "Wizard step 5 (review): Meridian flip row: ask first"
+    "description": "Wizard step 5 (review): Meridian flip row, and the choice in step 3: stop and alert me"
   },
   "wizardReviewFlipNever": "Never",
   "@wizardReviewFlipNever": {
@@ -11245,5 +11261,317 @@
   "flipAlertActionPark": "park the mount",
   "@flipAlertActionPark": {"description": "Meridian flip alert (#1589), over every screen in both modes: what failed, lower case, inside \"Couldn't {action}\""},
   "guidePausedRun": "The run is paused. Press Resume to carry on.",
-  "@guidePausedRun": {"description": "Guider panels in both modes (#1589): shown beside a Resume button while a run is paused, also while the guider guides"}
+  "@guidePausedRun": {"description": "Guider panels in both modes (#1589): shown beside a Resume button while a run is paused, also while the guider guides"},
+  "wizardEditTitle": "Edit {name}",
+  "@wizardEditTitle": {
+    "description": "Wizard, editing a saved profile: app bar title; also the tooltip of the button that opens it",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEditReviewIntro": "These are the saved settings. Tap Edit to change a section, then choose Save changes. Everything else stays as it is.",
+  "@wizardEditReviewIntro": {
+    "description": "Wizard, editing a saved profile: introduction of the review page it opens on"
+  },
+  "wizardEditChangedIntro": "You have changes that are not saved yet. Choose Save changes to keep them.",
+  "@wizardEditChangedIntro": {
+    "description": "Editing a saved profile: the line at the top of the review page once something was changed"
+  },
+  "wizardEditBasicsIntro": "The name of this profile and your observing site.",
+  "@wizardEditBasicsIntro": {
+    "description": "Editing a saved profile: the line at the top of step 1"
+  },
+  "wizardEditInSettings": "Change in Settings",
+  "@wizardEditInSettings": {
+    "description": "Editing a saved profile: beside a review section that has no wizard step"
+  },
+  "wizardEditBackToReview": "Back to review",
+  "@wizardEditBackToReview": {
+    "description": "Wizard, editing a saved profile: button on every step but the review page"
+  },
+  "wizardEditSave": "Save changes",
+  "@wizardEditSave": {
+    "description": "Wizard, editing a saved profile: button on the review page"
+  },
+  "wizardEditSaved": "Saved: {name}",
+  "@wizardEditSaved": {
+    "description": "Wizard, editing a saved profile: message after Save",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEditNothing": "Nothing was changed.",
+  "@wizardEditNothing": {
+    "description": "Editing a saved profile: said after Save changes when nothing was changed"
+  },
+  "wizardEditUnsaved": "Your changes to {name} are not saved.",
+  "@wizardEditUnsaved": {
+    "description": "Wizard, editing a saved profile: under the question Discard your changes?",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEditNoAnswer": "Your rig did not answer. Your changes are still here: try again when it is back.",
+  "@wizardEditNoAnswer": {
+    "description": "Wizard, editing a saved profile: Save failed, the rig is out of reach"
+  },
+  "wizardEditNotActive": "{name} is no longer the active profile on your rig, so Ara did not save it. Make it active, then open Edit again.",
+  "@wizardEditNotActive": {
+    "description": "Wizard, editing a saved profile: another device switched the profile meanwhile",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEditBusy": "A plan or guiding is running. Stop it, then save. Your changes are still here.",
+  "@wizardEditBusy": {
+    "description": "Wizard, editing a saved profile: Save waits, the running work uses these settings"
+  },
+  "wizardEditChangedElsewhere": "These settings were changed on your rig or on another device. Ara did not write over them. Close this page and open Edit again to see them.",
+  "@wizardEditChangedElsewhere": {
+    "description": "Wizard, editing a saved profile: the rig holds a newer copy"
+  },
+  "wizardEditSavedSome": "Some of your changes were saved before that.",
+  "@wizardEditSavedSome": {
+    "description": "Wizard, editing a saved profile: after the reason why Save stopped halfway"
+  },
+  "wizardEditAskTitle": "Switch to {name}?",
+  "@wizardEditAskTitle": {
+    "description": "Editing a profile that is not the active one: question title",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEditAskBody": "Ara can only edit the active profile, so it makes this one active first and connects its devices.",
+  "@wizardEditAskBody": {
+    "description": "Editing a profile that is not the active one: what happens. The title names the profile"
+  },
+  "wizardEditAskYes": "Switch and edit",
+  "@wizardEditAskYes": {
+    "description": "Editing a profile that is not the active one: the yes button"
+  },
+  "wizardEditSwitchBusy": "A plan or guiding is running. Stop it before you switch to another profile.",
+  "@wizardEditSwitchBusy": {
+    "description": "Editing a profile that is not the active one: refused while the rig works"
+  },
+  "profilesTitle": "Profiles",
+  "@profilesTitle": {
+    "description": "Profile list page: its title"
+  },
+  "profilesImport": "Import",
+  "@profilesImport": {
+    "description": "Profile list page: button that reads a shared profile from a file"
+  },
+  "profilesAdd": "Add profile",
+  "@profilesAdd": {
+    "description": "Profile list page: button that starts the setup of a new profile"
+  },
+  "profilesNone": "No profiles yet. Choose Add profile to create one.",
+  "@profilesNone": {
+    "description": "Profile list page: shown while the rig has no profile"
+  },
+  "profilesActive": "Active",
+  "@profilesActive": {
+    "description": "Profile list page: under the profile the rig uses now"
+  },
+  "profilesMakeActive": "Make active",
+  "@profilesMakeActive": {
+    "description": "Profile list page, menu of a profile: the rig uses it from now on"
+  },
+  "profilesRename": "Rename",
+  "@profilesRename": {
+    "description": "Profile list page, menu of a profile, and the button of its dialog"
+  },
+  "profilesRenameTitle": "Rename profile",
+  "@profilesRenameTitle": {
+    "description": "Profile list page: title of the dialog that renames a profile"
+  },
+  "profilesExport": "Export…",
+  "@profilesExport": {
+    "description": "Profile list page, menu of a profile: write it to a file to share"
+  },
+  "profilesDelete": "Delete",
+  "@profilesDelete": {
+    "description": "Profile list page, menu of a profile"
+  },
+  "wizardEditEquipmentIntro": "The gear this profile uses. A device that is switched off stays in the profile. A new choice is connected when you save.",
+  "@wizardEditEquipmentIntro": {
+    "description": "Wizard, editing a saved profile: introduction of the equipment step"
+  },
+  "wizardEditGearUnknown": "Ara could not read which devices this profile uses, so they stay as they are. You can change everything else.",
+  "@wizardEditGearUnknown": {
+    "description": "Wizard, editing a saved profile: the rig could not list the remembered devices"
+  },
+  "wizardEditGearKept": "They stay as they are",
+  "@wizardEditGearKept": {
+    "description": "Wizard, editing a saved profile, review page: the devices row when they could not be read"
+  },
+  "wizardEditNewGear": "New gear: {names}. Ara connects it when you save. What Ara learned for the old one, such as its focus or guiding, starts over.",
+  "@wizardEditNewGear": {
+    "description": "Wizard, editing a saved profile, review page: devices were replaced or added; their names",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEditGuidingIntro": "How you guide and your exposure range. Saving takes no new darks.",
+  "@wizardEditGuidingIntro": {
+    "description": "Wizard, editing a saved profile: introduction of the guiding step"
+  },
+  "wizardEditFocalLength": "Focal length (mm)",
+  "@wizardEditFocalLength": {
+    "description": "Wizard, editing a saved profile: input label"
+  },
+  "wizardEditAperture": "Aperture (mm)",
+  "@wizardEditAperture": {
+    "description": "Wizard, editing a saved profile: input label"
+  },
+  "wizardEditPixelSize": "Pixel size (µm)",
+  "@wizardEditPixelSize": {
+    "description": "Wizard, editing a saved profile: input label"
+  },
+  "wizardEditPixelSizeNote": "The camera sets this again each time it connects, if it reports it.",
+  "@wizardEditPixelSizeNote": {
+    "description": "Wizard, editing a saved profile: under the pixel size input"
+  },
+  "wizardEditFilterNames": "Filter names",
+  "@wizardEditFilterNames": {
+    "description": "Wizard, editing a saved profile: input label"
+  },
+  "wizardEditFilterNamesNote": "In slot order, with a comma between them.",
+  "@wizardEditFilterNamesNote": {
+    "description": "Wizard, editing a saved profile: under the filter names input"
+  },
+  "wizardEditGuiderNotTold": "The guider did not get its new settings. Send them from Settings → OpenAstro Guider.",
+  "@wizardEditGuiderNotTold": {
+    "description": "Wizard, editing a saved profile: note after Save"
+  },
+  "actionReadProfile": "read this profile",
+  "@actionReadProfile": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "actionSaveProfileChanges": "save your changes",
+  "@actionSaveProfileChanges": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "wizardReviewFlipStops": "Ara stops the mount {minutes} min before the meridian and alerts you",
+  "@wizardReviewFlipStops": {
+    "description": "Wizard step 5 (review): Meridian flip row: the user is asked, so the mount stops and nothing flips",
+    "placeholders": {
+      "minutes": { "type": "int" }
+    }
+  },
+  "wizardReviewFlipPast": "Never. The mount tracks past the meridian",
+  "@wizardReviewFlipPast": {
+    "description": "Wizard step 5 (review): Meridian flip row: no flip and no stop"
+  },
+  "wizardFlipUnknownNote": "Until you choose, your rig keeps the setting it has.",
+  "@wizardFlipUnknownNote": {
+    "description": "Wizard step 3: under the Meridian flip choice while the rig's own setting is not known"
+  },
+  "wizardFlipAutoNote": "Ara flips the mount by itself and carries on with the plan.",
+  "@wizardFlipAutoNote": {
+    "description": "Wizard step 3: under the Meridian flip choice Auto"
+  },
+  "wizardFlipPromptNote": "Ara stops the mount before the meridian, pauses the plan and alerts you. It does not flip.",
+  "@wizardFlipPromptNote": {
+    "description": "Wizard step 3: under the Meridian flip choice Prompt me"
+  },
+  "wizardFlipNeverNote": "Careful: Ara neither flips nor stops the mount at the meridian, so the telescope can hit the tripod.",
+  "@wizardFlipNeverNote": {
+    "description": "Wizard step 3: warning under the Meridian flip choice Never"
+  },
+  "rigSettleLabel": "Settle time after a slew (s)",
+  "@rigSettleLabel": {
+    "description": "Wizard step 3 and Settings > Rig limits & bridge: input label"
+  },
+  "rigSettleNote": "How long Ara waits before it goes on. Empty: 5 s. A flip has its own time.",
+  "@rigSettleNote": {
+    "description": "Under the settle time input"
+  },
+  "rigSettleRange": "Enter 0 to {max}, or leave it empty.",
+  "@rigSettleRange": {
+    "description": "Error under the settle time input",
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "rigSettleSeconds": "{seconds, plural, =0{No wait} other{{seconds} s}}",
+  "@rigSettleSeconds": {
+    "description": "Wizard step 5 (review): the settle time",
+    "placeholders": {
+      "seconds": { "type": "int" }
+    }
+  },
+  "rigSettleDefault": "Chosen by Ara (5 s)",
+  "@rigSettleDefault": {
+    "description": "Wizard step 5 (review): the profile has no settle time of its own"
+  },
+  "rigRotatorMin": "Minimum angle (°)",
+  "@rigRotatorMin": {
+    "description": "Wizard step 3 and Settings > Rig limits & bridge: input label, the rotator's lower limit"
+  },
+  "rigRotatorMax": "Maximum angle (°)",
+  "@rigRotatorMax": {
+    "description": "Wizard step 3 and Settings > Rig limits & bridge: input label, the rotator's upper limit"
+  },
+  "rigRotatorNote": "How far your cables let the rotator turn, in its own (mechanical) angles. The range runs up from the minimum to the maximum, so 350 to 10 is 20° wide. Leave both empty for no limits. Set them again if you change Reverse.",
+  "@rigRotatorNote": {
+    "description": "Above the two rotator limit inputs"
+  },
+  "rigRotatorOneMissing": "Fill in both angles, or leave both empty.",
+  "@rigRotatorOneMissing": {
+    "description": "Error under the rotator limits"
+  },
+  "rigRotatorOutOfBounds": "Use angles from -360 to 360.",
+  "@rigRotatorOutOfBounds": {
+    "description": "Error under the rotator limits"
+  },
+  "rigRotatorSameAngle": "The two angles are the same, so the rotator could not turn.",
+  "@rigRotatorSameAngle": {
+    "description": "Error under the rotator limits"
+  },
+  "rigRotatorFullTurn": "That is a full turn. Leave out at least 2°, or leave both empty for no limits.",
+  "@rigRotatorFullTurn": {
+    "description": "Error under the rotator limits"
+  },
+  "rigRotatorNoLimits": "No limits",
+  "@rigRotatorNoLimits": {
+    "description": "Wizard step 5 (review): the rotator may turn all the way round"
+  },
+  "rigBridgeBad": "Use host or host:port, for example 192.168.1.50:6800.",
+  "@rigBridgeBad": {
+    "description": "Error under the AlpacaBridge address"
+  },
+  "rigBridgeNote": "Empty: Ara looks for it by itself. With an address, Ara asks that one too.",
+  "@rigBridgeNote": {
+    "description": "Under the AlpacaBridge address in Settings > Rig limits & bridge"
+  },
+  "rigSetupTooOld": "Your rig needs newer software to keep a settle time, rotator limits or an AlpacaBridge address.",
+  "@rigSetupTooOld": {
+    "description": "Shown in place of these inputs (wizard, Settings) when the rig's software is too old for them"
+  },
+  "refusalRotatorOutOfRange": "The rotator may not turn to {target}°. Your limits allow {min}° to {max}°. Change them in Settings → Rig limits & bridge, or use another rotation.",
+  "@refusalRotatorOutOfRange": {
+    "description": "Refusal (rotator-out-of-range): a move or a plan needs an angle outside the profile's rotator limits; the angles are mechanical",
+    "placeholders": {
+      "target": { "type": "String" },
+      "min": { "type": "String" },
+      "max": { "type": "String" }
+    }
+  },
+  "refusalRotatorAngleUnreadable": "The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.",
+  "@refusalRotatorAngleUnreadable": {
+    "description": "Refusal (rotator-angle-unreadable): the profile limits the rotator, and it reports no angle"
+  }
 }

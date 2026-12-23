@@ -14,6 +14,7 @@
 
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Sequencer.SequenceItem;
 using System;
 using System.Threading;
@@ -49,6 +50,7 @@ namespace OpenAstroAra.Sequencer.Utility {
             var retried = false;
             while (true) {
                 string reason;
+                var what = "The mount did not reach the target.";
                 try {
                     await goTo();
                     return;
@@ -65,7 +67,10 @@ namespace OpenAstroAra.Sequencer.Utility {
                     throw;
                 } catch (Exception ex) when (gate is not null) {
                     reason = ex.Message;
-                    if (!retried && ex is not TargetBelowHorizonException) {
+                    if (ex is RotatorRangeException) {
+                        what = "The camera was not turned for this target.";
+                    }
+                    if (!retried && ex is not (TargetBelowHorizonException or RotatorRangeException)) {
                         retried = true;
                         Logger.Warning($"Go to target: {reason} — trying once more before pausing");
                         continue;
@@ -73,7 +78,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                 }
                 Logger.Error($"Go to target: {reason} — pausing the run awaiting the user");
                 progress?.Report(new ApplicationStatus() {
-                    Status = $"The mount did not reach the target. {reason} Press Resume to try again"
+                    Status = $"{what} {reason} Press Resume to try again"
                 });
                 gate.RequestPause(PauseKind.AwaitingUser);
                 await gate.WaitWhilePausedAsync(token);

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
 import '../models/profile_draft.dart';
+import 'wizard/profile_edit.dart';
 
 /// State for the §37 setup wizard — current step (1-18) + the working
 /// ProfileDraft + skipped flag bookkeeping. Per-screen forms in Phase 12b
@@ -9,6 +10,14 @@ import '../models/profile_draft.dart';
 class WizardController extends Notifier<WizardState> {
   @override
   WizardState build() => WizardState(step: 1, draft: ProfileDraft());
+
+  /// Edit a saved profile with these steps, from the review page. Called before
+  /// the wizard opens.
+  void startEdit(ProfileEditSession session) => state = WizardState(
+    step: ProfileWizard.totalSteps,
+    draft: session.draft,
+    edit: session,
+  );
 
   void next() {
     if (state.step < ProfileWizard.totalSteps) {
@@ -48,8 +57,10 @@ class WizardController extends Notifier<WizardState> {
   // [wizardStepValidProvider] if one of its fields is out of range. Reset on
   // every navigation so a non-validated screen never inherits the prior
   // screen's invalid flag and disables Next.
-  void _resetStepValidity() =>
-      ref.read(wizardStepValidProvider.notifier).setValid(true);
+  void _resetStepValidity() {
+    state.edit?.restoreBlanks();
+    ref.read(wizardStepValidProvider.notifier).setValid(true);
+  }
 
   /// Save & Exit per §37 — the caller persists the partial draft to the
   /// profile store. The state stays put; the wizard host pops back to the
@@ -65,10 +76,14 @@ class WizardState {
   final int step;
   final ProfileDraft draft;
 
-  const WizardState({required this.step, required this.draft});
+  /// The saved profile being edited, whose [draft] this is. Null: the wizard
+  /// sets up a new one.
+  final ProfileEditSession? edit;
+
+  const WizardState({required this.step, required this.draft, this.edit});
 
   WizardState copyWith({int? step, ProfileDraft? draft}) =>
-      WizardState(step: step ?? this.step, draft: draft ?? this.draft);
+      WizardState(step: step ?? this.step, draft: draft ?? this.draft, edit: edit);
 }
 
 final wizardControllerProvider =

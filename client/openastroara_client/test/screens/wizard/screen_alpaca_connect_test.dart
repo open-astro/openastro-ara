@@ -3,14 +3,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/discovered_device.dart';
+import 'package:openastroara/models/profile_draft.dart' show ClearableField;
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/wizard/screens/screen_equipment_discovery.dart';
 import 'package:openastroara/services/equipment_discovery_api.dart';
+import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/equipment/alpacabridge_setup_state.dart';
+import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart';
 import 'package:openastroara/state/wizard_state.dart';
+
+import '../../support/fake_section_rig.dart';
 
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(this._stored);
@@ -71,11 +76,12 @@ class _NoCatalog extends FoundDevicesNotifier {
 }
 
 Future<ProviderContainer> _pump(WidgetTester tester, _FakeDiscoveryApi api,
-    {List<AraServer> servers = const [_server]}) async {
+    {List<AraServer> servers = const [_server], ProfileApi? rig}) async {
   final container = ProviderContainer(overrides: [
     savedServerServiceProvider.overrideWithValue(_FakeSavedServerService(servers)),
     equipmentDiscoveryApiFactoryProvider.overrideWithValue((_) => api),
     foundDevicesProvider.overrideWith(_NoCatalog.new),
+    profileApiProvider.overrideWithValue(rig),
   ]);
   addTearDown(container.dispose);
   // Keep the autoDispose validity provider alive the way the live WizardShell
@@ -358,5 +364,84 @@ void main() {
     // r3: not a bridge problem — the install command would be a red herring.
     expect(find.text('AlpacaBridge not detected.'), findsNothing);
     expect(find.text('sudo apt install alpaca-bridge'), findsNothing);
+  });
+
+  testWidgets("a new profile starts with the rig's own bridge address, and "
+      'only a change reaches the draft', (tester) async {
+    final rig = FakeSectionRig({
+      ...rigDefaults,
+      'rig-setup': {
+        ...rigDefaults['rig-setup']!,
+        'alpaca_bridge_address': 'bridge.lan:6801',
+      },
+    });
+    final container = await _pump(
+      tester,
+      _FakeDiscoveryApi(failing: true),
+      rig: rig.api(),
+    );
+    await tester.pumpAndSettle();
+    final draft = container.read(wizardControllerProvider).draft;
+    expect(
+      tester.widget<TextField>(_addressField()).controller!.text,
+      'bridge.lan:6801',
+    );
+    expect(draft.alpacaBridgeAddress, isNull);
+    expect(draft.clearedFields, isEmpty);
+    final skip = find.widgetWithText(
+      TextButton,
+      'Skip — I\'m using a non-standard bridge address',
+    );
+    expect(tester.widget<TextButton>(skip).onPressed, isNotNull);
+
+    await tester.enterText(_addressField(), '');
+    await tester.pump();
+    expect(draft.clearedFields, {ClearableField.alpacaBridgeAddress});
+    expect(tester.widget<TextButton>(skip).onPressed, isNull);
+
+    await tester.enterText(_addressField(), ' other ');
+    await tester.pump();
+    expect(draft.alpacaBridgeAddress, 'other');
+    expect(draft.clearedFields, isEmpty);
+  });
+
+  testWidgets('an address the rig cannot use holds Next and the search back', (
+    tester,
+  ) async {
+    final container = await _pump(tester, _FakeDiscoveryApi());
+    expect(container.read(wizardStepValidProvider), isTrue);
+    VoidCallback? retry() => tester
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text('Retry detection'),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        )
+        .onPressed;
+    expect(retry(), isNotNull);
+    await tester.enterText(_addressField(), 'http://bridge');
+    await tester.pump();
+    expect(find.textContaining('Use host or host:port'), findsOneWidget);
+    expect(container.read(wizardStepValidProvider), isFalse);
+    expect(retry(), isNull);
+    expect(
+      container.read(wizardControllerProvider).draft.alpacaBridgeAddress,
+      isNull,
+    );
+    await tester.enterText(_addressField(), 'bridge');
+    await tester.pump();
+    expect(container.read(wizardStepValidProvider), isTrue);
+    expect(retry(), isNotNull);
+  });
+
+  testWidgets('a rig that cannot keep a bridge address says so', (tester) async {
+    await _pump(
+      tester,
+      _FakeDiscoveryApi(),
+      rig: FakeSectionRig({...rigDefaults}..remove('rig-setup')).api(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your rig needs newer software'), findsOneWidget);
+    expect(_addressField(), findsOneWidget);
   });
 }

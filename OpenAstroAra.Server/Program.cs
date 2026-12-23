@@ -187,7 +187,11 @@ public partial class Program {
         builder.Services.AddSingleton<AlpacaEquipmentDiscoveryService>();
         // #1298 — every filter-wheel listing also offers the driverless manual filter wheel.
         builder.Services.AddSingleton<IEquipmentDiscoveryService>(sp =>
-            new ManualDeviceDiscoveryService(sp.GetRequiredService<AlpacaEquipmentDiscoveryService>()));
+            new ManualDeviceDiscoveryService(
+                // The AlpacaBridge the profile names is asked by address too: a broadcast does not cross a router.
+                new BridgeAddressDiscoveryService(sp.GetRequiredService<AlpacaEquipmentDiscoveryService>(),
+                    sp.GetRequiredService<IAlpacaManagementClient>(),
+                    () => sp.GetRequiredService<IProfileStore>().GetRigSetup().AlpacaBridgeAddress)));
 
         // §28 SqliteFrameRepository — reads frames from the catalog with
         // sample data seeded on first init. Bulk ops still return placeholder

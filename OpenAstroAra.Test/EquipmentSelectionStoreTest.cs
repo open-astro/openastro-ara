@@ -437,6 +437,52 @@ namespace OpenAstroAra.Test {
             Assert.That(all, Is.Empty);
         }
 
+        // ── the list for a client that edits a profile: "none" and "could not be read" are different answers ──
+
+        private string ProfileAFile => EquipmentSelectionStore.ProfileFile(Path.Combine(_dir, "profiles"), ProfileA);
+
+        [Test]
+        public async Task The_remembered_list_names_its_profile_and_holds_devices_that_never_connected() {
+            using var store = ProfileStore(() => ProfileA);
+            await store.RememberAsync(Device(DeviceType.Camera, "cam", "Cam"), CancellationToken.None);
+            await store.RememberAsync(Device(DeviceType.Switch, "sw-a", "Power", number: 0), CancellationToken.None);
+            await store.RememberAsync(Device(DeviceType.Switch, "sw-b", "Relay", number: 1), CancellationToken.None);
+
+            var remembered = await store.ReadRememberedAsync(CancellationToken.None);
+
+            Assert.That(remembered.ProfileId, Is.EqualTo(ProfileA));
+            Assert.That(remembered.Devices, Is.EquivalentTo(await store.GetAllAsync(CancellationToken.None)));
+            Assert.That(remembered.Devices, Has.Count.EqualTo(3));
+        }
+
+        [Test]
+        public async Task A_profile_that_never_had_a_device_has_an_empty_list() {
+            using var store = ProfileStore(() => ProfileA);
+            Assert.That((await store.ReadRememberedAsync(CancellationToken.None)).Devices, Is.Empty);
+        }
+
+        [TestCase("{ not json")]
+        [TestCase("")]
+        [TestCase("null")]
+        [TestCase("{ \"Camera\": null }")]
+        public async Task A_damaged_list_is_an_error_and_not_an_empty_rig(string content) {
+            using var store = ProfileStore(() => ProfileA);
+            await File.WriteAllTextAsync(ProfileAFile, content);
+
+            await Assert.ThrowsAsync<RememberedEquipmentUnreadableException>(() => store.ReadRememberedAsync(CancellationToken.None));
+            var answer = await OpenAstroAra.Server.Endpoints.EquipmentEndpoints.GetRememberedAsync(store, CancellationToken.None);
+            Assert.That((answer as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode, Is.EqualTo(500));
+        }
+
+        [Test]
+        public async Task A_server_wide_list_that_could_not_be_handed_to_the_profile_is_an_error() {
+            await WriteLegacyAsync(Device(DeviceType.Camera, "rig-cam", "Cam"));
+            using var store = ProfileStore(() => ProfileA);
+            Directory.CreateDirectory(ProfileAFile + ".tmp"); // the hand-over copies through this path and cannot
+
+            await Assert.ThrowsAsync<RememberedEquipmentUnreadableException>(() => store.ReadRememberedAsync(CancellationToken.None));
+        }
+
         // ── #1157: one remembered device per single-instance group ──
         // Single-instance types (one mediator each) keep the bare "<Type>" key and exactly ONE entry per
         // canonical group (FlatDevice and CoverCalibrator are one group) after every write; a file that
