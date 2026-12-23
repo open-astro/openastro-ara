@@ -65,7 +65,7 @@ const STATE = {
     + 'startView pinchBaseFov lastClampReport araViewCaps araIdleThrottle'),
   // what was posted last, so that the same is not posted twice, and timers; the box
   // size last zoomed for
-  ...same('_msgTimer _frameBuildTimer _framingPosted _framingTimer _frameFitted'),
+  ...same('_msgTimer _frameBuildTimer _framingPosted _cardPosted _framingTimer _frameFitted'),
   // the zoom before the page fitted the box
   _frameZoom: ['clear', 'keep', 'keep', 'clear'],
   // never written

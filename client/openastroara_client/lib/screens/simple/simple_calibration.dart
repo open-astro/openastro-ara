@@ -17,9 +17,10 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../widgets/inline_choices.dart' show InlineConfirm;
+import 'phone_sheet.dart';
 import 'simple_preview_panel.dart' show SimpleShutterButton, formatExposure;
 import 'simple_device_windows.dart' show SimpleWindowButton;
-import 'simple_shell.dart' show SimplePanel, SimpleSegments, simpleRailScale;
+import 'simple_shell.dart' show SimpleSegments, simpleRailScale;
 import '../../util/reduce_motion.dart';
 
 TextStyle get _dim => kSimpleText.copyWith(color: AraColors.textSecondary);
@@ -459,23 +460,20 @@ class SimpleCalibrationPanel extends ConsumerWidget {
     final l = context.l10n;
     final tab = ref.watch(simpleCalibrationTabProvider);
     final progress = simpleCalibrationProgress(ref);
-    return SimplePanel(
+    final phone = PhoneLook.of(context);
+    return PanelFrame(
       key: const Key('simple-calibration-panel'),
       padding: const EdgeInsets.symmetric(
         horizontal: AraSpace.s16,
         vertical: AraSpace.s12,
       ),
-      child: SizedBox(
-        width: 340,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: AraSpace.s8,
-          children: [
-            Text(
-              l.shellModeCalibration,
-              style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-            ),
+      width: 340,
+          lines: [
+            if (!phone)
+              Text(
+                l.shellModeCalibration,
+                style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+              ),
             if (progress != null) ...[
               Text(
                 l.calibrationTaking(progress.done, progress.total),
@@ -493,6 +491,7 @@ class SimpleCalibrationPanel extends ConsumerWidget {
                 l.calibrationPlanRunningNote,
                 style: kSimpleText.copyWith(color: AraColors.accentInfo),
               ),
+            if (phone) const Divider(),
             SimpleSegments<SimpleCalibrationTab>(
               keyPrefix: 'simple-calibration-tab',
               shrinkToFit: true,
@@ -505,38 +504,51 @@ class SimpleCalibrationPanel extends ConsumerWidget {
               selected: tab,
               onPick: ref.read(simpleCalibrationTabProvider.notifier).set,
             ),
-            switch (tab) {
-              SimpleCalibrationTab.flats => const _FlatsTab(),
-              SimpleCalibrationTab.darks => const _DarksTab(),
-              SimpleCalibrationTab.guide => const _GuideCameraTab(),
-            },
+            PhoneLoose(
+              child: switch (tab) {
+                SimpleCalibrationTab.flats => const _FlatsTab(),
+                SimpleCalibrationTab.darks => const _DarksTab(),
+                SimpleCalibrationTab.guide => const _GuideCameraTab(),
+              },
+            ),
           ],
-        ),
-      ),
     );
   }
 }
 
 /// A section's dim label over its rows (the mock's `.sect`).
-Widget _section(String text, {Key? key}) => Padding(
-  key: key,
-  padding: const EdgeInsets.only(top: AraSpace.s8),
-  child: Text(text, style: kSimpleCaption),
-);
+Widget _section(String text, {Key? key}) => _Section(text, key: key);
+
+class _Section extends PanelHead {
+  const _Section(super.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AraSpace.s8),
+    child: Text(text, style: kSimpleCaption),
+  );
+}
 
 /// [rows] with a hairline between them, as the mock lists its sets.
-Widget _rows(List<Widget> rows) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    for (var i = 0; i < rows.length; i++) ...[
-      if (i > 0) const Divider(height: 1, color: AraColors.border),
-      ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Align(alignment: Alignment.centerLeft, child: rows[i]),
-      ),
+class _Rows extends StatelessWidget {
+  const _Rows(this.rows);
+
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < rows.length; i++) ...[
+        if (i > 0) const Divider(height: 1, color: AraColors.border),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Align(alignment: Alignment.centerLeft, child: rows[i]),
+        ),
+      ],
     ],
-  ],
-);
+  );
+}
 
 /// A set's row: what it is, the line under it and its pill.
 Widget _setRow(
@@ -582,13 +594,23 @@ Widget _onOffRow(
     Expanded(child: Text(label, style: kSimpleText)),
     // As wide as its words (pt-BR's "Ligado" was cut in a fixed 140 px),
     // as Focus's Measured stars.
-    SimpleSegments<bool>(
-      keyPrefix: id,
-      group: label,
-      expand: false,
-      options: [(true, l.deviceOn, 'on'), (false, l.deviceOff, 'off')],
-      selected: on,
-      onPick: onPick,
+    Builder(
+      builder: (context) => PhoneLook.of(context)
+          ? PhoneSwitch(
+              id: id,
+              on: on,
+              words: (l.deviceOn, l.deviceOff),
+              group: label,
+              onChanged: onPick,
+            )
+          : SimpleSegments<bool>(
+              keyPrefix: id,
+              group: label,
+              expand: false,
+              options: [(true, l.deviceOn, 'on'), (false, l.deviceOff, 'off')],
+              selected: on,
+              onPick: onPick,
+            ),
     ),
   ],
 );
@@ -652,10 +674,9 @@ class _FlatsTab extends ConsumerWidget {
     final light = ref.watch(simpleFlatLightProvider);
     final missing = _noFlats(session).length;
     final job = simpleCalibrationJob(context, ref);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PanelLines(
       spacing: AraSpace.s8,
-      children: [
+      lines: [
         _section(
           ref.watch(simpleCalibrationPickProvider) == null
               ? l.calibrationFlatsForSession(session.targetName)
@@ -666,7 +687,7 @@ class _FlatsTab extends ConsumerWidget {
                   session.targetName,
                 ),
         ),
-        _rows([
+        _Rows([
           for (final f in session.filtersUsed)
             _setRow(
               f.filterName.isEmpty ? '—' : f.filterName,
@@ -875,10 +896,9 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
       selectedColor: AraColors.selectionBg,
       onSelected: onSelected,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PanelLines(
       spacing: AraSpace.s8,
-      children: [
+      lines: [
         _section(
           l.calibrationLibraryCamera(lib?.camera ?? camera?.name ?? l.calibrationTabDarks),
           key: const Key('simple-calibration-library-camera'),
@@ -914,7 +934,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
         else
           // One row per gain and temperature (a plan uses one pair), its
           // darks under it once opened; a pair with one dark stays a row.
-          _rows([
+          _Rows([
             for (final MapEntry(key: id, value: sets) in groups.entries)
               if (sets.length == 1)
                 darkRow(id, sets.single, withSettings: true)
@@ -967,7 +987,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
         if (bias.isEmpty)
           Text(l.calibrationLibraryNone, style: _dim)
         else
-          _rows([
+          _Rows([
             for (final b in bias)
               _setRow(
                 [
@@ -1168,10 +1188,9 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
               ),
           ],
         );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PanelLines(
       spacing: AraSpace.s8,
-      children: [
+      lines: [
         if (unknown && busy)
           Text(l.calibrationGuideChecking, style: _dim)
         else if (unknown)
@@ -1203,7 +1222,7 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
             ),
           ),
         _section(l.calibrationGuideDarks),
-        _rows([
+        _Rows([
           _setRow(
             darks ? covers : unknown ? '—' : l.calibrationGuideNotBuilt,
             null,
@@ -1228,7 +1247,7 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
           darksFile: true,
         ),
         _section(l.calibrationGuideDefect),
-        _rows([
+        _Rows([
           _setRow(
             defects
                 ? l.calibrationGuideReady

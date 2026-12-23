@@ -22,6 +22,7 @@ import '../../widgets/imaging/polar_align_readout.dart';
 import '../../widgets/imaging/polar_aligner_block.dart';
 import '../../widgets/imaging/polar_flow.dart';
 import 'companion_portrait_shell.dart' show companionPortrait;
+import 'phone_sheet.dart';
 import 'simple_pole_star_question.dart';
 import 'simple_preflight.dart'
     show SimplePreflightStep, simplePreflightProvider, simplePreflightNext;
@@ -34,8 +35,7 @@ import 'simple_preview_panel.dart'
         kSimpleText;
 import 'simple_shell.dart'
     show
-        SimplePanel,
-        SimpleSegments,
+SimpleSegments,
         kSimpleGoStyle,
         kSimpleInset,
         kSimpleRailWidth,
@@ -373,7 +373,17 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         // readout rests on noisy solves.
         if (live.measurementNoisy)
           caution(l10n.polarNoisyMeasurement, const Key('simple-polar-noisy')),
-        if (total != null) ..._readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
+        if (total != null)
+          if (PhoneLook.of(context))
+            PhoneLoose(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: AraSpace.s8,
+                children: _readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
+              ),
+            )
+          else
+            ..._readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
         // The full panel's nudge, cut to two lines for the 248 px panel.
         if (_bolt.nudge case final altitude?)
           Text(
@@ -390,7 +400,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         // the measurement cannot confirm it.
         if (unconfirmed != null && !motorsBusy)
           caution(unconfirmed, const Key('simple-polar-unconfirmed')),
-        Row(
+        PanelFoot(child: Row(
           spacing: AraSpace.s8,
           children: [
             // Single waits for a tap before each frame; Loop shoots on its own.
@@ -414,7 +424,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
                 ),
               ),
           ],
-        ),
+        )),
       ],
       PolarFlowStep.returningHome => [
         const SizedBox(height: AraSpace.s8),
@@ -454,22 +464,33 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
       ],
     };
 
-    return SimplePanel(
+    return PanelFrame(
       padding: const EdgeInsets.all(AraSpace.s16),
-      child: SizedBox(
-        width: _panelWidth,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: AraSpace.s8,
-          children: [
+      width: _panelWidth,
+          lines: [
+            if (PhoneLook.of(context))
+              PhoneLoose(
+                child: PhoneSteps(
+                  steps: [
+                    l10n.polarStepHome,
+                    l10n.polarStepMeasure,
+                    l10n.polarStepAdjust,
+                    l10n.polarStepCheck,
+                  ],
+                  current: switch (step) {
+                    PolarFlowStep.ready => 0,
+                    PolarFlowStep.measuring => 1,
+                    PolarFlowStep.adjusting => 2,
+                    PolarFlowStep.goingHome || PolarFlowStep.checking => 3,
+                    PolarFlowStep.returningHome || PolarFlowStep.result => 4,
+                  },
+                ),
+              ),
             // On a phone this panel covers the frame that says it.
             if (live.isActive && live.usesMainCamera && _besidePanel(context, ref) == null)
               Text(l10n.paNoPreview, textAlign: TextAlign.center, style: kSimpleCaption),
             ...children,
           ],
-        ),
-      ),
     );
   }
 

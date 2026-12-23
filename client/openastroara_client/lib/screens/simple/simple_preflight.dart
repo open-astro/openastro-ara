@@ -18,6 +18,8 @@ export '../../state/simple_preflight_state.dart'
         simplePreflightProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import 'companion_portrait_shell.dart' show companionPortrait;
+import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel;
 
 
@@ -32,6 +34,7 @@ class SimplePreflightStrip extends ConsumerWidget {
     final step = ref.watch(simplePreflightProvider);
     if (step == null) return const SizedBox.shrink();
     final pilot = ref.read(simplePreflightProvider.notifier);
+    final l10n = context.l10n;
     final focused = ref.watch(nightFocusStateProvider) == SetupStepState.done;
     final aligned =
         ref.watch(nightPolarAlignStateProvider) == SetupStepState.done ||
@@ -40,6 +43,47 @@ class SimplePreflightStrip extends ConsumerWidget {
     final guiding = ref.watch(
       guiderStatusProvider.select((g) => g.value?.isCorrecting ?? false),
     );
+    if (companionPortrait(context, ref)) {
+      return SimplePanel(
+        key: const Key('preflight-strip'),
+        padding: const EdgeInsets.fromLTRB(AraSpace.s12, 6, AraSpace.s4, 6),
+        child: Row(
+          spacing: AraSpace.s4,
+          children: [
+            Expanded(
+              child: PhoneSteps(
+                steps: [
+                  for (final s in SimplePreflightStep.values) s.label(l10n),
+                ],
+                current: step.index,
+                skipped: {
+                  if (!planned) SimplePreflightStep.plan.index,
+                  if (!focused) SimplePreflightStep.focus.index,
+                  if (!aligned) SimplePreflightStep.polarAlign.index,
+                  if (!guiding) SimplePreflightStep.guide.index,
+                },
+              ),
+            ),
+            if (step.index > 0)
+              IconButton(
+                key: const Key('preflight-back'),
+                tooltip: l10n.simplePreflightBack,
+                onPressed: pilot.back,
+                icon: const Icon(Icons.chevron_left),
+              ),
+            TextButton(
+              key: const Key('preflight-skip'),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: pilot.next,
+              child: Text(l10n.simplePreflightSkip),
+            ),
+          ],
+        ),
+      );
+    }
     // Between a phone's edges, or its rails, only the current step has room for
     // its name; the others keep their number or mark.
     return LayoutBuilder(

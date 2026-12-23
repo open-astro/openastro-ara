@@ -142,9 +142,10 @@ Future<(ProviderContainer, FakeRig, RigLink)> _atTheMount(
       look,
       look == Look.full
           ? const Way(['tip:Mount'], shows: '#mount_pad_hint')
-          : const Way([
+          : Way([
               'tip:Settings',
-              '#simple-menu-nav-Devices',
+              // A phone's list names every device at once.
+              if (look != Look.phone) '#simple-menu-nav-Devices',
               '#simple-menu-nav-Mount',
             ], shows: '#simple-mount-pad-n'),
     ),

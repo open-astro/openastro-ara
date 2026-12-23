@@ -1411,6 +1411,42 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get shellGear => 'Gear';
+
+  @override
+  String get shellSettingsRigHint => 'Name, place, storage and help';
+
+  @override
+  String get shellSettingsOptics => 'Telescope and cameras';
+
+  @override
+  String get shellSettingsDevicesHint => 'Connect, add or remove';
+
+  @override
+  String get shellGearAll => 'All devices';
+
+  @override
+  String get shellMenu => 'Menu';
+
+  @override
+  String get polarStepHome => 'Home';
+
+  @override
+  String get polarStepMeasure => 'Measure';
+
+  @override
+  String get polarStepAdjust => 'Adjust';
+
+  @override
+  String get polarStepCheck => 'Check';
+
+  @override
+  String get shellMenuPages => 'Pages';
+
+  @override
+  String get shellDeckCalibration => 'Calib.';
+
+  @override
   String shellModeSemantics(String mode) {
     return 'Mode: $mode';
   }
@@ -1756,6 +1792,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String planEditTarget(String name) {
     return 'Edit $name';
   }
+
+  @override
+  String get planFindTarget => 'Find a target';
 
   @override
   String get planSearchObjects => 'Search objects';
@@ -7249,6 +7288,92 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get phoneSearch => 'Search';
+
+  @override
+  String get phoneSessions => 'Sessions';
+
+  @override
+  String get phoneCatalogs => 'Catalogs';
+
+  @override
+  String get phoneMoveMount => 'Move the mount?';
+
+  @override
+  String get phoneFilter => 'Filter';
+
+  @override
+  String phoneFilterCount(int count) {
+    return 'Filter · $count';
+  }
+
+  @override
+  String bestSortedBy(String sort) {
+    return 'Sort: $sort';
+  }
+
+  @override
+  String get bestSortScoreHint => 'Height, time left, moon and fit together';
+
+  @override
+  String get bestSortHoursHint => 'Most time left before dawn';
+
+  @override
+  String get bestSortTransitHint => 'Reaches its highest point first';
+
+  @override
+  String get bestSortAltitudeHint => 'Highest in the sky right now';
+
+  @override
+  String bestAbove(int deg) {
+    return 'above $deg°';
+  }
+
+  @override
+  String bestShowTargets(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Show $count targets',
+      one: 'Show 1 target',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bestHoursLeft(String hours) {
+    return '$hours h left';
+  }
+
+  @override
+  String bestHoursShort(String hours) {
+    return '$hours h';
+  }
+
+  @override
+  String bestFrom(String time) {
+    return 'from $time';
+  }
+
+  @override
+  String get bestFactLeft => 'left tonight';
+
+  @override
+  String get bestFactHighest => 'highest';
+
+  @override
+  String get bestFactPeak => 'at its best';
+
+  @override
+  String get bestFactWindow => 'Can be imaged';
+
+  @override
+  String get bestWhyHead => 'Why it is on the list';
+
+  @override
+  String get bestShowSky => 'Show on the Sky Map';
+
+  @override
   String get bestSeeAll => 'See all';
 
   @override
@@ -12013,6 +12138,42 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get shellGear => 'Equip.';
+
+  @override
+  String get shellSettingsRigHint => 'Nome, local, armazenamento e ajuda';
+
+  @override
+  String get shellSettingsOptics => 'Telescópio e câmeras';
+
+  @override
+  String get shellSettingsDevicesHint => 'Conectar, adicionar ou remover';
+
+  @override
+  String get shellGearAll => 'Todos';
+
+  @override
+  String get shellMenu => 'Menu';
+
+  @override
+  String get polarStepHome => 'Home';
+
+  @override
+  String get polarStepMeasure => 'Medir';
+
+  @override
+  String get polarStepAdjust => 'Ajustar';
+
+  @override
+  String get polarStepCheck => 'Verificar';
+
+  @override
+  String get shellMenuPages => 'Páginas';
+
+  @override
+  String get shellDeckCalibration => 'Calib.';
+
+  @override
   String shellModeSemantics(String mode) {
     return 'Modo: $mode';
   }
@@ -12360,6 +12521,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String planEditTarget(String name) {
     return 'Editar $name';
   }
+
+  @override
+  String get planFindTarget => 'Buscar um alvo';
 
   @override
   String get planSearchObjects => 'Buscar objetos';
@@ -17880,6 +18044,93 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String bestSubtitle(String time) {
     return 'para o resto da noite · atualizado $time';
   }
+
+  @override
+  String get phoneSearch => 'Buscar';
+
+  @override
+  String get phoneSessions => 'Sessões';
+
+  @override
+  String get phoneCatalogs => 'Catálogos';
+
+  @override
+  String get phoneMoveMount => 'Mover a montagem?';
+
+  @override
+  String get phoneFilter => 'Filtrar';
+
+  @override
+  String phoneFilterCount(int count) {
+    return 'Filtrar · $count';
+  }
+
+  @override
+  String bestSortedBy(String sort) {
+    return 'Ordem: $sort';
+  }
+
+  @override
+  String get bestSortScoreHint =>
+      'Altura, tempo restante, lua e enquadramento juntos';
+
+  @override
+  String get bestSortHoursHint => 'Mais tempo até o amanhecer';
+
+  @override
+  String get bestSortTransitHint => 'Chega primeiro ao ponto mais alto';
+
+  @override
+  String get bestSortAltitudeHint => 'Mais alto no céu agora';
+
+  @override
+  String bestAbove(int deg) {
+    return 'acima de $deg°';
+  }
+
+  @override
+  String bestShowTargets(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Mostrar $count alvos',
+      one: 'Mostrar 1 alvo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bestHoursLeft(String hours) {
+    return 'restam $hours h';
+  }
+
+  @override
+  String bestHoursShort(String hours) {
+    return '$hours h';
+  }
+
+  @override
+  String bestFrom(String time) {
+    return 'a partir de $time';
+  }
+
+  @override
+  String get bestFactLeft => 'restam hoje';
+
+  @override
+  String get bestFactHighest => 'ponto mais alto';
+
+  @override
+  String get bestFactPeak => 'no melhor momento';
+
+  @override
+  String get bestFactWindow => 'Pode ser fotografado';
+
+  @override
+  String get bestWhyHead => 'Por que está na lista';
+
+  @override
+  String get bestShowSky => 'Mostrar no Mapa do céu';
 
   @override
   String get bestSeeAll => 'Ver tudo';

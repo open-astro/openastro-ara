@@ -76,24 +76,6 @@
   #frame .bare-only { display: none; }
   .bare #frame span.bare-only { display: inline; }
   .bare #frame div.bare-only, .bare #frame button.bare-only { display: block; }
-  /* An upright phone (the shell's #1775 deck: under 600 px wide, portrait) has
-     no right rail, and the deck and the bottom row (16 + 192 + 8 + 56 + 8 px)
-     leave no room under the box. The card docks as a strip under the status
-     card (88 + 48 + 8 px): the angle beside its title, Snap beside the dial; it
-     stops 16 px short of the view centre, where the box sits. */
-  @media (max-width: 599px) and (orientation: portrait) {
-    .bare #frame { top: min(calc(144px + var(--cover, 0px)), calc(100% - 128px - var(--foot, 0px))); left: 16px; right: 16px; width: auto; max-height: max(min(calc(50% - 160px - var(--cover, 0px)), calc(100% - 294px - var(--cover, 0px) - var(--foot, 0px))), 120px); padding: 4px 12px 10px; }
-    .bare #frame .card-title { margin-bottom: 4px; }
-    .bare #frame .frow { position: absolute; top: 4px; right: 64px; height: 44px; padding: 0; gap: 8px; }
-    .bare #frame .frot { float: left; gap: 8px; padding: 0; }
-    .bare #frame .dial { width: 66px; height: 66px; }
-    .bare #frame .dial-hand { height: 27px; }
-    .bare #frame #f-snap { float: right; width: calc(100% - 178px); min-height: 66px; margin: 0; padding: 8px 10px; }
-    .bare #frame #f-msg, .bare #frame #f-dss { clear: both; }
-    /* The mosaic's rows stand under the dial, one under the other. */
-    .bare #frame .frow.mos { position: static; height: auto; padding: 2px 0; }
-    .bare #frame .mos-head { clear: both; }
-  }
   /* Simple Mode's Layers and Framing buttons, side by side; Framing only with a
      picked Target. Fixed widths, so the time bar beside them knows its place. */
   #bare-tools { display: none; left: auto; right: 104px; top: calc(88px + var(--cover, 0px)); gap: 8px; }
@@ -169,22 +151,6 @@
      goes back to now (renderTimeNote). An upright phone has its own row. */
   @media (min-width: 600px) and (max-width: 759px), (max-width: 599px) and (orientation: landscape) {
     .bare #timebar, .bare.pinned #t-note { display: none !important; }
-  }
-  /* An upright phone: no right rail. Layers and Framing on the right under the
-     strip; the time bar across, under the status card, and the line under it.
-     An open card (Framing, Layers) takes the time bar's place; the line then
-     stands under the card, which stops short of it, clear of the view centre. */
-  @media (max-width: 599px) and (orientation: portrait) {
-    .bare #bare-tools { right: 16px; }
-    .bare #timebar { top: calc(144px + var(--cover, 0px)) !important; left: 16px; right: 16px; }
-    .bare #timebar button { flex: 1; width: auto; min-width: 0; padding: 6px 4px; }
-    .bare.carded #timebar { display: none !important; }
-    .bare.pinned #t-note { top: calc(204px + var(--cover, 0px)); left: 16px; right: 16px; }
-    .bare.pinned.carded #t-note { top: max(min(calc(50% - 52px), calc(100% - 186px - var(--foot, 0px))), min(calc(272px + var(--cover, 0px)), calc(100% - 44px - var(--foot, 0px)))); }
-    .bare.pinned.carded #l-card, .bare.pinned.carded #frame { top: min(calc(144px + var(--cover, 0px)), calc(100% - 172px - var(--foot, 0px))); }
-    .bare #l-card { top: min(calc(144px + var(--cover, 0px)), calc(100% - 128px - var(--foot, 0px))); left: 16px; right: 16px; width: auto; max-height: max(calc(50% - 160px - var(--cover, 0px)), 120px); }
-    .bare.pinned.carded #l-card { max-height: max(min(calc(50% - 212px - var(--cover, 0px)), calc(100% - 346px - var(--cover, 0px) - var(--foot, 0px))), 120px); }
-    .bare.pinned.carded #frame { max-height: max(min(calc(50% - 212px - var(--cover, 0px)), calc(100% - 346px - var(--cover, 0px) - var(--foot, 0px))), 120px); }
   }
   button { font: inherit; font-size: 13px; font-weight: 500; color: var(--txt); background: transparent;
     border: none; border-radius: 8px; padding: 6px 11px; cursor: pointer;
@@ -295,6 +261,93 @@
   .bare #frame #f-snap { display: block; }
   #frame #f-snap:hover { background: rgba(255,255,255,0.14); }
   #frame #f-snap:disabled { opacity: .4; cursor: default; }
+  /* An upright phone (the shell's #1775 deck: under 600 px wide, portrait): no
+     right rail. Layers, Framing and Time stand under each other on the right
+     under the strip, the line of another hour beside them. An open card is a
+     sheet over the app's bottom rows (--foot), as the app's own panels are, and
+     the sky over it holds the camera box: at least 120 px of it. */
+  .up-only { display: none; }
+  #f-slide { flex: 1; min-width: 0; height: 44px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: none; }
+  #f-slide::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.25); }
+  #f-slide::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -11px; border-radius: 50%; background: #1976d2; border: 2px solid #fff; }
+  @media (max-width: 599px) and (orientation: portrait) {
+    .bare #bare-tools { right: 16px; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px;
+      background: var(--mat); border: 0.5px solid var(--hair); box-shadow: var(--shadow); }
+    .bare #bare-tools button { width: 58px; min-width: 0; min-height: 52px; padding: 5px 0; font-size: 12px; color: var(--dim);
+      background: transparent; border: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .bare #bare-tools button::before { content: ''; display: block; height: 22px; margin-bottom: 3px; background: currentColor;
+      -webkit-mask: var(--i) center / 22px no-repeat; mask: var(--i) center / 22px no-repeat; }
+    .bare #bare-tools button.on { background: #1976d2; color: #fff; }
+    #l-bare { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4l9 5-9 5-9-5zM3 14l9 5 9-5'/%3E%3C/svg%3E"); }
+    #f-bare { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4'/%3E%3C/svg%3E"); }
+    .bare #bare-tools #t-bare { display: block; --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2'/%3E%3C/svg%3E"); }
+    .bare #frame, .bare #l-card, .bare #timebar { box-sizing: border-box; top: auto !important; left: 16px; right: 16px; bottom: var(--foot, 152px);
+      width: auto; max-height: max(calc(100% - 208px - var(--cover, 0px) - var(--foot, 152px)), 120px); overflow-y: auto; padding: 0 12px 12px;
+      border-radius: 14px; }
+    .bare .up-only { display: block; }
+    .bare #frame .card-title, .bare #l-card .card-title, .bare #timebar .card-title { position: sticky; top: 0; z-index: 2; box-sizing: border-box;
+      min-height: 48px; margin: 0 -12px; padding: 4px 6px 4px 16px; font-size: 17px; font-weight: 600; background: rgb(26,26,26); }
+    /* Framing: the angle, the mosaic and the overlap as rows of one group. */
+    .bare #frame .rot-set, .bare #frame .mos-size, .bare #frame .mos-over { background: rgba(255,255,255,0.06); padding: 0 12px; }
+    .bare #frame .rot-set { display: grid; grid-template-columns: 1fr auto; align-items: center; border-radius: 12px 12px 0 0; padding-bottom: 2px; }
+    .bare #frame .rot-set .frow { order: 1; justify-content: flex-start; gap: 10px; min-height: 44px; padding: 0; }
+    .bare #frame .rot-set .val { font-size: 16px; font-weight: 600; }
+    .bare #frame .k, .bare #frame .mos-head { color: var(--txt); font-size: 15px; }
+    .bare #frame .frot { display: none; }
+    .bare #frame #f-slide-row { order: 3; grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
+    .bare #frame #f-slide-row button { width: 44px; height: 44px; padding: 0; font-size: 20px; }
+    .bare #frame #f-snap { order: 2; width: auto; margin: 0; padding: 0 0 0 8px; border: none; background: transparent; color: #90caf9; font-size: 0; text-align: right; }
+    .bare #frame #f-snap::after { content: attr(data-short); font-size: 14px; }
+    .bare #frame #f-snap[data-short=""] { display: none; }
+    .bare #frame .mos-size { display: flex; align-items: center; min-height: 52px; border-top: 0.5px solid var(--hair); }
+    .bare #frame .mos-size .frow { padding: 0; }
+    .bare #frame .mos-head { flex: 1; margin: 0; font-weight: 400; letter-spacing: 0; text-transform: none; }
+    .bare #frame .mos-size .k { display: none; }
+    .bare #frame .mos-size .mos + .mos::before { content: '×'; margin: 0 6px; color: var(--dim); }
+    .bare #frame .mos-size .stp .val { min-width: 20px; }
+    .bare #frame .mos-over { min-height: 52px; border-top: 0.5px solid var(--hair); border-radius: 0 0 12px 12px; }
+    .bare #frame .mos-over .stp .val { min-width: 40px; }
+    /* A single frame: the row stays, so the sheet keeps its height. */
+    .bare #frame.one .mos-over .stp { display: none; }
+    .bare #frame.one .mos-over::after { content: 'one panel'; font-size: 15px; color: var(--dim); }
+    .bare #frame #f-mosaic { min-height: 18px; margin: 8px 4px 0; }
+    .bare #frame #f-mosaic:empty::before { content: attr(data-one); }
+    .bare #frame #f-panels { display: block !important; min-height: 50px; font-size: 16px; background: #1976d2; color: #fff; }
+    /* Layers: a tile each, and one height for both tabs. */
+    .bare #l-card { height: 296px; }
+    .bare #l-card .l-tabs button.on { background: #1976d2; color: #fff; }
+    .bare #l-sky:not([hidden]) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+    .bare #l-sky .cat-group, .bare #l-sky .sw, .bare #l-sky .l-row > span:first-child { display: none; }
+    .bare #l-sky .l-row { flex-direction: column; justify-content: center; gap: 6px; min-height: 76px; padding: 6px 2px; border-radius: 12px;
+      background: rgba(255,255,255,0.09); }
+    .bare #l-sky .l-row::before { content: ''; width: 24px; height: 24px; background: currentColor;
+      -webkit-mask: var(--i) center / 24px no-repeat; mask: var(--i) center / 24px no-repeat; }
+    .bare #l-sky .l-row::after { content: attr(data-short); font-size: 13px; }
+    .bare #l-sky .l-row.on { background: #1976d2; color: #fff; }
+    #l-sky [data-disp="dsos"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14M2 12h3M19 12h3M12 2v3M12 19v3'/%3E%3C/svg%3E"); }
+    #l-sky [data-disp="constellationLines"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 18L9 8l6 4 4-7M5 18h.1M9 8h.1M15 12h.1M19 5h.1'/%3E%3C/svg%3E"); }
+    #l-sky [data-disp="constellationArt"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.5 6 6.5 .5-5 4 1.5 6.5-5.5-3.5L6.5 20 8 13.5l-5-4L9.5 9z'/%3E%3C/svg%3E"); }
+    #l-sky [data-disp="equatorialGrid"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18'/%3E%3C/svg%3E"); }
+    #l-sky [data-disp="azimuthalGrid"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 19h18M5 19a7 7 0 0 1 14 0M12 5v14M8 19a4 7 0 0 1 8 0'/%3E%3C/svg%3E"); }
+    #l-sky [data-disp="dss"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4M15.500 9h.1'/%3E%3C/svg%3E"); }
+    #l-sky [data-disp="atmosphere"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8'/%3E%3C/svg%3E"); }
+    #l-sky [data-disp="landscape"] { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 19l6-10 4 6 3-4 7 8z'/%3E%3C/svg%3E"); }
+    /* Time: an hour back, the hour, an hour on; then Tonight and Now. */
+    .bare #timebar { display: none !important; }
+    .bare.timed #timebar { display: flex !important; flex-wrap: wrap; gap: 8px; transform: none; }
+    .bare #timebar .card-title { flex: 1 0 100%; order: 0; display: flex; }
+    .bare #timebar button { width: auto; min-width: 0; min-height: 50px; padding: 6px 4px; font-size: 16px; border-radius: 12px; background: rgba(255,255,255,0.09); }
+    .bare #timebar .card-title .close { min-width: 44px; min-height: 40px; background: transparent; }
+    .bare #timebar #t-1h { order: 1; flex: 0 0 72px; }
+    .bare #timebar #t-big { order: 2; flex: 1; align-self: center; text-align: center; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .bare #timebar #t-big small { display: block; font-size: 13px; font-weight: 400; color: var(--dim); }
+    .bare #timebar #t\+1h { order: 3; flex: 0 0 72px; }
+    .bare #timebar #t-tonight, .bare #timebar #t-now { order: 4; flex: 1 1 40%; }
+    .bare #timebar #t-now { background: #1976d2; color: #fff; }
+    .bare #timebar #t-now.on { background: rgba(255,255,255,0.05); color: var(--dim); box-shadow: none; }
+    .bare.pinned #t-note { top: calc(88px + var(--cover, 0px)); left: 16px; right: 98px; max-width: none; width: fit-content; }
+    .bare.behind #frame, .bare.behind #l-card { visibility: hidden; }
+  }
   /* A short view (a laptop window): tighter rows and a smaller dial so the
      card fits without scrolling. */
   @media (max-height: 560px) {
@@ -359,6 +412,7 @@
 <div id="bare-tools" class="ui">
   <button id="l-bare" title="Sky layers and catalogue rings" aria-pressed="false">Layers</button>
   <button id="f-bare" title="Camera box on the picked Target" aria-pressed="false">Framing</button>
+  <button id="t-bare" class="up-only" title="The hour the sky shows" aria-pressed="false">Time</button>
 </div>
 
 <!-- Simple Mode's Layers card: the same switches as the full UI's Display and
@@ -381,9 +435,11 @@
 <div id="t-note" class="ui" role="status"></div>
 
 <div id="timebar" class="ui" style="display:none; top: 10px;">
+  <div class="card-title up-only">Time<button class="close" id="t-close" title="Hide">✕</button></div>
   <button id="t-1h">−1h</button>
   <button id="t+1h">+1h</button>
   <span id="clock">—</span>
+  <div id="t-big" class="up-only"><span id="t-at"></span><small id="t-from"></small></div>
   <button id="t-tonight">Tonight</button>
   <button id="t-now" class="on">Now</button>
 </div>
@@ -429,22 +485,31 @@
   <div class="card-title">Framing<button class="close" id="f-close" title="Hide">✕</button></div>
   <div class="frow full-only"><span class="k">RA</span><span class="val" id="f-ra">—</span></div>
   <div class="frow full-only"><span class="k">Dec</span><span class="val" id="f-dec">—</span></div>
+  <div class="rot-set">
   <div class="frow"><span class="k">Rotation</span><span class="val" id="f-rot">0°</span></div>
   <div class="frot">
     <button id="f-rot-" title="−1°">−</button>
     <div id="f-dial" class="dial" title="Drag to rotate"><div class="dial-hand"></div></div>
     <button id="f-rot+" title="+1°">+</button>
   </div>
+  <div id="f-slide-row" class="up-only">
+    <button id="f-slide-" aria-label="One degree less">−</button>
+    <input id="f-slide" type="range" min="0" max="359" step="1" value="0" aria-label="Rotation">
+    <button id="f-slide+" aria-label="One degree more">+</button>
+  </div>
   <button id="f-snap" title="Turn the box so its long side lies along this object's catalogue position angle">Snap to catalogue angle</button>
+  </div>
+  <div class="mos-size">
   <div class="mos-head bare-only">Mosaic</div>
   <div class="frow mos"><span class="k"><span class="full-only">Columns</span><span class="bare-only">Across</span></span>
-    <div class="stp"><button id="f-col-">−</button><span class="val" id="f-col">1</span><button id="f-col+">+</button></div>
+    <div class="stp"><button id="f-col-" aria-label="One panel less across">−</button><span class="val" id="f-col">1</span><button id="f-col+" aria-label="One panel more across">+</button></div>
   </div>
   <div class="frow mos"><span class="k"><span class="full-only">Rows</span><span class="bare-only">Down</span></span>
-    <div class="stp"><button id="f-row-">−</button><span class="val" id="f-row">1</span><button id="f-row+">+</button></div>
+    <div class="stp"><button id="f-row-" aria-label="One panel less down">−</button><span class="val" id="f-row">1</span><button id="f-row+" aria-label="One panel more down">+</button></div>
   </div>
-  <div class="frow mos"><span class="k">Overlap</span>
-    <div class="stp"><button id="f-ov-">−</button><span class="val" id="f-ov">10%</span><button id="f-ov+">+</button></div>
+  </div>
+  <div class="frow mos mos-over"><span class="k">Overlap</span>
+    <div class="stp"><button id="f-ov-" aria-label="Less overlap">−</button><span class="val" id="f-ov">10%</span><button id="f-ov+" aria-label="More overlap">+</button></div>
   </div>
   <div id="f-mosaic" class="bare-only"></div>
   <button id="f-panels" class="bare-only">Add the panels to the plan</button>
@@ -695,6 +760,16 @@ function renderTimeNote() {
   var pinned = pinnedMs !== null;
   document.documentElement.classList.toggle('pinned', pinned);
   document.getElementById('t-note').textContent = pinned ? timeNote(pinnedMs, Date.now()) : '';
+  var ms = pinned ? pinnedMs : Date.now();
+  document.getElementById('t-at').textContent = new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('t-from').textContent = hoursFrom(ms, Date.now());
+}
+// How far the hour shown is from now, for the Time sheet: "2 h from now".
+function hoursFrom(ms, now) {
+  var h = Math.round((ms - now) / 360000) / 10, n = Math.abs(h);
+  if (n < 0.1) return 'now';
+  var d = Math.round(n / 24);
+  return (n >= 48 ? d + ' days' : (n >= 10 ? Math.round(n) : n) + ' h') + (h > 0 ? ' from now' : ' ago');
 }
 // "The sky at 01:00, not now"; with the day too when it is a day or more away.
 function timeNote(ms, now) {
@@ -776,6 +851,11 @@ function bestName(names) {
 function postSelection(obj, again) {
   if (!document.documentElement.classList.contains('bare')) return;
   if (obj && pinnedMs !== null) obj.altDeg = altitudeAt(obj.raHours, obj.decDeg, Date.now());
+  // Upright the app's card of it takes the sheet's place.
+  if (obj && !again && uprightPhone()) {
+    if (layersOpen()) hideDisplay();
+    if (timeOpen()) toggleTimeCard(false);
+  }
   say({ type: 'selection', object: obj, again: again });
 }
 // What is picked, seen from another place or at another hour: its card, and the
@@ -1349,6 +1429,8 @@ function changeLook(bare) {
     placePick = simplePick.place;
     frameAgain(simplePick.frame);
   }
+  if (timeOpen()) toggleTimeCard(false);
+  _cardPosted = '';
   CHART = bare;
   document.documentElement.classList.toggle('bare', bare);
   renderFramePanel();
@@ -1554,15 +1636,18 @@ function layerHead(text) {
 function renderLayerCard() {
   var sky = document.getElementById('l-sky');
   sky.textContent = '';
-  [['Sky', [['dsos', 'Deep-sky objects'], ['constellationLines', 'Constellation lines'],
-    ['constellationArt', 'Constellation art'], ['equatorialGrid', 'Equatorial grid'],
-    ['azimuthalGrid', 'Azimuthal grid']]],
-   ['Picture and horizon', [['dss', 'DSS2 sky survey'], ['atmosphere', 'Atmosphere'], ['landscape', 'Landscape']]],
+  // The last is an upright phone's word, on a tile.
+  [['Sky', [['dsos', 'Deep-sky objects', 'Objects'], ['constellationLines', 'Constellation lines', 'Lines'],
+    ['constellationArt', 'Constellation art', 'Art'], ['equatorialGrid', 'Equatorial grid', 'Eq. grid'],
+    ['azimuthalGrid', 'Azimuthal grid', 'Alt grid']]],
+   ['Picture and horizon', [['dss', 'DSS2 sky survey', 'Survey'], ['atmosphere', 'Atmosphere', 'Air'], ['landscape', 'Landscape', 'Ground']]],
   ].forEach(function (group) {
     sky.appendChild(layerHead(group[0]));
     group[1].forEach(function (layer) {
       var row = layerSwitch(layer[1], dispState(layer[0]), function () { dispToggle(layer[0]); });
       row.dataset.disp = layer[0];
+      row.dataset.short = layer[2];
+      row.setAttribute('aria-label', layer[1]);
       sky.appendChild(row);
     });
   });
@@ -1582,11 +1667,37 @@ function layersOpen() { return document.getElementById('l-card').style.display =
 // An open card (Framing, Layers) takes the time bar's place on a phone.
 function markCards() {
   document.documentElement.classList.toggle('carded', !!frameOn || layersOpen());
+  postCard();
 }
+// Upright a phone has no room for a card and the app's own over the bottom rows:
+// the app hears which one of this page's is open.
+var _cardPosted = '';
+function postCard() {
+  var open = frameOn ? 'frame' : layersOpen() ? 'layers' : timeOpen() ? 'time' : '';
+  if (!CHART || open === _cardPosted) return;
+  _cardPosted = open;
+  say({ type: 'card', open: open });
+}
+// The hours as a sheet: an upright phone's Time button. Elsewhere the bar shows
+// all the time, and the class does nothing.
+function timeOpen() { return document.documentElement.classList.contains('timed'); }
+function toggleTimeCard(on) {
+  if (on) {                                  // one card at a time
+    if (frameOn) toggleFrame(false);
+    hideDisplay();
+  }
+  document.documentElement.classList.toggle('timed', on);
+  var btn = document.getElementById('t-bare');
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  postCard();
+}
+function uprightPhone() { return CHART && window.innerWidth < 600 && window.innerHeight >= window.innerWidth; }
 function toggleLayerCard() {
   var open = !layersOpen();
   if (!open) { hideDisplay(); return; }
   if (frameOn) toggleFrame(false);           // one card at a time
+  if (timeOpen()) toggleTimeCard(false);
   document.getElementById('l-card').style.display = 'block';
   var btn = document.getElementById('l-bare');
   btn.classList.add('on');
@@ -1674,6 +1785,8 @@ function wireDisplay() {
   document.getElementById('disp-close').onclick = hideDisplay;
   document.getElementById('l-bare').onclick = function () { toggleLayerCard(); };
   document.getElementById('l-close').onclick = function () { hideDisplay(); };
+  document.getElementById('t-bare').onclick = function () { toggleTimeCard(!timeOpen()); };
+  document.getElementById('t-close').onclick = function () { toggleTimeCard(false); };
   document.getElementById('l-tab-sky').onclick = function () { showLayerTab(false); };
   document.getElementById('l-tab-cat').onclick = function () { showLayerTab(true); };
   Array.prototype.forEach.call(document.querySelectorAll('#display .cat-row'), function (row) {
@@ -2175,8 +2288,10 @@ function frameRoom() {
   var side = W > H ? 104 : 0, bottom = H - foot;
   var top = Math.max(72, Math.min(72 + cover, bottom - 60));
   var under = note.height > 0 && note.top >= card.bottom - 1 ? note.bottom : card.bottom;
+  // Upright the card stands on the bottom rows, and the line over the sky.
+  var over = Math.max(top, note.height > 0 && note.bottom <= card.top ? note.bottom : 0);
   var best = null;
-  [[side, under, W - side, bottom], [side, top, card.left, bottom], [card.right, top, W - side, bottom]]
+  [[side, over, W - side, card.top], [side, under, W - side, bottom], [side, top, card.left, bottom], [card.right, top, W - side, bottom]]
     .forEach(function (r) {
       var w = r[2] - r[0], h = r[3] - r[1];
       if (!best || Math.min(w, h) > Math.min(best.w, best.h)) best = { x: r[0], y: r[1], w: w, h: h };
@@ -2292,6 +2407,7 @@ function setFrameCoordText() {
 
 function renderFramePanel() {
   document.getElementById('f-rot').textContent = frameRotDeg + '°';
+  document.getElementById('f-slide').value = frameRotDeg;
   var _hand = document.querySelector('#f-dial .dial-hand');
   if (_hand) _hand.style.transform = 'rotate(' + frameRotDeg + 'deg)';
   document.getElementById('f-col').textContent = frameCols;
@@ -2332,6 +2448,9 @@ function renderFramePanel() {
   var snapBtn = document.getElementById('f-snap');
   snapBtn.textContent = 'Snap to catalogue angle' + (frameCatPaDeg == null ? '' : ' (' + snapDialDeg() + '°)');
   snapBtn.disabled = !snapEnabled();
+  // An upright phone's words for it; none without an angle, and no button.
+  snapBtn.setAttribute('aria-label', snapBtn.textContent);
+  snapBtn.setAttribute('data-short', frameCatPaDeg == null ? '' : 'Line up · ' + snapDialDeg() + '°');
   var bareBtn = document.getElementById('f-bare');
   bareBtn.style.display = CHART && frameRaDeg != null ? 'block' : 'none';
   bareBtn.classList.toggle('on', frameOn);
@@ -2347,11 +2466,15 @@ function renderFramePanel() {
     cover = ' · covers ' + deg(optics.fovWDeg * (1 + (frameCols - 1) * step)) + ' × '
       + deg(optics.fovHDeg * (1 + (frameRows - 1) * step));
   }
-  document.getElementById('f-mosaic').textContent = panels > 1 ? panels + ' panels' + cover : '';
+  document.getElementById('frame').classList.toggle('one', panels === 1);
+  var mosaicEl = document.getElementById('f-mosaic');
+  mosaicEl.textContent = panels > 1 ? panels + ' panels' + cover : '';
+  mosaicEl.setAttribute('data-one', cover.replace(' · c', 'C'));
   var panelsBtn = document.getElementById('f-panels');
   panelsBtn.style.display = panels > 1 ? '' : 'none';
-  panelsBtn.textContent = 'Add ' + panels + ' panels to the plan';
-  panelsBtn.disabled = !(frameOn && frameRaDeg != null && okOptics);
+  // One panel: an upright phone's card has the app's Image this on it.
+  panelsBtn.textContent = panels > 1 ? 'Add ' + panels + ' panels to the plan' : 'Image this';
+  panelsBtn.disabled = !(frameOn && frameRaDeg != null && (panels > 1 ? okOptics : frameTargetRaDeg != null));
   // The readout needs the daemon (camera + solver): offline the button stays quiet.
   document.getElementById('f-rotcam').disabled = !(API && frameRaDeg != null);
   setFrameCoordText();
@@ -2418,6 +2541,8 @@ function toggleFrame(on) {
   // An open card takes the time bar's place on a phone (markCards).
   var root = document.documentElement;
   if (root) root.classList.toggle('carded', frameOn || document.getElementById('l-card').style.display === 'block');
+  if (frameOn && timeOpen()) toggleTimeCard(false);
+  postCard();
   if (frameOn) {
     // Only one left drawer at a time; unlock so the sky can be panned to move
     // the frame, and seed the box on the current view centre. (`= 0`, not
@@ -2486,6 +2611,9 @@ function wireFrame() {
   ['pointerup', 'pointercancel'].forEach(function (ev) { dial.addEventListener(ev, function () { dialing = false; }); });
   holdRepeat('f-rot-', function () { setRot(frameRotDeg - 1); });
   holdRepeat('f-rot+', function () { setRot(frameRotDeg + 1); });
+  holdRepeat('f-slide-', function () { setRot(frameRotDeg - 1); });
+  holdRepeat('f-slide+', function () { setRot(frameRotDeg + 1); });
+  document.getElementById('f-slide').addEventListener('input', function (e) { setRot(+e.target.value); });
   document.getElementById('f-col-').onclick = function () { frameCols = Math.max(1, frameCols - 1); updateFrame(); };
   document.getElementById('f-col+').onclick = function () { frameCols = Math.min(8, frameCols + 1); updateFrame(); };
   document.getElementById('f-row-').onclick = function () { frameRows = Math.max(1, frameRows - 1); updateFrame(); };
@@ -2563,7 +2691,9 @@ function mosaicPanels() {
 // the app, which adds them to Simple Mode's plan with its filters and times. For
 // the look and the rig it was pressed in only, as Create Run.
 function addMosaicToPlan() {
-  if (!CHART || !frameOn || frameRaDeg == null || frameCols * frameRows < 2 || !optics || !optics.ok) return;
+  if (!CHART || !frameOn || frameRaDeg == null) return;
+  if (frameCols * frameRows < 2) { say({ type: 'imageThis', turn: LOOK_TURN }); return; }
+  if (!optics || !optics.ok) return;
   var btn = document.getElementById('f-panels');
   btn.disabled = true;
   say({

@@ -23,7 +23,9 @@ sealed class Entry {
 ///  * `tip:Night mode`      a button, by the start of its tooltip
 ///  * `#simple-library`     a widget, by its key
 ///  * `section:focus`       a section of Simple: the rail on a desktop, the
-///                          section strip on a phone
+///                          menu on a phone. There a section, `#simple-library`
+///                          and `#simple-info` are in the menu of the bottom
+///                          bar, which the tests open first
 ///  * `type:M 31`           types into the text field on the screen
 ///  * `sky:f-add`           a control drawn by the sky page itself, by its id
 ///                          in `assets/stellarium/index.html`
@@ -92,6 +94,9 @@ const pageHolders = {
   'SettingsShell',
   'OptionsTab',
   'SimplePanel',
+  'PhoneSheet',
+  'PhonePageSheet',
+  '_GearPanel',
   'FitPane',
   'GenericPlaceholderPanel',
   '_RailTab',
@@ -224,6 +229,10 @@ const features = <Feature>[
   Feature(
     'App language',
     simple: Way(['tip:Settings'], shows: 'Language'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+    ], shows: 'Language'),
     full: Way(['tip:Settings', 'Language / Idioma'], shows: '#app-language'),
     covers: ['app.language', 'AppLanguagePanel'],
   ),
@@ -236,12 +245,21 @@ const features = <Feature>[
   Feature(
     'Help and how to report a bug',
     simple: Way(['tip:Settings', '#simple-help'], shows: 'Copy diagnostics'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+      '#simple-help',
+    ], shows: 'Copy diagnostics'),
     full: Way(['tip:Help'], shows: 'Copy diagnostics'),
     covers: ['_HelpDialog'],
   ),
   Feature(
     'Bug report and the app log',
     simple: Way(['tip:Settings'], shows: 'Send me a bug report'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+    ], shows: 'Send me a bug report'),
     full: Way([
       'tip:Settings',
       'Logs & bug report',
@@ -274,7 +292,7 @@ const features = <Feature>[
     'Version and licences',
     simple: Way(['#simple-ara-mark'], shows: '#simple-ara-licenses'),
     full: Way(['tip:Settings', 'About'], shows: 'Open-source licenses'),
-    covers: ['app.changelog', 'AboutPanel', '_AraSheet'],
+    covers: ['app.changelog', 'AboutPanel', '_AraSheet', '_AraPhoneSheet'],
   ),
 
   // ----------------------------------------------------------------- Safety
@@ -502,6 +520,11 @@ const features = <Feature>[
       'tip:Settings',
       '#simple-pre-sleep',
     ], shows: '#pre-sleep-refresh'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+      '#simple-pre-sleep',
+    ], shows: '#pre-sleep-refresh'),
     full: Way(['Checklist', 'Before you sleep'], shows: 'Refresh'),
     covers: ['_PreSleepPane', 'PreflightChecklistDialog'],
   ),
@@ -510,11 +533,19 @@ const features = <Feature>[
   Feature(
     'Switch rig',
     simple: Way(['tip:Settings'], shows: '#simple-rig-change-rig'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+    ], shows: '#simple-rig-change-rig'),
     full: Way(['Launchpad'], shows: 'Back to the launchpad?'),
   ),
   Feature(
     'Switch, add or import a profile',
     simple: Way(['tip:Settings'], shows: '#simple-rig-change-profile'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+    ], shows: '#simple-rig-change-profile'),
     full: Way([
       'tip:Settings',
       'Active profile',
@@ -593,12 +624,20 @@ const features = <Feature>[
   Feature(
     'Telescope and camera numbers',
     simple: Way(['tip:Settings'], shows: '#simple-rig-focal'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+    ], shows: '#simple-rig-focal'),
     full: Way(['tip:Settings', 'Optics (FOV)'], shows: 'Focal length (mm)'),
     covers: ['img.optics', 'OpticsPanel'],
   ),
   Feature(
     'Where you observe',
     simple: Way(['tip:Settings'], shows: '#simple-rig-lat'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+    ], shows: '#simple-rig-lat'),
     full: Way([
       'tip:Settings',
       'Where you observe',
@@ -690,6 +729,10 @@ const features = <Feature>[
   Feature(
     'Choose the drive for frames, check it and eject it',
     simple: Way(['tip:Settings'], shows: '#simple-storage-choose'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Rig',
+    ], shows: '#simple-storage-choose'),
     full: Way(['tip:Settings', 'Storage'], shows: 'Change…'),
     covers: ['session.storage', 'StoragePanel', 'StorageDriveChooser'],
   ),
@@ -756,6 +799,10 @@ const features = <Feature>[
       'tip:Settings',
       '#simple-menu-nav-Camera',
     ], shows: '#simple-camera-cooler-on'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Camera',
+    ], shows: '#simple-camera-cooler-switch'),
     full: Way(['tip:Camera'], shows: 'Target temperature (°C)'),
     covers: ['eq.camera', 'EquipmentCameraPanel', 'SimpleCameraWindow'],
   ),
@@ -1066,6 +1113,10 @@ const features = <Feature>[
       'tip:Settings',
       '#simple-menu-nav-Focuser',
     ], shows: '#simple-focuser-plans-on'),
+    phone: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Focuser',
+    ], shows: '#simple-focuser-plans-switch'),
     full: Way(['tip:Settings', 'Autofocus'], shows: 'Autofocus during plans'),
   ),
   Feature(
@@ -1333,12 +1384,12 @@ const features = <Feature>[
     simple: Way(['#simple-best-open'], shows: '#best-screen'),
     phone: Way(['section:best'], shows: '#best-screen'),
     full: Way(["Planning", "Tonight's Sky"], shows: 'Plan my night'),
-    covers: ['TonightsBestScreen', 'TonightSkyPanel'],
+    covers: ['TonightsBestScreen', 'PhoneBestPage', 'TonightSkyPanel'],
   ),
   Feature(
     'Sort and filter the best targets',
     simple: Way(['#simple-best-open'], shows: '#best-sort-score'),
-    phone: Way(['section:best'], shows: '#best-sort-score'),
+    phone: Way(['section:best', '#best-sort'], shows: '#best-sort-score'),
     full: Way([
       'Planning',
       "Tonight's Sky",
@@ -1619,7 +1670,7 @@ const features = <Feature>[
   Feature(
     'Sky Album',
     simple: Way(['#simple-album'], shows: 'Collected'),
-    phone: Way(['section:album'], shows: 'Collected'),
+    phone: Way(['section:album'], shows: '#album-catalogs'),
     full: Way(['Sky Album'], shows: 'Collected'),
     covers: ['SkyAlbumScreen'],
   ),

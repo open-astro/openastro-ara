@@ -56,6 +56,19 @@ List<Object?> _waitingSwitch() => [
 void _changed(RigLink link, String type) =>
     link.send('equipment.state_changed', {'device_type': type, 'device_id': 'd'});
 
+/// Where [look] says that it waits: a button in the top bar, or, on a phone, a
+/// tile under its Gear button. [_showGear] first.
+Finder _chip(Look look, String words) =>
+    look == Look.phone ? find.bySemanticsLabel(words) : find.byTooltip(words);
+
+/// A phone's devices are under its Gear button.
+Future<void> _showGear(WidgetTester tester, Look look) async {
+  if (look != Look.phone) return;
+  if (find.byKey(const Key('simple-gear-panel')).evaluate().isNotEmpty) return;
+  await tester.tap(find.byKey(const Key('simple-gear-button')));
+  await settle(tester);
+}
+
 /// After a boot the rig tries a device that does not answer yet again by itself,
 /// such as a mount that joins its Wi-Fi late (#1901). Both looks say so in the
 /// same words, and raise no alarm for it.
@@ -68,14 +81,15 @@ void main() {
         final link = RigLink();
         final rig = FakeRig({_mount: _waiting(_mount)});
         final shell = await showLook(tester, look, rig, socket: link.call);
+        await _showGear(tester, look);
         for (final state in ['connecting', 'error', 'connecting']) {
           rig.answers[_mount] = _waiting(_mount, state);
           _changed(link, 'telescope');
           await settle(tester);
-          expect(find.byTooltip('Waiting for the mount'), findsOneWidget, reason: state);
+          expect(_chip(look, 'Waiting for the mount'), findsOneWidget, reason: state);
           expect(find.textContaining("didn't connect"), findsNothing, reason: 'nothing failed');
         }
-        await tester.tap(find.byTooltip('Waiting for the mount'));
+        await tester.tap(_chip(look, 'Waiting for the mount'));
         await settle(tester);
         expect(find.text('Waiting for the mount. $_why'), findsOneWidget);
         expect(find.textContaining('Reading'), findsNothing);
@@ -84,7 +98,7 @@ void main() {
         _changed(link, 'telescope');
         await settle(tester);
         expect(find.textContaining('Waiting for the mount'), findsNothing);
-        expect(find.byTooltip('Waiting for the mount'), findsNothing);
+        expect(_chip(look, 'Waiting for the mount'), findsNothing);
         await closeLook(tester, shell);
       });
 
@@ -98,7 +112,7 @@ void main() {
           final rig = FakeRig({_mount: _waiting(_mount, state)});
           final shell = await showLook(tester, look, rig);
           if (look == Look.full) {
-            await tester.tap(find.byTooltip('Waiting for the mount'));
+            await tester.tap(_chip(look, 'Waiting for the mount'));
             await settle(tester);
             await tester.tap(find.byTooltip(button));
             await settle(tester);
@@ -136,8 +150,9 @@ void main() {
         link.comeBack();
         await tester.pump(const Duration(seconds: 2));
         await settle(tester);
+        await _showGear(tester, look);
         for (final device in ['mount', 'guider', 'switch box']) {
-          expect(find.byTooltip('Waiting for the $device'), findsOneWidget);
+          expect(_chip(look, 'Waiting for the $device'), findsOneWidget);
         }
         await closeLook(tester, shell);
       });
@@ -145,32 +160,36 @@ void main() {
       testWidgets('the guider that answers at last is shown, although the rig pushes nothing for it', (tester) async {
         final rig = FakeRig({_guider: _waiting(_guider)});
         final shell = await showLook(tester, look, rig);
-        expect(find.byTooltip('Waiting for the guider'), findsOneWidget);
+        await _showGear(tester, look);
+        expect(_chip(look, 'Waiting for the guider'), findsOneWidget);
         rig.answers[_guider] = _waiting(_guider, 'connecting');
         await tester.pump(const Duration(seconds: 11));
         await settle(tester);
-        expect(find.byTooltip('Waiting for the guider'), findsOneWidget);
+        expect(_chip(look, 'Waiting for the guider'), findsOneWidget);
         rig.answers[_guider] = rigAnswers()[_guider];
         await tester.pump(const Duration(seconds: 11));
         await settle(tester);
-        expect(find.byTooltip('Waiting for the guider'), findsNothing);
+        expect(_chip(look, 'Waiting for the guider'), findsNothing);
         await closeLook(tester, shell);
       });
 
       testWidgets('a wait whose end was pushed to nobody is over by the next read', (tester) async {
         final rig = FakeRig({_mount: _waiting(_mount)});
         final shell = await showLook(tester, look, rig);
+        await _showGear(tester, look);
+        expect(_chip(look, 'Waiting for the mount'), findsOneWidget);
         rig.answers[_mount] = rigAnswers()[_mount];
         await tester.pump(const Duration(seconds: 16));
         await settle(tester);
-        expect(find.byTooltip('Waiting for the mount'), findsNothing);
+        expect(_chip(look, 'Waiting for the mount'), findsNothing);
         await closeLook(tester, shell);
       });
 
       testWidgets('every device that the rig waits for says so on its own page', (tester) async {
         final shell = await showLook(tester, look, _allWaiting());
         for (final (_, name, _) in _all) {
-          final chip = find.byTooltip('Waiting for the $name');
+          await _showGear(tester, look);
+          final chip = _chip(look, 'Waiting for the $name');
           await tester.ensureVisible(chip);
           await settle(tester);
           await tester.tap(chip);
@@ -235,7 +254,8 @@ void main() {
         final shell = await showLook(tester, look, FakeRig({_mount: _waiting(_mount)}));
         shell.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
         await settle(tester);
-        await tester.tap(find.byTooltip('Aguardando a montagem'));
+        await _showGear(tester, look);
+        await tester.tap(_chip(look, 'Aguardando a montagem'));
         await settle(tester);
         expect(
           find.text('Aguardando a montagem. Ainda não respondeu. O Ara continua tentando e conecta sozinho.'),

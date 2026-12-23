@@ -106,7 +106,7 @@ double _px(String value, double of, {double cover = 0, double foot = 0}) {
   }
   final sum = value
       .replaceAll('var(--cover, 0px)', '${cover}px')
-      .replaceAll('var(--foot, 0px)', '${foot}px')
+      .replaceAll(RegExp(r'var\(--foot, \d+px\)'), '${foot}px')
       .replaceFirstMapped(RegExp(r'^calc\((.*)\)$'), (m) => m[1]!);
   var total = 0.0, sign = 1;
   for (final part in sum.split(' ')) {
@@ -261,6 +261,14 @@ void main() {
         void fits(Rect covers) {
           final foot = told(c)['foot']! as double;
           final floor = size.height - foot;
+          if (size.height > size.width) {
+            // Upright an open card is a sheet that stands on those rows.
+            final rule = _rule('.bare #l-card', size.width, size.height);
+            expect(rule['bottom'], 'var(--foot, 152px)');
+            final high = _px(rule['max-height']!, size.height, cover: cover(c), foot: foot);
+            expect(floor - high, greaterThanOrEqualTo(math.min(covers.bottom, floor - 120)), reason: 'a sheet of $high, rows from $floor, under $covers');
+            return;
+          }
           if (_rule('.bare #timebar', size.width, size.height)['display'] != 'none') {
             final bar = _timeBar(size.width, size.height, cover: cover(c));
             expect(bar.bottom, lessThanOrEqualTo(floor), reason: 'the hours $bar, rows from $floor');
@@ -274,13 +282,15 @@ void main() {
           expect(top + 120, lessThanOrEqualTo(floor), reason: 'an open card from $top, rows from $floor');
         }
 
-        // Layers and Framing: 200 px wide, 44 px high.
+        // Layers and Framing: 200 px wide, 44 px high; upright they and Time
+        // are a stack, 68 px wide and 168 px high.
         Rect tools() {
           final rule = _rule('.bare #bare-tools', size.width, size.height);
           final base = _rule('#bare-tools', size.width, size.height);
           final right = _px(rule['right'] ?? base['right']!, size.width);
           final top = _px(base['top']!, size.height, cover: cover(c));
-          return Rect.fromLTWH(size.width - right - 200, top, 200, 44);
+          final stack = size.height > size.width ? const Size(68, 168) : const Size(200, 44);
+          return Rect.fromLTWH(size.width - right - stack.width, top, stack.width, stack.height);
         }
 
         c.read(simpleMessagesProvider.notifier).show(

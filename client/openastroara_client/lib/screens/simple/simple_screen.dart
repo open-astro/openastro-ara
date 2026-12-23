@@ -46,6 +46,13 @@ abstract class SimpleScreen {
   /// What the settings chip opens beside the rail.
   Widget panel(SimpleScreenHost host);
 
+  /// The panel on an upright phone, in the [PhoneSheet] that names the Screen.
+  /// [PanelFrame] makes one panel both.
+  Widget phonePanel(SimpleScreenHost host) => panel(host);
+
+  /// Beside the name on that sheet: a state in a word or two; null for none.
+  Widget? phoneAbout(BuildContext context, WidgetRef ref) => null;
+
   /// A sheet that takes the panel's place (Queue: the plan's sheet); null for
   /// Screens without one.
   Widget? overlay(SimpleScreenHost host) => null;

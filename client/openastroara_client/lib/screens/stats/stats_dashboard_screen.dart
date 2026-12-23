@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n.dart';
 import '../../state/stats/stats_targets_state.dart';
 import '../../widgets/adaptive_refresh.dart';
+import '../simple/phone_page.dart' show pageBar;
 import '../../widgets/stats/achievements_section.dart';
 import '../../widgets/stats/best_frames_section.dart';
 import '../../widgets/stats/charts/calendar_heatmap.dart';
@@ -19,7 +20,10 @@ class StatsDashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(
+    appBar: pageBar(
+      context,
+      title: context.l10n.shellStats,
+      AppBar(
       // The icon leads, as on Sky Album's title.
       title: Row(
         mainAxisSize: MainAxisSize.min,
@@ -34,7 +38,7 @@ class StatsDashboardScreen extends ConsumerWidget {
           ),
         ],
       ),
-    ),
+    )),
     // Pull down refreshes every section, as on Sky Album. One Column, not a
     // lazy list: every section is built, so a pull reaches the ones below the
     // fold too.

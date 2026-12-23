@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunSheet;
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/profile_cache_service.dart';
 import 'package:openastroara/services/stellarium_server.dart';
@@ -805,6 +806,43 @@ void main() {
     expect(find.textContaining('Create Run M 31 was not sent'), findsOneWidget);
     expect(await create(1, 'http://rig.test:5555'), isEmpty);
     expect(await create(0, 'http://rig.test:5555'), isNotEmpty);
+    await closeLook(tester, c);
+  });
+
+  testWidgets("on an upright phone the page's own card takes the place of the object's", (tester) async {
+    final c = await _start(tester, Look.phone);
+    await _says(tester, 'ready');
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    await _says(tester, 'selection', _sel('M 31'));
+    final object = find.byKey(const Key('simple-sky-image-this'));
+    expect(object, findsOneWidget);
+    await _says(tester, 'card', {'open': 'frame'});
+    expect(object, findsNothing);
+    await _says(tester, 'card', {'open': ''});
+    expect(object, findsOneWidget, reason: 'the page closed its card');
+    await _says(tester, 'card', {'open': 'time'});
+    expect(object, findsNothing);
+    await _says(tester, 'up');
+    expect(object, findsOneWidget, reason: 'a page that loads has no card open');
+    await _says(tester, 'card', {'open': 'layers'});
+    await _says(tester, 'lost');
+    expect(c.read(skyPageCardProvider), isNull, reason: 'its card went with the page');
+    await closeLook(tester, c);
+  });
+
+  testWidgets("on an upright phone the Framing card's Image this opens Plan, in the look and for the rig it was pressed in only", (tester) async {
+    final c = await _start(tester, Look.phone);
+    await _says(tester, 'ready');
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    await _says(tester, 'selection', _sel('M 31'));
+    await _says(tester, 'card', {'open': 'frame'});
+    final plan = find.byType(SimpleRunSheet);
+    for (final stale in [{'turn': 1}, {'turn': 0, 'api': 'http://other.test:5555'}]) {
+      await _says(tester, 'imageThis', stale);
+      expect(plan, findsNothing, reason: '$stale');
+    }
+    await _says(tester, 'imageThis', {'turn': 0});
+    expect(plan, findsOneWidget);
     await closeLook(tester, c);
   });
 

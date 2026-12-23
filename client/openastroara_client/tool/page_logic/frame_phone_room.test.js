@@ -49,10 +49,10 @@ const across = (p, deg) => {
   return (deg * D2R * Math.min(px(s.width, p.w.innerWidth), px(s.height, p.w.innerHeight))) / p.stel.core.fov;
 };
 
-test('Simple upright: the box stands between the card and the deck, all of it', async () => {
-  const { p, middle } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
-  assert.deepEqual(middle(), [206, 526]);
-  assert.ok(across(p, 3.88) <= 636 - 416, `${across(p, 3.88)} px`);
+test('Simple upright: the box stands over the card, all of it', async () => {
+  const { p, middle } = await phone(true, 412, 864, [16, 380, 396, 712], 152);
+  assert.deepEqual(middle(), [206, 226]);
+  assert.ok(across(p, 3.88) <= 380 - 72, `${across(p, 3.88)} px`);
 });
 
 test('Simple sideways: the box stands beside the card', async () => {
@@ -68,25 +68,35 @@ test('Standard in a low window keeps the box in the middle: its card stands besi
 });
 
 test('a mosaic that grows is zoomed out to fit, a zoom by hand stays', async () => {
-  const { p } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
+  const { p } = await phone(true, 412, 864, [16, 380, 396, 712], 152);
   p.stel.core.fov = 1 * D2R;
   await p.click('f-snap');
   assert.equal(p.stel.core.fov, 1 * D2R, 'nothing grew');
   await p.click('f-col+');
-  assert.ok(across(p, Math.hypot(3.23 * 1.9, 2.15)) <= 220);
+  assert.ok(across(p, Math.hypot(3.23 * 1.9, 2.15)) <= 308);
   p.stel.core.fov = 40 * D2R;
   await p.click('f-row+');
   assert.equal(p.stel.core.fov, 40 * D2R, 'never zoomed in');
 });
 
+test('the card knows a single frame from a mosaic', async () => {
+  const { p } = await phone(true, 412, 864, [16, 88, 396, 254], 164);
+  const one = () => p.el('frame').classList.contains('one');
+  assert.ok(one());
+  await p.click('f-row+');
+  assert.ok(!one());
+  await p.click('f-row-');
+  assert.ok(one());
+});
+
 test('the box follows the card when it moves, the phone turns, or framing ends', async () => {
-  const { p, middle } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
-  p.el('frame').getBoundingClientRect = rect(16, 204, 396, 416 + 20);
-  await p.cmd({ type: 'cover', px: 60, foot: 228 });
-  assert.deepEqual(middle(), [206, 536]);
-  p.el('t-note').getBoundingClientRect = rect(16, 440, 396, 480);
+  const { p, middle } = await phone(true, 412, 864, [16, 380, 396, 712], 152);
+  p.el('frame').getBoundingClientRect = rect(16, 316, 396, 648);
+  await p.cmd({ type: 'cover', px: 60, foot: 216 });
+  assert.deepEqual(middle(), [206, 224], 'between what the app has at the top and the card');
+  p.el('t-note').getBoundingClientRect = rect(16, 148, 300, 180);
   p.w.updateFrame();
-  assert.deepEqual(middle(), [206, 558], 'under the line of another hour too');
+  assert.deepEqual(middle(), [206, 248], 'under the line of another hour too');
   Object.assign(p.w, { innerWidth: 864, innerHeight: 412 });
   p.el('frame').getBoundingClientRect = rect(486, 136, 760, 324);
   p.el('t-note').getBoundingClientRect = rect(0, 0, 0, 0);
@@ -113,21 +123,26 @@ test('sideways the box stands under the Preflight steps', async () => {
 });
 
 test('a place that is small for a moment gives the zoom back, but not over a zoom by hand', async () => {
-  const { p, middle } = await phone(true, 412, 864, [16, 144, 396, 416], 228);
+  const { p, middle } = await phone(true, 412, 864, [16, 380, 396, 712], 152);
   const before = p.stel.core.fov;
-  const high = (h) => { p.w.innerHeight = h; p.w.onResize(); };
+  // The card stands on the bottom rows, so a keyboard moves it up.
+  const high = (h) => {
+    p.w.innerHeight = h;
+    p.el('frame').getBoundingClientRect = rect(16, h - 484, 396, h - 152);
+    p.w.onResize();
+  };
   for (const h of [820, 760, 700]) high(h);
   assert.ok(p.stel.core.fov > before * 1.5, 'precondition: zoomed out for the keyboard');
   for (const h of [760, 820, 864]) high(h);
   assert.ok(Math.abs(p.stel.core.fov / before - 1) < 1e-9);
-  assert.deepEqual(middle(), [206, 526]);
+  assert.deepEqual(middle(), [206, 226]);
   p.stel.core.fov = 30 * D2R;
   high(700); high(864);
   assert.equal(p.stel.core.fov, 30 * D2R);
 });
 
 test('a low place still gets the box, as small as it must be', async () => {
-  const { p, middle } = await phone(true, 375, 667, [16, 144, 359, 264], 344);
-  assert.equal(middle()[1], 293.5);
-  assert.ok(across(p, 3.88) <= 59);
+  const { p, middle } = await phone(true, 375, 667, [16, 203, 359, 323], 344);
+  assert.equal(middle()[1], 137.5);
+  assert.ok(across(p, 3.88) <= 203 - 72);
 });

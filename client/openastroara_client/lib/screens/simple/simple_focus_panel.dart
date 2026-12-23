@@ -34,13 +34,14 @@ import '../../widgets/focus/guide_focus_card.dart'
 import '../../widgets/focus/v_curve_chart.dart';
 import '../../state/setup/setup_readiness.dart';
 import '../../state/simple_preflight_state.dart';
+import 'phone_sheet.dart';
 import 'simple_focus_frame.dart' show simpleMaskZoomProvider;
 import 'simple_preview_panel.dart' show SimpleShutterButton, kSimpleText;
 import 'simple_guide_panel.dart'
     show SimpleToolRow, SimpleToolStatus, simpleToolButton;
 import 'simple_device_windows.dart' show simpleCelsius, simpleSigned;
 import 'simple_shell.dart'
-    show SimplePanel, SimpleSegments, kSimpleGoStyle, simpleStackText;
+    show SimpleSegments, kSimpleGoStyle, simpleStackText;
 import '../../util/friendly_error.dart';
 
 /// The HFR to show big: the confirmed one after a run, the latest kept probe
@@ -447,26 +448,21 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
             ),
           )
         : null;
-    return SimplePanel(
+    final phone = PhoneLook.of(context);
+    return PanelFrame(
       // 12 above and below, and 4 between rows (6 before 2026-11-04): with
       // the Exposure and Tools rows under Autofocus it still fits an iPad.
       padding: const EdgeInsets.symmetric(
         horizontal: AraSpace.s16,
         vertical: AraSpace.s12,
       ),
-      child: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 4,
-          children: [
+      width: 400,
+      spacing: 4,
+          lines: [
             // Which camera; for the main one, Back to Autofocus from a tool view (the
             // guide camera has no focuser: no Back row).
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 4,
-              children: [
+            PanelLines(
+              lines: [
                 SimpleSegments<SimpleFocusScope>(
                   keyPrefix: 'simple-focus-scope',
                   options: [
@@ -534,6 +530,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                   ),
               ],
             ),
+            if (phone) const Divider(),
             if (scope == SimpleFocusScope.guide)
               ..._guide(l10n, guide)
             else if (_askMask)
@@ -565,6 +562,29 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                   headline,
                   kSimpleText.copyWith(color: headlineColor),
                 ),
+              if (phone)
+                PhoneFacts(
+                  facts: run.isComplete
+                      ? [
+                          (best == null ? '—' : '$best', l10n.focusBestPosition),
+                          ('${run.finalStars ?? '—'}', l10n.focusStars),
+                          (
+                            fit == null ? '—' : fit.rSquared.toStringAsFixed(2),
+                            l10n.focusFitR2,
+                          ),
+                        ]
+                      : [
+                          (hfr?.toStringAsFixed(2) ?? '—', l10n.previewHfr),
+                          ('${focuser?.position ?? '—'}', l10n.deviceFocuser),
+                          (
+                            focuser?.temperature == null
+                                ? '—'
+                                : simpleCelsius(focuser!.temperature!),
+                            l10n.deviceTemperature,
+                          ),
+                        ],
+                )
+              else
               // One slot, so the run's end swaps the HFR for its figures in place.
               _slot(context, _kFocusReadoutHeight, [
                 // A finished run's Best position tile says where it is.
@@ -618,6 +638,43 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                 height: done ? _kFocusChartDoneHeight : _kFocusChartHeight,
                 child: VCurveChart(run: run, simple: true),
               ),
+              if (phone) ...[
+                    if (weak != null && error == null)
+                      Container(
+                        key: const Key('simple-focus-weak-fit'),
+                        padding: const EdgeInsets.all(AraSpace.s8),
+                        decoration: BoxDecoration(
+                          color: AraColors.accentWarning.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: AraSpace.s8,
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 18,
+                              color: AraColors.accentWarning,
+                            ),
+                            Expanded(
+                              child: Text(
+                                weak,
+                                style: AraText.caption.copyWith(
+                                  color: AraColors.accentWarning,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                if (error != null)
+                  Text(
+                    error,
+                    style: kSimpleText.copyWith(color: AraColors.errorText),
+                  ),
+              ] else
               // A warning or an error: a slot of their own under the chart.
               SizedBox(
                 height: MediaQuery.textScalerOf(context)
@@ -693,11 +750,10 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                   context.l10n.focusNoFocuser,
                   style: kSimpleText.copyWith(color: AraColors.textSecondary),
                 ),
+              if (phone) const Divider(),
               ..._autofocusExtras(l10n, locked),
             ],
           ],
-        ),
-      ),
     );
   }
 
@@ -768,7 +824,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
           ),
         ],
       ),
-      Text(
+      PanelHead(
         l10n.focusToolsHeading,
         style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
       ),
@@ -781,6 +837,12 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
           ring: true,
           text: l10n.focusToolManualStatus,
         ),
+        openKey: const Key('simple-focus-tool-manual'),
+        onOpen: locked
+            ? null
+            : () => ref
+                  .read(mainFocusMethodProvider.notifier)
+                  .pick(MainFocusMethod.bahtinov),
         button: simpleToolButton(
           key: const Key('simple-focus-tool-manual'),
           label: l10n.focusToolManualOpen,
@@ -792,7 +854,8 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                     .pick(MainFocusMethod.bahtinov),
         ),
       ),
-      const Divider(height: 1, thickness: 1, color: AraColors.border),
+      if (!PhoneLook.of(context))
+        const Divider(height: 1, thickness: 1, color: AraColors.border),
       SimpleToolRow(
         title: l10n.focusToolOffsets,
         statusText: offsetsLine,
@@ -806,6 +869,10 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
           ring: !hasWheel || toMeasure != 0,
           text: offsetsLine,
         ),
+        openKey: const Key('simple-focus-tool-offsets'),
+        onOpen: locked
+            ? null
+            : () => ref.read(simpleFocusOffsetsProvider.notifier).set(true),
         button: simpleToolButton(
           key: const Key('simple-focus-tool-offsets'),
           label: l10n.focusToolOffsetsOpen,
@@ -1346,13 +1413,18 @@ const double _kFocusNoteDoneHeight = 36;
 const double _kFocusManualReadoutHeight = 124;
 const double _kFocusGuideReadoutHeight = 132;
 
-/// Holds [child]'s room while hidden; hidden, it takes no tap and is not read out.
-Widget _keepRoom({required bool visible, required Widget child}) => Visibility(
-  visible: visible,
-  maintainState: true,
-  maintainAnimation: true,
-  maintainSize: true,
-  child: child,
+/// Holds [child]'s room while hidden; hidden, it takes no tap and is not read
+/// out. An upright phone's sheet has no room to hold: it closes up.
+Widget _keepRoom({required bool visible, required Widget child}) => Builder(
+  builder: (context) => PhoneLook.of(context)
+      ? (visible ? child : const SizedBox.shrink())
+      : Visibility(
+          visible: visible,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: child,
+        ),
 );
 
 /// A status line with room for two lines, however short it is.
@@ -1372,7 +1444,9 @@ Widget _twoLines(String text, TextStyle style) => Stack(
 Widget _slot(BuildContext context, double height, List<Widget> children) =>
     ConstrainedBox(
       constraints: BoxConstraints(
-        minHeight: MediaQuery.textScalerOf(context).scale(height),
+        minHeight: PhoneLook.of(context)
+            ? 0
+            : MediaQuery.textScalerOf(context).scale(height),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

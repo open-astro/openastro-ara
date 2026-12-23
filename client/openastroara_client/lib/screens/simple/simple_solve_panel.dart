@@ -16,6 +16,7 @@ import '../../util/coord_format.dart';
 import '../../util/dedupe_catalog.dart' show separationArcmin;
 import '../../util/friendly_error.dart';
 import '../../widgets/adaptive_controls.dart';
+import 'phone_sheet.dart';
 import 'simple_mount_controls.dart' show simpleSeparation;
 import 'simple_preview_panel.dart' show SimpleFactTiles;
 import 'simple_shell.dart' show simpleFrost;
@@ -42,13 +43,22 @@ SimpleTarget? _planTarget(WidgetRef ref) {
 /// call as the full UI's Solve frame ([solveResultProvider]), on the frame
 /// shown, not a new one. No Sync and no move here: the mount window has them.
 /// On a desktop the tiles and the button sit in a row with the result above;
-/// on a phone held upright all of it is one card ([phone]).
+/// on a phone all of it is one card ([phone]).
 class SimpleSolvePanel extends ConsumerStatefulWidget {
-  const SimpleSolvePanel({super.key, required this.facts, this.phone = false});
+  const SimpleSolvePanel({
+    super.key,
+    required this.facts,
+    this.phone = false,
+    this.onClose,
+  });
 
   /// The frame's numbers (HFR, stars, exposure…), as Info's tiles show them.
   final List<(String, String)> facts;
   final bool phone;
+
+  /// Given on a phone held upright: the numbers are a sheet above the deck,
+  /// closed by this.
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<SimpleSolvePanel> createState() => _SimpleSolvePanelState();
@@ -103,6 +113,40 @@ class _SimpleSolvePanelState extends ConsumerState<SimpleSolvePanel> {
             took: solver.took,
             target: _planTarget(ref),
           );
+    if (widget.onClose case final close?) {
+      return PhoneSheet(
+        key: const Key('simple-solve-panel'),
+        title: phoneWords(l10n.solveFrameLastFrame),
+        onClose: close,
+        child: PhoneSheetBody(
+          foot: FilledButton.icon(
+            key: const Key('simple-solve-frame'),
+            style: PhoneFoot.main,
+            onPressed: solving ? null : _solve,
+            icon: _icon(solving),
+            label: Text(label),
+          ),
+          children: [
+            PhoneGroup(
+              rows: [
+                PhoneFacts(
+                  facts: [for (final f in widget.facts) (f.$2, f.$1)],
+                ),
+              ],
+            ),
+            if (outcome != null)
+              PhoneGroup(
+                rows: [
+                  PhoneCell(
+                    padding: const EdgeInsets.all(14),
+                    child: outcome,
+                  ),
+                ],
+              ),
+          ],
+        ),
+      );
+    }
     if (widget.phone) {
       return Container(
         key: const Key('simple-solve-panel'),

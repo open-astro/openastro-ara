@@ -30,6 +30,7 @@ import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/guider/guider_build_activity_state.dart';
+import 'phone_sheet.dart';
 import 'simple_message_pills.dart' show simpleMessagesFold;
 import 'simple_calibration.dart' show simpleCalibrationProgress;
 import 'simple_solve_panel.dart';
@@ -97,8 +98,7 @@ import 'simple_mount_controls.dart'
 import 'simple_status_card.dart' show SimpleCardHairline;
 import 'simple_shell.dart'
     show
-        SimplePanel,
-        SimpleSegment,
+SimpleSegment,
         SimpleSegments,
         simpleStackText,
         kSimpleRailWidth,
@@ -365,6 +365,7 @@ class SimpleInfoPanel extends ConsumerWidget {
         ? '—'
         : '${(analysed.highClipFraction * 100).toStringAsFixed(analysed.highClipFraction < 0.001 ? 0 : 2)} %';
     final l10n = context.l10n;
+    final upright = companionPortrait(context, ref);
     final facts = [
       (l10n.previewHfr, analysed?.hfr?.toStringAsFixed(2) ?? '—'),
       (l10n.previewStars, analysed?.stars?.toString() ?? '—'),
@@ -372,13 +373,22 @@ class SimpleInfoPanel extends ConsumerWidget {
         l10n.previewExposure,
         '${formatExposure(params.exposure)} · ${params.filterSlot}',
       ),
-      (l10n.previewGainOffset, gainOffset),
-      (l10n.previewClipped, clipped),
+      if (upright) ...[
+        (l10n.previewClipped, clipped),
+        (l10n.deviceGain, analysed?.gain?.toString() ?? '—'),
+        (l10n.previewOffset, analysed?.offset?.toString() ?? '—'),
+      ] else ...[
+        (l10n.previewGainOffset, gainOffset),
+        (l10n.previewClipped, clipped),
+      ],
     ];
     // Solve frame beside the numbers, on the frame shown (ADR 0027).
     return SimpleSolvePanel(
       facts: facts,
-      phone: companionPortrait(context, ref) || simpleMessagesFold(context),
+      phone: simpleMessagesFold(context),
+      onClose: upright
+          ? () => ref.read(simpleInfoShownProvider.notifier).set(false)
+          : null,
     );
   }
 }
@@ -400,8 +410,7 @@ class _GuideInfoTiles extends ConsumerWidget {
     final gain = ref.watch(
       phd2SettingsProvider.select((p) => p.value?.guideCameraGain),
     );
-    return SimpleFactTiles(
-      facts: [
+    final facts = [
         (l10n.previewHfr, status.smoothedHfr?.toStringAsFixed(2) ?? '—'),
         (l10n.previewStars, status.latest?.stars.toString() ?? '—'),
         (
@@ -413,7 +422,23 @@ class _GuideInfoTiles extends ConsumerWidget {
               : simpleGuiderExposureText(l10n, guiderMs),
         ),
         (l10n.deviceGain, gain == null ? '—' : '$gain %'),
-      ],
+      ];
+    if (!companionPortrait(context, ref)) return SimpleFactTiles(facts: facts);
+    return PhoneSheet(
+      title: phoneWords(l10n.solveFrameLastFrame),
+      onClose: () => ref.read(simpleInfoShownProvider.notifier).set(false),
+      child: PhoneSheetBody(
+        children: [
+          PhoneGroup(
+            rows: [
+              PhoneFacts(
+                columns: 2,
+                facts: [for (final f in facts) (f.$2, f.$1)],
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -550,16 +575,13 @@ class SimpleSettingsPopover extends ConsumerWidget {
     final wheel =
         ref.watch(filterWheelProvider).asData?.value?.connectionState ==
         EquipmentConnectionState.connected;
-    return SimplePanel(
+    final phone = PhoneLook.of(context);
+    return PanelFrame(
       padding: const EdgeInsets.all(AraSpace.s12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: AraSpace.s8,
-        children: [
+        lines: [
           // Leaving a running camera would strand it with no stop.
           ..._previewCameraRows(context, ref),
-          const SimpleInfoToggle(),
+          if (phone) const Divider() else const SimpleInfoToggle(),
           // No title: the chip that opened it says what it is (user,
           // 2026-11-04).
           if (guide) ...[
@@ -601,13 +623,9 @@ class SimpleSettingsPopover extends ConsumerWidget {
                   onSelected: pick,
                 ),
               ),
+            if (phone) const Divider(),
             // Switching while a loop runs would strand it with no stop.
-            Container(
-              decoration: BoxDecoration(
-                color: AraColors.tileFill,
-                borderRadius: BorderRadius.circular(AraRadius.container),
-              ),
-              child: Row(
+            _choiceBox(phone, Row(
                 children: [
                   for (final (v, label) in [
                     (PreviewShot.loop, context.l10n.previewLoop),
@@ -629,9 +647,18 @@ class SimpleSettingsPopover extends ConsumerWidget {
             ),
           ],
         ],
-      ),
     );
   }
+
+  static Widget _choiceBox(bool phone, Widget choice) => phone
+      ? PhoneCell.choice(child: choice)
+      : Container(
+          decoration: BoxDecoration(
+            color: AraColors.tileFill,
+            borderRadius: BorderRadius.circular(AraRadius.container),
+          ),
+          child: choice,
+        );
 
   /// "Camera", then one row per connected camera: its role over its model.
   /// The guide camera is greyed out, saying why, while the guider holds it.
@@ -662,6 +689,32 @@ class SimpleSettingsPopover extends ConsumerWidget {
     ) {
       final selected = (value == PreviewCamera.guide) == guide;
       final on = why == null;
+      if (PhoneLook.of(context)) {
+        return Semantics(
+          button: true,
+          selected: selected,
+          enabled: on,
+          child: InkWell(
+            key: Key('simple-preview-camera-$id'),
+            onTap: on
+                ? () => ref.read(previewCameraProvider.notifier).set(value)
+                : () => simpleSayWhy(context, why),
+            child: PhoneRow(
+              label: role,
+              sub: detail.isEmpty ? null : detail,
+              dim: !on && !selected,
+              trailing: Padding(
+                padding: const EdgeInsets.only(right: AraSpace.s8),
+                child: Icon(
+                  Icons.check,
+                  size: 20,
+                  color: selected ? AraColors.linkText : Colors.transparent,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       return Semantics(
         button: true,
         selected: selected,
@@ -759,11 +812,14 @@ class SimpleSettingsPopover extends ConsumerWidget {
         ) &&
         !ref.watch(autofocusLiveProvider.select((s) => s.focusedThisSession));
     return [
-      Text(
+      PanelHead(
         l10n.previewCamera,
         style: kSimpleText.copyWith(color: AraColors.textSecondary),
       ),
-      ...rows,
+      if (PhoneLook.of(context))
+        for (final row in rows) PhoneCell(padding: EdgeInsets.zero, child: row)
+      else
+        ...rows,
       if (waitsOnMainFocus) ...[
         Text(l10n.focusGuideMainFirst, style: AraText.caption),
         OutlinedButton(
@@ -815,7 +871,9 @@ class _OffsetBinningState extends ConsumerState<_OffsetBinning> {
           button: true,
           expanded: _open,
           child: Material(
-            color: AraColors.tileFill,
+            color: PhoneLook.of(context)
+                ? Colors.transparent
+                : AraColors.tileFill,
             borderRadius: BorderRadius.circular(AraRadius.container),
             child: InkWell(
               key: const Key('simple-offset-binning'),
@@ -824,8 +882,8 @@ class _OffsetBinningState extends ConsumerState<_OffsetBinning> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AraSpace.s12,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: PhoneLook.of(context) ? 0 : AraSpace.s12,
                   ),
                   child: Row(
                     spacing: AraSpace.s8,
@@ -1186,6 +1244,7 @@ class _SimplePresetTileState<T> extends State<SimplePresetTile<T>> {
         ),
       ),
     );
+    final phone = PhoneLook.of(context);
     final controller = _wheel;
     // A tap on a row picks it.
     Widget label(T o) => GestureDetector(
@@ -1213,7 +1272,11 @@ class _SimplePresetTileState<T> extends State<SimplePresetTile<T>> {
               borderRadius: BorderRadius.circular(AraRadius.simplePanel),
               onTap: enabled ? _onTileTap : null,
               // The label and value above say it once.
-              child: ExcludeSemantics(child: tile),
+              child: ExcludeSemantics(
+                child: phone
+                    ? _phoneRow(widget.format(widget.value), dim)
+                    : tile,
+              ),
             ),
           ),
         ),
@@ -1241,6 +1304,28 @@ class _SimplePresetTileState<T> extends State<SimplePresetTile<T>> {
       ],
     );
   }
+
+  /// On an upright phone: a line of its group, the wheel folding out below.
+  Widget _phoneRow(String value, Color? dim) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 44),
+    child: Row(
+      spacing: AraSpace.s8,
+      children: [
+        Expanded(
+          child: Text(widget.label, style: kPhoneText.copyWith(color: dim)),
+        ),
+        Text(
+          value,
+          style: kPhoneText.copyWith(color: dim ?? AraColors.textSecondary),
+        ),
+        Icon(
+          _open ? Icons.expand_less : Icons.expand_more,
+          size: 20,
+          color: AraColors.textTertiary,
+        ),
+      ],
+    ),
+  );
 
   /// Android's flat number picker. ListWheelScrollView, unlike
   /// CupertinoPicker, gives a screen reader no value or swipe to step, so
@@ -1414,6 +1499,25 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
   Widget build(BuildContext context) {
     final enabled = widget.onChanged != null;
     final dim = enabled ? null : AraColors.textDisabled;
+    if (PhoneLook.of(context)) {
+      return Row(
+        spacing: AraSpace.s4,
+        children: [
+          Expanded(
+            child: Text(widget.label, style: kPhoneText.copyWith(color: dim)),
+          ),
+          _button('down', Icons.remove, context.l10n.deviceLess, -1),
+          SizedBox(
+            width: MediaQuery.textScalerOf(context).scale(64),
+            child: Semantics(
+              label: widget.label,
+              child: _field(dim, enabled, named: false),
+            ),
+          ),
+          _button('up', Icons.add, context.l10n.deviceMore, 1),
+        ],
+      );
+    }
     // Too narrow for both buttons and a readable count (a phone's Plan row),
     // the buttons give way: the field still takes a typed count.
     return LayoutBuilder(
@@ -1434,7 +1538,7 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
     );
   }
 
-  Widget _field(Color? dim, bool enabled) => TextField(
+  Widget _field(Color? dim, bool enabled, {bool named = true}) => TextField(
     key: Key(widget.id),
     controller: _text,
     focusNode: _focus,
@@ -1449,9 +1553,10 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
       color: dim,
       fontFeatures: const [FontFeature.tabularFigures()],
     ),
+    textAlign: named ? TextAlign.start : TextAlign.center,
     decoration: InputDecoration(
-      labelText: widget.label,
-      prefixText: widget.prefix,
+      labelText: named ? widget.label : null,
+      prefixText: named ? widget.prefix : null,
       isDense: true,
       filled: true,
       fillColor: AraColors.tileFill,

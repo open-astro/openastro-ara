@@ -1,10 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n.dart';
+import '../screens/simple/phone_page.dart';
 import '../screens/simple/simple_shell.dart'
     show kSimpleStopSize, simpleRailScale;
 import '../state/saved_server_state.dart';
 import '../state/simple_mode_state.dart';
+import '../state/simple_preflight_state.dart' show SimplePage;
 import '../state/ws/ws_providers.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
@@ -15,16 +18,39 @@ import 'ws_connection_indicator.dart';
 /// Emergency Stop under it. A page that places its own Stop (Monitor, Tonight's
 /// Best) uses a plain [MaterialPageRoute].
 class AraPageRoute<T> extends MaterialPageRoute<T> {
-  AraPageRoute({required WidgetBuilder builder, super.fullscreenDialog})
-    : super(builder: (context) => PageWithStop(child: builder(context)));
+  AraPageRoute({
+    required WidgetBuilder builder,
+    super.fullscreenDialog,
+    SimplePage? page,
+    IconData? icon,
+    String Function(AppLocalizations l10n)? label,
+  }) : super(
+         builder: (context) => PageWithStop(
+           page: page,
+           icon: icon,
+           label: label?.call(context.l10n),
+           child: builder(context),
+         ),
+       );
 }
 
 /// [child] over a bar with the Emergency Stop of the look on screen, where
 /// that look's main screen has it: Full's status bar, or Simple's square in
-/// the bottom right corner.
+/// the bottom right corner. A phone held upright has the deck's own bar there,
+/// with the menu ([PhonePageFrame]).
 class PageWithStop extends ConsumerWidget {
-  const PageWithStop({super.key, required this.child});
+  const PageWithStop({
+    super.key,
+    this.page,
+    this.icon,
+    this.label,
+    required this.child,
+  });
 
+  /// What an upright phone's menu button calls the page ([PhonePageFrame]).
+  final SimplePage? page;
+  final IconData? icon;
+  final String? label;
   final Widget child;
 
   @override
@@ -33,8 +59,11 @@ class PageWithStop extends ConsumerWidget {
       return PageOverBar(bar: const StopStatusBar(), child: child);
     }
     final stop = kSimpleStopSize * simpleRailScale(context);
-    return PageOverBar(
-      bar: Align(
+    return PhonePageFrame(
+      page: page,
+      icon: icon,
+      label: label,
+      other: Align(
         alignment: Alignment.centerRight,
         heightFactor: 1,
         child: Padding(

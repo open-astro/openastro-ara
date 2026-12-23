@@ -44,6 +44,7 @@ void main() {
         _busyRig(),
         socket: link.call,
       );
+      if (look == Look.phone) await openPhoneMenu(tester);
       await tester.tap(
         look == Look.full
             ? find.text('Image Library')

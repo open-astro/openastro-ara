@@ -16,6 +16,7 @@ import '../../theme/ara_metrics.dart';
 import '../../widgets/emergency_stop_button.dart';
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart';
+import 'phone_page.dart';
 import 'simple_device_windows.dart' show simpleClockTime, simpleWeatherBreachText;
 import 'simple_plan_panel.dart' show simpleRunDuration;
 import 'simple_preview_panel.dart' show simpleCountdown;
@@ -115,7 +116,9 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
     // The iPad's 108 pt Stop; a phone's is the 60 px square of every phone
     // screen (board pick, 2026-11-12, #1775), growing with the text as the
     // deck's does.
-    final stop = !widget.ownStop
+    final upright = phonePageOf(context);
+    // An upright phone's page has it in its bar.
+    final stop = !widget.ownStop || upright
         ? null
         : phone
         ? kSimpleStopSize * simpleRailScale(context)
@@ -327,6 +330,29 @@ class _TopLine extends ConsumerWidget {
         onPressed: () => ref.read(nightModeProvider.notifier).set(!night),
       ),
     ];
+    if (phonePageOf(context)) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height / 2,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The body's own margin is there already.
+            Transform.translate(
+              offset: const Offset(-AraSpace.s12, 0),
+              child: PhonePageHeader(
+                backKey: const Key('simple-monitor-back'),
+                title: l10n.monitorTitle,
+                titleKey: const Key('simple-monitor-title'),
+              ),
+            ),
+            Flexible(child: Row(children: words)),
+          ],
+        ),
+      );
+    }
     // 64 pt, growing with the user's text size up to half the screen; past
     // that it scrolls, so a question's answers stay reachable at 2x text.
     return ConstrainedBox(

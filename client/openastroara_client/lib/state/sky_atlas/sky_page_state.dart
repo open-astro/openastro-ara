@@ -297,6 +297,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     }
     _dead = true;
     _silent = 0;
+    ref.read(skyPageCardProvider.notifier).set(null);
     _server?.newPage(); // the dead one takes no more commands
     _forget();
     state = const AsyncLoading(); // and lets go of its web view
@@ -459,6 +460,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
         if (kDebugMode && line != _lastDebugLine) debugPrint('SkyPage debug: $line');
         _lastDebugLine = line;
       case 'up':
+        ref.read(skyPageCardProvider.notifier).set(null);
         _applyNight(); // its document is there to tint now
         if (_up) unawaited(_tellAll());
         _up = true;
@@ -503,6 +505,13 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
         if (event['type'] == 'rotateCamera') {
           ref.read(skyAtlasModeProvider.notifier).set(SkyAtlasMode.rotateCamera);
         }
+      case 'card':
+        final open = event['open'];
+        ref
+            .read(skyPageCardProvider.notifier)
+            .set(open is String && open.isNotEmpty ? open : null);
+      case 'imageThis' when _changedSince(event) == null:
+        ref.read(skyImageThisProvider.notifier).press();
       case 'addToSequence':
         // For the look and the rig it was pressed in, as a mount move is.
         if (_changedSince(event) case final why?) {

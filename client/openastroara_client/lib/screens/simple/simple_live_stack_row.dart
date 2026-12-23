@@ -8,6 +8,7 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
+import 'phone_sheet.dart';
 import 'simple_shell.dart';
 
 /// "Live Stack · 3 lights", then "· 2 left out" for the lights the stack could
@@ -111,19 +112,33 @@ class SimpleLiveStackRow extends ConsumerWidget {
     final title = Text(l10n.simpleLiveStackTitle, style: kSimpleText);
     // On / Off as named segments, never a bare toggle, over the image
     // (DESIGN.md "Switches and Segmented Controls").
-    final onOff = SimpleSegments<bool>(
-      key: const Key('simple-live-stack-switch'),
-      keyPrefix: 'simple-live-stack',
-      expand: simpleStackText(context),
-      group: l10n.simpleLiveStackTitle,
-      options: [(true, l10n.deviceOn, 'on'), (false, l10n.deviceOff, 'off')],
-      selected: s.on,
-      onPick: (on) => _sayIfFailed(
-        context,
-        stack.setOn(on),
-        on ? l10n.simpleLiveStackCouldntStart : l10n.simpleLiveStackCouldntStop,
-      ),
+    void turn(bool on) => _sayIfFailed(
+      context,
+      stack.setOn(on),
+      on ? l10n.simpleLiveStackCouldntStart : l10n.simpleLiveStackCouldntStop,
     );
+    final phone = PhoneLook.of(context);
+    final onOff = phone
+        ? PhoneSwitch(
+            key: const Key('simple-live-stack-switch'),
+            id: 'simple-live-stack',
+            on: s.on,
+            words: (l10n.deviceOn, l10n.deviceOff),
+            group: l10n.simpleLiveStackTitle,
+            onChanged: turn,
+          )
+        : SimpleSegments<bool>(
+            key: const Key('simple-live-stack-switch'),
+            keyPrefix: 'simple-live-stack',
+            expand: simpleStackText(context),
+            group: l10n.simpleLiveStackTitle,
+            options: [
+              (true, l10n.deviceOn, 'on'),
+              (false, l10n.deviceOff, 'off'),
+            ],
+            selected: s.on,
+            onPick: turn,
+          );
     // 8 px between neighbouring targets (DESIGN.md), so a gloved tap meant
     // for one never lands on Off or Reset, which both empty the stack.
     return Column(
@@ -134,7 +149,7 @@ class SimpleLiveStackRow extends ConsumerWidget {
         if (!s.supported)
           title
         // Large text: the segments go under the title, sharing its width.
-        else if (simpleStackText(context))
+        else if (!phone && simpleStackText(context))
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: AraSpace.s4,

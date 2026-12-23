@@ -14,6 +14,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../widgets/settings/section_load_state.dart';
+import 'phone_sheet.dart';
 import 'simple_device_windows.dart'
     show SimpleChipsRow, simpleWindowRow, simpleWindowStepper;
 
@@ -144,9 +145,10 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
     final measured = site?.useCustomHorizon ?? false;
     final children = <Widget>[
       const Divider(height: AraSpace.s12, color: AraColors.border),
-      Semantics(
-        header: true,
-        child: Text(l10n.limitsTitle.toUpperCase(), style: AraText.section),
+      PanelHead(
+        PhoneLook.of(context)
+            ? l10n.limitsTitle
+            : l10n.limitsTitle.toUpperCase(),
       ),
     ];
     if (site == null) {
@@ -309,11 +311,9 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
         ),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-mount-limits'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }

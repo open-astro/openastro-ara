@@ -73,13 +73,11 @@ class TopEquipmentChips extends StatelessWidget {
   Widget build(BuildContext context) {
     // Simple Mode's strip has its own icons and names; the full UI keeps its own.
     final simple = EquipmentChipHideDisconnected.of(context);
-    return Flex(
-      direction: direction,
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    final chips = <Widget>[
         EquipmentStatusChip(
             icon: Icons.camera_alt,
             label: simple ? context.l10n.deviceCamera : 'Camera',
+            tileLabel: context.l10n.shellSectionCamera,
             panelId: 'eq.camera',
             device: EquipmentDeviceType.camera,
             faultTypes: const {'camera'},
@@ -88,6 +86,7 @@ class TopEquipmentChips extends StatelessWidget {
             icon: Icons.public,
             glyph: const EquipmentGlyph.telescope(color: AraColors.textPrimary),
             label: 'Mount',
+            tileLabel: context.l10n.shellSectionMount,
             panelId: 'eq.mount',
             device: EquipmentDeviceType.mount,
             faultTypes: const {'telescope'},
@@ -96,6 +95,7 @@ class TopEquipmentChips extends StatelessWidget {
         EquipmentStatusChip(
             icon: simple ? Icons.center_focus_strong : Icons.adjust,
             label: 'Focuser',
+            tileLabel: context.l10n.shellSectionFocuser,
             panelId: 'eq.focuser',
             device: EquipmentDeviceType.focuser,
             faultTypes: const {'focuser'},
@@ -104,6 +104,7 @@ class TopEquipmentChips extends StatelessWidget {
             icon: Icons.filter_alt,
             glyph: const EquipmentGlyph.filterWheel(color: AraColors.textPrimary),
             label: 'Filter Wheel',
+            tileLabel: context.l10n.shellFilterWheel,
             panelId: 'eq.filterwheel',
             device: EquipmentDeviceType.filterWheel,
             faultTypes: const {'filterwheel'},
@@ -111,6 +112,7 @@ class TopEquipmentChips extends StatelessWidget {
         EquipmentStatusChip(
             icon: Icons.rotate_right,
             label: 'Rotator',
+            tileLabel: context.l10n.shellRotator,
             panelId: 'eq.rotator',
             device: EquipmentDeviceType.rotator,
             faultTypes: const {'rotator'},
@@ -119,6 +121,7 @@ class TopEquipmentChips extends StatelessWidget {
             icon: Icons.wb_sunny,
             glyph: simple ? const EquipmentGlyph.flatPanel(color: AraColors.textPrimary) : null,
             label: 'Flat Panel',
+            tileLabel: context.l10n.shellFlatPanel,
             panelId: 'eq.flat',
             device: EquipmentDeviceType.flatPanel,
             // One physical device under two wire tokens (the reconnector
@@ -127,11 +130,12 @@ class TopEquipmentChips extends StatelessWidget {
             watchLevel: (ref) =>
                 equipmentChipLevel(ref.watch(flatPanelProvider))),
         simple
-            ? const SwitchStatusChip(icon: Icons.toggle_on, label: 'Switches')
+            ? SwitchStatusChip(icon: Icons.toggle_on, label: 'Switches', tileLabel: context.l10n.shellSwitches)
             : const SwitchStatusChip(icon: Icons.power, label: 'Switch'),
         EquipmentStatusChip(
             icon: Icons.cloud_outlined,
             label: 'Weather',
+            tileLabel: context.l10n.shellWeather,
             panelId: 'eq.weather',
             device: EquipmentDeviceType.weather,
             faultTypes: const {'observingconditions'},
@@ -139,6 +143,7 @@ class TopEquipmentChips extends StatelessWidget {
         EquipmentStatusChip(
             icon: simple ? Icons.verified_user : Icons.shield_outlined,
             label: 'Safety',
+            tileLabel: context.l10n.shellSafetyMonitor,
             panelId: 'eq.safety',
             device: EquipmentDeviceType.safetyMonitor,
             faultTypes: const {'safetymonitor'},
@@ -147,11 +152,20 @@ class TopEquipmentChips extends StatelessWidget {
             icon: Icons.home_outlined,
             glyph: simple ? const EquipmentGlyph.dome(color: AraColors.textPrimary) : null,
             label: 'Dome',
+            tileLabel: context.l10n.shellDome,
             panelId: 'eq.dome',
             device: EquipmentDeviceType.dome,
             faultTypes: const {'dome'},
             watchLevel: (ref) => equipmentChipLevel(ref.watch(domeProvider))),
-      ],
+    ];
+    // Tiles carry their own margins, and gear that is not there takes no room.
+    if (EquipmentChipTiles.maybeOf(context) != null) {
+      return Wrap(children: chips);
+    }
+    return Flex(
+      direction: direction,
+      mainAxisSize: MainAxisSize.min,
+      children: chips,
     );
   }
 }
@@ -170,6 +184,9 @@ class EquipmentStatusChip extends ConsumerWidget {
   final IconData icon;
   final Widget? glyph;
   final String label;
+
+  /// The name on the phone's Gear panel ([EquipmentChip.tileLabel]).
+  final String? tileLabel;
   final String panelId;
   final EquipmentDeviceType device;
   final StatusLevel Function(WidgetRef ref) watchLevel;
@@ -180,6 +197,7 @@ class EquipmentStatusChip extends ConsumerWidget {
     required this.icon,
     this.glyph,
     required this.label,
+    this.tileLabel,
     required this.panelId,
     required this.device,
     required this.watchLevel,
@@ -198,6 +216,7 @@ class EquipmentStatusChip extends ConsumerWidget {
       icon: icon,
       glyph: glyph,
       label: label,
+      tileLabel: tileLabel,
       status: level,
       waiting: context.l10n.equipmentWaiting(device.name),
       onTap: () => openSettingsPanel(ref, panelId),
@@ -235,7 +254,13 @@ StatusLevel switchChipLevel(AsyncValue<List<SwitchDevice>> async,
 class SwitchStatusChip extends ConsumerWidget {
   final IconData icon;
   final String label;
-  const SwitchStatusChip({super.key, required this.icon, required this.label});
+  final String? tileLabel;
+  const SwitchStatusChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.tileLabel,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -248,6 +273,7 @@ class SwitchStatusChip extends ConsumerWidget {
     return EquipmentChip(
       icon: icon,
       label: label,
+      tileLabel: tileLabel,
       status: level,
       waiting: context.l10n.equipmentWaiting(
         EquipmentDeviceType.switchDevice.name,

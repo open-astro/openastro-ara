@@ -22,7 +22,7 @@ function page(chart) {
       frameCols: 1, frameRows: 1, frameOverlap: 10, frameCatPaDeg: 35,
       optics: { ok: false }, _frameGeo: {}, _savedTimeSpeed: null, _framingPosted: '', _framingTimer: null,
       document: { getElementById: () => el() },
-      renderFramePanel() {}, placeFrame() {}, mosaicData() { return {}; }, araHeaders: (h) => h,
+      renderFramePanel() {}, placeFrame() {}, postCard() {}, timeOpen: () => false, mosaicData() { return {}; }, araHeaders: (h) => h,
       setTimeout(f) { timers.push(f); return timers.length; },
       fetch(url, init) { posts.push(JSON.parse(init.body)); return Promise.resolve({ ok: true }); },
     },

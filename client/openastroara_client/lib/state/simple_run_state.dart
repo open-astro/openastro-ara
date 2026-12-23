@@ -1163,6 +1163,18 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     );
   }
 
+  /// The plan's rows. Nothing reads the imaging defaults before Plan opens, so
+  /// a target queued from Tonight's Best or the Framing card first loads them
+  /// here, with the filters the rows are made for; still none when the rig does
+  /// not answer (ADR 0015).
+  Future<List<FilterPlanStep>> _loadRows() async {
+    await Future.wait([
+      ref.read(imagingDefaultsProvider.notifier).rigCopy(),
+      ref.read(filterSetProvider.notifier).rigCopy(),
+    ]);
+    return ref.read(simpleRunPlanProvider);
+  }
+
   /// Add to queue: the picked target joins the end of the queue (the one
   /// sequence; live when it is imaging), or makes it. [first] puts it at the
   /// front instead (Start now). A new queue stops at dawn when it starts in
@@ -1170,11 +1182,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// dark, else now). True once on the rig.
   Future<bool> create({bool first = false, DateTime? startsAt}) async {
     final sel = ref.read(planetariumSelectionProvider);
-    final steps = ref.read(simpleRunPlanProvider);
+    var steps = ref.read(simpleRunPlanProvider);
     final gain = ref.read(simpleRunGainProvider);
     final flats = ref.read(simpleRunFlatsProvider);
     final guide = ref.read(simpleRunGuideProvider);
     final framing = ref.read(planFramingProvider);
+    if (sel != null && steps.isEmpty) steps = await _loadRows();
     if (sel == null || state.busy) return false;
     // No rows: the imaging defaults are not loaded, so there is no sub to
     // plan with (ADR 0015).
@@ -1312,12 +1325,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// centred and turned to the box's angle. The rig keeps them as a mosaic, as
   /// it keeps the full UI's. True once on the rig.
   Future<bool> addMosaic(SimpleMosaic mosaic) async {
-    final steps = ref.read(simpleRunPlanProvider);
+    var steps = ref.read(simpleRunPlanProvider);
     final gain = ref.read(simpleRunGainProvider);
     final flats = ref.read(simpleRunFlatsProvider);
     final guide = ref.read(simpleRunGuideProvider);
     final l = l10nFor(ref.read(appLocaleProvider));
     final n = mosaic.panels.length;
+    if (steps.isEmpty) steps = await _loadRows();
     if (state.busy || n < 2) return false;
     if (steps.isEmpty) {
       state = state.copyWith(error: l.settingsSectionNotLoaded);

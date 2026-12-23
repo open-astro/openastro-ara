@@ -73,7 +73,10 @@ void main() {
         // The plan check waits at most a few seconds for the rig to say.
         await tester.pump(const Duration(seconds: 4));
         await settle(tester);
-        expect(find.text('Move the mount to Polaris?'), findsOneWidget);
+        final question = find.text(
+          look == Look.phone ? 'Move the mount?' : 'Move the mount to Polaris?',
+        );
+        expect(question, findsOneWidget);
         expect(
           rig.sent.containsKey(_slew),
           isFalse,
@@ -81,7 +84,7 @@ void main() {
         );
 
         await _tap(tester, 'simple-sky-goto-cancel');
-        expect(find.text('Move the mount to Polaris?'), findsNothing);
+        expect(question, findsNothing);
         expect(
           rig.sent.containsKey(_slew),
           isFalse,

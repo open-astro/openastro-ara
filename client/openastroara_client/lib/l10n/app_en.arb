@@ -1871,6 +1871,39 @@
       }
     }
   },
+  "shellGear": "Gear",
+  "@shellGear": {
+    "description": "Phone app, top bar: the button that shows every connected device, and the title of what it opens. Short: about 40 px"
+  },
+  "shellSettingsRigHint": "Name, place, storage and help",
+  "@shellSettingsRigHint": {"description": "Phone app, Settings: the line under Rig; what is behind it"},
+  "shellSettingsOptics": "Telescope and cameras",
+  "@shellSettingsOptics": {"description": "Phone app, Settings: the row to the telescope's and the cameras' figures"},
+  "shellSettingsDevicesHint": "Connect, add or remove",
+  "@shellSettingsDevicesHint": {"description": "Phone app, Settings: the line under All devices"},
+  "shellGearAll": "All devices",
+  "@shellGearAll": {
+    "description": "Phone app, Gear panel: the last tile, which opens Settings at the list of devices to add or connect one"
+  },
+  "shellMenu": "Menu",
+  "@shellMenu": {
+    "description": "Phone app, bottom bar of a page that is none of the menu's own: the button that opens the menu"
+  },
+  "polarStepHome": "Home",
+  "@polarStepHome": {
+    "description": "Phone app, Polar align: the first of four steps in a row over its panel; 12 px, about 75 px each"
+  },
+  "polarStepMeasure": "Measure",
+  "polarStepAdjust": "Adjust",
+  "polarStepCheck": "Check",
+  "shellMenuPages": "Pages",
+  "@shellMenuPages": {
+    "description": "Heading in the phone app's menu, over Library, Stats, Sky Album, Monitor, Best and Info"
+  },
+  "shellDeckCalibration": "Calib.",
+  "@shellDeckCalibration": {
+    "description": "Calibration on the phone's 58 px menu button, where the whole word doesn't fit; the menu itself writes it whole"
+  },
   "shellModeSemantics": "Mode: {mode}",
   "@shellModeSemantics": {
     "description": "Simple Mode screen reader label of the mode button on the right rail; mode is the mode name",
@@ -2378,6 +2411,10 @@
         "type": "String"
       }
     }
+  },
+  "planFindTarget": "Find a target",
+  "@planFindTarget": {
+    "description": "Phone app, the Plan sheet: opens the search and the lists of targets"
   },
   "planSearchObjects": "Search objects",
   "@planSearchObjects": {
@@ -9060,6 +9097,50 @@
       }
     }
   },
+  "phoneSearch": "Search",
+  "@phoneSearch": {"description": "Phone app: a page's button in the bottom bar; 12 px, about 70 px wide"},
+  "phoneSessions": "Sessions",
+  "@phoneSessions": {"description": "Phone app, Library: the bar's button (and its sheet) to group and filter the sessions; 12 px, about 70 px wide"},
+  "phoneCatalogs": "Catalogs",
+  "@phoneCatalogs": {"description": "Phone app, Sky Album: the bar's button (and its sheet) for the catalogs shown; 12 px, about 70 px wide"},
+  "phoneMoveMount": "Move the mount?",
+  "@phoneMoveMount": {"description": "Phone app, Sky Map: the title over the Go to question"},
+  "phoneFilter": "Filter",
+  "@phoneFilter": {"description": "Phone app, Tonight's Best: the bar's button and its sheet; 12 px, about 70 px wide"},
+  "phoneFilterCount": "Filter · {count}",
+  "@phoneFilterCount": {"description": "Phone app, Tonight's Best: the same button with how many filters are on", "placeholders": {"count": {"type": "int"}}},
+  "bestSortedBy": "Sort: {sort}",
+  "@bestSortedBy": {"description": "Phone app, over the list: how it is sorted; the filters follow", "placeholders": {"sort": {"type": "String"}}},
+  "bestSortScoreHint": "Height, time left, moon and fit together",
+  "@bestSortScoreHint": {"description": "Phone app, Sort sheet: under Best"},
+  "bestSortHoursHint": "Most time left before dawn",
+  "@bestSortHoursHint": {"description": "Under Most hours"},
+  "bestSortTransitHint": "Reaches its highest point first",
+  "@bestSortTransitHint": {"description": "Under Transit"},
+  "bestSortAltitudeHint": "Highest in the sky right now",
+  "@bestSortAltitudeHint": {"description": "Under Altitude now"},
+  "bestAbove": "above {deg}°",
+  "@bestAbove": {"description": "Phone app, over the list: the peak altitude filter", "placeholders": {"deg": {"type": "int"}}},
+  "bestShowTargets": "{count, plural, =1{Show 1 target} other{Show {count} targets}}",
+  "@bestShowTargets": {"description": "Phone app, Filter sheet: closes it over the list", "placeholders": {"count": {"type": "int"}}},
+  "bestHoursLeft": "{hours} h left",
+  "@bestHoursLeft": {"description": "Phone app, a target's row: how long it can still be imaged tonight", "placeholders": {"hours": {"type": "String"}}},
+  "bestHoursShort": "{hours} h",
+  "@bestHoursShort": {"description": "A target's card: hours left, over 'left tonight'", "placeholders": {"hours": {"type": "String"}}},
+  "bestFrom": "from {time}",
+  "@bestFrom": {"description": "Phone app, a target's row: it is not up yet", "placeholders": {"time": {"type": "String"}}},
+  "bestFactLeft": "left tonight",
+  "@bestFactLeft": {"description": "A target's card, under the hours"},
+  "bestFactHighest": "highest",
+  "@bestFactHighest": {"description": "A target's card, under the time it stands highest"},
+  "bestFactPeak": "at its best",
+  "@bestFactPeak": {"description": "A target's card, under its greatest altitude"},
+  "bestFactWindow": "Can be imaged",
+  "@bestFactWindow": {"description": "A target's card: beside the hours, from–to"},
+  "bestWhyHead": "Why it is on the list",
+  "@bestWhyHead": {"description": "A target's card: over the reasons"},
+  "bestShowSky": "Show on the Sky Map",
+  "@bestShowSky": {"description": "A target's card: closes the page over the sky"},
   "bestSeeAll": "See all",
   "@bestSeeAll": {
     "description": "Plan sheet button that opens Tonight's Best"
