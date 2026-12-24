@@ -23,7 +23,7 @@ import '../../widgets/imaging/polar_accuracy.dart';
 import '../../widgets/imaging/polar_align_readout.dart';
 import '../../widgets/imaging/polar_aligner_block.dart';
 import '../../widgets/imaging/polar_flow.dart';
-import 'companion_portrait_shell.dart' show simpleUpright, simpleSideways, kSidewaysPanelWidth, kSideBarWidth;
+import 'companion_portrait_shell.dart' show simpleSideways, kSidewaysPanelWidth, kSideBarWidth;
 import 'phone_sheet.dart';
 import 'sideways_routine.dart';
 import 'simple_pole_star_question.dart';
@@ -38,10 +38,9 @@ import 'simple_preview_panel.dart'
         kSimpleText;
 import 'simple_shell.dart'
     show
-SimpleSegments,
+        SimpleSegments,
         kSimpleGoStyle,
         kSimpleInset,
-        kSimpleRailWidth,
         simpleRailScale,
         simpleStackText;
 import '../../state/simple_messages_state.dart';
@@ -149,25 +148,17 @@ final simplePolarWideProvider = Provider<bool>(
 );
 
 /// What the open panel leaves of the screen for words over the frame, as
-/// insets; null on a phone, where it leaves too little.
+/// insets; null where it covers them: upright, and sideways while it is wide.
 EdgeInsets? _besidePanel(BuildContext context, WidgetRef ref) {
-  if (simpleUpright(context, ref)) return null;
-  if (simpleSideways(context, ref)) {
-    // The picture stands in the middle of what a narrow panel leaves; a wide
-    // one covers it.
-    if (ref.watch(simplePolarWideProvider)) return null;
-    final taken =
-        (kSidewaysPanelWidth + kSideBarWidth) * simpleRailScale(context) +
-        AraSpace.s16 * 3 +
-        MediaQuery.paddingOf(context).horizontal;
-    return EdgeInsets.symmetric(horizontal: taken / 2);
+  if (!simpleSideways(context, ref) || ref.watch(simplePolarWideProvider)) {
+    return null;
   }
-  final rail = kSimpleInset * 2 + kSimpleRailWidth * simpleRailScale(context);
-  final free = EdgeInsets.only(
-    left: rail,
-    right: rail + _panelWidth + AraSpace.s16 * 3,
-  );
-  return MediaQuery.sizeOf(context).width - free.horizontal < 240 ? null : free;
+  // The picture stands in the middle of what a narrow panel leaves.
+  final taken =
+      (kSidewaysPanelWidth + kSideBarWidth) * simpleRailScale(context) +
+      AraSpace.s16 * 3 +
+      MediaQuery.paddingOf(context).horizontal;
+  return EdgeInsets.symmetric(horizontal: taken / 2);
 }
 
 /// Whether the wide panel's title leaves the steps' words room beside it; at
@@ -315,9 +306,10 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     // steps aside (user, 2026-11-16).
     final motorsBusy = polarAlignerMotorsBusy(live);
     final aligner = polarAlignerShown(ref.watch(polarAlignerProvider));
-    // At large text the tiles go under the bullseye at their own height, and
-    // the settings stack: a caption and a two-line move no longer fit 86 px.
+    // At large text the settings stack, and go under the readout: the numbers
+    // that the bolts are turned by are in view without a scroll.
     final stack = simpleStackText(context);
+    final setupLast = stack && settings != null;
 
     Widget caution(String text, Key key) => Text(
       text,
@@ -421,7 +413,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         if (aligner && step == PolarFlowStep.measuring) const PolarAlignerBlock(),
       ],
       PolarFlowStep.adjusting => [
-        setup,
+        if (!setupLast) setup,
         if (aligner) const PolarAlignerBlock(),
         // #2072 the camera sits where the readout reads the altitude bolt poorly.
         if (live.readoutCaution == PolarAlignReadoutCautions.altitudeWeak)
@@ -457,6 +449,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         // the measurement cannot confirm it.
         if (unconfirmed != null && !motorsBusy)
           caution(unconfirmed, const Key('simple-polar-unconfirmed')),
+        if (setupLast) setup,
         PanelFoot(child: Row(
           spacing: AraSpace.s8,
           children: [
@@ -1007,7 +1000,14 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         final free = room - (steps.isEmpty ? 0 : 42) - (under ? 8 + text.scale(36) : 0) -
             (unseen == null ? 0 : 8 + text.scale(18));
         // At large text one is under the other: the motors that move come first.
-        final over = motorsFirst && PhoneLook.columnsOf(context) < 2;
+        final stacked = PhoneLook.columnsOf(context) < 2;
+        final over = motorsFirst && stacked;
+        // Side by side at any text size: a card shrinks its words to fit, and
+        // a turn below the fold would not be made.
+        Widget bothTurns(double height) => Row(
+          spacing: AraSpace.s8,
+          children: [for (final card in turns(height)) Expanded(child: card)],
+        );
         final List<Widget> shown;
         if (_frames) {
           final size = math.max(free - AraSpace.s16, 120.0);
@@ -1036,19 +1036,18 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           ];
         } else if (motors != null) {
           // The motors, with their Stop, beside the two turns.
-          final cards = turns(math.max((free - AraSpace.s8) / 2, 80));
+          final half = (free - AraSpace.s8) / 2;
           shown = [
             PhoneSplit(
-              left: cards,
+              left: stacked
+                  ? [bothTurns(math.max(half, 112))]
+                  : turns(math.max(half, 80)),
               right: [if (!over) motors, ?noted],
             ),
           ];
         } else {
-          final [alt, az] = turns(
-            math.max(free - (noted == null ? 0 : 52), 112),
-          );
           shown = [
-            PhoneSplit(left: [alt], right: [az]),
+            bothTurns(math.max(free - (noted == null ? 0 : 52), 112)),
             ?noted,
           ];
         }
@@ -1080,74 +1079,34 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     bool single,
   ) {
     final total = live.totalErrorArcmin!;
-    // A turn as a tile: the axis, a big arrow and the move, read at arm's
-    // length while the hands are on the bolts.
-    Widget turn(
-      String id,
-      String axis,
-      double? value,
-      double? sigma,
-      (IconData, String) hint,
-    ) => Container(
-      key: Key('simple-polar-turn-$id'),
-      padding: const EdgeInsets.all(AraSpace.s8),
-      decoration: BoxDecoration(
-        color: AraColors.tileFill,
-        borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-      ),
-      child: Row(
-        spacing: AraSpace.s8,
-        children: [
-          // 0.3: the approved mock's dimmed arrow.
-          if (motorsBusy)
-            Opacity(opacity: 0.3, child: Icon(hint.$1, size: 70, color: AraColors.textPrimary))
-          else
-            Icon(hint.$1, size: 70, color: AraColors.textPrimary),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // One line, scaled down when the convention (#2083) makes it long.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(axis, key: Key('simple-polar-turn-$id-axis'), style: AraText.caption, maxLines: 1),
-                ),
-                Text(
-                  value == null
-                      ? hint.$2
-                      : sigma == null
-                      ? '${hint.$2} ${value.abs().toStringAsFixed(1)}′'
-                      : '${hint.$2} ${polarUnsignedWithSigma(l10n, value, sigma)}',
-                  style: kSimpleText,
-                  maxLines: 2,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final (altIcon, altWords) = polarAltHint(l10n, live.altErrorArcmin);
+    final (azIcon, azWords) = polarAzHint(
+      l10n,
+      live.azErrorArcmin,
+      southern: southern,
     );
-    final bullseye = _bullseye(live, total, southern, 180);
     final turns = [
-      turn(
-        'alt',
-        l10n.polarAltitude,
-        live.altErrorArcmin,
-        live.altSigmaArcmin,
-        polarAltHint(l10n, live.altErrorArcmin),
+      _TurnTile(
+        id: 'alt',
+        axis: l10n.polarAltitude,
+        value: live.altErrorArcmin,
+        sigma: live.altSigmaArcmin,
+        icon: altIcon,
+        words: altWords,
+        dim: motorsBusy,
       ),
-      turn(
-        'az',
+      _TurnTile(
+        id: 'az',
         // #2083 the azimuth's convention: a true arc, not NINA's angle.
-        '${l10n.polarAzimuth} · ${l10n.polarAzimuthArc}',
-        live.azErrorArcmin,
-        live.azSigmaArcmin,
-        polarAzHint(l10n, live.azErrorArcmin, southern: southern),
+        axis: '${l10n.polarAzimuth} · ${l10n.polarAzimuthArc}',
+        value: live.azErrorArcmin,
+        sigma: live.azSigmaArcmin,
+        icon: azIcon,
+        words: azWords,
+        dim: motorsBusy,
       ),
     ];
-    return [
+    final summary = [
       Row(
         mainAxisAlignment: MainAxisAlignment.end,
         spacing: AraSpace.s8,
@@ -1180,29 +1139,44 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         alignment: Alignment.centerRight,
         child: PolarSteadyIndicator(live: live, single: single, fontSize: kSimpleCaption.fontSize ?? 14),
       ),
-      Flex(
-        direction: stack ? Axis.vertical : Axis.horizontal,
-        crossAxisAlignment: stack
-            ? CrossAxisAlignment.stretch
-            : CrossAxisAlignment.center,
-        spacing: stack ? AraSpace.s8 : AraSpace.s12,
+    ];
+    final beside = LayoutBuilder(
+      builder: (context, box) => Row(
+        spacing: AraSpace.s12,
         children: [
-          // Its own size, centred, when it stands over the tiles.
-          if (stack) Center(child: bullseye) else bullseye,
-          if (stack)
-            ...turns
-          else
-            Expanded(
-              child: SizedBox(
-                height: 180,
-                child: Column(
-                  spacing: AraSpace.s8,
-                  children: [for (final t in turns) Expanded(child: t)],
-                ),
-              ),
-            ),
+          // On a phone it makes room for the numbers beside it.
+          _bullseye(
+            live,
+            total,
+            southern,
+            (box.maxWidth * 0.43).clamp(96, 180),
+          ),
+          Expanded(child: Column(spacing: AraSpace.s8, children: turns)),
         ],
       ),
+    );
+    return [
+      if (stack)
+        LayoutBuilder(
+          builder: (context, box) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s8,
+            children:
+                // Large text in a narrow panel leaves the tiles no room beside
+                // the bullseye: they go first, at their full width.
+                box.maxWidth < MediaQuery.textScalerOf(context).scale(280)
+                ? [
+                    ...turns,
+                    ...summary,
+                    Center(child: _bullseye(live, total, southern, 180)),
+                  ]
+                : [...summary, beside],
+          ),
+        )
+      else ...[
+        ...summary,
+        beside,
+      ],
       if (polarInitialErrorText(l10n, live.initialErrorArcmin) case final warning?)
         Text(
           warning,
@@ -1213,6 +1187,154 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     ];
   }
 }
+
+/// One axis's turn as an upright panel shows it: a big arrow, the way in words,
+/// and on a line of its own how far, read while the hands are on the bolts.
+class _TurnTile extends StatelessWidget {
+  const _TurnTile({
+    required this.id,
+    required this.axis,
+    required this.value,
+    required this.sigma,
+    required this.icon,
+    required this.words,
+    required this.dim,
+  });
+
+  final String id;
+  final String axis;
+  final double? value;
+  final double? sigma;
+  final IconData icon;
+  final String words;
+
+  /// The Polar Aligner's motors turn it now, not the user.
+  final bool dim;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Semantics(
+      container: true,
+      label: _turnSaid(l10n, axis, words, value, sigma),
+      excludeSemantics: true,
+      child: Container(
+        key: Key('simple-polar-turn-$id'),
+        constraints: const BoxConstraints(minHeight: 86),
+        padding: const EdgeInsets.all(AraSpace.s8),
+        decoration: BoxDecoration(
+          color: AraColors.tileFill,
+          borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Beside a phone's bullseye the axis has the tile's whole width,
+            // over a smaller arrow.
+            final narrow = box.maxWidth < 180;
+            final arrow = narrow ? 40.0 : 70.0;
+            final name = FittedBox(
+              // One line, scaled down when the convention (#2083) makes it long.
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                axis,
+                key: Key('simple-polar-turn-$id-axis'),
+                style: AraText.caption,
+                maxLines: 1,
+              ),
+            );
+            final turn = Row(
+              spacing: AraSpace.s8,
+              children: [
+                Opacity(
+                  // 0.3: the approved mock's dimmed arrow.
+                  opacity: dim ? 0.3 : 1,
+                  child: Icon(icon, size: arrow, color: AraColors.textPrimary),
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!narrow) name,
+                      Text(words, style: kSimpleText),
+                      if (value != null)
+                        _far(
+                          context,
+                          narrow
+                              ? AraFontSize.simpleReading
+                              : AraFontSize.simpleReadingLarge,
+                          box.maxWidth - arrow - AraSpace.s8,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+            return narrow
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [name, turn],
+                  )
+                : turn;
+          },
+        ),
+      ),
+    );
+  }
+
+  /// How far; its 1σ after it, unless that is more than the [room].
+  Widget _far(BuildContext context, double size, double room) {
+    TextSpan line({required bool whole}) => TextSpan(
+      text: '${value!.abs().toStringAsFixed(1)}′',
+      style: kSimpleText.copyWith(
+        fontSize: size,
+        fontWeight: FontWeight.w700,
+        height: 1.1,
+      ),
+      children: [
+        if (whole)
+          TextSpan(
+            text: ' ± ${formatSigmaArcmin(sigma!)}',
+            style: kSimpleUnit.copyWith(fontWeight: FontWeight.w400),
+          ),
+      ],
+    );
+    var whole = sigma != null;
+    if (whole) {
+      final painter = TextPainter(
+        text: TextSpan(
+          style: DefaultTextStyle.of(context).style,
+          children: [line(whole: true)],
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      whole = painter.width <= room;
+      painter.dispose();
+    }
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text.rich(line(whole: whole), maxLines: 1),
+    );
+  }
+}
+
+/// A turn as a screen reader says it.
+String _turnSaid(
+  AppLocalizations l10n,
+  String axis,
+  String words,
+  double? value,
+  double? sigma,
+) =>
+    '$axis: $words'
+    '${value == null
+        ? ''
+        : sigma == null
+        ? ' ${value.abs().toStringAsFixed(1)}′'
+        : ' ${polarUnsignedWithSigma(l10n, value, sigma)}'}';
 
 /// One bolt's turn, to be read from beside the mount: the way as an arrow and
 /// in words, then how far, as large as [height] allows.
@@ -1250,13 +1372,13 @@ class _TurnCard extends StatelessWidget {
     final arrow = math.min(104.0, height - AraSpace.s16);
     return Semantics(
       container: true,
-      label:
-          '$axis${note == null ? '' : ' · $note'}: $words'
-          '${value == null
-              ? ''
-              : sigma == null
-              ? ' $far'
-              : ' ${polarUnsignedWithSigma(l10n, value!, sigma)}'}',
+      label: _turnSaid(
+        l10n,
+        '$axis${note == null ? '' : ' · $note'}',
+        words,
+        value,
+        sigma,
+      ),
       excludeSemantics: true,
       child: Container(
         height: height,

@@ -210,6 +210,7 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
     label:
         '${context.l10n.bestSubtitle(updated)}. ${context.l10n.bestRefresh}',
     excludeSemantics: true,
+    onTap: () => ref.invalidate(tonightsBestProvider),
     child: InkWell(
       key: const Key('best-refresh'),
       borderRadius: BorderRadius.circular(AraRadius.container),
