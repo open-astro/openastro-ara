@@ -306,9 +306,10 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     // steps aside (user, 2026-11-16).
     final motorsBusy = polarAlignerMotorsBusy(live);
     final aligner = polarAlignerShown(ref.watch(polarAlignerProvider));
-    // At large text the tiles go under the bullseye at their own height, and
-    // the settings stack: a caption and a two-line move no longer fit 86 px.
+    // At large text the settings stack, and go under the readout: the numbers
+    // that the bolts are turned by are in view without a scroll.
     final stack = simpleStackText(context);
+    final setupLast = stack && settings != null;
 
     Widget caution(String text, Key key) => Text(
       text,
@@ -412,7 +413,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         if (aligner && step == PolarFlowStep.measuring) const PolarAlignerBlock(),
       ],
       PolarFlowStep.adjusting => [
-        setup,
+        if (!setupLast) setup,
         if (aligner) const PolarAlignerBlock(),
         // #2072 the camera sits where the readout reads the altitude bolt poorly.
         if (live.readoutCaution == PolarAlignReadoutCautions.altitudeWeak)
@@ -448,6 +449,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         // the measurement cannot confirm it.
         if (unconfirmed != null && !motorsBusy)
           caution(unconfirmed, const Key('simple-polar-unconfirmed')),
+        if (setupLast) setup,
         PanelFoot(child: Row(
           spacing: AraSpace.s8,
           children: [
@@ -998,7 +1000,14 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         final free = room - (steps.isEmpty ? 0 : 42) - (under ? 8 + text.scale(36) : 0) -
             (unseen == null ? 0 : 8 + text.scale(18));
         // At large text one is under the other: the motors that move come first.
-        final over = motorsFirst && PhoneLook.columnsOf(context) < 2;
+        final stacked = PhoneLook.columnsOf(context) < 2;
+        final over = motorsFirst && stacked;
+        // Side by side at any text size: a card shrinks its words to fit, and
+        // a turn below the fold would not be made.
+        Widget bothTurns(double height) => Row(
+          spacing: AraSpace.s8,
+          children: [for (final card in turns(height)) Expanded(child: card)],
+        );
         final List<Widget> shown;
         if (_frames) {
           final size = math.max(free - AraSpace.s16, 120.0);
@@ -1027,19 +1036,18 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           ];
         } else if (motors != null) {
           // The motors, with their Stop, beside the two turns.
-          final cards = turns(math.max((free - AraSpace.s8) / 2, 80));
+          final half = (free - AraSpace.s8) / 2;
           shown = [
             PhoneSplit(
-              left: cards,
+              left: stacked
+                  ? [bothTurns(math.max(half, 112))]
+                  : turns(math.max(half, 80)),
               right: [if (!over) motors, ?noted],
             ),
           ];
         } else {
-          final [alt, az] = turns(
-            math.max(free - (noted == null ? 0 : 52), 112),
-          );
           shown = [
-            PhoneSplit(left: [alt], right: [az]),
+            bothTurns(math.max(free - (noted == null ? 0 : 52), 112)),
             ?noted,
           ];
         }
@@ -1098,7 +1106,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         dim: motorsBusy,
       ),
     ];
-    return [
+    final summary = [
       Row(
         mainAxisAlignment: MainAxisAlignment.end,
         spacing: AraSpace.s8,
@@ -1131,26 +1139,44 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         alignment: Alignment.centerRight,
         child: PolarSteadyIndicator(live: live, single: single, fontSize: kSimpleCaption.fontSize ?? 14),
       ),
-      if (stack) ...[
-        // Its own size, centred, when it stands over the tiles.
-        Center(child: _bullseye(live, total, southern, 180)),
-        ...turns,
-      ] else
-        LayoutBuilder(
-          builder: (context, box) => Row(
-            spacing: AraSpace.s12,
-            children: [
-              // On a phone it makes room for the numbers beside it.
-              _bullseye(
-                live,
-                total,
-                southern,
-                (box.maxWidth * 0.43).clamp(96, 180),
-              ),
-              Expanded(child: Column(spacing: AraSpace.s8, children: turns)),
-            ],
+    ];
+    final beside = LayoutBuilder(
+      builder: (context, box) => Row(
+        spacing: AraSpace.s12,
+        children: [
+          // On a phone it makes room for the numbers beside it.
+          _bullseye(
+            live,
+            total,
+            southern,
+            (box.maxWidth * 0.43).clamp(96, 180),
           ),
-        ),
+          Expanded(child: Column(spacing: AraSpace.s8, children: turns)),
+        ],
+      ),
+    );
+    return [
+      if (stack)
+        LayoutBuilder(
+          builder: (context, box) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s8,
+            children:
+                // Large text in a narrow panel leaves the tiles no room beside
+                // the bullseye: they go first, at their full width.
+                box.maxWidth < MediaQuery.textScalerOf(context).scale(280)
+                ? [
+                    ...turns,
+                    ...summary,
+                    Center(child: _bullseye(live, total, southern, 180)),
+                  ]
+                : [...summary, beside],
+          ),
+        )
+      else ...[
+        ...summary,
+        beside,
+      ],
       if (polarInitialErrorText(l10n, live.initialErrorArcmin) case final warning?)
         Text(
           warning,

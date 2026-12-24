@@ -6,6 +6,7 @@ import 'package:openastroara/screens/simple/companion_portrait_shell.dart';
 import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show tonightsBestProvider;
+import 'package:openastroara/theme/ara_metrics.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
 import 'fake_rig.dart';
@@ -29,6 +30,7 @@ Future<ProviderContainer> _show(
   Size size, {
   double text = 1,
   RigLink? link,
+  bool aligner = false,
 }) async {
   tester.platformDispatcher.textScaleFactorTestValue = text;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -38,6 +40,14 @@ Future<ProviderContainer> _show(
     FakeRig({
       '/api/v1/equipment/polaralign/status': {'state': 'idle'},
       '/api/v1/equipment/polaralign/frame.jpg': onePixel,
+      if (aligner)
+        '/api/v1/equipment/polaraligner': {
+          'present': true,
+          'carrier': 'switch',
+          'name': 'Polar base',
+          'drivable': true,
+          'moving': false,
+        },
     }),
     size: size,
     socket: (link ?? RigLink()).call,
@@ -91,8 +101,8 @@ Future<void> _pumpAlone(
   await tester.pump();
 }
 
-/// The words of the turn tile [id], and the letters' size, as painted, of how
-/// far and of which way.
+/// The words of the turn tile [id], and the letters' size, as painted but for
+/// the text scale, of how far and of which way.
 (List<String>, double, double) _turnTile(WidgetTester tester, String id) {
   final texts = find.descendant(
     of: _key('simple-polar-turn-$id'),
@@ -369,5 +379,98 @@ void main() {
     );
     await closeLook(tester, shell);
     semantics.dispose();
+  });
+
+  /// Both numbers stand whole over the panel's Done button.
+  void bothInView(WidgetTester tester, {required bool sideways}) {
+    final done = tester.getRect(_key('simple-polar-done'));
+    final close = tester.getRect(_key('phone-sheet-close'));
+    for (final (id, far) in [('alt', '127.4′'), ('az', '21.4′')]) {
+      final number = tester.getRect(
+        find.descendant(
+          of: _key('simple-polar-turn-$id'),
+          matching: find.textContaining(far, findRichText: true),
+        ).first,
+      );
+      expect(number.top, greaterThan(close.bottom), reason: id);
+      expect(number.bottom, lessThanOrEqualTo(done.top), reason: id);
+      expect(number.height, greaterThan(24), reason: 'read from beside the mount: $id');
+      if (sideways) {
+        expect(tester.getRect(_key('simple-polar-turn-$id')).bottom, lessThanOrEqualTo(done.top), reason: id);
+      }
+    }
+  }
+
+  for (final size in [const Size(667, 375), _phoneSide, _tabletSide, _computer]) {
+    testWidgets('${_at(size)}: at large text both turns stand side by side in view', (tester) async {
+      for (final text in [1.25, 1.6, 2.0]) {
+        final link = RigLink();
+        final shell = await _show(tester, size, text: text, link: link);
+        await _turning(tester, link);
+        expect(tester.takeException(), isNull);
+        bothInView(tester, sideways: true);
+        expect(
+          tester.getRect(_key('simple-polar-turn-alt')).top,
+          tester.getRect(_key('simple-polar-turn-az')).top,
+          reason: 'at $text',
+        );
+        await closeLook(tester, shell);
+      }
+    });
+  }
+
+  for (final (size, text, tilesFirst) in [
+    (_phoneUp, 1.25, true),
+    (_phoneUp, 1.6, true),
+    (const Size(430, 932), 1.25, false),
+    (const Size(430, 932), 1.6, true),
+    (_tabletUp, 1.6, false),
+    (_tabletUp, 2.0, false),
+  ]) {
+    testWidgets('${_at(size)} at $text: both numbers to turn by are in view without a scroll', (tester) async {
+      final link = RigLink();
+      final shell = await _show(tester, size, text: text, link: link);
+      await _turning(tester, link);
+      expect(tester.takeException(), isNull);
+      bothInView(tester, sideways: false);
+      final eye = tester.getRect(_key('simple-polar-bullseye'));
+      final alt = tester.getRect(_key('simple-polar-turn-alt'));
+      final az = tester.getRect(_key('simple-polar-turn-az'));
+      if (tilesFirst) {
+        expect(eye.top, greaterThan(az.bottom));
+      } else {
+        // Room enough: beside each other, as at the usual text size.
+        expect(eye.right, lessThan(alt.left));
+      }
+      for (final id in ['alt', 'az']) {
+        final (_, number, _) = _turnTile(tester, id);
+        // As large as the text asks for, not shrunk to fit.
+        expect(
+          number,
+          anyOf(
+            closeTo(AraFontSize.simpleReading, 0.1),
+            closeTo(AraFontSize.simpleReadingLarge, 0.1),
+          ),
+          reason: id,
+        );
+      }
+      // The frames' settings wait under them.
+      expect(tester.getRect(_key('simple-polar-setup')).top, greaterThan(az.bottom));
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('sideways at large text the Polar Aligner starts in view under both turns', (tester) async {
+    for (final size in [_tabletSide, _computer]) {
+      final link = RigLink();
+      final shell = await _show(tester, size, text: 1.6, link: link, aligner: true);
+      await _turning(tester, link);
+      expect(tester.takeException(), isNull);
+      bothInView(tester, sideways: true);
+      final motors = tester.getRect(_key('polar-aligner-block'));
+      expect(motors.top, greaterThan(tester.getRect(_key('simple-polar-turn-az')).bottom));
+      expect(motors.top, lessThan(tester.getRect(_key('simple-polar-done')).top - 100));
+      await closeLook(tester, shell);
+    }
   });
 }
