@@ -32,7 +32,7 @@ class _Guider extends GuiderStatusNotifier {
 
 void main() {
   testWidgets(
-    'the selected camera row\'s detail caption reads 4.5:1 on the selection tint',
+    'the selected camera row\'s detail caption reads 4.5:1 on its card',
     (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -54,12 +54,19 @@ void main() {
       await tester.pump();
       await tester.pump();
       // The main camera is the selected row; its caption is the model name.
-      expectReadsOnSelectionTint(
-        tester,
-        find.descendant(
-          of: find.byKey(const Key('simple-preview-camera-main')),
-          matching: find.text('ZWO ASI533MC Pro'),
-        ),
+      final caption = find.descendant(
+        of: find.byKey(const Key('simple-preview-camera-main')),
+        matching: find.text('ZWO ASI533MC Pro'),
+      );
+      // What it is drawn on: the group's card, with no tint over it.
+      final card = tester.widget<Material>(
+        find.ancestor(of: caption, matching: find.byType(Material)).first,
+      );
+      expect(card.color, isNotNull);
+      expect(
+        contrastRatio(renderedTextColor(tester, caption), card.color!),
+        greaterThanOrEqualTo(4.5),
+        reason: 'WCAG AA for text',
       );
     },
   );

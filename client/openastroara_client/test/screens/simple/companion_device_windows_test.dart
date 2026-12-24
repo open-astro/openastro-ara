@@ -18,6 +18,7 @@ import 'package:openastroara/state/rig_setup_state.dart';
 import 'package:openastroara/state/server_state.dart'
     show discoveredServersProvider;
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/services/monitor_device_service.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_monitor_state.dart';
@@ -371,6 +372,48 @@ void main() {
       );
     }
   }
+
+  testWidgets("on a phone upright each window's header names its device", (
+    tester,
+  ) async {
+    final c = await _pump(
+      tester,
+      _portrait,
+      gear: [
+        ..._rig,
+        deviceDriverProvider.overrideWith(
+          (ref, type) async => type == 'guidecamera'
+              ? const DeviceDriver(name: 'ZWO ASI120MM Mini')
+              : null,
+        ),
+      ],
+    );
+    for (final (id, title, name) in [
+      ('eq.camera', 'Camera (Main)', 'ASI2600MM'),
+      ('eq.mount', 'Mount', 'AM5'),
+      ('eq.focuser', 'Focuser', 'EAF'),
+      ('eq.filterwheel', 'Filter wheel', 'EFW'),
+      ('eq.rotator', 'Rotator', 'Falcon'),
+      ('eq.guider', 'Guider', 'ZWO ASI120MM Mini'),
+      ('eq.dome', 'Dome', 'ScopeDome'),
+      ('eq.flat', 'Flat panel', 'Flip-Flat'),
+      ('eq.weather', 'Weather', 'CloudWatcher'),
+      ('eq.safety', 'Safety monitor', 'Solo'),
+    ]) {
+      c.read(selectedSettingsPanelProvider.notifier).select(id);
+      c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(); // the guide camera's name comes with its driver
+      final sheet = find.byKey(const Key('phone-sheet'));
+      for (final word in [title, name]) {
+        expect(
+          find.descendant(of: sheet, matching: find.text(word)),
+          findsWidgets,
+          reason: '$id: $word',
+        );
+      }
+    }
+  });
 
   // The strip: with no devices, the note shows whole at the narrowest phones.
   for (final size in [const Size(360, 780), _portrait]) {

@@ -6033,6 +6033,16 @@ class _WeatherTile extends StatelessWidget {
       for (final (shown, _, over) in shownDetails)
         TextSpan(text: shown, style: over ? amber : null),
     ];
+    final name = TextSpan(
+      children: [
+        for (final (i, part) in parts.indexed) ...[
+          if (i > 0) const TextSpan(text: ' · '),
+          part,
+        ],
+        // On its own line: after the name it broke at its slash.
+        if (!unitBeside && unit.isNotEmpty) TextSpan(text: '\n$unit'),
+      ],
+    );
     return Semantics(
       key: Key('simple-weather-$id'),
       container: true,
@@ -6089,21 +6099,20 @@ class _WeatherTile extends StatelessWidget {
                 ),
               ],
             ),
-            Text.rich(
-              TextSpan(
-                children: [
-                  for (final (i, part) in parts.indexed) ...[
-                    if (i > 0) const TextSpan(text: ' · '),
-                    part,
-                  ],
-                  // On its own line: after the name it broke at its slash.
-                  if (!unitBeside && unit.isNotEmpty) TextSpan(text: '\n$unit'),
-                ],
+            // Under a warning it has one line, and shrinks to fit it: cut off,
+            // it would lose the gust that is past the limit.
+            if (warn)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(name, maxLines: 1, style: caption),
+              )
+            else
+              Text.rich(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: caption,
               ),
-              maxLines: warn ? 1 : 2,
-              overflow: TextOverflow.ellipsis,
-              style: caption,
-            ),
             if (warn)
               Text(
                 past!,
@@ -6464,7 +6473,8 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
         );
       } else {
         if (where != null) children.add(Text(where, style: AraText.caption));
-        children.add(moving);
+        // A line of its own whatever it says, so the window keeps its size.
+        children.add(PhoneCell(child: moving));
       }
       final face = _face(s);
       children.add(
