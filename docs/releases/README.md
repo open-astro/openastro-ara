@@ -10,7 +10,7 @@ file as the body of the GitHub Release for that tag, with a link to the
 
 ## Who reads it
 
-An amateur astronomer deciding whether to build this release tonight. They know
+An amateur astronomer deciding whether to install this release tonight. They know
 their gear and the app. They do not know the code.
 
 - No issue or PR numbers. No class, method, file, endpoint or flag names. No
@@ -40,25 +40,34 @@ Skip any section that would be empty, and keep this order.
 5. `## Gear`: newly supported devices or device behaviour, by brand.
 6. `## Things that just work better`: improvements a person will notice.
 7. `## Fixes worth knowing about`: bugs a person could have hit, one line each.
-8. `## Building this release`: the commands below, with the real version filled
+8. `## Installing this release`: the text below, with the real version filled
    in, plus any step the breaking changes need after the upgrade.
 
-## Building this release (template)
+## Installing this release (template)
 
 ```markdown
-## Building this release
+## Installing this release
 
-This release is source only. Download `openastro-ara-X.Y.Z-source.tar.gz` and
-its `.sha256` from this release's Assets, or clone the tag:
+**On the rig.** Download `openastroara-server_X.Y.Z_arm64.deb` and its `.sha256`
+from this release's Assets, copy both to the rig and run there:
+
+    sha256sum -c openastroara-server_X.Y.Z_arm64.deb.sha256
+    sudo apt install ./openastroara-server_X.Y.Z_arm64.deb
+
+It needs a 64-bit ARM computer with Debian 13 (trixie) or newer.
+
+**The app.** There is no ready-made app yet, so build it from this release.
+Download `openastro-ara-X.Y.Z-source.tar.gz` and its `.sha256` from the Assets, or
+clone the tag:
 
     git clone --branch vX.Y.Z --recurse-submodules https://github.com/open-astro/openastro-ara.git
 
 Do not use GitHub's "Source code" links: they leave out the parts the build
-needs. Then follow docs/RUNNING.md. Build the app and the daemon from this same
+needs. Then follow docs/RUNNING.md. Use the app and the server of this same
 release; the app warns you when their versions do not match.
 ```
 
-Settings and saved data on the rig survive a rebuild. Say so if a release
+Settings and saved data on the rig survive the install. Say so if a release
 changes that.
 
 ## Getting the text

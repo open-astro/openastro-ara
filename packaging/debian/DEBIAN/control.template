@@ -3,8 +3,9 @@ Version: @VERSION@
 Section: net
 Priority: optional
 Architecture: arm64
+Installed-Size: @INSTALLED_SIZE@
 Maintainer: OpenAstro <noreply@openastro.net>
-Depends: libc6 (>= 2.38), libgcc-s1, libstdc++6, libcfitsio10, exfatprogs, polkitd, curl
+Depends: libc6 (>= 2.38), libgcc-s1, libstdc++6, libcfitsio10, libfontconfig1, adduser, exfatprogs, polkitd, curl
 Recommends: alpacabridge, openastro-guider
 Suggests: gpsd
 Homepage: https://github.com/open-astro/openastro-ara

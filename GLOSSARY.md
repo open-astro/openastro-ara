@@ -199,5 +199,5 @@ A pull request that brings a Stable Branch's fixes into `master` or a newer Stab
 _Avoid_: back-port, forward-port, cherry-pick, sync
 
 **Release Notes**:
-The plain-language page `docs/releases/<version>.md` that is the body of a GitHub Release, written for an astronomer deciding whether to build it tonight. `CHANGELOG.md` is the technical record, not the release notes.
+The plain-language page `docs/releases/<version>.md` that is the body of a GitHub Release, written for an astronomer deciding whether to install it tonight. `CHANGELOG.md` is the technical record, not the release notes.
 _Avoid_: changelog (for the notes), release summary

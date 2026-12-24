@@ -2,33 +2,31 @@
 
 This guide covers running `OpenAstroAra.Server` on a Raspberry Pi. Reference platform is **Raspberry Pi 4 (4 GB+) or Pi 5** on **64-bit Debian Trixie** or newer. Other ARM64 SBCs (Orange Pi 5, Rock Pi, etc.) running Trixie arm64 work best-effort. Bookworm is not supported: its glibc (2.36) is too old for the bundled astrometry libraries, so the package refuses to install there (`libc6 (>= 2.38)`) rather than installing and failing at boot.
 
-The Flutter client (`OpenAstroAra.Client`) runs on macOS, iOS, Android, Windows, and Linux desktops. Releases are **source only**: no app, `.deb` or apt package is published. Build the client and the daemon yourself from the same release ([RELEASES.md](RELEASES.md#building-a-release), [RUNNING.md](RUNNING.md)); the app warns when their versions differ.
+The Flutter client (`OpenAstroAra.Client`) runs on macOS, iOS, Android, Windows, and Linux desktops. A release has a ready-made package for the daemon ([RELEASES.md](RELEASES.md#what-a-release-contains)). There is no ready-made app yet: build the client yourself from the same release ([RUNNING.md](RUNNING.md)); the app warns when their versions differ.
 
 ---
 
-## Quick start (build the .deb from source)
+## Quick start
 
-Ara is released as source only (see [RELEASES.md](RELEASES.md)). There is no apt
-repository for Ara and no published `.deb`. You build the package from a release
-and install the file. Build on the Pi itself, or in an arm64 Debian trixie
-machine or container ([RUNNING.md](RUNNING.md) lists the .NET SDK and tools).
+Each Ara release has a ready-made server package for the rig's computer. It is
+free for everyone. **There is no release yet**: until the first one is out,
+[build the package yourself](#build-the-package-yourself).
+
+The OpenAstro apt repository has no Ara release yet either, so you download the
+file and install it. **Do not run `apt install openastroara-server`**: the
+`0.0.0-dev` build that the repository still lists is an old test build.
 
 ```bash
-# 1. Get the release source, submodules included (or unpack the release's
-#    openastro-ara-<version>-source.tar.gz after checking its .sha256).
-#    Do not use GitHub's "Source code" links: they leave out the submodules.
-git clone --branch v1.0.0-beta.1 --recurse-submodules https://github.com/open-astro/openastro-ara.git
-cd openastro-ara
+# 1. Open https://github.com/open-astro/openastro-ara/releases, pick a release and
+#    download these two files from its Assets. Copy both to the rig (or download
+#    them there):
+#      openastroara-server_<version>_arm64.deb
+#      openastroara-server_<version>_arm64.deb.sha256
 
-# 2. Build the daemon, its astrometry natives and the ASTAP solver, then the .deb
-#    (`sudo apt install build-essential fpc` first; see "Manual install" below for details).
-dotnet publish OpenAstroAra.Server -c Release -r linux-arm64 --self-contained -p:PublishAot=false -o ./publish/arm64
-scripts/build-astrometry-natives.sh ./publish/arm64
-scripts/build-astap-cli.sh ./publish/arm64
-packaging/build-deb.sh ./publish/arm64 "$(python3 scripts/version.py --deb)" ./dist
-
-# Install it (apt resolves libcfitsio10 transitively; the ASTAP solver is bundled)
-sudo apt install ./dist/openastroara-server_*_arm64.deb
+# 2. On the rig, in the folder with the two files: check the download, then install it
+#    (apt brings what it needs, such as libcfitsio10; the plate solver is inside)
+sha256sum -c openastroara-server_*_arm64.deb.sha256
+sudo apt install ./openastroara-server_*_arm64.deb
 
 # 3. Star database for the plate solver: download it from the app, not the shell.
 #    The setup wizard's review screen works out each camera's field of view and
@@ -59,8 +57,29 @@ equipment hub and the guider daemon. Those projects publish their own packages; 
 them only when their repository is configured. Pass `--no-install-recommends` for a daemon-only
 install.
 
-**Offline / one-off install:** build the `.deb` on another arm64 machine, copy it to the Pi
-and `sudo apt install ./openastroara-server_<version>_arm64.deb` there.
+### Build the package yourself
+
+Build on the Pi itself, or in an arm64 Debian trixie machine or container
+([RUNNING.md](RUNNING.md) lists the .NET SDK and tools).
+
+```bash
+# Get the source with its submodules: clone it, or unpack a release's
+# openastro-ara-<version>-source.tar.gz after checking its .sha256. For a release,
+# add `--branch v<version>` to the clone. Do not use GitHub's "Source code" links:
+# they leave out the submodules.
+git clone --recurse-submodules https://github.com/open-astro/openastro-ara.git
+cd openastro-ara
+
+# Build the daemon, its astrometry natives and the ASTAP solver, then the .deb
+# (`sudo apt install build-essential fpc` first; see "Manual install" below for details).
+dotnet publish OpenAstroAra.Server -c Release -r linux-arm64 --self-contained -p:PublishAot=false -o ./publish/arm64
+scripts/build-astrometry-natives.sh ./publish/arm64
+scripts/build-astap-cli.sh ./publish/arm64
+packaging/build-deb.sh ./publish/arm64 "$(python3 scripts/version.py --deb)" ./dist
+sudo apt install ./dist/openastroara-server_*_arm64.deb
+```
+
+Then go on with step 3 of the Quick start.
 
 ---
 
@@ -71,7 +90,7 @@ and `sudo apt install ./openastroara-server_<version>_arm64.deb` there.
 | `/opt/openastroara/` | Self-contained .NET runtime + `OpenAstroAra.Server` binary + the `liberfa.so` / `libsupernovas.so` astrometry natives + the bundled multi-core `astap_cli` plate solver | `openastroara:openastroara` |
 | `/dev/shm/openastroara/PlateSolver/` | The frame handed to the solver, one per solve (RAM; falls back to the service's local app-data folder when `/dev/shm` is unavailable) | `openastroara:openastroara` |
 | `/var/lib/astap/` | ASTAP star databases, one subdirectory per Data Manager package (`astap-d80/`, …; step 3 above). The solver binary itself ships in `/opt/openastroara` | `openastroara:openastroara` |
-| `/etc/openastroara/server.env` | Environment overrides (`OPENASTROARA_PORT`, etc.) | `root:openastroara`, 640 |
+| `/etc/openastroara/server.env` | Environment overrides (`OPENASTROARA_PORT`, `OPENASTROARA_PUSHED_UPDATE`; see `server.env.example` next to it) | `root:openastroara`, 640 |
 | `/var/lib/openastroara/` | Profile + SQLite catalog (`profile.json`, `openastroara.db`) | `openastroara:openastroara` |
 | `/var/log/openastroara/` | Rotated log files (Serilog file sink) | `openastroara:openastroara` |
 | `/media/openastroara/` | Captures save path (mount your USB SSD here — see below). Not created by the package: the storage step makes it, and the daemon starts fine without it | `openastroara:openastroara` |
@@ -148,17 +167,25 @@ curl http://localhost:5555/api/v1/server/state | jq
 
 ## Updating
 
-The daemon does NOT auto-update, and no apt repository carries Ara. To update, build the
-`.deb` from the new release (Quick start steps 1 and 2) and install the file over the old one.
-Rebuild the app from the same release too:
+The daemon does NOT auto-update, and the OpenAstro apt repository has no Ara release yet (only an
+old `0.0.0-dev` test build, which is not for use). To update, download the new release's package
+and install it over the old one (Quick start steps 1 and 2), over ssh or at the rig. Rebuild the
+app from the same release too:
 
 ```bash
-sudo apt install ./dist/openastroara-server_*_arm64.deb
+sudo apt install ./openastroara-server_<version>_arm64.deb
 # systemd unit + DB schema migrations apply automatically on restart
 ```
 
 Don't upgrade while a sequence is running — finish or stop the run first (the client warns via
 the §34.7 imminent-restart event when a restart is pending).
+
+**Packages sent over the network are refused.** The daemon has a route that takes a package from
+another computer and installs it as root (`POST /api/v1/server/update`). Ara has no login, so
+anyone on the rig's network could use it. It is therefore off, and answers 403 with the reason.
+No Ara app uses it. If you have a tool of your own that does, set `OPENASTROARA_PUSHED_UPDATE=1`
+in `/etc/openastroara/server.env` and run `sudo systemctl restart openastroara-server`.
+Installing with `apt` or `dpkg` on the rig does not use this route and always works.
 
 Settings persist via `profile.json` + the SQLite catalog at `/var/lib/openastroara/` — neither is touched by upgrade.
 
@@ -190,8 +217,8 @@ sudo chown -R openastroara:openastroara /opt/openastroara /var/lib/openastroara 
 sudo chown root:openastroara /etc/openastroara
 sudo chmod 750 /etc/openastroara
 
-# 2. Install runtime dependency
-sudo apt install libcfitsio10
+# 2. Install the runtime dependencies (libfontconfig1 is for the image previews)
+sudo apt install libcfitsio10 libfontconfig1
 
 # 3. Copy your linux-arm64 publish output into /opt/openastroara/
 # (built via `dotnet publish OpenAstroAra.Server -c Release -r linux-arm64 --self-contained -p:PublishAot=false -o ./publish/arm64`)
