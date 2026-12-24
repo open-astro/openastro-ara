@@ -6,17 +6,20 @@ import '../../l10n/l10n.dart';
 import '../../models/autofocus_run.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import 'companion_portrait_shell.dart'
+    show kSidewaysBodyHeight, kSidewaysBodyLeast;
 import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimpleSegments;
 
-// What Focus, Polar align and the Guider share on a phone held sideways: a
-// body as high as the room, with its main button in view, and two graphs that
+// What Focus, Polar align and the Guider share sideways: a body as high as a
+// phone's room, with its main button in view, and two graphs that
 // read at that height.
 
 /// A routine's body in a sideways [PhoneSheet]: [children] scroll over a foot
 /// that stays in view, [quiet] buttons first, then [words], then the [main]
-/// one. It takes all the height there is, so the panel holds still while a
-/// routine goes from step to step.
+/// one. It takes all of a phone's height, so the panel holds still while a
+/// routine goes from step to step; in a tall window it is as high as its groups,
+/// at least [kSidewaysBodyLeast].
 class RoutineBody extends StatefulWidget {
   const RoutineBody({
     super.key,
@@ -86,20 +89,27 @@ class _RoutineBodyState extends State<RoutineBody> {
       ],
     ];
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
+        Flexible(
           child: LayoutBuilder(
             builder: (context, box) {
               final end = foot == null ? gap : 0.0;
-              final all = [...children(box.maxHeight - end), ...later];
+              final room = math.min(box.maxHeight, kSidewaysBodyHeight);
+              final all = [...children(room - end), ...later];
               final columns = all.length > 1 ? PhoneLook.columnsOf(context) : 1;
-              return SingleChildScrollView(
-                controller: _scroll,
-                padding: EdgeInsets.fromLTRB(gap, 0, gap, end),
-                child: columns > 1
-                    ? PhoneColumns(columns: columns, children: all)
-                    : PhoneLines(gap: gap, children: all),
+              return ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: math.min(room, kSidewaysBodyLeast),
+                ),
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: EdgeInsets.fromLTRB(gap, 0, gap, end),
+                  child: columns > 1
+                      ? PhoneColumns(columns: columns, children: all)
+                      : PhoneLines(gap: gap, children: all),
+                ),
               );
             },
           ),
