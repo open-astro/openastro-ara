@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Opens a Simple Mode screen the way a person does: the menu button, then its
 /// tile. [mode] is the tile's name: preview, focus, polarAlign, guide, plan,
-/// calibration or preflight.
+/// calibration or preflight, or a page: stats, album, monitor or best.
 Future<void> openMode(
   WidgetTester tester,
   String mode, {
