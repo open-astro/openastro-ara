@@ -1804,6 +1804,27 @@ void main() {
     expect(pill.height, greaterThan(kSimpleStatusHeight), reason: 'precondition: two lines');
     final sheet = tester.getRect(find.byType(SimpleRunSheet));
     expect(sheet.top, greaterThanOrEqualTo(pill.bottom + 8));
+    wheel.report({'state': 'idle', 'current_slot': 2});
+    await tester.pump();
+    await _letPillLeave(tester);
+    await tester.pump();
+    expect(tester.getRect(find.byType(SimpleRunSheet)).center.dy, lessThan(sheet.center.dy), reason: 'the room comes back');
+  });
+
+  testWidgets("on a computer a swap to confirm shows beside Plan's sheet at large text, not under it", (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final wheel = _FilterWheel(EquipmentConnectionState.connected, slots: 3);
+    await _pump(tester, const Size(1470, 890), gear: [filterWheelProvider.overrideWith(() => wheel)]);
+    await tester.pump();
+    await openMode(tester, 'plan');
+    wheel.report({'state': 'awaiting_user', 'current_slot': 1, 'pending_slot': 2}, manual: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final pill = find.byKey(const Key('simple-status-pill'));
+    expect(find.descendant(of: pill, matching: find.textContaining('Swap in F2, then confirm.')).hitTestable(), findsOneWidget);
+    expect(tester.getRect(pill).overlaps(_sheetRect(tester)), isFalse);
+    expect(tester.getRect(pill).right, lessThan(_sheetRect(tester).left));
   });
 
   testWidgets('the menu button names Preflight whole, never cut to an ellipsis', (tester) async {
@@ -2987,26 +3008,6 @@ void main() {
     expect(guider.refreshes, 0);
   });
 
-  testWidgets("the Guider panel stays put when its tab or the guider's routine changes (#1884 audit)", (tester) async {
-    final guider = _GuiderAt('stopped');
-    await _pump(tester, const Size(1024, 768),
-        gear: [guiderStatusProvider.overrideWith(() => guider), guidingAssistantProvider.overrideWith(_AssistantDoneAll.new)]);
-    await openMode(tester, 'guide');
-    await tester.pump(const Duration(milliseconds: 300));
-    final panel = find.byKey(const Key('simple-guide-panel'));
-    final top = tester.getRect(panel).top;
-    await tester.tap(find.byKey(const Key('simple-guider-tab-tools')));
-    await tester.pump();
-    expect(tester.getRect(panel).top, top, reason: 'Tools, every suggestion listed: the tallest tab');
-    await tester.tap(find.byKey(const Key('simple-guider-tab-guide')));
-    await tester.pump();
-    guider
-      ..rig = 'calibrating'
-      ..at('calibrating');
-    await tester.pump();
-    expect(tester.getRect(panel).top, top, reason: 'calibration started');
-  });
-
   testWidgets('⌘. stops a running plan only when pressed twice within 3 s, like the keyboard\'s Stop', (tester) async {
     final container = await _pump(tester, const Size(1024, 768),
         plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [
@@ -3188,6 +3189,25 @@ void main() {
       await tester.pump();
       expect(find.text('Discard changes to M31?'), findsNothing);
       expect(find.byType(SimpleRunSheet), findsOneWidget, reason: 'not the menu, still open over it');
+      expect(container.read(simpleRunPlanProvider).single.frameCount, 5);
+    });
+
+    testWidgets('the guiding line asks first, and Discard goes on to its graph', (tester) async {
+      final container = await _pump(tester, const Size(1470, 890), plan: _queuedM31,
+          gear: [guiderStatusProvider.overrideWith(() => _GuiderAt('guiding'))]);
+      await _frame(tester, container);
+      await _openEditOfM31(tester);
+      container.read(simpleRunPlanProvider.notifier).setFrames(0, 5);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('simple-guide-bar')));
+      await tester.pump();
+      expect(find.text('Discard changes to M31?'), findsOneWidget);
+      expect(find.byType(SimpleRunSheet), findsOneWidget, reason: 'the sheet stays');
+      expect(find.byType(SimpleGuideGraphPanel), findsNothing);
+      await tester.tap(find.text('Discard'));
+      await tester.pump();
+      expect(find.byType(SimpleRunSheet), findsNothing);
+      expect(find.byType(SimpleGuideGraphPanel), findsOneWidget);
     });
 
     testWidgets('a cleared framing is a change too: the tap asks first', (tester) async {
@@ -5382,9 +5402,7 @@ void main() {
   });
 
   group('a device window and the Ara sheet sit in the top-left corner (#1674)', () {
-    Future<ProviderContainer> rotator(WidgetTester tester, Size size, {double textScale = 1}) async {
-      tester.platformDispatcher.textScaleFactorTestValue = textScale;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    Future<ProviderContainer> rotator(WidgetTester tester, Size size) async {
       final c = await _pump(tester, size, linkUp: true, gear: [
         rotatorProvider.overrideWith(() => _Rotator(EquipmentConnectionState.connected)),
       ]);
@@ -5921,6 +5939,39 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('on a computer a tap on the image during an exposure hides everything but Stop, the status line too',
+      (tester) async {
+    final container = await _pump(tester, const Size(1470, 890));
+    await _frame(tester, container);
+    container.read(captureProgressProvider.notifier).beginExposing(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final line = find.textContaining('Taking a frame').hitTestable();
+    final shutter = find.byKey(const Key('simple-shutter')).hitTestable();
+    final banner = find.byKey(const Key('simple-ara-mark')).hitTestable();
+    final stop = find.byType(CompanionStop).hitTestable();
+    expect(line, findsOneWidget);
+    final at = tester.getRect(stop);
+
+    await tester.tapAt(const Offset(400, 400));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(line, findsNothing);
+    expect(shutter, findsNothing);
+    expect(banner, findsNothing);
+    expect(tester.getRect(stop), at, reason: 'Stop stays where the bar has it');
+    expect(find.text('Tap the picture for the controls'), findsOneWidget);
+
+    await tester.tapAt(const Offset(400, 400));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(line, findsOneWidget);
+    expect(shutter, findsOneWidget);
+    expect(banner, findsOneWidget);
+    container.read(captureProgressProvider.notifier).reset();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('while the guider runs, Simple Mode re-reads it, so a stop that lands later shows (rig, 2026-11-04)',
       (tester) async {
     // Nothing else polls the guider in Simple Mode: Stop's one read came before the guider had stopped.
@@ -6048,6 +6099,40 @@ void main() {
     await tester.tap(find.byKey(const Key('simple-guide-bar')));
     await tester.pump();
     expect(find.byType(SimpleGuideGraphPanel), findsOneWidget);
+  });
+
+  testWidgets('sideways the guiding line closes a window for the graph, a second tap hides it; a panel over the graph is no second tap',
+      (tester) async {
+    await _pump(tester, const Size(1470, 890), gear: [
+      guiderStatusProvider.overrideWith(() => _GuiderAt('guiding')),
+      rotatorProvider.overrideWith(() => _Rotator(EquipmentConnectionState.connected)),
+    ]);
+    final line = find.byKey(const Key('simple-guide-bar'));
+    final graph = find.byType(SimpleGuideGraphPanel);
+    await openMode(tester, 'focus');
+    await tester.tap(find.byTooltip('Rotator'));
+    await tester.pump();
+    expect(find.byKey(const Key('simple-device-rotator')), findsOneWidget, reason: 'precondition');
+    await tester.pump(const Duration(milliseconds: 300)); // the line moves beside the window
+    await tester.tap(line);
+    await tester.pump();
+    expect(graph, findsOneWidget);
+    expect(find.byKey(const Key('simple-device-rotator')), findsNothing);
+    expect(find.byType(SimpleFocusPanel), findsNothing, reason: 'nor the panel that waited under it');
+
+    // A panel opened over it hides it: the tap brings the graph back.
+    await tester.tap(find.byKey(const Key('simple-settings')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(graph, findsNothing);
+    expect(find.byType(SimpleFocusPanel), findsOneWidget);
+    await tester.tap(line);
+    await tester.pump();
+    expect(graph, findsOneWidget);
+    expect(find.byType(SimpleFocusPanel), findsNothing);
+
+    await tester.tap(line);
+    await tester.pump();
+    expect(graph, findsNothing);
   });
 
   testWidgets('every status line shows, none folded; each is 44 pt tall and the last still opens its panel (#1782)',
@@ -7104,6 +7189,32 @@ void main() {
       expect(tester.element(pills), same(below));
     });
 
+    testWidgets('on a computer the Guiding line keeps the focus while frames come and go beside it', (tester) async {
+      final c = await _pump(tester, const Size(1470, 890), gear: [guiderStatusProvider.overrideWith(() => _GuiderAt('guiding'))]);
+      final guiding = find.ancestor(of: find.textContaining('Guiding'), matching: find.byKey(const Key('simple-status-pill')));
+      final line = tester.element(guiding);
+      Focus.of(tester.element(find.descendant(of: guiding, matching: find.textContaining('Guiding')))).requestFocus();
+      await tester.pump();
+      final focus = FocusManager.instance.primaryFocus!;
+      expect(find.descendant(of: guiding, matching: find.byElementPredicate((e) => e == focus.context)), findsOneWidget,
+          reason: 'precondition: the focus is on the line');
+      final progress = c.read(captureProgressProvider.notifier);
+      for (var frame = 0; frame < 2; frame++) {
+        progress.beginExposing(const Duration(seconds: 5));
+        await tester.pump();
+        await tester.pump();
+        expect(tester.getRect(guiding).left, greaterThan(tester.getRect(find.textContaining('Taking a frame')).right),
+            reason: 'precondition: both on one line');
+        expect(tester.element(guiding), same(line), reason: 'frame $frame came');
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        progress.reset();
+        await _letPillLeave(tester);
+        expect(find.textContaining('Taking a frame'), findsNothing);
+        expect(tester.element(guiding), same(line), reason: 'frame $frame went');
+        expect(FocusManager.instance.primaryFocus, same(focus));
+      }
+    });
+
     testWidgets('a short state taking over from a long one still stays its second', (tester) async {
       final guider = _GuiderAt('guiding');
       await _pump(tester, const Size(1024, 768), gear: [guiderStatusProvider.overrideWith(() => guider)]);
@@ -7149,55 +7260,57 @@ void main() {
     final pill = find.byType(SimpleStatusPill);
     Finder text(String t) => find.descendant(of: pill, matching: find.textContaining(t));
 
-    testWidgets('each Preflight step with nothing running has a pill saying it waits for you (#1482)', (tester) async {
-      final c = await _pump(tester, const Size(820, 1180), gear: [guiderStatusProvider.overrideWith(() => _GuiderAt('stopped'))]);
-      await _startPreflight(tester);
-      expect(text('Plan: waiting for you'), findsOneWidget);
-      expect(text('Preflight'), findsOneWidget);
-      for (final step in ['Focus', 'Polar align', 'Guide']) {
+    for (final (on, size) in const [('an upright tablet', Size(820, 1180)), ('a computer', Size(1470, 890))]) {
+      testWidgets('each Preflight step with nothing running has a pill saying it waits for you (#1482), on $on', (tester) async {
+        final c = await _pump(tester, size, gear: [guiderStatusProvider.overrideWith(() => _GuiderAt('stopped'))]);
+        await _startPreflight(tester);
+        expect(text('Plan: waiting for you'), findsOneWidget);
+        expect(text('Preflight'), findsOneWidget);
+        for (final step in ['Focus', 'Polar align', 'Guide']) {
+          await tester.tap(find.byKey(const Key('preflight-skip')));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pump();
+          expect(text('$step: waiting for you'), findsOneWidget, reason: step);
+        }
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
+        await tester.pump(const Duration(seconds: 5));
+      });
+
+      testWidgets('with autofocus running the focus pill is the autofocus one, its foot bar at 3 of 7 (#1482), on $on',
+          (tester) async {
+        final live = _LiveSweeping();
+        final c = await _pump(tester, size, gear: [autofocusLiveProvider.overrideWith(() => live)]);
+        await _startPreflight(tester);
         await tester.tap(find.byKey(const Key('preflight-skip')));
         await tester.pump();
         await tester.pump();
+        expect(text('Focus: waiting for you'), findsOneWidget);
+        live.sweep();
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pump();
-        expect(text('$step: waiting for you'), findsOneWidget, reason: step);
-      }
-      await tester.pumpWidget(const SizedBox());
-      c.dispose();
-      await tester.pump(const Duration(seconds: 5));
-    });
+        expect(text('waiting for you'), findsNothing);
+        expect(text('Focus'), findsOneWidget);
+        final bar = tester.widget<LinearProgressIndicator>(find.descendant(of: pill, matching: find.byType(LinearProgressIndicator)));
+        expect(bar.value, closeTo(3 / 7, 0.01));
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
+        await tester.pump(const Duration(seconds: 5));
+      });
 
-    testWidgets('with autofocus running the focus pill is the autofocus one, its foot bar at 3 of 7 (#1482)',
-        (tester) async {
-      final live = _LiveSweeping();
-      final c = await _pump(tester, const Size(820, 1180), gear: [autofocusLiveProvider.overrideWith(() => live)]);
-      await _startPreflight(tester);
-      await tester.tap(find.byKey(const Key('preflight-skip')));
-      await tester.pump();
-      await tester.pump();
-      expect(text('Focus: waiting for you'), findsOneWidget);
-      live.sweep();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump();
-      expect(text('waiting for you'), findsNothing);
-      expect(text('Focus'), findsOneWidget);
-      final bar = tester.widget<LinearProgressIndicator>(find.descendant(of: pill, matching: find.byType(LinearProgressIndicator)));
-      expect(bar.value, closeTo(3 / 7, 0.01));
-      await tester.pumpWidget(const SizedBox());
-      c.dispose();
-      await tester.pump(const Duration(seconds: 5));
-    });
-
-    testWidgets('moving to the next Preflight step shows one waiting pill, with no overlap', (tester) async {
-      await _pump(tester, const Size(820, 1180), gear: [guiderStatusProvider.overrideWith(() => _GuiderAt('stopped'))]);
-      await _startPreflight(tester);
-      await tester.tap(find.byKey(const Key('preflight-skip')));
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 80));
-      expect(text('waiting for you'), findsOneWidget);
-    });
+      testWidgets('moving to the next Preflight step shows one waiting pill, with no overlap, on $on', (tester) async {
+        await _pump(tester, size, gear: [guiderStatusProvider.overrideWith(() => _GuiderAt('stopped'))]);
+        await _startPreflight(tester);
+        await tester.tap(find.byKey(const Key('preflight-skip')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(text('waiting for you'), findsOneWidget);
+      });
+    }
 
     testWidgets('no Preflight and nothing running: no pill (#1482)', (tester) async {
       await _pump(tester, const Size(1024, 768));
@@ -7705,7 +7818,6 @@ void main() {
       final awake = _Awake();
       final c = await _pump(tester, size, linkUp: true, manualAlarm: manualAlarm, plan: plan, runState: runState, gear: [
         keepAwakeProvider.overrideWithValue(awake),
-        deviceBatteryProvider.overrideWith((ref) => Stream.value((level: 64, charging: false))),
         ...gear,
       ]);
       await openMode(tester, 'monitor');

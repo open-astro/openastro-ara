@@ -168,7 +168,7 @@ const double kSimpleInset = 16;
 /// Height of the status strip and of the bottom stats panels.
 const double kSimpleBarHeight = 56;
 
-/// Width of a plan square, and what Polar align's picture keeps free at a side.
+/// Width of a plan square at 1x text.
 const double kSimpleRailWidth = 72;
 
 /// The status card's widest, and the message pills' (a page pushed over the
@@ -180,8 +180,6 @@ const double kSimplePreflightRowHeight = 56;
 
 /// Side of the compact Stop at the bottom right.
 const double kSimpleStopSize = 60;
-
-/// The modes, in the decided order.
 
 /// The one panel open, if any. [settings] is the chip's: the current mode's
 /// options (Preview's exposure, Focus's panel). [modes] is the menu button's.
@@ -209,7 +207,7 @@ enum _Popover {
 /// ([CompanionSideBar]), each with the menu, Sky Map, the shutter, the settings
 /// chip and Stop. Guiding, the histogram and a small status show once they have
 /// data. What is open closes with a tap on the image. Tapping the image with
-/// nothing open hides everything (the immersive view).
+/// nothing open hides everything (the immersive view); sideways Stop stays.
 ///
 /// All five modes stay here: Settings (the gear's menu, ⌘, a device dot, Open
 /// Storage) opens over Simple Mode. The way out is the strip's Full UI button.
@@ -303,6 +301,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// whose words wrap in a narrow window, and stop above the deck.
   double _simplePreflightRowHeight = kSimplePreflightRowHeight;
   double _statusHeight = 0;
+
+  /// The shape [_statusHeight] was measured in: just after a turn it says
+  /// nothing of the new one, whose lines are another width.
+  bool _statusSide = false;
   double _messagesHeight = 0;
   final _messagesKey = GlobalKey();
   final _messageFold = SimpleMessageFold();
@@ -347,8 +349,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   }
 
   void _setStatusHeight(double height) {
-    if (mounted && height != _statusHeight) {
-      setState(() => _statusHeight = height);
+    if (!mounted) return;
+    final side = _side;
+    if (height != _statusHeight || side != _statusSide) {
+      setState(() {
+        _statusHeight = height;
+        _statusSide = side;
+      });
     }
   }
 
@@ -1399,10 +1406,19 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       // The pill fills its last action: the safe answer, not the destructive one.
       actions: [
         SimpleMessageAction(l10n.shellDiscard, go),
-        SimpleMessageAction(l10n.shellKeepEditing, () {}),
+        SimpleMessageAction(l10n.shellKeepEditing, _backToEdit),
       ],
     );
     return true;
+  }
+
+  /// Keep editing: sideways what covers the edit closes, so it is in front.
+  void _backToEdit() {
+    if (!_side || !_adding) return;
+    setState(() {
+      _device = null;
+      _popover = _Popover.none;
+    });
   }
 
   void _leaveForFullUi({bool discarded = false}) {
@@ -1497,8 +1513,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
   }
 
-  /// A tap on the image closes what's open, or else toggles the immersive
-  /// view (only once there is a frame to look at).
   /// Whether any window is open (a device window, a panel, Plan's sheet
   /// or the Info tiles): a tap on the background closes them all.
   /// Info that waits under the card that offers the rig is not open.
@@ -1508,6 +1522,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       (_anyOverInfo ||
           (ref.read(simpleInfoShownProvider) && !_rigCardOverInfo));
 
+  /// A tap on the image closes what's open, or else toggles the immersive
+  /// view (only once there is a frame to look at).
   void _tapImage(bool hasFrame, {bool discarded = false}) {
     if (!discarded && _askDiscard(() => _tapImage(hasFrame, discarded: true))) {
       return;
@@ -1538,6 +1554,21 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     _popover = _Popover.none;
     _closeSheet();
     ref.read(simpleGuideGraphShownProvider.notifier).set(false);
+  }
+
+  /// The guiding line sideways: its graph in place of what is open, which would
+  /// hide it; a tap while the graph is in view hides it.
+  void _tapGuiding({bool discarded = false}) {
+    final graph = ref.read(simpleGuideGraphShownProvider.notifier);
+    if (ref.read(simpleGuideGraphShownProvider) && !_anyPanel) {
+      return graph.set(false);
+    }
+    if (!discarded && _askDiscard(() => _tapGuiding(discarded: true))) return;
+    setState(() {
+      _foldMessages();
+      _closeOverInfo();
+    });
+    graph.set(true);
   }
 
   /// The menu's Info: over something open it shows Info in its place.
@@ -1976,15 +2007,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // over the bottom row while open (user, 2026-11-04).
     // Pills grow with large text; none showing still keeps a pill's room.
     // Upright in Preflight they have their line under the steps.
+    final statusHeight = _statusSide == side ? _statusHeight : 0.0;
     final popoverTop = side
         ? railTop +
               (sideLine && messages.isNotEmpty ? sideRow + _kBannerGap : 0)
         : (folds &&
                 simplePreflightRow &&
-                (messages.isNotEmpty || _statusHeight > 0)
+                (messages.isNotEmpty || statusHeight > 0)
             ? messagesTop
             : railTop) +
-        math.max(kSimpleStatusHeight, _statusHeight) +
+        math.max(kSimpleStatusHeight, statusHeight) +
         AraSpace.s8;
     final preflightPanel = pilot != null && modePopover == _Popover.settings;
     // Where the panels end: over the deck, or over the bar that offers the rig
@@ -2101,7 +2133,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       top:
           typingTop ??
           (rigCardShown
-              ? (folds && (messages.isNotEmpty || _statusHeight > 0)
+              ? (folds && (messages.isNotEmpty || statusHeight > 0)
                     ? popoverTop
                     : railTop)
               : panels
@@ -2175,9 +2207,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       side: !side
           ? null
           : SimpleSideStatus(
-              onGraph: _guidingShown(ref)
-                  ? ref.read(simpleGuideGraphShownProvider.notifier).toggle
-                  : null,
+              onGraph: _guidingShown(ref) ? _tapGuiding : null,
               trace:
                   sideFree >= 240 * simpleRailScale(context) &&
                       ref.watch(guideStepsProvider.select((s) => s.isNotEmpty))
@@ -7012,12 +7042,13 @@ class _RigWheelRowState extends State<_RigWheelRow> {
     ),
   );
 
-  /// Wheels [from] up to [to] on one band, then [tail].
+  /// Wheels [from] up to [to] on one band, then [tail]; narrower where large
+  /// text leaves them less room.
   Widget _group(int from, int to, double k, List<Widget> tail) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       for (var i = from; i < to; i++)
-        _wheel(i, k, first: i == from, last: i == to - 1),
+        Flexible(child: _wheel(i, k, first: i == from, last: i == to - 1)),
       ...tail,
     ],
   );
