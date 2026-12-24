@@ -33,6 +33,7 @@ Future<void> _page(
   Future<void> Function() then, {
   double text = 1,
   List<String>? cut,
+  TargetPlatform? platform,
 }) async {
   tester.platformDispatcher.textScaleFactorTestValue = text;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -52,6 +53,7 @@ Future<void> _page(
     size.shortestSide < 600 ? Look.phone : Look.simple,
     fullNightRig(),
     size: size,
+    platform: platform,
     overrides: [
       bestTonight,
       monitorProvider.overrideWith(() => FixedMonitor(monitorBusy())),
@@ -441,7 +443,7 @@ void main() {
     });
   });
 
-  testWidgets('a page keeps what is open when the window turns', (tester) async {
+  testWidgets('a page keeps what is open when the tablet turns', (tester) async {
     await _page(tester, 'best', const Size(900, 880), () async {
       await _tap(tester, 'best-filter');
       expect(find.byType(PhonePageSheet), findsOneWidget);
@@ -451,7 +453,7 @@ void main() {
         expect(find.byType(PhonePageSheet), findsOneWidget, reason: '$size');
         expect(stopInReach(), isTrue);
       }
-    });
+    }, platform: TargetPlatform.iOS);
   });
 
   // Every page with its sheets: nothing overflows and STOP stays.

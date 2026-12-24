@@ -227,10 +227,6 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
   /// The least room the page keeps to the edge of its own window.
   static const _edge = 8.0;
 
-  /// How far under the app's top edge the page's upright buttons stand with
-  /// nothing over them (assets/stellarium/index.html).
-  static const _toolsTop = 88.0;
-
   /// [cover] as it is from the edges of the page's own window: that is cut to
   /// what the controls leave free, so what is outside it takes no room inside.
   Map<String, Object?> _fromItsWindow(Map<String, Object?> cover) {
@@ -245,16 +241,13 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       'left': inside('left', at.left),
       'right': inside('right', app.width - at.right),
       'foot': inside('foot', app.height - at.bottom),
-      if (cover.containsKey('top')) ...{
-        'top': inside('top', at.top),
-        // The app's own cards are beside the window. The page's line of advice
-        // still leaves while one is open.
-        'pick': 0.0,
-        'pickHigh': 0.0,
-        'filled': 0.0,
-        'quiet': said('pick') > 0 || said('filled') > 0,
-      } else
-        'px': math.max(_edge - _toolsTop, said('px') - at.top),
+      'top': inside('top', at.top),
+      // The app's own cards are beside the window. The page's line of advice
+      // still leaves while one is open.
+      'pick': 0.0,
+      'pickHigh': 0.0,
+      'filled': 0.0,
+      'quiet': said('pick') > 0 || said('filled') > 0,
     };
   }
 

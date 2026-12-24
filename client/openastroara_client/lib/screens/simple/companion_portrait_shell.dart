@@ -17,15 +17,16 @@ import 'simple_calibration.dart' show SimpleCalibrationShutter;
 import 'simple_screen.dart';
 import 'simple_shell.dart';
 
-/// Whether Simple Mode shows its upright layout: a window higher than wide has
-/// one deck along the bottom (DESIGN.md "Simple Mode"). The window's shape
-/// alone decides, on a phone, a tablet and a computer alike (2026-12-24).
-/// False in Standard, which some of the widgets that ask also belong to.
+/// Whether Simple Mode shows its upright layout: a phone or a tablet held
+/// upright has one deck along the bottom (DESIGN.md "Simple Mode"). A computer
+/// never has it (Joey, 2026-12-24). False in Standard, which some of the
+/// widgets that ask also belong to.
 bool simpleUpright(BuildContext context, WidgetRef ref) =>
     ref.watch(simpleModeActiveProvider) && !phoneIsSideways(context);
 
-/// Its other layout, for a window at least as wide as high: a banner along the
-/// top, and one bar down the right ([CompanionSideBar]) with what the deck has.
+/// Its other layout, for a phone or a tablet held sideways and for every
+/// computer: a banner along the top, and one bar down the right
+/// ([CompanionSideBar]) with what the deck has.
 bool simpleSideways(BuildContext context, WidgetRef ref) =>
     ref.watch(simpleModeActiveProvider) && phoneIsSideways(context);
 

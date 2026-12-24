@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/simple_mode_state.dart' show simpleOnComputerProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/adaptive_controls.dart' show AdaptiveSlider;
@@ -169,11 +171,15 @@ class _SheetStepState extends State<SheetStep> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Whether a phone's window lies on its side. Only for what a phone alone
-/// draws: any other window can be wider than high.
+/// Whether Simple's sideways layout shows: on a phone or a tablet held
+/// sideways, and always on a computer, however high its window is.
 bool phoneIsSideways(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
-  return size.width >= size.height;
+  return size.width >= size.height ||
+      ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(simpleOnComputerProvider);
 }
 
 /// A sheet's top row. The title keeps most of the room; [about] shortens.

@@ -23,10 +23,10 @@ const _object = PlanetariumSelection(
 Map<String, Object?> _told(ProviderContainer c) =>
     c.read(skyPageProvider.notifier).told('cover') ?? const {};
 
-Future<ProviderContainer> _sky(WidgetTester tester, Size size, {double text = 1}) async {
+Future<ProviderContainer> _sky(WidgetTester tester, Size size, {double text = 1, TargetPlatform? platform}) async {
   tester.platformDispatcher.textScaleFactorTestValue = text;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-  final c = await showLook(tester, Look.simple, FakeRig(), size: size);
+  final c = await showLook(tester, Look.simple, FakeRig(), size: size, platform: platform);
   await settle(tester);
   expect(await follow(tester, Look.simple, const Way(['#simple-sky'], shows: '#sky')), isNull);
   await settle(tester);
@@ -90,7 +90,7 @@ void main() {
     });
   }
 
-  testWidgets('a window turned from tall to wide and back tells the sky page each time', (tester) async {
+  testWidgets('a tablet turned from tall to wide and back tells the sky page each time', (tester) async {
     final c = await _sky(tester, const Size(820, 1180));
     for (final (size, sideways) in [(const Size(1180, 820), true), (const Size(820, 1180), false)]) {
       tester.view.physicalSize = size * tester.view.devicePixelRatio;

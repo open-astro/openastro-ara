@@ -70,7 +70,7 @@ void main() {
     (const Size(1000, 620), 1.0),
     (const Size(800, 600), 1.0),
     (const Size(900, 900), 1.0),
-    (const Size(820, 1180), 1.0),
+    (const Size(1200, 1920), 1.0),
   ]) {
     testWidgets('on Linux the Sky Map leaves every control of Simple Mode in view, at $size with text x$text', (
       tester,
@@ -85,6 +85,7 @@ void main() {
         sky: _sky,
         tab: kPlanningTabIndex,
         size: size,
+        platform: TargetPlatform.linux,
       );
       await settle(tester);
       expect(window.over, isNull, reason: 'a frame shows');
@@ -112,15 +113,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.comma);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await settle(tester);
-      final veil = find.byKey(const Key('simple-menu-veil'));
-      if (size.height > size.width) {
-        expect(window.over, isNull, reason: 'Settings dims all of it');
-        await tester.tapAt(tester.getTopLeft(veil) + const Offset(2, 2));
-      } else {
-        expect(veil, findsNothing);
-        if (window.over case final sky?) _expectClear(tester, sky, 'Settings');
-        await tester.tap(find.byKey(const Key('phone-sheet-close')));
-      }
+      expect(find.byKey(const Key('simple-menu-veil')), findsNothing);
+      if (window.over case final sky?) _expectClear(tester, sky, 'Settings');
+      await tester.tap(find.byKey(const Key('phone-sheet-close')));
       c.read(simpleMessagesProvider.notifier).dismiss(message);
       await settle(tester);
       _expectClear(tester, window.over!, 'back again');
@@ -132,7 +127,7 @@ void main() {
     });
   }
 
-  for (final size in const [Size(1280, 900), Size(900, 900), Size(820, 1180)]) {
+  for (final size in const [Size(1280, 900), Size(900, 900), Size(1200, 1920)]) {
     testWidgets('on Linux the page hears of the controls from the edges of its own window, at $size', (
       tester,
     ) async {
@@ -140,56 +135,35 @@ void main() {
       SkyPageNotifier.ownWindow = true;
       addTearDown(() => SkyPageNotifier.ownWindow = was);
       final window = _SkyWindow(tester);
-      final c = await showLook(tester, Look.simple, FakeRig(), sky: _sky, tab: kPlanningTabIndex, size: size);
+      final c = await showLook(tester, Look.simple, FakeRig(), sky: _sky, tab: kPlanningTabIndex, size: size, platform: TargetPlatform.linux);
       final page = c.read(skyPageProvider.notifier);
       await settle(tester);
       await tester.tap(find.byKey(const Key('simple-sky')));
       await settle(tester);
-      final sideways = size.width >= size.height;
       Map<String, Object?> told() {
         final told = page.told('cover')!;
         // The window has no control over it, so nothing in it needs more room
         // than its own edge.
-        for (final edge in ['foot', if (sideways) ...['left', 'right', 'top']]) {
+        for (final edge in ['foot', 'left', 'right', 'top']) {
           expect(told[edge], inInclusiveRange(8, 24), reason: edge);
-        }
-        if (!sideways) {
-          // Its buttons start at 88 px, and `px` more.
-          expect(88 + (told['px']! as double), inInclusiveRange(8, 24));
-          // Its sheets stand in the app's column.
-          final sky = window.over!, deck = tester.getRect(find.byType(CompanionDeck));
-          expect(sky.left + (told['left']! as double), 90);
-          expect(sky.right - (told['right']! as double), 730);
-          expect(sky.bottom - (told['foot']! as double), lessThan(deck.top));
         }
         return told;
       }
 
       final before = window.over!;
-      expect(told().containsKey('top'), sideways);
-      if (sideways) expect(told()['quiet'], isFalse);
+      expect(told()['quiet'], isFalse);
 
       c.read(planetariumSelectionProvider.notifier).set(_m1);
       await settle(tester);
       await settle(tester);
       expect(window.over, isNot(before), reason: 'it leaves the card of the object free');
       _expectClear(tester, window.over!, 'an object');
-      if (sideways) {
-        final now = told();
-        expect((now['pick'], now['pickHigh'], now['filled'], now['quiet']), (0, 0, 0, true));
-      } else {
-        told();
-      }
+      final now = told();
+      expect((now['pick'], now['pickHigh'], now['filled'], now['quiet']), (0, 0, 0, true));
 
       // Another place for the window alone: the page hears at once.
       page.standsAt(Offset.zero & size, size);
-      final whole = page.told('cover')!;
-      if (sideways) {
-        expect(whole['right'], greaterThan(kSideBarWidth));
-      } else {
-        expect(whole['px'], greaterThanOrEqualTo(0));
-        expect(whole['foot'], greaterThan(76));
-      }
+      expect(page.told('cover')!['right'], greaterThan(kSideBarWidth));
       await closeLook(tester, c);
     });
   }

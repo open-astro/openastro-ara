@@ -64,6 +64,7 @@ Future<ProviderContainer> _open(
   bool plan = false,
   bool setup = false,
   double text = 1,
+  TargetPlatform? platform,
 }) async {
   tester.platformDispatcher.textScaleFactorTestValue = text;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -76,6 +77,7 @@ Future<ProviderContainer> _open(
           '/api/v1/equipment/polaralign/status': {'state': 'idle'},
         }),
     size: size,
+    platform: platform,
     rigSetup: setup,
     socket: RigLink().call,
     overrides: [if (plan) simpleRunProvider.overrideWith(_OneTarget.new)],
@@ -348,7 +350,7 @@ void main() {
 
   for (final mode in ['plan', 'preflight']) {
     testWidgets('a word typed in the search of $mode stays in view as the window turns', (tester) async {
-      final shell = await _open(tester, const Size(880, 900));
+      final shell = await _open(tester, const Size(880, 900), platform: TargetPlatform.iOS);
       await _mode(tester, mode);
       final field = _key('simple-run-search');
       await tester.enterText(field, 'orion');
