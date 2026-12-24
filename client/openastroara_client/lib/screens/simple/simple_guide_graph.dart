@@ -16,7 +16,8 @@ import 'sideways_routine.dart';
 import 'simple_shell.dart' show SimplePanel, SimpleSegments;
 
 /// The bigger guiding graph is open over the image: a tap on the Guider strip
-/// along the bottom opens and closes it (session only; closed to start).
+/// along the bottom, sideways on the guiding line, opens and closes it (session
+/// only; closed to start).
 class SimpleGuideGraphShown extends Notifier<bool> {
   @override
   bool build() => false;
@@ -29,10 +30,10 @@ final simpleGuideGraphShownProvider =
     NotifierProvider<SimpleGuideGraphShown, bool>(SimpleGuideGraphShown.new);
 
 /// Standard's guiding graph with its controls, in Simple Mode (ADR 0027): the
-/// same graph, settings, figures, Clear and Load log… as the Live tab's
-/// guiding strip ([GuidingStrip]), from the same state. Frames in view,
-/// height and units are segments here, not menus (DESIGN.md: no popups).
-/// Upright the controls stack, each a row of its own.
+/// same graph, settings, Clear and Load log… as the Live tab's guiding strip
+/// ([GuidingStrip]), from the same state. Of its figures RA Osc is left out.
+/// Frames in view, height and units are segments here, not menus (DESIGN.md: no
+/// popups). Upright the controls stack, each a row of its own.
 class SimpleGuideGraphPanel extends ConsumerWidget {
   const SimpleGuideGraphPanel({super.key});
 

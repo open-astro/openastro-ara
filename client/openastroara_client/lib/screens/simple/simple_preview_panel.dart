@@ -1729,6 +1729,7 @@ class _PillData {
 /// countdown or a falling temperature doesn't make the card jitter (ALP-4937).
 class _StatusPill extends StatefulWidget {
   const _StatusPill({
+    super.key,
     required this.data,
     this.onHeight,
     this.onOpen,
@@ -1738,7 +1739,7 @@ class _StatusPill extends StatefulWidget {
 
   final _PillData data;
 
-  /// On a phone held sideways.
+  /// Set sideways.
   final SimpleSideStatus? side;
 
   /// It shares its line with another one.
@@ -1754,7 +1755,7 @@ class _StatusPill extends StatefulWidget {
 
 class _StatusPillState extends State<_StatusPill> {
   final _panelKey = GlobalKey();
-  String? _widthLabel;
+  (String, bool)? _widthFor;
   double _width = 0;
 
   void _keepWidth() {
@@ -1769,8 +1770,10 @@ class _StatusPillState extends State<_StatusPill> {
   Widget build(BuildContext context) {
     final d = widget.data;
     final l10n = context.l10n;
-    if (d.label != _widthLabel) {
-      _widthLabel = d.label;
+    // Alone it is as wide as the card, which is no width beside another line.
+    final widthFor = (d.label, widget.joined);
+    if (widthFor != _widthFor) {
+      _widthFor = widthFor;
       _width = 0;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _keepWidth());
@@ -1895,8 +1898,8 @@ class _StatusPillState extends State<_StatusPill> {
   }
 }
 
-/// The status lines on a phone held sideways: guiding is one line, whose tap
-/// opens the big graph, so there is no bar of its own as elsewhere.
+/// The status lines sideways: guiding is one line, whose tap
+/// opens the big graph, so there is no bar of its own as upright.
 class SimpleSideStatus {
   const SimpleSideStatus({this.onGraph, this.trace, this.join = false});
 
@@ -2751,6 +2754,10 @@ class _StatusPillStack extends StatefulWidget {
 
 class _StatusPillStackState extends State<_StatusPillStack> {
   final _kept = <SimpleStatusOrigin, _KeptPill>{};
+
+  /// Guiding moves into the first line and out of it with every frame: the same
+  /// element, or it would lose the focus and be announced again.
+  final _guideKey = GlobalKey();
   var _order = <SimpleStatusOrigin>[];
 
   Timer _minimum(SimpleStatusOrigin origin) => Timer(_kPillMinimum, () {
@@ -2844,6 +2851,7 @@ class _StatusPillStackState extends State<_StatusPillStack> {
     pills.remove(guiding);
     Widget line(int i, _KeptPill k) {
       final first = _StatusPill(
+        key: k.data.origin == SimpleStatusOrigin.guide ? _guideKey : null,
         data: k.data,
         onHeight: i == 0 ? widget.onFirstHeight : null,
         onOpen: widget.onOpen,
@@ -2860,6 +2868,7 @@ class _StatusPillStackState extends State<_StatusPillStack> {
             child: ColoredBox(color: AraColors.border),
           ),
           _StatusPill(
+            key: _guideKey,
             data: guiding.data,
             onOpen: widget.onOpen,
             side: widget.side,
