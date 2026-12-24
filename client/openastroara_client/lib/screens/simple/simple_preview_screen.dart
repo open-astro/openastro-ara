@@ -26,10 +26,8 @@ class SimplePreviewScreen extends SimpleScreen {
   SimpleStatusOrigin get origin => SimpleStatusOrigin.preview;
 
   @override
-  Widget panel(SimpleScreenHost host) => SizedBox(
-    width: 280,
-    child: SimpleSettingsPopover(onGuiderPage: host.onGuiderPage),
-  );
+  Widget panel(SimpleScreenHost host) =>
+      SimpleSettingsPopover(onGuiderPage: host.onGuiderPage);
 
   /// Sideways, which camera: a row of its own would take the height.
   @override

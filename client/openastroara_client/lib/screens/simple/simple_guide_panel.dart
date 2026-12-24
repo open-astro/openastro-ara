@@ -274,7 +274,6 @@ class SimpleGuidePanel extends ConsumerWidget {
         pending == null &&
         !ref.watch(guidingTuneProvider.select((s) => s.tune.isRunning)) &&
         simplePreflightNext(ref, after: SimplePreflightStep.guide) == null;
-    final phone = PhoneLook.of(context);
     if (PhoneLook.sidewaysOf(context)) {
       return _Sideways(
         key: const Key('simple-guide-panel'),
@@ -301,12 +300,6 @@ class SimpleGuidePanel extends ConsumerWidget {
     }
     return PanelFrame(
       key: const Key('simple-guide-panel'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AraSpace.s16,
-        vertical: AraSpace.s12,
-      ),
-      width: 340,
-      spacing: 4,
           lines: [
             PausedRunNotice(
               busy: ref.watch(simpleRunProvider.select((r) => r.busy)),
@@ -333,19 +326,15 @@ class SimpleGuidePanel extends ConsumerWidget {
             const PhoneLoose(
               child: GuidingStepCard(show: GuidingStepShow.untilReady),
             ),
-            if (phone) const Divider(),
+            const Divider(),
             PhoneCell.choice(
-              bare: !phone,
               child: _SimpleGuiderTabs(selected: tab),
             ),
-            // The panel takes the height of the tab it shows; the shell keeps
-            // its top where Guide put it and scrolls a taller tab past the
-            // room above the bottom row (#1875 slice 3, #1884 audit).
             switch (tab) {
               1 => const PhoneLoose(child: _SimpleGuiderTools()),
               _ => PanelLines(
                   lines: [
-            if (phone && !calibrating)
+            if (!calibrating)
               PhoneFacts(
                 big: true,
                 facts: [
@@ -354,57 +343,10 @@ class SimpleGuidePanel extends ConsumerWidget {
                   (dec == null ? '—' : _arcsec(dec), l10n.guideAxisDec),
                 ],
               )
-            else if (phone)
+            else
               const _SimpleCalibrationPlot(
                 key: Key('simple-guider-calibration-plot'),
-              )
-            else
-            // While the guider calibrates, its steps take the place of the
-            // RMS figure, as the guider's own plot, in the same
-            // room (#1875 slice 3, #1884 audit); the plot keeps 160 pt over
-            // its key, so the panel grows down from its held top
-            // (#1884 re-audit).
-            Stack(
-              children: [
-                Visibility(
-                  visible: !calibrating,
-                  maintainSize: true,
-                  maintainAnimation: true,
-                  maintainState: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 4,
-                    children: [
-            simpleWindowRow(
-              l10n.deviceRms,
-              id: 'RMS',
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    total == null ? '—' : _arcsec(total),
-                    style: kSimpleText.copyWith(
-                      fontSize: AraFontSize.simpleReadingLarge,
-                      fontWeight: FontWeight.w300,
-                    ),
-                  ),
-                  if (ra != null && dec != null)
-                    Text(
-                      l10n.deviceRmsRaDec(_arcsec(ra), _arcsec(dec)),
-                      style: AraText.caption,
-                    ),
-                ],
               ),
-            ),
-                    ],
-                  ),
-                ),
-                if (calibrating)
-                  const _SimpleCalibrationPlot(
-                    key: Key('simple-guider-calibration-plot'),
-                  ),
-              ],
-            ),
             simpleWindowRow(
               l10n.deviceDither,
               id: 'Dither',
@@ -1089,24 +1031,18 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
         : !calibrated
         ? l10n.guideToolCalibrateFirst
         : l10n.guideToolNotRun;
-    final phone = PhoneLook.of(context);
-    Widget under(Widget child) => phone
-        ? PhoneLoose(child: child)
-        : Padding(
-            padding: const EdgeInsets.only(bottom: AraSpace.s8),
-            child: child,
-          );
     return PanelLines(
-      spacing: 0,
       lines: [
         // Ready tonight: when it calibrated, and Calibrate again / Run assistant.
-        under(const GuidingStepCard(show: GuidingStepShow.whenReady)),
+        const PhoneLoose(
+          child: GuidingStepCard(show: GuidingStepShow.whenReady),
+        ),
         // What guide darks exist: a plain line (their build is the Guiding
         // step's and Rig setup's).
-        under(const GuideDarksLine(offerBuild: false)),
+        const PhoneLoose(child: GuideDarksLine(offerBuild: false)),
         if (shared != null)
-          under(
-            SimpleToolStatus(
+          PhoneLoose(
+            child: SimpleToolStatus(
               key: const Key('simple-guider-tools-refusal'),
               color: AraColors.accentWarning,
               text: shared,
@@ -1241,7 +1177,7 @@ class SimpleToolRow extends StatelessWidget {
     super.key,
     required this.title,
     this.what,
-    required this.button,
+    this.button,
     this.openKey,
     this.onOpen,
     this.status,
@@ -1252,21 +1188,21 @@ class SimpleToolRow extends StatelessWidget {
   final String title;
   final String? what;
   final String statusText;
-  final Widget button;
+
+  /// At the title's end; none on a row that opens a view ([openKey]).
+  final Widget? button;
   final Widget? status;
   final Widget? extra;
 
-  /// A tool with a view of its own: on an upright phone the whole row opens it,
-  /// in place of [button]; null while it can't.
+  /// A tool with a view of its own: the whole row opens it; [onOpen] is null
+  /// while it can't.
   final Key? openKey;
   final VoidCallback? onOpen;
 
   @override
-  Widget build(BuildContext context) => openKey != null && PhoneLook.of(context)
-      ? _phone()
-      : _row();
+  Widget build(BuildContext context) => openKey == null ? _row() : _link();
 
-  Widget _phone() => InkWell(
+  Widget _link() => InkWell(
     key: openKey,
     onTap: onOpen,
     child: Semantics(
@@ -1328,7 +1264,7 @@ class SimpleToolRow extends StatelessWidget {
                 ),
               ),
             ),
-            button,
+            ?button,
           ],
         ),
         if (what != null)

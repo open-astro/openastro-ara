@@ -65,8 +65,6 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/sky_tonight.dart' show moonPhase;
-import '../../widgets/equipment/equipment_status_chip.dart'
-    show switchChipLevel;
 import '../../widgets/equipment/switch_port_layout.dart'
     show
         SwitchPortKind,
@@ -102,23 +100,6 @@ import '../../widgets/equipment/mount_pointing_readout.dart';
 /// in Settings. Bare minimum, no Connect / Disconnect (Settings › Devices has
 /// those).
 
-/// The status dot and "Type · name" every device window starts with.
-class SimpleDeviceHeader extends StatelessWidget {
-  const SimpleDeviceHeader({super.key, required this.type, this.status});
-
-  final String type;
-  final EquipmentDeviceStatus? status;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = status;
-    return _WindowHeader(
-      dot: simpleDeviceDot(s),
-      title: s == null || s.name.isEmpty ? type : '$type · ${s.name}',
-    );
-  }
-}
-
 /// A device's state as its window's dot.
 StatusDot simpleDeviceDot(EquipmentDeviceStatus? s) => StatusDot(
   color: switch (s?.connectionState) {
@@ -145,28 +126,13 @@ StatusDot simpleGuiderDot(GuiderConnectionState? state) => StatusDot(
       state == GuiderConnectionState.waiting,
 );
 
-class _WindowHeader extends StatelessWidget {
-  const _WindowHeader({required this.dot, required this.title});
+/// Stands first among a window's lines, in no room: the sheet has the device's
+/// name and state on it, and a sentence that comes first keeps close under them.
+class _WindowTop extends StatelessWidget {
+  const _WindowTop();
 
-  final Widget dot;
-  final String title;
-
-  // An upright phone's sheet has the device's name and state on it.
   @override
-  Widget build(BuildContext context) => PhoneLook.of(context)
-      ? const SizedBox.shrink()
-      : Row(
-          spacing: AraSpace.s8,
-          children: [
-            dot,
-            Expanded(
-              child: Text(
-                title,
-                style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
-        );
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// Under the header of a window whose device is not connected: that it connects,
@@ -231,7 +197,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
     final target = _dragTarget ?? defaults.value?.coolerTargetC;
     final sideways = PhoneLook.sidewaysOf(context);
     final children = <Widget>[
-      SimpleDeviceHeader(type: context.l10n.deviceCamera, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
@@ -548,7 +514,7 @@ class _StopBelow extends StatelessWidget {
 List<Widget> _sideGroups(Iterable<Widget> lines) {
   final groups = <List<Widget>>[[]];
   for (final line in lines) {
-    if (line is SimpleDeviceHeader || line is _WindowHeader) continue;
+    if (line is _WindowTop) continue;
     line is Divider ? groups.add([]) : groups.last.add(line);
   }
   return [
@@ -854,21 +820,20 @@ Widget simpleWindowStepper({
 
 /// One height for every row of a device window (the 44 pt of its controls),
 /// so a text-only row keeps the rhythm. [id] (English) names its Key. Too
-/// narrow for label and control side by side (a one-third Split View), the
-/// label goes over the control. [labelInControl]: the control says the name
+/// narrow for label and control side by side, the control goes under the label.
+/// [labelInControl]: the control says the name
 /// to a screen reader, so the label isn't read a second time.
 Widget simpleWindowRow(
   String label,
   Widget value, {
   required String id,
   bool labelInControl = false,
-}) => LayoutBuilder(
+}) => Builder(
   key: Key('simple-window-row-$id'),
-  builder: (context, box) => PhoneLook.sidewaysOf(context)
+  builder: (context) => PhoneLook.sidewaysOf(context)
       ? SideRow(label: label, control: value, spoken: !labelInControl)
-      : PhoneLook.of(context)
       // Side by side as long as the words and the control have the room.
-      ? ConstrainedBox(
+      : ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
           child: Align(
             alignment: Alignment.centerLeft,
@@ -884,32 +849,6 @@ Widget simpleWindowRow(
                 value,
               ],
             ),
-          ),
-        )
-      : box.maxWidth < kSimpleWindowControlWidth + 96
-      ? Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: AraSpace.s4,
-          children: [
-            ExcludeSemantics(
-              excluding: labelInControl,
-              child: Text(label, style: kSimpleText),
-            ),
-            value,
-          ],
-        )
-      : ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              Expanded(
-                child: ExcludeSemantics(
-                  excluding: labelInControl,
-                  child: Text(label, style: kSimpleText),
-                ),
-              ),
-              value,
-            ],
           ),
         ),
 );
@@ -1021,8 +960,7 @@ class _OnOff extends StatelessWidget {
     // side is known to be on.
     final sideways = PhoneLook.sidewaysOf(context) && known;
     // A choice between two things ("Open" / "Closed") stays a pair.
-    if (!sideways &&
-        !(PhoneLook.of(context) && known && !fill && ids.$2 == 'off')) {
+    if (!sideways && !(known && !fill && ids.$2 == 'off')) {
       return _pair(context);
     }
     final toggle = PhoneSwitch(
@@ -1105,8 +1043,7 @@ class SimpleChipsRow<T> extends StatelessWidget {
     children: [
       if (named) Text(label, style: kSimpleText),
       // Few enough to share an upright phone's line.
-      if (PhoneLook.of(context) &&
-          options.length <= 3 &&
+      if (options.length <= 3 &&
           MediaQuery.textScalerOf(context).scale(1) <= 1.3)
         SimpleSegments<T?>(
           keyPrefix: keyPrefix,
@@ -1160,7 +1097,6 @@ class SimpleVersions extends StatelessWidget {
     super.key,
     required this.rows,
     this.title,
-    this.titleAction,
   });
 
   final List<(String, String)> rows;
@@ -1168,13 +1104,10 @@ class SimpleVersions extends StatelessWidget {
   /// "Versions" unless given.
   final String? title;
 
-  /// A tall button at the title line's end; its height replaces the gap.
-  final Widget? titleAction;
-
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: titleAction == null ? AraSpace.s8 : 0,
+    spacing: AraSpace.s8,
     children: [
       Row(
         children: [
@@ -1184,7 +1117,6 @@ class SimpleVersions extends StatelessWidget {
               style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-          ?titleAction,
         ],
       ),
       Table(
@@ -1333,9 +1265,6 @@ class SimpleMountWindow extends ConsumerStatefulWidget {
   ConsumerState<SimpleMountWindow> createState() => _SimpleMountWindowState();
 }
 
-/// Wide enough for the rows and the pad side by side.
-const double kSimpleMountWideWidth = 560;
-
 class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   /// Parked (false: Home) tapped while a plan runs: the window asks first.
   bool? _asking;
@@ -1367,7 +1296,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   Widget build(BuildContext context) {
     final m = ref.watch(mountProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: context.l10n.deviceMount, status: m),
+      const _WindowTop(),
     ];
     if (m == null || !m.isConnected) {
       children.add(
@@ -1946,16 +1875,14 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     );
   }
 
-  /// Lays the rows built so far (after the header) out with the pad and the
-  /// Pointing row: side by side when wide, the pad's bottom level with Check;
-  /// the pad under the rows when narrow. Check's answer goes under both.
+  /// The pad and the Pointing row under the rows built so far, with Check's
+  /// answer under both.
   void _addPadAndPointing(
     BuildContext context,
     List<Widget> children,
     MountStatus m, {
     required bool planRunning,
   }) {
-    final scale = simpleRailScale(context);
     final guiding =
         ref.watch(guiderStatusProvider).value?.stopEndsPhase ?? false;
     final pad = _pad(context, m);
@@ -1966,54 +1893,17 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       busy: checkBusy,
       idle: !planRunning && !guiding && !m.isBusy && !m.parked,
     );
-    if (PhoneLook.of(context)) {
-      children.addAll([
-        divider,
-        PhoneCell(
-          padding: const EdgeInsets.all(AraSpace.s12),
-          child: Center(child: pad),
-        ),
-        divider,
-        pointing,
-        result,
-        divider,
-      ]);
-      return;
-    }
-    final rows = children.sublist(1);
-    children.removeRange(1, children.length);
-    children
-      ..add(
-        LayoutBuilder(
-          builder: (context, box) => box.maxWidth >= kSimpleMountWideWidth * scale
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: AraSpace.s16,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: AraSpace.s4,
-                        children: [...rows, divider, pointing],
-                      ),
-                    ),
-                    pad,
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: AraSpace.s4,
-                  children: [
-                    ...rows,
-                    divider,
-                    Center(child: pad),
-                    divider,
-                    pointing,
-                  ],
-                ),
-        ),
-      )
-      ..add(result);
+    children.addAll([
+      divider,
+      PhoneCell(
+        padding: const EdgeInsets.all(AraSpace.s12),
+        child: Center(child: pad),
+      ),
+      divider,
+      pointing,
+      result,
+      divider,
+    ]);
   }
 
   // Item L — a park or Home refused for an unverified mount asks "Is the
@@ -2875,7 +2765,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
   Widget build(BuildContext context) {
     final s = ref.watch(focuserProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: context.l10n.deviceFocuser, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
@@ -3657,12 +3547,7 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
     final g = ref.watch(guiderStatusProvider).value;
     final camera = ref.watch(deviceDriverProvider('guidecamera')).value;
     final children = <Widget>[
-      _WindowHeader(
-        dot: simpleGuiderDot(g?.connectionState),
-        title: camera?.name == null
-            ? context.l10n.deviceGuiderCamera
-            : '${context.l10n.deviceGuiderCamera} · ${camera!.name}',
-      ),
+      const _WindowTop(),
     ];
     if (g == null || !g.isConnected) {
       children.add(
@@ -4036,7 +3921,7 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
     final l10n = context.l10n;
     final s = ref.watch(rotatorProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellRotator, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
@@ -4562,7 +4447,7 @@ class _SimpleFilterWheelWindowState
     // Sideways a question stands over the wheel, which fills the panel.
     final questions = <Widget>[];
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellFilterWheel, status: w),
+      const _WindowTop(),
     ];
     if (w == null || !w.isConnected) {
       children.add(
@@ -4944,7 +4829,7 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
     final acting = ref.watch(switchActingProvider);
     final fan = ref.watch(coolingFanProvider).value ?? CoolingFan.none;
     // Settings lists the versions and the sensors too, in its own columns.
-    final phone = PhoneLook.of(context) && !widget.inSettings;
+
     final connected = [
       for (final d in async.value ?? const <SwitchDevice>[])
         if (d.isConnected) d,
@@ -4974,10 +4859,7 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
         ),
     ].where((e) => widget.inSettings || e.ports.isNotEmpty).toList();
     final children = <Widget>[
-      _WindowHeader(
-        dot: StatusDot.of(switchChipLevel(async, acting: acting)),
-        title: l10n.shellSwitches,
-      ),
+      const _WindowTop(),
     ];
     final waiting = async.value?.any((d) => d.isWaiting) ?? false;
     if (waiting) {
@@ -5003,7 +4885,7 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
     final locked = acting || _asked != null;
     for (final (i, (:device, :ports, :readings)) in devices.indexed) {
       final name = device.name.isEmpty ? l10n.shellSwitches : device.name;
-      if (phone) {
+      if (!widget.inSettings) {
         children.add(
           PhoneGroup(
             key: Key('simple-switch-device-${device.deviceId}'),
@@ -5294,7 +5176,7 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
     final l10n = context.l10n;
     final s = ref.watch(flatPanelProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellFlatPanel, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
@@ -5733,7 +5615,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
     final l10n = context.l10n;
     final s = ref.watch(weatherProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellWeather, status: s),
+      const _WindowTop(),
     ];
     if (s?.connectionState == EquipmentConnectionState.error) {
       // A failed read shows no numbers, so old ones can't pass for live.
@@ -6372,7 +6254,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
     final l10n = context.l10n;
     final s = ref.watch(domeProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellDome, status: s),
+      const _WindowTop(),
     ];
     if (s?.connectionState == EquipmentConnectionState.error) {
       children.add(
@@ -7559,7 +7441,7 @@ class _SimpleSafetyMonitorWindowState
     final l10n = context.l10n;
     final s = ref.watch(safetyMonitorProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellSafetyMonitor, status: s),
+      const _WindowTop(),
     ];
     if (s?.connectionState == EquipmentConnectionState.error) {
       // A failed read shows no state, so an old Safe can't pass for live.

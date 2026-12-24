@@ -1058,18 +1058,6 @@
       }
     }
   },
-  "deviceRmsRaDec": "RA {ra} · Dec {dec}",
-  "@deviceRmsRaDec": {
-    "description": "Guider window, under the RMS value: the error per axis (values like 0.42″)",
-    "placeholders": {
-      "ra": {
-        "type": "String"
-      },
-      "dec": {
-        "type": "String"
-      }
-    }
-  },
   "deviceDitherEveryFrames": "{count, plural, =1{Every frame} other{{count} frames}}",
   "@deviceDitherEveryFrames": {
     "description": "Guider window, Dither row: a plan dithers every this many frames",
@@ -1131,10 +1119,6 @@
   "previewExposure": "Exposure",
   "@previewExposure": {
     "description": "Simple Mode: exposure length, as an Info tile label and the Preview settings picker label"
-  },
-  "previewGainOffset": "Gain · offset",
-  "@previewGainOffset": {
-    "description": "Simple Mode Info tile label: the last frame's camera gain and offset"
   },
   "previewClipped": "Clipped",
   "@previewClipped": {
@@ -1289,15 +1273,6 @@
   "focusCancelAutofocus": "Cancel autofocus",
   "@focusCancelAutofocus": {
     "description": "Simple Mode Focus shutter, screen-reader label while autofocus runs"
-  },
-  "focusHfr": "HFR {value}",
-  "@focusHfr": {
-    "description": "Simple Mode Focus panel: the big half-flux radius readout; value is a number or a dash",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
   },
   "focusNoFocuser": "No focuser connected",
   "@focusNoFocuser": {
@@ -2205,10 +2180,6 @@
   "shellOpenSourceLicenses": "Open-source licenses",
   "@shellOpenSourceLicenses": {
     "description": "OpenAstro Ara sheet: screen-reader name of the link to the licenses page"
-  },
-  "shellLicenses": "Licenses",
-  "@shellLicenses": {
-    "description": "OpenAstro Ara sheet: short link to the licenses page on the title line"
   },
   "shellSimpleMode": "Simple Mode",
   "@shellSimpleMode": {
@@ -3571,25 +3542,9 @@
   "@focusToolManual": {
     "description": "Simple Focus tool row and its open view's title: the Bahtinov mask readout"
   },
-  "focusToolManualOpen": "Open",
-  "@focusToolManualOpen": {
-    "description": "Simple Focus tool row button that opens focus by hand"
-  },
-  "focusToolManualOpenSemantics": "Open focus by hand",
-  "@focusToolManualOpenSemantics": {
-    "description": "Spoken name of the focus by hand button"
-  },
   "focusToolOffsets": "Filter offsets",
   "@focusToolOffsets": {
     "description": "Simple Focus tool row and its open view's title: the filter offsets measurement"
-  },
-  "focusToolOffsetsOpen": "Measure",
-  "@focusToolOffsetsOpen": {
-    "description": "Simple Focus tool row button that opens the filter offsets measurement"
-  },
-  "focusToolOffsetsOpenSemantics": "Open filter offsets",
-  "@focusToolOffsetsOpenSemantics": {
-    "description": "Spoken name of the filter offsets button"
   },
   "focusToolsHeading": "Tools",
   "@focusToolsHeading": {
@@ -9157,10 +9112,6 @@
   "@bestSeeAll": {
     "description": "Plan sheet button that opens Tonight's Best"
   },
-  "bestBack": "Back",
-  "@bestBack": {
-    "description": "Tonight's Best: back button"
-  },
   "bestRefresh": "Refresh",
   "@bestRefresh": {
     "description": "Tonight's Best: rank again"
@@ -9323,27 +9274,9 @@
       }
     }
   },
-  "bestTransitAt": "Transit {time}",
-  "@bestTransitAt": {
-    "description": "Transit time",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "bestHighest": "Highest {deg}°",
   "@bestHighest": {
     "description": "Peak altitude of the Target",
-    "placeholders": {
-      "deg": {
-        "type": "int"
-      }
-    }
-  },
-  "bestNow": "Now {deg}°",
-  "@bestNow": {
-    "description": "Altitude now",
     "placeholders": {
       "deg": {
         "type": "int"
@@ -10757,8 +10690,6 @@
   "@guideGraphPeakRa": {"description": "Simple Mode guiding graph: largest error in right ascension"},
   "guideGraphPeakDec": "Peak Dec",
   "@guideGraphPeakDec": {"description": "Simple Mode guiding graph: largest error in declination"},
-  "guideGraphRaOsc": "RA osc.",
-  "@guideGraphRaOsc": {"description": "Simple Mode guiding graph: PHD2's RA oscillation index"},
   "guideGraphFramesShown": "{shown} of {total} frames",
   "@guideGraphFramesShown": {"description": "Simple Mode guiding graph: frames counted in the figures, of the frames kept", "placeholders": {"shown": {"type": "int"}, "total": {"type": "int"}}},
   "guideGraphShow": "Frames shown",
@@ -10805,8 +10736,6 @@
   "@nightPlanAdding": {"description": "Simple Mode Plan my night: while the targets are added to the plan"},
   "skyGoTo": "Go to",
   "@skyGoTo": {"description": "Simple Mode, the sky's object card: moves the mount to the picked object after one question (ADR 0027 gap 8)"},
-  "skyGoToAsk": "Move the mount to {name}?",
-  "@skyGoToAsk": {"description": "Simple Mode, the sky's object card: the one question before Go to moves the mount", "placeholders": {"name": {"type": "String"}}},
   "skyGoToTurns": "The mount turns about {degrees}° and tracks {name} when it gets there. Nothing is taken or saved.",
   "@skyGoToTurns": {"description": "Simple Mode, Go to's question: how far the mount turns, when its place is known", "placeholders": {"degrees": {"type": "int"}, "name": {"type": "String"}}},
   "skyGoToTracks": "The mount tracks {name} when it gets there. Nothing is taken or saved.",

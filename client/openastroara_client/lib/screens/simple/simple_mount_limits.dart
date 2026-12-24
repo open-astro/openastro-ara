@@ -152,11 +152,7 @@ class _SimpleMountLimitsState extends ConsumerState<SimpleMountLimits> {
     final stepper = sideways ? 150.0 : kSimpleWindowControlWidth;
     final children = <Widget>[
       const Divider(height: AraSpace.s12, color: AraColors.border),
-      PanelHead(
-        PhoneLook.of(context)
-            ? l10n.limitsTitle
-            : l10n.limitsTitle.toUpperCase(),
-      ),
+      PanelHead(l10n.limitsTitle),
     ];
     if (site == null) {
       children.add(

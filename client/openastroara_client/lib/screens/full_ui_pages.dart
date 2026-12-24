@@ -30,7 +30,6 @@ void openFullMonitor(BuildContext context) {
     Navigator.of(context).push(
       AraPageRoute<void>(
         builder: (page) => SimpleMonitorScreen(
-          ownStop: false,
           onOpen: (to) {
             Navigator.of(page).pop();
             switch (to) {

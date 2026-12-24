@@ -1446,12 +1446,6 @@ abstract class AppLocalizations {
   /// **'Moving to {position}…'**
   String deviceMovingTo(String position);
 
-  /// Guider window, under the RMS value: the error per axis (values like 0.42″)
-  ///
-  /// In en, this message translates to:
-  /// **'RA {ra} · Dec {dec}'**
-  String deviceRmsRaDec(String ra, String dec);
-
   /// Guider window, Dither row: a plan dithers every this many frames
   ///
   /// In en, this message translates to:
@@ -1529,12 +1523,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Exposure'**
   String get previewExposure;
-
-  /// Simple Mode Info tile label: the last frame's camera gain and offset
-  ///
-  /// In en, this message translates to:
-  /// **'Gain · offset'**
-  String get previewGainOffset;
 
   /// Simple Mode Info tile label: share of saturated (clipped) highlight pixels
   ///
@@ -1733,12 +1721,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cancel autofocus'**
   String get focusCancelAutofocus;
-
-  /// Simple Mode Focus panel: the big half-flux radius readout; value is a number or a dash
-  ///
-  /// In en, this message translates to:
-  /// **'HFR {value}'**
-  String focusHfr(String value);
 
   /// Simple Mode Focus panel: shown when no focuser is connected
   ///
@@ -2939,12 +2921,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open-source licenses'**
   String get shellOpenSourceLicenses;
-
-  /// OpenAstro Ara sheet: short link to the licenses page on the title line
-  ///
-  /// In en, this message translates to:
-  /// **'Licenses'**
-  String get shellLicenses;
 
   /// Simple Mode Settings › Rig switch: turn Simple Mode off to go to the full app
   ///
@@ -4770,35 +4746,11 @@ abstract class AppLocalizations {
   /// **'Focus by hand'**
   String get focusToolManual;
 
-  /// Simple Focus tool row button that opens focus by hand
-  ///
-  /// In en, this message translates to:
-  /// **'Open'**
-  String get focusToolManualOpen;
-
-  /// Spoken name of the focus by hand button
-  ///
-  /// In en, this message translates to:
-  /// **'Open focus by hand'**
-  String get focusToolManualOpenSemantics;
-
   /// Simple Focus tool row and its open view's title: the filter offsets measurement
   ///
   /// In en, this message translates to:
   /// **'Filter offsets'**
   String get focusToolOffsets;
-
-  /// Simple Focus tool row button that opens the filter offsets measurement
-  ///
-  /// In en, this message translates to:
-  /// **'Measure'**
-  String get focusToolOffsetsOpen;
-
-  /// Spoken name of the filter offsets button
-  ///
-  /// In en, this message translates to:
-  /// **'Open filter offsets'**
-  String get focusToolOffsetsOpenSemantics;
 
   /// Simple Focus: heading of the Tools rows under Autofocus
   ///
@@ -12335,12 +12287,6 @@ abstract class AppLocalizations {
   /// **'See all'**
   String get bestSeeAll;
 
-  /// Tonight's Best: back button
-  ///
-  /// In en, this message translates to:
-  /// **'Back'**
-  String get bestBack;
-
   /// Tonight's Best: rank again
   ///
   /// In en, this message translates to:
@@ -12545,23 +12491,11 @@ abstract class AppLocalizations {
   /// **'Best {range}'**
   String bestWindow(String range);
 
-  /// Transit time
-  ///
-  /// In en, this message translates to:
-  /// **'Transit {time}'**
-  String bestTransitAt(String time);
-
   /// Peak altitude of the Target
   ///
   /// In en, this message translates to:
   /// **'Highest {deg}°'**
   String bestHighest(int deg);
-
-  /// Altitude now
-  ///
-  /// In en, this message translates to:
-  /// **'Now {deg}°'**
-  String bestNow(int deg);
 
   /// Altitude line of a Target under the horizon
   ///
@@ -15354,12 +15288,6 @@ abstract class AppLocalizations {
   /// **'Peak Dec'**
   String get guideGraphPeakDec;
 
-  /// Simple Mode guiding graph: PHD2's RA oscillation index
-  ///
-  /// In en, this message translates to:
-  /// **'RA osc.'**
-  String get guideGraphRaOsc;
-
   /// Simple Mode guiding graph: frames counted in the figures, of the frames kept
   ///
   /// In en, this message translates to:
@@ -15497,12 +15425,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Go to'**
   String get skyGoTo;
-
-  /// Simple Mode, the sky's object card: the one question before Go to moves the mount
-  ///
-  /// In en, this message translates to:
-  /// **'Move the mount to {name}?'**
-  String skyGoToAsk(String name);
 
   /// Simple Mode, Go to's question: how far the mount turns, when its place is known
   ///

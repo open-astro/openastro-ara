@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../services/monitor_device_service.dart';
 import '../../state/night_mode_state.dart';
-import '../../state/simple_mode_state.dart' show companionModeProvider;
 import '../../state/simple_messages_state.dart';
 import '../../state/simple_monitor_state.dart';
 import '../../state/simple_run_state.dart';
@@ -16,7 +15,6 @@ import '../../state/sequencer/sequence_list_state.dart'
     show sequenceRunStateProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import '../../widgets/emergency_stop_button.dart';
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart';
 import 'phone_page.dart';
@@ -25,7 +23,6 @@ import 'simple_device_windows.dart' show simpleClockTime, simpleWeatherBreachTex
 import 'simple_monitor_sideways.dart';
 import 'simple_plan_panel.dart' show simpleRunDuration;
 import 'simple_preview_panel.dart' show simpleCountdown;
-import 'simple_shell.dart' show kSimpleStopSize, simpleRailScale;
 
 /// The window a tile's long press opens: Monitor closes and the shell opens
 /// the window or panel that owns the thing (#1724, #2014).
@@ -51,14 +48,11 @@ const double kMonitorMinWidth = 900;
 const double _kSide = 244;
 const double _kGap = 8;
 
-/// The grid's least height: the fixed rows (170 + 108) and room for the
-/// tiles above them; below it the grid scrolls.
-const double _kGridMinHeight = 560;
-
-/// The same in the full UI, whose status bar takes 40 of the height: the
-/// smallest laptop window (1280x668) still shows every tile whole. The timeline
-/// is lower there, so the graphs above it keep their lines.
-const double _kGridMinHeightFull = 540;
+/// The grid's least height, below which it scrolls: the smallest laptop window
+/// (1280x668), less Standard's status bar, still shows every tile whole. Up to
+/// [_kGridRoomy] the timeline is lower, so the graphs above it keep their lines.
+const double _kGridMinHeight = 540;
+const double _kGridRoomy = 560;
 
 /// The Now tile's height with its busiest content, and the least the Guider
 /// beside the right columns keeps below it.
@@ -72,12 +66,7 @@ class SimpleMonitorScreen extends ConsumerStatefulWidget {
   const SimpleMonitorScreen({
     super.key,
     required this.onOpen,
-    this.ownStop = true,
   });
-
-  /// False in the full UI, whose status bar under the page has Emergency Stop:
-  /// the tiles take the corner.
-  final bool ownStop;
 
   /// A tile was long-pressed: the shell closes Monitor and opens what owns it.
   final ValueChanged<MonitorDestination> onOpen;
@@ -118,17 +107,6 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
       _big = null;
     }
     final clock = ref.watch(monitorClockProvider);
-    final phone = ref.watch(companionModeProvider);
-    // The iPad's 108 pt Stop; a phone's is the 60 px square of every phone
-    // screen (board pick, 2026-11-12, #1775), growing with the text as the
-    // deck's does.
-    final upright = phonePageOf(context);
-    // An upright phone's page has it in its bar.
-    final stop = !widget.ownStop || upright
-        ? null
-        : phone
-        ? kSimpleStopSize * simpleRailScale(context)
-        : 108.0;
     final sideways = phonePageSideways(context);
     return PhonePageTools(
       tools: sideways ? _tools(context) : const [],
@@ -147,36 +125,23 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
                 )
               : EdgeInsets.symmetric(
             horizontal: AraSpace.s12,
-            vertical: widget.ownStop ? AraSpace.s12 : AraSpace.s8,
+            vertical: phonePageOf(context) ? AraSpace.s12 : AraSpace.s8,
           ),
-          child: Stack(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _TopLine(s: s, clock: clock),
-                  if (!sideways) const SizedBox(height: _kGap),
-                  // Frozen, the tiles say Last known with grey dots; no dimming,
-                  // which took the last known values under 3:1.
-                  Expanded(
-                    child: _Grid(
-                      s: s,
-                      onOpen: widget.onOpen,
-                      stop: stop,
-                      big: _big,
-                      onBig: (id) => setState(() => _big = id),
-                    ),
-                  ),
-                ],
-              ),
-              if (stop != null)
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  width: stop,
-                  height: stop,
-                  child: EmergencyStopButton(large: !phone, compact: phone),
+              _TopLine(s: s, clock: clock),
+              if (!sideways) const SizedBox(height: _kGap),
+              // Frozen, the tiles say Last known with grey dots; no dimming,
+              // which took the last known values under 3:1.
+              Expanded(
+                child: _Grid(
+                  s: s,
+                  onOpen: widget.onOpen,
+                  big: _big,
+                  onBig: (id) => setState(() => _big = id),
                 ),
+              ),
             ],
           ),
         ),
@@ -646,19 +611,12 @@ class _Grid extends StatelessWidget {
   const _Grid({
     required this.s,
     required this.onOpen,
-    required this.stop,
     required this.big,
     required this.onBig,
   });
 
   final MonitorSnapshot s;
   final ValueChanged<MonitorDestination> onOpen;
-
-  /// Stop's side: the phone column's end scrolls clear of it. Null: the page
-  /// has none, and no corner to keep.
-  final double? stop;
-
-  double get _corner => stop == null ? 0 : stop! + _kGap;
 
   /// The enlarged tile's id.
   final String? big;
@@ -742,13 +700,9 @@ class _Grid extends StatelessWidget {
         MediaQuery.sizeOf(context).width < kMonitorMinWidth;
     final enlarged = tiles[big];
     if (enlarged != null) {
-      // Over the grid, Stop's corner kept clear.
-      return Padding(
+      // Over the grid.
+      return KeyedSubtree(
         key: const Key('simple-monitor-enlarged'),
-        padding: EdgeInsets.only(
-          right: narrow ? 0 : _corner,
-          bottom: narrow ? _corner : 0,
-        ),
         child: enlarged,
       );
     }
@@ -764,8 +718,7 @@ class _Grid extends StatelessWidget {
       );
     }
 
-    // A phone (#1775): one column that scrolls, each tile at a fixed height;
-    // the end scrolls clear of Stop in the corner.
+    // A phone (#1775): one column that scrolls, each tile at a fixed height.
     if (narrow) {
       const heights = {
         'now': 440.0,
@@ -780,7 +733,7 @@ class _Grid extends StatelessWidget {
       };
       return ListView(
         key: const Key('simple-monitor-column'),
-        padding: EdgeInsets.only(bottom: _corner),
+        padding: EdgeInsets.zero,
         children: [
           for (final e in tiles.entries)
             Padding(
@@ -793,7 +746,7 @@ class _Grid extends StatelessWidget {
 
     // Short of room (a question stacked on the top line, large text), the
     // grid keeps its least height and scrolls rather than crushing tiles.
-    final least = stop == null ? _kGridMinHeightFull : _kGridMinHeight;
+    const least = _kGridMinHeight;
     return LayoutBuilder(
       builder: (context, box) => box.maxHeight >= least
           ? _wide(tiles, box.maxHeight)
@@ -814,8 +767,8 @@ class _Grid extends StatelessWidget {
 
   Widget _wide(Map<String, Widget> t, double height) {
     const strip = 56.0;
-    // Stop is this square; with none, a low window's timeline gives way.
-    final night = height < _kGridMinHeight ? 104.0 : 108.0;
+    // A low window's timeline gives way.
+    final night = height < _kGridRoomy ? 104.0 : 108.0;
     final safety = t['safety'], cond = t['cond'], guide = t['guide'];
     // With no Guider, HFR and Stars take its two columns.
     final frameGraphs = Row(
@@ -825,11 +778,6 @@ class _Grid extends StatelessWidget {
         const SizedBox(width: _kGap),
         Expanded(child: t['stars']!),
       ],
-    );
-    // The timeline leaves Stop its corner.
-    final nightRow = Padding(
-      padding: EdgeInsets.only(right: stop == null ? 0 : night + _kGap),
-      child: t['night'],
     );
     if (cond != null) {
       // One row of the right columns: three of them above the timeline.
@@ -906,7 +854,7 @@ class _Grid extends StatelessWidget {
             ),
           ),
           const SizedBox(height: _kGap),
-          SizedBox(height: night, child: nightRow),
+          SizedBox(height: night, child: t['night']),
         ],
       );
     }
@@ -955,16 +903,13 @@ class _Grid extends StatelessWidget {
         const SizedBox(height: _kGap),
         SizedBox(
           height: night,
-          child: Padding(
-            padding: EdgeInsets.only(right: stop == null ? 0 : night + _kGap),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: t['night']!),
-                const SizedBox(width: _kGap),
-                Expanded(child: t['flip']!),
-              ],
-            ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: t['night']!),
+              const SizedBox(width: _kGap),
+              Expanded(child: t['flip']!),
+            ],
           ),
         ),
       ],

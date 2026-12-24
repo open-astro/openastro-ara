@@ -40,8 +40,6 @@ class EmergencyStopButton extends ConsumerStatefulWidget {
     super.key,
     this.simple = false,
     this.compact = false,
-    this.large = false,
-    this.railFoot = false,
     this.enabled = true,
     this.label,
   });
@@ -53,19 +51,9 @@ class EmergencyStopButton extends ConsumerStatefulWidget {
 
   final bool simple;
 
-  /// Simple Mode's rail version: a 60 px square reading STOP (HOLD while
+  /// Simple Mode's version in the deck and the bar: a 60 px square reading STOP (HOLD while
   /// held), same hold-to-confirm.
   final bool compact;
-
-  /// Monitor's corner version (#1724): the compact square at 108 pt, with
-  /// type and icon to match.
-  final bool large;
-
-  /// Simple Mode's rail-foot Stop (#1911): the last row of the right rail on
-  /// desktop and iPad, no red block. A tap sends nothing; the shared hold
-  /// ([EmergencyStopHold]) is the stop, and keyboard and screen-reader
-  /// activation press twice within 3 s, as the compact square does.
-  final bool railFoot;
 
   /// False: drawn disabled in its place (a phone before any rig has been
   /// connected, #1775).
@@ -144,7 +132,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
 
   void _onPressed() {
     if (_viaPointer) return;
-    if (widget.simple || widget.compact || widget.large) {
+    if (widget.simple || widget.compact) {
       _pressAgain();
     } else {
       _confirmAndStop();
@@ -205,79 +193,14 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
 
   Future<void> _stop() => emergencyStopNow(
     context,
-    failuresFirst: widget.simple || widget.compact || widget.large,
+    failuresFirst: widget.simple || widget.compact,
   );
-
-  /// The rail-foot Stop: a hairline over an octagon and the word, in Fault
-  /// Red's light tone. The shape and the word carry it, not the colour, so
-  /// Night mode needs no palette of its own (plan OPEN CHOICE 6).
-  Widget _buildRailFoot(BuildContext context) {
-    final l10n = context.l10n;
-    final scale = math.max(
-      1.0,
-      MediaQuery.textScalerOf(context).scale(1) / 1.1,
-    );
-    final inFlight = _inFlight;
-    final word = inFlight
-        ? '…'
-        : _armed
-        ? l10n.estopCompactPressAgain
-        : l10n.estopCompactStop;
-    final tone = widget.enabled ? AraColors.errorText : AraColors.textDisabled;
-    const radius = BorderRadius.vertical(bottom: Radius.circular(10));
-    return Semantics(
-      button: true,
-      enabled: widget.enabled && !inFlight,
-      label: l10n.estopCompactStop,
-      child: EmergencyStopHold(
-        enabled: widget.enabled && !inFlight,
-        borderRadius: radius,
-        onActivate: widget.enabled && !inFlight ? _pressAgain : null,
-        child: Container(
-          key: const Key('simple-rail-stop'),
-          height: 60 * scale,
-          decoration: const BoxDecoration(
-            borderRadius: radius,
-            border: Border(top: BorderSide(color: AraColors.border)),
-          ),
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (inFlight)
-                const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: AdaptiveProgressIndicator(strokeWidth: 2),
-                )
-              else if (!_armed)
-                // Armed, the foot drops the icon: PRESS AGAIN needs both lines.
-                Icon(Icons.report, size: 26, color: tone),
-              Text(
-                word,
-                maxLines: _armed ? 2 : 1,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.4,
-                  color: tone,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     ref.watch(emergencyStopInFlightProvider);
-    if (widget.railFoot) return _buildRailFoot(context);
-    final large = widget.large;
-    final compact = widget.compact || large;
+    final compact = widget.compact;
     final simple = widget.simple || compact;
     const red = AraColors.emergencyStop;
     final radius = simple ? 10.0 : 16.0;
@@ -287,7 +210,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
             height: simple ? 18 : 14,
             child: const AdaptiveProgressIndicator(strokeWidth: 2),
           )
-        : Icon(Icons.report, size: large ? 32 : (simple ? 20 : 16));
+        : Icon(Icons.report, size: simple ? 20 : 16);
     final label = Text(
       compact
           ? (_inFlight
@@ -330,7 +253,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
       ),
       // From the theme's label style, so it carries the app's font family.
       textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-        fontSize: large ? 22 : (compact ? 12 : (simple ? 14 : 13)),
+        fontSize: compact ? 12 : (simple ? 14 : 13),
         fontWeight: compact ? FontWeight.w700 : FontWeight.w600,
       ),
     );
@@ -414,8 +337,8 @@ final emergencyStopInFlightProvider = NotifierProvider<_StopInFlight, bool>(
   _StopInFlight.new,
 );
 
-/// The one Emergency Stop path (ADR 0009 rule 3): the status-bar button, the
-/// rail-foot Stop and every Simple Mode shutter's 2 s hold all end here, and
+/// The one Emergency Stop path (ADR 0009 rule 3): the status-bar button,
+/// Simple Mode's Stop and every shutter's 2 s hold all end here, and
 /// nothing else calls the daemon's emergency-stop route. It shows no
 /// plan-running question (ADR 0013 rule 2). [failuresFirst]: Simple Mode's
 /// message pill shows two lines, so a failed rung leads.
@@ -513,39 +436,24 @@ String _summarize(
   return failuresFirst ? '$check $summary' : '$summary $check';
 }
 
-/// The hold every Simple Mode shutter and the rail-foot Stop share (#1911).
+/// The hold every Simple Mode shutter has (#1911).
 /// The timer starts at pointer down. A release before [kLongPressTimeout]
 /// (500 ms) is a tap and runs [onTap]; the red fill and HOLD start at 500 ms;
 /// 2 s from pointer down fires one Emergency Stop through [emergencyStopNow].
 /// A release or a slide off the control after the fill started and before
-/// 2 s cancels and fires nothing, and is no tap. [onActivate] is what a
-/// keyboard's Enter or a screen reader's activate runs (default [onTap]): it
-/// never stops anything by itself.
+/// 2 s cancels and fires nothing, and is no tap. A keyboard's Enter or a screen
+/// reader's activate runs [onTap] too: it never stops anything by itself.
 class EmergencyStopHold extends ConsumerStatefulWidget {
   const EmergencyStopHold({
     super.key,
     required this.child,
     this.onTap,
-    this.onActivate,
-    this.enabled = true,
-    this.borderRadius = const BorderRadius.all(Radius.circular(30)),
-    this.inkRadius = 36,
   });
 
   final Widget child;
 
   /// A pointer tap: a release before 500 ms.
   final VoidCallback? onTap;
-
-  /// Keyboard and screen-reader activation; [onTap] when null.
-  final VoidCallback? onActivate;
-
-  /// False: no hold arms (a stop is already on its way).
-  final bool enabled;
-
-  /// The shape the fill is clipped to: a 60 px circle by default.
-  final BorderRadius borderRadius;
-  final double inkRadius;
 
   @override
   ConsumerState<EmergencyStopHold> createState() => _EmergencyStopHoldState();
@@ -585,7 +493,7 @@ class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
     if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton) {
       return;
     }
-    if (_down || !widget.enabled) return;
+    if (_down) return;
     _down = true;
     _fillTimer = Timer(kLongPressTimeout, () {
       _filling = true;
@@ -644,13 +552,11 @@ class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
         clipBehavior: Clip.none,
         children: [
           InkResponse(
-            radius: widget.inkRadius,
-            onTap: widget.onTap == null && widget.onActivate == null
+            radius: 36,
+            onTap: widget.onTap == null
                 ? null
                 : () {
-                    if (!_viaPointer) {
-                      (widget.onActivate ?? widget.onTap)?.call();
-                    }
+                    if (!_viaPointer) widget.onTap?.call();
                   },
             child: widget.child,
           ),
@@ -659,7 +565,7 @@ class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
               child: IgnorePointer(
                 child: ClipRRect(
                   key: const Key('emergency-hold-fill'),
-                  borderRadius: widget.borderRadius,
+                  borderRadius: const BorderRadius.all(Radius.circular(30)),
                   child: AnimatedBuilder(
                     animation: _fill,
                     builder: (context, _) => CustomPaint(

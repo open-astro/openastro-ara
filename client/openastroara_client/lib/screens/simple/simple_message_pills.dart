@@ -16,8 +16,8 @@ import 'simple_status_card.dart' show SimpleCardHairline, NoIntrinsicWidth;
 /// A pill's height when its words take one line (two lines grow it).
 const double kSimpleMessageHeight = 48;
 
-/// On a phone (or a window as small) an open panel, or a page over the shell,
-/// folds the messages into one line, so neither covers the other. A tap opens
+/// An open panel, or a page over the shell, folds the messages into one line,
+/// so neither covers the other. A tap opens
 /// them on top. So does a new message that needs the person, by itself.
 class SimpleMessageFold {
   /// The newest message already seen folded.
@@ -81,11 +81,7 @@ class SimpleMessageFold {
       messages.fold(-1, (newest, m) => math.max(newest, m.raised));
 }
 
-/// Messages fold in every window of Simple Mode.
-bool simpleMessagesFold(BuildContext context) => true;
-
-/// The messages, newest on top, as many as fit [maxHeight] (above the left
-/// rail), the rest folded into one "+N more" entry that shows them all. In
+/// The messages, newest on top, as many as fit [maxHeight], the rest folded into one "+N more" entry that shows them all. In
 /// the status card ([inCard]) they are entries under the status lines, each
 /// behind a hairline; otherwise (a page pushed over the shell, the safety
 /// alarm) they are free-standing pills (ALP-4825).
