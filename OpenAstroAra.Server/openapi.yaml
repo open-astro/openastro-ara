@@ -5401,6 +5401,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServerUpdateStagedDto'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: Conflict
           content:
@@ -5438,6 +5444,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServerUpdateStatusDto'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '404':
           description: Not Found
           content:

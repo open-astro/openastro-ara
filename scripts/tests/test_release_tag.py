@@ -44,6 +44,16 @@ class ReleaseTagTest(unittest.TestCase):
             self.assertIn("is not vX.Y.Z or vX.Y.Z-beta.N", r.stderr)
             self.assertEqual(r.stdout, "")
 
+    def test_apt_works_out_the_same_version_from_every_pinned_tag(self):
+        # The apt repository (build_debs.sh, choose_release) turns the tag of a Release into the version
+        # the package must hold: VERSION="${TAG#v}"; VERSION="${VERSION/-beta./~beta}".
+        cases = [line.split("#")[0].split() for line in (REPO_ROOT / "scripts" / "release-tag-cases.txt").read_text().splitlines()]
+        tags = [fields[0] for fields in cases if fields]
+        self.assertGreater(len(tags), 5)
+        for tag in tags:
+            apt_version = tag.removeprefix("v").replace("-beta.", "~beta", 1)
+            self.assertIn(f"version={apt_version}\n", run(tag).stdout, tag)
+
     def test_self_test_reads_the_pinned_cases(self):
         r = run("--self-test")
         self.assertEqual(r.returncode, 0, r.stderr)

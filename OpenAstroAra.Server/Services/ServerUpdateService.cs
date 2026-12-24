@@ -80,7 +80,8 @@ internal sealed record ServerUpdatePaths(string StageDirectory, string RequestDi
 
 /// <summary>
 /// §33 client-pushed update (#1122). The online path is apt (§34.4); at a dark site with no
-/// internet the client pushes a <c>.deb</c> it downloaded earlier. The daemon only stages and
+/// internet the client pushes a <c>.deb</c> it downloaded earlier. Off unless the rig's owner switches
+/// it on (<see cref="PushedUpdateSetting"/>). The daemon only stages and
 /// inspects (<c>dpkg-deb -f</c>, <c>dpkg-query</c>, <c>dpkg --compare-versions</c>: all
 /// unprivileged); installing is <c>openastroara-update@&lt;id&gt;.service</c>, a root oneshot the
 /// daemon asks systemd to start over D-Bus with a polkit rule scoped to exactly that
@@ -397,3 +398,10 @@ public sealed partial class ServerUpdateService : IServerUpdateService, IDisposa
 /// <summary>The port Kestrel listens on, registered by Program so services that hand it to
 /// out-of-process helpers (the update helper probes <c>/healthz</c> on it) read one value.</summary>
 public sealed record ServerListenPort(int Port);
+
+/// <summary>Whether this rig installs a package pushed to it over the network. Off unless
+/// <see cref="EnvVar"/> is switched on in <c>/etc/openastroara/server.env</c>, a file the daemon can
+/// read but not write: the route has no login and no signature check, and the package installs as root.</summary>
+public sealed record PushedUpdateSetting(bool On) {
+    public const string EnvVar = "OPENASTROARA_PUSHED_UPDATE";
+}

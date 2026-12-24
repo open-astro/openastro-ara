@@ -293,7 +293,7 @@ Phase 13  — Image preview pipeline end-to-end (server JPEG gen + client displa
             §12.5, §40.2
 Phase 14  — Tests + GitHub Actions CI matrix
             §14, §14.3
-Phase 15  — TODO sweep + RPi smoke test + first release (now v1.0.0-beta.1, source only: docs/RELEASES.md)
+Phase 15  — TODO sweep + RPi smoke test + first release (now a beta: docs/RELEASES.md)
             §22, docs/DEPLOY.md + README written, .deb published, .dmg/.exe/.AppImage on GitHub Releases (desktop only per §18.G; mobile deferred — see the `P1`–`P5` issue backlog)
 ```
 
@@ -1084,7 +1084,7 @@ sudo chown root:openastroara /etc/openastroara
 sudo chmod 750 /etc/openastroara
 ```
 
-Releases are source only (#2093): `release.yml` publishes the notes and `openastro-ara-<version>-source.tar.gz` with its `.sha256`, and users build the server themselves (`docs/RELEASES.md`, `docs/RUNNING.md`). CI builds a dev `.deb` only to prove it builds; it keeps no copy and never publishes it.
+On a release tag, `release.yml` builds the server `.deb`, installs and starts it on a clean Debian trixie, and publishes it with the notes and `openastro-ara-<version>-source.tar.gz`, each file with its `.sha256` (`docs/RELEASES.md`). `ci.yml` builds a dev `.deb` on every push only to prove it builds; it keeps no copy and never publishes it.
 
 systemd unit at `/etc/systemd/system/openastroara-server.service` (installed by .deb postinst per §34.3):
 
@@ -1799,7 +1799,7 @@ AUTHORS=$(gh pr list --state all --limit 100 --head "chore/<name>" --json author
    - Run a 2-target sequence with simulator camera + simulator mount; openastro-phd2 connects and dithers.
    - Disconnect the client mid-sequence; wait 5 minutes; reconnect; verify session continued and frames were captured.
    - Open every section of the app. Note regressions.
-4. **Version, changelog and release.** The `0.0.1-ara.N` scheme is retired (#2093). The version lives in the root `VERSION` file, and releases are source-only tags cut from `stable/X.Y` branches: see [docs/RELEASES.md](../docs/RELEASES.md) and `/bump-release`.
+4. **Version, changelog and release.** The `0.0.1-ara.N` scheme is retired (#2093). The version lives in the root `VERSION` file, and releases are tags on `stable/X.Y` branches: see [docs/RELEASES.md](../docs/RELEASES.md) and `/bump-release`.
 
 ---
 
@@ -3936,6 +3936,8 @@ POST /api/v1/server/update            raw body, Content-Type application/vnd.deb
    optional X-Update-Sha256           checked against the received bytes (catches a truncated upload)
      ↓
 Daemon (unprivileged):
+  0. Refuse unless the owner switched it on — 403 pushed_updates_off (OPENASTROARA_PUSHED_UPDATE=1 in
+     /etc/openastroara/server.env; off by default since 2026-12-24)
   1. Refuse unless openastroara-update@.service exists (packaged install) — 409 not_packaged
   2. Stream to /var/lib/openastroara/updates/<id>.deb, 256 MiB cap (413)
   3. dpkg-deb -f: Package must be openastroara-server, Architecture must match dpkg --print-architecture
@@ -3968,13 +3970,15 @@ GET /api/v1/server/update/{id} on the restarted daemon reads <id>.result:
 { status: applied | rolled_back | failed | pending, from_version, to_version, rollback_available, output }
 ```
 
-Not built yet (client side, separate work): the WILMA download-ahead cache and the
-[Update Ara Core] button that drives these three calls.
+**Off by default (2026-12-24).** The route installs whatever package it is given, as root, for anyone on the
+LAN, and no client was ever built for it. Both POST calls answer 403 `pushed_updates_off` until the owner
+sets `OPENASTROARA_PUSHED_UPDATE=1` on the box; reading an outcome with GET always works. Installing with
+`apt` or `dpkg` over ssh does not use the route.
 
 ### 33.4 Trust & integrity (current)
 
 - No auth on the endpoint per §67 (trusted-LAN posture); same as every other ARA endpoint
-- **SHA-256 match when the client declares one** (`X-Update-Sha256`). As built (#1122) this is a transfer-integrity check, not an authenticity gate: the uploader declares the hash, so it proves the bytes arrived intact, nothing more. Authenticity is the §33.6 Ed25519 signature work (#1167); until then the trust model is the §67 trusted LAN plus the explicit user click. In plain words: **anyone who can reach the daemon on the LAN can install a package that runs as root**, the same as every other unauthenticated endpoint that already controls the rig — keep the rig off untrusted networks until #1167 lands
+- **SHA-256 match when the client declares one** (`X-Update-Sha256`). As built (#1122) this is a transfer-integrity check, not an authenticity gate: the uploader declares the hash, so it proves the bytes arrived intact, nothing more. Authenticity is the §33.6 Ed25519 signature work (#1167); until then the trust model is the §67 trusted LAN plus the explicit user click. In plain words: with the route switched on, **anyone who can reach the daemon on the LAN can install a package that runs as root**. That is why it is off by default (§33.3). Whoever switches it on keeps the rig off untrusted networks until #1167 lands
 - WILMA's UX requires the user to click [Update Ara Core] — opportunistic API access can't trigger an update silently
 - **Future addition (with remote-access mode)**: Ed25519 signature verification with Open Astro's pinned public key (so the user can't push a tampered binary to their own Pi by accident or malice; provides strong integrity even on hostile networks once remote-access mode ships)
 
@@ -4141,7 +4145,7 @@ WILMA's Help menu adds "Release notes" → opens the side panel with the full ch
 
 - A stable release adds its dated `## [X.Y.Z] - <date>` section to CHANGELOG.md with `--release` (betas do not; `docs/RELEASES.md`)
 - Any PR with user-visible changes adds a `changelog.d/` fragment; the Sanity job's `scripts/changelog-fragments.py --check` validates every fragment (#1812)
-- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` publishes the notes and the source tarball (no binaries)
+- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` publishes the notes, the tested server package and the source tarball (no app binaries)
 - Cross-ref with COMMIT-PR-RULES "Things still to decide" — release cadence post-release entry (future-scope section) inherits the changelog discipline
 
 **Cross-references:**
@@ -4175,7 +4179,7 @@ sudo apt install openastroara-server
 
 - Name: `openastroara-server` (lowercase, hyphens per Debian convention)
 - Arch: **arm64** (RPi 4/5, Orange Pi 5, RockChip SBCs — any ARM64 Debian-family **Trixie or newer**; Bookworm's glibc 2.36 fails the `libc6` floor, #1130)
-- Depends: `libc6 (>= 2.38)`, `libgcc-s1`, `libstdc++6`, `libcfitsio10`, `exfatprogs`, `polkitd`, `curl` (the §33 update helper's `/healthz` probe); the ASTAP solver is bundled (§18.I), not a Depends (authoritative list: `packaging/debian/DEBIAN/control.template`)
+- Depends: `libc6 (>= 2.38)`, `libgcc-s1`, `libstdc++6`, `libcfitsio10`, `libfontconfig1` (SkiaSharp, for the image previews), `adduser` (postinst), `exfatprogs`, `polkitd`, `curl` (the §33 update helper's `/healthz` probe); the ASTAP solver is bundled (§18.I), not a Depends (authoritative list: `packaging/debian/DEBIAN/control.template`)
 - Recommends: `alpacabridge`, `openastro-guider` (pulled in by default; opt-out with `--no-install-recommends`)
 - Suggests: `gpsd` (power-user clock discipline with no client attached, §31.4.1 — Ara itself never reads a receiver on the Pi)
 
@@ -4231,7 +4235,7 @@ If a camera doesn't enumerate, the troubleshooting flow in docs/DEPLOY.md (§34.
 | Path | Internet required on Pi | Use case |
 |---|---|---|
 | **APT (primary)** | Yes | Home / observatory with internet — `sudo apt upgrade` |
-| **WILMA push (§33)** | No | Field / offline — binary streamed from app |
+| **WILMA push (§33)** | No | Field / offline — binary streamed from app. Off by default since 2026-12-24 (§33.3), and no app has it |
 
 Both coexist via `dpkg-divert` (§33.5). User can flip back to APT-managed state by clearing the divert.
 
@@ -4256,7 +4260,7 @@ apt.openastro.net/
             └── openastro-phd2_X.Y.Z_arm64.deb
 ```
 
-GitHub Actions builds the .deb and publishes to the apt repo via `reprepro` (or `aptly`) on every `v0.0.1-*` tag push.
+`release.yml` attaches the .deb to the GitHub Release of a tag. The apt repository is to take it from there, betas into its beta area and stable releases into its main one; it has no Ara release yet (`docs/RELEASES.md`, "The package and the apt repository"). The tree above is the original sketch.
 
 ### 34.6 docs/DEPLOY.md becomes lean
 
@@ -12734,7 +12738,7 @@ Server-side distribution (.deb via apt.openastro.net) is §34 — completely sep
 
 ### 75.1 Build matrix
 
-**Superseded (#2093):** releases are source only, so no client binaries are built or published. The real `release.yml` is described in `docs/RELEASES.md`. The plan below is kept as history.
+**Superseded (#2093):** no client binaries are built or published yet. The real `release.yml` publishes the server package and the source; `docs/RELEASES.md` describes it. The plan below is kept as history.
 
 The original plan: a `release.yml` firing on a release tag would produce three artifacts per release:
 
@@ -12892,7 +12896,7 @@ Implementation: `path_provider` package's `getApplicationSupportDirectory()` ret
 
 ### 75.8 CI release pipeline (`.github/workflows/release.yml`)
 
-**Superseded (#2093):** the real `release.yml` publishes a source tarball only (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
+**Superseded (#2093):** the real `release.yml` publishes the server package and the source tarball, and no app binaries (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
 
 ```yaml
 name: Release

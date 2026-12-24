@@ -10,7 +10,7 @@ The product model is ASIAir-like: server runs the night, client is for planning 
 
 ## Status
 
-**Pre-release.** No version has been tagged yet. The first release will be **`v1.0.0-beta.1`**. Releases are **source only**: a tag, plain-language notes and a source tarball, with no installer, `.deb` or app download. You build the daemon and the app yourself; see [`docs/RUNNING.md`](docs/RUNNING.md) and [`docs/RELEASES.md`](docs/RELEASES.md). Ported from NINA (the WPF-based [Nighttime Imaging 'N' Astronomy](https://nighttime-imaging.eu/) software by Stefan Berg and contributors). See `design/PORT_PLAYBOOK.md` for the product spec; open work is tracked as GitHub issues labelled `P1`–`P5`.
+**Pre-release.** No version has been released yet. Until then you build the daemon and the app yourself; see [`docs/RUNNING.md`](docs/RUNNING.md). From the first release on, each one has a ready-made Ara Server package for the rig's computer, free for everyone, next to its notes and full source; see [`docs/RELEASES.md`](docs/RELEASES.md). There is no ready-made app yet. Ported from NINA (the WPF-based [Nighttime Imaging 'N' Astronomy](https://nighttime-imaging.eu/) software by Stefan Berg and contributors). See `design/PORT_PLAYBOOK.md` for the product spec; open work is tracked as GitHub issues labelled `P1`–`P5`.
 
 > **Contributions are paused.** Outside pull requests, issues and comments are temporarily disabled.
 
@@ -34,8 +34,8 @@ openastro-ara/                       (this repo)
 ## Documentation
 
 - [`docs/RUNNING.md`](docs/RUNNING.md) — build & run the daemon + client from source on Linux, macOS, or Windows.
-- [`docs/DEPLOY.md`](docs/DEPLOY.md) — set up a daemon you built from source on a Raspberry Pi (production).
-- [`docs/RELEASES.md`](docs/RELEASES.md) — versions, betas, stable branches and how to build a release.
+- [`docs/DEPLOY.md`](docs/DEPLOY.md) — set up the daemon on a Raspberry Pi (production).
+- [`docs/RELEASES.md`](docs/RELEASES.md) — versions, betas, stable branches and what a release contains.
 - [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — using ARA once it's installed.
 - [`docs/releases/`](docs/releases/README.md) — plain-language notes for each release (full change history in [`CHANGELOG.md`](CHANGELOG.md)).
 

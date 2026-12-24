@@ -3071,3 +3071,23 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/RigSetupValidator.cs`, `Services/RotatorRange.cs`, `Services/RotatorService.Limits.cs`, `Services/BridgeAddressDiscoveryService.cs`, `Services/EquipmentSelectionStore.cs` (`ReadRememberedAsync`); tests `RotatorRangeTest`, `RotatorLimitsTest`, `RigSetupSectionTest`, `BridgeAddressDiscoveryTest`, `EquipmentSelectionStoreTest`.
 
 **Related:** ADR 0012, ADR 0015, ADR 0022, #1445
+
+---
+
+## 2026-12-24 — A package pushed over the network is refused until the rig's owner allows it
+
+**Endpoint(s) or area:** `POST /api/v1/server/update`, `POST /api/v1/server/update/{id}/apply` (new refusal, 403). `GET /api/v1/server/update/{id}` is unchanged.
+
+**Decision:**
+- Both POST routes answer 403 with the `title` token `pushed_updates_off` before they read the body or start anything. The `detail` says how to install by hand and how to switch the routes on.
+- The switch is `OPENASTROARA_PUSHED_UPDATE` on the box (`1`, `true` or `yes`; anything else is off), read when the daemon starts. No route changes it: a caller must not be able to allow itself.
+- `GET` stays readable with the switch off, so the outcome of an update that installed this daemon can still be read.
+- The refusal keeps this family's shape (a Problem whose `title` is the token), like its other refusals.
+
+**Reasoning:** the routes install any package with the right name, as root, for anyone on the rig's network. Ara has no login, and no app was ever built for them.
+
+**Compatibility:** breaking for a tool that pushes packages: it now gets 403 until the owner sets the switch. The routes, bodies and other answers are the same. Installing with `apt` or `dpkg` on the rig does not use them.
+
+**Spec ref:** `Endpoints/ServerUpdateEndpoints.cs`, `Services/ServerUpdateService.cs` (`PushedUpdateSetting`), `Program.cs` (`IsSwitchedOn`), `packaging/debian/etc/openastroara/server.env.example`; tests `ServerUpdateEndpointsTest`, `CompositionRootSmokeTest`; playbook §33.3.
+
+**Related:** #1122, #1167.

@@ -101,8 +101,15 @@ for doc in LICENSE.txt NOTICE.md 3rd-party-licenses.txt; do
     cp "$REPO_ROOT/$doc" "$DOC_DIR/"
 done
 
-# Render the control file from the template + version.
-sed "s/@VERSION@/$VERSION/g" "$STAGE/DEBIAN/control.template" > "$STAGE/DEBIAN/control"
+# Installed-Size, in KiB, the way dpkg counts it: each file rounded up to a whole KiB, and one for each
+# folder. The updater on the rig compares it with the free disk space before it installs anything.
+FILES_KIB="$(find "$STAGE" -path "$STAGE/DEBIAN" -prune -o -type f -exec ls -ln {} + | awk '{ kib += int(($5 + 1023) / 1024) } END { print kib }')"
+FOLDERS="$(find "$STAGE" -path "$STAGE/DEBIAN" -prune -o -type d -print | wc -l)"
+INSTALLED_SIZE=$((FILES_KIB + FOLDERS))
+
+# Render the control file from the template.
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@INSTALLED_SIZE@/$INSTALLED_SIZE/g" \
+  "$STAGE/DEBIAN/control.template" > "$STAGE/DEBIAN/control"
 rm "$STAGE/DEBIAN/control.template"
 
 # Normalize source/publish umasks before applying executable exceptions. `cp -r`
