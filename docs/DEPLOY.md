@@ -91,7 +91,7 @@ Then go on with step 3 of the Quick start.
 | `/dev/shm/openastroara/PlateSolver/` | The frame handed to the solver, one per solve (RAM; falls back to the service's local app-data folder when `/dev/shm` is unavailable) | `openastroara:openastroara` |
 | `/var/lib/astap/` | ASTAP star databases, one subdirectory per Data Manager package (`astap-d80/`, …; step 3 above). The solver binary itself ships in `/opt/openastroara` | `openastroara:openastroara` |
 | `/etc/openastroara/server.env` | Environment overrides (`OPENASTROARA_PORT`, `OPENASTROARA_PUSHED_UPDATE`; see `server.env.example` next to it) | `root:openastroara`, 640 |
-| `/var/lib/openastroara/` | Profile + SQLite catalog (`profile.json`, `openastroara.db`) | `openastroara:openastroara` |
+| `/var/lib/openastroara/` | Profile + SQLite catalog (`profile.json`, `openastroara.db`), and this box's own id (`server.uuid`, see [Copying a rig](#copying-a-rig)) | `openastroara:openastroara` |
 | `/var/log/openastroara/` | Rotated log files (Serilog file sink) | `openastroara:openastroara` |
 | `/media/openastroara/` | Captures save path (mount your USB SSD here — see below). Not created by the package: the storage step makes it, and the daemon starts fine without it | `openastroara:openastroara` |
 | `/etc/systemd/system/openastroara-server.service` | systemd unit | root |
@@ -188,6 +188,31 @@ in `/etc/openastroara/server.env` and run `sudo systemctl restart openastroara-s
 Installing with `apt` or `dpkg` on the rig does not use this route and always works.
 
 Settings persist via `profile.json` + the SQLite catalog at `/var/lib/openastroara/` — neither is touched by upgrade.
+
+### Copying a rig
+
+Each box has its own id in `/var/lib/openastroara/server.uuid`. It stays the same after a restart or
+an update. The app knows its rig by it on an iPhone or iPad and when it searches the network; elsewhere
+it goes by the hostname. The file also holds a hash of the board's serial number and a hash of
+`/etc/machine-id`, so a copy is noticed:
+
+- **You copy the card or the data folder to a second Pi**: the copy makes its own id at its first
+  start. The first box keeps its id. There is no file to delete, but a copied card needs its own
+  hostname (see below).
+- **You move the card to a new board**: it gets a new id. If the app waits for a tap, pick the rig once.
+- **A PC has no such serial number**: only `/etc/machine-id` tells two PCs apart. A copy of the data
+  folder on another PC gets its own id. A copy of the whole disk does not, because it brings the same
+  `/etc/machine-id`, and the app takes the two for one rig. Delete `server.uuid` on the copy and run
+  `sudo systemctl restart openastroara-server`. A new system on the same PC counts as another PC.
+
+**Give the copy its own hostname.** A copied card or disk also has the first rig's hostname, and its own
+id does not make up for that. With one name for two rigs, an iPhone or iPad can list only one of them,
+and on other devices the app can connect to the wrong one by itself. On the copy:
+
+```bash
+sudo hostnamectl set-hostname <new-name>
+sudo reboot
+```
 
 ---
 

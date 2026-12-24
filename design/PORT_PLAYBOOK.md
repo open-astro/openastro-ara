@@ -3475,7 +3475,7 @@ WILMA preferences that are *user-global* (theme, font size, reduce-motion, ⌘K 
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/api/v1/server/info` | GET | Lightweight identity probe — returns `{server_uuid, nickname, version, mDNS_name, started_at}`. Called by the scan (the subnet sweep's identity check) and the first-run handshake |
+| `/api/v1/server/info` | GET | Lightweight identity probe — returns `{server_uuid, server_uuid_saved, nickname, version, mDNS_name, started_at}`. Called by the scan (the subnet sweep's identity check) and the first-run handshake |
 
 WebSocket events from background-watcher mode use the same shapes as §46 notification events; WILMA's client-side routing distinguishes them by the connection they arrived on, not by event structure.
 

@@ -344,7 +344,7 @@ public sealed partial class FileProfileRepository : IProfileRepository, IDisposa
     }
 
     // Flush to disk before the rename so a power cut cannot leave an empty target file.
-    private static void WriteAllTextDurable(string tmp, string path, string text) {
+    internal static void WriteAllTextDurable(string tmp, string path, string text) {
         using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) {
             using var w = new StreamWriter(fs);
             w.Write(text);
