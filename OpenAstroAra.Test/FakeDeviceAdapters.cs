@@ -471,7 +471,9 @@ namespace OpenAstroAra.Test {
         public double TargetRightAscension => throw new InvalidOperationException("no target set");
         public double TargetDeclination => throw new InvalidOperationException("no target set");
         public DriveRate TrackingRate { get => DriveRate.Sidereal; set { } }
-        public bool Tracking { get { ThrowIfLatched(); return TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
+        public bool Tracking { get { ThrowIfLatched(); return TrackingReadThrows is { } thrown ? throw thrown : TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
+        /// <summary>The Tracking read throws this, while every other read answers.</summary>
+        public volatile Exception? TrackingReadThrows;
         /// <summary>#2173 review — runs on each Tracking write, after it lands (a stop that races the GoTo's enable).</summary>
         public volatile Action<bool>? OnTrackingWrite;
         public bool AtPark { get { ThrowIfLatched(); return AtParkScript?.Invoke() ?? (ReportsArrival && _atPark); } }

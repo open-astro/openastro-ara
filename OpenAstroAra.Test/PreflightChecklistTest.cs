@@ -290,6 +290,7 @@ namespace OpenAstroAra.Test {
 
         private sealed class ThrowingTelescope : ITelescopeService {
             public Task<TelescopeDto?> GetAsync(CancellationToken ct) => throw new InvalidOperationException("driver dead");
+            public MountMotionReading MotionReading => throw new InvalidOperationException("driver dead");
             public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
             public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
             public Task<bool> ForgetAsync(CancellationToken ct) => throw new NotSupportedException();

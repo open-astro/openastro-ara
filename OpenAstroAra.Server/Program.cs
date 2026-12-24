@@ -384,11 +384,13 @@ public partial class Program {
             .RegisterPolarAlign(() => sp.GetService<IPolarAlignService>(), () => sp.GetService<TelescopeService>())
             .RegisterCenter(() => sp.GetService<ICenteringService>())
             .RegisterEndNight(() => sp.GetService<EndNightService>())
+            .RegisterGuidingStep(() => sp.GetService<GuidingTuneService>())
             .RegisterPoseSolveCheck(() => sp.GetService<IPoseSolveCheckService>())
             .RegisterFilterOffsetCalibration(() => sp.GetService<FilterOffsetCalibrationService>())
             .RegisterAutofocus(() => sp.GetService<AutofocusRunTracker>())
             .RegisterBahtinov(() => sp.GetService<IBahtinovFocusService>())
             .RegisterGuideFocus(() => sp.GetService<IGuideFocusService>())
+            .RegisterGuideDarks(() => sp.GetService<GuideDarksService>())
             .RegisterRotationAssist(() => sp.GetService<IRotationAssistService>())
             .RegisterLiveView(() => sp.GetService<ICameraService>())
             .RegisterStorageCopy(() => sp.GetService<IStorageCopyService>()));
@@ -402,6 +404,16 @@ public partial class Program {
         builder.Services.AddSingleton(new ServerListenPort(port));
         builder.Services.AddSingleton(new PushedUpdateSetting(IsSwitchedOn(PushedUpdateSetting.EnvVar)));
         builder.Services.AddSingleton<IServerUpdateService, ServerUpdateService>();
+        // GET /server/busy: the register, then what no routine holds (one exposure, the guider and its dark builds, the mount,
+        // a package install, a storage helper). GuiderService answers its state from memory.
+        builder.Services.AddSingleton(sp => new RigBusy(
+            sp.GetRequiredService<RigOccupancy>(),
+            sp.GetRequiredService<ICameraService>(),
+            sp.GetRequiredService<GuiderService>(),
+            () => sp.GetRequiredService<GuiderService>().CalibrationBuildRunning,
+            sp.GetRequiredService<ITelescopeService>(),
+            sp.GetRequiredService<IServerUpdateService>(),
+            sp.GetRequiredService<IStorageDeviceService>()));
         // Registered (not just constructed at startup) so POST /storage/rescan
         // can run the same scan on demand — see the endpoint for why that
         // matters once a user can change disks without restarting.

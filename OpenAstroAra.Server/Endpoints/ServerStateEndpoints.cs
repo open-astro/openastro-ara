@@ -66,6 +66,16 @@ public static class ServerStateEndpoints {
               .WithName("PushTimeSync")
               .WithSummary("Push a client/mobile-GPS/manual time (+ optional location) per the §31.1 waterfall.");
 
+        // Asked by AlpacaBridge's update helper before it stops this daemon. Always 200: a reading that fails is "busy".
+        server.MapGet("/busy",
+                ([FromServices] RigBusy rig, HttpContext http) => {
+                    http.Response.Headers.CacheControl = "no-store";
+                    return Results.Ok(rig.Read());
+                })
+              .Produces<ServerBusyDto>(StatusCodes.Status200OK)
+              .WithName("GetServerBusy")
+              .WithSummary("Whether the rig is busy, so that nothing on this computer may be updated or restarted now, and why. A mount that tracks counts here.");
+
         // §66.7 / #1175 — live process/GC/thread-pool/WS/host figures for the Stats panel.
         server.MapGet("/internal-state",
                 ([FromServices] ServerInternalStateService svc, HttpContext http) => {

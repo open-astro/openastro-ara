@@ -929,7 +929,8 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
     public string RigKey() => _guider.CurrentRigKey();
 
     public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct) {
-        await _telescope.SlewAsync(new SlewRequestDto(raHours, decDeg), idempotencyKey: null, ct).ConfigureAwait(false);
+        // The step holds the mount in Rig Occupancy: its own hold must not refuse its own GoTo.
+        await _telescope.SlewWhileHoldingAsync(new SlewRequestDto(raHours, decDeg), RigOccupancy.GuidingStep, ct).ConfigureAwait(false);
         // The GoTo is accepted at once and sent after guiding stopped: wait for the mount to start, then to stop.
         var started = DateTimeOffset.UtcNow;
         var seenSlewing = false;
