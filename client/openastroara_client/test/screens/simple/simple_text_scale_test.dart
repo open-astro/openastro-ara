@@ -401,8 +401,7 @@ void main() {
           final n = int.parse(open.split(' ').last);
           for (var p = 0; p < n; p++) {
             final cell = tester.getSize(key('simple-filterwheel-slot-$p'));
-            // Twelve on a phone's side would lap over each other at 44.
-            expect(cell.shortestSide, greaterThanOrEqualTo(size.height < 600 && n == 12 ? 40 : 44), reason: 'slot $p');
+            expect(cell.shortestSide, greaterThanOrEqualTo(44), reason: 'slot $p');
           }
           whole(window);
         } else if (open == 'Settings Focuser') {
