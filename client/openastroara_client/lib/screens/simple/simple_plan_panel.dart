@@ -953,8 +953,12 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   /// than the one it shows.
   bool _finding = false;
 
-  /// The search field keeps its focus when the phone turns.
+  /// The search field keeps its focus when the window turns.
   final _searchField = GlobalKey();
+  final _searchFocus = FocusNode();
+
+  /// Built sideways: null before the first build.
+  bool? _wasSide;
 
   // #1560 — the dawn of the night a start at [start] runs into (local), and
   // whether it starts in the dark; a minute-by-minute sun scan, so worked out
@@ -1023,6 +1027,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   @override
   void dispose() {
     _query.dispose();
+    _searchFocus.dispose();
     _dropForm();
     super.dispose();
   }
@@ -1047,6 +1052,15 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   });
 
   void _closeCoordinates() => setState(_dropForm);
+
+  /// Closes what stands in the plan's place; null with nothing there.
+  VoidCallback? get _closeForm => _rotating
+      ? () => setState(() => _rotating = false)
+      : _nightPlan
+      ? () => setState(() => _nightPlan = false)
+      : _coordinates != null && widget.editing == null
+      ? _closeCoordinates
+      : null;
 
   void _dropForm() {
     if (_coordinates case final form?) {
@@ -1130,13 +1144,16 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ? PhoneLook.sidewaysOf(context)
                 ? _NightDone(run: run, info: info!)
                 : whole(_NightDone(run: run, info: info!))
-          : _rotating
-          ? whole(
-              RotationAssistPanel(
-                onClose: () => setState(() => _rotating = false),
-              ),
-            )
-          : _plan(run);
+          : SheetStep(
+              onClose: _closeForm,
+              child: _rotating
+                  ? whole(
+                      RotationAssistPanel(
+                        onClose: () => setState(() => _rotating = false),
+                      ),
+                    )
+                  : _plan(run),
+            );
     }
     return SimplePanel(
       padding: const EdgeInsets.all(18),
@@ -1469,6 +1486,15 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     // A phone held sideways: the picture and two columns, and a small sheet over
     // them for what a row opens.
     final side = PhoneLook.sidewaysOf(context);
+    // Upright the search is part of the sheet, sideways a row opens it: a word
+    // that is being typed stays in view as the window turns.
+    if (side && _wasSide == false && editing == null && typing == null &&
+        (_searchFocus.hasFocus ||
+            (sel == null && _query.text.trim().isNotEmpty))) {
+      _finding = true;
+      _over = null;
+    }
+    _wasSide = side;
     final search = <Widget>[
         // Editing keeps the target: to change it, delete it and add another.
         if (editing == null && typing == null) ...[
@@ -1477,6 +1503,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             child: TextField(
             key: const Key('simple-run-search'),
             controller: _query,
+            focusNode: _searchFocus,
             style: kSimpleText,
             textAlignVertical: side ? TextAlignVertical.center : null,
             textInputAction: TextInputAction.search,

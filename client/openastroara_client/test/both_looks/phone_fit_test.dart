@@ -576,6 +576,10 @@ void main() {
     expect(find.byType(SimpleRunTracker), findsNothing);
     tester.view.resetViewInsets();
     await settle(tester);
+    // They would lie over the sheet: they come back as it closes.
+    expect(find.byType(SimpleRunTracker), findsNothing);
+    await tester.tap(find.byKey(const Key('phone-sheet-close')));
+    await settle(tester);
     expect(find.byType(SimpleRunTracker), findsOneWidget);
     await closeLook(tester, shell);
   });

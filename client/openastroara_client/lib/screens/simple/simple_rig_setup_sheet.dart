@@ -158,49 +158,46 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
       );
     }
     return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 460 * simpleRailScale(context)),
-        child: SingleChildScrollView(
-          child: SimplePanel(
-            padding: const EdgeInsets.all(AraSpace.s16),
-            child: Column(
-              key: const Key('simple-rig-setup'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: AraSpace.s12,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(l10n.rigSetupTitle, style: kSimpleHeading),
-                ),
-                Text(
-                  l10n.rigSetupIntro,
-                  style: kSimpleText.copyWith(color: AraColors.textSecondary),
-                ),
-                for (final line in lines) line,
-                // The count, and Not now as plain text: the amber fixes above
-                // are the actions.
-                const Divider(height: 1, color: AraColors.border),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        rigSetupProgressText(l10n, items),
-                        style: AraText.caption,
-                      ),
+      child: SingleChildScrollView(
+        child: SimplePanel(
+          padding: const EdgeInsets.all(AraSpace.s16),
+          child: Column(
+            key: const Key('simple-rig-setup'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s12,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(l10n.rigSetupTitle, style: kSimpleHeading),
+              ),
+              Text(
+                l10n.rigSetupIntro,
+                style: kSimpleText.copyWith(color: AraColors.textSecondary),
+              ),
+              for (final line in lines) line,
+              // The count, and Not now as plain text: the amber fixes above
+              // are the actions.
+              const Divider(height: 1, color: AraColors.border),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      rigSetupProgressText(l10n, items),
+                      style: AraText.caption,
                     ),
-                    TextButton(
-                      key: const Key('simple-rig-setup-not-now'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AraColors.textSecondary,
-                        minimumSize: const Size(44, 44),
-                      ),
-                      onPressed: _notNow,
-                      child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                  ),
+                  TextButton(
+                    key: const Key('simple-rig-setup-not-now'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AraColors.textSecondary,
+                      minimumSize: const Size(44, 44),
                     ),
-                  ],
-                ),
-              ],
-            ),
+                    onPressed: _notNow,
+                    child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

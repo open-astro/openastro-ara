@@ -118,6 +118,56 @@ class PhoneSheet extends StatelessWidget {
   );
 }
 
+/// The [SheetStep]s that are open in the sheets under it, the last in front.
+class SheetSteps extends InheritedWidget {
+  const SheetSteps({super.key, required this.open, required super.child});
+
+  final List<State<SheetStep>> open;
+
+  /// Closes the one in front; false when there is none.
+  static bool close(List<State<SheetStep>> open) {
+    final step = open.where((s) => s.widget.onClose != null).lastOrNull;
+    step?.widget.onClose!();
+    return step != null;
+  }
+
+  @override
+  bool updateShouldNotify(SheetSteps old) => open != old.open;
+}
+
+/// A small sheet over a sheet, or a form in its place: Escape closes it first,
+/// with [onClose], as its own button does. Null while it is not open.
+class SheetStep extends StatefulWidget {
+  const SheetStep({super.key, required this.onClose, required this.child});
+
+  final VoidCallback? onClose;
+  final Widget child;
+
+  @override
+  State<SheetStep> createState() => _SheetStepState();
+}
+
+class _SheetStepState extends State<SheetStep> {
+  List<State<SheetStep>>? _open;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _open?.remove(this);
+    _open = context.dependOnInheritedWidgetOfExactType<SheetSteps>()?.open
+      ?..add(this);
+  }
+
+  @override
+  void dispose() {
+    _open?.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// Whether a phone's window lies on its side. Only for what a phone alone
 /// draws: any other window can be wider than high.
 bool phoneIsSideways(BuildContext context) {
