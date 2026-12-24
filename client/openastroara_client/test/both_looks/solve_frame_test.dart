@@ -156,10 +156,12 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(
+        child: MaterialApp(
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: SimpleSolvePanel(facts: [('HFR', '2.10')])),
+          home: Scaffold(
+            body: SimpleSolvePanel(facts: const [('HFR', '2.10')], onClose: () {}),
+          ),
         ),
       ),
     );
