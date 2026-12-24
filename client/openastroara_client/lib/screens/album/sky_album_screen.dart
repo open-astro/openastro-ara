@@ -218,10 +218,12 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
         );
     // A titled row of cards above the grid: the new cards, then tonight's missing ones.
     final sideways = phonePageSideways(context);
-    // Sideways six across; wider at large text, for a card's name.
-    final double cardWidth = sideways
-        ? 104.0 * math.max(1.0, MediaQuery.textScalerOf(context).scale(1) / 1.4)
-        : 130.0;
+    // Sideways six across on a phone; wider at large text, for a card's name.
+    final double cardWidth =
+        phonePageTiles(context) *
+        (sideways
+            ? 104.0 * math.max(1.0, MediaQuery.textScalerOf(context).scale(1) / 1.4)
+            : 130.0);
     List<Widget> shelfRow(Key key, String title, List<PlanningDso> cards, Widget Function(PlanningDso) build) => [
           SliverPadding(
             padding: sideways
@@ -545,7 +547,7 @@ class _SkyAlbumScreenState extends ConsumerState<SkyAlbumScreen> {
             padding: EdgeInsets.fromLTRB(side, sideways ? 0 : 16, side, 16 + MediaQuery.paddingOf(context).bottom),
             sliver: SliverGrid(
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: sideways ? cardWidth + 10 : 130,
+                maxCrossAxisExtent: sideways ? cardWidth + 10 : cardWidth,
                 childAspectRatio: albumCardAspect,
                 mainAxisSpacing: sideways ? 8 : 10,
                 crossAxisSpacing: sideways ? 8 : 10,

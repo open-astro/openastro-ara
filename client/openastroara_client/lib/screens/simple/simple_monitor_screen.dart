@@ -19,7 +19,6 @@ import '../../theme/ara_metrics.dart';
 import '../../widgets/emergency_stop_button.dart';
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart';
-import 'companion_portrait_shell.dart' show kSideBarWidth;
 import 'phone_page.dart';
 import 'phone_sheet.dart' show kPhoneText;
 import 'simple_device_windows.dart' show simpleClockTime, simpleWeatherBreachText;
@@ -44,7 +43,8 @@ enum MonitorDestination {
 
 /// Below this width the grid needs more room than it has: Monitor lays its
 /// tiles in one column under a verdict on a line of its own (#1775). Monitor
-/// is offered at every width.
+/// is offered at every width. Standard only: an upright page of Simple Mode has
+/// the column at every width.
 const double kMonitorMinWidth = 900;
 
 /// The two right columns keep this width; extra width goes to the left two.
@@ -135,7 +135,7 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
       child: Scaffold(
       key: const Key('simple-monitor'),
       backgroundColor: AraColors.bgPrimary,
-      // The tiles work out their widths from the screen's: less a camera cutout.
+      // The tiles work out their widths from the page's: less a camera cutout.
       body: _LessCutouts(
         child: Padding(
           padding: sideways
@@ -217,7 +217,8 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
   }
 }
 
-/// A [SafeArea] whose child reads the width it really has as the screen's.
+/// A [SafeArea] whose child reads the width it really has as the screen's:
+/// beside the bar, or a column in a wide window.
 class _LessCutouts extends StatelessWidget {
   const _LessCutouts({required this.child});
 
@@ -226,11 +227,13 @@ class _LessCutouts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.of(context);
-    return MediaQuery(
-      data: screen.copyWith(
-        size: Size(screen.size.width - screen.padding.horizontal, screen.size.height),
+    return LayoutBuilder(
+      builder: (context, page) => MediaQuery(
+        data: screen.copyWith(
+          size: Size(page.maxWidth - screen.padding.horizontal, screen.size.height),
+        ),
+        child: SafeArea(child: child),
       ),
-      child: SafeArea(child: child),
     );
   }
 }
@@ -260,7 +263,9 @@ class _TopLine extends ConsumerWidget {
     };
     final question = v.kind == MonitorVerdictKind.question ? v.question : null;
     final message = v.kind == MonitorVerdictKind.message ? v.message : null;
-    final narrow = MediaQuery.sizeOf(context).width < kMonitorMinWidth;
+    final narrow =
+        phonePageOf(context) ||
+        MediaQuery.sizeOf(context).width < kMonitorMinWidth;
     // Shown whole: a question to answer, or a stop's outcome to read; on a
     // phone every verdict, which two lines cannot hold (#1775).
     final whole = question != null || message != null || narrow;
@@ -733,7 +738,8 @@ class _Grid extends StatelessWidget {
     };
     final sideways = phonePageSideways(context);
     final narrow =
-        sideways || MediaQuery.sizeOf(context).width < kMonitorMinWidth;
+        phonePageOf(context) ||
+        MediaQuery.sizeOf(context).width < kMonitorMinWidth;
     final enlarged = tiles[big];
     if (enlarged != null) {
       // Over the grid, Stop's corner kept clear.
@@ -1278,10 +1284,11 @@ class _NowTile extends StatelessWidget {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final sideways = phonePageSideways(context);
     // A phone's column; held sideways the enlarged tile has the page's width.
-    final narrow = !sideways && screenWidth < kMonitorMinWidth;
+    final narrow =
+        !sideways && (phonePageOf(context) || screenWidth < kMonitorMinWidth);
     final tileWidth =
         (sideways
-            ? screenWidth - (kSideBarWidth + 8) * simpleRailScale(context)
+            ? screenWidth
             : s.conditions != null
             ? screenWidth - 24 - _kGap - (2 * _kSide + _kGap)
             : (screenWidth - 24 - _kGap) / 2) -

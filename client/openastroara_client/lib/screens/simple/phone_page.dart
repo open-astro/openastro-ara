@@ -101,15 +101,6 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
 
   void _close() => setState(() => _menu = false);
 
-  /// Sideways the page keeps the bar's 8 px from the window's left edge where
-  /// no camera cutout already does.
-  static MediaQueryData _inside(MediaQueryData data, {required bool side}) =>
-      !side || data.padding.left >= kSidewaysEdge.left
-      ? data
-      : data.copyWith(
-          padding: data.padding.copyWith(left: kSidewaysEdge.left),
-        );
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -124,6 +115,7 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final open = _menu && go != null;
     final page = widget.page;
+    final margin = simpleColumnMargin(context);
     final bar = ValueListenableBuilder(
             valueListenable: _sheet,
             builder: (context, sheet, child) =>
@@ -131,10 +123,10 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
             child: Padding(
             padding: side
                 ? const EdgeInsets.only(left: AraSpace.s8)
-                : const EdgeInsets.fromLTRB(
-              kSimpleInset,
+                : EdgeInsets.fromLTRB(
+              margin,
               AraSpace.s8,
-              kSimpleInset,
+              margin,
               kSimpleInset,
             ),
             child: ValueListenableBuilder(
@@ -161,7 +153,7 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
         if (!popped) _close();
       },
       child: _PhonePageScope(
-        phone: true,
+        side: side,
         tools: _tools,
         sheet: _sheet,
         child: Material(
@@ -182,17 +174,17 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: Builder(
-                            builder: (context) => MediaQuery(
-                              data: _inside(
-                                MediaQuery.of(context).removePadding(
-                                  removeBottom: !side,
-                                  removeRight: side,
-                                ),
-                                side: side,
-                              ),
-                              child: widget.child,
-                            ),
+                          child: _PageRoom(
+                            side: side,
+                            grows: switch (page) {
+                              SimplePage.monitor => _kMonitorGrows,
+                              SimplePage.stats ||
+                              SimplePage.best => _kPageGrows,
+                              // Pictures, or a form with a width of its own.
+                              _ => null,
+                            },
+                            sheet: _sheet,
+                            child: widget.child,
                           ),
                         ),
                         if (open) ...[
@@ -204,8 +196,8 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                             ),
                           ),
                           Positioned.fill(
-                            left: side ? 0 : kSimpleInset,
-                            right: side ? 0 : kSimpleInset,
+                            left: side ? 0 : margin,
+                            right: side ? 0 : margin,
                             child: SafeArea(
                               right: !side,
                               minimum: side
@@ -213,9 +205,16 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                                   : EdgeInsets.zero,
                               child: Align(
                                 alignment: side
-                                    ? Alignment.topCenter
+                                    ? Alignment.topRight
                                     : Alignment.bottomCenter,
-                                child: CompanionMenu(
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: side
+                                        ? kSidewaysWideWidth *
+                                              simpleRailScale(context)
+                                        : double.infinity,
+                                  ),
+                                  child: CompanionMenu(
                                   current: null,
                                   page: page,
                                   info: false,
@@ -224,6 +223,7 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                                       ? _close()
                                       : pick((mode: null, page: p)),
                                   onInfo: () => pick((mode: null, page: null)),
+                                ),
                                 ),
                               ),
                             ),
@@ -250,21 +250,154 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
   }
 }
 
+/// The width and height beside the bar from which a page is drawn larger, at 1x
+/// text, how much larger at most, and the width it then keeps to. Every phone
+/// is below them. Monitor, read from across the room, grows first.
+const Size _kPageGrows = Size(1100, 620);
+const Size _kMonitorGrows = Size(880, 560);
+const double _kPageLargest = 1.6;
+const double _kPageWidest = 1280;
+
+/// The room of [child], a page: all that the bar leaves. One with [grows] is
+/// sideways the phone's page drawn larger as a whole in a large window (less so
+/// at large text, which needs the room itself), and upright the bar's column.
+/// It reads its own size from [MediaQuery], in the window's shape.
+class _PageRoom extends StatelessWidget {
+  const _PageRoom({
+    required this.side,
+    required this.grows,
+    required this.sheet,
+    required this.child,
+  });
+
+  final bool side;
+  final Size? grows;
+  final ValueNotifier<bool> sheet;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = MediaQuery.of(context);
+    final text = simpleRailScale(context);
+    final margin = simpleColumnMargin(context) - kSimpleInset;
+    final grows = this.grows;
+    return LayoutBuilder(
+      builder: (context, room) {
+        final zoom = grows == null || !side
+            ? 1.0
+            : (math.min(
+                        room.maxWidth / grows.width,
+                        room.maxHeight / grows.height,
+                      ) /
+                      text)
+                  .clamp(1.0, _kPageLargest);
+        final width = grows == null
+            ? room.maxWidth
+            : side
+            ? math.min(room.maxWidth / zoom, _kPageWidest * text)
+            : room.maxWidth - 2 * margin;
+        final edges = window.removePadding(
+          removeBottom: !side,
+          removeRight: side,
+        );
+        final padding = edges.padding / zoom;
+        return Stack(
+          children: [
+            // Beside the page, what its sheet puts in the shade.
+            Positioned.fill(
+              child: ValueListenableBuilder(
+                valueListenable: sheet,
+                builder: (context, open, shade) =>
+                    open && width * zoom < room.maxWidth - 1
+                    ? shade!
+                    : const SizedBox.shrink(),
+                child: GestureDetector(
+                  excludeFromSemantics: true,
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).maybePop(),
+                  child: const ColoredBox(color: AraColors.popoverShade),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: width * zoom,
+                  height: room.maxHeight,
+                  child: FittedBox(
+                    fit: BoxFit.fill,
+                    child: SizedBox(
+                      width: width,
+                      height: room.maxHeight / zoom,
+                      child: _PageZoom(
+                        zoom: zoom,
+                        child: MediaQuery(
+                          data: edges.copyWith(
+                            size: side
+                                ? window.size / zoom
+                                : Size(
+                                    window.size.width -
+                                        (room.maxWidth - width),
+                                    window.size.height,
+                                  ),
+                            devicePixelRatio: window.devicePixelRatio * zoom,
+                            viewPadding: edges.viewPadding / zoom,
+                            // Sideways the page keeps the bar's 8 px from the
+                            // window's left edge where no camera cutout does.
+                            padding: !side
+                                ? padding
+                                : padding.copyWith(
+                                    left: math.max(
+                                      kSidewaysEdge.left,
+                                      padding.left,
+                                    ),
+                                  ),
+                          ),
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// How much larger the page is drawn ([_PageRoom]).
+class _PageZoom extends InheritedWidget {
+  const _PageZoom({required this.zoom, required super.child});
+
+  final double zoom;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PageZoom>()?.zoom ?? 1;
+
+  @override
+  bool updateShouldNotify(_PageZoom old) => zoom != old.zoom;
+}
+
 class _PhonePageScope extends InheritedWidget {
   const _PhonePageScope({
-    required this.phone,
+    required this.side,
     required this.tools,
     required this.sheet,
     required super.child,
   });
 
-  final bool phone;
+  /// The window lies on its side.
+  final bool side;
   final ValueNotifier<List<PhoneTool>> tools;
   final ValueNotifier<bool> sheet;
 
   @override
   bool updateShouldNotify(_PhonePageScope old) =>
-      phone != old.phone || tools != old.tools;
+      side != old.side || tools != old.tools;
 }
 
 /// The bar of the page on top on a phone, for the messages, which are drawn
@@ -363,18 +496,35 @@ class _RenderMeasured extends RenderProxyBox {
 /// takes a [PhonePageHeader], puts its buttons in the bar, and draws no STOP of
 /// its own.
 bool phonePageOf(BuildContext context) =>
-    context.dependOnInheritedWidgetOfExactType<_PhonePageScope>()?.phone ??
-    false;
+    context.dependOnInheritedWidgetOfExactType<_PhonePageScope>() != null;
 
 /// Whether [context] is such a page with the phone held sideways: a low header,
 /// and the page's parts beside each other, in rows as high as the panels'.
 bool phonePageSideways(BuildContext context) =>
-    phonePageOf(context) && phoneIsSideways(context);
+    context.dependOnInheritedWidgetOfExactType<_PhonePageScope>()?.side ??
+    false;
+
+/// Whether a sideways page has height to spare: a phone has not, so it folds
+/// its lists.
+bool phonePageTall(BuildContext context) =>
+    MediaQuery.sizeOf(context).height * _PageZoom.of(context) >= 700;
+
+/// How much larger than on a phone the pictures of a page's grid are, in steps
+/// by the window's width. 1 in Standard.
+double phonePageTiles(BuildContext context) => !phonePageOf(context)
+    ? 1
+    : switch (MediaQuery.sizeOf(context).width) {
+        < 1000 => 1,
+        < 1600 => 1.3,
+        _ => 1.6,
+      };
 
 /// The margins of a page's parts sideways: level with the bar at the bottom,
 /// and up to it at the right, where the bar has a margin of its own.
-double phonePageFoot(BuildContext context) =>
-    math.max(kSidewaysEdge.bottom, MediaQuery.paddingOf(context).bottom);
+double phonePageFoot(BuildContext context) => math.max(
+  kSidewaysEdge.bottom / _PageZoom.of(context),
+  MediaQuery.paddingOf(context).bottom,
+);
 
 /// Puts [tools] in the bottom bar of the page's frame; no more than three.
 class PhonePageTools extends StatefulWidget {
@@ -549,7 +699,10 @@ class PhonePageHeader extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => phoneIsSideways(context)
+  Widget build(BuildContext context) =>
+      (phonePageOf(context)
+          ? phonePageSideways(context)
+          : phoneIsSideways(context))
       ? _sideways(context)
       : Padding(
     padding: const EdgeInsets.fromLTRB(12, 10, 16, 6),
@@ -591,10 +744,16 @@ class PhonePageHeader extends StatelessWidget {
         if (about != null)
           Flexible(
             flex: 2,
-            child: DefaultTextStyle.merge(
-              style: kSimpleUnit,
-              textAlign: TextAlign.right,
-              child: about!,
+            // On a phone it takes the width it needs.
+            child: Align(
+              alignment: Alignment.centerRight,
+              widthFactor: MediaQuery.sizeOf(context).width < 600 ? 1 : null,
+              heightFactor: 1,
+              child: DefaultTextStyle.merge(
+                style: kSimpleUnit,
+                textAlign: TextAlign.right,
+                child: about!,
+              ),
             ),
           ),
       ],
@@ -617,7 +776,7 @@ PreferredSizeWidget pageBar(
   if (!phonePageOf(context)) return bar;
   return PreferredSize(
     preferredSize: Size.fromHeight(
-      phoneIsSideways(context)
+      phonePageSideways(context)
           // Two lines of [about] at large text.
           ? math.max(
               PhonePageHeader.sidewaysHeight,
@@ -767,7 +926,10 @@ class _PhonePageSheetState extends State<PhonePageSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) {
+    final side = phonePageSideways(context);
+    final margin = simpleColumnMargin(context);
+    return PopScope(
     canPop: false,
     onPopInvokedWithResult: (popped, _) {
       if (!popped) widget.onClose();
@@ -782,14 +944,12 @@ class _PhonePageSheetState extends State<PhonePageSheet> {
           ),
         ),
         Positioned.fill(
-          left: phoneIsSideways(context)
+          left: side
               ? math.max(AraSpace.s8, MediaQuery.paddingOf(context).left)
-              : kSimpleInset,
-          right: phoneIsSideways(context) ? 0 : kSimpleInset,
-          top: phoneIsSideways(context) ? AraSpace.s8 : kSimpleInset,
-          bottom: phoneIsSideways(context)
-              ? math.max(AraSpace.s8, MediaQuery.paddingOf(context).bottom)
-              : 0,
+              : margin,
+          right: side ? 0 : margin,
+          top: side ? AraSpace.s8 : kSimpleInset,
+          bottom: side ? phonePageFoot(context) : 0,
           child: _PageSheetPlace(
             width: widget.width ?? kSidewaysPanelWidth * widget.columns,
             child: PhoneSheet(
@@ -804,6 +964,7 @@ class _PhonePageSheetState extends State<PhonePageSheet> {
       ],
     ),
   );
+  }
 }
 
 /// Over the bar at its width; sideways beside the bar, in the bottom corner, as
@@ -816,7 +977,7 @@ class _PageSheetPlace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final side = phoneIsSideways(context);
+    final side = phonePageSideways(context);
     return Align(
       alignment: side ? Alignment.bottomRight : Alignment.bottomCenter,
       child: ConstrainedBox(

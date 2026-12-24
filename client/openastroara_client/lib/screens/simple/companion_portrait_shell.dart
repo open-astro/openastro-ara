@@ -35,6 +35,27 @@ const double kSideBarWidth = 76;
 /// is room for, or its own width.
 const double kSidewaysPanelWidth = 332;
 
+/// The most a sideways panel of more columns takes, at 1x text, with Settings,
+/// the menu, the search and the guiding graph: all the room there is on a
+/// phone, a corner of a tablet's or a computer's window.
+const double kSidewaysWideWidth = 780;
+
+/// Upright everything stands in one column, at most this wide at 1x text, so a
+/// label and its value stay together in a wide window.
+const double kUprightColumn = 640;
+
+/// That column's distance from the window's safe edges; [kSimpleInset] on a
+/// phone. For a [context] above any SafeArea that took the edges away.
+double simpleColumnMargin(BuildContext context) {
+  final safe =
+      MediaQuery.sizeOf(context).width -
+      MediaQuery.paddingOf(context).horizontal;
+  return math.max(
+    kSimpleInset,
+    (safe - kUprightColumn * simpleRailScale(context)) / 2,
+  );
+}
+
 /// The sideways phone's least distance from the screen's edges, where the
 /// phone itself asks for none.
 const EdgeInsets kSidewaysEdge = EdgeInsets.all(AraSpace.s8);

@@ -47,6 +47,7 @@ import 'panels/session_filenames_panel.dart';
 import 'panels/session_notifications_panel.dart';
 import 'panels/sky_data_panel.dart';
 import '../simple/phone_page.dart' show phonePageSideways;
+import '../simple/simple_shell.dart' show simpleRailScale;
 import '../tabs/support_tab.dart';
 import 'panels/session_stats_panel.dart';
 import 'panels/storage_panel.dart';
@@ -65,6 +66,9 @@ class SettingsShell extends ConsumerStatefulWidget {
 
   /// The narrowest room for the list beside a page.
   static const double sideBySide = 600;
+
+  /// The widest a page gets in Simple Mode, at 1x text.
+  static const double widestInSimple = 760;
 
   @override
   ConsumerState<SettingsShell> createState() => _SettingsShellState();
@@ -142,7 +146,23 @@ class _SettingsShellState extends ConsumerState<SettingsShell> {
                 alone: narrow,
                 beforeSave: _takeTyped,
               ),
-              Expanded(child: _PanelBody(panelId: selectedId)),
+              Expanded(
+                child: !simple
+                    ? _PanelBody(panelId: selectedId)
+                    // A field as wide as a computer's window is hard to read
+                    // across.
+                    : Align(
+                        alignment: Alignment.topLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth:
+                                SettingsShell.widestInSimple *
+                                simpleRailScale(context),
+                          ),
+                          child: _PanelBody(panelId: selectedId),
+                        ),
+                      ),
+              ),
             ],
           ),
         );
