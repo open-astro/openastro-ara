@@ -1832,8 +1832,8 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
         },
       );
 
-  /// The direction pad, or why there is none. [guiding] on a sideways phone:
-  /// Home rests too, as the pad's note says.
+  /// The direction pad, or why there is none. [guiding] sideways: the arrows'
+  /// note in its short form. Home works then too, as upright.
   Widget _pad(BuildContext context, MountStatus m, {bool guiding = false}) {
     final l10n = context.l10n;
     final caps = m.capabilities;
@@ -1866,7 +1866,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       canHome: caps?.canFindHome ?? false,
       // #2173 — Home stays on while the position is unverified (NINA allows
       // Find Home at any time): it is the way out of an unverified position.
-      onHome: m.parked || m.isBusy || guiding
+      onHome: m.parked || m.isBusy
           ? null
           : () => _mustAsk ? setState(() => _asking = false) : _home(context),
       blocker: guiding && blocker == l10n.padStopGuiding
@@ -4379,11 +4379,13 @@ class _RotatorHub extends StatelessWidget {
   );
 }
 
+/// The least size of the big wheel that has 12 cells of 44 pt.
+const double _kLargeWheelLeast = 230;
+
 /// The filter wheel's window: the filter in place, with its saved focus
 /// offset once any slot has one (#1675), and a tap on a filter moves to it. A
 /// manual wheel asks the user to swap it by hand and confirm. Names and labels
 /// stay in the full UI.
-
 class SimpleFilterWheelWindow extends ConsumerStatefulWidget {
   const SimpleFilterWheelWindow({super.key, this.inSettings = false});
 
@@ -4475,10 +4477,12 @@ class _SimpleFilterWheelWindowState
           : pending != null
           ? l10n.deviceSwapIn(_name(pending))
           : '';
-      final statusLine = StatusBlink(
+      Widget statusLine({int? maxLines}) => StatusBlink(
         on: moving,
         child: Text(
           status,
+          maxLines: maxLines,
+          overflow: maxLines == null ? null : TextOverflow.ellipsis,
           style: AraText.caption.copyWith(
             color: pending != null && !moving
                 ? AraColors.accentBusy
@@ -4523,12 +4527,24 @@ class _SimpleFilterWheelWindowState
               // so the reading keeps its room.
               // Sideways as high as the panel, less its mark and the card.
               final room = simpleSideRoom(context) - AraSpace.s16;
-              final size = sideways
+              // The big wheel: also less the header's growth at the largest
+              // text, and the status line under it.
+              final whole = simpleSideRoom(context) - AraSpace.s4 - 3;
+              final line = MediaQuery.textScalerOf(context).scale(17);
+              final over =
+                  (whole - AraSpace.s8 - line - 12) / kLargeFilterWheelHeight;
+              // Too low for that: the wheel takes the whole height, and the line
+              // the free corner beside it.
+              final corner = sideways && large && over < _kLargeWheelLeast;
+              final size = sideways && large
                   ? math.min(
-                      (large ? room - 12 * scale : room) * 0.94,
-                      large
-                          ? box.maxWidth
-                          : math.min(210 * scale, box.maxWidth - 84 * scale),
+                      corner ? whole / kLargeFilterWheelHeight : over,
+                      box.maxWidth,
+                    )
+                  : sideways
+                  ? math.min(
+                      room * 0.94,
+                      math.min(210 * scale, box.maxWidth - 84 * scale),
                     )
                   : large
                   ? math.min(260 * scale, box.maxWidth)
@@ -4566,13 +4582,33 @@ class _SimpleFilterWheelWindowState
                         ),
                       ),
               );
-              if (large) {
-                return Column(
-                  spacing: AraSpace.s8,
+              if (corner) {
+                return Stack(
                   children: [
-                    wheel,
-                    Center(child: statusLine),
+                    Center(heightFactor: 1, child: wheel),
+                    // The corner that the round wheel leaves free.
+                    PositionedDirectional(
+                      start: 0,
+                      bottom: AraSpace.s8,
+                      width: box.maxWidth / 2 - size * 0.3,
+                      child: statusLine(maxLines: 3),
+                    ),
                   ],
+                );
+              }
+              if (large) {
+                return Padding(
+                  // Sideways its card is as low as it can be.
+                  padding: sideways
+                      ? const EdgeInsets.only(top: 2, bottom: 10)
+                      : EdgeInsets.zero,
+                  child: Column(
+                    spacing: AraSpace.s8,
+                    children: [
+                      wheel,
+                      Center(child: statusLine()),
+                    ],
+                  ),
                 );
               }
               return Row(
@@ -4601,7 +4637,7 @@ class _SimpleFilterWheelWindowState
                             style: AraText.caption,
                           ),
                         ?offset,
-                        statusLine,
+                        statusLine(),
                       ],
                     ),
                   ),
@@ -4660,7 +4696,9 @@ class _SimpleFilterWheelWindowState
               for (final line
                   in children.skip(1).takeWhile((l) => l is! Divider))
                 PhoneCell(
-                  padding: const EdgeInsets.fromLTRB(14, 6, 10, 10),
+                  padding: w != null && w.isConnected && w.slots.length > 8
+                      ? const EdgeInsets.fromLTRB(14, AraSpace.s4, 10, 0)
+                      : const EdgeInsets.fromLTRB(14, 6, 10, 10),
                   child: line,
                 ),
             ],
@@ -4828,8 +4866,6 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
     final async = ref.watch(switchListProvider);
     final acting = ref.watch(switchActingProvider);
     final fan = ref.watch(coolingFanProvider).value ?? CoolingFan.none;
-    // Settings lists the versions and the sensors too, in its own columns.
-
     final connected = [
       for (final d in async.value ?? const <SwitchDevice>[])
         if (d.isConnected) d,

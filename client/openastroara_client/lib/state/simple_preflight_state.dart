@@ -72,7 +72,7 @@ extension SimpleModeScreenLabels on SimpleModeScreen {
     SimpleModeScreen.plan => l10n.shellModePlan,
   };
 
-  /// The name on the 60 px rail, where "Polar align" doesn't fit.
+  /// The name on the bar's menu button, where "Polar align" doesn't fit.
   String railLabelOf(AppLocalizations l10n) => switch (this) {
     SimpleModeScreen.polarAlign => l10n.shellRailPolarAlign,
     SimpleModeScreen.preflight => l10n.shellRailPreflight,

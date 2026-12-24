@@ -60,7 +60,7 @@ String simplePolarSummary(PolarAlignSettings? s, AppLocalizations l10n) {
       '${_single(s) ? l10n.polarSingle : l10n.polarLoop}';
 }
 
-/// The rail's shutter in Polar align: starts the run once the mount is at
+/// The shutter in Polar align: starts the run once the mount is at
 /// Home (the panel's Home button gets it there); while a run goes, or the
 /// mount goes Home, its square stops it.
 class SimplePolarShutter extends ConsumerWidget {
