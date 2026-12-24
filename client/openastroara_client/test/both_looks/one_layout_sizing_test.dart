@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunTracker;
+import 'package:openastroara/screens/simple/simple_plan_sideways.dart' show SideFoot;
 import 'package:openastroara/screens/simple/simple_queue_screen.dart' show simpleQueueSheetProvider;
+import 'package:openastroara/screens/simple/simple_shell.dart' show SimplePanel;
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/guider/guide_step_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -60,7 +62,11 @@ Future<ProviderContainer> _open(
   Size size, {
   FakeRig? rig,
   bool plan = false,
+  bool setup = false,
+  double text = 1,
 }) async {
+  tester.platformDispatcher.textScaleFactorTestValue = text;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   final shell = await showLook(
     tester,
     size == _phone ? Look.phone : Look.simple,
@@ -70,6 +76,7 @@ Future<ProviderContainer> _open(
           '/api/v1/equipment/polaralign/status': {'state': 'idle'},
         }),
     size: size,
+    rigSetup: setup,
     socket: RigLink().call,
     overrides: [if (plan) simpleRunProvider.overrideWith(_OneTarget.new)],
   );
@@ -156,6 +163,59 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  for (final (size, text) in [(_wide[1], 1.6), (_wide[2], 2.0)]) {
+    testWidgets('sideways (${_at(size)}) at $text times the text every row of Plan shows, and no sheet over it is cut', (tester) async {
+      final shell = await _open(tester, size, plan: true, text: text);
+      await _mode(tester, 'plan');
+      final sheet = tester.getRect(_sheets);
+      final foot = tester.getRect(find.byType(SideFoot));
+      expect(sheet.top, greaterThan(100), reason: 'the picture stays visible');
+      for (final row in [
+        for (final label in ['Seconds', 'Frames', 'Gain']) find.text(label),
+        _key('simple-run-queue-open'),
+        _key('simple-run-options'),
+      ]) {
+        expect(row.hitTestable(), findsOneWidget);
+        expect(tester.getRect(row).bottom, lessThan(foot.top));
+      }
+      await _tap(tester, _key('simple-run-options'));
+      expect(find.text('Plan options').hitTestable(), findsOneWidget);
+      expect(tester.getRect(_sheets).height, closeTo(sheet.height, 1), reason: 'Plan holds still under it');
+      expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('sideways in the smallest window a message does not break up beside Plan and the guiding graph', (tester) async {
+    final shell = await _open(tester, const Size(1100, 600));
+    shell.read(guideStepsProvider.notifier).add(GuideStep(
+      at: DateTime.now(),
+      raPx: .4,
+      decPx: .2,
+      raArcsec: .4,
+      decArcsec: .2,
+      pixelScaleArcsec: 1,
+    ));
+    shell.read(simpleMessagesProvider.notifier).show(
+      SimpleMessageKind.warning,
+      'The disk is almost full',
+      detail: '12 GB left, about 2 hours',
+      actions: [SimpleMessageAction('Look', () {})],
+    );
+    await settle(tester);
+    await _tap(tester, _key('simple-guide-bar'));
+    Rect said() {
+      final at = tester.getRect(find.text('12 GB left, about 2 hours').hitTestable());
+      expect(at.height, lessThan(24), reason: 'one line');
+      return at;
+    }
+
+    expect(said().bottom, lessThan(tester.getRect(_sheets).top), reason: 'over the graph');
+    await _mode(tester, 'plan');
+    expect(tester.getRect(_sheets).contains(said().center), isTrue, reason: "in Plan's header");
+    await closeLook(tester, shell);
+  });
+
   testWidgets('sideways in a wide window a message stays whole beside Plan and the guiding graph', (tester) async {
     final shell = await _open(tester, _wide[1]);
     shell.read(guideStepsProvider.notifier).add(GuideStep(
@@ -232,6 +292,21 @@ void main() {
       await _tap(tester, _key('companion-menu-button'));
       inColumn(_key('companion-menu'), 'menu');
       expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final size in [_high[1], _high[2]]) {
+    testWidgets('upright (${_at(size)}) the Rig setup sheet is as wide as the column', (tester) async {
+      final shell = await _open(tester, size, setup: true, rig: FakeRig({
+        '/api/v1/equipment/guider/live/calibration': {'connected': true, 'run_state': 'idle', 'verdict': 'redo'},
+      }));
+      final deck = tester.getRect(_key('companion-deck'));
+      final card = tester.getRect(
+        find.ancestor(of: _key('simple-rig-setup'), matching: find.byType(SimplePanel)).first,
+      );
+      expect(card.left, closeTo(deck.left - 8, 1));
+      expect(card.right, closeTo(deck.right + 8, 1));
       await closeLook(tester, shell);
     });
   }
@@ -335,6 +410,10 @@ void main() {
     expect(_titles(), ['Plan']);
     expect(tester.widget<TextField>(_key('simple-run-search')).focusNode!.hasFocus, isFalse);
     await _escape(tester);
+    // The small sheet first, then Plan.
+    expect(_key('simple-run-search').hitTestable(), findsNothing);
+    expect(_titles(), ['Plan']);
+    await _escape(tester);
     expect(_titles(), isEmpty);
     await _tap(tester, _key('simple-search-button'));
     await tester.enterText(_key('simple-search-field'), 'focus');
@@ -342,6 +421,48 @@ void main() {
     expect(_key('simple-search-field'), findsNothing);
     await closeLook(tester, shell);
   });
+
+  testWidgets('Escape closes a small sheet over Plan before Plan', (tester) async {
+    final shell = await _open(tester, _wide[1], plan: true);
+    await _mode(tester, 'plan');
+    for (final way in ['queue-open', 'options', 'filters', 'coordinates']) {
+      await _tap(tester, _key('simple-run-$way'));
+      expect(_key('side-over-close').hitTestable(), findsOneWidget, reason: way);
+      // What it covers is not in front of it.
+      await _tap(tester, _key('simple-bell'));
+      await _escape(tester);
+      expect(_key('side-over-close').hitTestable(), findsOneWidget, reason: way);
+      await _escape(tester);
+      if (way == 'coordinates' && _key('side-over-close').evaluate().isNotEmpty) await _escape(tester);
+      expect(_key('side-over-close'), findsNothing, reason: way);
+      expect(_titles(), ['Plan'], reason: way);
+    }
+    await _escape(tester);
+    expect(_titles(), isEmpty);
+    await closeLook(tester, shell);
+  });
+
+  for (final size in [_wide[1], _high[1]]) {
+    testWidgets('(${_at(size)}) Escape closes a form in the place of Plan before Plan', (tester) async {
+      final shell = await _open(tester, size);
+      for (final (way, form) in [
+        ('simple-run-coordinates', 'simple-run-coordinates-use'),
+        ('simple-night-plan-open', 'simple-night-plan-cancel'),
+      ]) {
+        await _mode(tester, 'plan');
+        await _tap(tester, _key(way));
+        expect(_key(form), findsOneWidget, reason: way);
+        for (var i = 0; i < 2 && _key(form).evaluate().isNotEmpty; i++) {
+          await _escape(tester);
+        }
+        expect(_key(form), findsNothing, reason: way);
+        expect(_titles(), ['Plan'], reason: way);
+        await _escape(tester);
+        expect(_titles(), isEmpty, reason: way);
+      }
+      await closeLook(tester, shell);
+    });
+  }
 
   testWidgets('Escape asks before it closes an edit with a change', (tester) async {
     final shell = await _open(tester, _wide[1], plan: true);

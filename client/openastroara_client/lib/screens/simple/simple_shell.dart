@@ -715,7 +715,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final wide = math.min(room, kSidewaysWideWidth * scale);
     ({double left, double width})? beside(double panel, {bool left = false}) {
       final width = room - panel - AraSpace.s8;
-      if (width < 150 * scale) return null;
+      // Beside a wide panel a narrower card would break each line in four.
+      if (width < (panel == wide ? 240 : 150) * scale) return null;
       return (left: left ? panel + AraSpace.s8 : 0.0, width: width);
     }
 
@@ -1121,6 +1122,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     return _closeFront() ? KeyEventResult.handled : KeyEventResult.ignored;
   }
 
+  /// What is open over Plan's sheet or in its place: Escape closes it first.
+  final _steps = <State<SheetStep>>[];
+
   /// Closes what its × would, in front of the rest: false when nothing is open.
   bool _closeFront({bool discarded = false}) {
     if (!_anyOpen) return false;
@@ -1131,6 +1135,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       } else {
         ref.read(simpleInfoShownProvider.notifier).set(false);
       }
+      return true;
+    }
+    // A small sheet over Plan, or a form in its place, closes alone.
+    if (_device == null &&
+        (_popover == _Popover.none || _popover.ofMode) &&
+        SheetSteps.close(_steps)) {
+      _focus.requestFocus();
       return true;
     }
     // An edit asks first, unless it only waits under what closes.
@@ -2520,6 +2531,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                   // (iPad 6, 2026-11-05: one filter each cost ~30 ms a frame
                   // against 4 ms with none; see simpleFrost).
                   child: BackdropGroup(
+                    child: SheetSteps(
+                    open: _steps,
                     child: Stack(
                       children: [
                         // Keyed: the layer between them comes and goes, and
@@ -3613,6 +3626,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                     ),
                     ),
                       ],
+                    ),
                     ),
                   ),
                 ),

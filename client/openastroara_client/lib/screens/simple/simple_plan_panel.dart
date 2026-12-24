@@ -1053,6 +1053,15 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
 
   void _closeCoordinates() => setState(_dropForm);
 
+  /// Closes what stands in the plan's place; null with nothing there.
+  VoidCallback? get _closeForm => _rotating
+      ? () => setState(() => _rotating = false)
+      : _nightPlan
+      ? () => setState(() => _nightPlan = false)
+      : _coordinates != null && widget.editing == null
+      ? _closeCoordinates
+      : null;
+
   void _dropForm() {
     if (_coordinates case final form?) {
       _form.closed(form);
@@ -1135,13 +1144,16 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ? PhoneLook.sidewaysOf(context)
                 ? _NightDone(run: run, info: info!)
                 : whole(_NightDone(run: run, info: info!))
-          : _rotating
-          ? whole(
-              RotationAssistPanel(
-                onClose: () => setState(() => _rotating = false),
-              ),
-            )
-          : _plan(run);
+          : SheetStep(
+              onClose: _closeForm,
+              child: _rotating
+                  ? whole(
+                      RotationAssistPanel(
+                        onClose: () => setState(() => _rotating = false),
+                      ),
+                    )
+                  : _plan(run),
+            );
     }
     return SimplePanel(
       padding: const EdgeInsets.all(18),
