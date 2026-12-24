@@ -45,6 +45,7 @@ import 'package:openastroara/state/simple_recent_state.dart';
 import 'package:openastroara/state/stats/stats_targets_state.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
 import 'package:openastroara/models/sky_model_calibration.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/services/sequence_api.dart';
@@ -89,6 +90,7 @@ import '../../support/fake_section_rig.dart';
 import 'selection_tint_contrast.dart';
 import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 import '../../support/imaging_sections.dart';
+import '../../support/real_fonts.dart';
 import '../../support/settings_values.dart';
 
 const _m42 = PlanetariumSelection(
@@ -407,16 +409,27 @@ Future<ProviderContainer> _pump(
     ],
   );
   addTearDown(container.dispose);
-  // Tall enough for the sheet, tracker and shutter stacked in one column.
-  tester.view.physicalSize = const Size(1024, 1100);
+  // A phone held upright, tall enough for the sheet, tracker and shutter
+  // stacked in one column.
+  tester.view.physicalSize = const Size(390, 3200);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: MaterialApp(home: Scaffold(body: Center(child: child))),
+    child: _inSheet(child),
   ));
   await tester.pumpAndSettle();
   return container;
+}
+
+/// [child] in the sheet a phone shows Plan in.
+Widget _inSheet(Widget child) =>
+    MaterialApp(home: Scaffold(body: Center(child: PhoneSheet(title: 'Plan', child: child))));
+
+/// With a target picked, the search and the lists are behind this row.
+Future<void> _openFind(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('simple-run-find')));
+  await tester.pump();
 }
 
 /// Records Emergency Stop calls, as the button's own tests do.
@@ -523,6 +536,9 @@ ProfileApi _filterRig(FilterSetSettings v) =>
     FakeSectionRig({'filter-set': ProfileApi.filterSetToJson(v)}).api();
 
 void main() {
+  // The sheet at a phone's width: the test font's squares would not fit.
+  setUpAll(loadRealFonts);
+
   test('the first plan: LRGB from the set, one unnamed row without a choice', () {
     final lrgb = simpleRunDefaultPlan(_lrgb, 300);
     expect(lrgb.map((s) => s.filterName), ['L', 'R', 'G', 'B']);
@@ -821,7 +837,7 @@ void main() {
     expect(simpleRunDuration(6 * 3600 + 20 * 60), '6 h 20 min');
   });
 
-  // The sheet, the tracker and the shutter together, as on the rail.
+  // The sheet, the tracker and the shutter together.
   Future<(ProviderContainer, _Seq)> run(WidgetTester tester,
       {PlanetariumSelection? sel = _m31, List<Object> overrides = const [], VoidCallback? onTracker}) async {
     final seq = _Seq();
@@ -1209,7 +1225,7 @@ void main() {
     });
 
     testWidgets(
-      'the picked target is a card at the top: name, altitude now, hours left above 30°',
+      'the picked target is a card over its filters: name, altitude now, hours left above 30°',
       (tester) async {
         await _pump(tester, _Seq(), sheet(), overrides: rig);
         final card = find.byKey(const Key('simple-run-target-card'));
@@ -1226,9 +1242,9 @@ void main() {
           findsOneWidget,
         );
         expect(
-          tester.getTopLeft(card).dy,
+          tester.getBottomLeft(card).dy,
           lessThan(
-            tester.getTopLeft(find.byKey(const Key('simple-run-search'))).dy,
+            tester.getTopLeft(find.byKey(const Key('simple-run-filter-L'))).dy,
           ),
         );
       },
@@ -1346,16 +1362,12 @@ void main() {
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: c,
-            child: MaterialApp(
-              home: Scaffold(
-                body: Center(
-                  child: SimpleRunSheet(
-                    editing: c.read(simpleRunProvider).targets[0].name,
-                    onShowSky: () {},
-                    onPickInSky: () {},
-                    onCreated: () {},
-                  ),
-                ),
+            child: _inSheet(
+              SimpleRunSheet(
+                editing: c.read(simpleRunProvider).targets[0].name,
+                onShowSky: () {},
+                onPickInSky: () {},
+                onCreated: () {},
               ),
             ),
           ),
@@ -1367,19 +1379,26 @@ void main() {
     );
 
     testWidgets(
-      'the card reads at 4.5:1 over a bright frame: the 25% selection tint, the status line in textPrimary',
+      'the card reads at 4.5:1 on its group, name and status line in textPrimary',
       (tester) async {
         await _pump(tester, _Seq(), sheet(), overrides: rig);
         final card = find.byKey(const Key('simple-run-target-card'));
-        final box = tester.widget<Container>(card).decoration! as BoxDecoration;
-        expect(box.color, AraColors.selectionTint);
-        final status = tester.widget<Text>(
-          find.descendant(
-            of: card,
-            matching: find.textContaining('h left above 30°'),
-          ),
-        );
-        expect(status.style?.color, AraColors.textPrimary);
+        final group = tester
+            .widget<Material>(
+              find.ancestor(of: card, matching: find.byType(Material)).first,
+            )
+            .color!;
+        for (final line in [
+          find.textContaining('M31'),
+          find.textContaining('h left above 30°'),
+        ]) {
+          final words = find.descendant(of: card, matching: line);
+          expect(tester.widget<Text>(words).style?.color, AraColors.textPrimary);
+          expect(
+            contrastRatio(renderedTextColor(tester, words), group),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
       },
     );
 
@@ -1419,7 +1438,7 @@ void main() {
           ],
           sel: null,
         );
-        expect(find.text('RECENT'), findsOneWidget);
+        expect(find.text('Recent'), findsOneWidget);
         expect(find.byKey(const Key('simple-run-recent-0')), findsOneWidget);
         final far = find.byKey(const Key('simple-run-recent-1'));
         expect(
@@ -1429,8 +1448,8 @@ void main() {
           ),
           findsOneWidget,
         );
-        // Greyed by its title colour, not by opacity: the second line keeps
-        // textSecondary (4.7:1 on a tile).
+        // Greyed by its title colour, not by opacity: the second line, which
+        // says why, keeps textSecondary.
         expect(
           find.descendant(of: far, matching: find.byType(Opacity)),
           findsNothing,
@@ -1442,6 +1461,16 @@ void main() {
               )
               .style
               ?.color,
+          AraColors.textDisabled,
+        );
+        expect(
+          renderedTextColor(
+            tester,
+            find.descendant(
+              of: far,
+              matching: find.textContaining('not up tonight'),
+            ),
+          ),
           AraColors.textSecondary,
         );
         expect(
@@ -1454,7 +1483,7 @@ void main() {
               )
               .style
               ?.color,
-          isNot(AraColors.textSecondary),
+          AraColors.textPrimary,
           reason: 'one that is up keeps the normal title',
         );
         await tester.tap(find.byKey(const Key('simple-run-recent-0')));
@@ -1616,7 +1645,7 @@ void main() {
       expect(field().hasFocus, isTrue, reason: 'precondition: typing in it');
       await tester.tap(find.textContaining('M 31'));
       await tester.pump();
-      expect(field().hasFocus, isFalse, reason: 'on an iPad the keyboard would stay over the sheet');
+      expect(tester.testTextInput.isVisible, isFalse, reason: 'on an iPad the keyboard would stay over the sheet');
       expect(c.read(planetariumSelectionProvider)?.name, 'Andromeda Galaxy', reason: 'the pick is the target at once');
       expect(c.read(planetariumSearchProvider), isNull, reason: 'nothing to look up');
       expect(showSky, 0, reason: 'the Plan sheet stays up');
@@ -1734,9 +1763,11 @@ void main() {
       expect(find.text(title), findsNWidgets(2), reason: "one Tonight's Best tile, one Recent tile: M before NGC");
       await tester.tap(find.byKey(const Key('simple-run-suggestion-NGC1976')));
       await tester.pump();
+      await _openFind(tester);
       expect(find.text(title), findsNWidgets(3), reason: "the plan header after a Tonight's Best tap agrees");
       await tester.tap(find.byKey(const Key('simple-run-recent-0')));
       await tester.pump();
+      await _openFind(tester);
       expect(find.text(title), findsNWidgets(3), reason: 'and after a Recent tap');
     });
 
@@ -1760,6 +1791,7 @@ void main() {
       expect(find.descendant(of: tile, matching: find.text('Sh2-54 region (NGC 6604)')), findsOneWidget);
       await tester.tap(tile);
       await tester.pump();
+      await _openFind(tester);
       expect(find.text('Sh2-54 region (NGC 6604)'), findsNWidgets(2), reason: 'the tile and the plan header agree');
     });
 
@@ -1784,6 +1816,7 @@ void main() {
       expect(find.text('Andromeda Galaxy (NGC 224)'), findsNothing);
       await tester.tap(tile);
       await tester.pump();
+      await _openFind(tester);
       expect(find.text('Andromeda Galaxy (M 31)'), findsNWidgets(2), reason: 'the tile and the plan header agree');
     });
 
@@ -1808,6 +1841,7 @@ void main() {
           reason: 'a name is not a designation: the catalog row id leads, as the plan header does');
       await tester.tap(tile);
       await tester.pump();
+      await _openFind(tester);
       expect(find.text('Helix Nebula (NGC 7293)'), findsNWidgets(2), reason: 'the tile and the plan header agree');
     });
 
@@ -1839,12 +1873,14 @@ void main() {
       final sel = c.read(planetariumSelectionProvider)!;
       expect((sel.name, sel.raJ2000Hours, sel.decJ2000Deg), ('M 31', 10.5, 20.0));
       expect(saved.kept.single.name, 'M 31');
-      expect(find.byKey(const Key('simple-run-search')), findsOneWidget, reason: 'the form is gone');
+      expect(find.byKey(const Key('custom-target-ra')), findsNothing, reason: 'the form is gone');
+      expect(find.byKey(const Key('simple-run-target-card')), findsOneWidget);
     });
 
     testWidgets('Cancel leaves the target as it was', (tester) async {
       final c = await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
           overrides: _rig);
+      await _openFind(tester);
       await tester.tap(find.byKey(const Key('simple-run-coordinates')));
       await tester.pump();
       await tester.enterText(find.byKey(const Key('custom-target-ra')), '10 30 00 +20 00 00');
@@ -1877,6 +1913,7 @@ void main() {
         await tester.tap(find.byKey(const Key('simple-run-suggestion-0')));
         await tester.pump();
         expect(find.text(title), findsOneWidget, reason: 'the plan header reads as the row did');
+        await _openFind(tester);
       }
     });
 
@@ -2271,7 +2308,7 @@ void main() {
           SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
           sel: null,
           tonight: [o('M31', 62), o('NGC 7000', 71), o('M33', 48), o('M45', 30), o('M42', 10)]);
-      expect(find.text("TONIGHT'S BEST"), findsOneWidget);
+      expect(find.text("Tonight's best"), findsOneWidget);
       for (final n in ['M31', 'NGC 7000', 'M33', 'M45']) {
         expect(find.byKey(Key('simple-run-suggestion-$n')), findsOneWidget, reason: n);
       }
@@ -2279,13 +2316,15 @@ void main() {
       await tester.tap(find.byKey(const Key('simple-run-suggestion-NGC 7000')));
       await tester.pump();
       expect(c.read(planetariumSelectionProvider)?.name, 'NGC 7000');
-      // The picked tile is blue: its words are white (4.6:1), and screen readers hear it's selected.
+      expect(find.byKey(const Key('simple-run-suggestion-M31')), findsNothing, reason: 'the pick closes the lists');
+      // Opened again, the picked row has the tick, and screen readers hear it's selected.
+      await _openFind(tester);
       final picked = find.byKey(const Key('simple-run-suggestion-NGC 7000'));
-      for (final t in tester.widgetList<Text>(find.descendant(of: picked, matching: find.byType(Text)))) {
-        expect(t.style?.color, AraColors.selectionFg, reason: t.data);
-      }
+      final other = find.byKey(const Key('simple-run-suggestion-M31'));
+      expect(find.descendant(of: picked, matching: find.byIcon(Icons.check)), findsOneWidget);
+      expect(find.descendant(of: other, matching: find.byIcon(Icons.check)), findsNothing);
       expect(tester.getSemantics(picked), isSemantics(isSelected: true));
-      expect(tester.getSemantics(find.byKey(const Key('simple-run-suggestion-M31'))), isSemantics(isSelected: false));
+      expect(tester.getSemantics(other), isSemantics(isSelected: false));
       await tester.tap(find.byKey(const Key('simple-run-start')));
       await tester.pumpAndSettle();
       expect(seq.calls, ['create NGC 7000', 'start seq-1']);
@@ -2293,7 +2332,8 @@ void main() {
 
     testWidgets('no ranking (no site yet): no suggestions, search stays', (tester) async {
       await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
-      expect(find.text("TONIGHT'S BEST"), findsNothing);
+      await _openFind(tester);
+      expect(find.text("Tonight's best"), findsNothing);
       expect(find.byKey(const Key('simple-run-search')), findsOneWidget);
     });
 
@@ -2648,7 +2688,7 @@ void main() {
     expect(find.text('6 × 5 s'), findsOneWidget);
     expect(find.text('2 × 5 s'), findsOneWidget);
     expect(find.text('0 × 5 s'), findsOneWidget);
-    expect(find.text('Image Library'), findsNothing, reason: 'the rail already has Library');
+    expect(find.text('Image Library'), findsNothing, reason: 'the menu already has Library');
   });
 
   testWidgets('Night done: a plan that dawn ended says so (#1560)', (tester) async {
@@ -2788,7 +2828,7 @@ void main() {
       await create(tester);
       await pick(tester, c, _m42);
       await create(tester);
-      expect(find.descendant(of: find.byType(SimpleRunSheet), matching: find.text('QUEUE')), findsNothing,
+      expect(find.descendant(of: find.byType(SimpleRunSheet), matching: find.textContaining('QUEUE')), findsNothing,
           reason: 'the sheet only plans the next target');
       final panel = find.byType(SimpleRunPanel);
       expect(find.descendant(of: panel, matching: find.textContaining('QUEUE')), findsOneWidget);
@@ -3029,11 +3069,8 @@ void main() {
       c.read(simpleRunPlanProvider.notifier).load(c.read(simpleRunProvider).targets[1].steps);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
-        child: MaterialApp(
-            home: Scaffold(
-                body: Center(
-                    child: SimpleRunSheet(
-                        editing: 'M42', onShowSky: () {}, onPickInSky: () {}, onCreated: () => closed++)))),
+        child: _inSheet(SimpleRunSheet(
+            editing: 'M42', onShowSky: () {}, onPickInSky: () {}, onCreated: () => closed++)),
       ));
       await tester.pumpAndSettle();
       expect(find.text('Edit M42'), findsOneWidget);
@@ -3061,11 +3098,8 @@ void main() {
       c.read(simpleRunPlanProvider.notifier).load(c.read(simpleRunProvider).targets[1].steps);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
-        child: MaterialApp(
-            home: Scaffold(
-                body: Center(
-                    child: SimpleRunSheet(
-                        editing: 'M42', onShowSky: () {}, onPickInSky: () {}, onCreated: () {})))),
+        child: _inSheet(SimpleRunSheet(
+            editing: 'M42', onShowSky: () {}, onPickInSky: () {}, onCreated: () {})),
       ));
       await tester.pumpAndSettle();
       seq.updatesBeforeFail = 1; // the remove goes through; adding it back does not

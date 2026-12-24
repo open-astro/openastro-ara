@@ -222,7 +222,13 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
           mainAxisAlignment: MainAxisAlignment.end,
           spacing: AraSpace.s4,
           children: [
-            Text(updated, key: const Key('best-updated')),
+            // Smaller at large text, never cut: the title keeps its width.
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(updated, key: const Key('best-updated')),
+              ),
+            ),
             const Icon(
               Icons.refresh,
               size: 18,
@@ -864,7 +870,7 @@ String _h(double hours) {
 /// it stands and how long it stays. In the target's own [card] without the
 /// name, which is the card's title. Sideways it is low, and [picked] when it is
 /// the one beside the list.
-class _Row extends StatelessWidget {
+class _Row extends ConsumerWidget {
   const _Row({
     super.key,
     required this.row,
@@ -878,16 +884,24 @@ class _Row extends StatelessWidget {
   final bool picked;
   final VoidCallback? onTap;
 
+  /// The most that how high it stands takes from the name, at 1x text: "Now:
+  /// below the horizon" goes over two lines.
+  static const double _highWidth = 110;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final o = row.object;
     final type = _PhoneBestPageState._typeWord(context, row.type);
     final fit = _fitWord(context, o.framing).$1;
     final start = o.windowStartUtc;
     final line = [if (!card) type, ?fit].join(' · ');
-    final height = row.belowHorizon && start != null
-        ? l10n.bestFrom(_hhmm(start))
+    // Only one still to come: a window behind it says nothing about now.
+    final comes =
+        windowStateFor(o, ref.watch(clockProvider)().toUtc()) ==
+        TonightWindowState.upcoming;
+    final height = row.belowHorizon && comes
+        ? l10n.bestFrom(_hhmm(start!))
         : row.belowHorizon
         ? l10n.bestNowBelow
         : l10n.planAltitudeUp(o.altitudeDeg.round());
@@ -904,6 +918,7 @@ class _Row extends StatelessWidget {
         Text(
           height,
           key: Key('best-altitude-${o.id}'),
+          textAlign: large ? null : TextAlign.end,
           style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
         ),
         Text(l10n.bestHoursLeft(_h(o.hoursLeft)), style: kSimpleCaption),
@@ -939,7 +954,13 @@ class _Row extends StatelessWidget {
             id: card ? 'best-card' : 'best',
           ),
           Expanded(child: words),
-          if (!large) right,
+          if (!large)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.textScalerOf(context).scale(_highWidth),
+              ),
+              child: right,
+            ),
         ],
       ),
     );
