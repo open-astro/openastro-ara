@@ -277,7 +277,7 @@ void main() {
             return;
           }
           // Upright an open card is a sheet that stands on those rows.
-          final rule = _rule('.bare #l-card', size.width, size.height);
+          final rule = _rule(':root.bare:not(.side) #l-card', size.width, size.height);
           expect(rule['bottom'], 'var(--foot, 152px)');
           final high = _px(rule['max-height']!, size.height, cover: cover(c), foot: foot);
           expect(floor - high, greaterThanOrEqualTo(math.min(covers.bottom, floor - 120)), reason: 'a sheet of $high, rows from $floor, under $covers');
@@ -293,10 +293,10 @@ void main() {
             return Rect.fromLTWH(told(c)['left']! as double, told(c)['top']! as double,
                 _px(rule['width']!, size.width), 3 * _px(button['height']!, size.height) + 12);
           }
-          final rule = _rule('.bare #bare-tools', size.width, size.height);
-          final base = _rule('#bare-tools', size.width, size.height);
-          final right = _px(rule['right'] ?? base['right']!, size.width);
-          final top = _px(base['top']!, size.height, cover: cover(c));
+          final rule = _rule(':root.bare:not(.side) #bare-tools', size.width, size.height);
+          expect(rule['right'], 'var(--right, 16px)');
+          final right = told(c)['right']! as double;
+          final top = _px(rule['top']!, size.height, cover: cover(c));
           return Rect.fromLTWH(size.width - right - 68, top, 68, 168);
         };
 

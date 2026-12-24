@@ -35,6 +35,21 @@ const double kSideBarWidth = 76;
 /// is room for, or its own width.
 const double kSidewaysPanelWidth = 332;
 
+/// Upright everything stands in one centred column, at most this wide at 1x text.
+const double kUprightColumn = 640;
+
+/// How far that column stands from each side of the safe area: the screen's
+/// inset on a phone, more on a wide screen.
+double simpleColumnMargin(BuildContext context) {
+  final safe =
+      MediaQuery.sizeOf(context).width -
+      MediaQuery.paddingOf(context).horizontal;
+  return math.max(
+    kSimpleInset,
+    (safe - kUprightColumn * simpleRailScale(context)) / 2,
+  );
+}
+
 /// The sideways phone's least distance from the screen's edges, where the
 /// phone itself asks for none.
 const EdgeInsets kSidewaysEdge = EdgeInsets.all(AraSpace.s8);

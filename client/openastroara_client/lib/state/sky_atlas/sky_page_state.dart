@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -39,6 +40,9 @@ class SkyPage {
   final WebViewController? view;
 }
 
+/// Where the page's own window stands in the app's, and how big the app's is.
+typedef _PageWindow = ({Rect at, Size app});
+
 /// The app's one planetarium page. It is loaded once, soon after the launch,
 /// and belongs to the app, not to a look: Switch look, the launch screens and
 /// the tabs only move it, so it never loads again and stays where the person
@@ -66,6 +70,12 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
 
   /// The last word on each thing the page can be told.
   final _now = <String, Map<String, Object?>>{};
+
+  /// Where Simple Mode's controls are, as it said it: from the app's edges.
+  Map<String, Object?>? _cover;
+
+  /// On Linux only.
+  _PageWindow? _window;
 
   StellariumServer? _server;
   StreamSubscription<Map<String, Object?>>? _events;
@@ -193,13 +203,59 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
 
   /// How a thing is now, named by its `type`. Said once, and again to a page
   /// that had to load again.
-  void tell(Map<String, Object?> now) {
+  void tell(Map<String, Object?> said) {
+    final cover = said['type'] == 'cover';
+    if (cover) _cover = said;
+    final now = cover ? _fromItsWindow(said) : said;
     final type = now['type']! as String;
     if (mapEquals(_now[type], now)) return;
     _now[type] = now;
     if (type == 'site') _sites++;
     _push(now);
     if (type == 'site') _pickStands();
+  }
+
+  /// On Linux the page's window stands at [bounds] in the app's, of the size
+  /// [app], clear of the app's controls. It hears of them again then.
+  void standsAt(Rect bounds, Size app) {
+    final window = (at: bounds, app: app);
+    if (window == _window) return;
+    _window = window;
+    if (_cover case final cover?) tell(cover);
+  }
+
+  /// The least room the page keeps to the edge of its own window.
+  static const _edge = 8.0;
+
+  /// How far under the app's top edge the page's upright buttons stand with
+  /// nothing over them (assets/stellarium/index.html).
+  static const _toolsTop = 88.0;
+
+  /// [cover] as it is from the edges of the page's own window: that is cut to
+  /// what the controls leave free, so what is outside it takes no room inside.
+  Map<String, Object?> _fromItsWindow(Map<String, Object?> cover) {
+    final window = _window;
+    if (!ownWindow || window == null) return cover;
+    final (:at, :app) = window;
+    double said(String key) => (cover[key] as num? ?? 0).toDouble();
+    double inside(String key, double outside) =>
+        math.max(_edge, said(key) - outside);
+    return {
+      ...cover,
+      'left': inside('left', at.left),
+      'right': inside('right', app.width - at.right),
+      'foot': inside('foot', app.height - at.bottom),
+      if (cover.containsKey('top')) ...{
+        'top': inside('top', at.top),
+        // The app's own cards are beside the window. The page's line of advice
+        // still leaves while one is open.
+        'pick': 0.0,
+        'pickHigh': 0.0,
+        'filled': 0.0,
+        'quiet': said('pick') > 0 || said('filled') > 0,
+      } else
+        'px': math.max(_edge - _toolsTop, said('px') - at.top),
+    };
   }
 
   // Simple Mode's pick outlives a look, a rig and a site as the page does, and its

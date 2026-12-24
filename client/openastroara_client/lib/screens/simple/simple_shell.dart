@@ -2168,25 +2168,20 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         : phone || slimPick
         ? aboveRow
         : kSimpleInset * 2 + 40;
-    // On a phone the sky page's own buttons (Layers, Framing, the hours) move
-    // down under the steps and the status card, which would cover them.
+    // The sky page's own buttons (Layers, Framing, the hours) move down under the
+    // steps and the status card, which would cover them.
     // They hide while a panel or window is open: it covers only some of them.
     if (skyAsked) {
       var under = railTop;
       if (simplePreflightRow) {
         under = railTop + _simplePreflightRowHeight + AraSpace.s8;
       }
-      final cardRight =
-          kSimpleInset + (pillsBesideRail ? railShift : 0) + _messagesCardWidth;
-      // Upright the card has the whole row; sideways only a wide one gets there.
-      if (_messagesHeight > 0 && (deck || cardRight > safeWidth - _kSkyButtons)) {
+      // Upright the card has the whole row.
+      if (_messagesHeight > 0) {
         under = math.max(under, messagesTop + _messagesHeight + AraSpace.s8);
       }
-      // They stay on the screen, whatever covers them.
-      // Upright a stack of three; sideways two rows of them, but for a small
-      // phone, which has no hours.
-      final lowest =
-          height - aboveRow - (deck ? 176 : safeWidth >= 760 ? 109 : 44);
+      // They stay on the screen, whatever covers them: a stack of three.
+      final lowest = height - aboveRow - 176;
       final told = side
           // Sideways the page runs under the app's controls to the screen's
           // edges, so it hears where they are, in px from each edge.
@@ -2207,22 +2202,22 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                   ? _sideNarrow(context, sideRoom)
                   : 0.0,
             }
+          // Upright it has the safe area, and its sheets and buttons line up
+          // with the app's own column. No 'top': that is what says sideways.
           : {
-        'type': 'cover',
-        'px': !small
-            ? 0.0
-            : math.max(0.0, math.min(under, lowest) - _kSkyTop).roundToDouble(),
-        'foot': !small
-            ? 0.0
-            : _slimPickHeight > 0
-            ? (pickBottom + _slimPickHeight + AraSpace.s8).roundToDouble()
-            : aboveRow.roundToDouble(),
-        // Not under the rig card that shows by itself: it has no x, and the
-        // sky is for planning without a rig too.
-        'behind':
-            small &&
-            (opened || (rigCardShown && cardNarrow) || infoOverMessages),
-      };
+              'type': 'cover',
+              'px': math
+                  .max(0.0, math.min(under, lowest) - _kSkyTop)
+                  .roundToDouble(),
+              'foot': _slimPickHeight > 0
+                  ? (pickBottom + _slimPickHeight + AraSpace.s8).roundToDouble()
+                  : aboveRow.roundToDouble(),
+              'left': simpleColumnMargin(context),
+              'right': simpleColumnMargin(context),
+              // Not under the rig card that shows by itself: it has no x, and
+              // the sky is for planning without a rig too.
+              'behind': opened || (rigCardShown && cardNarrow),
+            };
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ref
@@ -3948,11 +3943,9 @@ class _FrameHistogram extends ConsumerWidget {
 /// The sideways histogram at its widest at 1x text (pt-BR), with a gap.
 const double _kSideHistogram = 190;
 
-/// Where the sky page puts its own buttons with nothing over them, and how far
-/// from its right edge they and their cards reach on a phone held sideways
+/// Where the sky page puts its own buttons upright with nothing over them
 /// (assets/stellarium/index.html).
 const double _kSkyTop = 88;
-const double _kSkyButtons = 386;
 
 /// On a phone held sideways: that page's column of buttons with the gap beside
 /// it, and how wide its cards are; the picked object's grows with the text.

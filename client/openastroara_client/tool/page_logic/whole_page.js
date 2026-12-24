@@ -86,7 +86,8 @@ async function openPage(query = {}, { answer = () => undefined, app = () => unde
   const sky = { tilt };
   let now = Date.UTC(2026, 11, 16, 22), stel, ready, nextTimer = 1;
   const byId = (id) => (els[id] = els[id] || element(id));
-  const root = element('html');
+  const root = element('html'), told = {};
+  Object.assign(root.style, { setProperty: (k, v) => { told[k] = v; }, getPropertyValue: (k) => told[k] || '' });
   const rows = ['dsos', 'dss'].map((d) => { const e = element(); e.dataset.disp = d; return e; });
   class Xhr {}
   Xhr.prototype.open = Xhr.prototype.send = Xhr.prototype.abort = function () {};
