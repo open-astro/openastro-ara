@@ -5,15 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/saved_server_state.dart' show activeServerProvider;
+import '../../state/simple_mode_state.dart' show companionModeProvider;
 import '../../state/simple_preflight_state.dart';
-import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import '../../widgets/emergency_stop_button.dart';
 import 'companion_portrait_shell.dart';
 import 'phone_sheet.dart';
-import 'simple_shell.dart' show SimplePanel, kSimpleInset, kSimpleStopSize, simpleRailScale;
+import 'simple_shell.dart' show SimplePanel, kSimpleInset, simpleRailScale;
 
 /// Where the menu of a page over the main screen leads: a mode, another page,
 /// or Info (neither).
@@ -61,10 +59,11 @@ class PhoneTool {
   final bool lit;
 }
 
-/// A page over the main screen on a phone held upright: the page, over a bottom
-/// bar with the menu, the page's own buttons ([PhonePageTools]) and STOP, each
-/// where the main screen's deck has it. Any other window has [other] under the
-/// page. The page keeps its state when the phone turns.
+/// A page over the main screen on a phone: the page, over a bottom bar with the
+/// menu, the page's own buttons ([PhonePageTools]) and STOP, each where the main
+/// screen's deck has it; held sideways, beside a bar down the right. Any other
+/// window has [other] under the page. The page keeps its state when the phone
+/// turns.
 class PhonePageFrame extends ConsumerStatefulWidget {
   const PhonePageFrame({
     super.key,
@@ -93,6 +92,9 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
   /// Whether a [PhonePageSheet] is open. Never disposed: one that closes with
   /// its page says so a frame later.
   final _sheet = ValueNotifier(false);
+
+  /// STOP keeps its hold while the bar changes its shape around it.
+  final _stopKey = GlobalKey(debugLabel: 'page STOP');
   var _menu = false;
 
   @override
@@ -103,26 +105,38 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
 
   void _close() => setState(() => _menu = false);
 
+  /// Sideways the page keeps the bar's 8 px from the window's left edge where
+  /// no camera cutout already does.
+  static MediaQueryData _inside(MediaQueryData data, {required bool side}) =>
+      !side || data.padding.left >= kSidewaysEdge.left
+      ? data
+      : data.copyWith(
+          padding: data.padding.copyWith(left: kSidewaysEdge.left),
+        );
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final upright = companionPortrait(context, ref);
+    final phone = ref.watch(companionModeProvider);
+    final side = companionSideways(context, ref);
     // A page that is none of the app's own places (the wizard) is left by its
     // own way out, not by the menu.
     final go = widget.page == null && widget.icon == null
         ? null
         : ref.watch(phoneNavProvider);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final open = _menu && upright && go != null;
+    final open = _menu && phone && go != null;
     final page = widget.page;
-    final bar = !upright
+    final bar = !phone
         ? widget.other
         : ValueListenableBuilder(
             valueListenable: _sheet,
             builder: (context, sheet, child) =>
-                _BarHeight(sheet: sheet, child: child!),
+                _BarHeight(sheet: sheet, beside: side, child: child!),
             child: Padding(
-            padding: const EdgeInsets.fromLTRB(
+            padding: side
+                ? const EdgeInsets.only(left: AraSpace.s8)
+                : const EdgeInsets.fromLTRB(
               kSimpleInset,
               AraSpace.s8,
               kSimpleInset,
@@ -131,9 +145,11 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
             child: ValueListenableBuilder(
               valueListenable: _tools,
               builder: (context, tools, _) => _PageBar(
+                side: side,
                 icon: page?.icon ?? widget.icon ?? Icons.apps,
                 label: page?.labelOf(l10n) ?? widget.label ?? l10n.shellMenu,
                 tools: tools,
+                stop: CompanionStop(key: _stopKey),
                 menuOpen: open,
                 onMenu: go == null ? null : () => setState(() => _menu = !_menu),
               ),
@@ -150,27 +166,37 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
         if (!popped) _close();
       },
       child: _PhonePageScope(
-        upright: upright,
+        phone: phone,
         tools: _tools,
         sheet: _sheet,
         child: Material(
-          color: upright ? AraColors.bgPrimary : AraColors.bgPanel,
+          color: phone ? AraColors.bgPrimary : AraColors.bgPanel,
           child: Padding(
             padding: EdgeInsets.only(bottom: keyboard),
             child: MediaQuery.removeViewInsets(
               context: context,
               removeBottom: true,
-              child: Column(
+              // One kind of widget both ways, so the page keeps its state.
+              child: Flex(
+                direction: side ? Axis.horizontal : Axis.vertical,
+                crossAxisAlignment: side
+                    ? CrossAxisAlignment.stretch
+                    : CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Stack(
                       children: [
                         Positioned.fill(
                           child: Builder(
-                            builder: (context) => MediaQuery.removePadding(
-                              context: context,
-                              // Sideways a page with no bar runs to the edge.
-                              removeBottom: bar != null,
+                            builder: (context) => MediaQuery(
+                              data: _inside(
+                                MediaQuery.of(context).removePadding(
+                                  // Sideways a page with no bar runs to the edge.
+                                  removeBottom: bar != null && !side,
+                                  removeRight: side,
+                                ),
+                                side: side,
+                              ),
                               child: widget.child,
                             ),
                           ),
@@ -184,11 +210,17 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                             ),
                           ),
                           Positioned.fill(
-                            left: kSimpleInset,
-                            right: kSimpleInset,
+                            left: side ? 0 : kSimpleInset,
+                            right: side ? 0 : kSimpleInset,
                             child: SafeArea(
+                              right: !side,
+                              minimum: side
+                                  ? kSidewaysEdge.copyWith(right: 0)
+                                  : EdgeInsets.zero,
                               child: Align(
-                                alignment: Alignment.bottomCenter,
+                                alignment: side
+                                    ? Alignment.topCenter
+                                    : Alignment.bottomCenter,
                                 child: CompanionMenu(
                                   current: null,
                                   page: page,
@@ -206,7 +238,15 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                       ],
                     ),
                   ),
-                  if (bar != null) SafeArea(top: false, child: bar),
+                  if (bar != null)
+                    SafeArea(
+                      left: !side,
+                      top: side,
+                      minimum: side
+                          ? kSidewaysEdge.copyWith(left: 0)
+                          : EdgeInsets.zero,
+                      child: bar,
+                    ),
                 ],
               ),
             ),
@@ -219,31 +259,36 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
 
 class _PhonePageScope extends InheritedWidget {
   const _PhonePageScope({
-    required this.upright,
+    required this.phone,
     required this.tools,
     required this.sheet,
     required super.child,
   });
 
-  final bool upright;
+  final bool phone;
   final ValueNotifier<List<PhoneTool>> tools;
   final ValueNotifier<bool> sheet;
 
   @override
   bool updateShouldNotify(_PhonePageScope old) =>
-      upright != old.upright || tools != old.tools;
+      phone != old.phone || tools != old.tools;
 }
 
-/// The bottom bar of the page on top on an upright phone, for the messages,
-/// which are drawn over the pages: its height, and whether one of the page's
-/// sheets stands on it. Null: no such page.
-final phonePageBar = ValueNotifier<({double height, bool sheet})?>(null);
+/// The bar of the page on top on a phone, for the messages, which are drawn
+/// over the pages: its height (null: held sideways it is beside the page, not
+/// under it), and whether one of the page's sheets is open. Null: no such page.
+final phonePageBar = ValueNotifier<({double? height, bool sheet})?>(null);
 
 /// Says the height of [child] to [phonePageBar] for as long as it is there.
 class _BarHeight extends StatefulWidget {
-  const _BarHeight({required this.sheet, required this.child});
+  const _BarHeight({
+    required this.sheet,
+    required this.beside,
+    required this.child,
+  });
 
   final bool sheet;
+  final bool beside;
   final Widget child;
 
   @override
@@ -259,7 +304,10 @@ class _BarHeightState extends State<_BarHeight> {
     final top = _bars.lastOrNull;
     phonePageBar.value = top == null || !top.mounted
         ? null
-        : (height: top._height, sheet: top.widget.sheet);
+        : (
+            height: top.widget.beside ? null : top._height,
+            sheet: top.widget.sheet,
+          );
   });
 
   @override
@@ -318,12 +366,22 @@ class _RenderMeasured extends RenderProxyBox {
   }
 }
 
-/// Whether [context] is a page in an upright phone's [PhonePageFrame]: it then
+/// Whether [context] is a page in a phone's [PhonePageFrame]: it then
 /// takes a [PhonePageHeader], puts its buttons in the bar, and draws no STOP of
 /// its own.
 bool phonePageOf(BuildContext context) =>
-    context.dependOnInheritedWidgetOfExactType<_PhonePageScope>()?.upright ??
+    context.dependOnInheritedWidgetOfExactType<_PhonePageScope>()?.phone ??
     false;
+
+/// Whether [context] is such a page with the phone held sideways: a low header,
+/// and the page's parts beside each other, in rows as high as the panels'.
+bool phonePageSideways(BuildContext context) =>
+    phonePageOf(context) && phoneIsSideways(context);
+
+/// The margins of a page's parts sideways: level with the bar at the bottom,
+/// and up to it at the right, where the bar has a margin of its own.
+double phonePageFoot(BuildContext context) =>
+    math.max(kSidewaysEdge.bottom, MediaQuery.paddingOf(context).bottom);
 
 /// Puts [tools] in the bottom bar of the page's frame; no more than three.
 class PhonePageTools extends StatefulWidget {
@@ -364,13 +422,15 @@ class _PhonePageToolsState extends State<PhonePageTools> {
 }
 
 /// A page's title on an upright phone: a round Back button, the name in large
-/// letters, and [about] at the right.
+/// letters, and [about] at the right. Sideways one low row, [about] against its
+/// right edge at the width it needs, the title a little smaller rather than cut.
 class PhonePageHeader extends StatelessWidget {
   const PhonePageHeader({
     super.key,
     required this.title,
     this.titleKey,
     this.about,
+    this.note,
     this.onBack,
     this.backKey,
   });
@@ -379,12 +439,126 @@ class PhonePageHeader extends StatelessWidget {
   final Key? titleKey;
   final Widget? about;
 
+  /// Sideways, before [about], as long as the title leaves it the room.
+  final String? note;
+
   /// Null: the page closes.
   final VoidCallback? onBack;
   final Key? backKey;
 
+  /// The sideways header at 1x text, its margins with it.
+  static const double sidewaysHeight = 55;
+
+  Widget _sideways(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(0, kSidewaysEdge.top, 0, 3),
+    child: LayoutBuilder(
+      builder: (context, room) => Row(
+        spacing: AraSpace.s8,
+        children: [
+          IconButton(
+            key: backKey,
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+            alignment: Alignment.centerLeft,
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            // Smaller than the finger's 44 px, for the height.
+            icon: const DecoratedBox(
+              decoration: BoxDecoration(
+                color: AraColors.bgInput,
+                shape: BoxShape.circle,
+              ),
+              child: SizedBox.square(
+                dimension: 36,
+                child: Icon(
+                  Icons.arrow_back,
+                  size: 20,
+                  color: AraColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, left) => _name(context, left.maxWidth),
+            ),
+          ),
+          if (about != null)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: room.maxWidth * 0.65),
+              child: DefaultTextStyle.merge(
+                style: kSimpleUnit,
+                textAlign: TextAlign.right,
+                child: about!,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  /// The title, and [note] after it, in [room].
+  Widget _name(BuildContext context, double room) {
+    final small = MediaQuery.textScalerOf(context);
+    final large = small.clamp(maxScaleFactor: _maxTitleScale);
+    final style = kSimpleHeading.copyWith(
+      fontSize: AraFontSize.simpleReading,
+      fontWeight: FontWeight.w700,
+    );
+    double wide(String text, TextStyle style, TextScaler scaler) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width.ceilToDouble() + 1;
+      painter.dispose();
+      return width;
+    }
+
+    final needs = wide(title, style, large);
+    final note = this.note;
+    return Row(
+      spacing: AraSpace.s4,
+      children: [
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              key: titleKey,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textScaler: large,
+              style: style.copyWith(
+                fontSize:
+                    AraFontSize.simpleReading *
+                    (room / needs).clamp(_leastTitle, 1),
+              ),
+            ),
+          ),
+        ),
+        if (note != null &&
+            needs + AraSpace.s12 + wide(note, kSimpleUnit, small) <= room)
+          Padding(
+            padding: const EdgeInsets.only(right: AraSpace.s4),
+            child: Text(note, maxLines: 1, style: kSimpleUnit),
+          ),
+      ],
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => phoneIsSideways(context)
+      ? _sideways(context)
+      : Padding(
     padding: const EdgeInsets.fromLTRB(12, 10, 16, 6),
     child: Row(
       children: [
@@ -437,6 +611,9 @@ class PhonePageHeader extends StatelessWidget {
 
 const _maxTitleScale = 1.3;
 
+/// The smallest a sideways title gets, of its size, before it is cut.
+const _leastTitle = 0.6;
+
 /// A page's top on an upright phone in place of [bar]: a [PhonePageHeader].
 PreferredSizeWidget pageBar(
   BuildContext context,
@@ -447,7 +624,13 @@ PreferredSizeWidget pageBar(
   if (!phonePageOf(context)) return bar;
   return PreferredSize(
     preferredSize: Size.fromHeight(
-      math.max(60, MediaQuery.textScalerOf(context).scale(24) * 1.4 + 16),
+      phoneIsSideways(context)
+          // Two lines of [about] at large text.
+          ? math.max(
+              PhonePageHeader.sidewaysHeight,
+              MediaQuery.textScalerOf(context).scale(13) * 2.8 + 11,
+            )
+          : math.max(60, MediaQuery.textScalerOf(context).scale(24) * 1.4 + 16),
     ),
     child: SafeArea(
       bottom: false,
@@ -545,12 +728,20 @@ class PhonePageSheet extends StatefulWidget {
     super.key,
     required this.title,
     this.about,
+    this.columns = 1,
+    this.width,
     required this.onClose,
     required this.child,
   });
 
   final String title;
   final Widget? about;
+
+  /// Sideways ([PhoneSheet.columns]).
+  final int columns;
+
+  /// Sideways at 1x text; null: a panel's width for each column.
+  final double? width;
   final VoidCallback onClose;
   final Widget child;
 
@@ -598,12 +789,18 @@ class _PhonePageSheetState extends State<PhonePageSheet> {
           ),
         ),
         Positioned.fill(
-          left: kSimpleInset,
-          right: kSimpleInset,
-          top: kSimpleInset,
-          child: Align(
-            alignment: Alignment.bottomCenter,
+          left: phoneIsSideways(context)
+              ? math.max(AraSpace.s8, MediaQuery.paddingOf(context).left)
+              : kSimpleInset,
+          right: phoneIsSideways(context) ? 0 : kSimpleInset,
+          top: phoneIsSideways(context) ? AraSpace.s8 : kSimpleInset,
+          bottom: phoneIsSideways(context)
+              ? math.max(AraSpace.s8, MediaQuery.paddingOf(context).bottom)
+              : 0,
+          child: _PageSheetPlace(
+            width: widget.width ?? kSidewaysPanelWidth * widget.columns,
             child: PhoneSheet(
+              columns: widget.columns,
               title: widget.title,
               about: widget.about,
               onClose: widget.onClose,
@@ -616,27 +813,55 @@ class _PhonePageSheetState extends State<PhonePageSheet> {
   );
 }
 
+/// Over the bar at its width; sideways beside the bar, in the bottom corner, as
+/// wide as its columns need.
+class _PageSheetPlace extends StatelessWidget {
+  const _PageSheetPlace({required this.width, required this.child});
+
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final side = phoneIsSideways(context);
+    return Align(
+      alignment: side ? Alignment.bottomRight : Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: side
+              ? width * simpleRailScale(context)
+              : double.infinity,
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// The bar itself: the deck's panel, menu button and STOP, with the page's
 /// buttons between them. Large text gives the buttons a row of their own.
-class _PageBar extends ConsumerWidget {
+class _PageBar extends StatelessWidget {
   const _PageBar({
+    required this.side,
     required this.icon,
     required this.label,
     required this.tools,
+    required this.stop,
     required this.menuOpen,
     required this.onMenu,
   });
 
+  final bool side;
   final IconData icon;
   final String label;
   final List<PhoneTool> tools;
+  final Widget stop;
   final bool menuOpen;
   final VoidCallback? onMenu;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final scale = simpleRailScale(context);
-    final stopSize = kSimpleStopSize * scale;
     final menu = onMenu == null
         ? const SizedBox.shrink()
         : CompanionMenuButton(
@@ -644,18 +869,30 @@ class _PageBar extends ConsumerWidget {
             label: label,
             semanticLabel: context.l10n.shellModeSemantics(label),
             open: menuOpen,
-            width: 72 * scale,
+            width: side ? double.infinity : 72 * scale,
             onTap: onMenu!,
           );
-    final stop = SizedBox.square(
-      dimension: stopSize,
-      child: EmergencyStopButton(
-        compact: true,
-        enabled:
-            ref.watch(serverLinkUpProvider) ||
-            ref.watch(activeServerProvider) != null,
-      ),
-    );
+    if (side) {
+      return SizedBox(
+        width: kSideBarWidth * scale,
+        child: CompanionSideBarFrame(
+          stop: stop,
+          children: [
+            menu,
+            for (final t in tools)
+              CompanionDeckButton(
+                key: t.key,
+                icon: t.icon,
+                label: t.label,
+                selected: t.selected,
+                lit: t.lit,
+                onTap: t.onTap,
+                width: double.infinity,
+              ),
+          ],
+        ),
+      );
+    }
     Widget tool(PhoneTool t) => Expanded(
       child: CompanionDeckButton(
         key: t.key,

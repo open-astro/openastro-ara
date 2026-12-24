@@ -8,7 +8,7 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import 'simple_message_pills.dart';
-import 'simple_preview_panel.dart' show SimpleStatusPill;
+import 'simple_preview_panel.dart' show SimpleSideStatus, SimpleStatusPill;
 import 'simple_shell.dart' show kSimpleMessagesMaxWidth, simpleFrost;
 
 /// The status card, top left (#1782): what the rig is doing (the status
@@ -30,7 +30,19 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
     this.folded = false,
     this.wordsFirst = false,
     this.onFold,
+    this.side,
+    this.header = false,
+    this.statusHidden = false,
   });
+
+  /// On a phone held sideways, where guiding's graph is in its line.
+  final SimpleSideStatus? side;
+
+  /// Sideways, in a panel's header: the messages alone, on one line.
+  final bool header;
+
+  /// The messages alone: a panel has the row, or the full picture shows.
+  final bool statusHidden;
 
   /// One line high: a panel starts right under it ([SimpleMessageFold]).
   final bool folded;
@@ -89,7 +101,23 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
       onOpen: widget.onOpen,
       hairlineBelow: messages.isNotEmpty,
       firstOnly: folded,
+      side: widget.side,
     );
+    if (widget.header) {
+      return Stack(
+        children: [
+          // Kept, for what its lines remember.
+          Offstage(child: status),
+          SimpleMessagePills(
+            key: _pillsKey,
+            maxHeight: double.infinity,
+            header: true,
+            onOpen: widget.onOpen,
+            onFold: widget.onFold,
+          ),
+        ],
+      );
+    }
     final pills = SimpleMessagePills(
       key: _pillsKey,
       inCard: true,
@@ -97,6 +125,7 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
       folded: folded,
       countOnly: countOnly,
       onFold: widget.onFold,
+      side: widget.side != null,
       maxHeight: widget.maxHeight.isFinite
           ? math.max(0, widget.maxHeight - _linesHeight)
           : widget.maxHeight,
@@ -131,7 +160,10 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [status, pills],
+                    children: [
+                      Offstage(offstage: widget.statusHidden, child: status),
+                      pills,
+                    ],
                   ),
           ),
         ),

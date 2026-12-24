@@ -10,17 +10,31 @@ import '../../theme/ara_metrics.dart';
 /// Home; No says where to point and starts from where the mount points once
 /// the user presses Start. Returns the start mode ([PolarAlignStartModes]),
 /// or null when the user cancels.
-Future<String?> askPoleStar(BuildContext context, {required bool southern}) =>
+///
+/// [sideways]: on a phone held sideways the two answers stand side by side.
+Future<String?> askPoleStar(
+  BuildContext context, {
+  required bool southern,
+  bool sideways = false,
+}) =>
     showDialog<String>(
       context: context,
       barrierColor: AraColors.dialogScrim,
-      builder: (_) => SimplePoleStarQuestion(southern: southern),
+      builder: (_) =>
+          SimplePoleStarQuestion(southern: southern, sideways: sideways),
     );
 
 /// The question's dialog: the two answers, then (after No) where to point and
 /// Start. Scrolls on a short screen; every button at least 44 px high.
 class SimplePoleStarQuestion extends StatefulWidget {
-  const SimplePoleStarQuestion({super.key, required this.southern});
+  const SimplePoleStarQuestion({
+    super.key,
+    required this.southern,
+    this.sideways = false,
+  });
+
+  /// Low and wide: the answers side by side, or the second is out of sight.
+  final bool sideways;
 
   /// The site is south of the equator: σ Octantis, and point north.
   final bool southern;
@@ -88,6 +102,20 @@ class _SimplePoleStarQuestionState extends State<SimplePoleStarQuestion> {
           );
   }
 
+  /// Side by side only while each has room for its words.
+  List<Widget> _answers(List<Widget> answers) =>
+      widget.sideways && MediaQuery.textScalerOf(context).scale(1) <= 1.3
+      ? [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AraSpace.s12,
+              children: [for (final a in answers) Expanded(child: a)],
+            ),
+          ),
+        ]
+      : answers;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -123,6 +151,7 @@ class _SimplePoleStarQuestionState extends State<SimplePoleStarQuestion> {
               style: kSimpleHeading,
             ),
             Text(l10n.paHerePoleBody, style: kSimpleText.copyWith(height: 1.5)),
+            ..._answers([
             _answer(
               key: const Key('simple-pole-star-yes'),
               title: l10n.paHerePoleYes,
@@ -140,6 +169,7 @@ class _SimplePoleStarQuestionState extends State<SimplePoleStarQuestion> {
               primary: false,
               onPressed: () => setState(() => _pointing = true),
             ),
+            ]),
           ];
     return Dialog(
       key: const Key('simple-pole-star'),
@@ -149,7 +179,7 @@ class _SimplePoleStarQuestionState extends State<SimplePoleStarQuestion> {
         borderRadius: BorderRadius.circular(AraRadius.pill),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: BoxConstraints(maxWidth: widget.sideways ? 640 : 560),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(22),
           child: Column(

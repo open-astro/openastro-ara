@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
@@ -788,7 +789,13 @@ class _BottomNavBar extends StatelessWidget {
         color: AraColors.bgPanel,
         border: Border(top: BorderSide(color: AraColors.border)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      // Back clears the camera cutout of a phone held sideways.
+      padding: EdgeInsets.fromLTRB(
+        math.max(16, MediaQuery.paddingOf(context).left),
+        12,
+        16,
+        12,
+      ),
       // A small phone, or large letters on any phone: Next takes a line of its
       // own, so neither Skip nor Save Profile is cut off.
       child: width < MediaQuery.textScalerOf(context).scale(340)

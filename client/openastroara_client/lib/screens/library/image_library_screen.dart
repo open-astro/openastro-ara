@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/library/live_library.dart';
+import '../../services/library_api.dart' show LibraryClient;
 import '../../state/faults/fault_feed_state.dart';
 import '../../state/library/library_selection.dart';
 import '../../state/library/mosaics_state.dart';
@@ -15,6 +17,7 @@ import '../../state/library/live_library_state.dart';
 import '../../state/library/session_delete_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../theme/ara_metrics.dart';
 import '../../state/backup/backup_stream_state.dart';
 import '../../widgets/imaging/fault_panel.dart'
     show FaultGroupTile, groupFaultRows;
@@ -24,6 +27,7 @@ import '../../widgets/library/mosaics_section.dart';
 import '../../widgets/library/frame_thumbnail.dart';
 import '../../widgets/library/load_more_button.dart';
 import '../calibration/calibration_screen.dart';
+import '../simple/simple_device_windows.dart' show simpleClockTime;
 import '../simple/phone_page.dart';
 import '../simple/phone_sheet.dart';
 import 'live_frame_viewer_screen.dart';
@@ -49,6 +53,26 @@ const _monthNames = [
 String _friendlyDate(DateTime utc) {
   final d = utc.toLocal();
   return '${_monthNames[d.month - 1]} ${d.day}, ${d.year}';
+}
+
+/// The sessions that show every frame on a phone held sideways; the others
+/// show their first row.
+class _OpenSessions extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void toggle(String id) =>
+      state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
+}
+
+final _openSessionsProvider =
+    NotifierProvider.autoDispose<_OpenSessions, Set<String>>(_OpenSessions.new);
+
+/// Frames beside each other on a phone held sideways: fewer at large text, so
+/// the words under each stay whole.
+int _sidewaysAcross(BuildContext context, double width) {
+  final scale = MediaQuery.textScalerOf(context).scale(1);
+  return math.max(1, (width / (118 * math.max(1, scale / 1.4) + 8)).ceil());
 }
 
 /// Image Library per playbook §40 — 12f.2: live over `/api/v1/sessions` +
@@ -138,6 +162,7 @@ class ImageLibraryScreen extends ConsumerWidget {
               ),
             );
           }
+          final sideways = phonePageSideways(context);
           final groups = _groupSessions(visible, grouping);
           return Column(
             children: [
@@ -150,7 +175,8 @@ class ImageLibraryScreen extends ConsumerWidget {
                   child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [
-                      const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                      if (!sideways)
+                        const SliverToBoxAdapter(child: SizedBox(height: 8)),
                       // §47 / #1146 — mosaic projects with per-panel progress;
                       // renders nothing without a server or a project.
                       const SliverToBoxAdapter(child: MosaicsSection()),
@@ -171,7 +197,9 @@ class ImageLibraryScreen extends ConsumerWidget {
                             ),
                           ),
                           _SessionFramesGrid(sessionId: s.id),
-                          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                          SliverToBoxAdapter(
+                            child: SizedBox(height: sideways ? 8 : 24),
+                          ),
                         ],
                       ],
                       if (hasMorePages)
@@ -278,7 +306,9 @@ class _GroupLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+      padding: phonePageSideways(context)
+          ? const EdgeInsets.fromLTRB(6, 6, 6, 0)
+          : const EdgeInsets.fromLTRB(20, 16, 20, 4),
       child: Text(
         label,
         style: Theme.of(
@@ -348,15 +378,18 @@ class _PhoneToolsState extends ConsumerState<_PhoneTools> {
         ),
       ],
       under: _open == _LibraryOpen.search || filter.query.isNotEmpty
-          ? const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: _SearchField(wide: true),
+          ? Padding(
+              padding: phonePageSideways(context)
+                  ? const EdgeInsets.only(bottom: 4)
+                  : const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: const _SearchField(wide: true),
             )
           : null,
       sheet: _open != _LibraryOpen.sessions
           ? null
           : PhonePageSheet(
               title: l10n.phoneSessions,
+              columns: 2,
               onClose: () => setState(() => _open = null),
               child: _sessions(filter, grouping),
             ),
@@ -708,15 +741,57 @@ class _SessionHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final filters = session.filtersUsed.join(' · ');
     final api = ref.watch(libraryApiProvider);
+    return phonePageSideways(context)
+        ? LayoutBuilder(
+            builder: (context, room) => _row(
+              context,
+              ref,
+              api,
+              across: _sidewaysAcross(context, room.maxWidth),
+            ),
+          )
+        : _row(context, ref, api);
+  }
+
+  /// [across]: held sideways, the frames in the row under it.
+  Widget _row(
+    BuildContext context,
+    WidgetRef ref,
+    LibraryClient? api, {
+    int? across,
+  }) {
+    final filters = session.filtersUsed.join(' · ');
+    final sideways = across != null;
+    final facts = [
+      _friendlyDate(session.sessionStartUtc),
+      // Sideways the button beside it says how many.
+      if (!sideways) '${session.lightFrames} lights',
+      if (session.calibrationFrames > 0)
+        '${session.calibrationFrames} calibration',
+      if (filters.isNotEmpty) filters,
+    ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      padding: sideways
+          ? const EdgeInsets.only(left: 6)
+          : const EdgeInsets.fromLTRB(20, 12, 20, 10),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: sideways
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: Column(
+            child: sideways
+                ? Semantics(
+                    header: true,
+                    child: Text(
+                      [session.targetName, ...facts].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: kSimpleUnit.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  )
+                : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -729,13 +804,7 @@ class _SessionHeader extends ConsumerWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  [
-                    _friendlyDate(session.sessionStartUtc),
-                    '${session.lightFrames} lights',
-                    if (session.calibrationFrames > 0)
-                      '${session.calibrationFrames} calibration',
-                    if (filters.isNotEmpty) filters,
-                  ].join(' · '),
+                  facts.join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -745,6 +814,7 @@ class _SessionHeader extends ConsumerWidget {
               ],
             ),
           ),
+          if (sideways) _AllFrames(sessionId: session.id, across: across),
           _SessionPaResidualBadge(sessionId: session.id),
           _SessionFaultsBadge(
             sessionId: session.id,
@@ -933,6 +1003,43 @@ class _SessionHeader extends ConsumerWidget {
   }
 }
 
+/// Sideways: every frame of the session or its first row only. Nothing when
+/// they fit in that row.
+class _AllFrames extends ConsumerWidget {
+  const _AllFrames({required this.sessionId, required this.across});
+
+  final String sessionId;
+  final int across;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final filter = ref.watch(libraryFilterProvider);
+    final frames =
+        ref.watch(sessionFramesProvider(sessionId)).value ??
+        const <LibraryFrameItem>[];
+    final count = frames.where(filter.matchesFrame).length;
+    final open = ref.watch(_openSessionsProvider).contains(sessionId);
+    if (count <= across) return const SizedBox.shrink();
+    return TextButton(
+      key: Key('library-all-$sessionId'),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        foregroundColor: AraColors.linkText,
+      ),
+      onPressed: () =>
+          ref.read(_openSessionsProvider.notifier).toggle(sessionId),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(open ? context.l10n.libraryFewer : context.l10n.libraryAll(count)),
+          Icon(open ? Icons.expand_less : Icons.expand_more, size: 18),
+        ],
+      ),
+    );
+  }
+}
+
 /// #1311 — the polar alignment left after Align during this session, measured
 /// from guiding ("PA ≥ 48″"); the tooltip carries every measurement, newest
 /// first. Nothing while loading, on error, or when the session was unguided.
@@ -1031,10 +1138,12 @@ class _SessionFramesGrid extends ConsumerWidget {
   final String sessionId;
   const _SessionFramesGrid({required this.sessionId});
 
-  static const _padding = EdgeInsets.symmetric(horizontal: 20);
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final sideways = phonePageSideways(context);
+    final padding = sideways
+        ? EdgeInsets.zero
+        : const EdgeInsets.symmetric(horizontal: 20);
     final frames = ref.watch(sessionFramesProvider(sessionId));
     final api = ref.watch(libraryApiProvider);
     return frames.when(
@@ -1052,7 +1161,7 @@ class _SessionFramesGrid extends ConsumerWidget {
       ),
       error: (e, _) => SliverToBoxAdapter(
         child: Padding(
-          padding: _padding,
+          padding: padding,
           child: Text(
             friendlyError(context.l10n, e, action: context.l10n.actionLoadFrames),
             style: Theme.of(
@@ -1065,7 +1174,7 @@ class _SessionFramesGrid extends ConsumerWidget {
         if (all.isEmpty) {
           return SliverToBoxAdapter(
             child: Padding(
-              padding: _padding,
+              padding: padding,
               child: Text(
                 'No frames recorded for this session.',
                 style: Theme.of(
@@ -1080,7 +1189,7 @@ class _SessionFramesGrid extends ConsumerWidget {
         if (list.isEmpty) {
           return SliverToBoxAdapter(
             child: Padding(
-              padding: _padding,
+              padding: padding,
               child: Text(
                 'No frames match the active filters.',
                 style: Theme.of(
@@ -1095,8 +1204,81 @@ class _SessionFramesGrid extends ConsumerWidget {
         final backupConfigured = ref.watch(
           backupStreamProvider.select((s) => s.enabled),
         );
+        Widget tile(LibraryFrameItem f) => FrameThumbnail(
+          filter: f.filterName ?? f.frameType.toUpperCase(),
+          hfr: f.hfr,
+          rating: f.rating,
+          imageUrl: api?.thumbnailUrl(f.id),
+          selected: selection.contains(f.id),
+          selectionMode: inSelectionMode,
+          // §44 badge only when a backup stream is configured, and
+          // "protected" only when mirrored to THIS desktop — sync is
+          // per-target, another machine's mirror doesn't cover us.
+          synced: frameSyncedForThisDesktop(
+            f,
+            backupConfigured: backupConfigured,
+            hostname: Platform.localHostname,
+          ),
+          onTap: () {
+            if (inSelectionMode) {
+              ref.read(librarySelectionProvider.notifier).toggle(f.id);
+            } else {
+              Navigator.of(context).push(
+                AraPageRoute<void>(
+                  builder: (_) => LiveFrameViewerScreen(frame: f),
+                ),
+              );
+            }
+          },
+          onLongPress: () {
+            // Long-press is add-only — never deselects.
+            if (!selection.contains(f.id)) {
+              ref.read(librarySelectionProvider.notifier).toggle(f.id);
+            }
+          },
+          captioned: !sideways,
+        );
+        if (sideways) {
+          final open = ref.watch(_openSessionsProvider).contains(sessionId);
+          return SliverLayoutBuilder(
+            builder: (context, room) {
+              final across = _sidewaysAcross(context, room.crossAxisExtent);
+              return SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: across,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 8,
+                  mainAxisExtent:
+                      80 + MediaQuery.textScalerOf(context).scale(12) * 1.6,
+                ),
+                itemCount: open ? list.length : math.min(across, list.length),
+                itemBuilder: (context, i) {
+                  final f = list[i];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: 80, child: tile(f)),
+                      ExcludeSemantics(
+                        child: Text(
+                          '${f.filterName ?? f.frameType.toUpperCase()} · '
+                          '${simpleClockTime(f.capturedUtc.toLocal())}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: kSimpleCaption.copyWith(
+                            color: AraColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          );
+        }
         return SliverPadding(
-          padding: _padding,
+          padding: padding,
           sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 132,
@@ -1106,39 +1288,7 @@ class _SessionFramesGrid extends ConsumerWidget {
             itemCount: list.length,
             itemBuilder: (context, i) {
               final f = list[i];
-              return FrameThumbnail(
-                filter: f.filterName ?? f.frameType.toUpperCase(),
-                hfr: f.hfr,
-                rating: f.rating,
-                imageUrl: api?.thumbnailUrl(f.id),
-                selected: selection.contains(f.id),
-                selectionMode: inSelectionMode,
-                // §44 badge only when a backup stream is configured, and
-                // "protected" only when mirrored to THIS desktop — sync is
-                // per-target, another machine's mirror doesn't cover us.
-                synced: frameSyncedForThisDesktop(
-                  f,
-                  backupConfigured: backupConfigured,
-                  hostname: Platform.localHostname,
-                ),
-                onTap: () {
-                  if (inSelectionMode) {
-                    ref.read(librarySelectionProvider.notifier).toggle(f.id);
-                  } else {
-                    Navigator.of(context).push(
-                      AraPageRoute<void>(
-                        builder: (_) => LiveFrameViewerScreen(frame: f),
-                      ),
-                    );
-                  }
-                },
-                onLongPress: () {
-                  // Long-press is add-only — never deselects.
-                  if (!selection.contains(f.id)) {
-                    ref.read(librarySelectionProvider.notifier).toggle(f.id);
-                  }
-                },
-              );
+              return tile(f);
             },
           ),
         );

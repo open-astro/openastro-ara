@@ -25,6 +25,18 @@ class SimplePolarScreen extends SimpleScreen {
   @override
   Widget panel(SimpleScreenHost host) => const SimplePolarPanel();
 
+  /// Wide while the bolts are turned, to be read from beside the mount.
+  @override
+  int phoneColumns(WidgetRef ref) => ref.watch(simplePolarWideProvider) ? 2 : 1;
+
+  /// In the narrow panel the steps are under the title, which leaves them no
+  /// room beside it.
+  @override
+  Widget? phoneSteps(BuildContext context, WidgetRef ref) =>
+      ref.watch(simplePolarWideProvider) && simplePolarStepsInTitle(context)
+      ? const SimplePolarSteps()
+      : null;
+
   @override
   Widget get shutter => const SimplePolarShutter();
 

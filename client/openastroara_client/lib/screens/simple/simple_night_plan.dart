@@ -21,6 +21,7 @@ import '../../util/session_planner.dart';
 import '../../widgets/adaptive_controls.dart';
 import 'phone_sheet.dart';
 import 'simple_plan_panel.dart' show simpleSelectionOf;
+import 'simple_plan_sideways.dart' show SideFoot, SideLayout;
 import 'simple_preview_panel.dart' show formatExposure;
 import 'simple_shell.dart' show SimpleSegments;
 
@@ -257,6 +258,18 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
             ),
         ],
     ];
+    final add = Text(
+      _adding
+          ? l10n.nightPlanAdding
+          : l10n.nightPlanAdd(
+              plan == null || plan.targets.isEmpty
+                  ? s.targetCount
+                  : plan.targets.length,
+            ),
+    );
+    final onAdd = busy || plan == null || plan.targets.isEmpty
+        ? null
+        : () => _add(plan, s.overheads);
     final foot = Row(
           mainAxisAlignment: MainAxisAlignment.end,
           spacing: AraSpace.s8,
@@ -269,23 +282,45 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
             Flexible(
               child: FilledButton(
                 key: const Key('simple-night-plan-add'),
-                onPressed: busy || plan == null || plan.targets.isEmpty
-                    ? null
-                    : () => _add(plan, s.overheads),
-                child: Text(
-                  _adding
-                      ? l10n.nightPlanAdding
-                      : l10n.nightPlanAdd(
-                          plan == null || plan.targets.isEmpty
-                              ? s.targetCount
-                              : plan.targets.length,
-                        ),
-                ),
+                onPressed: onAdd,
+                child: add,
               ),
             ),
           ],
         );
     const key = Key('simple-night-plan');
+    // Sideways: the hours on the left, what Ara suggests on the right.
+    if (PhoneLook.sidewaysOf(context)) {
+      final split = lines.indexWhere((line) => line is Divider);
+      return SideLayout(
+        key: key,
+        // The words last: the choices show without a scroll.
+        columns: [
+          PanelLines(lines: [...lines.sublist(2, split), lines[1]]),
+          PanelLines(lines: lines.sublist(split + 1)),
+        ],
+        foot: SideFoot(
+          note: Text(
+            l10n.planMyNight,
+            style: kPhoneText.copyWith(fontWeight: FontWeight.w700),
+          ),
+          buttons: [
+            FilledButton(
+              key: const Key('simple-night-plan-cancel'),
+              style: SideFoot.quiet,
+              onPressed: _adding ? null : widget.onClose,
+              child: Text(l10n.planCancel),
+            ),
+            FilledButton(
+              key: const Key('simple-night-plan-add'),
+              style: SideFoot.main,
+              onPressed: onAdd,
+              child: add,
+            ),
+          ],
+        ),
+      );
+    }
     return PhoneLook.of(context)
         ? PhoneSheetBody(key: key, foot: foot, children: phoneGroups(lines))
         : Column(

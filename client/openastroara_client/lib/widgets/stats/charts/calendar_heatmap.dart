@@ -5,10 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/stats/calendar_stats.dart';
 import '../../../state/stats/calendar_state.dart';
+import '../../../l10n/l10n.dart';
+import '../../../screens/simple/phone_page.dart' show phonePageSideways;
+import '../../../screens/simple/phone_sheet.dart';
 import '../../../theme/ara_colors.dart';
+import '../../../theme/ara_metrics.dart';
 import 'chart_card.dart';
 import 'chart_stale_chip.dart';
 import '../../adaptive_controls.dart';
+import '../stats_format.dart';
 import '../stats_pull_refresh.dart';
 
 /// §50.6 GitHub-style calendar heatmap — one cell per day in a rolling
@@ -29,6 +34,8 @@ class _CalendarHeatmapState extends ConsumerState<CalendarHeatmap>
   Future<void> pullRefresh() => _refresh();
 
   static const int _daysShown = 49;
+  static const _staleWords =
+      'Couldn’t refresh — showing the last loaded calendar.';
 
   // Local spinner/banner flags so the heatmap stays on screen during and after
   // a manual refresh (refresh() holds the old data). See StatsRefreshMixin.
@@ -79,6 +86,9 @@ class _CalendarHeatmapState extends ConsumerState<CalendarHeatmap>
     final maxMins =
         perDay.values.isEmpty ? 0 : perDay.values.reduce((a, b) => a > b ? a : b);
 
+    if (phonePageSideways(context) && stats != null) {
+      return _sideways(start, perDay, maxMins);
+    }
     return ChartCard(
       title: 'Calendar Heatmap',
       subtitle:
@@ -92,7 +102,7 @@ class _CalendarHeatmapState extends ConsumerState<CalendarHeatmap>
               top: 0,
               left: 4,
               child: ChartStaleChip(
-                tooltip: 'Couldn’t refresh — showing the last loaded calendar.',
+                tooltip: _staleWords,
               ),
             ),
           // The page's pull down refreshes; this shows it running.
@@ -104,6 +114,74 @@ class _CalendarHeatmapState extends ConsumerState<CalendarHeatmap>
             ),
         ],
       ),
+    );
+  }
+
+  /// Three rows of days under what they mean, the most of one night at the
+  /// right.
+  Widget _sideways(DateTime start, Map<String, int> perDay, int maxMins) {
+    final l10n = context.l10n;
+    return Column(
+      key: const Key('stats-heat'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_staleError)
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: ChartStaleChip(
+              tooltip: _staleWords,
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            children: [
+              Text(
+                l10n.statsHeatHead(_daysShown ~/ 7),
+                style: kSimpleUnit.copyWith(fontWeight: FontWeight.w600),
+              ),
+              if (maxMins > 0)
+                Text(
+                  l10n.statsHeatMost(formatIntegrationHours(maxMins / 60)),
+                  style: kSimpleUnit,
+                ),
+            ],
+          ),
+        ),
+        PhoneGroup(
+          rows: [
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: LayoutBuilder(
+                builder: (context, room) {
+                  const across = 17, gap = 4.0;
+                  final side = ((room.maxWidth - gap * (across - 1)) / across)
+                      .floorToDouble();
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (var i = 0; i < _daysShown; i++)
+                        _Cell(
+                          date: start.add(Duration(days: i)),
+                          minutes:
+                              perDay[CalendarStats.dayKey(
+                                start.add(Duration(days: i)),
+                              )] ??
+                              0,
+                          maxMinutes: maxMins,
+                          sideways: side,
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -184,14 +262,25 @@ Color _shade(double t) {
   return Color.lerp(AraColors.border, base, t.clamp(0.05, 1.0)) ?? base;
 }
 
+/// The same from grey to light blue, on a panel as dark as [_shade]'s lowest.
+Color _sidewaysShade(double t) => t <= 0
+    ? AraColors.bgInput
+    : t <= 0.5
+    ? Color.lerp(AraColors.selectionTint, AraColors.selectionBg, t * 2)!
+    : Color.lerp(AraColors.selectionBg, AraColors.linkText, t * 2 - 1)!;
+
 class _Cell extends StatelessWidget {
   final DateTime date;
   final int minutes;
   final int maxMinutes;
+
+  /// The cell's side on a phone held sideways.
+  final double? sideways;
   const _Cell({
     required this.date,
     required this.minutes,
     required this.maxMinutes,
+    this.sideways,
   });
 
   @override
@@ -201,12 +290,14 @@ class _Cell extends StatelessWidget {
       message:
           '${date.year}-${date.month}-${date.day}: ${minutes == 0 ? 'no captures' : '$minutes min'}',
       child: Container(
-        width: 16,
-        height: 16,
+        width: sideways ?? 16,
+        height: sideways ?? 16,
         decoration: BoxDecoration(
-          color: _shade(t),
+          color: sideways == null ? _shade(t) : _sidewaysShade(t),
           borderRadius: BorderRadius.circular(3),
-          border: Border.all(color: AraColors.border, width: 0.5),
+          border: sideways == null
+              ? Border.all(color: AraColors.border, width: 0.5)
+              : null,
         ),
       ),
     );

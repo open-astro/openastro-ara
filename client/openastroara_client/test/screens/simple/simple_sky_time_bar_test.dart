@@ -256,42 +256,49 @@ void main() {
         );
         await settle(tester);
 
+        late Rect Function() tools;
+
         // The hours, where the window has them, and an open Layers card: on the
         // screen and over the app's bottom rows. Below what covers them.
         void fits(Rect covers) {
           final foot = told(c)['foot']! as double;
           final floor = size.height - foot;
-          if (size.height > size.width) {
-            // Upright an open card is a sheet that stands on those rows.
-            final rule = _rule('.bare #l-card', size.width, size.height);
-            expect(rule['bottom'], 'var(--foot, 152px)');
-            final high = _px(rule['max-height']!, size.height, cover: cover(c), foot: foot);
-            expect(floor - high, greaterThanOrEqualTo(math.min(covers.bottom, floor - 120)), reason: 'a sheet of $high, rows from $floor, under $covers');
+          if (size.width > size.height) {
+            // Sideways the page's cards stand at the right, as high as they
+            // need and no higher than its buttons.
+            const card = ':root.bare.side #l-card';
+            final rule = _rule(card, size.width, size.height);
+            expect(rule['right'], 'var(--right)');
+            expect(rule['bottom'], 'var(--foot)');
+            expect(rule['max-height'], 'calc(100% - var(--top) - var(--foot))');
+            final left = size.width - (told(c)['right']! as double) - _px(rule['width']!, size.width);
+            expect(left, greaterThanOrEqualTo(tools().right + 8), reason: 'beside the buttons');
+            expect(floor - tools().top, greaterThanOrEqualTo(270));
             return;
           }
-          if (_rule('.bare #timebar', size.width, size.height)['display'] != 'none') {
-            final bar = _timeBar(size.width, size.height, cover: cover(c));
-            expect(bar.bottom, lessThanOrEqualTo(floor), reason: 'the hours $bar, rows from $floor');
-            expect(bar.overlaps(covers), isFalse, reason: 'the hours $bar, under $covers');
-          }
-          final card = {
-            ..._rule('#l-card', size.width, size.height),
-            ..._rule('.bare #l-card', size.width, size.height),
-          };
-          final top = _px(card['top']!, size.height, cover: cover(c), foot: foot);
-          expect(top + 120, lessThanOrEqualTo(floor), reason: 'an open card from $top, rows from $floor');
+          // Upright an open card is a sheet that stands on those rows.
+          final rule = _rule('.bare #l-card', size.width, size.height);
+          expect(rule['bottom'], 'var(--foot, 152px)');
+          final high = _px(rule['max-height']!, size.height, cover: cover(c), foot: foot);
+          expect(floor - high, greaterThanOrEqualTo(math.min(covers.bottom, floor - 120)), reason: 'a sheet of $high, rows from $floor, under $covers');
         }
 
-        // Layers and Framing: 200 px wide, 44 px high; upright they and Time
-        // are a stack, 68 px wide and 168 px high.
-        Rect tools() {
+        // Layers, Framing and Time: upright a stack at the right, 68 px wide
+        // and 168 px high; sideways a column at the left, where the app says.
+        tools = () {
+          if (size.width > size.height) {
+            final rule = _rule(':root.bare.side #bare-tools', size.width, size.height);
+            final button = _rule(':root.bare.side #bare-tools button', size.width, size.height);
+            expect((rule['left'], rule['top']), ('var(--left)', 'var(--top)'));
+            return Rect.fromLTWH(told(c)['left']! as double, told(c)['top']! as double,
+                _px(rule['width']!, size.width), 3 * _px(button['height']!, size.height) + 12);
+          }
           final rule = _rule('.bare #bare-tools', size.width, size.height);
           final base = _rule('#bare-tools', size.width, size.height);
           final right = _px(rule['right'] ?? base['right']!, size.width);
           final top = _px(base['top']!, size.height, cover: cover(c));
-          final stack = size.height > size.width ? const Size(68, 168) : const Size(200, 44);
-          return Rect.fromLTWH(size.width - right - stack.width, top, stack.width, stack.height);
-        }
+          return Rect.fromLTWH(size.width - right - 68, top, 68, 168);
+        };
 
         c.read(simpleMessagesProvider.notifier).show(
           SimpleMessageKind.warning,
@@ -313,8 +320,14 @@ void main() {
         await settle(tester);
         await settle(tester);
         final steps = tester.getRect(find.byKey(const Key('preflight-strip')));
-        expect(steps.overlaps(tools()), isFalse, reason: 'steps $steps, buttons ${tools()}');
-        fits(steps);
+        // Sideways the step's panel has them in its header, over the whole of
+        // the sky page, which then hides its buttons.
+        if (size.width > size.height) {
+          expect(told(c)['behind'], isTrue);
+        } else {
+          expect(steps.overlaps(tools()), isFalse, reason: 'steps $steps, buttons ${tools()}');
+          fits(steps);
+        }
         c.read(simpleMessagesProvider.notifier).show(
           SimpleMessageKind.warning,
           'The mount did not answer in time, so Ara stopped what it was doing.',
@@ -324,13 +337,21 @@ void main() {
         c.read(simplePreflightProvider.notifier).stop();
         await settle(tester);
 
+        // Sideways the step's panel is still open, and would come back.
+        final open = find.byTooltip('Close').hitTestable();
+        if (size.width > size.height && open.evaluate().isNotEmpty) {
+          await tester.tap(open);
+          await settle(tester);
+        }
         // Behind an open panel or window they would look out at its edges.
         c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.focus);
         await settle(tester);
         await tester.tap(find.byKey(const Key('simple-search-button')));
         await settle(tester);
         expect(told(c)['behind'], isTrue);
-        await tester.tap(find.byKey(const Key('simple-search-button')));
+        // Sideways the search lies over its button, and has an x.
+        final x = find.byKey(const Key('simple-search-close'));
+        await tester.tap(x.evaluate().isEmpty ? find.byKey(const Key('simple-search-button')) : x);
         await settle(tester);
         expect(told(c)['behind'], isFalse);
         await closeLook(tester, c);

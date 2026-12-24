@@ -4,13 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
-import '../../screens/simple/phone_sheet.dart' show PhoneSheetHeader;
+import '../../screens/simple/phone_sheet.dart' show PhoneSheetHeader, kPhoneText, phoneIsSideways;
 import '../../services/notifications_api.dart';
+import '../../state/diagnostics/diagnostics_state.dart';
+import '../../state/faults/faults_state.dart';
 import '../../state/notifications/notifications_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 import '../adaptive_controls.dart';
+import '../status_indicator.dart';
 
 /// §46 — the inbox the app never had. Things Ara decides on its own overnight
 /// (the guider gave up, a fault reaction fired, the sequence stopped early)
@@ -40,7 +44,11 @@ class NotificationBell extends ConsumerWidget {
     this.iconSize = 18,
     this.style,
     this.onPressed,
+    this.counts = true,
   });
+
+  /// Shows how many are unread.
+  final bool counts;
 
   final double iconSize;
   final ButtonStyle? style;
@@ -69,7 +77,7 @@ class NotificationBell extends ConsumerWidget {
           top: 5,
           child: IgnorePointer(
             child: AnimatedScale(
-              scale: unread > 0 ? 1 : 0,
+              scale: counts && unread > 0 ? 1 : 0,
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutBack,
               child: AnimatedContainer(
@@ -194,11 +202,19 @@ class NotificationList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(notificationInboxProvider);
     final unread = ref.watch(unreadNotificationCountProvider);
+    // On a phone held sideways the notices come first, and the all-clear lines
+    // follow them. Something wrong right now goes over them, always in view.
+    final side = phone && phoneIsSideways(context);
+    final under =
+        side &&
+        ref.watch(activeFaultsProvider).byDeviceType.isEmpty &&
+        ref.watch(diagnosticsStateProvider).level == StatusLevel.connected;
     return Material(
       type: MaterialType.transparency,
       child: LayoutBuilder(
         builder: (context, box) {
           final short =
+              side ||
               box.maxHeight < MediaQuery.textScalerOf(context).scale(_shortList);
           final inList = short ? footer : const <Widget>[];
           Widget note(Widget child) => inList.isEmpty
@@ -206,7 +222,7 @@ class NotificationList extends ConsumerWidget {
               : ListView(
                   shrinkWrap: true,
                   padding: EdgeInsets.zero,
-                  children: [...inList, child],
+                  children: under ? [child, ...inList] : [...inList, child],
                 );
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -246,8 +262,13 @@ class NotificationList extends ConsumerWidget {
                           action: context.l10n.actionLoadNotifications),
                     )),
                     data: (items) => items == null || items.isEmpty
-                        ? note(_Empty.of(context, items))
-                        : _Body(items: items, first: inList),
+                        ? note(_Empty.of(context, items, side: side))
+                        : _Body(
+                            items: items,
+                            around: inList,
+                            under: under,
+                            side: side,
+                          ),
                   ),
                 ),
               ),
@@ -324,10 +345,21 @@ class _Header extends ConsumerWidget {
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.items, required this.first});
+  const _Body({
+    required this.items,
+    required this.around,
+    this.under = false,
+    this.side = false,
+  });
 
   final List<AraNotification> items;
-  final List<Widget> first;
+
+  /// Rows over the notices, or [under] them.
+  final List<Widget> around;
+  final bool under;
+
+  /// On a phone held sideways.
+  final bool side;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -336,15 +368,34 @@ class _Body extends ConsumerWidget {
     final truncated = ref.read(notificationInboxProvider.notifier).truncated;
     // Day headings the way you'd say them, so a long backlog reads as a
     // timeline instead of one undifferentiated wall.
-    final rows = <Widget>[...first];
+    final rows = <Widget>[
+      if (!under) ...around,
+      if (side && !under) const SizedBox(height: 8),
+    ];
     String? lastDay;
-    for (final n in list) {
+    for (final (i, n) in list.indexed) {
       final day = _dayLabel(context.l10n, n.postedUtc);
       if (day != lastDay) {
-        rows.add(_DayHeading(label: day));
+        // Sideways today goes without saying.
+        if (!side || day != context.l10n.noticesToday) {
+          rows.add(_DayHeading(label: day));
+        }
         lastDay = day;
       }
-      rows.add(_Row(key: ValueKey<String>(n.id), item: n));
+      rows.add(
+        side
+            ? _SideRow(
+                key: ValueKey<String>(n.id),
+                item: n,
+                first:
+                    i == 0 ||
+                    _dayLabel(context.l10n, list[i - 1].postedUtc) != day,
+                last:
+                    i == list.length - 1 ||
+                    _dayLabel(context.l10n, list[i + 1].postedUtc) != day,
+              )
+            : _Row(key: ValueKey<String>(n.id), item: n),
+      );
     }
     if (truncated) {
       rows.add(Padding(
@@ -356,6 +407,7 @@ class _Body extends ConsumerWidget {
         ),
       ));
     }
+    if (under) rows.addAll([const SizedBox(height: 8), ...around]);
     // builder, not children: the backlog can reach ~500 rows and a plain
     // ListView would materialize all of them on open.
     return ListView.builder(
@@ -396,6 +448,112 @@ class _DayHeading extends StatelessWidget {
               ),
         ),
       );
+}
+
+/// One entry on a phone held sideways: a row of a card of them, with its time
+/// at the right.
+class _SideRow extends ConsumerWidget {
+  const _SideRow({
+    super.key,
+    required this.item,
+    required this.first,
+    required this.last,
+  });
+
+  final AraNotification item;
+  final bool first;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notices = ref.read(notificationInboxProvider.notifier);
+    const round = Radius.circular(AraRadius.pill);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Material(
+        color: AraColors.bgPanel,
+        borderRadius: BorderRadius.vertical(
+          top: first ? round : Radius.zero,
+          bottom: last ? round : Radius.zero,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: item.read ? null : () => notices.markRead(item.id),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: first
+                  ? null
+                  : const Border(top: BorderSide(color: AraColors.border)),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Icon(
+                    _RowState._icon(item.severity),
+                    size: 18,
+                    color: _RowState._color(item.severity),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            style: kPhoneText.copyWith(
+                              height: 1.2,
+                              fontWeight: item.read ? null : FontWeight.w600,
+                            ),
+                          ),
+                          if (item.message.isNotEmpty)
+                            Text(
+                              item.message,
+                              style: kSimpleUnit.copyWith(height: 1.25),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        DateFormat.Hm(
+                          context.l10n.localeName,
+                        ).format(item.postedUtc),
+                        style: kSimpleUnit,
+                      ),
+                      Text(
+                        _RowState._categoryLabel(context.l10n, item.category),
+                        style: AraText.caption,
+                      ),
+                    ],
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    tooltip: context.l10n.pillsDismiss,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 44,
+                      height: 44,
+                    ),
+                    color: AraColors.textSecondary,
+                    onPressed: () => notices.dismiss(item.id),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One entry. Hovering reveals the dismiss control — at rest the row is just
@@ -581,13 +739,30 @@ String relativeTime(AppLocalizations l10n, DateTime when, {DateTime? now}) {
 }
 
 class _Empty extends StatelessWidget {
-  const _Empty({required this.icon, required this.title, this.detail});
+  const _Empty({
+    required this.icon,
+    required this.title,
+    this.detail,
+    this.side = false,
+  });
+
+  /// On a phone held sideways, which has no height to spare.
+  final bool side;
 
   /// No rig to ask (null), or nothing to tell.
-  factory _Empty.of(BuildContext context, List<AraNotification>? items) =>
+  factory _Empty.of(
+    BuildContext context,
+    List<AraNotification>? items, {
+    bool side = false,
+  }) =>
       items == null
-          ? _Empty(icon: Icons.cloud_off, title: context.l10n.noticesNoRig)
+          ? _Empty(
+              icon: Icons.cloud_off,
+              title: context.l10n.noticesNoRig,
+              side: side,
+            )
           : _Empty(
+              side: side,
               icon: Icons.check_circle_outline,
               title: context.l10n.noticesNone,
               detail: context.l10n.noticesNoneDetail,
@@ -601,12 +776,14 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(30, 34, 30, 40),
+      padding: side
+          ? const EdgeInsets.fromLTRB(16, 8, 16, 14)
+          : const EdgeInsets.fromLTRB(30, 34, 30, 40),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 26, color: AraColors.textDisabled),
-          const SizedBox(height: 12),
+          SizedBox(height: side ? 6 : 12),
           Text(title,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge

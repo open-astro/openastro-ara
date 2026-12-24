@@ -2382,6 +2382,12 @@ abstract class AppLocalizations {
   /// **'Discard'**
   String get shellDiscard;
 
+  /// Over the full picture on a sideways phone, whose controls are hidden
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the picture for the controls'**
+  String get shellTapForControls;
+
   /// Simple Mode screen reader label of the image when the controls are hidden
   ///
   /// In en, this message translates to:
@@ -2513,6 +2519,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connect, add or remove'**
   String get shellSettingsDevicesHint;
+
+  /// Title of the panel with the devices that do not fit on the sideways phone's banner
+  ///
+  /// In en, this message translates to:
+  /// **'More devices'**
+  String get shellGearMore;
+
+  /// Row under those devices: opens the settings of every device
+  ///
+  /// In en, this message translates to:
+  /// **'Device settings'**
+  String get shellGearSettings;
 
   /// Phone app, Gear panel: the last tile, which opens Settings at the list of devices to add or connect one
   ///
@@ -17531,6 +17549,594 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.'**
   String get refusalRotatorAngleUnreadable;
+
+  /// Camera panel on a sideways phone: the cooler's target temperature, beside its slider
+  ///
+  /// In en, this message translates to:
+  /// **'Target'**
+  String get deviceTargetShort;
+
+  /// Focuser panel on a sideways phone: switches autofocus during plans on or off
+  ///
+  /// In en, this message translates to:
+  /// **'Refocus in plans'**
+  String get deviceRefocusInPlans;
+
+  /// Focuser panel on a sideways phone: how sharp to keep focus (Relaxed, Normal, Tight)
+  ///
+  /// In en, this message translates to:
+  /// **'Keep sharp'**
+  String get deviceKeepSharp;
+
+  /// Dome and rotator panels on a sideways phone: names the slider that sets the angle to turn to
+  ///
+  /// In en, this message translates to:
+  /// **'Turn to'**
+  String get deviceTurnToLabel;
+
+  /// Rotator panel on a sideways phone: switches the rotator's direction round
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse'**
+  String get deviceReverse;
+
+  /// Mount pad on a sideways phone, in place of the speeds: why the pad is off
+  ///
+  /// In en, this message translates to:
+  /// **'Stop guiding to move'**
+  String get padStopGuidingShort;
+
+  /// Mount panel on a sideways phone, the Limits line: the lowest altitude the mount points at
+  ///
+  /// In en, this message translates to:
+  /// **'{deg}° and up'**
+  String limitsAndUp(int deg);
+
+  /// Mount panel on a sideways phone, the Limits line: the lowest and highest altitude the mount points at
+  ///
+  /// In en, this message translates to:
+  /// **'{low}° to {high}°'**
+  String limitsBetween(int low, int high);
+
+  /// Dome panel on a sideways phone: switches following the mount on or off; short, a switch stands beside it
+  ///
+  /// In en, this message translates to:
+  /// **'Follow mount'**
+  String get deviceFollowMount;
+
+  /// Focuser panel on a sideways phone: the filter that autofocus runs with
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus filter'**
+  String get deviceAutofocusFilter;
+
+  /// Preview settings on a phone held sideways: names the choice between Single and Loop
+  ///
+  /// In en, this message translates to:
+  /// **'Shots'**
+  String get previewShots;
+
+  /// Calibration panel on a phone held sideways, Flats: how many flats this filter has, over its name
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 flat} other{{count} flats}}'**
+  String calibrationFlatsCount(int count);
+
+  /// Row in the Guider panel on a phone held sideways, before a stepper with a number of frames
+  ///
+  /// In en, this message translates to:
+  /// **'Dither every'**
+  String get guiderDitherEvery;
+
+  /// On a phone held sideways, the row in Focus that opens Focus by hand and Filter offsets
+  ///
+  /// In en, this message translates to:
+  /// **'Focus tools'**
+  String get focusToolsRow;
+
+  /// Beside Focus tools: what the row holds, in two or three words
+  ///
+  /// In en, this message translates to:
+  /// **'By hand, offsets'**
+  String get focusToolsRowHint;
+
+  /// Main button of Polar align on a phone held sideways while the mount is not at Home: sends it there
+  ///
+  /// In en, this message translates to:
+  /// **'Go to Home'**
+  String get polarGoHome;
+
+  /// Button of Polar align on a phone held sideways, while the bolts are turned: ends the run and goes back to its first step
+  ///
+  /// In en, this message translates to:
+  /// **'Start over'**
+  String get polarStartOver;
+
+  /// Button of Polar align on a phone held sideways, once the bolts are turned: the mount goes Home and measures again
+  ///
+  /// In en, this message translates to:
+  /// **'Done, check it'**
+  String get polarDoneCheck;
+
+  /// Under the guiding graph on a phone held sideways: which line is which
+  ///
+  /// In en, this message translates to:
+  /// **'RA solid · Dec dashed'**
+  String get guideGraphLines;
+
+  /// In the title of the Guider panel on a phone held sideways, while guiding is not ready tonight
+  ///
+  /// In en, this message translates to:
+  /// **'Once a night'**
+  String get gsOnceANight;
+
+  /// Plan on a phone held sideways: the row that opens the queue, and the queue's title
+  ///
+  /// In en, this message translates to:
+  /// **'Queue'**
+  String get planQueue;
+
+  /// Plan on a phone held sideways: how many targets the queue has
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 target} other{{count} targets}}'**
+  String planQueueTargets(int count);
+
+  /// Plan on a phone held sideways: the Queue row's value while nothing is in it
+  ///
+  /// In en, this message translates to:
+  /// **'Empty'**
+  String get planQueueEmpty;
+
+  /// Plan on a phone held sideways: the queue without a target
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in the queue yet. Pick a target, then Add to queue.'**
+  String get planQueueNothing;
+
+  /// Plan on a phone held sideways, the queue: shows the handles to move targets and the crosses to remove them
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get planQueueEdit;
+
+  /// Plan on a phone held sideways, the queue: under the time of the target the plan starts with
+  ///
+  /// In en, this message translates to:
+  /// **'first'**
+  String get planQueueFirst;
+
+  /// Plan on a phone held sideways, the queue: under the time left of the target being imaged
+  ///
+  /// In en, this message translates to:
+  /// **'now'**
+  String get planQueueNow;
+
+  /// Plan on a phone held sideways, the queue: under the time of a later target
+  ///
+  /// In en, this message translates to:
+  /// **'then'**
+  String get planQueueThen;
+
+  /// Plan on a phone held sideways: the row that opens the plan's options
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding, flats'**
+  String get planGuidingFlats;
+
+  /// Plan on a phone held sideways: the title of the start time, guiding, flats and framing
+  ///
+  /// In en, this message translates to:
+  /// **'Plan options'**
+  String get planOptions;
+
+  /// Plan on a phone held sideways: the sub length, its values beside it are numbers of seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Seconds'**
+  String get planSeconds;
+
+  /// Plan on a phone held sideways: the row that opens every exposure length, on a rig without a choice of filters
+  ///
+  /// In en, this message translates to:
+  /// **'Other lengths'**
+  String get planOtherLengths;
+
+  /// Plan on a phone held sideways: the frames of every filter, the same for all
+  ///
+  /// In en, this message translates to:
+  /// **'Frames each'**
+  String get planFramesEach;
+
+  /// Plan on a phone held sideways: the row that opens each filter's exposure and frames, and its title
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get planFilters;
+
+  /// Plan on a phone held sideways: when the plan starts; its values are Now, Dark and a time
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get planStartWhen;
+
+  /// Plan on a phone held sideways: start the plan now
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get planStartNowShort;
+
+  /// Plan on a phone held sideways: start the plan when it gets dark
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get planStartDarkShort;
+
+  /// Plan on a phone held sideways: start the plan at a time to pick
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get planStartTimeShort;
+
+  /// Plan on a phone held sideways: flats right after this target's last frame
+  ///
+  /// In en, this message translates to:
+  /// **'Target'**
+  String get planFlatsTargetShort;
+
+  /// Plan on a phone held sideways: flats at the end of the night
+  ///
+  /// In en, this message translates to:
+  /// **'End'**
+  String get planFlatsEndShort;
+
+  /// Plan on a phone held sideways: the row that opens the Sky Map to frame the target
+  ///
+  /// In en, this message translates to:
+  /// **'Framing'**
+  String get planFramingRow;
+
+  /// Plan on a phone held sideways: the target is in the middle of the frame, at any camera angle
+  ///
+  /// In en, this message translates to:
+  /// **'Centered'**
+  String get planFramingCentered;
+
+  /// Plan on a phone held sideways: how long the plan takes, and that it starts at once
+  ///
+  /// In en, this message translates to:
+  /// **'{duration} · starts now'**
+  String planFootNow(String duration);
+
+  /// Plan on a phone held sideways: how long the plan takes, and that it waits for dark
+  ///
+  /// In en, this message translates to:
+  /// **'{duration} · starts at dark'**
+  String planFootDark(String duration);
+
+  /// Plan on a phone held sideways: how long the plan takes, and the time it starts
+  ///
+  /// In en, this message translates to:
+  /// **'{duration} · starts {time}'**
+  String planFootAt(String duration, String time);
+
+  /// Plan on a phone held sideways: frames done of a target's frames, or Preflight's step of its steps, on the settings button
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total}'**
+  String planCountOf(int done, int total);
+
+  /// Plan on a phone held sideways, while imaging: frames done of the target's frames
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} done'**
+  String planFramesDone(int done, int total);
+
+  /// Plan on a phone held sideways, while imaging: how long the plan still takes
+  ///
+  /// In en, this message translates to:
+  /// **'{duration} to go'**
+  String planToGo(String duration);
+
+  /// Plan on a phone held sideways, while imaging: when the plan ends
+  ///
+  /// In en, this message translates to:
+  /// **'ends {time}'**
+  String planEndsAt(String time);
+
+  /// Plan on a phone held sideways, while imaging: the row of the target that comes after this one
+  ///
+  /// In en, this message translates to:
+  /// **'Next: {name}'**
+  String planNextTarget(String name);
+
+  /// Plan on a phone held sideways, while imaging: opens the Monitor page
+  ///
+  /// In en, this message translates to:
+  /// **'Open Monitor'**
+  String get planOpenMonitor;
+
+  /// Plan on a phone held sideways, while imaging: the plan's state and the guiding error; rms has its unit
+  ///
+  /// In en, this message translates to:
+  /// **'{state} · guiding {rms}'**
+  String planRunningGuiding(String state, String rms);
+
+  /// Tonight's Best on a phone held sideways, Filter: the row that picks the least peak altitude (Any, 30, 45, 60 degrees)
+  ///
+  /// In en, this message translates to:
+  /// **'Above'**
+  String get bestAboveShort;
+
+  /// Monitor on a phone held sideways: the frame in hand of the target's plan
+  ///
+  /// In en, this message translates to:
+  /// **'Frame {frame} of {frames}'**
+  String monitorFrameCount(int frame, int frames);
+
+  /// Monitor on a phone held sideways: the label of the target's progress bar
+  ///
+  /// In en, this message translates to:
+  /// **'This target'**
+  String get monitorThisTarget;
+
+  /// Monitor on a phone held sideways: frames of this target taken and the time that is left, e.g. 42 done, 1 h 34 min to go
+  ///
+  /// In en, this message translates to:
+  /// **'{done} done, {left} to go'**
+  String monitorDoneToGo(String done, String left);
+
+  /// Monitor on a phone held sideways, under a number: the guiding error
+  ///
+  /// In en, this message translates to:
+  /// **'guiding'**
+  String get monitorFactGuiding;
+
+  /// Monitor on a phone held sideways, under a number: the star size (HFR) of the last frame
+  ///
+  /// In en, this message translates to:
+  /// **'star size'**
+  String get monitorFactStarSize;
+
+  /// Monitor on a phone held sideways, under a number: the stars counted in the last frame
+  ///
+  /// In en, this message translates to:
+  /// **'stars'**
+  String get monitorFactStars;
+
+  /// Monitor on a phone held sideways, under a number: how high the target stands now
+  ///
+  /// In en, this message translates to:
+  /// **'altitude'**
+  String get monitorFactAltitude;
+
+  /// Monitor on a phone held sideways, under a number: the camera's temperature
+  ///
+  /// In en, this message translates to:
+  /// **'camera'**
+  String get monitorFactCamera;
+
+  /// Monitor on a phone held sideways, under a time: how long until the meridian flip
+  ///
+  /// In en, this message translates to:
+  /// **'to the flip'**
+  String get monitorFactFlip;
+
+  /// Monitor on a phone held sideways: which line of the guiding graph is which
+  ///
+  /// In en, this message translates to:
+  /// **'RA solid · Dec dashed'**
+  String get monitorTraceKey;
+
+  /// Monitor on a phone held sideways, tonight's line: under the current time
+  ///
+  /// In en, this message translates to:
+  /// **'now'**
+  String get monitorMarkNow;
+
+  /// Monitor on a phone held sideways, tonight's line: under the time of the meridian flip
+  ///
+  /// In en, this message translates to:
+  /// **'flip'**
+  String get monitorMarkFlip;
+
+  /// Monitor on a phone held sideways, tonight's line: under the time the mount parks
+  ///
+  /// In en, this message translates to:
+  /// **'park'**
+  String get monitorMarkPark;
+
+  /// Monitor on a phone held sideways, tonight's line: under the time the sky gets dark
+  ///
+  /// In en, this message translates to:
+  /// **'dark from'**
+  String get monitorMarkDark;
+
+  /// Monitor on a phone held sideways, tonight's line: under the time the sky gets light
+  ///
+  /// In en, this message translates to:
+  /// **'dark until'**
+  String get monitorMarkDawn;
+
+  /// Library on a phone held sideways: the button at a session's title that shows every frame of it, not only the first row
+  ///
+  /// In en, this message translates to:
+  /// **'All {count}'**
+  String libraryAll(int count);
+
+  /// Library on a phone held sideways: the button at a session's title that shows its first row of frames only
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer'**
+  String get libraryFewer;
+
+  /// Stats on a phone held sideways: over one square a day, brighter with more imaging time
+  ///
+  /// In en, this message translates to:
+  /// **'Last {weeks} weeks, brighter is more hours'**
+  String statsHeatHead(int weeks);
+
+  /// Stats on a phone held sideways, under a number
+  ///
+  /// In en, this message translates to:
+  /// **'Light frames'**
+  String get statsLightFrames;
+
+  /// Stats on a phone held sideways, under a number
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions'**
+  String get statsSessions;
+
+  /// Stats on a phone held sideways, under a number: every frame, calibration frames too
+  ///
+  /// In en, this message translates to:
+  /// **'Frames in all'**
+  String get statsAllFrames;
+
+  /// Stats on a phone held sideways, under a date
+  ///
+  /// In en, this message translates to:
+  /// **'Last imaged'**
+  String get statsLastImaged;
+
+  /// Stats on a phone held sideways: the heading of the best scored frames
+  ///
+  /// In en, this message translates to:
+  /// **'Best frames'**
+  String get statsBestFrames;
+
+  /// Stats on a phone held sideways, under a best frame's number
+  ///
+  /// In en, this message translates to:
+  /// **'score'**
+  String get statsScore;
+
+  /// Stats on a phone held sideways: a best frame without a target name
+  ///
+  /// In en, this message translates to:
+  /// **'No name'**
+  String get statsUnnamedTarget;
+
+  /// Stats on a phone held sideways: the row that opens the records and badges
+  ///
+  /// In en, this message translates to:
+  /// **'Achievements'**
+  String get statsAchievements;
+
+  /// Stats on a phone held sideways: how many badges are earned
+  ///
+  /// In en, this message translates to:
+  /// **'{count} earned'**
+  String statsEarnedCount(int count);
+
+  /// Stats on a phone held sideways, under a number: the night's usual (median) guiding error
+  ///
+  /// In en, this message translates to:
+  /// **'error'**
+  String get statsGuidingError;
+
+  /// Stats on a phone held sideways, under a number
+  ///
+  /// In en, this message translates to:
+  /// **'frames'**
+  String get statsGuidedFrames;
+
+  /// Stats on a phone held sideways, under a number: frames whose guiding was worse than the night's
+  ///
+  /// In en, this message translates to:
+  /// **'stood out'**
+  String get statsStoodOut;
+
+  /// Stats on a phone held sideways: the imaging time of the longest night in the squares, e.g. most 5h 20m
+  ///
+  /// In en, this message translates to:
+  /// **'most {hours}'**
+  String statsHeatMost(String hours);
+
+  /// Settings > Rig on a phone held sideways: the row that opens the latitude, the longitude, the elevation and the permanent pier.
+  ///
+  /// In en, this message translates to:
+  /// **'Site and time'**
+  String get settingsSiteTime;
+
+  /// Settings > Rig on a phone held sideways: the row that opens the disk and the state of the rig's computer.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage and health'**
+  String get settingsStorageHealth;
+
+  /// Settings on a phone held sideways: the section with the telescope's and the cameras' numbers. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Optics'**
+  String get settingsOpticsShort;
+
+  /// Beside the name More devices: how many of the devices in it are connected.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} connected'**
+  String shellGearConnected(int count);
+
+  /// Shutdown window on a phone held sideways, after the word Mount: the mount stays where it is. Short.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it'**
+  String get shutdownMountLeaveShort;
+
+  /// Simple Mode on a phone held sideways, Go to's question under the object's name: how far the mount turns
+  ///
+  /// In en, this message translates to:
+  /// **'It turns about {degrees}° and tracks it. Nothing is taken.'**
+  String skyGoToTurnsShort(int degrees);
+
+  /// Simple Mode on a phone held sideways, Go to's question under the object's name when the mount's place is not known
+  ///
+  /// In en, this message translates to:
+  /// **'It goes there and tracks it. Nothing is taken.'**
+  String get skyGoToTracksShort;
+
+  /// Go to's progress card sideways, under the degrees that the mount still has to turn ("38°")
+  ///
+  /// In en, this message translates to:
+  /// **'to go'**
+  String get skyGoToLeftFact;
+
+  /// Go to's progress card sideways, under the degrees that the mount has turned so far ("24°")
+  ///
+  /// In en, this message translates to:
+  /// **'done'**
+  String get skyGoToDoneFact;
+
+  /// Phone held sideways, the title of the sky's card once Go to has brought the mount to the object
+  ///
+  /// In en, this message translates to:
+  /// **'On {name}'**
+  String skyThereTitle(String name);
+
+  /// Phone held sideways: the mount is at the picked object and follows it
+  ///
+  /// In en, this message translates to:
+  /// **'There, and tracking'**
+  String get skyThereTracking;
+
+  /// Phone held sideways: the mount is at the picked object but does not follow it
+  ///
+  /// In en, this message translates to:
+  /// **'There, not tracking'**
+  String get skyThereNotTracking;
+
+  /// Phone held sideways: how far from the object the mount says it is, in arcminutes; no photo has checked it
+  ///
+  /// In en, this message translates to:
+  /// **'Mount says {distance}′ off'**
+  String skyThereOff(String distance);
+
+  /// Phone held sideways, in small letters under how high the picked object stands ("37° up")
+  ///
+  /// In en, this message translates to:
+  /// **'now'**
+  String get skyHeightNow;
 }
 
 class _AppLocalizationsDelegate

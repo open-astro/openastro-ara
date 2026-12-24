@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../screens/simple/phone_sheet.dart' show PhoneLook;
 import '../../services/custom_targets_service.dart';
 import '../../services/target_resolve_api.dart';
 import '../../theme/ara_colors.dart';
@@ -200,6 +201,9 @@ class TargetCoordinatesFields extends StatelessWidget {
       final typed = form.typed;
       final j2000 = form.j2000;
       final resolved = form.resolved;
+      // The frame of the field too, in the little a phone held sideways has
+      // over its keyboard.
+      final around = EdgeInsets.all(PhoneLook.sidewaysOf(context) ? 28 : 20);
       String at(ParsedCoordinates c) =>
           '${formatRaHms(c.raDeg / 15)}  ${formatDecDms(c.decDeg)}';
       return Column(
@@ -209,6 +213,7 @@ class TargetCoordinatesFields extends StatelessWidget {
           TextField(
             key: const Key('custom-target-name'),
             controller: form.name,
+            scrollPadding: around,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
               isDense: true,
@@ -232,6 +237,7 @@ class TargetCoordinatesFields extends StatelessWidget {
                 child: TextField(
                   key: const Key('custom-target-ra'),
                   controller: form.ra,
+                  scrollPadding: around,
                   autofocus: autofocus,
                   textInputAction: TextInputAction.next,
                   onSubmitted: (_) => form.splitPair(),
@@ -251,6 +257,7 @@ class TargetCoordinatesFields extends StatelessWidget {
                 child: TextField(
                   key: const Key('custom-target-dec'),
                   controller: form.dec,
+                  scrollPadding: around,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => onSubmitted(),
                   decoration: InputDecoration(

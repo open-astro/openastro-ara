@@ -6,20 +6,48 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/adaptive_controls.dart' show AdaptiveSlider;
+import 'sideways_rows.dart' show WholeWords;
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_shell.dart' show SimplePanel, SimpleSegments;
 
-/// Whether the panels under it are laid out for a phone held upright: rows in
-/// groups, the panel's name on its [PhoneSheet] instead of in it (DESIGN.md
-/// "Simple Mode on a phone"). The controls and what they do stay the same.
+/// Whether the panels under it are laid out for a phone: rows in groups, the
+/// panel's name on its [PhoneSheet] instead of in it (DESIGN.md "Simple Mode on
+/// a phone"). The controls and what they do stay the same.
 class PhoneLook extends InheritedWidget {
-  const PhoneLook({super.key, required super.child});
+  const PhoneLook({
+    super.key,
+    this.sideways = false,
+    this.columns = 1,
+    required super.child,
+  });
+
+  /// Held sideways: rows are 44 px, the least a finger needs, for the height.
+  final bool sideways;
+
+  /// The columns that the groups under it may take side by side. What lays
+  /// them out sets it back to one for what is inside a column.
+  final int columns;
 
   static bool of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PhoneLook>() != null;
 
+  static bool sidewaysOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PhoneLook>()?.sideways ??
+      false;
+
+  /// One at large text: a half-width column would cut its words.
+  static int columnsOf(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1) > 1.3
+      ? 1
+      : context.dependOnInheritedWidgetOfExactType<PhoneLook>()?.columns ?? 1;
+
+  /// [child] in one column, whatever is around it.
+  static Widget oneColumn(BuildContext context, Widget child) =>
+      PhoneLook(sideways: sidewaysOf(context), child: child);
+
   @override
-  bool updateShouldNotify(PhoneLook oldWidget) => false;
+  bool updateShouldNotify(PhoneLook oldWidget) =>
+      sideways != oldWidget.sideways || columns != oldWidget.columns;
 }
 
 /// A row's text on a phone's panel.
@@ -29,20 +57,31 @@ const kPhoneText = TextStyle(
   fontFeatures: [FontFeature.tabularFigures()],
 );
 
-/// The one frame of every panel on an upright phone, just above the deck: its
-/// name, what it is about, a close button, then [child], which scrolls itself
-/// ([PhoneSheetBody]) in the height that is left.
+/// The one frame of every panel on a phone, just above the deck or, sideways,
+/// under the banner: its name, what it is about, a close button, then [child],
+/// which scrolls itself ([PhoneSheetBody]) in the height that is left.
 class PhoneSheet extends StatelessWidget {
   const PhoneSheet({
     super.key,
     required this.title,
     this.about,
+    this.steps,
+    this.columns = 1,
     this.onBack,
     this.onClose,
+    this.closeKey = const Key('phone-sheet-close'),
     required this.child,
   });
 
   final String title;
+  final Key closeKey;
+
+  /// Sideways, a routine's [PhoneSteps] in the header, in [about]'s place: a
+  /// row of their own would take the height.
+  final Widget? steps;
+
+  /// Sideways, how many columns the groups may stand in ([PhoneLook.columns]).
+  final int columns;
 
   /// One level up in the sheet; null on its first.
   final VoidCallback? onBack;
@@ -58,6 +97,8 @@ class PhoneSheet extends StatelessWidget {
   Widget build(BuildContext context) => SimplePanel(
     key: const Key('phone-sheet'),
     child: PhoneLook(
+      sideways: phoneIsSideways(context),
+      columns: phoneIsSideways(context) ? columns : 1,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -65,8 +106,10 @@ class PhoneSheet extends StatelessWidget {
           PhoneSheetHeader(
             title: title,
             about: about,
+            steps: steps,
             onBack: onBack,
             onClose: onClose,
+            closeKey: closeKey,
           ),
           Flexible(child: child),
         ],
@@ -75,28 +118,53 @@ class PhoneSheet extends StatelessWidget {
   );
 }
 
+/// Whether a phone's window lies on its side. Only for what a phone alone
+/// draws: any other window can be wider than high.
+bool phoneIsSideways(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width >= size.height;
+}
+
 /// A sheet's top row. The title keeps most of the room; [about] shortens.
 class PhoneSheetHeader extends StatelessWidget {
   const PhoneSheetHeader({
     super.key,
     required this.title,
     this.about,
+    this.steps,
     this.onBack,
     this.onClose,
+    this.closeKey = const Key('phone-sheet-close'),
   });
 
   final String title;
+  final Key closeKey;
   final Widget? about;
+  final Widget? steps;
   final VoidCallback? onBack;
   final VoidCallback? onClose;
 
+  /// Its height sideways at 1x text, and how far right the title starts.
+  static const double sidewaysHeight = 44;
+
+  static final titleStyle = kSimpleHeading.copyWith(
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+  );
+
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) {
+    final name = Text(
+      title,
+      key: const Key('phone-sheet-title'),
+      style: titleStyle,
+    );
+    return Padding(
     padding: EdgeInsets.fromLTRB(
       onBack == null ? AraSpace.s16 : AraSpace.s4,
+      phoneIsSideways(context) ? 0 : AraSpace.s4,
       AraSpace.s4,
-      AraSpace.s4,
-      AraSpace.s4,
+      phoneIsSideways(context) ? 0 : AraSpace.s4,
     ),
     child: Row(
       spacing: AraSpace.s8,
@@ -108,17 +176,30 @@ class PhoneSheetHeader extends StatelessWidget {
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back, size: 22),
           ),
-        Expanded(
+        if (steps != null) ...[
+          Semantics(
+            header: true,
+            child: name,
+          ),
+          if (PhoneHeaderSlot.of(context)?.message case final message?)
+            ConstrainedBox(
+              // Its count alone: the steps need the rest.
+              constraints: BoxConstraints(
+                maxWidth: PhoneHeaderSlot.countWidth(context),
+              ),
+              child: message,
+            )
+          else
+            const SizedBox(width: AraSpace.s8),
+          Expanded(child: steps!),
+        ] else Expanded(
           child: _Sides(
-            main: Semantics(
-              header: true,
-              child: Text(
-                title,
-                key: const Key('phone-sheet-title'),
-                style: kSimpleHeading.copyWith(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
+            main: _HeaderMain(
+              title: Semantics(
+                header: true,
+                child: phoneIsSideways(context)
+                    ? WholeWords(child: name)
+                    : name,
               ),
             ),
             side: about == null
@@ -135,25 +216,128 @@ class PhoneSheetHeader extends StatelessWidget {
           const SizedBox(height: 44)
         else
           IconButton(
-          key: const Key('phone-sheet-close'),
-          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+          key: closeKey,
+          // The shutdown window is above the Navigator, where none can show.
+          tooltip: Overlay.maybeOf(context) == null
+              ? null
+              : MaterialLocalizations.of(context).closeButtonTooltip,
           onPressed: onClose,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-          icon: const DecoratedBox(
-            decoration: BoxDecoration(
+          icon: DecoratedBox(
+            decoration: const BoxDecoration(
               color: AraColors.bgInput,
               shape: BoxShape.circle,
             ),
             child: SizedBox.square(
               dimension: 30,
-              child: Icon(Icons.close, size: 18, color: AraColors.textPrimary),
+              child: Icon(
+                Icons.close,
+                size: 18,
+                color: AraColors.textPrimary,
+                semanticLabel: Overlay.maybeOf(context) == null
+                    ? MaterialLocalizations.of(context).closeButtonTooltip
+                    : null,
+              ),
             ),
           ),
         ),
       ],
     ),
   );
+  }
+}
+
+/// Sideways, the shell's messages for the header of the one panel that covers
+/// their place, and how much room that header has for them.
+class PhoneHeaderSlot extends InheritedWidget {
+  const PhoneHeaderSlot({
+    super.key,
+    this.on = true,
+    this.message,
+    this.typing = false,
+    required this.onRoom,
+    required super.child,
+  });
+
+  /// Off a sideways phone the headers know nothing of it.
+  final bool on;
+
+  final Widget? message;
+
+  /// The on-screen keyboard is up; the Scaffold around the panels hides that
+  /// from them.
+  final bool typing;
+  final ValueChanged<double> onRoom;
+
+  /// Null outside a sideways phone's shell, and in a panel that waits hidden
+  /// under another one: the messages have one place.
+  static PhoneHeaderSlot? of(BuildContext context) {
+    final slot = context.dependOnInheritedWidgetOfExactType<PhoneHeaderSlot>();
+    return slot != null && slot.on && Visibility.of(context) ? slot : null;
+  }
+
+  static bool typingIn(BuildContext context) {
+    final slot = context.dependOnInheritedWidgetOfExactType<PhoneHeaderSlot>();
+    return slot != null && slot.on && slot.typing;
+  }
+
+  static double countWidth(BuildContext context) =>
+      96 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
+
+  @override
+  bool updateShouldNotify(PhoneHeaderSlot old) => true;
+}
+
+/// A header's title, and after it the room for a message.
+class _HeaderMain extends StatelessWidget {
+  const _HeaderMain({required this.title});
+
+  final Widget title;
+
+  @override
+  Widget build(BuildContext context) {
+    final slot = PhoneHeaderSlot.of(context);
+    if (slot == null) return title;
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth),
+            child: title,
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, room) {
+                slot.onRoom(math.max(0, room.maxWidth - AraSpace.s12));
+                if (slot.message == null || room.maxWidth < 60) {
+                  return const SizedBox.shrink();
+                }
+                final least = PhoneHeaderSlot.countWidth(context);
+                return Padding(
+                  padding: const EdgeInsets.only(left: AraSpace.s12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    heightFactor: 1,
+                    // Large text beside a long name: smaller, never cut.
+                    child: room.maxWidth - AraSpace.s12 < least
+                        ? FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: least),
+                              child: slot.message,
+                            ),
+                          )
+                        : slot.message,
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// [main] from the left and [side] against the right edge, no wider than two
@@ -199,8 +383,14 @@ class PhoneSheetBody extends StatelessWidget {
   Widget build(BuildContext context) {
     // Typing in a short window: the buttons scroll with the rest, or the field
     // would have no room.
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final typing =
+        MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        PhoneHeaderSlot.typingIn(context);
     final pinned = foot != null && !typing;
+    final sideways = PhoneLook.sidewaysOf(context);
+    final gap = sideways ? AraSpace.s8 : AraSpace.s12;
+    // A lone child that has groups of its own puts them side by side itself.
+    final columns = children.length > 1 ? PhoneLook.columnsOf(context) : 1;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -208,26 +398,24 @@ class PhoneSheetBody extends StatelessWidget {
         Flexible(
           child: SingleChildScrollView(
             controller: controller,
-            padding: EdgeInsets.fromLTRB(
-              AraSpace.s12,
-              0,
-              AraSpace.s12,
-              pinned ? 0 : AraSpace.s12,
-            ),
-            child: PhoneLines(
-              gap: AraSpace.s12,
-              children: [...children, if (foot != null && !pinned) foot!],
-            ),
+            padding: EdgeInsets.fromLTRB(gap, 0, gap, pinned ? 0 : gap),
+            child: columns > 1
+                ? PhoneLines(
+                    gap: gap,
+                    children: [
+                      PhoneColumns(columns: columns, children: children),
+                      if (foot != null && !pinned) foot!,
+                    ],
+                  )
+                : PhoneLines(
+                    gap: gap,
+                    children: [...children, if (foot != null && !pinned) foot!],
+                  ),
           ),
         ),
         if (pinned)
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AraSpace.s12,
-              10,
-              AraSpace.s12,
-              AraSpace.s12,
-            ),
+            padding: EdgeInsets.fromLTRB(gap, sideways ? gap : 10, gap, gap),
             child: foot,
           ),
       ],
@@ -304,21 +492,24 @@ class PhoneRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final name = Text(
+      label,
+      style: dim
+          ? kPhoneText.copyWith(color: AraColors.textDisabled)
+          : kPhoneText,
+    );
     final words = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: dim
-              ? kPhoneText.copyWith(color: AraColors.textDisabled)
-              : kPhoneText,
-        ),
+        PhoneLook.sidewaysOf(context) ? WholeWords(child: name) : name,
         if (sub != null) Text(sub!, style: kSimpleUnit),
       ],
     );
     final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 50),
+      constraints: BoxConstraints(
+        minHeight: PhoneLook.sidewaysOf(context) ? 44 : 50,
+      ),
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           14,
@@ -408,10 +599,12 @@ class PhoneSwitch extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: AraSpace.s8,
           children: [
-            Text(
-              word,
-              key: Key('$id-${on ? 'off' : onId}'),
-              style: kPhoneText.copyWith(color: AraColors.textSecondary),
+            Flexible(
+              child: Text(
+                word,
+                key: Key('$id-${on ? 'off' : onId}'),
+                style: kPhoneText.copyWith(color: AraColors.textSecondary),
+              ),
             ),
             Switch(
               key: Key('$id-switch'),
@@ -617,8 +810,55 @@ class PhoneSteps extends StatelessWidget {
   /// The steps not done: amber once behind.
   final Set<int> skipped;
 
+  TextStyle _style(int i) => kSimpleUnit.copyWith(
+    fontSize: AraFontSize.simpleCaption,
+    fontWeight: i == current ? FontWeight.w600 : null,
+    color: i == current ? AraColors.textPrimary : null,
+  );
+
+  /// Whether a word of a name is wider than its [room].
+  bool _breaks(BuildContext context, double room) {
+    for (final (i, step) in steps.indexed) {
+      final words = TextPainter(
+        text: TextSpan(
+          text: step,
+          style: DefaultTextStyle.of(context).style.merge(_style(i)),
+        ),
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: Directionality.of(context),
+      )..layout();
+      final widest = words.minIntrinsicWidth;
+      words.dispose();
+      if (widest > room) return true;
+    }
+    return false;
+  }
+
   @override
-  Widget build(BuildContext context) => Row(
+  Widget build(BuildContext context) => phoneIsSideways(context)
+      ? LayoutBuilder(
+          builder: (context, box) =>
+              _breaks(
+                context,
+                (box.maxWidth - AraSpace.s4 * (steps.length - 1)) /
+                    steps.length,
+              )
+              // Large text beside a title: the bars, and the name of the step
+              // under way across them.
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _row(sideways: true, named: false),
+                    if (current < steps.length)
+                      Text(steps[current], style: _style(current)),
+                  ],
+                )
+              : _row(sideways: true),
+        )
+      : _row();
+
+  Widget _row({bool sideways = false, bool named = true}) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: AraSpace.s4,
     children: [
@@ -638,20 +878,20 @@ class PhoneSteps extends StatelessWidget {
                               ? AraColors.accentBusy
                               : AraColors.accentConnected)
                         : i == current
-                        ? AraColors.selectionBg
+                        ? (sideways ? AraColors.accentInfo : AraColors.selectionBg)
+                        : sideways
+                        ? AraColors.border
                         : AraColors.bgInput,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                Text(
-                  step,
-                  textAlign: TextAlign.center,
-                  style: kSimpleUnit.copyWith(
-                    fontSize: AraFontSize.simpleCaption,
-                    fontWeight: i == current ? FontWeight.w600 : null,
-                    color: i == current ? AraColors.textPrimary : null,
+                if (named)
+                  Text(
+                    step,
+                    // Sideways they are in the header, after its name.
+                    textAlign: sideways ? TextAlign.start : TextAlign.center,
+                    style: _style(i),
                   ),
-                ),
               ],
             ),
           ),
@@ -670,12 +910,226 @@ class PanelLines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PhoneLook.of(context)
-      ? PhoneLines(gap: AraSpace.s12, children: phoneGroups(lines))
+      ? _phone(context, phoneGroups(lines))
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: spacing,
           children: lines,
         );
+
+  Widget _phone(BuildContext context, List<Widget> groups) {
+    final gap = PhoneLook.sidewaysOf(context) ? AraSpace.s8 : AraSpace.s12;
+    final columns = groups.length > 1 ? PhoneLook.columnsOf(context) : 1;
+    return columns > 1
+        ? PhoneColumns(columns: columns, children: groups)
+        : PhoneLines(gap: gap, children: groups);
+  }
+}
+
+/// A sideways panel's groups in [columns] side by side, in their order: the
+/// first ones fill the first column, and the split is the one that leaves the
+/// panel lowest. A group without any height takes no gap, as in [PhoneLines].
+class PhoneColumns extends StatelessWidget {
+  const PhoneColumns({super.key, required this.columns, required this.children});
+
+  final int columns;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => PhoneLook.oneColumn(
+    context,
+    _Columns(columns: columns, gap: AraSpace.s8, children: children),
+  );
+}
+
+/// Two parts of a sideways panel beside each other whatever their heights: a
+/// drawn control, and the rows it goes with. In one column, [left] on top.
+class PhoneSplit extends StatelessWidget {
+  const PhoneSplit({
+    super.key,
+    required this.left,
+    required this.right,
+    this.leftFlex = 1,
+    this.rightFlex = 1,
+  });
+
+  final List<Widget> left;
+  final List<Widget> right;
+  final int leftFlex;
+  final int rightFlex;
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = PhoneLook.sidewaysOf(context) ? AraSpace.s8 : AraSpace.s12;
+    if (PhoneLook.columnsOf(context) < 2) {
+      return PhoneLines(gap: gap, children: [...left, ...right]);
+    }
+    return PhoneLook.oneColumn(
+      context,
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: gap,
+        children: [
+          Expanded(flex: leftFlex, child: PhoneLines(gap: gap, children: left)),
+          Expanded(
+            flex: rightFlex,
+            child: PhoneLines(gap: gap, children: right),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Columns extends MultiChildRenderObjectWidget {
+  const _Columns({
+    required this.columns,
+    required this.gap,
+    required super.children,
+  });
+
+  final int columns;
+  final double gap;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderColumns(columns, gap);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderColumns renderObject) =>
+      renderObject.set(columns, gap);
+}
+
+class _RenderColumns extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _LinesData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _LinesData> {
+  _RenderColumns(this._columns, this._gap);
+
+  int _columns;
+  double _gap;
+
+  void set(int columns, double gap) {
+    if (columns == _columns && gap == _gap) return;
+    _columns = columns;
+    _gap = gap;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _LinesData) child.parentData = _LinesData();
+  }
+
+  double _across(double width) => (width - _gap * (_columns - 1)) / _columns;
+
+  /// Each child's column and top for these [heights], and the height of all.
+  (List<(int, double)>, double) _place(List<double> heights) {
+    // How many columns it takes with none higher than [most].
+    (List<(int, double)>, int) fill(double most) {
+      final at = <(int, double)>[];
+      var column = 0;
+      var y = 0.0;
+      for (final h in heights) {
+        if (h == 0) {
+          at.add((column, y));
+          continue;
+        }
+        var top = y == 0 ? 0.0 : y + _gap;
+        if (y > 0 && top + h > most + 0.01) {
+          column++;
+          top = 0;
+        }
+        at.add((column, top));
+        y = top + h;
+      }
+      return (at, column + 1);
+    }
+
+    // The best height is that of some run of neighbours.
+    final runs = <double>{0};
+    for (var i = 0; i < heights.length; i++) {
+      var y = 0.0;
+      for (var j = i; j < heights.length; j++) {
+        if (heights[j] == 0) continue;
+        y += (y == 0 ? 0 : _gap) + heights[j];
+        runs.add(y);
+      }
+    }
+    final tallest = heights.fold(0.0, math.max);
+    for (final most in runs.toList()..sort()) {
+      if (most < tallest) continue;
+      final (at, used) = fill(most);
+      if (used <= _columns) return (at, most);
+    }
+    return (fill(double.infinity).$1, runs.fold(0.0, math.max));
+  }
+
+  List<double> _heights(double Function(RenderBox child) height) => [
+    for (var c = firstChild; c != null; c = childAfter(c)) height(c),
+  ];
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _heights((c) => c.getMinIntrinsicWidth(double.infinity))
+              .fold(0.0, math.max) *
+          _columns +
+      _gap * (_columns - 1);
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _heights((c) => c.getMaxIntrinsicWidth(double.infinity))
+              .fold(0.0, math.max) *
+          _columns +
+      _gap * (_columns - 1);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _place(_heights((c) => c.getMinIntrinsicHeight(_across(width)))).$2;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _place(_heights((c) => c.getMaxIntrinsicHeight(_across(width)))).$2;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final box = BoxConstraints.tightFor(width: _across(constraints.maxWidth));
+    return constraints.constrain(
+      Size(
+        constraints.maxWidth,
+        _place(_heights((c) => c.getDryLayout(box).height)).$2,
+      ),
+    );
+  }
+
+  @override
+  void performLayout() {
+    final across = _across(constraints.maxWidth);
+    final box = BoxConstraints.tightFor(width: across);
+    final (at, height) = _place(
+      _heights((c) {
+        c.layout(box, parentUsesSize: true);
+        return c.size.height;
+      }),
+    );
+    var i = 0;
+    for (var c = firstChild; c != null; c = childAfter(c)) {
+      final (column, top) = at[i++];
+      (c.parentData! as _LinesData).offset = Offset(
+        column * (across + _gap),
+        top,
+      );
+    }
+    size = constraints.constrain(Size(constraints.maxWidth, height));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }
 
 /// A column that gives a child without any height no [gap] and no hairline:
@@ -906,7 +1360,7 @@ class PhoneFacts extends StatelessWidget {
                     const VerticalDivider(width: 1, color: AraColors.border),
                   Expanded(
                     child: j < facts.length
-                        ? _cell(facts[j])
+                        ? _cell(facts[j], PhoneLook.sidewaysOf(context) ? 6 : 10)
                         : const SizedBox.shrink(),
                   ),
                 ],
@@ -918,9 +1372,9 @@ class PhoneFacts extends StatelessWidget {
     );
   }
 
-  Widget _cell((String, String) fact) => MergeSemantics(
+  Widget _cell((String, String) fact, double above) => MergeSemantics(
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: above),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

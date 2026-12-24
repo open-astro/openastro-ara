@@ -10,6 +10,9 @@ import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/emergency_stop_button.dart';
+import '../../widgets/sky_atlas/over_sky.dart';
+import 'phone_sheet.dart' show phoneIsSideways;
+import 'simple_calibration.dart' show SimpleCalibrationShutter;
 import 'simple_screen.dart';
 import 'simple_shell.dart';
 
@@ -19,6 +22,23 @@ import 'simple_shell.dart';
 bool companionPortrait(BuildContext context, WidgetRef ref) =>
     ref.watch(companionModeProvider) &&
     MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width;
+
+/// The same phone held sideways: a banner along the top, and one bar down the
+/// right ([CompanionSideBar]) with what the deck has. Any other device never
+/// is, however wide and low its window.
+bool companionSideways(BuildContext context, WidgetRef ref) =>
+    ref.watch(companionModeProvider) && phoneIsSideways(context);
+
+/// The sideways bar's width at 1x text.
+const double kSideBarWidth = 76;
+
+/// A sideways panel of one column, at 1x text; one of two is as wide as there
+/// is room for, or its own width.
+const double kSidewaysPanelWidth = 332;
+
+/// The sideways phone's least distance from the screen's edges, where the
+/// phone itself asks for none.
+const EdgeInsets kSidewaysEdge = EdgeInsets.all(AraSpace.s8);
 
 /// The menu button's width, and the least that it and its neighbours take on a
 /// 360 px phone.
@@ -45,6 +65,7 @@ class CompanionDeck extends ConsumerWidget {
     required this.settingsOpen,
     required this.menuOpen,
     required this.sky,
+    required this.stop,
     required this.onMenu,
     required this.onSky,
     required this.onSettings,
@@ -64,6 +85,9 @@ class CompanionDeck extends ConsumerWidget {
   final bool settingsOpen;
   final bool menuOpen;
   final bool sky;
+
+  /// The [CompanionStop], under a key of the shell's.
+  final Widget stop;
   final VoidCallback onMenu;
   final VoidCallback onSky;
   final VoidCallback onSettings;
@@ -101,18 +125,6 @@ class CompanionDeck extends ConsumerWidget {
       width: width,
     );
     final shutter = SimpleScreen.of(mode).shutter;
-    // Disabled only on first run: no link and no rig ever chosen. After a
-    // dropped link it stays live and says there is no server.
-    final stop = SizedBox(
-      width: stopSize,
-      height: stopSize,
-      child: EmergencyStopButton(
-        compact: true,
-        enabled:
-            ref.watch(serverLinkUpProvider) ||
-            ref.watch(activeServerProvider) != null,
-      ),
-    );
     return SimplePanel(
       padding: const EdgeInsets.symmetric(
         vertical: padding,
@@ -177,6 +189,158 @@ class CompanionDeck extends ConsumerWidget {
   }
 }
 
+/// The deck of a phone held sideways, down the right edge where a thumb is: the
+/// menu, Sky Map, the shutter, the settings chip and STOP in the corner. Large
+/// text scrolls the others; STOP stays.
+class CompanionSideBar extends ConsumerWidget {
+  const CompanionSideBar({
+    super.key,
+    required this.mode,
+    this.preflight = false,
+    required this.chipLabel,
+    required this.settingsOpen,
+    required this.menuOpen,
+    required this.sky,
+    required this.stop,
+    required this.onMenu,
+    required this.onSky,
+    required this.onSettings,
+  });
+
+  final SimpleModeScreen mode;
+  final bool preflight;
+  final String chipLabel;
+  final bool settingsOpen;
+  final bool menuOpen;
+  final bool sky;
+
+  /// The [CompanionStop], under a key of the shell's.
+  final Widget stop;
+  final VoidCallback onMenu;
+  final VoidCallback onSky;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final named = preflight ? SimpleModeScreen.preflight : mode;
+    return CompanionSideBarFrame(
+      key: const Key('companion-side-bar'),
+      stop: stop,
+      children: [
+        CompanionMenuButton(
+          icon: named.icon,
+          label: named == SimpleModeScreen.calibration
+              ? l10n.shellDeckCalibration
+              : named.railLabelOf(l10n),
+          semanticLabel: l10n.shellModeSemantics(named.labelOf(l10n)),
+          open: menuOpen,
+          width: double.infinity,
+          onTap: onMenu,
+        ),
+        CompanionDeckButton(
+          key: const Key('simple-sky'),
+          glyph: (c) => SkyChartIcon(color: c),
+          label: l10n.shellSky,
+          selected: sky,
+          onTap: onSky,
+          width: double.infinity,
+        ),
+        mode == SimpleModeScreen.calibration
+            ? const SimpleCalibrationShutter(captioned: false)
+            : SimpleScreen.of(mode).shutter,
+        CompanionDeckButton(
+          key: const Key('simple-settings'),
+          icon: Icons.tune,
+          label: chipLabel,
+          selected: settingsOpen,
+          onTap: onSettings,
+          width: double.infinity,
+        ),
+      ],
+    );
+  }
+}
+
+/// The panel of a sideways bar, on the main screen and on a page: [children]
+/// from the top with the room shared between them, a hairline, and [stop].
+class CompanionSideBarFrame extends StatelessWidget {
+  const CompanionSideBarFrame({
+    super.key,
+    required this.stop,
+    required this.children,
+  });
+
+  /// The [CompanionStop] under a [GlobalKey]: the keyboard changes the shape
+  /// around it, and a hold must go on in the other one.
+  final Widget stop;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, room) {
+      final stopSize = kSimpleStopSize * simpleRailScale(context);
+      final rest = room.maxHeight - AraSpace.s8 * 4 - stopSize - 1;
+      // The keyboard leaves no room for the rest: STOP by itself, over it.
+      if (rest < _kBarRest) {
+        return Padding(
+          padding: const EdgeInsets.all(AraSpace.s8),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: OverSky(child: stop),
+          ),
+        );
+      }
+      return SimplePanel(
+        padding: const EdgeInsets.all(AraSpace.s8),
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: rest),
+                  child: Column(
+                    mainAxisAlignment: children.length > 1
+                        ? MainAxisAlignment.spaceBetween
+                        : MainAxisAlignment.start,
+                    spacing: AraSpace.s4,
+                    children: children,
+                  ),
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AraSpace.s8),
+              child: Divider(height: 1, color: AraColors.border),
+            ),
+            stop,
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// The least height over STOP that shows the bar's other buttons.
+const double _kBarRest = 160;
+
+/// The phone's square STOP. Disabled only on first run: no link and no rig ever
+/// chosen. After a dropped link it stays live and says there is no server.
+class CompanionStop extends ConsumerWidget {
+  const CompanionStop({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SizedBox.square(
+    dimension: kSimpleStopSize * simpleRailScale(context),
+    child: EmergencyStopButton(
+      compact: true,
+      enabled:
+          ref.watch(serverLinkUpProvider) ||
+          ref.watch(activeServerProvider) != null,
+    ),
+  );
+}
+
 /// The first button of the deck and of a page's bar: the mode or the page that
 /// shows, by icon and name, with an arrow that says it opens a menu. Never a
 /// bare menu icon, which would hide where you are.
@@ -223,12 +387,22 @@ class CompanionMenuButton extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // Sideways the menu opens beside it, not over it.
+                    if (phoneIsSideways(context)) ...[
+                      Icon(
+                        open ? Icons.close : Icons.grid_view,
+                        size: 16,
+                        color: color,
+                      ),
+                      const SizedBox(width: 2),
+                    ],
                     Icon(icon, size: 24, color: color),
-                    Icon(
-                      open ? Icons.expand_more : Icons.expand_less,
-                      size: 16,
-                      color: color,
-                    ),
+                    if (!phoneIsSideways(context))
+                      Icon(
+                        open ? Icons.expand_more : Icons.expand_less,
+                        size: 16,
+                        color: color,
+                      ),
                   ],
                 ),
                 Text(
@@ -345,7 +519,7 @@ class _Tiles extends StatelessWidget {
       final least = 4 + 62 * MediaQuery.textScalerOf(context).scale(1);
       final columns = ((box.maxWidth + AraSpace.s8) / (least + AraSpace.s8))
           .floor()
-          .clamp(2, 4);
+          .clamp(2, phoneIsSideways(context) ? 7 : 4);
       return Column(
         spacing: AraSpace.s8,
         children: [

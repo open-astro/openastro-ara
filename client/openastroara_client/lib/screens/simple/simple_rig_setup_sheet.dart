@@ -9,6 +9,8 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
+import 'companion_portrait_shell.dart' show companionSideways;
+import 'phone_sheet.dart';
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
 
@@ -134,6 +136,9 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
           missing: item.missing,
           action: item.action,
           onTap: switch (item.gap) {
+            // Sideways the guide scope is on the page of the optics.
+            RigSetupGap.guideScope when companionSideways(context, ref) =>
+              widget.onOpenOptics,
             RigSetupGap.site || RigSetupGap.guideScope => widget.onOpenRig,
             RigSetupGap.mainOptics => widget.onOpenOptics,
             RigSetupGap.guiderCalibration => () {
@@ -144,6 +149,14 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
           },
         ),
     ];
+    if (companionSideways(context, ref)) {
+      return _sideways(
+        l10n,
+        items,
+        lines,
+        large: MediaQuery.textScalerOf(context).scale(1) > 1.3,
+      );
+    }
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 460 * simpleRailScale(context)),
@@ -193,6 +206,65 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
       ),
     );
   }
+
+  /// Under the banner of a phone held sideways, as wide as the room, so every
+  /// line has its button beside it; Not now stays in view.
+  Widget _sideways(
+    AppLocalizations l10n,
+    List<RigSetupItem> items,
+    List<Widget> lines, {
+    required bool large,
+  }) => Align(
+    alignment: Alignment.topCenter,
+    // Settings can be open over it: a message goes in that header.
+    child: PhoneHeaderSlot(
+      on: false,
+      onRoom: (_) {},
+      child: PhoneSheet(
+      title: l10n.rigSetupTitle,
+      about: Text(rigSetupProgressText(l10n, items)),
+      child: PhoneSheetBody(
+        key: const Key('simple-rig-setup'),
+        // The button as wide as its words; the sentence has the rest.
+        foot: Row(
+          spacing: AraSpace.s8,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(left: AraSpace.s8),
+                // At large text it is the first line instead.
+                child: large
+                    ? null
+                    : Text(l10n.rigSetupIntro, style: kSimpleUnit),
+              ),
+            ),
+            FilledButton(
+              key: const Key('simple-rig-setup-not-now'),
+              style: PhoneFoot.quiet,
+              onPressed: _notNow,
+              child: Text(l10n.rigSetupNotNow),
+            ),
+          ],
+        ),
+        children: [
+          PhoneGroup(
+            rows: [
+              if (large) PhoneNote(l10n.rigSetupIntro),
+              for (final line in lines)
+                PhoneCell(
+                  padding: const EdgeInsets.fromLTRB(14, 2, 6, 2),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 40),
+                    child: Center(child: line),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+    ),
+  );
 }
 
 /// A line narrower than this at 1x text puts its button under its words, so
@@ -281,6 +353,8 @@ class _Line extends StatelessWidget {
         );
       },
     );
+    // A row of a card: no box of its own.
+    if (PhoneLook.sidewaysOf(context)) return row;
     if (done) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: AraSpace.s12),

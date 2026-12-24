@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,6 +44,7 @@ import 'simple_device_windows.dart' show simpleCelsius, simpleSigned;
 import 'simple_shell.dart'
     show SimpleSegments, kSimpleGoStyle, simpleStackText;
 import '../../util/friendly_error.dart';
+import 'sideways_routine.dart';
 
 /// The HFR to show big: the confirmed one after a run, the latest kept probe
 /// while one runs, else nothing. Pure — unit-tested.
@@ -226,133 +228,216 @@ final simpleBahtinovExposureProvider =
       SimpleBahtinovExposure.new,
     );
 
-/// The rail's shutter in Focus follows the chip: on Auto it starts autofocus
-/// and its red square cancels it; on Manual it starts the Bahtinov readout
-/// and its square stops it.
-class SimpleFocusShutter extends ConsumerWidget {
-  const SimpleFocusShutter({super.key});
+/// What starts and stops the routine that shows, for the shutter and for the
+/// main button of a sideways phone's panel: [whyOff] says why neither can.
+typedef SimpleFocusAction = ({
+  bool running,
+  String label,
+  String? whyOff,
+  VoidCallback? onPressed,
+});
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final cameraBusy = ref.watch(mainCameraBusyProvider);
-    if (ref.watch(simpleFocusScopeProvider) == SimpleFocusScope.guide) {
-      return const SimpleGuideLiveShutter();
-    }
-    if (ref.watch(simpleFocusOffsetsProvider)) {
-      // Offsets: starts the calibration; its square cancels it.
-      final offsets = ref.watch(filterOffsetCalibrationProvider);
-      final running = offsets.isRunning;
-      final notifier = ref.read(filterOffsetCalibrationProvider.notifier);
-      final blocker = simpleOffsetsBlocker(ref, context.l10n);
-      final (picks, _) = simpleOffsetPicks(ref);
-      return SimpleShutterButton(
-        start: true,
-        running: running,
-        label: running
-            ? context.l10n.focusOffsetsCancel
-            : context.l10n.focusOffsetsStart,
-        whyOff: offsets.busy
-            ? null
-            : blocker ?? context.l10n.shellMainCameraBusy,
-        onPressed: offsets.busy || (!running && (blocker != null || cameraBusy))
-            ? null
-            : running
-            ? notifier.cancel
-            : () => notifier.start(picks.toList()..sort()),
-      );
-    }
-    if (ref.watch(effectiveFocusMethodProvider) != MainFocusMethod.autofocus) {
-      // Manual: starts and stops the Bahtinov readout.
-      final bahtinov = ref.watch(bahtinovFocusProvider);
-      final active = bahtinov.status.active;
-      final notifier = ref.read(bahtinovFocusProvider.notifier);
-      return SimpleShutterButton(
-        start: true,
-        running: active,
-        label: active
-            ? context.l10n.focusStopBahtinov
-            : context.l10n.focusStartBahtinov,
-        whyOff: bahtinov.busy ? null : context.l10n.shellMainCameraBusy,
-        onPressed: bahtinov.busy || (!active && cameraBusy)
-            ? null
-            : active
-            ? notifier.stop
-            : () => notifier.start(
-                exposureSec: ref.read(simpleBahtinovExposureProvider),
-              ),
-      );
-    }
-    final live = ref.watch(autofocusLiveProvider);
-    final connected =
-        ref.watch(focuserProvider).asData?.value?.connectionState ==
-        EquipmentConnectionState.connected;
-    final running = live.run.isRunning;
-    final notifier = ref.read(autofocusLiveProvider.notifier);
-    return SimpleShutterButton(
-      start: true,
+/// Focus's routine follows the chip: on Auto it starts autofocus and cancels
+/// it; on Manual it starts and stops the Bahtinov readout.
+SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
+  final l10n = context.l10n;
+  final cameraBusy = ref.watch(mainCameraBusyProvider);
+  if (ref.watch(simpleFocusScopeProvider) == SimpleFocusScope.guide) {
+    return simpleGuideLiveAction(context, ref);
+  }
+  if (ref.watch(simpleFocusOffsetsProvider)) {
+    // Offsets: starts the calibration; its square cancels it.
+    final offsets = ref.watch(filterOffsetCalibrationProvider);
+    final running = offsets.isRunning;
+    final notifier = ref.read(filterOffsetCalibrationProvider.notifier);
+    final blocker = simpleOffsetsBlocker(ref, l10n);
+    final (picks, _) = simpleOffsetPicks(ref);
+    return (
       running: running,
-      label: running
-          ? context.l10n.focusCancelAutofocus
-          : context.l10n.focusAutofocus,
-      onPressed: live.busy || !(running || connected) || (!running && cameraBusy)
+      label: running ? l10n.focusOffsetsCancel : l10n.focusOffsetsStart,
+      whyOff: offsets.busy ? null : blocker ?? l10n.shellMainCameraBusy,
+      onPressed: offsets.busy || (!running && (blocker != null || cameraBusy))
           ? null
           : running
           ? notifier.cancel
-          : notifier.start,
-      whyOff: live.busy
-          ? null
-          : !connected
-          ? context.l10n.focusNeedsFocuser
-          : context.l10n.shellMainCameraBusy,
+          : () => notifier.start(picks.toList()..sort()),
     );
   }
-}
-
-/// The guide camera's shutter, in Focus and Preview: starts and stops its live
-/// frames through the guider, once it can.
-class SimpleGuideLiveShutter extends ConsumerWidget {
-  const SimpleGuideLiveShutter({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final guide = ref.watch(guideFocusProvider);
-    final active = guide.status.active;
-    final notifier = ref.read(guideFocusProvider.notifier);
-    final blocked =
-        guideFocusBlocker(
-          context.l10n,
-          ref.watch(guiderStatusProvider).asData?.value,
-          active: active,
-        ) !=
-        null;
-    final gated =
-        ref.watch(
-          phd2SettingsProvider.select((p) => p.value?.guiderSetupType == 'oag'),
-        ) &&
-        !ref.watch(autofocusLiveProvider.select((s) => s.focusedThisSession));
-    return SimpleShutterButton(
-      start: true,
+  if (ref.watch(effectiveFocusMethodProvider) != MainFocusMethod.autofocus) {
+    // Manual: starts and stops the Bahtinov readout.
+    final bahtinov = ref.watch(bahtinovFocusProvider);
+    final active = bahtinov.status.active;
+    final notifier = ref.read(bahtinovFocusProvider.notifier);
+    return (
       running: active,
-      label: active
-          ? context.l10n.focusStopGuide
-          : context.l10n.focusStartGuide,
-      whyOff: guide.busy
-          ? null
-          : gated
-          ? context.l10n.guideFocusWaitingMain
-          : guideFocusBlocker(
-              context.l10n,
-              ref.watch(guiderStatusProvider).asData?.value,
-              active: active,
-            ),
-      onPressed: guide.busy || (!active && (blocked || gated))
+      label: active ? l10n.focusStopBahtinov : l10n.focusStartBahtinov,
+      whyOff: bahtinov.busy ? null : l10n.shellMainCameraBusy,
+      onPressed: bahtinov.busy || (!active && cameraBusy)
           ? null
           : active
           ? notifier.stop
           : () => notifier.start(
-              exposureSec: ref.read(simpleGuideExposureProvider),
+              exposureSec: ref.read(simpleBahtinovExposureProvider),
             ),
     );
+  }
+  final live = ref.watch(autofocusLiveProvider);
+  final connected =
+      ref.watch(focuserProvider).asData?.value?.connectionState ==
+      EquipmentConnectionState.connected;
+  final running = live.run.isRunning;
+  final notifier = ref.read(autofocusLiveProvider.notifier);
+  return (
+    running: running,
+    label: running ? l10n.focusCancelAutofocus : l10n.focusAutofocus,
+    onPressed: live.busy || !(running || connected) || (!running && cameraBusy)
+        ? null
+        : running
+        ? notifier.cancel
+        : notifier.start,
+    whyOff: live.busy
+        ? null
+        : !connected
+        ? l10n.focusNeedsFocuser
+        : l10n.shellMainCameraBusy,
+  );
+}
+
+/// The guide camera's live frames, started and stopped through the guider,
+/// once it can.
+SimpleFocusAction simpleGuideLiveAction(BuildContext context, WidgetRef ref) {
+  final l10n = context.l10n;
+  final guide = ref.watch(guideFocusProvider);
+  final active = guide.status.active;
+  final notifier = ref.read(guideFocusProvider.notifier);
+  final blocker = guideFocusBlocker(
+    l10n,
+    ref.watch(guiderStatusProvider).asData?.value,
+    active: active,
+  );
+  final gated =
+      ref.watch(
+        phd2SettingsProvider.select((p) => p.value?.guiderSetupType == 'oag'),
+      ) &&
+      !ref.watch(autofocusLiveProvider.select((s) => s.focusedThisSession));
+  return (
+    running: active,
+    label: active ? l10n.focusStopGuide : l10n.focusStartGuide,
+    whyOff: guide.busy
+        ? null
+        : gated
+        ? l10n.guideFocusWaitingMain
+        : blocker,
+    onPressed: guide.busy || (!active && (blocker != null || gated))
+        ? null
+        : active
+        ? notifier.stop
+        : () => notifier.start(
+            exposureSec: ref.read(simpleGuideExposureProvider),
+          ),
+  );
+}
+
+SimpleShutterButton _shutter(SimpleFocusAction action) => SimpleShutterButton(
+  start: true,
+  running: action.running,
+  label: action.label,
+  whyOff: action.whyOff,
+  onPressed: action.onPressed,
+);
+
+/// The rail's shutter in Focus ([simpleFocusAction]).
+class SimpleFocusShutter extends ConsumerWidget {
+  const SimpleFocusShutter({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      _shutter(simpleFocusAction(context, ref));
+}
+
+/// The guide camera's shutter, in Focus and Preview ([simpleGuideLiveAction]).
+class SimpleGuideLiveShutter extends ConsumerWidget {
+  const SimpleGuideLiveShutter({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      _shutter(simpleGuideLiveAction(context, ref));
+}
+
+/// The mask-off question, asked in the panel (Simple Mode has no popups): by
+/// Finish, or by leaving Manual before finishing, which happens once the mask
+/// is off. Null while it isn't asked; gone with the panel.
+class SimpleMaskQuestion extends Notifier<({VoidCallback? then})?> {
+  @override
+  ({VoidCallback? then})? build() => null;
+
+  void ask([VoidCallback? then]) => state = (then: then);
+  void close() => state = null;
+
+  /// Leaving Manual with a measurement not finished asks first.
+  void leaveManual(VoidCallback leave) {
+    final bahtinov = ref.read(bahtinovFocusProvider);
+    bahtinov.status.hasMeasurement && !bahtinov.finished ? ask(leave) : leave();
+  }
+}
+
+final simpleMaskQuestionProvider =
+    NotifierProvider.autoDispose<SimpleMaskQuestion, ({VoidCallback? then})?>(
+      SimpleMaskQuestion.new,
+    );
+
+/// A routine of the main telescope's runs: its choices are locked.
+bool _focusLocked(WidgetRef ref) =>
+    ref.watch(autofocusLiveProvider.select((l) => l.run.isRunning)) ||
+    ref.watch(
+      bahtinovFocusProvider.select((b) => b.status.active || b.busy),
+    ) ||
+    ref.watch(
+      filterOffsetCalibrationProvider.select((o) => o.isRunning || o.busy),
+    );
+
+/// Which camera Focus focuses: at the top of its panel, or in the title of a
+/// sideways phone's ([expand] off).
+class SimpleFocusScopePicker extends ConsumerWidget {
+  const SimpleFocusScopePicker({super.key, this.expand = true});
+
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final running =
+        _focusLocked(ref) ||
+        ref.watch(guideFocusProvider.select((g) => g.status.active || g.busy));
+    final scope = ref.read(simpleFocusScopeProvider.notifier);
+    final options = [
+      (SimpleFocusScope.main, l10n.focusScopeMain, 'main'),
+      (SimpleFocusScope.guide, l10n.focusScopeGuide, 'guide'),
+    ];
+    final selected = ref.watch(simpleFocusScopeProvider);
+    final onPick = running
+        ? null
+        : (SimpleFocusScope sc) =>
+              sc == SimpleFocusScope.guide &&
+                  ref.read(effectiveFocusMethodProvider) ==
+                      MainFocusMethod.bahtinov
+              ? ref
+                    .read(simpleMaskQuestionProvider.notifier)
+                    .leaveManual(() => scope.set(sc))
+              : scope.set(sc);
+    return expand
+        ? SimpleSegments<SimpleFocusScope>(
+            keyPrefix: 'simple-focus-scope',
+            options: options,
+            selected: selected,
+            onPick: onPick,
+          )
+        : RoutineSegments<SimpleFocusScope>(
+            keyPrefix: 'simple-focus-scope',
+            options: options,
+            selected: selected,
+            onPick: onPick,
+          );
   }
 }
 
@@ -367,22 +452,23 @@ class SimpleFocusPanel extends ConsumerStatefulWidget {
 }
 
 class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
-  // The mask-off question, asked in the panel (Simple Mode has no popups):
-  // by Finish, or by leaving Manual before finishing ([_then] switches once
-  // the mask is off).
-  bool _askMask = false;
-  VoidCallback? _then;
+  /// Sideways, the two tools under the Focus tools row.
+  bool _tools = false;
+  final _lastTool = GlobalKey();
 
-  /// Leaving Manual with a measurement not finished asks first.
-  void _leaveManual(BahtinovFocusLive bahtinov, VoidCallback leave) {
-    if (bahtinov.status.hasMeasurement && !bahtinov.finished) {
-      setState(() {
-        _askMask = true;
-        _then = leave;
-      });
-    } else {
-      leave();
-    }
+  /// Opens or closes them; opened, both are in view.
+  void _openTools() {
+    setState(() => _tools = !_tools);
+    if (!_tools) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final last = _lastTool.currentContext;
+      if (last != null) {
+        Scrollable.ensureVisible(
+          last,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      }
+    });
   }
 
   @override
@@ -394,13 +480,8 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     final scope = ref.watch(simpleFocusScopeProvider);
     final offsets = ref.watch(filterOffsetCalibrationProvider);
     final offsetsPicked = ref.watch(simpleFocusOffsetsProvider);
-    final locked =
-        live.run.isRunning ||
-        bahtinov.status.active ||
-        bahtinov.busy ||
-        offsets.isRunning ||
-        offsets.busy;
-    final anyRunning = locked || guide.status.active || guide.busy;
+    final locked = _focusLocked(ref);
+    final askMask = ref.watch(simpleMaskQuestionProvider) != null;
     final run = live.run;
     final focuser = ref.watch(focuserProvider).asData?.value;
     final connected =
@@ -418,7 +499,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     final weak = MainFocusCard.weakFitText(l10n, run) == null
         ? null
         : l10n.focusWeakFitShort(fit!.rSquared.toStringAsFixed(2));
-    final done = run.isComplete || run.isFailed;
+    final ended = run.isComplete || run.isFailed;
     final starsShown = ref.watch(simpleFocusStarsShownProvider);
     final error = live.error != null
         ? failureReason(l10n, live.error!)
@@ -435,20 +516,48 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     // already): its Done starts imaging, never the run's end on its own.
     // Auto or Manual, whichever focused.
     // Its room is kept until then, so the panel holds one height through the run.
+    final sideways = PhoneLook.sidewaysOf(context);
+    final focused = ref.watch(nightFocusStateProvider) == SetupStepState.done;
+    Widget done() => FilledButton(
+      key: const Key('simple-focus-preflight-done'),
+      style: sideways ? RoutineBody.mainStyle : kSimpleGoStyle,
+      onPressed: ref.read(simplePreflightProvider.notifier).next,
+      child: Text(l10n.preflightDoneStartImaging),
+    );
     final preflightDone =
         ref.watch(simplePreflightProvider) == SimplePreflightStep.focus &&
             simplePreflightNext(ref, after: SimplePreflightStep.focus) == null
-        ? _keepRoom(
-            visible: ref.watch(nightFocusStateProvider) == SetupStepState.done,
-            child: FilledButton(
-              key: const Key('simple-focus-preflight-done'),
-              style: kSimpleGoStyle,
-              onPressed: ref.read(simplePreflightProvider.notifier).next,
-              child: Text(l10n.preflightDoneStartImaging),
-            ),
-          )
+        ? sideways
+              ? (focused ? done() : null)
+              : _keepRoom(visible: focused, child: done())
         : null;
     final phone = PhoneLook.of(context);
+    if (sideways) {
+      final autofocus =
+          scope == SimpleFocusScope.main &&
+          !askMask &&
+          !offsetsPicked &&
+          method != MainFocusMethod.bahtinov;
+      return _sideways(
+        l10n,
+        run: run,
+        focuser: connected ? focuser : null,
+        autofocus: autofocus,
+        locked: locked,
+        other: autofocus
+            ? const []
+            : scope == SimpleFocusScope.guide
+            ? _guide(l10n, guide)
+            : askMask
+            ? _maskQuestion(l10n)
+            : offsetsPicked
+            ? _offsets(l10n, offsets, run)
+            : _bahtinov(l10n, bahtinov, connected ? focuser : null),
+        error: error,
+        weak: weak,
+        preflightDone: preflightDone,
+      );
+    }
     return PanelFrame(
       // 12 above and below, and 4 between rows (6 before 2026-11-04): with
       // the Exposure and Tools rows under Autofocus it still fits an iPad.
@@ -463,77 +572,22 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
             // guide camera has no focuser: no Back row).
             PanelLines(
               lines: [
-                SimpleSegments<SimpleFocusScope>(
-                  keyPrefix: 'simple-focus-scope',
-                  options: [
-                    (SimpleFocusScope.main, l10n.focusScopeMain, 'main'),
-                    (SimpleFocusScope.guide, l10n.focusScopeGuide, 'guide'),
-                  ],
-                  selected: scope,
-                  onPick: anyRunning
-                      ? null
-                      : (sc) {
-                          void pick() => ref
-                              .read(simpleFocusScopeProvider.notifier)
-                              .set(sc);
-                          sc == SimpleFocusScope.guide &&
-                                  method == MainFocusMethod.bahtinov
-                              ? _leaveManual(bahtinov, pick)
-                              : pick();
-                        },
-                ),
+                if (phone)
+                  const PhoneCell.choice(child: SimpleFocusScopePicker())
+                else
+                  const SimpleFocusScopePicker(),
                 // Focus by hand and Filter offsets open in place (Tools rows
                 // under Autofocus, #1875); Back returns to Autofocus. Locked
                 // while a run goes.
                 if (scope == SimpleFocusScope.main &&
                     (offsetsPicked || method == MainFocusMethod.bahtinov))
-                  Row(
-                    spacing: AraSpace.s8,
-                    children: [
-                      IconButton(
-                        key: const Key('simple-focus-back'),
-                        tooltip: l10n.focusBackToAutofocus,
-                        constraints: const BoxConstraints(
-                          minWidth: 44,
-                          minHeight: 44,
-                        ),
-                        icon: const Icon(Icons.arrow_back),
-                        onPressed: locked
-                            ? null
-                            : () {
-                                void back() {
-                                  ref
-                                      .read(simpleFocusOffsetsProvider.notifier)
-                                      .set(false);
-                                  ref
-                                      .read(mainFocusMethodProvider.notifier)
-                                      .pick(MainFocusMethod.autofocus);
-                                }
-
-                                method == MainFocusMethod.bahtinov &&
-                                        !offsetsPicked
-                                    ? _leaveManual(bahtinov, back)
-                                    : back();
-                              },
-                      ),
-                      Expanded(
-                        child: Text(
-                          offsetsPicked
-                              ? l10n.focusToolOffsets
-                              : l10n.focusToolManual,
-                          style: kSimpleText.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  _toolTitle(l10n, offsetsPicked, locked),
               ],
             ),
             if (phone) const Divider(),
             if (scope == SimpleFocusScope.guide)
               ..._guide(l10n, guide)
-            else if (_askMask)
+            else if (askMask)
               ..._maskQuestion(l10n)
             else if (offsetsPicked)
               ..._offsets(l10n, offsets, live.run)
@@ -635,7 +689,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
               // fit an iPad without scrolling. A finished or failed run gives up
               // more height to its note.
               SizedBox(
-                height: done ? _kFocusChartDoneHeight : _kFocusChartHeight,
+                height: ended ? _kFocusChartDoneHeight : _kFocusChartHeight,
                 child: VCurveChart(run: run, simple: true),
               ),
               if (phone) ...[
@@ -678,7 +732,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
               // A warning or an error: a slot of their own under the chart.
               SizedBox(
                 height: MediaQuery.textScalerOf(context)
-                    .scale(done ? _kFocusNoteDoneHeight : _kFocusNoteHeight),
+                    .scale(ended ? _kFocusNoteDoneHeight : _kFocusNoteHeight),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -757,6 +811,314 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     );
   }
 
+  /// The name of the tool that shows, with the way back to Autofocus.
+  Widget _toolTitle(AppLocalizations l10n, bool offsets, bool locked) => Row(
+    spacing: AraSpace.s8,
+    children: [
+      IconButton(
+        key: const Key('simple-focus-back'),
+        tooltip: l10n.focusBackToAutofocus,
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        icon: const Icon(Icons.arrow_back),
+        onPressed: locked
+            ? null
+            : () {
+                void back() {
+                  ref.read(simpleFocusOffsetsProvider.notifier).set(false);
+                  ref
+                      .read(mainFocusMethodProvider.notifier)
+                      .pick(MainFocusMethod.autofocus);
+                }
+
+                offsets
+                    ? back()
+                    : ref
+                          .read(simpleMaskQuestionProvider.notifier)
+                          .leaveManual(back);
+              },
+      ),
+      Expanded(
+        child: Text(
+          offsets ? l10n.focusToolOffsets : l10n.focusToolManual,
+          style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+        ),
+      ),
+    ],
+  );
+
+  /// On a phone held sideways: the readings, the curve once there is one, the
+  /// next run's exposure and the tools, over the button that starts and stops
+  /// what shows. Preflight's wide panel has them side by side.
+  Widget _sideways(
+    AppLocalizations l10n, {
+    required AutofocusRun run,
+    required FocuserStatus? focuser,
+    required bool autofocus,
+    required bool locked,
+    required List<Widget> other,
+    required String? error,
+    required String? weak,
+    required Widget? preflightDone,
+  }) {
+    final action = simpleFocusAction(context, ref);
+    final asking = ref.watch(simpleMaskQuestionProvider) != null;
+    final scope = ref.watch(simpleFocusScopeProvider);
+    final inPreflight = ref.watch(simplePreflightProvider) != null;
+    final wide = PhoneLook.columnsOf(context) > 1;
+    final camera = inPreflight
+        ? PhoneRow(
+            label: l10n.previewCamera,
+            trailing: const SimpleFocusScopePicker(expand: false),
+          )
+        : null;
+    // In few words, as the shutter beside it has none.
+    final start = FilledButton(
+      key: const Key('simple-focus-go'),
+      style: action.running ? RoutineBody.quietStyle : RoutineBody.mainStyle,
+      onPressed: action.onPressed,
+      child: Semantics(
+        label: action.label,
+        excludeSemantics: true,
+        child: Text(
+          autofocus
+              ? action.label
+              : action.running
+              ? l10n.previewStop
+              : l10n.gsStart,
+        ),
+      ),
+    );
+    if (!autofocus) {
+      final bahtinov = ref.watch(bahtinovFocusProvider);
+      final offsets = ref.watch(filterOffsetCalibrationProvider);
+      final manual =
+          scope == SimpleFocusScope.main &&
+          !ref.watch(simpleFocusOffsetsProvider);
+      final results =
+          scope == SimpleFocusScope.main && !manual && !offsets.isRunning
+          ? offsets.calibration
+          : null;
+      final (List<Widget> quiet, Widget? main) = switch (null) {
+        _ when asking => (
+          [_maskNotYet(l10n, RoutineBody.quietStyle)],
+          _maskRemoved(l10n, RoutineBody.mainStyle),
+        ),
+        _ when results != null => (
+          [
+            FilledButton(
+              key: const Key('simple-offsets-discard'),
+              style: RoutineBody.quietStyle,
+              onPressed: offsets.busy
+                  ? null
+                  : ref.read(filterOffsetCalibrationProvider.notifier).discard,
+              child: Text(l10n.focusOffsetsDiscard),
+            ),
+          ],
+          _offsetsToSave(results)
+              ? _saveOffsets(l10n, offsets, RoutineBody.mainStyle)
+              : null,
+        ),
+        _ when manual &&
+              bahtinov.status.hasMeasurement &&
+              !bahtinov.finished => (
+          [start],
+          _finish(l10n, bahtinov, RoutineBody.mainStyle),
+        ),
+        _ when action.running => ([start], null),
+        _ => (const <Widget>[], start),
+      };
+      return RoutineBody(
+        // Each opens at its top.
+        key: ValueKey(
+          asking
+              ? 'mask'
+              : scope == SimpleFocusScope.guide
+              ? 'guide'
+              : manual
+              ? 'manual'
+              : 'offsets',
+        ),
+        quiet: quiet,
+        main: main ?? (quiet.isEmpty ? null : preflightDone),
+        children: (_) => phoneGroups([
+          if (camera != null) ...[camera, const Divider()],
+          if (scope == SimpleFocusScope.main && !asking)
+            PhoneLoose(child: _toolTitle(l10n, !manual, locked)),
+          ...other,
+          if (preflightDone != null && (main != null || quiet.isEmpty))
+            preflightDone,
+        ]),
+      );
+    }
+
+    final (headline, headlineColor) = MainFocusCard.headlineFor(l10n, run);
+    final hfr = simpleFocusHfr(run);
+    final live = ref.watch(autofocusLiveProvider);
+    final best = run.finalPosition ?? run.fit?.bestPosition.round();
+    final facts = RoutineNumbers(
+      run.isComplete
+          ? [
+              (best == null ? '—' : '$best', l10n.focusBestPosition, null),
+              ('${run.finalStars ?? '—'}', l10n.focusStars, null),
+              (
+                run.fit?.rSquared.toStringAsFixed(2) ?? '—',
+                l10n.focusFitR2,
+                null,
+              ),
+            ]
+          : [
+              (hfr?.toStringAsFixed(2) ?? '—', l10n.previewHfr, null),
+              ('${focuser?.position ?? '—'}', l10n.deviceFocuser, null),
+              (
+                focuser?.temperature == null
+                    ? '—'
+                    : simpleCelsius(focuser!.temperature!),
+                l10n.deviceTemperature,
+                null,
+              ),
+            ],
+      size: 19,
+    );
+    final notes = [
+      if (error != null)
+        PhoneNote(error, color: AraColors.errorText)
+      else if (weak != null)
+        PhoneCell(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: _warning(const Key('simple-focus-weak-fit'), weak),
+        ),
+      if (action.onPressed == null && action.whyOff != null)
+        PhoneNote(action.whyOff!, color: AraColors.accentBusy),
+    ];
+    final stars = live.frame == null
+        ? null
+        : PhoneRow(
+            label: l10n.focusMeasuredStars,
+            trailing: PhoneSwitch(
+              id: 'simple-focus-stars',
+              on: ref.watch(simpleFocusStarsShownProvider),
+              words: (l10n.deviceOn, l10n.deviceOff),
+              onChanged: ref.read(simpleFocusStarsShownProvider.notifier).set,
+            ),
+          );
+    final choices = PhoneGroup(
+      rows: [
+        camera,
+        if (!run.isRunning) ...[
+          // Larger text leaves Preflight's column no room for both in a row.
+          if (wide && MediaQuery.textScalerOf(context).scale(1) > 1.1)
+            PhoneCell(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AraSpace.s4,
+                children: [
+                  Text(l10n.bahtinovExposure, style: kPhoneText),
+                  _exposure(locked),
+                ],
+              ),
+            )
+          else
+            PhoneRow(label: l10n.bahtinovExposure, trailing: _exposure(locked)),
+          PhoneRow(
+            key: const Key('simple-focus-tools'),
+            label: l10n.focusToolsRow,
+            chevron: false,
+            // 8 on the right: in line with the arrows of the other rows.
+            trailing: Padding(
+              padding: const EdgeInsets.only(right: AraSpace.s8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: AraSpace.s4,
+                children: [
+                  // Preflight's rows are too narrow for it.
+                  if (!_tools && !wide)
+                    Flexible(
+                      child: Text(
+                        l10n.focusToolsRowHint,
+                        textAlign: TextAlign.right,
+                        style: kPhoneText.copyWith(
+                          color: AraColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  Icon(
+                    _tools ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                    color: AraColors.textTertiary,
+                  ),
+                ],
+              ),
+            ),
+            onTap: _openTools,
+          ),
+          if (_tools)
+            for (final (i, tool) in _focusTools(l10n, locked).indexed)
+              PhoneCell(key: i == 1 ? _lastTool : null, child: tool),
+        ],
+        stars,
+      ],
+    );
+    final headlined = run.isRunning || run.isComplete || run.isCancelled;
+    Widget readings(double room) => PhoneGroup(
+      rows: [
+        facts,
+        FocusCurve(
+          run: run,
+          height: room,
+          caption: headlined
+              ? Text(
+                  headline,
+                  style: kSimpleUnit.copyWith(color: headlineColor),
+                )
+              : null,
+        ),
+      ],
+    );
+    // The facts' own height, which the text's size sets.
+    final text = MediaQuery.textScalerOf(context);
+    final top = 24 + text.scale(38);
+    // A curve that still shows its shape, between its two lines of words.
+    final least = 56 + text.scale(40);
+    if (wide) {
+      return RoutineBody(
+        main: preflightDone,
+        children: (room) => [
+          PhoneSplit(
+            leftFlex: 11,
+            rightFlex: 10,
+            left: [readings(math.max(room - top, least))],
+            right: [
+              choices,
+              if (notes.isNotEmpty) PhoneGroup(rows: notes),
+              PhoneGroup(
+                rows: [
+                  Padding(padding: const EdgeInsets.all(AraSpace.s8), child: start),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+    return RoutineBody(
+      quiet: run.isRunning ? [start] : const [],
+      main: run.isRunning ? null : start,
+      children: (room) => [
+        // Why it failed, before the numbers it failed with.
+        if (error != null) PhoneGroup(rows: notes),
+        if (run.isRunning)
+          readings(math.max(room - top - (stars == null ? 0 : 52), least))
+        else if (FocusCurve.drawn(run))
+          readings(least)
+        else
+          PhoneGroup(rows: [facts]),
+        if (error == null && notes.isNotEmpty) PhoneGroup(rows: notes),
+        choices,
+        ?preflightDone,
+      ],
+    );
+  }
+
   /// Saves the pick to the profile, as the daemon reads the next run's
   /// exposure from there (it is not sent with the run).
   /// Not loaded from the rig: one more load first, else refused with nothing
@@ -779,12 +1141,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     }
   }
 
-  /// Under Autofocus: the next run's exposure (the profile's autofocus
-  /// exposure, the same setting Advanced Mode edits; Steps and Step size stay
-  /// there) and the Tools rows that open Focus by hand and Filter offsets:
-  /// heading, pills and buttons, without the mock's one-line descriptions (no
-  /// room for them on an iPad beside the chart).
-  List<Widget> _autofocusExtras(AppLocalizations l10n, bool locked) {
+  Widget _exposure(bool locked) {
     // Null until the profile's copy is in from the rig: no chip is picked.
     final seconds = ref.watch(
       autofocusSettingsProvider.select((s) => s.value?.exposureSeconds),
@@ -792,6 +1149,52 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     // A profile value outside the four shows as its own chip, never rewritten
     // until the user picks one of the four.
     final choices = {...kSimpleAutofocusExposures, ?seconds}.toList()..sort();
+    final options = [for (final s in choices) (s, '$s s', '$s')];
+    final onPick = locked ? null : _setExposure;
+    return PhoneLook.sidewaysOf(context)
+        ? RoutineSegments<int>(
+            keyPrefix: 'simple-focus-af-exposure',
+            options: options,
+            selected: seconds,
+            onPick: onPick,
+          )
+        : SimpleSegments<int>(
+            keyPrefix: 'simple-focus-af-exposure',
+            expand: false,
+            options: options,
+            selected: seconds,
+            onPick: onPick,
+          );
+  }
+
+  /// Under Autofocus: the next run's exposure (the profile's autofocus
+  /// exposure, the same setting Advanced Mode edits; Steps and Step size stay
+  /// there) and the Tools rows that open Focus by hand and Filter offsets:
+  /// heading, pills and buttons, without the mock's one-line descriptions (no
+  /// room for them on an iPad beside the chart).
+  List<Widget> _autofocusExtras(AppLocalizations l10n, bool locked) {
+    final [manual, offsets] = _focusTools(l10n, locked);
+    return [
+      Row(
+        spacing: AraSpace.s12,
+        children: [
+          Expanded(child: Text(l10n.bahtinovExposure, style: kSimpleText)),
+          _exposure(locked),
+        ],
+      ),
+      PanelHead(
+        l10n.focusToolsHeading,
+        style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
+      ),
+      manual,
+      if (!PhoneLook.of(context))
+        const Divider(height: 1, thickness: 1, color: AraColors.border),
+      offsets,
+    ];
+  }
+
+  /// Focus by hand and Filter offsets, a row each.
+  List<Widget> _focusTools(AppLocalizations l10n, bool locked) {
     final wheel = ref.watch(filterWheelProvider).value;
     final hasWheel = wheel?.isConnected ?? false;
     final (picks, reference) = simpleOffsetPicks(ref);
@@ -811,23 +1214,6 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         ? l10n.focusToolOffsetsAllMeasured
         : l10n.focusToolOffsetsToMeasure(toMeasure);
     return [
-      Row(
-        spacing: AraSpace.s12,
-        children: [
-          Expanded(child: Text(l10n.bahtinovExposure, style: kSimpleText)),
-          SimpleSegments<int>(
-            keyPrefix: 'simple-focus-af-exposure',
-            expand: false,
-            options: [for (final s in choices) (s, '$s s', '$s')],
-            selected: seconds,
-            onPick: locked ? null : _setExposure,
-          ),
-        ],
-      ),
-      PanelHead(
-        l10n.focusToolsHeading,
-        style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-      ),
       SimpleToolRow(
         title: l10n.focusToolManual,
         statusText: l10n.focusToolManualStatus,
@@ -854,8 +1240,6 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                     .pick(MainFocusMethod.bahtinov),
         ),
       ),
-      if (!PhoneLook.of(context))
-        const Divider(height: 1, thickness: 1, color: AraColors.border),
       SimpleToolRow(
         title: l10n.focusToolOffsets,
         statusText: offsetsLine,
@@ -921,9 +1305,6 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
       ];
     }
     if (cal != null) {
-      final measured = cal.filters.any(
-        (f) => f.isMeasured && f.position != cal.referencePosition,
-      );
       final drift = cal.referenceFirstPosition != null &&
               cal.referenceSecondPosition != null
           ? (cal.referenceFirstPosition! - cal.referenceSecondPosition!).abs()
@@ -950,32 +1331,23 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         else if (cal.isComplete && !cal.driftChecked)
           Text(l10n.focusOffsetsDriftNotChecked, style: AraText.caption),
         ?errorText,
-        Row(
-          spacing: AraSpace.s8,
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                key: const Key('simple-offsets-discard'),
-                onPressed: live.busy
-                    ? null
-                    : ref.read(filterOffsetCalibrationProvider.notifier).discard,
-                child: Text(l10n.focusOffsetsDiscard),
-              ),
-            ),
-            // A stopped or failed run leaves the saved offsets as they were.
-            if (cal.isComplete && measured)
+        if (!PhoneLook.sidewaysOf(context))
+          Row(
+            spacing: AraSpace.s8,
+            children: [
               Expanded(
-                child: FilledButton(
-                  key: const Key('simple-offsets-save'),
-                  style: kSimpleGoStyle,
+                child: OutlinedButton(
+                  key: const Key('simple-offsets-discard'),
                   onPressed: live.busy
                       ? null
-                      : ref.read(filterOffsetCalibrationProvider.notifier).save,
-                  child: Text(l10n.focusOffsetsSave),
+                      : ref.read(filterOffsetCalibrationProvider.notifier).discard,
+                  child: Text(l10n.focusOffsetsDiscard),
                 ),
               ),
-          ],
-        ),
+              if (_offsetsToSave(cal))
+                Expanded(child: _saveOffsets(l10n, live, kSimpleGoStyle)),
+            ],
+          ),
       ];
     }
     // Before a run: what it does, the reference, the picks, and why not yet.
@@ -1043,6 +1415,26 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
       ?errorText,
     ];
   }
+
+  /// A stopped or failed run leaves the saved offsets as they were.
+  static bool _offsetsToSave(FilterOffsetCalibration cal) =>
+      cal.isComplete &&
+      cal.filters.any(
+        (f) => f.isMeasured && f.position != cal.referencePosition,
+      );
+
+  Widget _saveOffsets(
+    AppLocalizations l10n,
+    FilterOffsetLive live,
+    ButtonStyle style,
+  ) => FilledButton(
+    key: const Key('simple-offsets-save'),
+    style: style,
+    onPressed: live.busy
+        ? null
+        : ref.read(filterOffsetCalibrationProvider.notifier).save,
+    child: Text(l10n.focusOffsetsSave),
+  );
 
   /// The results: filter, offset, fit R² and the offset saved before, one row
   /// per filter, each read out whole; a weak fit and a failure say so under it.
@@ -1137,36 +1529,34 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
   List<Widget> _maskQuestion(AppLocalizations l10n) => [
     Text(l10n.bahtinovMaskQuestion, style: kSimpleText),
     Text(l10n.bahtinovMaskQuestionDetail, style: AraText.caption),
-    Row(
-      spacing: AraSpace.s8,
-      children: [
-        Expanded(
-          child: OutlinedButton(
-            onPressed: () => setState(() {
-              _askMask = false;
-              _then = null;
-            }),
-            child: Text(l10n.bahtinovNotYet),
-          ),
-        ),
-        Expanded(
-          child: FilledButton(
-            style: kSimpleGoStyle,
-            onPressed: () async {
-              final then = _then;
-              setState(() {
-                _askMask = false;
-                _then = null;
-              });
-              await ref.read(bahtinovFocusProvider.notifier).finish();
-              if (mounted) then?.call();
-            },
-            child: Text(l10n.bahtinovMaskRemoved),
-          ),
-        ),
-      ],
-    ),
+    if (!PhoneLook.sidewaysOf(context))
+      Row(
+        spacing: AraSpace.s8,
+        children: [
+          Expanded(child: _maskNotYet(l10n)),
+          Expanded(child: _maskRemoved(l10n, kSimpleGoStyle)),
+        ],
+      ),
   ];
+
+  Widget _maskNotYet(AppLocalizations l10n, [ButtonStyle? quiet]) {
+    void close() => ref.read(simpleMaskQuestionProvider.notifier).close();
+    final label = Text(l10n.bahtinovNotYet);
+    return quiet == null
+        ? OutlinedButton(onPressed: close, child: label)
+        : FilledButton(style: quiet, onPressed: close, child: label);
+  }
+
+  Widget _maskRemoved(AppLocalizations l10n, ButtonStyle style) => FilledButton(
+    style: style,
+    onPressed: () async {
+      final then = ref.read(simpleMaskQuestionProvider)?.then;
+      ref.read(simpleMaskQuestionProvider.notifier).close();
+      await ref.read(bahtinovFocusProvider.notifier).finish();
+      if (mounted) then?.call();
+    },
+    child: Text(l10n.bahtinovMaskRemoved),
+  );
 
   /// Manual: the full UI's Bahtinov readout, flat. The shutter starts and
   /// stops it; the Focuser window's dial (or the hand) turns the focuser.
@@ -1296,17 +1686,27 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
           ],
         ),
       ),
-      _keepRoom(
-        visible: measured,
-        child: FilledButton(
-          key: const Key('simple-bahtinov-finish'),
-          style: steady?.withinZone == true ? kSimpleGoStyle : null,
-          onPressed: live.busy ? null : () => setState(() => _askMask = true),
-          child: Text(l10n.bahtinovFinish),
+      if (!PhoneLook.sidewaysOf(context))
+        _keepRoom(
+          visible: measured,
+          child: _finish(
+            l10n,
+            live,
+            steady?.withinZone == true ? kSimpleGoStyle : null,
+          ),
         ),
-      ),
     ];
   }
+
+  Widget _finish(AppLocalizations l10n, BahtinovFocusLive live, ButtonStyle? style) =>
+      FilledButton(
+        key: const Key('simple-bahtinov-finish'),
+        style: style,
+        onPressed: live.busy
+            ? null
+            : ref.read(simpleMaskQuestionProvider.notifier).ask,
+        child: Text(l10n.bahtinovFinish),
+      );
 
   /// The guide camera, focused by hand: the full UI's guide-focus readout,
   /// flat. The shutter starts and stops it; its frames fill the screen.

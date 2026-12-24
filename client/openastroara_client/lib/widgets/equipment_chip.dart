@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/simple/phone_sheet.dart' show phoneIsSideways;
+import '../screens/simple/sideways_rows.dart' show WholeWords;
 import '../theme/ara_colors.dart';
 import 'status_indicator.dart';
 
@@ -84,6 +86,29 @@ class EquipmentChipTiles extends InheritedWidget {
       width != oldWidget.width;
 }
 
+/// Under it a chip is an icon of the sideways phone's banner: a 44 px square,
+/// blue while its panel is open ([selected]). Its mark tells more than colour
+/// does: filled is connected, a ring is not there yet or, with the rig gone
+/// ([offline]), not known, and a fault or a warning is bigger with a "!".
+class EquipmentChipBanner extends InheritedWidget {
+  const EquipmentChipBanner({
+    super.key,
+    this.selected = false,
+    this.offline = false,
+    required super.child,
+  });
+
+  final bool selected;
+  final bool offline;
+
+  static EquipmentChipBanner? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<EquipmentChipBanner>();
+
+  @override
+  bool updateShouldNotify(EquipmentChipBanner oldWidget) =>
+      selected != oldWidget.selected || offline != oldWidget.offline;
+}
+
 class EquipmentChip extends StatelessWidget {
   final IconData icon;
 
@@ -114,12 +139,15 @@ class EquipmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final banner = EquipmentChipBanner.maybeOf(context);
     if (status == StatusLevel.disconnected &&
+        !(banner?.offline ?? false) &&
         EquipmentChipHideDisconnected.of(context)) {
       return const SizedBox.shrink();
     }
     final tile = EquipmentChipTiles.maybeOf(context);
     if (tile != null) return _tile(context, tile);
+    if (banner != null) return _banner(context, banner);
     // shortestSide, not width: a phone in landscape is wide enough for the
     // desktop layout but not for eleven named chips plus the top-bar icons.
     final compact =
@@ -190,9 +218,45 @@ class EquipmentChip extends StatelessWidget {
         : chip;
   }
 
+  Widget _banner(BuildContext context, EquipmentChipBanner banner) {
+    final name = tileLabel ?? label;
+    final waiting = status == StatusLevel.waiting ? this.waiting : null;
+    return Semantics(
+      label: waiting ?? '$name (${status.name})',
+      button: onTap != null,
+      selected: banner.selected,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Tooltip(
+        message: waiting ?? name,
+        child: BannerButton(
+          selected: banner.selected,
+          onTap: onTap,
+          mark: BannerMark(level: status, offline: banner.offline),
+          child: SizedBox.square(
+            dimension: 25,
+            child: FittedBox(
+              child: glyph ?? Icon(icon, size: 28, color: AraColors.textPrimary),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _tile(BuildContext context, double width) {
     final name = tileLabel ?? label;
     final waiting = status == StatusLevel.waiting ? this.waiting : null;
+    final words = Text(
+      name,
+      maxLines: 2,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: AraColors.textPrimary,
+      ),
+    );
     return SizedBox(
       width: width,
       child: Padding(
@@ -228,16 +292,7 @@ class EquipmentChip extends StatelessWidget {
                                 size: 28,
                                 color: AraColors.textPrimary,
                               ),
-                          Text(
-                            name,
-                            maxLines: 2,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: AraColors.textPrimary,
-                            ),
-                          ),
+                          phoneIsSideways(context) ? WholeWords(child: words) : words,
                         ],
                       ),
                     ),
@@ -248,6 +303,114 @@ class EquipmentChip extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One 44 px square of the sideways phone's banner, with [mark] in its corner.
+class BannerButton extends StatelessWidget {
+  const BannerButton({
+    super.key,
+    required this.selected,
+    this.filled = false,
+    required this.onTap,
+    this.mark,
+    required this.child,
+  });
+
+  /// What it opens is open.
+  final bool selected;
+
+  /// A quiet fill: it stands for more than one thing.
+  final bool filled;
+  final VoidCallback? onTap;
+  final Widget? mark;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: selected
+        ? AraColors.selectionBg
+        : filled
+        ? AraColors.bgInput
+        : Colors.transparent,
+    borderRadius: BorderRadius.circular(10),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox.square(
+        dimension: 44,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            child,
+            if (mark != null) Positioned(top: 0, right: 0, child: mark!),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// A device's state in the corner of its [BannerButton], 18 px square with its
+/// dark rim.
+class BannerMark extends StatelessWidget {
+  const BannerMark({super.key, required this.level, this.offline = false});
+
+  final StatusLevel level;
+  final bool offline;
+
+  @override
+  Widget build(BuildContext context) {
+    final alarm =
+        !offline && (level == StatusLevel.error || level == StatusLevel.busy);
+    final color = offline ? AraColors.textSecondary : level.color;
+    final hollow =
+        offline ||
+        level == StatusLevel.changing ||
+        level == StatusLevel.waiting ||
+        level == StatusLevel.info ||
+        level == StatusLevel.disconnected;
+    return SizedBox.square(
+      dimension: 18,
+      child: Center(
+        child: StatusBlink(
+          key: const ValueKey('equipment-chip-dot'),
+          on: !offline && level == StatusLevel.active,
+          child: DecoratedBox(
+            // The rim keeps it apart from the icon and from the blue.
+            decoration: const BoxDecoration(
+              color: AraColors.bgPanel,
+              shape: BoxShape.circle,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Container(
+                width: alarm ? 14 : 9,
+                height: alarm ? 14 : 9,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: hollow ? null : color,
+                  shape: BoxShape.circle,
+                  border: hollow ? Border.all(color: color, width: 2) : null,
+                ),
+                child: alarm
+                    ? const Text(
+                        '!',
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1,
+                          fontWeight: FontWeight.w700,
+                          color: AraColors.bgPrimary,
+                        ),
+                      )
+                    : null,
               ),
             ),
           ),

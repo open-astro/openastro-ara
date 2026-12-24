@@ -9,6 +9,7 @@ import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../l10n/l10n.dart';
 import '../../state/sequencer/sequence_list_state.dart';
+import 'companion_portrait_shell.dart' show companionSideways;
 import 'simple_live_stack_row.dart';
 import 'simple_plan_panel.dart';
 import 'simple_screen.dart';
@@ -27,7 +28,25 @@ class SimpleQueueScreen extends SimpleScreen {
   Widget panel(SimpleScreenHost host) => SimpleRunPanel(
     onAdd: host.onAddTarget,
     onEdit: host.onEditTarget,
+    onMonitor: host.onMonitor,
   );
+
+  /// Upright the panel says the state itself.
+  @override
+  Widget? phoneAbout(BuildContext context, WidgetRef ref) =>
+      companionSideways(context, ref) ? const SimplePlanAbout() : null;
+
+  /// Sideways the running plan takes the whole row: its picture and progress
+  /// beside what can be done about it.
+  @override
+  int phoneColumns(WidgetRef ref) =>
+      ref.watch(
+        sequenceRunStateProvider.select(
+          (s) => s.value?.state?.isActive ?? false,
+        ),
+      )
+      ? 2
+      : 1;
 
   @override
   Widget overlay(SimpleScreenHost host) => SimpleRunSheet(
@@ -36,6 +55,7 @@ class SimpleQueueScreen extends SimpleScreen {
     onPickInSky: host.onPickInSky ?? () {},
     onCreated: host.onSheetDone ?? () {},
     onSeeAll: host.onSeeAll,
+    onEdit: host.onEditTarget,
   );
 
   /// The Live Stack's picture while it is on, chosen and has a frame; null
@@ -65,10 +85,29 @@ class SimpleQueueScreen extends SimpleScreen {
   Widget get shutter => const SimpleRunShutter();
 
   @override
-  String caption(BuildContext context, WidgetRef ref) => simpleRunChip(
-    ref.watch(simpleRunProvider),
-    ref.watch(simpleRunPlanProvider),
-  );
+  String caption(BuildContext context, WidgetRef ref) {
+    final run = ref.watch(simpleRunProvider);
+    final rows = ref.watch(simpleRunPlanProvider);
+    if (!companionSideways(context, ref)) return simpleRunChip(run, rows);
+    // Sideways there are no plan squares: the chip says how far the plan is.
+    return switch (simpleRunPhase(run, ref.watch(sequenceRunStateProvider).value)) {
+      SimpleRunPhase.none ||
+      SimpleRunPhase.ready => simpleRunChip(run, rows).replaceFirst('\n0 min', ''),
+      _ => _progress(context, ref),
+    };
+  }
+
+  /// "43 of 90", over two lines past what the button holds in one.
+  String _progress(BuildContext context, WidgetRef ref) {
+    final at = simpleRunAt(ref);
+    final target = at.target;
+    if (target == null) return context.l10n.planFrameCount(at.done);
+    final words = context.l10n.planCountOf(
+      at.done,
+      simplePlanTotal(target.steps),
+    );
+    return words.length > 9 ? words.replaceFirst(' ', '\n') : words;
+  }
 
   /// The first ⌘. / Ctrl+. asks; a second within 3 s stops (the keyboard's
   /// stand-in for Stop plan… in Plan's panel, #1911).

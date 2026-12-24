@@ -46,6 +46,7 @@ import 'panels/session_calibration_panel.dart';
 import 'panels/session_filenames_panel.dart';
 import 'panels/session_notifications_panel.dart';
 import 'panels/sky_data_panel.dart';
+import '../simple/phone_page.dart' show phonePageSideways;
 import '../tabs/support_tab.dart';
 import 'panels/session_stats_panel.dart';
 import 'panels/storage_panel.dart';
@@ -350,6 +351,8 @@ class _PanelHeaderState extends ConsumerState<_PanelHeader> {
     // In fixed chrome (not the panel's scroll view) so it is ALWAYS visible —
     // panels used to hide Save below the fold of long forms.
     final saveAction = ref.watch(panelSaveActionProvider);
+    // Less on a phone held sideways, where the row is at its narrowest.
+    final gap = phonePageSideways(context) ? 8.0 : 12.0;
     return _headerBar(
       // A narrow window or large text: the title ends in an ellipsis and
       // search shrinks to its icon, so the row never overflows.
@@ -385,11 +388,11 @@ class _PanelHeaderState extends ConsumerState<_PanelHeader> {
                     : const Icon(Icons.save, size: 16),
                 label: Text(_saving ? 'Saving…' : 'Save'),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: gap),
             ],
             if (!widget.alone && ref.watch(simpleModeActiveProvider)) ...[
               const _AdvancedToggle(),
-              const SizedBox(width: 12),
+              SizedBox(width: gap),
             ],
             _SearchButton(
               compact:

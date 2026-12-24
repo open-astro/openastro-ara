@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/stats/stats_overview.dart';
 import '../../state/stats/stats_overview_state.dart';
+import '../../screens/simple/phone_banner.dart' show PhoneStat, PhoneStats;
+import '../../screens/simple/phone_page.dart' show phonePageSideways;
+import '../../screens/simple/phone_sheet.dart';
 import '../../theme/ara_colors.dart';
 import '../../l10n/l10n.dart';
 import 'stat_kpi.dart';
@@ -63,6 +66,34 @@ class _OverviewSectionState extends ConsumerState<OverviewSection>
     // First load (no data yet) spins via the provider; a manual refresh spins
     // via the local flag while the previous tiles remain visible.
     final spinning = _refreshing || (async.isLoading && data == null);
+
+    if (phonePageSideways(context) && data != null && !data.isEmpty) {
+      final l10n = context.l10n;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_staleError) const _StaleBanner(),
+          PhoneGroup(
+            key: const Key('stats-totals'),
+            rows: [
+              PhoneStats(
+                columns: 2,
+                big: true,
+                stats: [
+                  PhoneStat(
+                    formatIntegrationHours(data.totalIntegrationHours),
+                    l10n.statsTotalIntegration,
+                  ),
+                  PhoneStat('${data.totalLightFrames}', l10n.statsLightFrames),
+                  PhoneStat('${data.totalSessions}', l10n.statsSessions),
+                  PhoneStat('${data.uniqueTargetsImaged}', l10n.statsNamedTargets),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -154,6 +185,33 @@ class _OverviewSectionState extends ConsumerState<OverviewSection>
   }
 }
 
+/// Held sideways, the totals that stand under the calendar: [OverviewSection]
+/// has the four that count most.
+class OverviewRest extends ConsumerWidget {
+  const OverviewRest({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(statsOverviewProvider).value;
+    if (data == null || data.isEmpty) return const SizedBox.shrink();
+    return PhoneGroup(
+      key: const Key('stats-totals-rest'),
+      rows: [
+        PhoneStats(
+          columns: 2,
+          stats: [
+            PhoneStat('${data.totalFrames}', context.l10n.statsAllFrames),
+            PhoneStat(
+              formatStatsDate(data.lastImageUtc),
+              context.l10n.statsLastImaged,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// The dashboard's headline: the total integration, big, with what it is
 /// made of under it.
 class _Hero extends StatelessWidget {
@@ -214,11 +272,13 @@ class _StaleBanner extends StatelessWidget {
         children: [
           const Icon(Icons.sync_problem, size: 14, color: AraColors.accentBusy),
           const SizedBox(width: 6),
-          Text(
-            'Couldn’t refresh — showing the last loaded totals.',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: AraColors.accentBusy,
-                ),
+          Flexible(
+            child: Text(
+              'Couldn’t refresh — showing the last loaded totals.',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AraColors.accentBusy,
+                  ),
+            ),
           ),
         ],
       ),

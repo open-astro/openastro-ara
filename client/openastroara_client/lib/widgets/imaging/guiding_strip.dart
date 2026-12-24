@@ -763,8 +763,20 @@ class GuideGraphArea extends StatelessWidget {
 /// line at each dither, the settle window shaded until settle done, a red ×
 /// on the zero line where the star was lost.
 class GuideGraphPainter extends CustomPainter {
-  GuideGraphPainter(this.model, {TextStyle? labelStyle})
-      : labelStyle = labelStyle ?? const TextStyle(fontSize: 9);
+  GuideGraphPainter(
+    this.model, {
+    TextStyle? labelStyle,
+    this.compact = false,
+    this.corrections = true,
+  }) : labelStyle = labelStyle ?? const TextStyle(fontSize: 9);
+
+  /// On a phone held sideways: the traces take the whole width, with only the
+  /// zero line behind them, and Dec is dashed. What is around the graph names
+  /// the lines and its height.
+  final bool compact;
+
+  /// Off leaves the correction pulses out whatever the graph's setting.
+  final bool corrections;
 
   final GuideGraphModel model;
   final TextStyle labelStyle;
@@ -775,8 +787,10 @@ class GuideGraphPainter extends CustomPainter {
     final half = model.yHalfRange;
     final unit = model.inArcsec ? '″' : 'px';
     const leftGutter = 34.0;
-    final plot = Rect.fromLTWH(leftGutter, 4, size.width - leftGutter - 4,
-        size.height - 8);
+    final plot = compact
+        ? Offset.zero & size
+        : Rect.fromLTWH(leftGutter, 4, size.width - leftGutter - 4,
+            size.height - 8);
     final midY = plot.center.dy;
     double yOf(double v) =>
         (midY - (v / half) * (plot.height / 2)).clamp(plot.top, plot.bottom);
@@ -788,14 +802,20 @@ class GuideGraphPainter extends CustomPainter {
     final zero = Paint()
       ..color = AraColors.textDisabled
       ..strokeWidth = 1;
-    for (final f in [-1.0, -0.5, 0.5, 1.0]) {
-      final y = yOf(f * half);
-      canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
+    if (compact) {
+      for (var x = plot.left; x < plot.right; x += 7) {
+        canvas.drawLine(Offset(x, midY), Offset(math.min(x + 4, plot.right), midY), zero);
+      }
+    } else {
+      for (final f in [-1.0, -0.5, 0.5, 1.0]) {
+        final y = yOf(f * half);
+        canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
+      }
+      canvas.drawLine(Offset(plot.left, midY), Offset(plot.right, midY), zero);
+      _label(canvas, '+${_fmt(half)}$unit', Offset(0, plot.top - 2));
+      _label(canvas, '0', Offset(0, midY - 6));
+      _label(canvas, '−${_fmt(half)}$unit', Offset(0, plot.bottom - 10));
     }
-    canvas.drawLine(Offset(plot.left, midY), Offset(plot.right, midY), zero);
-    _label(canvas, '+${_fmt(half)}$unit', Offset(0, plot.top - 2));
-    _label(canvas, '0', Offset(0, midY - 6));
-    _label(canvas, '−${_fmt(half)}$unit', Offset(0, plot.bottom - 10));
 
     if (visible.isEmpty) return;
     final slot = plot.width / math.max(1, model.settings.xRange - 1);
@@ -806,7 +826,7 @@ class GuideGraphPainter extends CustomPainter {
 
     // Pulses next, so the traces draw over them. Scaled to the largest pulse
     // in view (≥ 100 ms so a run of tiny nudges stays tiny).
-    if (model.settings.showCorrections) {
+    if (corrections && model.settings.showCorrections) {
       var maxPulse = 100.0;
       for (final s in visible) {
         maxPulse = math.max(maxPulse, math.max(s.raPulseMs.abs(), s.decPulseMs.abs()));
@@ -833,7 +853,7 @@ class GuideGraphPainter extends CustomPainter {
 
     // Error traces. A null sample (lost star) breaks the line.
     _trace(canvas, visible, xOf, yOf, AraColors.accentInfo, (s) => model.pick(s).$1);
-    _trace(canvas, visible, xOf, yOf, AraColors.accentError, (s) => model.pick(s).$2);
+    _trace(canvas, visible, xOf, yOf, compact ? AraColors.errorText : AraColors.accentError, (s) => model.pick(s).$2, dashed: compact);
   }
 
   /// x of a marker: between the last frame at or before it and the next one;
@@ -920,10 +940,11 @@ class GuideGraphPainter extends CustomPainter {
   }
 
   void _trace(Canvas canvas, List<GuideStep> visible, double Function(int) xOf,
-      double Function(double) yOf, Color color, double? Function(GuideStep) pick) {
+      double Function(double) yOf, Color color, double? Function(GuideStep) pick,
+      {bool dashed = false}) {
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
+      ..strokeWidth = compact ? 2 : 1.5
       ..color = color;
     final path = Path();
     var open = false;
@@ -941,7 +962,12 @@ class GuideGraphPainter extends CustomPainter {
         path.lineTo(p.dx, p.dy);
       }
     }
-    canvas.drawPath(path, paint);
+    if (!dashed) return canvas.drawPath(path, paint);
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 7) {
+        canvas.drawPath(m.extractPath(d, math.min(d + 4, m.length)), paint);
+      }
+    }
   }
 
   static String _fmt(double v) =>
@@ -965,6 +991,8 @@ class GuideGraphPainter extends CustomPainter {
       old.model.markers != model.markers ||
       old.model.settings != model.settings ||
       old.model.fallbackScale != model.fallbackScale ||
+      old.compact != compact ||
+      old.corrections != corrections ||
       old.labelStyle != labelStyle;
 }
 

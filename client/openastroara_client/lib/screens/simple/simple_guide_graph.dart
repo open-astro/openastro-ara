@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +10,9 @@ import '../../state/guider/live_guiding_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/imaging/guiding_strip.dart';
+import 'companion_portrait_shell.dart' show companionSideways;
+import 'phone_sheet.dart';
+import 'sideways_routine.dart';
 import 'simple_shell.dart' show SimplePanel, SimpleSegments;
 
 /// The bigger guiding graph is open over the image: a tap on the Guider strip
@@ -38,6 +43,14 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
   static const frames = [50, 100, 200];
   static const heights = <double?>[null, 1, 2, 4];
 
+  static Widget _hug<T>(SimpleSegments<T> c) => RoutineSegments<T>(
+    keyPrefix: c.keyPrefix,
+    group: c.group,
+    options: c.options,
+    selected: c.selected,
+    onPick: c.onPick,
+  );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
@@ -50,6 +63,7 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
     final model = watchGuideGraphModel(ref);
     final s = model.stats;
     final u = model.unitSuffix;
+    final sideways = companionSideways(context, ref);
     final head = Row(
       children: [
         Expanded(child: Text(l10n.shellGuiding, style: kSimpleHeading)),
@@ -183,6 +197,94 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
           child: Text(l10n.guideGraphLoadLog),
         ),
     ];
+    // Held sideways: the numbers and the graph as large as they get, with the
+    // choices in rows beside them.
+    if (sideways) {
+      final top = 26 + MediaQuery.textScalerOf(context).scale(40);
+      final half = model.yHalfRange;
+      return PhoneSheet(
+        title: l10n.shellGuiding,
+        about: framesLine,
+        columns: 2,
+        closeKey: const Key('simple-guide-graph-close'),
+        onClose: () =>
+            ref.read(simpleGuideGraphShownProvider.notifier).set(false),
+        child: RoutineBody(
+          key: const Key('simple-guide-graph-panel'),
+          children: (room) => [
+            PhoneSplit(
+              leftFlex: 11,
+              rightFlex: 10,
+              left: [
+                PhoneGroup(
+                  rows: [
+                    RoutineNumbers([
+                      (
+                        GuidingStrip.fmt(s.rmsTotal, u),
+                        l10n.deviceRms,
+                        null,
+                      ),
+                      (
+                        GuidingStrip.fmt(s.rmsRa, u),
+                        l10n.guideAxisRa,
+                        AraColors.accentInfo,
+                      ),
+                      (
+                        GuidingStrip.fmt(s.rmsDec, u),
+                        l10n.guideAxisDec,
+                        AraColors.errorText,
+                      ),
+                    ]),
+                    RoutineGraph(
+                      key: const Key('simple-guide-graph'),
+                      height: math.max(room - top, 120),
+                      left: l10n.guideGraphLines,
+                      right:
+                          '±${half.toStringAsFixed(half == half.roundToDouble() ? 0 : 1)}$u',
+                      empty: model.visible.isEmpty
+                          ? GuidingStrip.stateLabel(l10n, status)
+                          : null,
+                      painter: GuideGraphPainter(
+                        model,
+                        compact: true,
+                        labelStyle: AraText.caption,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              right: [
+                PhoneGroup(
+                  rows: [
+                    for (final (label, control) in controls)
+                      PhoneRow(
+                        label: label,
+                        // No wider than its words, beside its label.
+                        trailing: switch (control) {
+                          final SimpleSegments<int> c => _hug(c),
+                          final SimpleSegments<double?> c => _hug(c),
+                          final SimpleSegments<bool> c => _hug(c),
+                          _ => control,
+                        },
+                      ),
+                  ],
+                ),
+                PhoneGroup(
+                  rows: [
+                    for (final (label, value) in figures.skip(2))
+                      PhoneRow(label: label, value: value),
+                  ],
+                ),
+                Row(
+                  spacing: AraSpace.s8,
+                  children: [for (final a in actions) Expanded(child: a)],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     if (phone) {
       return SimplePanel(
         padding: const EdgeInsets.all(AraSpace.s12),

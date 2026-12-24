@@ -53,6 +53,13 @@ abstract class SimpleScreen {
   /// Beside the name on that sheet: a state in a word or two; null for none.
   Widget? phoneAbout(BuildContext context, WidgetRef ref) => null;
 
+  /// On a phone held sideways: in how many columns the panel's groups stand.
+  /// One keeps the panel narrow, with the picture beside it.
+  int phoneColumns(WidgetRef ref) => 1;
+
+  /// A routine's [PhoneSteps], in the header of that sheet sideways.
+  Widget? phoneSteps(BuildContext context, WidgetRef ref) => null;
+
   /// A sheet that takes the panel's place (Queue: the plan's sheet); null for
   /// Screens without one.
   Widget? overlay(SimpleScreenHost host) => null;
@@ -98,6 +105,7 @@ class SimpleScreenHost {
     this.onPickInSky,
     this.onSheetDone,
     this.onSeeAll,
+    this.onMonitor,
     this.onGuiderPage,
   });
 
@@ -114,6 +122,9 @@ class SimpleScreenHost {
 
   /// Plan's Tonight's Best row: See all opens the Best page.
   final VoidCallback? onSeeAll;
+
+  /// Plan while it images, on a phone held sideways: opens the Monitor page.
+  final VoidCallback? onMonitor;
 
   /// Guide: Standard's guider settings page, for an expert's numbers.
   final VoidCallback? onGuiderPage;

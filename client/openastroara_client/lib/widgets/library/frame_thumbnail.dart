@@ -24,6 +24,9 @@ class FrameThumbnail extends StatefulWidget {
   /// stream configured (no badge — don't imply frames are unprotected on
   /// rigs that never enabled the feature).
   final bool? synced;
+
+  /// False: the grid says the filter under the tile.
+  final bool captioned;
   const FrameThumbnail({
     super.key,
     required this.filter,
@@ -35,6 +38,7 @@ class FrameThumbnail extends StatefulWidget {
     this.selected = false,
     this.selectionMode = false,
     this.synced,
+    this.captioned = true,
   });
 
   @override
@@ -98,6 +102,7 @@ class _FrameThumbnailState extends State<FrameThumbnail> {
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
                   // Bottom scrim carrying the metadata, Photos-style.
+                  if (widget.captioned || widget.rating > 0)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -115,7 +120,7 @@ class _FrameThumbnailState extends State<FrameThumbnail> {
                         children: [
                           Expanded(
                             child: Text(
-                              widget.filter,
+                              widget.captioned ? widget.filter : '',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context)

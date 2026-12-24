@@ -10,6 +10,7 @@ import 'package:openastroara/widgets/equipment_chip.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
+import 'package:openastroara/screens/simple/companion_portrait_shell.dart' show kSideBarWidth;
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/app_shell_state.dart';
@@ -448,17 +449,19 @@ void main() {
   }
 
   testWidgets(
-    'a phone on its side (844x390) keeps the left-hand window beside the rail',
+    'a phone on its side (844x390) has the window at the left edge, clear of the bar',
     (tester) async {
       final c = await _pump(tester, _landscape, gear: _rig);
-      tester.takeException(); // the 2 px the right rail is short, #1775
       c.read(selectedSettingsPanelProvider.notifier).select('eq.focuser');
       c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
       await tester.pump(const Duration(milliseconds: 500));
       final win = panelOf(tester, 'simple-device-focuser');
       expect(find.byKey(const Key('companion-deck')), findsNothing);
-      expect(win.left, 104, reason: 'one inset right of the rail');
-      expect(win.width, 360);
+      expect(win.left, 8);
+      expect(win.width, 560);
+      expect(win.top, greaterThanOrEqualTo(52), reason: 'under the banner');
+      expect(win.right, lessThan(844 - 16 - kSideBarWidth));
+      expect(tester.takeException(), isNull);
     },
   );
 

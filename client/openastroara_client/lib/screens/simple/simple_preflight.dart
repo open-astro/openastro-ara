@@ -18,7 +18,6 @@ export '../../state/simple_preflight_state.dart'
         simplePreflightProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import 'companion_portrait_shell.dart' show companionPortrait;
 import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel;
 
@@ -27,7 +26,10 @@ import 'simple_shell.dart' show SimplePanel;
 /// ticked green when done tonight and amber when skipped, the current one
 /// lit, then Back and Skip.
 class SimplePreflightStrip extends ConsumerWidget {
-  const SimplePreflightStrip({super.key});
+  const SimplePreflightStrip({super.key, this.bare = false});
+
+  /// In the header of a sideways panel, so without a panel of its own.
+  final bool bare;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -43,15 +45,15 @@ class SimplePreflightStrip extends ConsumerWidget {
     final guiding = ref.watch(
       guiderStatusProvider.select((g) => g.value?.isCorrecting ?? false),
     );
-    if (companionPortrait(context, ref)) {
-      return SimplePanel(
-        key: const Key('preflight-strip'),
-        padding: const EdgeInsets.fromLTRB(AraSpace.s12, 6, AraSpace.s4, 6),
-        child: Row(
+    if (ref.watch(companionModeProvider)) {
+      final row = Row(
           spacing: AraSpace.s4,
           children: [
             Expanded(
-              child: PhoneSteps(
+              // In a panel's header large text would touch its edge.
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: bare ? AraSpace.s4 : 0),
+                child: PhoneSteps(
                 steps: [
                   for (final s in SimplePreflightStep.values) s.label(l10n),
                 ],
@@ -63,7 +65,10 @@ class SimplePreflightStrip extends ConsumerWidget {
                   if (!guiding) SimplePreflightStep.guide.index,
                 },
               ),
+              ),
             ),
+            // Sideways Plan's own panel has Skip, beside the way on.
+            if (!bare || step != SimplePreflightStep.plan) ...[
             if (step.index > 0)
               IconButton(
                 key: const Key('preflight-back'),
@@ -80,8 +85,16 @@ class SimplePreflightStrip extends ConsumerWidget {
               onPressed: pilot.next,
               child: Text(l10n.simplePreflightSkip),
             ),
+            ],
           ],
-        ),
+        );
+      if (bare) {
+        return KeyedSubtree(key: const Key('preflight-strip'), child: row);
+      }
+      return SimplePanel(
+        key: const Key('preflight-strip'),
+        padding: const EdgeInsets.fromLTRB(AraSpace.s12, 6, AraSpace.s4, 6),
+        child: row,
       );
     }
     // Between a phone's edges, or its rails, only the current step has room for

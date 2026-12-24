@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/screens/simple/companion_portrait_shell.dart' show kSideBarWidth;
+import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunSheet;
 import 'package:openastroara/screens/simple/simple_guide_graph.dart';
 import 'package:openastroara/screens/simple/simple_message_pills.dart';
 import 'package:openastroara/screens/simple/simple_preflight.dart';
@@ -10,6 +12,7 @@ import 'package:openastroara/screens/simple/simple_rig_prompts.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/theme/ara_metrics.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
 import 'fake_rig.dart';
@@ -18,7 +21,8 @@ import 'way_in.dart';
 
 const _question = "Choose your camera's cooling fan so it runs with the cooler.";
 final _line = find.byKey(const Key('simple-messages-folded'));
-final _sheet = find.byKey(const Key('simple-run-search'));
+// Sideways the search is a row of it.
+final _sheet = find.byType(SimpleRunSheet);
 final _choose = find.text('Choose').hitTestable();
 
 /// Phones, upright and sideways: an iPhone SE and a 16 Pro Max.
@@ -102,7 +106,7 @@ void main() {
   for (final size in _phones) {
     final at = '${size.width.toInt()}x${size.height.toInt()}';
 
-    testWidgets('on a phone ($at) an open panel folds the messages into one line above it', (tester) async {
+    testWidgets('on a phone ($at) an open panel folds the messages into one line: above it, sideways in its header', (tester) async {
       final shell = await _phone(tester, size: size);
       _ask(shell);
       await settle(tester);
@@ -110,7 +114,14 @@ void main() {
       await _openPlan(tester);
       expect(_choose, findsNothing);
       final panel = tester.getRect(find.ancestor(of: _sheet, matching: find.byType(SimplePanel)).first);
-      expect(tester.getRect(_line.hitTestable()).overlaps(panel), isFalse);
+      final line = tester.getRect(_line.hitTestable());
+      if (size.width > size.height) {
+        final close = tester.getRect(find.byTooltip('Close').hitTestable());
+        expect(panel.contains(line.topLeft) && line.right <= close.left, isTrue, reason: '$line in $panel, x at $close');
+        expect(tester.getRect(_sheet).top, greaterThanOrEqualTo(line.bottom));
+      } else {
+        expect(line.overlaps(panel), isFalse);
+      }
       expect(find.descendant(of: _line, matching: find.text(_question)), findsOneWidget);
 
       await tester.tap(_line);
@@ -288,15 +299,14 @@ void main() {
   testWidgets('on a phone a message folded away on a page stays folded on the main screen', (tester) async {
     // Sideways: the panel stays open under the page, so messages still fold.
     final shell = await _phone(tester, size: const Size(914, 411));
-    await tester.tap(find.byKey(const Key('simple-settings')));
-    await settle(tester);
+    await _openPlan(tester);
     await _go(tester, 'best', 'simple-best-open');
     _ask(shell);
     await settle(tester);
     expect(_choose, findsOneWidget);
     await tester.tap(find.text('Show fewer'));
     await settle(tester);
-    await tester.tap(find.text('Back').hitTestable());
+    await tester.tap(find.byTooltip('Back').hitTestable());
     await settle(tester);
     await settle(tester);
     expect(find.byKey(const Key('best-screen')), findsNothing);
@@ -365,8 +375,13 @@ void main() {
         await settle(tester);
       }
       final line = tester.getRect(_line.hitTestable());
-      final panel = tester.getRect(find.byType(SimplePanel).hitTestable().last);
-      expect(line.overlaps(panel), isFalse);
+      // Sideways the step's header has both: the line, then the steps.
+      if (size.width < size.height) {
+        final panel = tester.getRect(find.byType(SimplePanel).hitTestable().last);
+        expect(line.overlaps(panel), isFalse);
+      } else {
+        expect(line.overlaps(tester.getRect(find.byTooltip('Close').hitTestable())), isFalse);
+      }
       expect(line.overlaps(tester.getRect(find.byType(SimplePreflightStrip))), isFalse);
       await closeLook(tester, shell);
     });
@@ -374,7 +389,7 @@ void main() {
 
   for (final size in [..._phones, const Size(411, 914)]) {
     final at = '${size.width.toInt()}x${size.height.toInt()}';
-    testWidgets('on a phone ($at) the Preflight steps stay inside the screen and off the rails, at every step', (tester) async {
+    testWidgets('on a phone ($at) the Preflight steps stay inside the screen and off the bar, at every step', (tester) async {
       final shell = await _phone(tester, size: size);
       shell.read(simplePreflightProvider.notifier).start();
       await settle(tester);
@@ -384,8 +399,8 @@ void main() {
         expect(steps.left, greaterThanOrEqualTo(kSimpleInset), reason: 'step $i: $steps');
         expect(steps.right, lessThanOrEqualTo(size.width - kSimpleInset), reason: 'step $i: $steps');
         if (size.width > size.height) {
-          expect(steps.left, greaterThan(kSimpleInset + kSimpleRailWidth), reason: 'step $i: $steps');
-          expect(steps.right, lessThan(size.width - kSimpleInset - kSimpleRailWidth), reason: 'step $i: $steps');
+          expect(steps.right, lessThan(size.width - 2 * AraSpace.s8 - kSideBarWidth), reason: 'step $i: $steps');
+          expect(steps.top, greaterThan(kSideBarWidth / 2), reason: 'under the banner; step $i: $steps');
         }
         shell.read(simplePreflightProvider.notifier).next();
       }

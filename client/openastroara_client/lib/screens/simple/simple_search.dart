@@ -13,6 +13,8 @@ import '../../state/sky_atlas/dso_catalog_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/coord_parse.dart' show looksLikeCoordinates;
+import 'companion_portrait_shell.dart' show companionSideways;
+import 'phone_sheet.dart' show PhoneGroup;
 import 'simple_plan_panel.dart' show SimpleSuggestion;
 import 'simple_shell.dart'
     show SimplePanel, SimpleModeScreen, SimpleModeScreenLabels;
@@ -157,7 +159,9 @@ List<SimpleSearchHit> simpleSearch(
 /// sky, in Settings, among the modes and in the Image Library. Only the hit
 /// named after the strip's Switch look button leads out of Simple Mode.
 class SimpleSearchPanel extends ConsumerStatefulWidget {
-  const SimpleSearchPanel({super.key, required this.onHit});
+  const SimpleSearchPanel({super.key, required this.onHit, this.onClose});
+
+  final VoidCallback? onClose;
 
   final ValueChanged<SimpleSearchHit> onHit;
 
@@ -235,8 +239,15 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
     ),
   );
 
+  /// [rows] of one kind: sideways on a card, a hairline between them.
+  List<Widget> _card(List<Widget> rows) =>
+      rows.isNotEmpty && companionSideways(context, ref)
+      ? [PhoneGroup(rows: rows)]
+      : rows;
+
   @override
   Widget build(BuildContext context) {
+    final side = companionSideways(context, ref);
     final l10n = context.l10n;
     final q = _query.text;
     final sky = searchSuggestions(
@@ -290,7 +301,7 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
         images.isEmpty;
     return SimplePanel(
       key: const Key('simple-search'),
-      padding: const EdgeInsets.all(AraSpace.s12),
+      padding: EdgeInsets.all(side ? AraSpace.s8 : AraSpace.s12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -300,6 +311,7 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
             controller: _query,
             autofocus: true,
             style: kSimpleText,
+            textAlignVertical: side ? TextAlignVertical.center : null,
             textInputAction: TextInputAction.search,
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) {
@@ -317,6 +329,21 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
             decoration: InputDecoration(
               hintText: l10n.searchHint,
               prefixIcon: const Icon(Icons.search, size: 20),
+              isDense: side ? true : null,
+              contentPadding: side
+                  ? const EdgeInsets.symmetric(vertical: 12)
+                  : null,
+              // It lies over the button that opened it.
+              suffixIcon: side
+                  ? IconButton(
+                      key: const Key('simple-search-close'),
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).closeButtonTooltip,
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: widget.onClose,
+                    )
+                  : null,
             ),
           ),
           // What each keystroke found, for screen readers (WCAG 4.1.3).
@@ -341,8 +368,10 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
           Flexible(
             child: ListView(
               shrinkWrap: true,
+              padding: side ? EdgeInsets.zero : null,
               children: [
                 if (sky.isNotEmpty) _group(l10n.searchGroupSky),
+                ..._card([
                 if (typed != null)
                   _row(
                     'simple-search-coordinates',
@@ -357,8 +386,10 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
                     hit: s,
                     onTap: () => widget.onHit(SimpleSkyHit(s)),
                   ),
+                ]),
                 if (settings.isNotEmpty || all.isNotEmpty)
                   _group(l10n.searchGroupSettings),
+                ..._card([
                 for (final (i, s) in settings.indexed)
                   _row(
                     'simple-search-setting-$i',
@@ -377,7 +408,9 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
                     null,
                     hit,
                   ),
+                ]),
                 if (modes.isNotEmpty) _group(l10n.searchGroupModes),
+                ..._card([
                 for (final (i, m) in modes.indexed)
                   _row(
                     'simple-search-mode-$i',
@@ -396,7 +429,9 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
                     null,
                     hit,
                   ),
+                ]),
                 if (images.isNotEmpty) _group(l10n.searchGroupImages),
+                ..._card([
                 for (final (i, t) in images.indexed)
                   _row(
                     'simple-search-image-$i',
@@ -405,6 +440,7 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
                     l10n.searchImageLibrary,
                     t,
                   ),
+                ]),
                 if (none)
                   // The status above already says it.
                   ExcludeSemantics(
