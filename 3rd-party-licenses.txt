@@ -49,7 +49,7 @@ here so this file's --check gate flags any drift):
     from SOFA under license; ARA does NOT itself constitute software provided
     by and/or endorsed by SOFA; and no ARA routine uses the "iau"/"sofa" name
     prefix. Unmodified upstream release, compiled into liberfa on every build.
-  * SuperNOVAS — v1.8.0, git submodule third_party/supernovas,
+  * SuperNOVAS — v1.9.0-rc1, git submodule third_party/supernovas,
     https://github.com/Smithsonian/SuperNOVAS. Smithsonian Astrophysical
     Observatory's maintained fork of USNO NOVAS C 3.1. PUBLIC DOMAIN (The
     Unlicense). Compiled unmodified into libsupernovas with its legacy JPL
@@ -67,6 +67,12 @@ here so this file's --check gate flags any drift):
     scripts/update-dut1-table.py). Work of the U.S. Government — "Approved for
     public release: distribution unlimited". Cited as a courtesy to IERS/USNO.
     https://datacenter.iers.org/
+  * JPL Planetary Ephemeris DE421/LE421 — NASA Jet Propulsion Laboratory,
+    California Institute of Technology (OpenAstroAra.Astrometry/External/JPLEPH,
+    1899 to 2053, read by SuperNOVAS' legacy JPL reader). Published by JPL for
+    public download with no licence terms stated. Cited as a courtesy to
+    NASA/JPL: Folkner, Williams & Boggs 2009, IPN Progress Report 42-178.
+    https://ssd.jpl.nasa.gov/planets/eph_export.html
 
 Engines and companions installed as SEPARATE packages (openastro-guider,
 alpacabridge, ASTAP) carry their own licenses and are not part of this
