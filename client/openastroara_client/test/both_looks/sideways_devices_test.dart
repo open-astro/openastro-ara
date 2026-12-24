@@ -143,18 +143,19 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets('sideways the pad and Home rest while guiding, and a line says why', (tester) async {
+  testWidgets('sideways the arrows rest while guiding, and a line says why; Home still works', (tester) async {
     final rig = FakeRig();
     final shell = await _open(tester, rig, 'mount');
     expect(find.text('Stop guiding to move'), findsOneWidget);
     expect(_key('simple-mount-speed-medium'), findsNothing);
     rig.told.clear();
-    await _tap(tester, 'simple-mount-pad-home');
     final hold = await tester.startGesture(tester.getCenter(_key('simple-mount-pad-n')));
     await settle(tester);
     await hold.up();
     await settle(tester);
     expect(rig.told.where((p) => p.contains('telescope')), isEmpty);
+    await _tap(tester, 'simple-mount-pad-home');
+    expect(rig.told.where((p) => p.endsWith('telescope/home')), hasLength(1));
     await closeLook(tester, shell);
   });
 
@@ -268,6 +269,41 @@ void main() {
     expect(tester.getSize(find.byType(SimpleFilterWheel)).height, greaterThan(200));
     await closeLook(tester, shell);
   });
+
+  for (final slots in [9, 12]) {
+    testWidgets('sideways a wheel of $slots slots has every cell 44 px, whole in its window, also while it moves', (tester) async {
+      const path = '/api/v1/equipment/filterwheel';
+      final wheel = {
+        ...rigAnswers()[path]! as Map<String, Object?>,
+        'slots': [
+          for (var i = 0; i < slots; i++) {'position': i, 'name': 'Luminance $i'},
+        ],
+        'runtime': {'state': 'idle', 'current_slot': 0},
+      };
+      for (final scale in [1.0, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final rig = FakeRig({path: wheel});
+        final shell = await _open(tester, rig, 'filterwheel');
+        for (var i = 0; i < slots; i++) {
+          final cell = tester.getSize(_key('simple-filterwheel-slot-$i'));
+          expect(cell.shortestSide, greaterThanOrEqualTo(44), reason: 'slot $i at $scale');
+        }
+        expect(_hidden(tester, 'filterwheel'), 0, reason: 'text $scale');
+        rig.answers[path] = {
+          ...wheel,
+          'runtime': {'state': 'moving', 'current_slot': 0},
+        };
+        await tester.tap(_key('simple-filterwheel-slot-1'));
+        await tester.pump(const Duration(milliseconds: 100));
+        final line = tester.getRect(find.text('Moving to Luminance 1…'));
+        expect(line.overlaps(tester.getRect(_key('simple-filterwheel-slot-${slots ~/ 2 + 1}'))), isFalse);
+        expect(_hidden(tester, 'filterwheel'), 0, reason: 'moving at $scale');
+        expect(tester.takeException(), isNull);
+        await closeLook(tester, shell);
+      }
+    });
+  }
 
   testWidgets('sideways the weather stands three across', (tester) async {
     final shell = await _open(tester, FakeRig(), 'weather');

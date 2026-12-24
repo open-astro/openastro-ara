@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/models/mount_status.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneSwitch;
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
@@ -216,14 +217,13 @@ void main() {
       final limits = tester.getTopLeft(find.byKey(const Key('simple-mount-limits')));
       expect(limits.dy, greaterThan(flip.dy));
       expect(limits.dy, greaterThan(pad.dy), reason: 'the pad stays at the top');
-      expect(find.text('LIMITS'), findsOneWidget);
+      expect(find.text('Limits'), findsOneWidget);
     }
   });
 
-  testWidgets('the mount window: tracking, park and meridian flip, rows of one height', (tester) async {
+  testWidgets('the mount window: tracking, park and meridian flip, rows a finger can hit', (tester) async {
     final safety = FakeSafetySection(initial: const TestSafetyPolicies(meridianPauseMin: 12));
     final (c, mount) = await _pump(tester, _wire(), safety: safety);
-    expect(find.text('Mount · EQM-35 Pro'), findsOneWidget);
     await tester.tap(find.byKey(const Key('simple-mount-tracking-off')));
     await tester.pump();
     expect(mount.calls, ['tracking false']);
@@ -232,8 +232,9 @@ void main() {
     expect(c.read(safetyPoliciesProvider).value!.meridianFlipAuto, isFalse, reason: 'kept in the profile');
     expect(safety.puts.single.meridianPauseMin, 12, reason: 'over the rig\'s copy');
     double row(String label) => tester.getSize(find.byKey(Key('simple-window-row-$label'))).height;
-    expect(row('Position'), row('Tracking'));
-    expect(row('Meridian flip'), row('Tracking'));
+    for (final label in ['Position', 'Tracking', 'Meridian flip']) {
+      expect(row(label), greaterThanOrEqualTo(44), reason: label);
+    }
   });
 
   testWidgets("the mount window's flip toggle sends the rig's side of pier switch back as it was (#1589)", (tester) async {
@@ -350,9 +351,10 @@ void main() {
 
   testWidgets("Tracking locked while the mount moves keeps its look (only the Switches window dims)", (tester) async {
     await _pump(tester, _wire(runtime: 'unparking', tracking: false));
-    final seg = find.byKey(const Key('simple-mount-tracking-on'));
-    expect(tester.widget<SimpleSegment>(seg).onTap, isNull, reason: 'locked while it moves');
-    final dims = find.ancestor(of: seg, matching: find.byType(Opacity));
+    final tracking = find.ancestor(
+        of: find.byKey(const Key('simple-mount-tracking-switch')), matching: find.byType(PhoneSwitch));
+    expect(tester.widget<PhoneSwitch>(tracking).onChanged, isNull, reason: 'locked while it moves');
+    final dims = find.ancestor(of: tracking, matching: find.byType(Opacity));
     expect(dims.evaluate().map((e) => (e.widget as Opacity).opacity).where((o) => o < 1), isEmpty);
   });
 

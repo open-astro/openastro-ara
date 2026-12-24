@@ -81,8 +81,7 @@ Color simpleGuiderColour(GuiderStatus? g) => g == null || !g.isConnected
     ? AraColors.textDisabled
     : guiderStatusLevel(g).color;
 
-
-/// The rail chip in Guide mode: the RMS while it guides, else Off.
+/// The caption by the shutter in Guide mode: the RMS while it guides, else Off.
 String simpleGuideSummary(WidgetRef ref) {
   final g = ref.watch(guiderStatusProvider).value;
   final rms = g?.rmsTotalArcsec;

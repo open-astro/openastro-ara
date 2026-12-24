@@ -346,7 +346,7 @@ SimpleShutterButton _shutter(SimpleFocusAction action) => SimpleShutterButton(
   onPressed: action.onPressed,
 );
 
-/// The rail's shutter in Focus ([simpleFocusAction]).
+/// The shutter in Focus ([simpleFocusAction]).
 class SimpleFocusShutter extends ConsumerWidget {
   const SimpleFocusShutter({super.key});
 
@@ -1042,6 +1042,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         : SimpleSegments<int>(
             keyPrefix: 'simple-focus-af-exposure',
             expand: false,
+            shrinkToFit: true,
             options: options,
             selected: seconds,
             onPick: onPick,
@@ -1054,13 +1055,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
   List<Widget> _autofocusExtras(AppLocalizations l10n, bool locked) {
     final [manual, offsets] = _focusTools(l10n, locked);
     return [
-      Row(
-        spacing: AraSpace.s12,
-        children: [
-          Expanded(child: Text(l10n.bahtinovExposure, style: kSimpleText)),
-          _exposure(locked),
-        ],
-      ),
+      _ExposureRow(_exposure(locked)),
       PanelHead(l10n.focusToolsHeading),
       manual,
       offsets,
@@ -1487,27 +1482,23 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         ),
       ]),
       if (!live.finished)
-        Row(
-          spacing: AraSpace.s12,
-          children: [
-            Expanded(child: Text(l10n.bahtinovExposure, style: kSimpleText)),
-            SimpleSegments<double>(
-              keyPrefix: 'simple-bahtinov-exposure',
-              expand: false,
-              options: [
-                for (final s in kSimpleBahtinovExposures)
-                  (s, '${s.round()} s', '${s.round()}'),
-              ],
-              selected: exposure,
-              // A running readout keeps its exposure; Start again takes the
-              // new one.
-              onPick: status.active
-                  ? null
-                  : (s) => ref
-                        .read(simpleBahtinovExposureProvider.notifier)
-                        .set(s),
-            ),
-          ],
+        _ExposureRow(
+          SimpleSegments<double>(
+            keyPrefix: 'simple-bahtinov-exposure',
+            expand: false,
+            options: [
+              for (final s in kSimpleBahtinovExposures)
+                (s, '${s.round()} s', '${s.round()}'),
+            ],
+            selected: exposure,
+            // A running readout keeps its exposure; Start again takes the
+            // new one.
+            onPick: status.active
+                ? null
+                : (s) => ref
+                      .read(simpleBahtinovExposureProvider.notifier)
+                      .set(s),
+          ),
         ),
       if (live.frame != null && !live.finished)
         Row(
@@ -1631,25 +1622,44 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
           maxLines: 3,
         ),
       ]),
-      Row(
-        spacing: AraSpace.s12,
-        children: [
-          Expanded(child: Text(l10n.bahtinovExposure, style: kSimpleText)),
-          SimpleSegments<double>(
-            keyPrefix: 'simple-guide-exposure',
-            expand: false,
-            options: [
-              for (final s in kSimpleGuideExposures)
-                (s, '${s.round()} s', '${s.round()}'),
-            ],
-            selected: exposure,
-            onPick: status.active
-                ? null
-                : (s) => ref.read(simpleGuideExposureProvider.notifier).set(s),
-          ),
-        ],
+      _ExposureRow(
+        SimpleSegments<double>(
+          keyPrefix: 'simple-guide-exposure',
+          expand: false,
+          options: [
+            for (final s in kSimpleGuideExposures)
+              (s, '${s.round()} s', '${s.round()}'),
+          ],
+          selected: exposure,
+          onPick: status.active
+              ? null
+              : (s) => ref.read(simpleGuideExposureProvider.notifier).set(s),
+        ),
       ),
     ];
+  }
+}
+
+/// "Exposure" with its [times] beside it, or under it at large text, where they
+/// take the whole width.
+class _ExposureRow extends StatelessWidget {
+  const _ExposureRow(this.times);
+
+  final Widget times;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(context.l10n.bahtinovExposure, style: kSimpleText);
+    return simpleStackText(context)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s4,
+            children: [label, times],
+          )
+        : Row(
+            spacing: AraSpace.s12,
+            children: [Expanded(child: label), times],
+          );
   }
 }
 

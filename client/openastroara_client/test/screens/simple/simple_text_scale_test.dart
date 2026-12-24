@@ -1,12 +1,9 @@
-import 'dart:io';
-
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPicker;
 import 'package:material_ui/material_ui.dart';
 
 import 'simple_open_mode.dart';
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +59,7 @@ import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 
 import '../../support/imaging_sections.dart';
+import '../../support/real_fonts.dart';
 import '../../support/site_section.dart';
 import '../../support/settings_values.dart';
 
@@ -83,20 +81,6 @@ class _MemPrefs extends SimpleModePrefsService {
 class _StartOnLive extends SelectedTabIndexNotifier {
   @override
   int build() => kLiveTabIndex;
-}
-
-// The test font draws every glyph as a square, far wider than a real face,
-// so fit is measured with the Roboto the Flutter SDK ships.
-final _fonts = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
-
-Future<void> _loadFonts() async {
-  ByteData bytes(String f) => ByteData.view(Uint8List.fromList(File('$_fonts/$f').readAsBytesSync()).buffer);
-  final roboto = FontLoader('Roboto');
-  for (final f in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf']) {
-    roboto.addFont(Future.value(bytes(f)));
-  }
-  await roboto.load();
-  await (FontLoader('MaterialIcons')..addFont(Future.value(bytes('MaterialIcons-Regular.otf')))).load();
 }
 
 /// A connected, cooled camera, for its window.
@@ -248,10 +232,7 @@ TonightSkyObject _o(String name, double alt) => TonightSkyObject(
     id: name, name: name, type: 'Galaxy', magnitude: 5, raDeg: 10, decDeg: 40, altitudeDeg: alt, maxAltitudeDeg: 70);
 
 void main() {
-  final hasFonts = File('$_fonts/Roboto-Regular.ttf').existsSync();
-  setUpAll(() async {
-    if (hasFonts) await _loadFonts();
-  });
+  setUpAll(loadRealFonts);
 
   // Every shape at the user's text sizes up to 2x: a phone and a tablet held
   // upright, a phone on its side, and a computer's window from the smallest up.
@@ -269,8 +250,7 @@ void main() {
   final l = lookupAppLocalizations(locale);
   for (final (scale, size) in cases) {
     for (final open in ['No rig', 'Preview settings', 'Plan', 'Stop armed', 'Modes', 'Settings', 'Rig', 'Camera', 'Filter wheel 5', 'Filter wheel 12', 'Settings Focuser', 'Search', 'Notices', 'Wheels lat', 'Wheels lng', 'Wheels aperture', 'Wheels focal', 'Settings Guider', 'Guiding', 'Focus Auto', 'Focus Manual', 'Focus Guide', 'Focus Offsets', 'Focus Offsets results', 'Polar adjusting', 'Guide', 'Preflight', 'Calibration flats', 'Calibration darks', 'Calibration guide']) {
-      testWidgets('$lang text ${scale}x at ${size.width.toInt()}x${size.height.toInt()}, $open: nothing overflows',
-          skip: !hasFonts, (tester) async {
+      testWidgets('$lang text ${scale}x at ${size.width.toInt()}x${size.height.toInt()}, $open: nothing overflows', (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -515,7 +495,7 @@ void main() {
   // its full 11.5 px, like the square's other secondary lines, not shrunk to fit
   // (measured with real Roboto; it read 8.6 px in English and 6.7 px in pt-BR).
   for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
-    testWidgets('${locale.toLanguageTag()} the plan square\'s park line is full size', skip: !hasFonts, (tester) async {
+    testWidgets('${locale.toLanguageTag()} the plan square\'s park line is full size', (tester) async {
       tester.view.physicalSize = const Size(1024, 768);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -540,7 +520,7 @@ void main() {
 
   // The longest Covers value keeps the whole row once the card is stacked.
   for (final (scale, width) in const [(1.0, 320.0), (1.5, 420.0)]) {
-    testWidgets('pt-BR text ${scale}x at ${width.toInt()} px: the bug report options are not cut off', skip: !hasFonts, (tester) async {
+    testWidgets('pt-BR text ${scale}x at ${width.toInt()} px: the bug report options are not cut off', (tester) async {
       tester.view.physicalSize = Size(width, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -570,7 +550,7 @@ void main() {
   for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
     for (final (scale, width) in const [(1.0, 320.0), (2.0, 320.0), (2.0, 420.0)]) {
       final lang = locale.toLanguageTag();
-      testWidgets('$lang text ${scale}x at ${width.toInt()} px: the inline confirm keeps its buttons on screen', skip: !hasFonts, (tester) async {
+      testWidgets('$lang text ${scale}x at ${width.toInt()} px: the inline confirm keeps its buttons on screen', (tester) async {
         tester.view.physicalSize = Size(width, 800);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -608,7 +588,7 @@ void main() {
   // #1596: the skipped-run line is one line; its cause must survive the
   // ellipsis in every language (measured with real Roboto).
   for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
-    testWidgets('${locale.toLanguageTag()} the skipped-run status pill fits on its line', skip: !hasFonts, (tester) async {
+    testWidgets('${locale.toLanguageTag()} the skipped-run status pill fits on its line', (tester) async {
       for (final size in const [Size(390, 844), Size(844, 390), Size(820, 1180), Size(1100, 600)]) {
         final c = await _pumpShell(tester, size, locale, extra: [
           sequenceRunStateProvider.overrideWith(() => _SkippedRun()),
@@ -634,7 +614,6 @@ void main() {
   for (final scale in const [1.0, 1.3]) {
     testWidgets(
       'pt-BR: Mapa do céu shows in full at ${scale}x text',
-      skip: !hasFonts,
       (tester) async {
         for (final size in const [Size(390, 844), Size(844, 390), Size(820, 1180), Size(1100, 600)]) {
           final c = await _pumpShell(tester, size, const Locale('pt', 'BR'), scale: scale);
@@ -657,8 +636,7 @@ void main() {
   // words (beside them, pt-BR's "Luneta de guiagem" went one letter per line),
   // and Not now keeps its own width (measured with real Roboto).
   for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
-    testWidgets('${locale.toLanguageTag()} at 390x844 the Rig setup sheet puts each button under its words, every label on one line',
-        skip: !hasFonts, (tester) async {
+    testWidgets('${locale.toLanguageTag()} at 390x844 the Rig setup sheet puts each button under its words, every label on one line', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);

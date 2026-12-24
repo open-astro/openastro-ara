@@ -137,7 +137,6 @@ void main() {
   testWidgets('the filter in place big with its slot under it; a tap on a cell moves the wheel to it', (tester) async {
     final semantics = tester.ensureSemantics();
     final (_, wheel) = await _pump(tester, _wire());
-    expect(find.text('Filter wheel · EFW 7'), findsOneWidget);
     expect(find.text('Filter'), findsOneWidget, reason: 'the reading caption');
     expect(find.descendant(of: find.byKey(const Key('simple-filterwheel-reading')), matching: find.text('L')), findsOneWidget);
     expect(find.text('Slot 0'), findsOneWidget, reason: 'the position under the name');

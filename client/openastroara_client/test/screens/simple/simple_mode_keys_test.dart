@@ -128,6 +128,7 @@ class _StartOnLive extends SelectedTabIndexNotifier {
 
 const _computer = Size(1280, 900);
 const _tablet = Size(820, 1180);
+const _phone = Size(390, 844);
 
 /// The six modes that have a key, in the order of the night.
 const _order = [
@@ -166,7 +167,7 @@ Future<ProviderContainer> _pump(
   final container = ProviderContainer(
     overrides: [
       companionPlatformProvider.overrideWithValue(
-        size == _tablet ? TargetPlatform.iOS : TargetPlatform.linux,
+        size == _computer ? TargetPlatform.linux : TargetPlatform.iOS,
       ),
       simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
       simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
@@ -194,7 +195,7 @@ Future<ProviderContainer> _pump(
 void main() {
   setUpAll(loadRealFonts);
 
-  for (final size in [_computer, _tablet]) {
+  for (final size in [_computer, _tablet, _phone]) {
     group('modes at ${size.width.toInt()}', () {
       testWidgets(
         'keys 1 to 6 pick the mode in the order of the night; the arrow keys walk the modes',

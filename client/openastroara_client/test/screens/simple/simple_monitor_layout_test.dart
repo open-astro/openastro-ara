@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/screens/simple/phone_page.dart' show PhonePageFrame;
 import 'package:openastroara/screens/simple/simple_monitor_screen.dart';
 import 'package:openastroara/services/monitor_device_service.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
@@ -158,11 +159,18 @@ Future<List<MonitorDestination>> _pump(
   Size size = const Size(1288, 780),
   Locale? locale,
   void Function(MonitorDestination)? onOpen,
+  bool framed = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final opened = <MonitorDestination>[];
+  final page = SimpleMonitorScreen(
+    onOpen: (d) {
+      opened.add(d);
+      onOpen?.call(d);
+    },
+  );
   await tester.pumpWidget(
     ProviderScope(
       // A fresh scope each pump: a kept one would keep the first snapshot.
@@ -176,12 +184,7 @@ Future<List<MonitorDestination>> _pump(
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
 
-        home: SimpleMonitorScreen(
-          onOpen: (d) {
-            opened.add(d);
-            onOpen?.call(d);
-          },
-        ),
+        home: framed ? PhonePageFrame(child: page) : page,
       ),
     ),
   );
@@ -336,10 +339,16 @@ void main() {
   testWidgets('an enlarged tile leaves Emergency Stop on screen beside it', (
     tester,
   ) async {
-    await _pump(tester, _snap());
+    // In the frame the app shows it in, which holds STOP.
+    await _pump(tester, _snap(), framed: true);
     final stop = find.byType(EmergencyStopButton);
-    for (final id in ['guider', 'hfr', 'conditions']) {
-      await tester.tap(_k(id));
+    for (final (from, id) in [
+      ('guider', 'guider'),
+      ('fact-hfr', 'hfr'),
+      ('conditions', 'conditions'),
+    ]) {
+      expect(find.byKey(const Key('simple-monitor-enlarged')), findsNothing);
+      await tester.tap(_k(from));
       await tester.pump();
       expect(stop, findsOneWidget);
       final big = tester.getRect(

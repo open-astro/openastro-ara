@@ -147,7 +147,6 @@ void main() {
   testWidgets('the sky angle big on the left, the mechanical angle under it, the dial on the right; no step picker',
       (tester) async {
     await _pump(tester, _wire());
-    expect(find.text('Rotator · Falcon'), findsOneWidget);
     expect(find.text('92°'), findsOneWidget);
     expect(find.text('88°'), findsOneWidget);
     expect(tester.getRect(_dial).left, greaterThan(tester.getRect(find.text('92°')).right));

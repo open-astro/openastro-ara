@@ -8,7 +8,7 @@ import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
-import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneSwitch;
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/services/switch_api.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
@@ -121,6 +121,10 @@ Future<(ProviderContainer, _Rig)> _pump(
   return (c, rig);
 }
 
+/// The heater's switch, with its state in a word beside it.
+PhoneSwitch _switch(WidgetTester tester) => tester.widget(find.ancestor(
+    of: find.byKey(const Key('simple-camera-dewheater-switch')), matching: find.byType(PhoneSwitch)));
+
 Finder get _row => find.byKey(const Key('simple-window-row-dewheater'));
 
 void main() {
@@ -137,10 +141,11 @@ void main() {
     expect(tester.getSize(_row).height, greaterThanOrEqualTo(44));
   });
 
-  testWidgets('an on/off port is On / Off segments; a tap writes the port max or min', (tester) async {
+  testWidgets('an on/off port is a switch with its state beside it; a tap writes the port max or min', (tester) async {
     final (c, rig) = await _pump(tester, _wire(), _heater());
     expect(find.byKey(const Key('simple-camera-dewheater')), findsNothing, reason: 'no slider');
-    expect(tester.widget<SimpleSegment>(find.byKey(const Key('simple-camera-dewheater-off'))).selected, isTrue);
+    expect(_switch(tester).on, isFalse);
+    expect(find.descendant(of: _row, matching: find.text('Off')), findsOneWidget, reason: 'the state in a word, not by colour alone');
     await tester.tap(find.byKey(const Key('simple-camera-dewheater-on')));
     await tester.pumpAndSettle();
     expect(rig.writes, ['sw/2=1.0']);
@@ -170,8 +175,8 @@ void main() {
     rig.hold = Completer<void>();
     await tester.tap(find.byKey(const Key('simple-camera-dewheater-on')));
     await tester.pump();
-    expect(tester.widget<SimpleSegment>(find.byKey(const Key('simple-camera-dewheater-on'))).selected, isTrue, reason: 'the asked state');
-    expect(tester.widget<SimpleSegment>(find.byKey(const Key('simple-camera-dewheater-off'))).onTap, isNull, reason: 'locked while writing');
+    expect(_switch(tester).on, isTrue, reason: 'the asked state');
+    expect(_switch(tester).onChanged, isNull, reason: 'locked while writing');
     rig.hold!.complete();
     await tester.pumpAndSettle();
   });
