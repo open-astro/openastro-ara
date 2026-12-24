@@ -102,7 +102,6 @@ const pageHolders = {
   '_GearPanel',
   'FitPane',
   'GenericPlaceholderPanel',
-  '_RailTab',
   '_StepTab',
   '_TabPage',
   '_SettingsSheet',
@@ -294,7 +293,7 @@ const features = <Feature>[
     'Version and licences',
     simple: Way(['#simple-ara-mark'], shows: '#simple-ara-licenses'),
     full: Way(['tip:Settings', 'About'], shows: 'Open-source licenses'),
-    covers: ['app.changelog', 'AboutPanel', '_AraSheet', '_AraPhoneSheet'],
+    covers: ['app.changelog', 'AboutPanel', '_AraPhoneSheet'],
   ),
 
   // ----------------------------------------------------------------- Safety
