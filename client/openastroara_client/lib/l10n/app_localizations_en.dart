@@ -820,11 +820,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String deviceRmsRaDec(String ra, String dec) {
-    return 'RA $ra · Dec $dec';
-  }
-
-  @override
   String deviceDitherEveryFrames(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -873,9 +868,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get previewExposure => 'Exposure';
-
-  @override
-  String get previewGainOffset => 'Gain · offset';
 
   @override
   String get previewClipped => 'Clipped';
@@ -986,11 +978,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get focusCancelAutofocus => 'Cancel autofocus';
-
-  @override
-  String focusHfr(String value) {
-    return 'HFR $value';
-  }
 
   @override
   String get focusNoFocuser => 'No focuser connected';
@@ -1655,9 +1642,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shellOpenSourceLicenses => 'Open-source licenses';
-
-  @override
-  String get shellLicenses => 'Licenses';
 
   @override
   String get shellSimpleMode => 'Simple Mode';
@@ -2777,19 +2761,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get focusToolManual => 'Focus by hand';
 
   @override
-  String get focusToolManualOpen => 'Open';
-
-  @override
-  String get focusToolManualOpenSemantics => 'Open focus by hand';
-
-  @override
   String get focusToolOffsets => 'Filter offsets';
-
-  @override
-  String get focusToolOffsetsOpen => 'Measure';
-
-  @override
-  String get focusToolOffsetsOpenSemantics => 'Open filter offsets';
 
   @override
   String get focusToolsHeading => 'Tools';
@@ -7386,9 +7358,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bestSeeAll => 'See all';
 
   @override
-  String get bestBack => 'Back';
-
-  @override
   String get bestRefresh => 'Refresh';
 
   @override
@@ -7500,18 +7469,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String bestTransitAt(String time) {
-    return 'Transit $time';
-  }
-
-  @override
   String bestHighest(int deg) {
     return 'Highest $deg°';
-  }
-
-  @override
-  String bestNow(int deg) {
-    return 'Now $deg°';
   }
 
   @override
@@ -9323,9 +9282,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get guideGraphPeakDec => 'Peak Dec';
 
   @override
-  String get guideGraphRaOsc => 'RA osc.';
-
-  @override
   String guideGraphFramesShown(int shown, int total) {
     return '$shown of $total frames';
   }
@@ -9412,11 +9368,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get skyGoTo => 'Go to';
-
-  @override
-  String skyGoToAsk(String name) {
-    return 'Move the mount to $name?';
-  }
 
   @override
   String skyGoToTurns(int degrees, String name) {
