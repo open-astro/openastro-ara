@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../models/stats/best_frame.dart';
 import '../../state/stats/best_frames_state.dart';
-import '../../screens/simple/phone_page.dart' 
+import '../../screens/simple/phone_page.dart'
     show phonePageSideways, phonePageTall;
 import '../../screens/simple/phone_sheet.dart';
 import '../../state/library/live_library_state.dart' show libraryApiProvider;

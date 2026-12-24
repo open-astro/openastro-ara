@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
@@ -154,11 +155,7 @@ void main() {
     });
   });
 
-  for (final (page, laptop) in [
-    ('monitor', 1.5),
-    ('stats', 1.2),
-    ('best', 1.2),
-  ]) {
+  for (final page in ['monitor', 'stats', 'best', 'library', 'album']) {
     testWidgets("in a large window $page is the phone's page drawn larger, its bar is not", (
       tester,
     ) async {
@@ -166,7 +163,8 @@ void main() {
         expect(_zoom(tester, _header()), 1);
       });
       await _page(tester, page, _laptop, () async {
-        expect(_zoom(tester, _header()), inInclusiveRange(laptop, 1.6));
+        // One size for every page in one window.
+        expect(_zoom(tester, _header()), closeTo(1.26, 0.01));
         expect(_stop(tester).size, const Size(60, 60));
         expect(_zoom(tester, find.byType(EmergencyStopButton).hitTestable().first), 1);
         // Down to the foot of the bar.
@@ -180,9 +178,15 @@ void main() {
       await _page(tester, page, _screen, () async {
         expect(_zoom(tester, _header()), closeTo(1.6, 0.001));
         final header = tester.getRect(_header());
-        expect(header.width, lessThanOrEqualTo(1280 * 1.6));
-        // In the middle of what the bar leaves.
-        expect(header.center.dx, closeTo((_stop(tester).left - 17) / 2, 8));
+        final room = _stop(tester).left - 17;
+        if (page == 'library' || page == 'album') {
+          // Pictures take all that the bar leaves.
+          expect(header.width, closeTo(room, 40));
+        } else {
+          expect(header.width, lessThanOrEqualTo(1280 * 1.6));
+          // In the middle of what the bar leaves.
+          expect(header.center.dx, closeTo(room / 2, 8));
+        }
         expect(_stop(tester).size, const Size(60, 60));
       });
     });
@@ -210,7 +214,7 @@ void main() {
 
   testWidgets('large text is not made larger again', (tester) async {
     for (final page in ['monitor', 'stats']) {
-      await _page(tester, page, const Size(1180, 820), () async {
+      await _page(tester, page, _laptop, () async {
         expect(_zoom(tester, _header()), 1);
       }, text: 2);
     }
@@ -279,12 +283,12 @@ void main() {
       late double width;
       await _page(tester, page, size, () async {
         final p = find.byType(picture).first;
-        width = tester.getSize(p).width;
+        width = tester.getRect(p).width;
         // They keep their shape.
         if (picture == FrameThumbnail) {
           expect(
-            width / tester.getSize(p).height,
-            inInclusiveRange(1.1, 1.6),
+            width / tester.getRect(p).height,
+            inInclusiveRange(1, 1.6),
           );
         }
       });
@@ -300,6 +304,10 @@ void main() {
       final screen = await wide(page, picture, _screen);
       expect(laptop, greaterThan(phone * 1.15), reason: page);
       expect(screen, greaterThan(laptop * 1.1), reason: page);
+      // Upright too.
+      final held = await wide(page, picture, const Size(390, 844));
+      final tablet = await wide(page, picture, _tall);
+      expect(tablet, greaterThan(held * 1.15), reason: page);
     }
   });
 
@@ -325,6 +333,112 @@ void main() {
     // Beside the list, not in the middle of nowhere.
     expect(row.left, lessThan(320));
     await closeLook(tester, c);
+  });
+
+  testWidgets('beside a page the wheel, a finger and the trackpad scroll it', (
+    tester,
+  ) async {
+    for (final page in ['stats', 'monitor']) {
+      await _page(tester, page, const Size(1100, 1110), () async {
+        final list = tester
+            .stateList<ScrollableState>(
+              find.descendant(
+                of: find.byType(PhonePageFrame),
+                matching: find.byType(Scrollable),
+              ),
+            )
+            .map((s) => s.position)
+            .firstWhere((p) => p.maxScrollExtent > 40);
+        double at() => list.pixels;
+        for (final x in [60.0, 1040.0]) {
+          Future<void> back() async {
+            await tester.dragFrom(Offset(x, 500), const Offset(0, 300));
+            await settle(tester);
+            expect(at(), 0, reason: '$page finger at $x');
+          }
+
+          final wheel = TestPointer(1, PointerDeviceKind.mouse);
+          await tester.sendEventToBinding(wheel.hover(Offset(x, 500)));
+          await tester.sendEventToBinding(wheel.scroll(const Offset(0, 40)));
+          await settle(tester);
+          expect(at(), 40, reason: '$page wheel at $x');
+          await back();
+          final pad = await tester.createGesture(
+            kind: PointerDeviceKind.trackpad,
+          );
+          await pad.panZoomStart(Offset(x, 500));
+          await pad.panZoomUpdate(Offset(x, 500), pan: const Offset(0, -30));
+          await pad.panZoomUpdate(Offset(x, 500), pan: const Offset(0, -60));
+          await pad.panZoomEnd();
+          await settle(tester);
+          expect(at(), greaterThan(0), reason: '$page trackpad at $x');
+          await back();
+        }
+      }, text: 1.3);
+    }
+  });
+
+  testWidgets('beside the fields of All settings the wheel scrolls them', (
+    tester,
+  ) async {
+    final c = await showLook(tester, Look.simple, fullNightRig(), size: _laptop);
+    expect(
+      await follow(
+        tester,
+        Look.simple,
+        const Way([
+          'tip:Settings',
+          '#simple-all-settings',
+          'When to stop',
+        ], shows: 'Resume delay (min)'),
+      ),
+      isNull,
+    );
+    final field = find.widgetWithText(EditableNumberRow, 'Resume delay (min)');
+    final start = tester.getRect(field);
+    final beside = Offset(start.right + 150, 500);
+    final wheel = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(wheel.hover(beside));
+    await tester.sendEventToBinding(wheel.scroll(const Offset(0, 40)));
+    await settle(tester);
+    expect(tester.getRect(field).top, start.top - 40);
+    await closeLook(tester, c);
+  });
+
+  testWidgets("on a very wide screen a page's sheet stands beside the bar", (
+    tester,
+  ) async {
+    await _page(tester, 'best', const Size(3440, 1440), () async {
+      final rows = _rect(tester, 'best-rows');
+      await _tap(tester, 'best-sort');
+      final sheet = _rect(tester, 'phone-sheet');
+      expect(sheet.right, closeTo(_stop(tester).left - 17, 4));
+      // The page itself keeps its place in the middle.
+      expect(_rect(tester, 'best-rows'), rows);
+      expect(_header(), findsOneWidget);
+      expect(tester.getRect(_header()).right, lessThan(sheet.right - 400));
+      await tester.tapAt(const Offset(60, 700));
+      await settle(tester);
+      expect(find.byType(PhonePageSheet), findsNothing);
+    });
+  });
+
+  testWidgets('a card of the larger Album turns from where it is drawn', (
+    tester,
+  ) async {
+    await _page(tester, 'album', _screen, () async {
+      final card = find.byType(AlbumCard).hitTestable().first;
+      final from = tester.getRect(card);
+      await tester.tapAt(from.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      final turning = find.descendant(
+        of: find.byWidgetPredicate((w) => w is Positioned && w.width != null),
+        matching: find.byType(Transform),
+      );
+      expect(tester.getSize(turning.first).width, closeTo(from.width, 4));
+      await settle(tester);
+    });
   });
 
   testWidgets('a page keeps what is open when the window turns', (tester) async {

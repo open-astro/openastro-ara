@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/stats/achievements.dart';
 import '../../state/stats/achievements_state.dart';
-import '../../screens/simple/phone_page.dart' 
+import '../../screens/simple/phone_page.dart'
     show phonePageSideways, phonePageTall;
 import '../../screens/simple/phone_sheet.dart';
 import '../../theme/ara_colors.dart';
