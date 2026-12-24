@@ -16,10 +16,10 @@ const _route = '/api/v1/server/emergency-stop';
 /// Every page over the main screen, and the phone's Settings menu, whose veil
 /// lies over the deck with Stop in it.
 const _pages = [
-  (Look.simple, 'Image Library', Way(['#simple-library'], shows: 'Horsehead')),
-  (Look.simple, 'Stats', Way(['#simple-stats'], shows: 'tip:Back')),
-  (Look.simple, 'Sky Album', Way(['#simple-album'], shows: 'tip:Back')),
-  (Look.phone, 'Image Library', Way(['#simple-library'], shows: 'Horsehead')),
+  (Look.simple, 'Image Library', Way(['#simple-library'], shows: 'tip:Session actions')),
+  (Look.simple, 'Stats', Way(['section:stats'], shows: 'tip:Back')),
+  (Look.simple, 'Sky Album', Way(['section:album'], shows: 'tip:Back')),
+  (Look.phone, 'Image Library', Way(['#simple-library'], shows: 'tip:Session actions')),
   (Look.phone, 'Settings', Way(['tip:Settings'], shows: '#simple-menu-nav-Rig')),
   (
     Look.phone,
@@ -84,7 +84,7 @@ void main() {
       final container = await showLook(tester, look, rig);
       final open = look == Look.full ? 'Image Library' : '#simple-library';
       expect(
-        await follow(tester, look, Way([open], shows: 'Horsehead')),
+        await follow(tester, look, Way([open], shows: 'tip:Session actions')),
         isNull,
       );
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);

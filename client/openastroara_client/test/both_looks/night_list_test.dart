@@ -49,7 +49,17 @@ void main() {
     ) async {
       final container = await showLook(tester, look, _rigWithList());
       expect(
-        await follow(tester, look, const Way([], shows: '0 / 30')),
+        await follow(
+          tester,
+          look,
+          // Upright its squares show at once; sideways it is one line of Plan.
+          look == Look.phone
+              ? const Way([], shows: '0 / 30')
+              : const Way([
+                  'section:plan',
+                  '#simple-run-queue-open',
+                ], shows: 'M31'),
+        ),
         isNull,
       );
       await closeLook(tester, container);

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneSplit;
 import 'package:openastroara/screens/stats/stats_dashboard_screen.dart';
 import 'package:openastroara/state/stats/stats_targets_state.dart';
 import 'package:openastroara/widgets/stats/achievements_section.dart';
@@ -20,7 +21,7 @@ void main() {
   setUpAll(prepareLooks);
 
   for (final (look, press) in [
-    (Look.simple, '#simple-stats'),
+    (Look.simple, 'section:stats'),
     (Look.phone, 'section:stats'),
     (Look.full, 'Stats'),
   ]) {
@@ -32,17 +33,23 @@ void main() {
           await follow(tester, look, Way([press], shows: 'Achievements')),
           isNull,
         );
-        final sections = tester
-            .widget<Column>(
-              find
-                  .ancestor(
-                    of: find.byType(OverviewSection),
-                    matching: find.byType(Column),
-                  )
-                  .first,
-            )
-            .children
-            .where((child) => child is! SizedBox)
+        List<Widget> around<T extends Widget>(List<Widget> Function(T) parts) =>
+            parts(
+              tester.widget<T>(
+                find
+                    .ancestor(
+                      of: find.byType(OverviewSection),
+                      matching: find.byType(T),
+                    )
+                    .first,
+              ),
+            );
+        // Sideways they stand in two columns, the Overview's rest under the first.
+        final parts = look == Look.simple
+            ? around<PhoneSplit>((s) => [...s.left, ...s.right])
+            : around<Column>((c) => c.children);
+        final sections = parts
+            .where((child) => child is! SizedBox && child is! OverviewRest)
             .map((child) => child.runtimeType);
         expect(sections, [
           OverviewSection,

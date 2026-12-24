@@ -5,6 +5,7 @@ import 'package:openastroara/state/simple_messages_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 /// What the rig answers for its list of notices, newest first.
 Map<String, Object?> _list(List<Map<String, Object?>> items) => {
@@ -87,8 +88,7 @@ void main() {
     final link = RigLink();
     final rig = FakeRig();
     final shell = await showLook(tester, Look.simple, rig, socket: link.call);
-    await tester.tap(find.byKey(const Key('simple-library')));
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'simple-library');
     expect(pills(shell), isEmpty);
 
     rig.answers[_path] = _list([_notice('a', 'Low disk space')]);

@@ -41,7 +41,7 @@ void main() {
             look,
             Way([
               look == Look.full ? 'Image Library' : '#simple-library',
-            ], shows: 'Horsehead'),
+            ], shows: 'tip:Session actions'),
           ),
           isNull,
         );

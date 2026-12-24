@@ -74,7 +74,8 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await settle(tester);
         final question = find.text(
-          look == Look.phone ? 'Move the mount?' : 'Move the mount to Polaris?',
+          // Sideways the card that asks is Polaris's own, too.
+          'Move the mount?',
         );
         expect(question, findsOneWidget);
         expect(

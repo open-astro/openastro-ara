@@ -134,15 +134,10 @@ void _stopInView(WidgetTester tester, {required bool stopped, String? reason}) {
   _whole(tester, stopped ? 'polar-aligner-cause' : 'polar-aligner-status', reason: reason);
 }
 
-/// The Calibration mode, from a phone's menu or from the rail beside it.
+/// The Calibration mode, from the menu.
 Future<void> _calibration(WidgetTester tester) async {
   await settle(tester);
-  final rail = _key('simple-rail-tab-calibration');
-  if (rail.evaluate().isEmpty) {
-    await tapInPhoneMenu(tester, 'companion-section-calibration');
-  } else {
-    await _press(tester, 'simple-rail-tab-calibration');
-  }
+  await tapInPhoneMenu(tester, 'companion-section-calibration');
   await settle(tester);
 }
 

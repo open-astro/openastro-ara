@@ -55,7 +55,8 @@ void main() {
           ),
           isNull,
         );
-        expect(find.text('RMS RA'), findsOneWidget);
+        // Sideways the three RMS numbers stand together, under one name.
+        expect(find.text(look == Look.phone ? 'RMS RA' : 'RMS'), findsOneWidget);
         expect(find.text('Peak Dec'), findsOneWidget);
         // Inside the screen, above the phone's deck.
         final panel = tester.getRect(
