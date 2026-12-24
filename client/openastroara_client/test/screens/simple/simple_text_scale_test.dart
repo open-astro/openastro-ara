@@ -8,6 +8,7 @@ import 'simple_open_mode.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/notifications_api.dart';
@@ -24,6 +25,7 @@ import 'package:openastroara/screens/simple/simple_focus_panel.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/guider_status.dart';
+import 'package:openastroara/state/guider/guide_step_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart';
@@ -154,6 +156,11 @@ class _Guiding extends GuiderStatusNotifier {
       });
 }
 
+class _OneStep extends GuideStepNotifier {
+  @override
+  List<GuideStep> build() => [GuideStep(at: DateTime.utc(2026), raPx: 0.1, decPx: -0.1)];
+}
+
 /// One long unread notice, for the bell's list.
 class _Notices extends NotificationInboxNotifier {
   @override
@@ -198,6 +205,45 @@ class _Adjusting extends PolarAlignLiveNotifier {
       );
 }
 
+/// The shell alone, with a rig, on a phone, a tablet or a computer of [size].
+Future<ProviderContainer> _pumpShell(
+  WidgetTester tester,
+  Size size,
+  Locale locale, {
+  double scale = 1,
+  List<Override> extra = const [],
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final c = ProviderContainer(overrides: [
+    companionPlatformProvider.overrideWithValue(size.width >= 1100 ? TargetPlatform.linux : TargetPlatform.iOS),
+    simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
+    simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
+    selectedTabIndexProvider.overrideWith(_StartOnLive.new),
+    discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
+    serverLinkUpProvider.overrideWithValue(true),
+    ...extra,
+  ]);
+  await c.read(simpleModeProvider.future);
+  await tester.pumpWidget(UncontrolledProviderScope(
+    container: c,
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: ThemeData(fontFamily: 'Roboto'),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: const SimpleShell(planetarium: SizedBox()),
+    ),
+  ));
+  await tester.pump();
+  return c;
+}
+
 TonightSkyObject _o(String name, double alt) => TonightSkyObject(
     id: name, name: name, type: 'Galaxy', magnitude: 5, raDeg: 10, decDeg: 40, altitudeDeg: alt, maxAltitudeDeg: 70);
 
@@ -207,10 +253,14 @@ void main() {
     if (hasFonts) await _loadFonts();
   });
 
-  // iPad landscape and portrait at the user's text sizes up to 2x, and a
-  // one-third Split View (or a phone) at the default size.
+  // Every shape at the user's text sizes up to 2x: a phone and a tablet held
+  // upright, a phone on its side, and a computer's window from the smallest up.
+  // A one-third Split View, which is a phone's layout, at the default size.
   final cases = <(double, Size)>[
-    for (final s in [1.0, 1.3, 1.6, 2.0]) ...[(s, const Size(1024, 768)), (s, const Size(768, 1024))],
+    for (final s in [1.0, 1.3, 1.6, 2.0]) ...[
+      (s, const Size(390, 844)), (s, const Size(844, 390)), (s, const Size(820, 1180)),
+      (s, const Size(1100, 600)), (s, const Size(1280, 670)), (s, const Size(1470, 890)),
+    ],
     (1.0, const Size(320, 768)),
   ];
   // In each language Simple Mode ships: Portuguese runs longer than English.
@@ -218,15 +268,15 @@ void main() {
   final lang = locale.toLanguageTag();
   final l = lookupAppLocalizations(locale);
   for (final (scale, size) in cases) {
-    for (final open in ['Preview settings', 'Plan', 'Stop armed', 'Modes', 'Settings', 'Rig', 'Camera', 'Filter wheel 5', 'Filter wheel 12', 'Settings Focuser', 'Search', 'Notices', 'Wheels lat', 'Wheels lng', 'Wheels aperture', 'Wheels focal', 'Settings Guider', 'Guiding', 'Focus Auto', 'Focus Manual', 'Focus Guide', 'Focus Offsets', 'Focus Offsets results', 'Polar adjusting', 'Guide', 'Preflight', 'Calibration flats', 'Calibration darks', 'Calibration guide']) {
+    for (final open in ['No rig', 'Preview settings', 'Plan', 'Stop armed', 'Modes', 'Settings', 'Rig', 'Camera', 'Filter wheel 5', 'Filter wheel 12', 'Settings Focuser', 'Search', 'Notices', 'Wheels lat', 'Wheels lng', 'Wheels aperture', 'Wheels focal', 'Settings Guider', 'Guiding', 'Focus Auto', 'Focus Manual', 'Focus Guide', 'Focus Offsets', 'Focus Offsets results', 'Polar adjusting', 'Guide', 'Preflight', 'Calibration flats', 'Calibration darks', 'Calibration guide']) {
       testWidgets('$lang text ${scale}x at ${size.width.toInt()}x${size.height.toInt()}, $open: nothing overflows',
           skip: !hasFonts, (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final c = ProviderContainer(overrides: [
-          // flutter_test runs as Android: at 320 wide that is a phone, whose deck replaces the rails these cases open.
-          companionPlatformProvider.overrideWithValue(TargetPlatform.linux),
+          companionPlatformProvider.overrideWithValue(
+              size.width >= 1100 ? TargetPlatform.linux : TargetPlatform.iOS),
           simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
           simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
           selectedTabIndexProvider.overrideWith(_StartOnLive.new),
@@ -247,9 +297,11 @@ void main() {
           if (open == 'Settings Guider' || open == 'Guiding' || open == 'Focus Guide' || open == 'Guide' ||
               open == 'Calibration guide')
             guiderStatusProvider.overrideWith(_Guiding.new),
+          // Sideways its line has the trace once there is a step to draw.
+          if (open == 'Guiding') guideStepsProvider.overrideWith(_OneStep.new),
+          // With no rig the Connect to your rig card takes the place of most.
+          serverLinkUpProvider.overrideWithValue(open != 'No rig'),
           // Both guide sets on file, so their Delete pair and its question show.
-          // On a narrow window the row leaves with the rig.
-          if (open == 'Guiding') serverLinkUpProvider.overrideWithValue(true),
           if (open == 'Calibration guide') guiderCalibrationProvider.overrideWith(_GuideBuilt.new),
           if (open.startsWith('Focus')) focuserProvider.overrideWith(_Focuser.new),
           // #1675: the Offsets picker over a seven-filter wheel, and its results table.
@@ -289,51 +341,53 @@ void main() {
           ),
         ));
         await tester.pump();
-        if (open == 'Plan') {
-          await openMode(tester, 'plan', warnIfMissed: false);
+        final sideways = size.width > size.height;
+        Finder key(String k) => find.byKey(Key(k));
+        // Scrolls to it first: large text pushes much below a panel's fold.
+        Future<void> press(Finder of) async {
+          await tester.ensureVisible(of);
+          await tester.pump();
+          await tester.tap(of);
+          await tester.pump();
+        }
+        void whole(Finder of) {
+          for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: of, matching: find.byType(RichText)))) {
+            expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off');
+          }
+        }
+        if (open == 'No rig') {
+          // Upright the card opens from its bar.
+          if (!sideways) await press(key('simple-rig-bar-connect'));
+          expect(find.text(l.simpleRigConnectTitle), findsOneWidget);
+        } else if (open == 'Plan') {
+          await openMode(tester, 'plan');
           c.read(planetariumSelectionProvider.notifier).set(const PlanetariumSelection(
               name: 'M31', kind: 'Galaxy', raHours: 0.73, decDeg: 41.4, raJ2000Hours: 0.71, decJ2000Deg: 41.27,
               altDeg: 62, maxAltDeg: 74));
           await tester.pump();
-          // (The one-third width has no sheet layout yet: phone layout, ALP-4865.)
-          if (size.width >= 768) {
-            expect(find.textContaining(l.planTonightsBest), findsOneWidget, reason: 'the sheet with its suggestions');
-          }
+          expect(find.byType(SimpleRunSheet), findsOneWidget);
         } else if (open == 'Modes') {
-          await tester.tap(find.byKey(const Key('simple-mode')), warnIfMissed: false);
-          await tester.pump();
-          // Every mode name whole, on the rail and in the grid: no "Previ…".
-          for (final name in [l.shellModePreflight, l.shellModePreview, l.shellModeFocus, l.shellModePolarAlign, l.shellModePlan]) {
-            for (final p in tester.renderObjectList<RenderParagraph>(find.text(name))) {
-              expect(p.didExceedMaxLines, isFalse, reason: '"$name" is cut off');
-            }
-          }
+          await press(key('companion-menu-button'));
+          // Every mode's and page's name whole, on its tile: no "Previ…".
+          expect(key('companion-section-preflight'), findsOneWidget);
+          whole(key('companion-menu'));
         } else if (open == 'Stop armed') {
           // A keyboard press arms it: PRESS AGAIN, the longest label it shows.
-          final filled = find.descendant(of: find.byType(EmergencyStopButton), matching: find.byType(FilledButton));
-          if (filled.evaluate().isNotEmpty) {
-            tester.widget<FilledButton>(filled).onPressed!();
-          } else {
-            // The rail-foot Stop (#1911): its keyboard activation is the InkResponse's.
-            tester
-                .widget<InkResponse>(
-                    find.descendant(of: find.byType(EmergencyStopButton), matching: find.byType(InkResponse)))
-                .onTap!();
-          }
+          tester
+              .widget<FilledButton>(
+                  find.descendant(of: find.byType(EmergencyStopButton), matching: find.byType(FilledButton)))
+              .onPressed!();
           await tester.pump();
           expect(find.textContaining(l.estopCompactPressAgain.split('\n').last), findsOneWidget);
           // A clipped or mid-word-broken label throws nothing, so check the lines.
-          for (final p in tester.renderObjectList<RenderParagraph>(
-              find.descendant(of: find.byType(EmergencyStopButton), matching: find.byType(RichText)))) {
-            expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off');
-          }
+          whole(find.byType(EmergencyStopButton));
           await tester.pump(const Duration(seconds: 4)); // the press-again window lapses
         } else if (open == 'Camera') {
-          // What the top bar's camera dot does.
+          // What the camera's row under Gear does.
           c.read(selectedSettingsPanelProvider.notifier).select('eq.camera');
           c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
           await tester.pump();
-          expect(find.byKey(const Key('simple-device-camera')), findsOneWidget);
+          expect(key('simple-device-camera'), findsOneWidget);
         } else if (open.startsWith('Filter wheel')) {
           // The wheel window: the reading and the wheel inside it, every
           // label whole, the cells at least a 44 pt target.
@@ -341,39 +395,32 @@ void main() {
           c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
           await tester.pump();
           await tester.pump();
-          final window = find.byKey(const Key('simple-device-filterwheel'));
+          final window = key('simple-device-filterwheel');
           expect(window, findsOneWidget);
-          final wheel = find.byType(SimpleFilterWheel);
-          expect(wheel, findsOneWidget);
+          expect(find.byType(SimpleFilterWheel), findsOneWidget);
           final n = int.parse(open.split(' ').last);
           for (var p = 0; p < n; p++) {
-            final cell = tester.getSize(find.byKey(Key('simple-filterwheel-slot-$p')));
-            expect(cell.shortestSide, greaterThanOrEqualTo(44), reason: 'slot $p');
+            final cell = tester.getSize(key('simple-filterwheel-slot-$p'));
+            // Twelve on a phone's side would lap over each other at 44.
+            expect(cell.shortestSide, greaterThanOrEqualTo(size.height < 600 && n == 12 ? 40 : 44), reason: 'slot $p');
           }
-          for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: window, matching: find.byType(RichText)))) {
-            expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off');
-          }
+          whole(window);
         } else if (open == 'Settings Focuser') {
           // Its page in Settings: the coarse and fine knobs.
-          await tester.tap(find.byTooltip(l.shellSettings));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('simple-menu-nav-Focuser')));
-          await tester.pump();
-          expect(find.byKey(const Key('simple-focuser-coarse')), findsOneWidget);
+          await press(find.byTooltip(l.shellSettings));
+          await press(key('simple-menu-nav-Focuser'));
+          expect(key('simple-focuser-coarse'), findsOneWidget);
         } else if (open.startsWith('Wheels')) {
           // Settings › Rig with a wheel row open: every wheel inside the
           // sheet, every digit whole in its slot.
-          await tester.tap(find.byTooltip(l.shellSettings));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('simple-menu-nav-Rig')));
-          await tester.pump();
           final id = open.split(' ').last;
-          final row = find.byKey(Key('simple-rig-$id'));
-          await tester.ensureVisible(row);
-          await tester.pump();
-          await tester.tap(row);
-          await tester.pump();
-          final wheel = find.byKey(Key('simple-rig-$id-wheel-0'));
+          final site = id == 'lat' || id == 'lng';
+          await press(find.byTooltip(l.shellSettings));
+          // Sideways the telescope is a page of its own, and the site opens in its row.
+          await press(key('simple-menu-nav-${sideways && !site ? 'Optics' : 'Rig'}'));
+          if (sideways && site) await press(key('simple-rig-row-site'));
+          await press(key('simple-rig-$id'));
+          final wheel = key('simple-rig-$id-wheel-0');
           expect(wheel, findsOneWidget);
           await tester.ensureVisible(wheel);
           await tester.pump();
@@ -386,105 +433,76 @@ void main() {
           }
         } else if (open == 'Settings Guider') {
           // Its page in Settings: state, RMS, gain and the dither steppers.
-          await tester.tap(find.byTooltip(l.shellSettings));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('simple-menu-nav-Guider')));
-          await tester.pump();
+          await press(find.byTooltip(l.shellSettings));
+          await press(key('simple-menu-nav-Guider'));
         } else if (open == 'Guiding') {
-          // The bottom row's guiding bar: "Guiding" over the RMS, RA over Dec.
-          expect(find.byKey(const Key('simple-guide-trace')), findsOneWidget);
+          // The guiding line: the RMS and RA over Dec.
+          expect(key('simple-guide-trace'), findsOneWidget);
         } else if (open == 'Search') {
-          await tester.tap(find.byKey(const Key('simple-search-button')));
+          await press(key('simple-search-button'));
+          await tester.enterText(key('simple-search-field'), 'Flying');
           await tester.pump();
-          await tester.enterText(find.byKey(const Key('simple-search-field')), 'Flying');
           await tester.pump();
-          await tester.pump();
-          expect(find.byKey(const Key('simple-search-image-0')), findsOneWidget);
+          expect(key('simple-search-image-0'), findsOneWidget);
         } else if (open == 'Notices') {
-          await tester.tap(find.byKey(const Key('simple-bell')));
-          await tester.pump();
-          expect(find.byKey(const Key('simple-notices')), findsOneWidget);
+          await press(key('simple-bell'));
+          expect(key('simple-notices'), findsOneWidget);
         } else if (open == 'Preflight') {
           // The step strip once it runs.
-          void whole(Finder of) {
-            for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: of, matching: find.byType(RichText)))) {
-              expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off');
-            }
-          }
           // Started from the modes (the Start banner went, user 2026-11-04).
-          await openMode(tester, 'preflight', warnIfMissed: false);
-          final strip = find.byKey(const Key('preflight-strip'));
-          if (size.width >= 768) expect(strip, findsOneWidget);
-          whole(strip);
+          await openMode(tester, 'preflight');
+          expect(key('preflight-strip'), findsOneWidget);
+          whole(key('preflight-strip'));
         } else if (open.startsWith('Focus') || open == 'Polar adjusting' || open == 'Guide') {
-          // A mode panel: picking the mode from the grid opens it.
+          // A mode panel: picking the mode from the menu opens it.
           final focus = open.startsWith('Focus');
           final guide = open == 'Guide';
-          await openMode(tester, guide ? 'guide' : focus ? 'focus' : 'polarAlign', warnIfMissed: false);
+          await openMode(tester, guide ? 'guide' : focus ? 'focus' : 'polarAlign');
           final panel = find.byType(focus ? SimpleFocusPanel : guide ? SimpleGuidePanel : SimplePolarPanel);
-          // (The one-third width has no panel layout yet: phone layout, ALP-4865.)
-          if (size.width >= 768) expect(panel, findsOneWidget);
-          if (size.width < 768) {
-            // no panel to switch in
-          } else if (open == 'Focus Manual') {
-            // Tall text pushes the Tools rows below the panel's fold: scroll to them.
-            await tester.ensureVisible(find.byKey(const Key('simple-focus-tool-manual')));
-            await tester.tap(find.byKey(const Key('simple-focus-tool-manual')), warnIfMissed: false);
-            await tester.pump();
-          } else if (open == 'Focus Guide') {
-            await tester.tap(find.byKey(const Key('simple-focus-scope-guide')), warnIfMissed: false);
-            await tester.pump();
-          } else if (open.startsWith('Focus Offsets')) {
-            // No focuser: Focus opens on Focus by hand; Back leads to the Tools rows.
-            if (find.byKey(const Key('simple-focus-back')).evaluate().isNotEmpty) {
-              await tester.tap(find.byKey(const Key('simple-focus-back')), warnIfMissed: false);
-              await tester.pump();
+          expect(panel, findsOneWidget);
+          if (open == 'Focus Guide') {
+            await press(key('simple-focus-scope-guide'));
+          } else if (open == 'Focus Manual' || open.startsWith('Focus Offsets')) {
+            // Results that wait are open already; sideways the tools open under their row.
+            if (open != 'Focus Offsets results') {
+              if (sideways) await press(key('simple-focus-tools'));
+              await press(key('simple-focus-tool-${open == 'Focus Manual' ? 'manual' : 'offsets'}'));
             }
-            // Tall text pushes the Tools rows below the panel's fold: scroll to them.
-            await tester.ensureVisible(find.byKey(const Key('simple-focus-tool-offsets')));
-            await tester.tap(find.byKey(const Key('simple-focus-tool-offsets')), warnIfMissed: false);
-            await tester.pump();
             expect(
-                find.byKey(Key(open == 'Focus Offsets' ? 'simple-offsets-pick-0' : 'simple-offsets-table')),
+                key(switch (open) {
+                  'Focus Manual' => 'simple-focus-back',
+                  'Focus Offsets' => 'simple-offsets-pick-0',
+                  _ => 'simple-offsets-table',
+                }),
                 findsOneWidget);
           }
-          if (!focus && !guide && size.width >= 768) expect(find.byKey(const Key('simple-polar-bullseye')), findsOneWidget);
-          // Every label whole: "Principal", "Manual", "Contínuo" were cut at 1.3x-2x.
-          for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: panel, matching: find.byType(RichText)))) {
-            expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off');
+          if (!focus && !guide) {
+            // Upright the bullseye over the two turns, sideways the turns alone.
+            if (!sideways) expect(key('simple-polar-bullseye'), findsOneWidget);
+            for (final turn in ['alt', 'az']) {
+              expect(key('simple-polar-turn-$turn'), findsOneWidget);
+            }
           }
+          // Every label whole: "Principal", "Manual", "Contínuo" were cut at 1.3x-2x.
+          whole(panel);
         } else if (open.startsWith('Calibration')) {
           // Each tab, the shutter's caption under it, and the guide Delete's question.
-          await openMode(tester, 'calibration', warnIfMissed: false);
+          await openMode(tester, 'calibration');
           final panel = find.byType(SimpleCalibrationPanel);
-          // (The one-third width has no panel layout yet: phone layout, ALP-4865.)
-          if (size.width >= 768) {
-            expect(panel, findsOneWidget);
-            final tab = open.split(' ').last;
-            await tester.tap(find.byKey(Key('simple-calibration-tab-$tab')), warnIfMissed: false);
-            await tester.pump();
-            if (tab == 'guide') {
-              final delete = find.byKey(const Key('simple-calibration-guide-delete-darks'));
-              await tester.ensureVisible(delete);
-              await tester.tap(delete, warnIfMissed: false);
-              await tester.pump();
-              expect(find.byKey(const Key('simple-calibration-guide-delete-darks-ask-confirm')), findsOneWidget);
-            }
-            for (final of in [panel, find.byType(SimpleCalibrationShutter)]) {
-              for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: of, matching: find.byType(RichText)))) {
-                expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off');
-              }
-            }
+          expect(panel, findsOneWidget);
+          final tab = open.split(' ').last;
+          await press(key('simple-calibration-tab-$tab'));
+          if (tab == 'guide') {
+            await press(key('simple-calibration-guide-delete-darks'));
+            expect(key('simple-calibration-guide-delete-darks-ask-confirm'), findsOneWidget);
           }
+          whole(panel);
+          whole(find.byType(SimpleCalibrationShutter));
         } else if (open == 'Settings' || open == 'Rig') {
-          await tester.tap(find.byTooltip(l.shellSettings));
-          await tester.pump();
-          if (open == 'Rig') {
-            await tester.tap(find.byKey(const Key('simple-menu-nav-Rig')));
-            await tester.pump();
-          }
+          await press(find.byTooltip(l.shellSettings));
+          if (open == 'Rig') await press(key('simple-menu-nav-Rig'));
         } else {
-          await tester.tap(find.byKey(const Key('simple-settings')), warnIfMissed: false);
+          await press(key('simple-settings'));
         }
         await tester.pump();
         // An overflow fails the test on its own; this names the case.
@@ -588,111 +606,49 @@ void main() {
     }
   }
 
-  // #1596: the skipped-run pill is one line in a 300 px pill; its cause must
-  // survive the ellipsis in every language (measured with real Roboto).
+  // #1596: the skipped-run line is one line; its cause must survive the
+  // ellipsis in every language (measured with real Roboto).
   for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
     testWidgets('${locale.toLanguageTag()} the skipped-run status pill fits on its line', skip: !hasFonts, (tester) async {
-      tester.view.physicalSize = const Size(1024, 768);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final c = ProviderContainer(overrides: [
-        simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
-        simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
-        selectedTabIndexProvider.overrideWith(_StartOnLive.new),
-        discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
-        sequenceRunStateProvider.overrideWith(() => _SkippedRun()),
-      ]);
-      addTearDown(c.dispose);
-      await c.read(simpleModeProvider.future);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: c,
-        child: MaterialApp(
-          locale: locale,
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: ThemeData(fontFamily: 'Roboto'),
-          home: const SimpleShell(planetarium: SizedBox()),
-        ),
-      ));
-      await tester.pump();
-      await tester.pump();
-      final skipped = lookupAppLocalizations(locale).previewPlanSkipped;
-      final lines = tester
-          .renderObjectList<RenderParagraph>(find.descendant(of: find.byType(SimpleStatusPill), matching: find.byType(RichText)))
-          .where((p) => p.text.toPlainText().contains(skipped))
-          .toList();
-      expect(lines, isNotEmpty, reason: 'the pill shows the skip reason');
-      for (final p in lines) {
-        expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off');
+      for (final size in const [Size(390, 844), Size(844, 390), Size(820, 1180), Size(1100, 600)]) {
+        final c = await _pumpShell(tester, size, locale, extra: [
+          sequenceRunStateProvider.overrideWith(() => _SkippedRun()),
+        ]);
+        await tester.pump();
+        final skipped = lookupAppLocalizations(locale).previewPlanSkipped;
+        final lines = tester
+            .renderObjectList<RenderParagraph>(find.descendant(of: find.byType(SimpleStatusPill), matching: find.byType(RichText)))
+            .where((p) => p.text.toPlainText().contains(skipped))
+            .toList();
+        expect(lines, isNotEmpty, reason: 'the pill shows the skip reason at $size');
+        for (final p in lines) {
+          expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut off at $size');
+        }
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
       }
     });
   }
 
-  // #1647: Sky Map's caption takes two lines on its 60 x 56 rail button; in
-  // pt-BR neither it nor the Stats label is cut.
+  // #1647: in pt-BR Sky Map's caption is not cut on its button of the deck and
+  // of the bar: it takes a second line there.
   for (final scale in const [1.0, 1.3]) {
     testWidgets(
-      'pt-BR: Mapa do céu shows in full on two lines at ${scale}x text; Números is not cut',
+      'pt-BR: Mapa do céu shows in full at ${scale}x text',
       skip: !hasFonts,
       (tester) async {
-        tester.view.physicalSize = const Size(1024, 768);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final c = ProviderContainer(
-          overrides: [
-            simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
-            simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
-            selectedTabIndexProvider.overrideWith(_StartOnLive.new),
-            discoveredServersProvider.overrideWith(
-              (ref) => const Stream<AraServer>.empty(),
-            ),
-          ],
-        );
-        addTearDown(c.dispose);
-        await c.read(simpleModeProvider.future);
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: c,
-            child: MaterialApp(
-              locale: const Locale('pt', 'BR'),
-              localizationsDelegates: appLocalizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              theme: ThemeData(fontFamily: 'Roboto'),
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
-              ),
-              home: const SimpleShell(planetarium: SizedBox()),
-            ),
-          ),
-        );
-        await tester.pump();
-        expect(tester.takeException(), isNull, reason: 'no overflow');
-        for (final (key, label) in [
-          ('simple-sky', 'Mapa do céu'),
-          ('simple-stats', 'Números'),
-        ]) {
+        for (final size in const [Size(390, 844), Size(844, 390), Size(820, 1180), Size(1100, 600)]) {
+          final c = await _pumpShell(tester, size, const Locale('pt', 'BR'), scale: scale);
+          expect(tester.takeException(), isNull, reason: 'no overflow at $size');
           final text = find.descendant(
-            of: find.byKey(Key(key)),
-            matching: find.text(label),
+            of: find.byKey(const Key('simple-sky')),
+            matching: find.text('Mapa do céu'),
           );
           expect(text, findsOneWidget);
           final p = tester.renderObject<RenderParagraph>(text);
-          expect(p.didExceedMaxLines, isFalse, reason: '$label cut');
-        }
-        if (scale == 1.0) {
-          expect(
-            tester.getSize(
-              find
-                  .descendant(
-                    of: find.byKey(const Key('simple-sky')),
-                    matching: find.byType(SizedBox),
-                  )
-                  .first,
-            ),
-            const Size(60, 56),
-          );
+          expect(p.didExceedMaxLines, isFalse, reason: 'cut at $size');
+          await tester.pumpWidget(const SizedBox());
+          c.dispose();
         }
       },
     );
