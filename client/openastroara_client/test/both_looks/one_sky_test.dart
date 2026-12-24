@@ -917,7 +917,7 @@ void main() {
       '_now': 'look, rig, profile: replaced; dead page: said again',
       // On Linux _now's cover is _cover, as it is from the page's _window.
       '_cover': 'as the cover in _now', '_window': 'said again when it moves',
-      '_edge': 'never written', '_toolsTop': 'never written',
+      '_edge': 'never written',
       '_turn': 'look: counted on; else kept, and in the new page\'s address',
       '_sites': 'another site: counted on; else kept, and in the new page\'s address',
       '_rig': 'rig: replaced; else kept',

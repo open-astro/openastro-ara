@@ -78,7 +78,15 @@ Future<void> _asksInSimple(
   required String anyway,
   required String path,
 }) async {
-  final rig = _busyRig();
+  // Sideways Home rests while the mount is guided.
+  final rig = _busyRig({
+    '/api/v1/equipment/guider': {
+      'device_id': 'd',
+      'state': 'connected',
+      'name': 'OpenAstro Guider',
+      'runtime': {'state': 'idle'},
+    },
+  });
   final container = await showLook(tester, Look.simple, rig);
   container.read(selectedSequenceIdProvider.notifier).select('new');
   await settle(tester);

@@ -60,10 +60,7 @@ class _NoRun extends SequenceRunStateNotifier {
 void main() {
   setUpAll(prepareLooks);
 
-  for (final (look, info) in [
-    (Look.simple, ['#simple-settings', '#simple-info-on']),
-    (Look.phone, ['#simple-info']),
-  ]) {
+  for (final look in [Look.simple, Look.phone]) {
     testWidgets(
       '${look.title}: Solve frame solves the frame on screen and shows its figures',
       (tester) async {
@@ -71,7 +68,11 @@ void main() {
           ..replies[_solvePath] = _solved;
         final container = await showLook(tester, look, rig);
         expect(
-          await follow(tester, look, Way(info, shows: '#simple-solve-frame')),
+          await follow(
+            tester,
+            look,
+            const Way(['#simple-info'], shows: '#simple-solve-frame'),
+          ),
           isNull,
         );
         await tester.tap(find.byKey(const Key('simple-solve-frame')));
@@ -122,10 +123,7 @@ void main() {
       await follow(
         tester,
         Look.simple,
-        const Way([
-          '#simple-settings',
-          '#simple-info-on',
-        ], shows: '#simple-solve-frame'),
+        const Way(['#simple-info'], shows: '#simple-solve-frame'),
       ),
       isNull,
     );

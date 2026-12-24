@@ -23,6 +23,7 @@ const _all = Way([
 const _clearance = Way([
   'tip:Settings',
   '#simple-menu-nav-Mount',
+  'fold:#simple-mount-limits-open',
   '#simple-mount-clearance-change',
 ], shows: 'Re-center after flip');
 
@@ -285,11 +286,14 @@ void main() {
       final container = await showLook(tester, look, FakeRig());
       // Pressed by hand: following the whole way would scroll to the limit.
       for (final spot in _clearance.presses) {
-        await tester.tap(
-          spot.startsWith('#')
-              ? find.byKey(Key(spot.substring(1)))
-              : find.byTooltip('Settings'),
-        );
+        final fold = spot.startsWith('fold:');
+        final press = fold
+            ? find.byKey(Key(spot.substring(6)))
+            : spot.startsWith('#')
+            ? find.byKey(Key(spot.substring(1)))
+            : find.byTooltip('Settings');
+        if (fold && press.evaluate().isEmpty) continue;
+        await tester.tap(press);
         await settle(tester);
       }
       final limit = find.descendant(

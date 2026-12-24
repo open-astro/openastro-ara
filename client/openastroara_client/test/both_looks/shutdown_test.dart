@@ -67,10 +67,18 @@ Future<void> _open(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// The part of the window with [key]. Sideways its Close is the header's ×.
+Finder _at(String key) {
+  final part = find.byKey(Key(key));
+  return key == 'shutdown-close' && part.evaluate().isEmpty
+      ? _in(find.byKey(const Key('phone-sheet-close')))
+      : part;
+}
+
 Future<void> _press(WidgetTester tester, String key) async {
-  await tester.ensureVisible(find.byKey(Key(key)));
+  await tester.ensureVisible(_at(key));
   await tester.pump();
-  await tester.tap(find.byKey(Key(key)));
+  await tester.tap(_at(key));
   await settle(tester);
 }
 
@@ -85,7 +93,7 @@ Future<void> _pressTwice(WidgetTester tester, String key, {List<String> also = c
   }
   await tester.tapAt(at);
   for (final other in also) {
-    await tester.tap(find.byKey(Key(other)));
+    await tester.tap(_at(other));
   }
   await settle(tester);
 }
@@ -459,9 +467,15 @@ void main() {
           final rig = _rig(_device('/api/v1/equipment/telescope', 'capabilities', {can: false}));
           final shell = await showLook(tester, look, rig);
           await _open(tester);
-          final row = find.byKey(Key('shutdown-mount-$option'));
-          expect(find.descendant(of: row, matching: find.text('This mount cannot do that.')), findsOneWidget, reason: can);
-          expect(_in(find.text('This mount cannot do that.')), findsOneWidget, reason: can);
+          // Sideways the choices share one row, and the line under them names it.
+          if (look == Look.simple) {
+            final name = option == 1 ? 'Home' : 'Park';
+            expect(_in(find.text('$name: This mount cannot do that.')), findsOneWidget, reason: can);
+          } else {
+            final row = find.byKey(Key('shutdown-mount-$option'));
+            expect(find.descendant(of: row, matching: find.text('This mount cannot do that.')), findsOneWidget, reason: can);
+          }
+          expect(_in(find.textContaining('This mount cannot do that.')), findsOneWidget, reason: can);
           await _press(tester, 'shutdown-mount-$option');
           expect(_in(find.text('The mount stays where it is. Its tracking goes off.')), findsOneWidget, reason: can);
           await _press(tester, 'shutdown-go');
@@ -474,10 +488,15 @@ void main() {
         final shell = await showLook(tester, look, _rig());
         await _open(tester);
         Color drawn(int option) {
+          final choice = find.byKey(Key('shutdown-mount-$option'));
+          // Sideways the choices are words side by side.
+          if (look == Look.simple) {
+            return tester.widget<Text>(find.descendant(of: choice, matching: find.byType(Text))).style!.color!;
+          }
           Color? color;
           expect(
             find.descendant(
-              of: find.byKey(Key('shutdown-mount-$option')),
+              of: choice,
               matching: find.byWidgetPredicate((w) => w is Radio),
             ),
             paints..something((method, args) {
@@ -616,7 +635,9 @@ void main() {
         final shell = await showLook(tester, look, rig);
         await _open(tester);
         await _press(tester, 'shutdown-go');
-        final stop = _in(find.byType(EmergencyStopButton)).hitTestable();
+        final stops = find.byType(EmergencyStopButton);
+        // Sideways it is in the bar's corner, beside the window.
+        final stop = (look == Look.simple ? stops : _in(stops)).hitTestable();
         expect(stop, findsOneWidget);
         final hold = await tester.startGesture(tester.getCenter(stop));
         await tester.pump();
