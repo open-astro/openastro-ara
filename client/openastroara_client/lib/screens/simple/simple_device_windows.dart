@@ -1252,9 +1252,8 @@ final simpleMountMotionProvider =
 
 /// The mount's window: tracking (On / Off) and its speed, Parked / Unparked
 /// / Home, the automatic meridian flip (the profile's, so plans flip by it
-/// too), and beside them the direction pad, its bottom level with the
-/// Pointing row's Check (#1649, #1650); on a narrow window the pad sits under
-/// the rows.
+/// too), and the direction pad (#1649, #1650): under the rows upright, beside
+/// them sideways.
 class SimpleMountWindow extends ConsumerStatefulWidget {
   const SimpleMountWindow({super.key, this.inSettings = false});
 
@@ -4379,8 +4378,8 @@ class _RotatorHub extends StatelessWidget {
   );
 }
 
-/// The least size of the big wheel that has 12 cells of 44 pt.
-const double _kLargeWheelLeast = 230;
+/// The most slots that the small wheel holds; with more it is the big one.
+const int kSmallFilterWheelSlots = 8;
 
 /// The filter wheel's window: the filter in place, with its saved focus
 /// offset once any slot has one (#1675), and a tap on a filter moves to it. A
@@ -4477,12 +4476,10 @@ class _SimpleFilterWheelWindowState
           : pending != null
           ? l10n.deviceSwapIn(_name(pending))
           : '';
-      Widget statusLine({int? maxLines}) => StatusBlink(
+      Widget statusLine() => StatusBlink(
         on: moving,
         child: Text(
           status,
-          maxLines: maxLines,
-          overflow: maxLines == null ? null : TextOverflow.ellipsis,
           style: AraText.caption.copyWith(
             color: pending != null && !moving
                 ? AraColors.accentBusy
@@ -4496,7 +4493,7 @@ class _SimpleFilterWheelWindowState
       if (w.slots.isEmpty) {
         children.add(Text(l10n.deviceNoFilters, style: AraText.caption));
       } else {
-        final large = w.slots.length > 8;
+        final large = w.slots.length > kSmallFilterWheelSlots;
         final scale = simpleRailScale(context);
         // The saved offset of the filter in place, once any slot has one
         // (#1675): a caption under the slot line.
@@ -4528,18 +4525,12 @@ class _SimpleFilterWheelWindowState
               // Sideways as high as the panel, less its mark and the card.
               final room = simpleSideRoom(context) - AraSpace.s16;
               // The big wheel: also less the header's growth at the largest
-              // text, and the status line under it.
+              // text. Its status line stands beside it.
               final whole = simpleSideRoom(context) - AraSpace.s4 - 3;
-              final line = MediaQuery.textScalerOf(context).scale(17);
-              final over =
-                  (whole - AraSpace.s8 - line - 12) / kLargeFilterWheelHeight;
-              // Too low for that: the wheel takes the whole height, and the line
-              // the free corner beside it.
-              final corner = sideways && large && over < _kLargeWheelLeast;
               final size = sideways && large
                   ? math.min(
-                      corner ? whole / kLargeFilterWheelHeight : over,
-                      box.maxWidth,
+                      whole / kLargeFilterWheelHeight,
+                      math.min(300 * scale, box.maxWidth * 0.7),
                     )
                   : sideways
                   ? math.min(
@@ -4582,33 +4573,22 @@ class _SimpleFilterWheelWindowState
                         ),
                       ),
               );
-              if (corner) {
-                return Stack(
+              if (large && sideways) {
+                return Row(
+                  spacing: AraSpace.s12,
                   children: [
-                    Center(heightFactor: 1, child: wheel),
-                    // The corner that the round wheel leaves free.
-                    PositionedDirectional(
-                      start: 0,
-                      bottom: AraSpace.s8,
-                      width: box.maxWidth / 2 - size * 0.3,
-                      child: statusLine(maxLines: 3),
-                    ),
+                    Expanded(child: statusLine()),
+                    wheel,
                   ],
                 );
               }
               if (large) {
-                return Padding(
-                  // Sideways its card is as low as it can be.
-                  padding: sideways
-                      ? const EdgeInsets.only(top: 2, bottom: 10)
-                      : EdgeInsets.zero,
-                  child: Column(
-                    spacing: AraSpace.s8,
-                    children: [
-                      wheel,
-                      Center(child: statusLine()),
-                    ],
-                  ),
+                return Column(
+                  spacing: AraSpace.s8,
+                  children: [
+                    wheel,
+                    Center(child: statusLine()),
+                  ],
                 );
               }
               return Row(
@@ -4696,7 +4676,7 @@ class _SimpleFilterWheelWindowState
               for (final line
                   in children.skip(1).takeWhile((l) => l is! Divider))
                 PhoneCell(
-                  padding: w != null && w.isConnected && w.slots.length > 8
+                  padding: w != null && w.isConnected && w.slots.length > kSmallFilterWheelSlots
                       ? const EdgeInsets.fromLTRB(14, AraSpace.s4, 10, 0)
                       : const EdgeInsets.fromLTRB(14, 6, 10, 10),
                   child: line,

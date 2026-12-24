@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/state/app_shell_state.dart';
@@ -273,14 +274,15 @@ void main() {
   for (final slots in [9, 12]) {
     testWidgets('sideways a wheel of $slots slots has every cell 44 px, whole in its window, also while it moves', (tester) async {
       const path = '/api/v1/equipment/filterwheel';
+      const long = 'Hydrogen alpha 3 nm';
       final wheel = {
         ...rigAnswers()[path]! as Map<String, Object?>,
         'slots': [
-          for (var i = 0; i < slots; i++) {'position': i, 'name': 'Luminance $i'},
+          for (var i = 0; i < slots; i++) {'position': i, 'name': i == 1 ? long : 'Luminance $i'},
         ],
         'runtime': {'state': 'idle', 'current_slot': 0},
       };
-      for (final scale in [1.0, 2.0]) {
+      for (final scale in [1.0, 1.3, 2.0]) {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         final rig = FakeRig({path: wheel});
@@ -296,8 +298,13 @@ void main() {
         };
         await tester.tap(_key('simple-filterwheel-slot-1'));
         await tester.pump(const Duration(milliseconds: 100));
-        final line = tester.getRect(find.text('Moving to Luminance 1…'));
-        expect(line.overlaps(tester.getRect(_key('simple-filterwheel-slot-${slots ~/ 2 + 1}'))), isFalse);
+        // The status line is whole, and beside every cell.
+        final words = find.descendant(of: _window('filterwheel'), matching: find.text('Moving to $long…'));
+        final line = tester.getRect(words);
+        for (var i = 0; i < slots; i++) {
+          expect(line.overlaps(tester.getRect(_key('simple-filterwheel-slot-$i'))), isFalse, reason: 'slot $i at $scale');
+        }
+        expect(tester.renderObject<RenderParagraph>(find.descendant(of: words, matching: find.byType(RichText))).didExceedMaxLines, isFalse);
         expect(_hidden(tester, 'filterwheel'), 0, reason: 'moving at $scale');
         expect(tester.takeException(), isNull);
         await closeLook(tester, shell);

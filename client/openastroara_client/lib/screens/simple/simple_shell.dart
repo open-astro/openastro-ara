@@ -282,7 +282,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   String? get _editing => ref.read(simpleQueueSheetProvider).editing;
 
   /// The queue panel's Add target and edit: the sheet over everything.
+  /// Only Plan has it: from a list opened over another mode Plan shows first.
   void _openSheet({int? edit}) => setState(() {
+    if (ref.read(simpleShowingProvider) != SimpleModeScreen.plan) {
+      ref.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.plan);
+    }
     ref.read(simpleQueueSheetProvider.notifier).open(edit: edit);
     _popover = _Popover.none;
   });
@@ -630,6 +634,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     'eq.dome',
   };
 
+  /// These and a filter wheel's big wheel, which has its status line beside it.
+  bool _isWide(String id) =>
+      _wideWindows.contains(id) ||
+      (id == 'eq.filterwheel' &&
+          (ref.watch(filterWheelProvider).value?.slots.length ?? 0) >
+              kSmallFilterWheelSlots);
+
   static String _deviceTitle(BuildContext context, String id) {
     final l10n = context.l10n;
     return switch (id) {
@@ -675,7 +686,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
 
     if (_device case final id?) {
       return beside(
-        _wideWindows.contains(id)
+        _isWide(id)
             ? math.min(room, _kSideWindow * scale)
             : narrow,
         left: true,
@@ -2863,7 +2874,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   child: _PhonePlace(
                                     side: side,
                                     alignment: Alignment.topLeft,
-                                    width: _wideWindows.contains(_device)
+                                    width: _isWide(_device!)
                                         ? _kSideWindow
                                         : kSidewaysPanelWidth,
                                     child: PhoneSheet(
@@ -6030,8 +6041,8 @@ class _ThisRig extends ConsumerWidget {
     this.onOptics,
   });
 
-  /// 'Optics': the telescope and the cameras alone, a page of its own on a
-  /// phone held sideways.
+  /// 'Optics': the telescope and the cameras alone, a page of its own
+  /// sideways.
   final String part;
 
   /// Sideways, the row that is open in place, and a tap on one.

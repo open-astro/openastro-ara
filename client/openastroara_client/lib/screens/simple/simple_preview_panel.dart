@@ -798,7 +798,7 @@ List<_PreviewCameraChoice> _previewCameras(
   ];
 }
 
-/// Main or Guide on a phone held sideways: in the sheet's header, or the
+/// Main or Guide sideways: in the sheet's header, or the
 /// panel's first row ([row]) where the header has no room for it. Nothing
 /// while there is no other camera to pick.
 class SimplePreviewCameraPick extends ConsumerWidget {

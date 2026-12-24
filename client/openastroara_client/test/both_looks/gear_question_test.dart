@@ -432,9 +432,8 @@ void main() {
       );
     });
 
-    for (final upright in [false, true]) {
-      testWidgets('Simple${upright ? ' upright' : ''}: the mount asks before '
-          '$move in a plan not open', (tester) async {
+    for (final (upright, shape) in [(false, 'Simple'), (true, 'Simple upright')]) {
+      testWidgets('$shape: the mount asks before $move in a plan not open', (tester) async {
         await _asksInSimple(
           tester,
           device: 'Mount',

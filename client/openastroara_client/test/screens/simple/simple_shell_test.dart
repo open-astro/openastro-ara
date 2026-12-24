@@ -3192,6 +3192,16 @@ void main() {
       expect(container.read(simpleRunPlanProvider).single.frameCount, 5);
     });
 
+    testWidgets('a target picked in the list of the plan squares over Preview opens its edit in Plan', (tester) async {
+      await _pump(tester, const Size(390, 844), plan: _queuedM31, platform: TargetPlatform.iOS);
+      await tester.tap(find.byType(SimpleRunTracker));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('simple-run-edit-0')));
+      await tester.pump();
+      expect(find.byType(SimpleRunSheet), findsOneWidget);
+      expect(_modeName('Plan'), findsOneWidget);
+    });
+
     testWidgets('the guiding line asks first, and Discard goes on to its graph', (tester) async {
       final container = await _pump(tester, const Size(1470, 890), plan: _queuedM31,
           gear: [guiderStatusProvider.overrideWith(() => _GuiderAt('guiding'))]);
