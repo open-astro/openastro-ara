@@ -101,7 +101,11 @@ class _RoutineBodyState extends State<RoutineBody> {
               final columns = all.length > 1 ? PhoneLook.columnsOf(context) : 1;
               return ConstrainedBox(
                 constraints: BoxConstraints(
-                  minHeight: math.min(room, kSidewaysBodyLeast),
+                  minHeight: math.min(
+                    room,
+                    // With no buttons it has their height too.
+                    kSidewaysBodyLeast + (foot == null ? 60 : 0),
+                  ),
                 ),
                 child: SingleChildScrollView(
                   controller: _scroll,
