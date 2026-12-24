@@ -61,6 +61,10 @@ Credited here per their terms:
 
 - **IERS Bulletin A UT1-UTC series** (IERS Rapid Service/Prediction Center, U.S. Naval Observatory; `OpenAstroAra.Astrometry/External/iers-dut1.tsv`) — a snapshot of the daily UT1-UTC (DUT1) values and the bulletin's long-term prediction formula, extracted from `finals2000A.all` and `bulletinA.txt` at <https://datacenter.iers.org/> by `scripts/update-dut1-table.py` so sidereal time and topocentric transforms carry the real UT1 offset offline (#1190). IERS RS/PC products are a work of the U.S. Government, released with "Distribution statement A: Approved for public release: distribution unlimited"; no license terms restrict their use or redistribution. Cited as a courtesy to the IERS and USNO. Embedded in the daemon's astrometry assembly.
 
+## Planetary ephemeris
+
+- **JPL Planetary Ephemeris DE421/LE421** (NASA Jet Propulsion Laboratory, California Institute of Technology; `OpenAstroAra.Astrometry/External/JPLEPH`) — the binary ephemeris file, 1899 to 2053, that SuperNOVAS' legacy JPL reader uses for the positions of the Sun, the Moon and the planets. N.I.N.A.'s Windows installer shipped the same ephemeris. JPL publishes its ephemerides for public download at <https://ssd.jpl.nasa.gov/planets/eph_export.html> and states no licence terms there. Cited as a courtesy to NASA/JPL: Folkner, Williams & Boggs 2009, "The Planetary and Lunar Ephemeris DE 421", IPN Progress Report 42-178 ([paper](https://ipnpr.jpl.nasa.gov/progress_report/42-178/178C.pdf)). Installed with the daemon as `External/JPLEPH`.
+
 ## Online services (not bundled)
 
 - **CDS Sesame name resolver / SIMBAD** (`cds.unistra.fr`, Centre de Données astronomiques de Strasbourg) — target search asks Sesame for a name the daemon's offline index does not know, and keeps the answer in the daemon's database. Nothing is redistributed; each request is for the one name typed. This research has made use of the SIMBAD database, operated at CDS, Strasbourg, France (Wenger et al. 2000, A&AS 143, 9).
