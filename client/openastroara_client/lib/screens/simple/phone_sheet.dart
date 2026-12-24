@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/adaptive_controls.dart' show AdaptiveSlider;
@@ -792,8 +793,9 @@ class PanelFrame extends StatelessWidget {
   }
 }
 
-/// Where a routine stands, over its panel on an upright phone: the steps in a
-/// row, the ones behind ticked, the current one lit.
+/// Where a routine stands, over its panel or in its header: the steps in a
+/// row, the ones behind green, or amber when skipped, the current one lit. A
+/// screen reader says which is which.
 class PhoneSteps extends StatelessWidget {
   const PhoneSteps({
     super.key,
@@ -815,6 +817,14 @@ class PhoneSteps extends StatelessWidget {
     fontWeight: i == current ? FontWeight.w600 : null,
     color: i == current ? AraColors.textPrimary : null,
   );
+
+  String _said(AppLocalizations l10n, int i) => i == current
+      ? l10n.simplePreflightStepCurrent(steps[i])
+      : i > current
+      ? l10n.simplePreflightStepNext(steps[i])
+      : skipped.contains(i)
+      ? l10n.simplePreflightStepSkipped(steps[i])
+      : l10n.simplePreflightStepDone(steps[i]);
 
   /// Whether a word of a name is wider than its [room].
   bool _breaks(BuildContext context, double room) {
@@ -849,23 +859,33 @@ class PhoneSteps extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _row(sideways: true, named: false),
+                    _row(context, sideways: true, named: false),
+                    // Its bar says it already.
                     if (current < steps.length)
-                      Text(steps[current], style: _style(current)),
+                      ExcludeSemantics(
+                        child: Text(steps[current], style: _style(current)),
+                      ),
                   ],
                 )
-              : _row(sideways: true),
+              : _row(context, sideways: true),
         )
-      : _row();
+      : _row(context);
 
-  Widget _row({bool sideways = false, bool named = true}) => Row(
+  Widget _row(
+    BuildContext context, {
+    bool sideways = false,
+    bool named = true,
+  }) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: AraSpace.s4,
     children: [
       for (final (i, step) in steps.indexed)
         Expanded(
           child: Semantics(
+            container: true,
             selected: i == current,
+            label: _said(context.l10n, i),
+            excludeSemantics: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 5,

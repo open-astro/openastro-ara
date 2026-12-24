@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/saved_server_state.dart' show activeServerProvider;
 import '../../state/simple_mode_state.dart' show simpleModeActiveProvider;
+import '../../state/simple_preflight_state.dart' show doneTonightProvider, railRunningProvider;
 import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -188,9 +189,9 @@ class CompanionDeck extends ConsumerWidget {
   }
 }
 
-/// The deck of a phone held sideways, down the right edge where a thumb is: the
-/// menu, Sky Map, the shutter, the settings chip and STOP in the corner. Large
-/// text scrolls the others; STOP stays.
+/// The sideways layout's deck, down the right edge where a thumb is: the menu,
+/// Sky Map, the shutter, the settings chip and STOP in the corner. Large text
+/// scrolls the others; STOP stays.
 class CompanionSideBar extends ConsumerWidget {
   const CompanionSideBar({
     super.key,
@@ -261,8 +262,9 @@ class CompanionSideBar extends ConsumerWidget {
   }
 }
 
-/// The panel of a sideways bar, on the main screen and on a page: [children]
-/// from the top with the room shared between them, a hairline, and [stop].
+/// The panel of a sideways bar, on the main screen and on a page: [children],
+/// the menu first, a hairline, and [stop]. A low bar shares its room between
+/// the children; a tall one keeps those after the menu together in its middle.
 class CompanionSideBarFrame extends StatelessWidget {
   const CompanionSideBarFrame({
     super.key,
@@ -290,6 +292,14 @@ class CompanionSideBarFrame extends StatelessWidget {
           ),
         );
       }
+      final tall =
+          children.length > 1 &&
+          rest >=
+              math.max(
+                _kBarTall,
+                // What they take with their gaps, or they would scroll.
+                80 * children.length * simpleRailScale(context),
+              );
       return SimplePanel(
         padding: const EdgeInsets.all(AraSpace.s8),
         child: Column(
@@ -303,7 +313,16 @@ class CompanionSideBarFrame extends StatelessWidget {
                         ? MainAxisAlignment.spaceBetween
                         : MainAxisAlignment.start,
                     spacing: AraSpace.s4,
-                    children: children,
+                    children: tall
+                        ? [
+                            children.first,
+                            Column(
+                              spacing: AraSpace.s24,
+                              children: children.sublist(1),
+                            ),
+                            const SizedBox.shrink(),
+                          ]
+                        : children,
                   ),
                 ),
               ),
@@ -322,6 +341,10 @@ class CompanionSideBarFrame extends StatelessWidget {
 
 /// The least height over STOP that shows the bar's other buttons.
 const double _kBarRest = 160;
+
+/// The least height over STOP that keeps the bar's buttons together. No phone
+/// has it.
+const double _kBarTall = 420;
 
 /// The phone's square STOP. Disabled only on first run: no link and no rig ever
 /// chosen. After a dropped link it stays live and says there is no server.
@@ -423,8 +446,9 @@ class CompanionMenuButton extends StatelessWidget {
 }
 
 /// What the deck's menu button opens, over the deck: every mode, then every
-/// page and Info, as tiles that all show at once (large text scrolls).
-class CompanionMenu extends StatelessWidget {
+/// page and Info, as tiles that all show at once (large text scrolls). A mode
+/// done tonight has a tick, one that runs a dot.
+class CompanionMenu extends ConsumerWidget {
   const CompanionMenu({
     super.key,
     required this.current,
@@ -448,8 +472,10 @@ class CompanionMenu extends StatelessWidget {
   final VoidCallback onInfo;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final done = ref.watch(doneTonightProvider);
+    final running = ref.watch(railRunningProvider);
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.only(left: AraSpace.s4),
       child: Semantics(header: true, child: Text(text, style: kSimpleUnit)),
@@ -471,6 +497,8 @@ class CompanionMenu extends StatelessWidget {
                   icon: m.icon,
                   label: m.labelOf(l10n),
                   selected: m == current,
+                  done: done.contains(m),
+                  running: running.contains(m),
                   fill: AraColors.selectionBg,
                   onTap: () => onSection(m),
                 ),
@@ -549,6 +577,8 @@ class _Tile extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.selected = false,
+    this.done = false,
+    this.running = false,
     this.fill = AraColors.tileFill,
   });
 
@@ -557,12 +587,17 @@ class _Tile extends StatelessWidget {
   final VoidCallback onTap;
   final bool selected;
 
+  /// Done tonight, and under way now, which goes first.
+  final bool done;
+  final bool running;
+
   /// Its colour while [selected].
   final Color fill;
 
   @override
   Widget build(BuildContext context) {
     final color = selected ? AraColors.selectionFg : AraColors.textPrimary;
+    final mark = selected ? AraColors.selectionFg : AraColors.accentConnected;
     return Semantics(
       button: true,
       selected: selected,
@@ -583,9 +618,41 @@ class _Tile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 spacing: AraSpace.s4,
                 children: [
-                  Icon(icon, size: 24, color: color),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(icon, size: 24, color: color),
+                      if (running)
+                        Positioned(
+                          top: 0,
+                          left: 30,
+                          child: Icon(
+                            Icons.circle,
+                            key: const Key('menu-tile-running'),
+                            size: 8,
+                            color: mark,
+                          ),
+                        )
+                      else if (done)
+                        Positioned(
+                          top: -3,
+                          left: 27,
+                          child: Icon(
+                            Icons.check,
+                            key: const Key('menu-tile-done'),
+                            size: 14,
+                            color: mark,
+                          ),
+                        ),
+                    ],
+                  ),
                   Text(
                     label,
+                    semanticsLabel: running
+                        ? context.l10n.shellRailTabRunning(label)
+                        : done
+                        ? context.l10n.shellRailTabDone(label)
+                        : null,
                     maxLines: 2,
                     textAlign: TextAlign.center,
                     style: kSimpleCaption.copyWith(
@@ -604,7 +671,8 @@ class _Tile extends StatelessWidget {
 }
 
 /// An icon over a short caption, at least 44 px each way. The caption keeps
-/// its size and wraps to two lines (Sky Map's "Mapa do céu", the chip's two).
+/// its size and wraps to two lines (Sky Map's "Mapa do céu", the chip's two),
+/// for which the button grows as the text does.
 class CompanionDeckButton extends StatelessWidget {
   const CompanionDeckButton({
     super.key,
@@ -641,9 +709,11 @@ class CompanionDeckButton extends StatelessWidget {
     final scale = simpleRailScale(context);
     return Semantics(
       button: true,
+      enabled: onTap != null,
       selected: selected,
       label: label,
       excludeSemantics: true,
+      onTap: onTap,
       child: Material(
         color: selected ? AraColors.selectionTint : Colors.transparent,
         borderRadius: BorderRadius.circular(AraRadius.container),
@@ -652,23 +722,26 @@ class CompanionDeckButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(AraRadius.container),
           child: SizedBox(
             width: width,
-            height: 56 * scale,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  glyph != null
-                      ? glyph!(color)
-                      : Icon(icon, size: 24, color: color),
-                  Text(
-                    label,
-                    maxLines: 2,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: AraText.caption.copyWith(color: color),
-                  ),
-                ],
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: 56 * scale),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    glyph != null
+                        ? glyph!(color)
+                        : Icon(icon, size: 24, color: color),
+                    Text(
+                      label,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: AraText.caption.copyWith(color: color),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
