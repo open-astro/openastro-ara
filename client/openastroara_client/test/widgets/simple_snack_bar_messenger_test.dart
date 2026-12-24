@@ -172,6 +172,9 @@ void main() {
         ),
       );
       await tester.pump();
+      // A result folds into its line; a tap opens it.
+      await tester.tap(find.text('Deleted'));
+      await tester.pump();
       await tester.tap(find.text('Undo'));
       await tester.pump();
       expect(undone, 1);

@@ -19,6 +19,8 @@ import 'package:openastroara/state/simple_preflight_state.dart'
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
+import '../../support/real_fonts.dart';
+
 /// The checklist's focus and polar-align states, set by the test.
 class _Step extends Notifier<SetupStepState> {
   _Step(this.initial);
@@ -141,6 +143,8 @@ Future<(ProviderContainer, _PolarApi)> _container(
 }
 
 void main() {
+  setUpAll(loadRealFonts);
+
   test('Plan first, then the first setup step not done; nothing left means start imaging', () {
     expect(preflightNextStep(focused: true, aligned: true, permanentPier: false, guided: true), SimplePreflightStep.plan,
         reason: 'the plan is never done beforehand: Preflight starts on it');
@@ -348,7 +352,7 @@ void main() {
     ));
     final x = [for (final s in ['Plan', 'Focus', 'Polar align']) tester.getCenter(find.text(s)).dx];
     expect(x, orderedEquals([...x]..sort()), reason: 'Plan first');
-    expect(tester.widget<TextButton>(find.byKey(const Key('preflight-back'))).onPressed, isNull);
+    expect(find.byKey(const Key('preflight-back')), findsNothing, reason: 'no step before the plan');
     (c.read(simpleRunProvider.notifier) as _Plan).queued();
     await tester.tap(find.byKey(const Key('preflight-skip')));
     await tester.pump();
@@ -359,7 +363,9 @@ void main() {
     await tester.tap(find.byKey(const Key('preflight-skip')));
     await tester.pump();
     expect(find.bySemanticsLabel('Focus, skipped'), findsOneWidget);
-    expect(tester.widget<Icon>(find.byIcon(Icons.skip_next)).color, AraColors.accentBusy);
+    final skipped = tester.widget<Container>(
+        find.descendant(of: find.bySemanticsLabel('Focus, skipped'), matching: find.byType(Container)));
+    expect((skipped.decoration! as BoxDecoration).color, AraColors.accentBusy);
     await tester.tap(find.byKey(const Key('preflight-back')));
     await tester.pump();
     expect(c.read(simplePreflightProvider), SimplePreflightStep.focus);

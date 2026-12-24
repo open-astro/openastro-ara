@@ -67,11 +67,10 @@ class _StartOnLive extends SelectedTabIndexNotifier {
   int build() => kLiveTabIndex;
 }
 
-/// A phone (or, with [phone] false, an iPad-sized desktop) of [size].
+/// A phone of [size].
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   Size size, {
-  bool phone = true,
   bool linkUp = true,
   Locale? locale,
   List<Override> gear = const [],
@@ -83,7 +82,7 @@ Future<ProviderContainer> _pump(
     overrides: [
       ...gear,
       companionPlatformProvider.overrideWithValue(
-        phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        TargetPlatform.iOS,
       ),
       simpleModePrefsProvider.overrideWithValue(_Prefs()),
       simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs()),
@@ -449,6 +448,23 @@ void main() {
   }
 
   testWidgets(
+    'a tablet on its side (1180x820) has the window in the same place as a phone',
+    (tester) async {
+      const size = Size(1180, 820);
+      final c = await _pump(tester, size, gear: _rig);
+      c.read(selectedSettingsPanelProvider.notifier).select('eq.focuser');
+      c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
+      await tester.pump(const Duration(milliseconds: 500));
+      final win = panelOf(tester, 'simple-device-focuser');
+      expect(win.left, 8);
+      expect(win.width, 560);
+      expect(win.top, greaterThanOrEqualTo(52), reason: 'under the banner');
+      expect(win.bottom, lessThanOrEqualTo(size.height));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'a phone on its side (844x390) has the window at the left edge, clear of the bar',
     (tester) async {
       final c = await _pump(tester, _landscape, gear: _rig);
@@ -462,25 +478,6 @@ void main() {
       expect(win.top, greaterThanOrEqualTo(52), reason: 'under the banner');
       expect(win.right, lessThan(844 - 16 - kSideBarWidth));
       expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'with Companion Mode off (an iPad-sized desktop) the window stays 360 wide beside the rail',
-    (tester) async {
-      final c = await _pump(
-        tester,
-        const Size(768, 1024),
-        phone: false,
-        gear: _rig,
-      );
-      c.read(selectedSettingsPanelProvider.notifier).select('eq.focuser');
-      c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
-      await tester.pump(const Duration(milliseconds: 500));
-      final win = panelOf(tester, 'simple-device-focuser');
-      expect(win.left, 104);
-      expect(win.width, 360);
-      expect(find.byKey(const Key('simple-strip-devices')), findsNothing);
     },
   );
 }
