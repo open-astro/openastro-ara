@@ -132,7 +132,7 @@ String simpleRunDuration(double seconds) {
   return min >= 60 ? '${min ~/ 60} h ${min % 60} min' : '$min min';
 }
 
-/// The rail chip in Plan: the plan's total imaging time, the created plan's
+/// The bar's chip in Plan: the plan's total imaging time, the created plan's
 /// once there is one, else the sheet's rows; hours over minutes, as P.A.'s
 /// chip takes two lines in 60 px. Pure — unit-tested.
 String simpleRunChip(SimpleRun run, List<FilterPlanStep> rows) =>
@@ -654,7 +654,7 @@ final simpleCoordinatesFormProvider =
       SimpleCoordinatesForm.new,
     );
 
-/// The rail's shutter in Plan. Plan ready: a play triangle in a ring; a tap
+/// The bar's shutter in Plan. Plan ready: a play triangle in a ring; a tap
 /// starts it. Imaging: pause bars, with a blue ring filling as the frame
 /// exposes; a tap pauses now (the frame in hand stops and is taken again on
 /// Resume, #2172); after "Pause after this frame" a tap still pauses now.
@@ -2296,7 +2296,18 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 ),
               ],
             ),
-          if (editing != null) PanelHead(context.l10n.planEditTarget(editing.name)),
+          // The sheet's own title is "Plan" for an edit too.
+          if (editing != null)
+            PhoneCell(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  context.l10n.planEditTarget(editing.name),
+                  style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
           if (typing != null) ..._coordinatesForm(typing),
           if (editing == null && typing == null)
             PhoneGroup(
@@ -2358,6 +2369,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           const Divider(),
           for (final line in starts)
             PhoneCell(
+              // The dawn line comes and goes before the wheel, which must keep
+              // its turn and the keyboard.
+              key: line == wheel ? const Key('simple-run-time-row') : null,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: line,
             ),
