@@ -28,6 +28,9 @@ import '../../widgets/library/frame_thumbnail.dart';
 import '../../widgets/library/load_more_button.dart';
 import '../calibration/calibration_screen.dart';
 import '../simple/simple_device_windows.dart' show simpleClockTime;
+import '../simple/simple_shell.dart' show simpleRailScale;
+import '../simple/companion_portrait_shell.dart'
+    show kSidewaysWideWidth, simpleColumnMargin;
 import '../simple/phone_page.dart';
 import '../simple/phone_sheet.dart';
 import 'live_frame_viewer_screen.dart';
@@ -72,7 +75,8 @@ final _openSessionsProvider =
 /// the words under each stay whole.
 int _sidewaysAcross(BuildContext context, double width) {
   final scale = MediaQuery.textScalerOf(context).scale(1);
-  return math.max(1, (width / (118 * math.max(1, scale / 1.4) + 8)).ceil());
+  final tile = 118 * phonePageTiles(context);
+  return math.max(1, (width / (tile * math.max(1, scale / 1.4) + 8)).ceil());
 }
 
 /// Image Library per playbook §40 — 12f.2: live over `/api/v1/sessions` +
@@ -352,6 +356,8 @@ class _PhoneToolsState extends ConsumerState<_PhoneTools> {
     final l10n = context.l10n;
     final filter = ref.watch(libraryFilterProvider);
     final grouping = ref.watch(libraryGroupingProvider);
+    // On the bar's column in a wide window.
+    final margin = simpleColumnMargin(context);
     return PhonePageBody(
       tools: [
         PhoneTool(
@@ -381,8 +387,17 @@ class _PhoneToolsState extends ConsumerState<_PhoneTools> {
           ? Padding(
               padding: phonePageSideways(context)
                   ? const EdgeInsets.only(bottom: 4)
-                  : const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: const _SearchField(wide: true),
+                  : EdgeInsets.fromLTRB(margin, 4, margin, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: kSidewaysWideWidth * simpleRailScale(context),
+                  ),
+                  child: const _SearchField(wide: true),
+                ),
+              ),
             )
           : null,
       sheet: _open != _LibraryOpen.sessions
@@ -1238,6 +1253,7 @@ class _SessionFramesGrid extends ConsumerWidget {
           },
           captioned: !sideways,
         );
+        final tiles = phonePageTiles(context);
         if (sideways) {
           final open = ref.watch(_openSessionsProvider).contains(sessionId);
           return SliverLayoutBuilder(
@@ -1249,7 +1265,8 @@ class _SessionFramesGrid extends ConsumerWidget {
                   mainAxisSpacing: 4,
                   crossAxisSpacing: 8,
                   mainAxisExtent:
-                      80 + MediaQuery.textScalerOf(context).scale(12) * 1.6,
+                      80 * tiles +
+                      MediaQuery.textScalerOf(context).scale(12) * 1.6,
                 ),
                 itemCount: open ? list.length : math.min(across, list.length),
                 itemBuilder: (context, i) {
@@ -1257,7 +1274,7 @@ class _SessionFramesGrid extends ConsumerWidget {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(height: 80, child: tile(f)),
+                      SizedBox(height: 80 * tiles, child: tile(f)),
                       ExcludeSemantics(
                         child: Text(
                           '${f.filterName ?? f.frameType.toUpperCase()} · '
@@ -1280,8 +1297,8 @@ class _SessionFramesGrid extends ConsumerWidget {
         return SliverPadding(
           padding: padding,
           sliver: SliverGrid.builder(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 132,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 132 * tiles,
               mainAxisSpacing: 6,
               crossAxisSpacing: 6,
             ),

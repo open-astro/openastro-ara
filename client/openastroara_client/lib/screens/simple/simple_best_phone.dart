@@ -67,6 +67,9 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
   /// The target whose card is up, by its id.
   String? _target;
 
+  /// Sideways: how high the picked target's card gets, of its width.
+  static const double _highestPane = 1.4;
+
   /// Sideways: the target beside the list; null: the first.
   String? _picked;
 
@@ -341,7 +344,26 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
                             ),
                           ),
                         ),
-                        Expanded(flex: 10, child: _pane(context, picked)),
+                        Expanded(
+                          flex: 10,
+                          child: LayoutBuilder(
+                            builder: (context, room) => Align(
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                // A higher picture would be cut to a strip.
+                                constraints: BoxConstraints(
+                                  maxHeight:
+                                      room.maxWidth *
+                                      _highestPane *
+                                      MediaQuery.textScalerOf(
+                                        context,
+                                      ).scale(1).clamp(1, 2),
+                                ),
+                                child: _pane(context, picked),
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
             ),
