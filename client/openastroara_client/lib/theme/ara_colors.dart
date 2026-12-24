@@ -107,7 +107,7 @@ class AraColors {
   static const selectionBg = Color(0xFF1976D2);
 
   /// [selectionBg] at 25 %: a selected or current item on a translucent
-  /// panel (Simple Mode's rail buttons, Preflight's step in hand).
+  /// panel (Simple Mode's bar buttons, Preflight's step in hand).
   static const selectionTint = Color(0x401976D2);
   static const selectionFg = Color(0xFFFFFFFF);
   static const buttonPrimary = Color(0xFF1565C0);
@@ -135,8 +135,8 @@ class AraColors {
   /// Emergency Stop's hold fill: darkens the button, keeping HOLD at 7.7:1.
   static const holdFill = Color(0x40000000);
 
-  /// The dark red under a shutter's or the rail-foot Stop's hold sweep; HOLD
-  /// in white reads at 11:1 on it.
+  /// The dark red under a shutter's hold sweep; HOLD in white reads at 11:1
+  /// on it.
   static const holdBase = Color(0xFF5C1717);
 
   /// The near-black behind a camera frame in focus and guide cards.

@@ -15,9 +15,8 @@ import 'simple_shell.dart' show kSimpleMessagesMaxWidth, simpleFrost;
 /// lines, one per source) and what it needs from you (the messages, newest
 /// first) in one frosted card, each entry behind a hairline. As wide as its
 /// widest line, up to [kSimpleMessagesMaxWidth]; the full width while a
-/// question holds actions; never wider than the room the shell gives it
-/// (between the rails, once it moves beside the left one). With no line and
-/// no message nothing is drawn.
+/// question holds actions; never wider than the room the shell gives it.
+/// With no line and no message nothing is drawn.
 ///
 /// The messages' and the status lines' state is unchanged; only the drawing
 /// is shared. The shell places this one widget.
@@ -54,7 +53,7 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
   /// Opens the folded messages, or folds them again; null where they don't.
   final VoidCallback? onFold;
 
-  /// The room above the left rail: messages beyond it fold into "+N more".
+  /// The room the card has: messages beyond it fold into "+N more".
   final double maxHeight;
 
   /// Opens what a line or a message came from, on a tap.

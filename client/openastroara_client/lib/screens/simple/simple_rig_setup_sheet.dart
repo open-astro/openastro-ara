@@ -24,9 +24,8 @@ bool rigSetupShowing(WidgetRef ref, Set<String> opened) =>
 
 /// #1562 — Simple Mode's first-time Rig setup: the sheet that lists what the
 /// rig still needs before a first night, each line with the button that opens
-/// the setting that fixes it. It sits under the status strip and beside the
-/// right rail, so those and Emergency Stop stay visible; on a window too narrow
-/// to clear the left rail too (a phone) it covers that one.
+/// the setting that fixes it. It sits under the status strip and clear
+/// of the bar, so those and Emergency Stop stay visible.
 ///
 /// It opens by itself once per shell mount per rig (the link up, the profile
 /// read, something missing, "Not now" not chosen on this device), closes with

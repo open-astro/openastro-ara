@@ -43,7 +43,7 @@ abstract class SimpleScreen {
   /// ⌘. / Ctrl+.: only the Screen that runs the plan acts on it.
   void onStopShortcut(BuildContext context, WidgetRef ref) {}
 
-  /// What the settings chip opens beside the rail.
+  /// What the settings chip opens.
   Widget panel(SimpleScreenHost host);
 
   /// The panel on an upright phone, in the [PhoneSheet] that names the Screen.
@@ -64,10 +64,10 @@ abstract class SimpleScreen {
   /// Screens without one.
   Widget? overlay(SimpleScreenHost host) => null;
 
-  /// The rail's shutter button.
+  /// The bar's shutter button.
   Widget get shutter;
 
-  /// The settings chip's caption on the rail.
+  /// The settings chip's caption on the bar.
   String caption(BuildContext context, WidgetRef ref);
 
   /// What fills the screen behind the panels instead of the last frame; null

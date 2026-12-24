@@ -370,8 +370,8 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
   }
 }
 
-/// #1559 — the card folded into one line beside Stop, on a window too narrow
-/// to hold it between the rails: the rails stay usable, and Connect opens it.
+/// #1559 — the card folded into one line over the deck, upright: the deck
+/// stays usable, and Connect opens it.
 class SimpleRigBar extends ConsumerWidget {
   const SimpleRigBar({super.key, required this.onOpen, this.focusNode});
 
