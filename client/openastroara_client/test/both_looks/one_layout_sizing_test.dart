@@ -163,15 +163,15 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  for (final (size, text) in [(_wide[1], 1.6), (_wide[2], 2.0)]) {
-    testWidgets('sideways (${_at(size)}) at $text times the text every row of Plan shows, and no sheet over it is cut', (tester) async {
+  for (final (size, text) in [(_wide[1], 1.35), (_wide[1], 1.6), (_wide[2], 2.0)]) {
+    testWidgets('sideways (${_at(size)}) at $text times the text every row of Plan shows, and it holds still under a sheet', (tester) async {
       final shell = await _open(tester, size, plan: true, text: text);
       await _mode(tester, 'plan');
       final sheet = tester.getRect(_sheets);
       final foot = tester.getRect(find.byType(SideFoot));
       expect(sheet.top, greaterThan(100), reason: 'the picture stays visible');
       for (final row in [
-        for (final label in ['Seconds', 'Frames', 'Gain']) find.text(label),
+        for (final label in ['Seconds', 'Frames', 'Gain', 'Other lengths']) find.text(label),
         _key('simple-run-queue-open'),
         _key('simple-run-options'),
       ]) {
