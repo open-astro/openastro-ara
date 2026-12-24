@@ -1755,7 +1755,7 @@ class _StatusPill extends StatefulWidget {
 
 class _StatusPillState extends State<_StatusPill> {
   final _panelKey = GlobalKey();
-  String? _widthLabel;
+  (String, bool)? _widthFor;
   double _width = 0;
 
   void _keepWidth() {
@@ -1770,8 +1770,10 @@ class _StatusPillState extends State<_StatusPill> {
   Widget build(BuildContext context) {
     final d = widget.data;
     final l10n = context.l10n;
-    if (d.label != _widthLabel) {
-      _widthLabel = d.label;
+    // Alone it is as wide as the card, which is no width beside another line.
+    final widthFor = (d.label, widget.joined);
+    if (widthFor != _widthFor) {
+      _widthFor = widthFor;
       _width = 0;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _keepWidth());
