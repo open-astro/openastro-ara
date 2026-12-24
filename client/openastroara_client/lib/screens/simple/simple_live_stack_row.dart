@@ -10,7 +10,6 @@ import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import 'phone_pick.dart';
 import 'phone_sheet.dart';
-import 'simple_shell.dart';
 
 /// "Live Stack · 3 lights", then "· 2 left out" for the lights the stack could
 /// not add (not registered, or the stacker was busy).
@@ -111,35 +110,19 @@ class SimpleLiveStackRow extends ConsumerWidget {
     }
 
     final title = Text(l10n.simpleLiveStackTitle, style: kSimpleText);
-    // On / Off as named segments, never a bare toggle, over the image
-    // (DESIGN.md "Switches and Segmented Controls").
     void turn(bool on) => _sayIfFailed(
       context,
       stack.setOn(on),
       on ? l10n.simpleLiveStackCouldntStart : l10n.simpleLiveStackCouldntStop,
     );
-    final phone = PhoneLook.of(context);
-    final onOff = phone
-        ? PhoneSwitch(
-            key: const Key('simple-live-stack-switch'),
-            id: 'simple-live-stack',
-            on: s.on,
-            words: (l10n.deviceOn, l10n.deviceOff),
-            group: l10n.simpleLiveStackTitle,
-            onChanged: turn,
-          )
-        : SimpleSegments<bool>(
-            key: const Key('simple-live-stack-switch'),
-            keyPrefix: 'simple-live-stack',
-            expand: simpleStackText(context),
-            group: l10n.simpleLiveStackTitle,
-            options: [
-              (true, l10n.deviceOn, 'on'),
-              (false, l10n.deviceOff, 'off'),
-            ],
-            selected: s.on,
-            onPick: turn,
-          );
+    final onOff = PhoneSwitch(
+      key: const Key('simple-live-stack-switch'),
+      id: 'simple-live-stack',
+      on: s.on,
+      words: (l10n.deviceOn, l10n.deviceOff),
+      group: l10n.simpleLiveStackTitle,
+      onChanged: turn,
+    );
     final reset = TextButton(
       key: const Key('simple-live-stack-reset'),
       onPressed: s.on
@@ -161,13 +144,6 @@ class SimpleLiveStackRow extends ConsumerWidget {
       children: [
         if (!s.supported)
           title
-        // Large text: the segments go under the title, sharing its width.
-        else if (!phone && simpleStackText(context))
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AraSpace.s4,
-            children: [title, onOff],
-          )
         else
           Row(
             spacing: AraSpace.s8,

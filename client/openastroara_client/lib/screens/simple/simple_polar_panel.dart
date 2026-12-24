@@ -51,7 +51,7 @@ Duration _exposure(PolarAlignSettings s) =>
 
 bool _single(PolarAlignSettings s) => s.loopMode == PolarAlignLoopModes.single;
 
-/// "45 s" over "Single": the rail chip's caption in Polar align, the
+/// "45 s" over "Single": the chip's caption in Polar align, the
 /// routine's setup on two lines (one doesn't fit the 60 px chip). Empty while
 /// the profile's copy is not in from the rig (ADR 0015). Pure — unit-tested.
 String simplePolarSummary(PolarAlignSettings? s, AppLocalizations l10n) {
@@ -138,8 +138,6 @@ Future<String?> simpleAskStartMode(BuildContext context, WidgetRef ref) =>
       sideways: simpleSideways(context, ref),
     );
 
-const _panelWidth = 420.0;
-
 /// The bolts are being turned: sideways the panel takes the whole row.
 final simplePolarWideProvider = Provider<bool>(
   (ref) =>
@@ -191,12 +189,12 @@ class SimplePolarSteps extends ConsumerWidget {
   }
 }
 
-/// Polar align's panel beside the right rail, one step at a time
+/// Polar align's panel, one step at a time
 /// ([PolarFlowStep]): Home then Start with the routine's settings (exposure,
 /// Loop/Single); a calm line while the rig measures; the bullseye, the
 /// altitude and azimuth turns, Take frame (Single) and Done (the user's call,
 /// whenever they are happy) while the user turns the bolts; then the verdict,
-/// with Done and Adjust again. The rail's shutter starts and stops it.
+/// with Done and Adjust again. The shutter starts and stops it.
 class SimplePolarPanel extends ConsumerStatefulWidget {
   const SimplePolarPanel({super.key});
 
@@ -423,16 +421,13 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         if (live.measurementNoisy)
           caution(l10n.polarNoisyMeasurement, const Key('simple-polar-noisy')),
         if (total != null)
-          if (PhoneLook.of(context))
-            PhoneLoose(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: AraSpace.s8,
-                children: _readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
-              ),
-            )
-          else
-            ..._readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
+          PhoneLoose(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AraSpace.s8,
+              children: _readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
+            ),
+          ),
         // The full panel's nudge, cut to two lines for the 248 px panel.
         if (_bolt.nudge case final altitude?)
           Text(
@@ -515,11 +510,8 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     };
 
     return PanelFrame(
-      padding: const EdgeInsets.all(AraSpace.s16),
-      width: _panelWidth,
           lines: [
-            if (PhoneLook.of(context))
-              const PhoneLoose(child: SimplePolarSteps()),
+            const PhoneLoose(child: SimplePolarSteps()),
             // On a phone this panel covers the frame that says it.
             if (live.isActive && live.usesMainCamera && _besidePanel(context, ref) == null)
               Text(l10n.paNoPreview, textAlign: TextAlign.center, style: kSimpleCaption),

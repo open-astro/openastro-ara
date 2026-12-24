@@ -175,10 +175,9 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     final busy = _planning || _adding;
     final n = ref.read(sessionPlanProvider.notifier);
     final wheel = _wheel;
-    final head = kSimpleHeading;
     final dim = kSimpleText.copyWith(color: AraColors.textSecondary);
     final lines = <Widget>[
-        PanelHead(l10n.planMyNight, style: head),
+        PanelHead(l10n.planMyNight),
         Text(l10n.nightPlanIntro, style: dim),
         Row(
           spacing: AraSpace.s8,
@@ -243,7 +242,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
         else if (plan.targets.isEmpty)
           Text(plan.notes.join(' '), style: dim)
         else ...[
-          PanelHead(l10n.nightPlanSuggests, style: AraText.caption),
+          PanelHead(l10n.nightPlanSuggests),
           for (final (i, t) in plan.targets.indexed)
             _Slot(
               key: Key('simple-night-plan-slot-$i'),
@@ -321,15 +320,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
         ),
       );
     }
-    return PhoneLook.of(context)
-        ? PhoneSheetBody(key: key, foot: foot, children: phoneGroups(lines))
-        : Column(
-            key: key,
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AraSpace.s8,
-            children: [...lines, foot],
-          );
+    return PhoneSheetBody(key: key, foot: foot, children: phoneGroups(lines));
   }
 }
 
@@ -363,16 +354,8 @@ class _Slot extends StatelessWidget {
             ),
           );
     final line = [if (filters.isNotEmpty) filters.join(', '), ?frames];
-    final phone = PhoneLook.of(context);
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: phone ? 0 : AraSpace.s12,
-        vertical: AraSpace.s8,
-      ),
-      decoration: BoxDecoration(
-        color: phone ? null : AraColors.tileFill,
-        borderRadius: BorderRadius.circular(AraRadius.container),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AraSpace.s8),
       child: Row(
         spacing: AraSpace.s12,
         children: [

@@ -687,9 +687,8 @@ class PhoneCell extends StatelessWidget {
   });
 
   /// A choice that fills its card: the segments' own corners meet the card's.
-  /// [bare]: not on a phone, no margin.
-  const PhoneCell.choice({super.key, bool bare = false, required this.child})
-    : padding = bare ? EdgeInsets.zero : const EdgeInsets.all(3);
+  const PhoneCell.choice({super.key, required this.child})
+    : padding = const EdgeInsets.all(3);
 
   final EdgeInsets padding;
   final Widget child;
@@ -710,18 +709,15 @@ class PhoneLoose extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-/// A heading among a panel's lines; on an upright phone the next group's.
+/// A heading among a panel's lines: the next group's ([phoneGroups]).
 class PanelHead extends StatelessWidget {
-  const PanelHead(this.text, {super.key, this.style});
+  const PanelHead(this.text, {super.key});
 
   final String text;
-  final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(text, style: style ?? AraText.section),
-  );
+  Widget build(BuildContext context) =>
+      Semantics(header: true, child: Text(text, style: AraText.section));
 }
 
 /// A caption in capitals ("RECENT") in the letters of a heading ("Recent").
@@ -729,7 +725,7 @@ String phoneWords(String text) => text == text.toUpperCase()
     ? text[0] + text.substring(1).toLowerCase()
     : text;
 
-/// A panel's [lines] on an upright phone: in groups, a [Divider] or a
+/// A panel's [lines] in groups, a [Divider] or a
 /// [PanelHead] among them starting the next one, a sentence or a slider under
 /// the line it belongs to. What is a group or [PhoneLoose] already stands by itself.
 List<Widget> phoneGroups(List<Widget> lines) {
@@ -748,7 +744,7 @@ List<Widget> phoneGroups(List<Widget> lines) {
         close();
       case PanelHead(:final text):
         close();
-        // A caption in capitals beside the rail reads as words here.
+        // A caption in capitals reads as words here.
         head = phoneWords(text);
       case PhoneGroup() ||
           PhoneLoose() ||
@@ -798,8 +794,8 @@ bool _isButton(Widget w) => switch (w) {
   _ => false,
 };
 
-/// The buttons at a panel's end. An upright phone's sheet keeps them in view at
-/// its foot ([PanelFrame]).
+/// The buttons at a panel's end, which its sheet keeps in view at its foot
+/// ([PanelFrame]).
 class PanelFoot extends StatelessWidget {
   const PanelFoot({super.key, required this.child});
 
@@ -809,44 +805,20 @@ class PanelFoot extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-/// A mode's panel: beside the rail a [SimplePanel] around a column [spacing]
-/// apart; on an upright phone its sheet's body, in groups.
+/// A mode's panel: its sheet's body, [lines] in groups ([phoneGroups]).
 class PanelFrame extends StatelessWidget {
-  const PanelFrame({
-    super.key,
-    this.width,
-    required this.padding,
-    this.spacing = AraSpace.s8,
-    required this.lines,
-  });
+  const PanelFrame({super.key, required this.lines});
 
-  final double? width;
-  final EdgeInsets padding;
-  final double spacing;
   final List<Widget> lines;
 
   @override
-  Widget build(BuildContext context) {
-    if (PhoneLook.of(context)) {
-      return PhoneSheetBody(
-        foot: lines.whereType<PanelFoot>().lastOrNull,
-        children: phoneGroups([
-          for (final line in lines)
-            if (line is! PanelFoot) line,
-        ]),
-      );
-    }
-    final column = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: spacing,
-      children: lines,
-    );
-    return SimplePanel(
-      padding: padding,
-      child: width == null ? column : SizedBox(width: width, child: column),
-    );
-  }
+  Widget build(BuildContext context) => PhoneSheetBody(
+    foot: lines.whereType<PanelFoot>().lastOrNull,
+    children: phoneGroups([
+      for (final line in lines)
+        if (line is! PanelFoot) line,
+    ]),
+  );
 }
 
 /// Where a routine stands, over its panel or in its header: the steps in a
@@ -976,24 +948,15 @@ class PhoneSteps extends StatelessWidget {
   );
 }
 
-/// [lines] one under the other: [phoneGroups] on an upright phone, a plain
-/// column [spacing] apart anywhere else.
+/// [lines] one under the other, in groups ([phoneGroups]).
 class PanelLines extends StatelessWidget {
-  const PanelLines({super.key, this.spacing = AraSpace.s4, required this.lines});
+  const PanelLines({super.key, required this.lines});
 
-  final double spacing;
   final List<Widget> lines;
 
   @override
-  Widget build(BuildContext context) => PhoneLook.of(context)
-      ? _phone(context, phoneGroups(lines))
-      : Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: spacing,
-          children: lines,
-        );
-
-  Widget _phone(BuildContext context, List<Widget> groups) {
+  Widget build(BuildContext context) {
+    final groups = phoneGroups(lines);
     final gap = PhoneLook.sidewaysOf(context) ? AraSpace.s8 : AraSpace.s12;
     final columns = groups.length > 1 ? PhoneLook.columnsOf(context) : 1;
     return columns > 1
