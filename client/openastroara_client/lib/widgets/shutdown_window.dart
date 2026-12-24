@@ -9,7 +9,7 @@ import '../l10n/l10n.dart';
 import '../models/end_night.dart';
 import '../models/equipment_device_status.dart';
 import '../screens/simple/companion_portrait_shell.dart'
-    show CompanionStop, companionSideways, kSideBarWidth;
+    show CompanionStop, simpleSideways, kSideBarWidth;
 import '../screens/simple/phone_sheet.dart';
 import '../screens/simple/simple_shell.dart'
     show
@@ -122,7 +122,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
     final now = ref.watch(shutdownProvider);
     if (!now.open) return const SizedBox.shrink();
     final simple = ref.watch(simpleModeActiveProvider);
-    final side = simple && companionSideways(context, ref);
+    final side = simple && simpleSideways(context, ref);
     final theme = Theme.of(context);
     return Positioned.fill(
       child: Theme(

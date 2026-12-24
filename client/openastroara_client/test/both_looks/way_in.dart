@@ -26,12 +26,7 @@ Set<String> testNames(String source) => {
         .replaceAllMapped(RegExp(r"""\\(['"])"""), (q) => q[1]!),
 };
 
-/// Simple's sections have a rail button on a desktop and a menu tile on a
-/// phone, under two names for two of them.
-const _railNames = {'polarAlign': 'polar', 'guide': 'guider'};
-
-/// Upright, a phone has its sections, the Image Library and Info in the menu of
-/// its bottom bar: opens it, when it is not open yet.
+/// Simple has its sections, its pages and Info in the menu of its bar: opens it, when it is not open yet.
 Future<void> openPhoneMenu(WidgetTester tester) async {
   final button = find.byKey(const Key('companion-menu-button')).hitTestable();
   if (button.evaluate().isEmpty ||
@@ -66,9 +61,7 @@ Finder _find(String spot, Look look) {
     final name = spot.substring(8);
     return find.byKey(
       Key(
-        look == Look.phone
-            ? 'companion-section-$name'
-            : 'simple-rail-tab-${_railNames[name] ?? name}',
+        'companion-section-$name',
       ),
     );
   }
@@ -186,7 +179,7 @@ Future<String?> follow(WidgetTester tester, Look look, Way way) async {
       }
       await tester.enterText(field.first, press.substring(5));
     } else {
-      if (look == Look.phone && _inPhoneMenu(press)) await openPhoneMenu(tester);
+      if (look != Look.full && _inPhoneMenu(press)) await openPhoneMenu(tester);
       final target = await _await(tester, press, look);
       if (target == null) return '${after()}, there is no "$press" to press.';
       await tester.tap(target);

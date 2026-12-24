@@ -30,7 +30,7 @@ import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/guider/guider_build_activity_state.dart';
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_pick.dart';
 import 'sideways_rows.dart' show WholeWords;
 import 'phone_sheet.dart';
@@ -41,7 +41,6 @@ import '../../state/simple_preflight_state.dart'
     show SimpleModeScreen, SimplePreflightStep, SimplePreflightStepLabel, simplePreflightProvider, simpleShowingProvider;
 import '../../models/sequence/sequence_summary.dart';
 import '../../state/stats/server_internal_state_state.dart';
-import '../../state/simple_mode_state.dart' show companionModeProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../state/focus/autofocus_live_state.dart';
@@ -208,7 +207,7 @@ String simpleSettingsSummary(BuildContext context, WidgetRef ref) {
     final ms = phd2?.guideExposureMs;
     // The guider's own exposure has no number, and its words are too long for
     // the sideways bar.
-    if (ms != null && ms <= 0 && companionSideways(context, ref)) {
+    if (ms != null && ms <= 0 && simpleSideways(context, ref)) {
       return '${context.l10n.focusScopeGuide} · ${phd2!.guideCameraGain}';
     }
     final exposure = simpleGuiderExposureText(context.l10n, ms);
@@ -367,14 +366,10 @@ class SimpleInfoPanel extends ConsumerWidget {
         : ref.watch(frameHistogramProvider(id)).asData?.value;
     // The frame's own header values, not the controls' (they differ when the
     // shot came from a sequence).
-    final gainOffset = analysed?.gain == null
-        ? '—'
-        : '${analysed!.gain} · ${analysed.offset ?? '—'}';
     final clipped = analysed == null
         ? '—'
         : '${(analysed.highClipFraction * 100).toStringAsFixed(analysed.highClipFraction < 0.001 ? 0 : 2)} %';
     final l10n = context.l10n;
-    final phone = ref.watch(companionModeProvider);
     final facts = [
       (l10n.previewHfr, analysed?.hfr?.toStringAsFixed(2) ?? '—'),
       (l10n.previewStars, analysed?.stars?.toString() ?? '—'),
@@ -382,22 +377,15 @@ class SimpleInfoPanel extends ConsumerWidget {
         l10n.previewExposure,
         '${formatExposure(params.exposure)} · ${params.filterSlot}',
       ),
-      if (phone) ...[
-        (l10n.previewClipped, clipped),
-        (l10n.deviceGain, analysed?.gain?.toString() ?? '—'),
-        (l10n.previewOffset, analysed?.offset?.toString() ?? '—'),
-      ] else ...[
-        (l10n.previewGainOffset, gainOffset),
-        (l10n.previewClipped, clipped),
-      ],
+      (l10n.previewClipped, clipped),
+      (l10n.deviceGain, analysed?.gain?.toString() ?? '—'),
+      (l10n.previewOffset, analysed?.offset?.toString() ?? '—'),
     ];
     // Solve frame beside the numbers, on the frame shown (ADR 0027).
     return SimpleSolvePanel(
       facts: facts,
       phone: simpleMessagesFold(context),
-      onClose: phone
-          ? () => ref.read(simpleInfoShownProvider.notifier).set(false)
-          : null,
+      onClose: () => ref.read(simpleInfoShownProvider.notifier).set(false),
     );
   }
 }
@@ -432,7 +420,6 @@ class _GuideInfoTiles extends ConsumerWidget {
         ),
         (l10n.deviceGain, gain == null ? '—' : '$gain %'),
       ];
-    if (!ref.watch(companionModeProvider)) return SimpleFactTiles(facts: facts);
     return PhoneSheet(
       title: phoneWords(l10n.solveFrameLastFrame),
       onClose: () => ref.read(simpleInfoShownProvider.notifier).set(false),

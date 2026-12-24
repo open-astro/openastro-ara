@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/saved_server_state.dart' show activeServerProvider;
-import '../../state/simple_mode_state.dart' show companionModeProvider;
+import '../../state/simple_mode_state.dart' show simpleModeActiveProvider;
 import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -16,18 +16,17 @@ import 'simple_calibration.dart' show SimpleCalibrationShutter;
 import 'simple_screen.dart';
 import 'simple_shell.dart';
 
-/// #1775 — Companion Mode's portrait shell: a phone held upright folds both
-/// rails into one deck at the bottom (DESIGN.md "Simple Mode on a phone",
-/// Layout B). The landscape phone and every other device keep the rails.
-bool companionPortrait(BuildContext context, WidgetRef ref) =>
-    ref.watch(companionModeProvider) &&
-    MediaQuery.sizeOf(context).height > MediaQuery.sizeOf(context).width;
+/// Whether Simple Mode shows its upright layout: a window higher than wide has
+/// one deck along the bottom (DESIGN.md "Simple Mode"). The window's shape
+/// alone decides, on a phone, a tablet and a computer alike (2026-12-24).
+/// False in Standard, which some of the widgets that ask also belong to.
+bool simpleUpright(BuildContext context, WidgetRef ref) =>
+    ref.watch(simpleModeActiveProvider) && !phoneIsSideways(context);
 
-/// The same phone held sideways: a banner along the top, and one bar down the
-/// right ([CompanionSideBar]) with what the deck has. Any other device never
-/// is, however wide and low its window.
-bool companionSideways(BuildContext context, WidgetRef ref) =>
-    ref.watch(companionModeProvider) && phoneIsSideways(context);
+/// Its other layout, for a window at least as wide as high: a banner along the
+/// top, and one bar down the right ([CompanionSideBar]) with what the deck has.
+bool simpleSideways(BuildContext context, WidgetRef ref) =>
+    ref.watch(simpleModeActiveProvider) && phoneIsSideways(context);
 
 /// The sideways bar's width at 1x text.
 const double kSideBarWidth = 76;

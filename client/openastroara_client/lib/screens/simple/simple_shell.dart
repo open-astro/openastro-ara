@@ -293,8 +293,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// under it still, or two sheets would stand on each other.
   bool _waits = false;
 
-  bool get _side =>
-      ref.read(companionModeProvider) && phoneIsSideways(context);
+  bool get _side => phoneIsSideways(context);
 
   /// The mode's panel is hidden by a window or by one from the banner.
   bool get _modeCovered =>
@@ -787,17 +786,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     };
   }
 
-  /// Whether the camera window and a rail menu fit side by side: the window
-  /// on the left, the widest menu left of the rail, with the insets.
-  bool _sideBySide(BuildContext context) {
-    final scale = simpleRailScale(context);
-    return MediaQuery.sizeOf(context).width >=
-        kSimpleDeviceWindowWidth * scale +
-            kSimpleWidestPopover * scale +
-            kSimpleRailWidth * scale * 2 +
-            kSimpleInset * 5;
-  }
-
   /// Set while a jump to the Settings tab is turned back (see build).
   bool _restoringTab = false;
 
@@ -884,7 +872,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     _device = window;
     if (_side) {
       if (!_popover.ofMode) _closePopover();
-    } else if (_popover.topLeft || !_sideBySide(context)) {
+    } else {
       _popover = _Popover.none;
     }
   });
@@ -914,7 +902,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       case (:final page?, mode: _):
         _openPage(page);
       case (:final mode?, page: _):
-        _pickFromGrid(mode);
+        // Asks first while Plan's sheet holds an unsaved edit.
+        _pickTab(mode);
       case _:
         _tapInfo();
     }
@@ -923,7 +912,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// The deck's settings chip: the right rail's, in Preflight's two-line form;
   /// sideways, where Preflight's panel names the steps, how far it is.
   String _deckChipLabel(SimpleModeScreen mode, bool preflight) {
-    if (preflight && companionSideways(context, ref)) {
+    if (preflight && simpleSideways(context, ref)) {
       if (ref.watch(simplePreflightProvider) case final step?) {
         return context.l10n.planCountOf(
           step.index + 1,
@@ -1062,8 +1051,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// Open Storage's one scroll: only the sheet it opens jumps to Storage.
   bool _revealStoragePending = false;
 
-  /// Keys 1 to 6 pick a mode, the arrows walk the tabs (wrapping): only where
-  /// the rail is a tab list, and never while a text field has focus. A key it
+  /// Keys 1 to 6 pick a mode, the arrows walk the modes (wrapping): never while
+  /// a text field has focus. A key it
   /// does not take is left `ignored`, so a field still gets its digits and
   /// arrows.
   KeyEventResult _railKey(FocusNode _, KeyEvent event) {
@@ -1096,7 +1085,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         FocusManager.instance.primaryFocus?.context
             ?.findAncestorWidgetOfExactType<EditableText>() !=
         null;
-    if (typing || !simpleRailTabs(context, ref)) return KeyEventResult.ignored;
+    if (typing) return KeyEventResult.ignored;
+    // In the menu the arrows move the focus.
+    if (digit < 0 && _popover == _Popover.modes) return KeyEventResult.ignored;
     final at = railOrder.indexOf(ref.read(simpleShowingProvider));
     final n = railOrder.length;
     _pickTab(
@@ -1445,11 +1436,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       }
       return;
     }
-    // Settings covers everything; a rail menu that would cover the camera
-    // window closes it.
-    if (p == _Popover.menu || p.topLeft || !_sideBySide(context)) {
-      _device = null;
-    }
+    // One sheet at a time.
+    _device = null;
     // The sheet opened from the queue's Add target / edit outranks every
     // popover, so a rail tap closes it first (it used to stay up for good on
     // a touchscreen, user 2026-11-03); the chip, which opens that sheet, just
@@ -1471,13 +1459,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       setState(() {
         _foldMessages();
         _device = _device == panel ? null : panel;
-        // It would cover the open rail menu, or sit under Settings.
+        // One sheet at a time.
         if (_side) {
           if (!_popover.ofMode) _closePopover();
-        } else if (_device != null &&
-            (_popover == _Popover.menu ||
-                _popover.topLeft ||
-                !_sideBySide(context))) {
+        } else if (_device != null) {
           _popover = _Popover.none;
         }
       });
@@ -1608,7 +1593,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         case final mode?:
           _pickTab(mode);
         // Upright, a pill never shows over an open panel: close it.
-        case null when next != null && companionPortrait(context, ref):
+        case null when next != null && simpleUpright(context, ref):
           setState(() {
             _device = null;
             _popover = _Popover.none;
@@ -1763,9 +1748,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // #1777 — upright, the strip stays one row while devices show (the icons
     // swipe); with none, the note takes a row of its own so it shows whole at
     // any text size.
-    final deck = companionPortrait(context, ref);
+    final deck = simpleUpright(context, ref);
     // A phone held sideways: the banner, and one bar down the right.
-    final side = companionSideways(context, ref);
+    final side = simpleSideways(context, ref);
     final phone = deck || side;
     if (!phone && _popover == _Popover.gear) _popover = _Popover.none;
     // Turned upright nothing waits under a panel from the strip.
@@ -1819,11 +1804,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // On a phone the bar that offers the rig has the row's place, over what is
     // open too: that stops above it. It leaves while a panel is typed in.
     final cardSide = kSimpleInset * 2 + railWidth;
-    final cardNarrow =
-        panels &&
-        !side &&
-        MediaQuery.sizeOf(context).width - cardSide * 2 <
-            kSimpleRigCardMinWidth;
+    final cardNarrow = panels && !side;
     final cardOpen =
         _rigCardOpen &&
         _device == null &&
@@ -1898,7 +1879,11 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // While its fields are typed in, Plan's sheet has all the room the
     // on-screen keyboard leaves, over the strip and the bottom row: a phone
     // held sideways had none. Stop, beside or under it, stays in reach.
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // A tablet or a computer has the room, also over a hardware keyboard's bar:
+    // there nothing gives way.
+    final typing =
+        MediaQuery.viewInsetsOf(context).bottom > 0 &&
+        MediaQuery.sizeOf(context).shortestSide < 600;
     final typingInSheet = runSheet && typing;
     // On a phone the messages and an open panel never share the screen's top:
     // a panel leaves one line, which the messages fold into; a window takes
@@ -2939,6 +2924,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               // sheet scrolls inside.
                               if (runSheet)
                                 Positioned(
+                                  // Keeps what was typed when the window turns.
+                                  key: const ValueKey('run-sheet'),
                                   // Beside the rail like every mode's panel,
                                   // with the sheet's height (user, 2026-11-04;
                                   // it was centred over the image).
@@ -3631,7 +3618,7 @@ class _SkyPick extends ConsumerWidget {
         ),
       );
     }
-    if (companionPortrait(context, ref) || companionSideways(context, ref)) {
+    if (simpleUpright(context, ref) || simpleSideways(context, ref)) {
       return PhoneSkyPick(
         selection: selection,
         onImage: onImage,
@@ -3842,13 +3829,13 @@ class _PhonePlace extends StatelessWidget {
 /// How many device icons the sideways banner shows, its last square being the
 /// "+N" for the others; null when all of them fit.
 int? _bannerFits(BuildContext context, WidgetRef ref, double room) {
-  final slots = ((room - _kBannerRest) / 44).floor();
+  final slots = ((room - _kBannerRest - 44.0 * _stripButtons(ref)) / 44).floor();
   final shown = _bannerDevices(ref).length;
   return shown <= slots ? null : math.max(0, slots - 1);
 }
 
-/// What the banner's mark, line, buttons and margins take.
-const double _kBannerRest = 8 + 44 + 13 + 44.0 * 5 + 4 + 2;
+/// What the banner's mark, line and margins take, without its buttons.
+const double _kBannerRest = 8 + 44 + 13 + 4 + 2;
 
 /// The devices on the banner, by their place in [TopEquipmentChips]: connected
 /// or at fault; with the link down, those last known.
@@ -4997,9 +4984,7 @@ String _railChipLabel(
 /// Whether the right rail is a tab list of the six modes: every layout but the
 /// Companion portrait deck and a phone held sideways (shortest side under 600),
 /// which keep the mode button and the grid (#1911, slices 1 to 4).
-bool simpleRailTabs(BuildContext context, WidgetRef ref) =>
-    !companionPortrait(context, ref) &&
-    MediaQuery.sizeOf(context).shortestSide >= 600;
+bool simpleRailTabs(BuildContext context, WidgetRef ref) => false;
 
 String _railSlug(SimpleModeScreen m) => switch (m) {
   SimpleModeScreen.polarAlign => 'polar',
@@ -8795,7 +8780,7 @@ class _AraSheet extends ConsumerWidget {
         _topLeftOverlayLeft(context) -
         kSimpleInset;
     // #1778: an upright phone gives the sheet the screen's width, as Settings.
-    final upright = companionPortrait(context, ref);
+    final upright = simpleUpright(context, ref);
     final maxWidth = upright ? room : math.min(420.0, room);
     final running = ref.watch(
       sequenceRunStateProvider.select((s) => s.value?.state?.isActive ?? false),

@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
-import '../../state/simple_mode_state.dart' show companionModeProvider;
 import '../../state/simple_preflight_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -59,18 +58,16 @@ class PhoneTool {
   final bool lit;
 }
 
-/// A page over the main screen on a phone: the page, over a bottom bar with the
+/// A page over Simple Mode's main screen: the page, over a bottom bar with the
 /// menu, the page's own buttons ([PhonePageTools]) and STOP, each where the main
-/// screen's deck has it; held sideways, beside a bar down the right. Any other
-/// window has [other] under the page. The page keeps its state when the phone
-/// turns.
+/// screen's deck has it; in a window wider than high, beside a bar down the
+/// right. The page keeps its state when the window turns.
 class PhonePageFrame extends ConsumerStatefulWidget {
   const PhonePageFrame({
     super.key,
     this.page,
     this.icon,
     this.label,
-    this.other,
     required this.child,
   });
 
@@ -79,7 +76,6 @@ class PhonePageFrame extends ConsumerStatefulWidget {
   final SimplePage? page;
   final IconData? icon;
   final String? label;
-  final Widget? other;
   final Widget child;
 
   @override
@@ -117,19 +113,18 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final phone = ref.watch(companionModeProvider);
-    final side = companionSideways(context, ref);
+    // The look is not asked: a page still closing after Switch look keeps its
+    // STOP.
+    final side = phoneIsSideways(context);
     // A page that is none of the app's own places (the wizard) is left by its
     // own way out, not by the menu.
     final go = widget.page == null && widget.icon == null
         ? null
         : ref.watch(phoneNavProvider);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final open = _menu && phone && go != null;
+    final open = _menu && go != null;
     final page = widget.page;
-    final bar = !phone
-        ? widget.other
-        : ValueListenableBuilder(
+    final bar = ValueListenableBuilder(
             valueListenable: _sheet,
             builder: (context, sheet, child) =>
                 _BarHeight(sheet: sheet, beside: side, child: child!),
@@ -166,11 +161,11 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
         if (!popped) _close();
       },
       child: _PhonePageScope(
-        phone: phone,
+        phone: true,
         tools: _tools,
         sheet: _sheet,
         child: Material(
-          color: phone ? AraColors.bgPrimary : AraColors.bgPanel,
+          color: AraColors.bgPrimary,
           child: Padding(
             padding: EdgeInsets.only(bottom: keyboard),
             child: MediaQuery.removeViewInsets(
@@ -191,8 +186,7 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                             builder: (context) => MediaQuery(
                               data: _inside(
                                 MediaQuery.of(context).removePadding(
-                                  // Sideways a page with no bar runs to the edge.
-                                  removeBottom: bar != null && !side,
+                                  removeBottom: !side,
                                   removeRight: side,
                                 ),
                                 side: side,
@@ -238,7 +232,6 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                       ],
                     ),
                   ),
-                  if (bar != null)
                     SafeArea(
                       left: !side,
                       top: side,

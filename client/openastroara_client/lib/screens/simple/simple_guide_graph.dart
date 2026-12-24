@@ -10,7 +10,7 @@ import '../../state/guider/live_guiding_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/imaging/guiding_strip.dart';
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'sideways_routine.dart';
 import 'simple_shell.dart' show SimplePanel, SimpleSegments;
@@ -63,7 +63,7 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
     final model = watchGuideGraphModel(ref);
     final s = model.stats;
     final u = model.unitSuffix;
-    final sideways = companionSideways(context, ref);
+    final sideways = simpleSideways(context, ref);
     final head = Row(
       children: [
         Expanded(child: Text(l10n.shellGuiding, style: kSimpleHeading)),

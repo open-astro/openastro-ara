@@ -23,7 +23,7 @@ import '../../widgets/imaging/polar_accuracy.dart';
 import '../../widgets/imaging/polar_align_readout.dart';
 import '../../widgets/imaging/polar_aligner_block.dart';
 import '../../widgets/imaging/polar_flow.dart';
-import 'companion_portrait_shell.dart' show companionPortrait, companionSideways, kSidewaysPanelWidth, kSideBarWidth;
+import 'companion_portrait_shell.dart' show simpleUpright, simpleSideways, kSidewaysPanelWidth, kSideBarWidth;
 import 'phone_sheet.dart';
 import 'sideways_routine.dart';
 import 'simple_pole_star_question.dart';
@@ -136,7 +136,7 @@ Future<String?> simpleAskStartMode(BuildContext context, WidgetRef ref) =>
     askPoleStar(
       context,
       southern: (ref.read(siteSettingsProvider).value?.latitudeDeg ?? 0) < 0,
-      sideways: companionSideways(context, ref),
+      sideways: simpleSideways(context, ref),
     );
 
 const _panelWidth = 420.0;
@@ -151,8 +151,8 @@ final simplePolarWideProvider = Provider<bool>(
 /// What the open panel leaves of the screen for words over the frame, as
 /// insets; null on a phone, where it leaves too little.
 EdgeInsets? _besidePanel(BuildContext context, WidgetRef ref) {
-  if (companionPortrait(context, ref)) return null;
-  if (companionSideways(context, ref)) {
+  if (simpleUpright(context, ref)) return null;
+  if (simpleSideways(context, ref)) {
     // The picture stands in the middle of what a narrow panel leaves; a wide
     // one covers it.
     if (ref.watch(simplePolarWideProvider)) return null;

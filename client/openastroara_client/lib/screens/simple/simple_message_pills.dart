@@ -81,9 +81,8 @@ class SimpleMessageFold {
       messages.fold(-1, (newest, m) => math.max(newest, m.raised));
 }
 
-/// Whether the window is a phone's, either way up: messages fold there.
-bool simpleMessagesFold(BuildContext context) =>
-    MediaQuery.sizeOf(context).shortestSide < 600;
+/// Messages fold in every window of Simple Mode.
+bool simpleMessagesFold(BuildContext context) => true;
 
 /// The messages, newest on top, as many as fit [maxHeight] (above the left
 /// rail), the rest folded into one "+N more" entry that shows them all. In

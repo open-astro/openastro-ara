@@ -9,7 +9,7 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
@@ -137,7 +137,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
           action: item.action,
           onTap: switch (item.gap) {
             // Sideways the guide scope is on the page of the optics.
-            RigSetupGap.guideScope when companionSideways(context, ref) =>
+            RigSetupGap.guideScope when simpleSideways(context, ref) =>
               widget.onOpenOptics,
             RigSetupGap.site || RigSetupGap.guideScope => widget.onOpenRig,
             RigSetupGap.mainOptics => widget.onOpenOptics,
@@ -149,7 +149,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
           },
         ),
     ];
-    if (companionSideways(context, ref)) {
+    if (simpleSideways(context, ref)) {
       return _sideways(
         l10n,
         items,

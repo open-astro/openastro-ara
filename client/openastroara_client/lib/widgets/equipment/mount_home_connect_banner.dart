@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../screens/simple/companion_portrait_shell.dart'
-    show companionSideways, kSideBarWidth;
+    show simpleSideways, kSideBarWidth;
 import '../../screens/simple/simple_shell.dart' show simpleRailScale;
 import '../../state/equipment/mount_state.dart';
 import '../../state/rig_prompts_state.dart';
@@ -60,7 +60,7 @@ class _MountHomeConnectBannerState
             .firstOrNull,
       ),
     );
-    final side = companionSideways(context, ref);
+    final side = simpleSideways(context, ref);
     // Always a Stack, so the page under it keeps its state when it comes.
     return Stack(
       fit: StackFit.passthrough,

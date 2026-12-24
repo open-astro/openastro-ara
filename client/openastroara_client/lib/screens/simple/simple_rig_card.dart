@@ -13,7 +13,7 @@ import '../../state/server_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
 
@@ -165,7 +165,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
     ];
     String name(AraServer s) => s.mdnsName ?? s.hostname;
 
-    final side = companionSideways(context, ref);
+    final side = simpleSideways(context, ref);
     Widget row(AraServer s, {required bool isSession}) {
       final isFound = found.contains(s);
       final busy = _connecting != null;

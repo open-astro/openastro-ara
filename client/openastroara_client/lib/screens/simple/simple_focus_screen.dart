@@ -12,7 +12,7 @@ import '../../state/focus/guide_focus_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../widgets/focus/focusing_pane.dart' show MainFocusCard;
 import '../../state/simple_preflight_state.dart';
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'simple_focus_frame.dart';
 import 'simple_focus_panel.dart';
 import 'simple_screen.dart';
@@ -33,7 +33,7 @@ class SimpleFocusScreen extends SimpleScreen {
   /// Sideways the camera is picked in the title's row; upright, under it.
   @override
   Widget? phoneAbout(BuildContext context, WidgetRef ref) =>
-      companionSideways(context, ref)
+      simpleSideways(context, ref)
       ? const SimpleFocusScopePicker(expand: false)
       : null;
 
