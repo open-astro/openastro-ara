@@ -1,12 +1,15 @@
+import '../models/sequence/instruction_catalog.dart'
+    show sequentialContainerType;
 import '../models/sequence/sequence_v2_kinds.dart';
+import '../models/sequence/slew_target_body.dart' show sequenceSchemaVersion;
 
 /// Client-side NINA import (docs/specs/sequence-v2.md, "NINA JSON import",
 /// #2026): the successor of the `$type`-renaming translation. It maps a NINA
 /// Json.NET export to a sequence v2 document (a tree of `kind` nodes) and
 /// collects the warnings the user sees before the upload. The file lives on
-/// this machine, so the mapping is client code and the daemon's v2 validator
-/// gates the create. The kind table and the rename rules are data in
-/// `sequence_v2_kinds.dart`.
+/// this machine, so the mapping is client code. The kind table and the rename
+/// rules are data in `sequence_v2_kinds.dart`. No daemon reads v2 yet (#2025):
+/// the upload is [ninaSequenceToUpload].
 ///
 /// What cannot be mapped becomes a placeholder (`kind: "unknown"`) that keeps
 /// the source node; a file that cannot be imported at all is refused with
@@ -36,8 +39,53 @@ class NinaImportRefused implements Exception {
   String toString() => 'NinaImportRefused: $message';
 }
 
-/// The value of `schemaVersion` the importer writes.
+/// The value of `schemaVersion` in a v2 document.
 const String schemaVersion = 'openastroara-sequence-v2';
+
+/// What an import uploads: the NINA file itself as the sequence format the
+/// daemon stores, edits and runs today ([sequenceSchemaVersion], ADR 0018),
+/// with the refusals and the warnings of [translateNinaSequence]. When the
+/// daemon stores v2 (#2025), the upload is that document.
+///
+/// Every property stays as found. Only the `$type` names of NINA's sequencer
+/// change, to the names the editor and the daemon know; an area container
+/// becomes a sequential one, because the daemon has no class for it and would
+/// skip everything inside. A file that already says [sequenceSchemaVersion]
+/// (a sequence Ara shared) is uploaded as written.
+NinaImportTranslation ninaSequenceToUpload(Map<String, dynamic> nina) {
+  final version = nina['schemaVersion'];
+  if (version == sequenceSchemaVersion) {
+    return NinaImportTranslation(body: nina, warnings: const []);
+  }
+  if (version != null) throw const NinaImportRefused(NinaRefusal.notNina);
+  return NinaImportTranslation(
+    body: {..._stored(nina) as Map, 'schemaVersion': sequenceSchemaVersion},
+    warnings: translateNinaSequence(nina).warnings,
+  );
+}
+
+Object? _stored(Object? v) => switch (v) {
+  Map m => {
+    for (final MapEntry(:key, :value) in m.entries)
+      key as String: key == r'$type' && value is String
+          ? _araType(value)
+          : _stored(value),
+  },
+  List l => [for (final e in l) _stored(e)],
+  _ => v,
+};
+
+/// The name of [type] in Ara's sequencer; a type of another namespace stays.
+String _araType(String type) {
+  final full = type.split(',').first.trim();
+  for (final namespace in ninaSequencerNamespaces) {
+    if (!full.startsWith(namespace)) continue;
+    return ninaAreaContainers.contains(full.split('.').last)
+        ? sequentialContainerType
+        : 'OpenAstroAra.Sequencer.${full.substring(namespace.length)}, OpenAstroAra.Sequencer';
+  }
+  return type;
+}
 
 const _reasonNoKind = 'OpenAstro Ara has no kind for this NINA type.';
 const _reasonPlugin =

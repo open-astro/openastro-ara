@@ -126,7 +126,7 @@ void main() {
               'raMinutes': 35,
               'raSeconds': 17.3,
               'negativeDec': true,
-              'decDegrees': 5,
+              'decDegrees': -5,
               'decMinutes': 23,
               'decSeconds': 28.0,
             },
