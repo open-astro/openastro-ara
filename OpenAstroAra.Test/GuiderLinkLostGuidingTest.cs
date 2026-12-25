@@ -94,6 +94,7 @@ namespace OpenAstroAra.Test {
                 // No fixed waits: the retries come quickly here.
                 Reaction.GuiderRetryBackoff = [TimeSpan.FromMilliseconds(50)];
                 Reaction.ReleasePollInterval = TimeSpan.FromMilliseconds(50);
+                Reaction.GuideCameraDropGrace = TimeSpan.FromMilliseconds(50);
                 Reaction.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
                 Service = new GuiderService(
                     Profile,
@@ -536,6 +537,52 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.WasRecovered("equipment_disconnected"), Is.True);
             Assert.That(rig.FramePauses(), Is.Zero, "an unguided run's frame is not stopped");
             Assert.That((rig.Restarts(), rig.Titled(CameraStillTryingTitle)), Is.EqualTo((0, 1)), "no guiding start; told once");
+        }
+
+        private sealed class RecordingSink : OpenAstroAra.Core.Utility.Notification.INotifierSink {
+            public readonly System.Collections.Concurrent.ConcurrentQueue<string> Messages = new();
+            public void Notify(bool isError, string? header, string message) => Messages.Enqueue(message);
+        }
+
+        // The rig, 2026-12-24: AlpacaBridge restarted and closed the guide camera; the next loop reopened it in 3 s.
+        // Ara's check frame was refused ("capture is currently active"), which posted a critical alert beside the
+        // "Guide camera dropped" one, and the drop stayed open for a minute.
+        [Test]
+        [NonParallelizable] // Notifier.Use is process-global
+        public async Task A_guide_camera_back_in_the_guiders_own_loop_ends_the_drop_with_no_alert() {
+            using var rig = new Rig();
+            rig.Reaction.GuideCameraDropGrace = TimeSpan.FromSeconds(30);
+            rig.Service.GuideCameraRetryBackoff = [TimeSpan.FromMinutes(10)];
+            rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
+            rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
+            rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(false, true, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
+            await using var fake = await ConnectedFakeAsync(rig, guiding: false).ConfigureAwait(false);
+            var refused = 0;
+            fake.OnRpc("capture_single_frame", _ => {
+                Interlocked.Increment(ref refused);
+                throw new InvalidOperationException("cannot capture single frame when capture is currently active");
+            });
+            var sink = new RecordingSink();
+            var previous = OpenAstroAra.Core.Utility.Notification.Notifier.Current;
+            OpenAstroAra.Core.Utility.Notification.Notifier.Use(sink);
+            try {
+                await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected()).ConfigureAwait(false);
+                await fake.BroadcastAsync(PhdEvents.EquipmentReconnected()).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => Volatile.Read(ref refused) > 0).ConfigureAwait(false), Is.True, "precondition: the check frame was refused");
+                Assert.That(rig.WasRecovered("equipment_disconnected"), Is.False, "the guider's word alone does not end the drop");
+
+                await fake.BroadcastAsync(PhdEvents.LoopingExposures()).ConfigureAwait(false);
+
+                Assert.That(await WaitUntilAsync(() => rig.WasRecovered("equipment_disconnected")).ConfigureAwait(false), Is.True,
+                    "the guider takes pictures again, but the drop stayed open");
+                await rig.Reaction.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+                Assert.That(sink.Messages, Has.None.Contains("currently active"), "a refused check frame is not the user's problem");
+                lock (rig.Notifications) {
+                    Assert.That(rig.Notifications.Select(n => n.Title), Has.None.Contains("Guide camera"));
+                }
+            } finally {
+                OpenAstroAra.Core.Utility.Notification.Notifier.Use(previous);
+            }
         }
 
         [Test]

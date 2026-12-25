@@ -1,3 +1,3 @@
 ### Fixed
 
-- **No more false "Equipment error" about the guide camera**: when AlpacaBridge restarts, it closes the guide camera until the guider takes its next picture. Ara then posted a critical alert, "failed to query camera pixel size", each time it connected to the guider. Ara does without that value, so it now stays quiet, and the guider opens the camera again by itself when guiding starts.
+- **No more false guide camera alerts after AlpacaBridge restarts**: a restart closes the guide camera until the guider takes its next picture, and then the guider opens it again in about 3 seconds. Ara posted up to three critical alerts about that: "failed to query camera pixel size", "Guide camera dropped" and "cannot capture single frame when capture is currently active". With no sequence running, Ara now tells you about the camera only if it is still gone after 15 seconds. Ara also sees the camera is back from the guider's own pictures, in seconds instead of a minute.

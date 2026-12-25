@@ -34,7 +34,7 @@ namespace OpenAstroAra.Server.Services;
 /// the runs over. A guider loss during the restore cuts it short; the reaction waits for that loss's recovery
 /// and restores again.
 /// A guide camera drop is closed only by real frames (rig check 2026-11-21: the guider said "camera back"
-/// while the camera was still unplugged): a guide step, or a guide frame this service takes to check. From the
+/// while the camera was still unplugged): a guide step, a frame of the guider's loop, or a guide frame this service takes to check. From the
 /// drop until then the camera watch (<see cref="WatchGuideCameraAsync"/>) takes one such frame now and then,
 /// whether or not a sequence is paused for it. The guider's "camera back" event is a hint that makes the watch
 /// check now. The shared reaction waits for the fault's recovery like any other.
@@ -95,6 +95,15 @@ public sealed partial class GuiderService {
         }
     }
 
+    // The guider's own loop got a picture: the camera is back, whether or not Ara's check frame got a turn.
+    private void OnLoopFrame(object? sender, EventArgs e) {
+        lock (_gate) {
+            if (ReferenceEquals(sender, _guider)) {
+                RecoverCameraFaultOnFramesLocked();
+            }
+        }
+    }
+
     // #2169 — Joey's rule: never give up after one try. Waits (the backoff, or less on the guider's "camera
     // back"), then takes one guide frame; again until a frame comes back or the fault is gone.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -152,7 +161,8 @@ public sealed partial class GuiderService {
         guider.SingleFrameComplete += OnFrame;
         try {
             await guider.CaptureSolverFrameAsync((int)GuideCameraCheckExposure.TotalMilliseconds, binning: null, gain: null,
-                subframe: null, path: null, save: false, ct).ConfigureAwait(false);
+                subframe: null, path: null, save: false, ct,
+                notifyOnError: false).ConfigureAwait(false); // refused while the guider loops: its own frames tell
             var done = await frame.Task.WaitAsync(GuideCameraCheckExposure + GuideCameraCheckTimeout, ct).ConfigureAwait(false);
             if (!done.Success) {
                 LogGuideCameraCheckFailed(done.Error ?? "the frame failed");

@@ -119,6 +119,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // run in milliseconds (the SafetyReactionService knob pattern).
     internal Func<TimeSpan, TimeSpan> DelayShaper { get; set; } = static d => d;
     internal TimeSpan ConnectConfirmTimeout { get; set; } = TimeSpan.FromSeconds(12);
+    /// <summary>With no run active, how long a dropped guide camera has to come back before the user is told.
+    /// The guider reopens it by itself in about 3 s (a restarted AlpacaBridge closes it).</summary>
+    internal TimeSpan GuideCameraDropGrace { get; set; } = TimeSpan.FromSeconds(15);
     // A connect the service still reports as Connecting is waited out to the Alpaca connect budget
     // (plus slack for the background dispatch) instead of the confirm window: a bridge searching
     // for its hardware answers late, and walking the next rung would only count a false failure.
@@ -819,7 +822,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         if (plan.Skip || plan.TerminalAction == FaultTerminalAction.Abort) {
             var acted = plan.Skip ? await SkipActiveRunsAsync().ConfigureAwait(false) : await AbortActiveRunsAsync().ConfigureAwait(false);
             if (acted == 0) {
-                await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered).ConfigureAwait(false);
+                await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered, disconnectsAtFault).ConfigureAwait(false);
             } else if (plan.Skip) {
                 await PublishActionAsync(fault, "skipped", extra: p => p["skipped_runs"] = acted).ConfigureAwait(false);
                 await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{what} — current target skipped",
@@ -843,7 +846,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         var paused = await PauseActiveRunsAsync(plan.Adoptable, interruptFrames).ConfigureAwait(false);
         _guiderEpisodes?.Invoke()?.Paused(fault, paused);
         if (paused.Count == 0) {
-            await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered).ConfigureAwait(false);
+            await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered, disconnectsAtFault).ConfigureAwait(false);
             return;
         }
         await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = paused.Count).ConfigureAwait(false);
@@ -932,12 +935,19 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     }
 
     // A guider fault with no run to pause or act on: record notify_only and tell the user. A guide camera
-    // drop also gets its "Guide camera back" (#1871): from OnRecovered once announced, or here if the
-    // camera was back before the episode got this far.
+    // that comes back within the grace is only recorded: nothing was running, so there is nothing to tell.
+    // An announced drop also gets its "Guide camera back" (#1871), from OnRecovered or here.
     private async Task NotifyNoRunGuiderFaultAsync(EquipmentFaultEvent fault, FaultPlan plan, string label, string what,
-            string advice, Task recovered) {
+            string advice, Task recovered, int disconnectsAtFault) {
         await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
         var cameraDrop = fault.Details == "equipment_disconnected";
+        if (cameraDrop) {
+            await Task.WhenAny(recovered, Task.Delay(GuideCameraDropGrace, _cts.Token)).ConfigureAwait(false);
+            if (recovered.IsCompleted || _cts.IsCancellationRequested
+                    || (_guiderEpisodes?.Invoke()?.UserDisconnects ?? 0) != disconnectsAtFault) {
+                return; // back already, the daemon stops, or the user let the guider go
+            }
+        }
         var reason = cameraDrop ? "lost its guide camera and is reconnecting it" : $"reported {fault.Details}";
         await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, what, $"'{label}' {reason}; {(plan.Skip ? "no target was being imaged" : "no sequence was running")}.{advice}").ConfigureAwait(false);
         if (!cameraDrop) {

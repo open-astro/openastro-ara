@@ -1282,6 +1282,7 @@ namespace OpenAstroAra.Test {
             var guiderService = new FaultReactionService(hub, reconnector.Object, profiles.Object, () => sequencer.Object,
                 telescope.Object, notifications.Object, ws.Object, faultLog: log.Object) {
                 ReleasePollInterval = TimeSpan.FromMilliseconds(10),
+                GuideCameraDropGrace = TimeSpan.Zero,
             };
             guiderService.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
             return (hub, guiderService, log);
@@ -1470,21 +1471,24 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_guide_camera_that_recovers_before_its_drop_is_announced_posts_back_once() {
+        public async Task A_guide_camera_back_within_the_grace_with_no_run_active_is_recorded_and_not_announced() {
             var pausing = new TaskCompletionSource<IReadOnlyList<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).Returns(pausing.Task);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).Returns(pausing.Task);
-            var (hub, guiderService, _) = GuiderRig();
+            var (hub, guiderService, log) = GuiderRig();
             using var _ = guiderService;
+            guiderService.GuideCameraDropGrace = TimeSpan.FromSeconds(30);
             var fault = GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected");
 
             hub.Publish(fault);
-            hub.Recovered(fault); // back before the episode learned no run was active
             pausing.SetResult(new List<Guid>());
-            await guiderService.WhenIdleAsync();
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
+            hub.Recovered(fault); // the guider reopened its camera, as after an AlpacaBridge restart
+            await guiderService.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
             await Task.Delay(50);
 
-            Assert.That(posted.Select(n => n.Title), Is.EqualTo(GuideCameraDroppedThenBack));
+            Assert.That(posted, Is.Empty, "nothing was running and the camera is back: nothing to tell");
+            log.Verify(l => l.RecordActionAsync(fault, "notify_only", null, It.IsAny<CancellationToken>()), Times.Once, "the drop stays in the fault log");
         }
 
         [Test]

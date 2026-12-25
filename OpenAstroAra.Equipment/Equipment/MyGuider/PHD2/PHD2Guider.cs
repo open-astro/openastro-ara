@@ -1603,6 +1603,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         // every frame put the state back to "Looping" and a tap never read "Star selected"
                         // (#1364 tap item, 2026-10-18).
                         AppState = new PhdEventAppState() { State = _starSelectedWhileLooping ? PhdAppState.SELECTED : PhdAppState.LOOPING };
+                        LoopFrameArrived?.Invoke(this, EventArgs.Empty);
                         break;
                     }
                 case "LoopingExposuresStopped": {
@@ -1905,6 +1906,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         public event EventHandler? PHD2ConnectionLost;
 
         public event EventHandler<IGuideStep>? GuideEvent;
+
+        /// <summary>A frame of the guider's loop came in. The guider sends this only for a picture it got from the camera.</summary>
+        public event EventHandler? LoopFrameArrived;
 
         /// <summary>
         /// §63.18 — PHD2's session events other than guide steps (dither, settling, settle done,
