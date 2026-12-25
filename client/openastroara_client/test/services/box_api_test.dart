@@ -29,7 +29,7 @@ void main() {
             );
       request.response
         ..statusCode = status
-        ..headers.contentType = ContentType.json
+        ..headers.contentType = box.off ? ContentType.text : ContentType.json
         ..write(answer is String ? answer : jsonEncode(answer));
       await request.response.close();
     });

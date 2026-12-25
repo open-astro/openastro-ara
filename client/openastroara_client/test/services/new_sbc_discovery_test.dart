@@ -199,6 +199,7 @@ void main() {
         }),
         isNull,
       );
+      expect(await ask({...ours, 'Manufacturer': 'Somebody else'}), isNull);
       // Our maker's name alone is not enough: another product may carry it.
       expect(await ask({'Manufacturer': 'OpenAstro.net'}), isNull);
       expect(await ask(ours, status: 404), isNull);
